@@ -54,8 +54,20 @@ export class AssignmentsService {
     });
   }
   async list(actor: Actor, enrollmentId: string, limit: number, cursor?: string) {
-    await enrollmentFor(this.db, actor, enrollmentId);
-    const scope = `assignments:${enrollmentId}`;
+    let teacherId: string | null = null;
+    try {
+      await enrollmentFor(this.db, actor, enrollmentId);
+    } catch (error) {
+      if (
+        !(error instanceof AppError) ||
+        error.code !== 'NOT_FOUND' ||
+        !actor.roles.includes('teacher') ||
+        !(await this.repo.hasOwned(this.db, enrollmentId, actor.id))
+      )
+        throw error;
+      teacherId = actor.id;
+    }
+    const scope = `assignments:${enrollmentId}:${teacherId ?? 'all'}`;
     const after = this.pagination.read(cursor, scope);
     return this.pagination.page(
       await this.repo.list(
@@ -64,6 +76,7 @@ export class AssignmentsService {
         limit + 1,
         after?.created_at ?? null,
         after?.id ?? null,
+        teacherId,
       ),
       limit,
       scope,

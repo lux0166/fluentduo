@@ -301,6 +301,25 @@ test('real HTTP learning journey preserves scoped drafts, published goals, lesso
     reason: 'Authorized mentor handover',
   });
   assert.equal(transfer.status, 200, JSON.stringify(transfer.body));
+  const nextClient = await ctx.client(nextMentor);
+  const privateAssignment = await nextClient.request('POST', '/api/v1/assignments', {
+    enrollment_id: enrollmentId,
+    title: 'New mentor exercise',
+    instructions: 'Keep this exercise within its authorized teaching scope',
+    due_at: new Date(ctx.clock.now().getTime() + 86400000).toISOString(),
+  });
+  assert.equal(privateAssignment.status, 201, JSON.stringify(privateAssignment.body));
+  const authorList = await m.request('GET', `/api/v1/assignments?enrollment_id=${enrollmentId}`);
+  assert.equal(authorList.status, 200, JSON.stringify(authorList.body));
+  const authored = z.object({ items: z.array(z.object({ id: z.uuid() })) }).parse(authorList.body);
+  assert.deepEqual(
+    authored.items.map((item) => item.id),
+    [assignmentId],
+  );
+  assert.equal(
+    (await m.request('GET', `/api/v1/assignments/${valueId(privateAssignment.body)}`)).status,
+    404,
+  );
   assert.equal(
     (await m.request('GET', `/api/v1/enrollments/${enrollmentId}/learning-plans`)).status,
     404,

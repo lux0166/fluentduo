@@ -47,13 +47,24 @@ export class AssignmentsRepository {
     limit: number,
     before: string | null,
     beforeId: string | null,
+    teacherId: string | null = null,
   ) {
     return (
       await sql.query<Assignment>(
-        `SELECT ${COLUMNS} FROM assignments WHERE enrollment_id=$1 AND ($2::timestamptz IS NULL OR (created_at,id)<($2,$3::uuid)) ORDER BY created_at DESC,id DESC LIMIT $4`,
-        [enrollmentId, before, beforeId, limit],
+        `SELECT ${COLUMNS} FROM assignments WHERE enrollment_id=$1 AND ($2::timestamptz IS NULL OR (created_at,id)<($2,$3::uuid)) AND ($5::uuid IS NULL OR teacher_id=$5) ORDER BY created_at DESC,id DESC LIMIT $4`,
+        [enrollmentId, before, beforeId, limit, teacherId],
       )
     ).rows;
+  }
+  async hasOwned(sql: SqlClient, enrollmentId: string, teacherId: string): Promise<boolean> {
+    return (
+      (
+        await sql.query(
+          'SELECT id FROM assignments WHERE enrollment_id=$1 AND teacher_id=$2 LIMIT 1',
+          [enrollmentId, teacherId],
+        )
+      ).rowCount === 1
+    );
   }
   async create(
     sql: SqlClient,
