@@ -414,3 +414,165 @@ test('HTTP parser and unknown routes return bounded problem responses instead of
   assert.equal(missing.status, 404);
   assert.equal(missing.headers.get('Content-Type')?.includes('application/problem+json'), true);
 });
+test('slot queries preserve adjacent hours, UTC offset equivalence and midnight boundaries', async () => {
+  const slots = await availability.slots(student, {
+    teacher_id: teacher.id,
+    from: '2026-10-25T08:00:00Z',
+    to: '2026-10-25T20:00:00Z',
+  });
+  const instants = slots.map((slot) => new Date(slot.starts_at).toISOString());
+  assert.equal(instants.includes('2026-10-25T12:00:00.000Z'), false);
+  assert.equal(instants.includes('2026-10-25T13:00:00.000Z'), true);
+  const midnight = await availability.slots(student, {
+    teacher_id: teacher.id,
+    from: '2026-10-26T05:00:00+07:00',
+    to: '2026-10-26T09:00:00+07:00',
+  });
+  assert.equal(midnight.length, 4);
+  assert.ok(
+    midnight.some((slot) => new Date(slot.starts_at).toISOString() === '2026-10-26T00:00:00.000Z'),
+  );
+});
+test('booking versus availability shrink serializes without leaving a lesson outside its window', async () => {
+  const window = await availability.create(teacher, {
+    teacher_id: teacher.id,
+    starts_at: '2026-10-29T08:00:00Z',
+    ends_at: '2026-10-30T20:00:00Z',
+  });
+  const blocker = await ctx.fixtures.connect();
+  await blocker.query('BEGIN');
+  await blocker.query('SELECT id FROM teacher_availabilities WHERE id=$1 FOR UPDATE', [window.id]);
+  const pending = Promise.allSettled([
+    booking.book(
+      student,
+      {
+        enrollment_id: enrollmentId,
+        availability_id: window.id,
+        starts_at: '2026-10-29T08:00:00Z',
+      },
+      randomUUID(),
+    ),
+    availability.patch(teacher, window.id, {
+      version: 1,
+      starts_at: '2026-10-29T10:00:00Z',
+      ends_at: '2026-10-30T20:00:00Z',
+    }),
+  ]);
+  try {
+    await delay(50);
+  } finally {
+    await blocker.query('COMMIT');
+    blocker.release();
+  }
+  const results = await pending;
+  assert.equal(results.filter((r) => r.status === 'fulfilled').length, 1);
+  const invalid = await ctx.db.query(
+    `SELECT l.id FROM lessons l JOIN teacher_availabilities a ON a.id=l.availability_id WHERE a.id=$1 AND (l.starts_at<a.starts_at OR l.ends_at>a.ends_at)`,
+    [window.id],
+  );
+  assert.equal(invalid.rowCount, 0);
+});
+test('late student cancellation requires confirmation and no-show consumes exactly once', async () => {
+  const late = await booking.book(
+    student,
+    {
+      enrollment_id: enrollmentId,
+      availability_id: availabilityId,
+      starts_at: '2026-10-27T16:00:00Z',
+    },
+    randomUUID(),
+  );
+  const lateId = valueId(late.body);
+  ctx.clock.instant = new Date('2026-10-27T12:00:00Z');
+  try {
+    await assert.rejects(
+      state.cancel(
+        student,
+        lateId,
+        { version: 1, reason: 'Late change', accept_late_charge: false },
+        randomUUID(),
+      ),
+      fail('POLICY_CONFIRMATION_REQUIRED'),
+    );
+    const cancelled = await state.cancel(
+      student,
+      lateId,
+      { version: 1, reason: 'Confirmed late change', accept_late_charge: true },
+      randomUUID(),
+    );
+    assert.equal(objectBody(cancelled.body).cancellation_policy, 'late');
+  } finally {
+    ctx.clock.instant = new Date('2026-10-24T00:00:00Z');
+  }
+  const absent = await booking.book(
+    student,
+    {
+      enrollment_id: enrollmentId,
+      availability_id: availabilityId,
+      starts_at: '2026-10-27T18:00:00Z',
+    },
+    randomUUID(),
+  );
+  const absentId = valueId(absent.body);
+  ctx.clock.instant = new Date('2026-10-27T19:00:00Z');
+  try {
+    const key = randomUUID();
+    const body = {
+      version: 1,
+      attendance: 'no_show' as const,
+      summary: 'The student did not attend',
+    };
+    const completed = await state.complete(teacher, absentId, body, key);
+    assert.equal(objectBody(completed.body).status, 'no_show');
+    assert.equal(valueId((await state.complete(teacher, absentId, body, key)).body), absentId);
+    assert.equal(
+      (
+        await ctx.db.query(`SELECT id FROM credit_entries WHERE lesson_id=$1 AND kind='consume'`, [
+          absentId,
+        ])
+      ).rowCount,
+      1,
+    );
+  } finally {
+    ctx.clock.instant = new Date('2026-10-24T00:00:00Z');
+  }
+});
+test('enrollment closure rejects outstanding reservations and blocks future bookings after a valid close', async () => {
+  await assert.rejects(
+    academics.patchEnrollment(admin, enrollmentId, {
+      version: 1,
+      status: 'closed',
+      reason: 'Attempt closure',
+    }),
+    fail('ACTIVE_LESSONS'),
+  );
+  const course = await academics.createCourse(admin, {
+    code: randomUUID(),
+    title: 'Closable fixture',
+    package_units: 1,
+    price_vnd: 100000,
+  });
+  const empty = await academics.createEnrollment(admin, {
+    student_id: student.id,
+    mentor_id: teacher.id,
+    course_id: course.id,
+  });
+  const closed = await academics.patchEnrollment(admin, empty.id, {
+    version: 1,
+    status: 'closed',
+    reason: 'No outstanding lessons',
+  });
+  assert.equal(closed.status, 'closed');
+  await assert.rejects(
+    booking.book(
+      student,
+      {
+        enrollment_id: empty.id,
+        availability_id: availabilityId,
+        starts_at: '2026-10-28T10:00:00Z',
+      },
+      randomUUID(),
+    ),
+    fail('INVALID_STATE'),
+  );
+});
