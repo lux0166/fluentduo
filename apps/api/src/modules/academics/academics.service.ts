@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { z } from 'zod';
 import type { Actor } from '../../shared/authorization/actor';
-import { requireRole } from '../../shared/authorization/actor';
+import { isAdmin, requireRole } from '../../shared/authorization/actor';
 import { Database } from '../../shared/database/database';
 import { AcademicsRepository } from './academics.repository';
 import type {
@@ -30,8 +30,18 @@ export class AcademicsService {
     requireRole(actor, 'admin');
     return this.db.transaction((tx) => this.repo.createEnrollment(tx, actor, input));
   }
-  enrollments(actor: Actor, input: z.infer<typeof enrollmentQuery>) {
-    return this.repo.enrollments(actor, input);
+  async enrollments(actor: Actor, input: z.infer<typeof enrollmentQuery>) {
+    const page = await this.repo.enrollments(actor, input);
+    return {
+      ...page,
+      items: page.items.map((row) => {
+        const { agreed_price_vnd: price, ...educational } = row;
+        const ownsPayment = actor.roles.includes('student') && actor.id === row.student_id;
+        return isAdmin(actor) || ownsPayment
+          ? { ...educational, agreed_price_vnd: price }
+          : educational;
+      }),
+    };
   }
   patchEnrollment(actor: Actor, id: string, input: z.infer<typeof enrollmentPatch>) {
     requireRole(actor, 'admin');

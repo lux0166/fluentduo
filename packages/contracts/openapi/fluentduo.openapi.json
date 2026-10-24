@@ -1807,7 +1807,6 @@
                           "course_id",
                           "course_title_snapshot",
                           "package_units_snapshot",
-                          "agreed_price_vnd",
                           "status",
                           "version",
                           "created_at"

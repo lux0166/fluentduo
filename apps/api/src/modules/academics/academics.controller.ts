@@ -7,6 +7,7 @@ import {
   pageOf,
   courseOutput,
   enrollmentOutput,
+  enrollmentReadOutput,
   studentOutput,
   teacherOutput,
 } from '../../bootstrap/output-schemas';
@@ -44,7 +45,7 @@ export class AcademicsController {
   }
   @Get('enrollments')
   @ApiQueryInput(enrollmentQuery)
-  @ApiOutput(pageOf(enrollmentOutput))
+  @ApiOutput(pageOf(enrollmentReadOutput))
   enrollments(@Req() r: AuthRequest, @Query() q: unknown) {
     return this.service.enrollments(actorFrom(r), parse(enrollmentQuery, q));
   }

@@ -1299,7 +1299,7 @@ export interface operations {
                             course_id: string;
                             course_title_snapshot: string;
                             package_units_snapshot: number;
-                            agreed_price_vnd: number;
+                            agreed_price_vnd?: number;
                             /** @enum {string} */
                             status: "active" | "paused" | "closed";
                             version: number;

@@ -71,6 +71,9 @@ export const enrollmentOutput = z
     created_at: instant,
   })
   .strict();
+export const enrollmentReadOutput = enrollmentOutput
+  .extend({ agreed_price_vnd: money.optional() })
+  .strict();
 export const availabilityOutput = z
   .object({ id, teacher_id: id, starts_at: instant, ends_at: instant, version })
   .strict();

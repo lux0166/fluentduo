@@ -295,6 +295,23 @@ test('real HTTP journey enforces student ownership, version guards, DTO whitelis
     o = await ctx.client(other);
   const outsider = await o.request('GET', `/api/v1/enrollments/${enrollmentId}/credit-ledger`);
   assert.equal(outsider.status, 404);
+  const teacherEnrollments = await t.request('GET', `/api/v1/enrollments?student_id=${student.id}`);
+  assert.equal(teacherEnrollments.status, 200);
+  const teacherItems = z
+    .object({ items: z.array(z.record(z.string(), z.unknown())) })
+    .parse(teacherEnrollments.body).items;
+  const educational = teacherItems.find((row) => row.id === enrollmentId);
+  assert.ok(educational);
+  assert.equal(Object.hasOwn(educational, 'agreed_price_vnd'), false);
+  assert.equal(
+    (await t.request('GET', `/api/v1/payment-records?enrollment_id=${enrollmentId}`)).status,
+    403,
+  );
+  const ownEnrollments = await s.request('GET', `/api/v1/enrollments?student_id=${student.id}`);
+  const ownItems = z
+    .object({ items: z.array(z.record(z.string(), z.unknown())) })
+    .parse(ownEnrollments.body).items;
+  assert.equal(ownItems.find((row) => row.id === enrollmentId)?.agreed_price_vnd, 1200000);
   const before = await s.request('GET', `/api/v1/students/${student.id}`);
   assert.equal(before.status, 200);
   const v = valueVersion(before.body);
@@ -304,6 +321,15 @@ test('real HTTP journey enforces student ownership, version guards, DTO whitelis
   });
   assert.equal(patch.status, 200);
   assert.equal(valueVersion(patch.body), v + 1);
+  assert.equal(
+    (
+      await ctx.db.query<{ trace_id: string }>(
+        `SELECT trace_id FROM audit_events WHERE entity_id=$1 AND action='student.profile_updated' ORDER BY created_at DESC,id DESC LIMIT 1`,
+        [student.id],
+      )
+    ).rows[0]?.trace_id,
+    patch.headers.get('X-Trace-Id'),
+  );
   assert.equal(
     (await s.request('PATCH', `/api/v1/students/${student.id}`, { version: v, contact: 'stale' }))
       .status,
