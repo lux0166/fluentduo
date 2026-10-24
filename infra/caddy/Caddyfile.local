@@ -1,4 +1,15 @@
+{
+	admin off
+	persist_config off
+	skip_install_trust
+	auto_https disable_redirects
+	storage file_system {
+		root {$CADDY_DATA_DIR:.data/caddy}
+	}
+}
+
 https://localhost:8443 {
-    tls internal
-    reverse_proxy 127.0.0.1:3000
+	bind 127.0.0.1 ::1
+	tls internal
+	reverse_proxy {$API_UPSTREAM:127.0.0.1:3000}
 }
