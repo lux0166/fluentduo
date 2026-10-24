@@ -86,10 +86,11 @@ export class BillingRepository {
       ).rows[0],
     );
     if (action === 'confirm')
-      await tx.query(
-        `INSERT INTO credit_entries(id,enrollment_id,payment_id,kind,available_delta,reserved_delta,consumed_delta,actor_id) VALUES($1,$2,$3,'grant',$4,0,0,$5)`,
-        [randomUUID(), payment.enrollment_id, payment.id, payment.credit_units, actor.id],
-      );
+      await tx.query(`INSERT INTO credit_movements(id,payment_id,actor_id) VALUES($1,$2,$3)`, [
+        randomUUID(),
+        payment.id,
+        actor.id,
+      ]);
     await appendAudit(
       tx,
       actor,

@@ -8,23 +8,24 @@ import type { Lesson } from './scheduling.public';
 
 @Injectable()
 export class LessonRepository {
+  private async projection(tx: SqlClient, id: string): Promise<Lesson> {
+    return required(
+      (await tx.query<Lesson>(`SELECT ${LESSON_COLUMNS} FROM lesson_details WHERE id=$1`, [id]))
+        .rows[0],
+    );
+  }
   async create(
     tx: SqlClient,
     enrollmentId: string,
-    studentId: string,
-    teacherId: string,
     availabilityId: string,
     start: Date,
-    end: Date,
   ): Promise<Lesson> {
-    return required(
-      (
-        await tx.query<Lesson>(
-          `INSERT INTO lessons(id,enrollment_id,student_id,teacher_id,availability_id,starts_at,ends_at) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING ${LESSON_COLUMNS}`,
-          [randomUUID(), enrollmentId, studentId, teacherId, availabilityId, start, end],
-        )
-      ).rows[0],
+    const id = randomUUID();
+    await tx.query(
+      'INSERT INTO lessons(id,enrollment_id,availability_id,starts_at) VALUES($1,$2,$3,$4)',
+      [id, enrollmentId, availabilityId, start],
     );
+    return this.projection(tx, id);
   }
   async cancel(
     tx: SqlClient,
@@ -33,14 +34,11 @@ export class LessonRepository {
     kind: 'release' | 'consume',
     now: Date,
   ): Promise<Lesson> {
-    return required(
-      (
-        await tx.query<Lesson>(
-          `UPDATE lessons SET status='cancelled',cancellation_policy=$2,cancellation_reason=$3,cancelled_at=$4,version=version+1 WHERE id=$1 RETURNING ${LESSON_COLUMNS}`,
-          [row.id, kind === 'release' ? 'refundable' : 'late', reason, now],
-        )
-      ).rows[0],
+    await tx.query(
+      `UPDATE lessons SET status='cancelled',cancellation_policy=$2,cancellation_reason=$3,cancelled_at=$4,version=version+1 WHERE id=$1`,
+      [row.id, kind === 'release' ? 'refundable' : 'late', reason, now],
     );
+    return this.projection(tx, row.id);
   }
   async complete(
     tx: SqlClient,
@@ -48,24 +46,19 @@ export class LessonRepository {
     attendance: 'attended' | 'no_show',
     now: Date,
   ): Promise<Lesson> {
-    return required(
-      (
-        await tx.query<Lesson>(
-          `UPDATE lessons SET status=$2,ended_at=$3,version=version+1 WHERE id=$1 RETURNING ${LESSON_COLUMNS}`,
-          [row.id, attendance === 'attended' ? 'completed' : 'no_show', now],
-        )
-      ).rows[0],
-    );
+    await tx.query(`UPDATE lessons SET status=$2,ended_at=$3,version=version+1 WHERE id=$1`, [
+      row.id,
+      attendance === 'attended' ? 'completed' : 'no_show',
+      now,
+    ]);
+    return this.projection(tx, row.id);
   }
   async meeting(tx: SqlClient, row: Lesson, url: string): Promise<Lesson> {
-    return required(
-      (
-        await tx.query<Lesson>(
-          `UPDATE lessons SET meeting_url=$2,version=version+1 WHERE id=$1 RETURNING ${LESSON_COLUMNS}`,
-          [row.id, url],
-        )
-      ).rows[0],
-    );
+    await tx.query(`UPDATE lessons SET meeting_url=$2,version=version+1 WHERE id=$1`, [
+      row.id,
+      url,
+    ]);
+    return this.projection(tx, row.id);
   }
   async activeTeacher(tx: SqlClient, id: string): Promise<boolean> {
     return (
@@ -80,7 +73,7 @@ export class LessonRepository {
     return required(
       (
         await tx.query<{ enrollment_id: string; availability_id: string }>(
-          `SELECT enrollment_id,availability_id FROM lessons WHERE id=$1 AND ($2 OR teacher_id=$3 OR student_id=$3)`,
+          `SELECT enrollment_id,availability_id FROM lesson_details WHERE id=$1 AND ($2 OR teacher_id=$3 OR student_id=$3)`,
           [id, actor.roles.includes('admin'), actor.id],
         )
       ).rows[0],

@@ -22,13 +22,12 @@ export class LessonNotesService {
   }
   async put(actor: Actor, lessonId: string, input: NoteInput) {
     return this.db.transaction(async (tx) => {
-      const lesson = await lessonFor(tx, actor, lessonId, 'teach', true);
+      await lessonFor(tx, actor, lessonId, 'teach', true);
       const current = await this.notes.find(tx, lessonId, true);
       checkVersion(current?.version ?? 0, input.version);
       const note = await this.notes.put(
         tx,
         lessonId,
-        lesson.teacher_id,
         input.summary,
         input.strengths,
         input.improvements,
@@ -41,12 +40,11 @@ export class LessonNotesService {
     });
   }
   async complete(tx: Transaction, actor: Actor, lessonId: string, summary: string): Promise<void> {
-    const lesson = await lessonFor(tx, actor, lessonId, 'teach');
+    await lessonFor(tx, actor, lessonId, 'teach');
     const current = await this.notes.find(tx, lessonId, true);
     const note = await this.notes.put(
       tx,
       lessonId,
-      lesson.teacher_id,
       summary,
       current?.strengths ?? '',
       current?.improvements ?? '',

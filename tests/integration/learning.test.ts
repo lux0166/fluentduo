@@ -123,16 +123,8 @@ before(async () => {
     [availabilityId, mentor.id, '2026-10-23T08:00:00Z', '2026-10-23T09:00:00Z'],
   );
   await fixtures.query(
-    'INSERT INTO lessons(id,enrollment_id,student_id,teacher_id,availability_id,starts_at,ends_at) VALUES($1,$2,$3,$4,$5,$6,$7)',
-    [
-      lessonId,
-      enrollmentId,
-      student.id,
-      mentor.id,
-      availabilityId,
-      '2026-10-23T08:00:00Z',
-      '2026-10-23T09:00:00Z',
-    ],
+    'INSERT INTO lessons(id,enrollment_id,availability_id,starts_at) VALUES($1,$2,$3,$4)',
+    [lessonId, enrollmentId, availabilityId, '2026-10-23T08:00:00Z'],
   );
 });
 after(async () => {

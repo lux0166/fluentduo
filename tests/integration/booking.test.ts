@@ -157,7 +157,7 @@ test('different slots racing for last credit cannot make balance negative', asyn
   assert.equal(results.filter((r) => r.status === 'fulfilled').length, 1);
   assert.deepEqual(await creditBalance(ctx.db, one), { available: 0, reserved: 1, consumed: 0 });
 });
-test('student exclusion protects overlap across different teachers and enrollments', async () => {
+test('database schedule guard protects student overlap across different teachers and enrollments', async () => {
   const t2 = await ctx.actor('teacher');
   const e2 = await enroll(student, t2);
   const a2 = await availability.create(t2, {
@@ -501,7 +501,7 @@ test('booking versus availability shrink serializes without leaving a lesson out
   const results = await pending;
   assert.equal(results.filter((r) => r.status === 'fulfilled').length, 1);
   const invalid = await ctx.db.query(
-    `SELECT l.id FROM lessons l JOIN teacher_availabilities a ON a.id=l.availability_id WHERE a.id=$1 AND (l.starts_at<a.starts_at OR l.ends_at>a.ends_at)`,
+    `SELECT l.id FROM lesson_details l JOIN teacher_availabilities a ON a.id=l.availability_id WHERE a.id=$1 AND (l.starts_at<a.starts_at OR l.ends_at>a.ends_at)`,
     [window.id],
   );
   assert.equal(invalid.rowCount, 0);

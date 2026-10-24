@@ -32,7 +32,7 @@ export class LessonQueryService {
     );
     const rows = (
       await this.db.query<Lesson>(
-        `SELECT ${columns} FROM lessons WHERE ($1 OR (teacher_id=$2 AND $3) OR (student_id=$2 AND $4)) AND starts_at<$6 AND ends_at>$5 AND ($7::text IS NULL OR status=$7) AND ($8::timestamptz IS NULL OR (created_at,id)<($8::timestamptz,$9::uuid)) ORDER BY created_at DESC,id DESC LIMIT $10`,
+        `SELECT ${columns} FROM lesson_details WHERE ($1 OR (teacher_id=$2 AND $3) OR (student_id=$2 AND $4)) AND starts_at<$6 AND ends_at>$5 AND ($7::text IS NULL OR status=$7) AND ($8::timestamptz IS NULL OR (created_at,id)<($8::timestamptz,$9::uuid)) ORDER BY created_at DESC,id DESC LIMIT $10`,
         [
           isAdmin(actor),
           actor.id,

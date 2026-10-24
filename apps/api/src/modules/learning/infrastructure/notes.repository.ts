@@ -14,10 +14,14 @@ const COLUMNS = 'lesson_id, teacher_id, summary, strengths, improvements, versio
 @Injectable()
 export class NotesRepository {
   async find(sql: SqlClient, lessonId: string, lock = false): Promise<LessonNote | null> {
+    if (lock)
+      await sql.query('SELECT lesson_id FROM lesson_notes WHERE lesson_id=$1 FOR UPDATE', [
+        lessonId,
+      ]);
     return (
       (
         await sql.query<LessonNote>(
-          `SELECT ${COLUMNS} FROM lesson_notes WHERE lesson_id=$1 ${lock ? 'FOR UPDATE' : ''}`,
+          `SELECT ${COLUMNS} FROM lesson_note_details WHERE lesson_id=$1`,
           [lessonId],
         )
       ).rows[0] ?? null
@@ -26,18 +30,17 @@ export class NotesRepository {
   async put(
     sql: SqlClient,
     lessonId: string,
-    teacherId: string,
     summary: string,
     strengths: string,
     improvements: string,
     now: Date,
   ): Promise<LessonNote> {
-    const rows = await sql.query<LessonNote>(
-      `INSERT INTO lesson_notes (lesson_id,teacher_id,summary,strengths,improvements,updated_at)
-      VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (lesson_id) DO UPDATE SET summary=$3,strengths=$4,improvements=$5,updated_at=$6,version=lesson_notes.version+1 RETURNING ${COLUMNS}`,
-      [lessonId, teacherId, summary, strengths, improvements, now],
+    await sql.query(
+      `INSERT INTO lesson_notes (lesson_id,summary,strengths,improvements,updated_at)
+      VALUES ($1,$2,$3,$4,$5) ON CONFLICT (lesson_id) DO UPDATE SET summary=$2,strengths=$3,improvements=$4,updated_at=$5,version=lesson_notes.version+1`,
+      [lessonId, summary, strengths, improvements, now],
     );
-    const note = rows.rows[0];
+    const note = await this.find(sql, lessonId);
     if (!note) throw new Error('Missing lesson note after write');
     return note;
   }

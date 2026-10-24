@@ -45,7 +45,7 @@ export class Database implements SqlClient, OnApplicationShutdown {
   async transaction<T>(work: (tx: Transaction) => Promise<T>): Promise<T> {
     const client = await this.pool.connect();
     try {
-      await client.query('BEGIN');
+      await client.query('BEGIN ISOLATION LEVEL READ COMMITTED');
       await client.query("SET LOCAL lock_timeout = '2000ms'");
       const result = await work(new Transaction(client));
       await client.query('COMMIT');

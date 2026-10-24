@@ -32,13 +32,10 @@ const SUB_COLUMNS =
 @Injectable()
 export class AssignmentsRepository {
   async find(sql: SqlClient, id: string, lock = false) {
+    if (lock) await sql.query('SELECT id FROM assignments WHERE id=$1 FOR UPDATE', [id]);
     return (
-      (
-        await sql.query<Assignment>(
-          `SELECT ${COLUMNS} FROM assignments WHERE id=$1 ${lock ? 'FOR UPDATE' : ''}`,
-          [id],
-        )
-      ).rows[0] ?? null
+      (await sql.query<Assignment>(`SELECT ${COLUMNS} FROM assignment_details WHERE id=$1`, [id]))
+        .rows[0] ?? null
     );
   }
   async list(
@@ -51,7 +48,7 @@ export class AssignmentsRepository {
   ) {
     return (
       await sql.query<Assignment>(
-        `SELECT ${COLUMNS} FROM assignments WHERE enrollment_id=$1 AND ($2::timestamptz IS NULL OR (created_at,id)<($2,$3::uuid)) AND ($5::uuid IS NULL OR teacher_id=$5) ORDER BY created_at DESC,id DESC LIMIT $4`,
+        `SELECT ${COLUMNS} FROM assignment_details WHERE enrollment_id=$1 AND ($2::timestamptz IS NULL OR (created_at,id)<($2,$3::uuid)) AND ($5::uuid IS NULL OR teacher_id=$5) ORDER BY created_at DESC,id DESC LIMIT $4`,
         [enrollmentId, before, beforeId, limit, teacherId],
       )
     ).rows;
@@ -80,25 +77,25 @@ export class AssignmentsRepository {
   ) {
     const id = randomUUID();
     await sql.query(
-      'INSERT INTO assignments (id,enrollment_id,lesson_id,teacher_id,title,instructions,due_at,created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)',
-      [
-        id,
-        data.enrollment_id,
-        data.lesson_id ?? null,
-        actorId,
-        data.title,
-        data.instructions,
-        data.due_at,
-        now,
-      ],
+      'INSERT INTO assignments (id,enrollment_id,teacher_id,title,instructions,due_at,created_at) VALUES ($1,$2,$3,$4,$5,$6,$7)',
+      [id, data.enrollment_id, actorId, data.title, data.instructions, data.due_at, now],
     );
+    if (data.lesson_id)
+      await sql.query('INSERT INTO assignment_lessons(assignment_id,lesson_id) VALUES($1,$2)', [
+        id,
+        data.lesson_id,
+      ]);
     return id;
   }
   async submission(sql: SqlClient, assignmentId: string, lock = false) {
+    if (lock)
+      await sql.query('SELECT id FROM submissions WHERE assignment_id=$1 FOR UPDATE', [
+        assignmentId,
+      ]);
     return (
       (
         await sql.query<Submission>(
-          `SELECT ${SUB_COLUMNS} FROM submissions WHERE assignment_id=$1 ${lock ? 'FOR UPDATE' : ''}`,
+          `SELECT ${SUB_COLUMNS} FROM submission_details WHERE assignment_id=$1`,
           [assignmentId],
         )
       ).rows[0] ?? null
@@ -106,14 +103,16 @@ export class AssignmentsRepository {
   }
   async submissionById(sql: SqlClient, id: string) {
     return (
-      (await sql.query<Submission>(`SELECT ${SUB_COLUMNS} FROM submissions WHERE id=$1`, [id]))
-        .rows[0] ?? null
+      (
+        await sql.query<Submission>(`SELECT ${SUB_COLUMNS} FROM submission_details WHERE id=$1`, [
+          id,
+        ])
+      ).rows[0] ?? null
     );
   }
   async submit(
     sql: SqlClient,
     assignmentId: string,
-    studentId: string,
     answer: string,
     url: string | null,
     now: Date,
@@ -126,8 +125,8 @@ export class AssignmentsRepository {
       );
     else
       await sql.query(
-        'INSERT INTO submissions (id,assignment_id,student_id,answer_text,answer_url,submitted_at) VALUES ($1,$2,$3,$4,$5,$6)',
-        [randomUUID(), assignmentId, studentId, answer, url, now],
+        'INSERT INTO submissions (id,assignment_id,answer_text,answer_url,submitted_at) VALUES ($1,$2,$3,$4,$5)',
+        [randomUUID(), assignmentId, answer, url, now],
       );
   }
   async review(

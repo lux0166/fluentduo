@@ -189,7 +189,7 @@ export class AcademicsRepository {
       (actor.roles.includes('teacher') &&
         (
           await sql.query(
-            `SELECT id FROM enrollments WHERE student_id=$1 AND mentor_id=$2 UNION ALL SELECT id FROM lessons WHERE student_id=$1 AND teacher_id=$2 LIMIT 1`,
+            `SELECT id FROM enrollments WHERE student_id=$1 AND mentor_id=$2 UNION ALL SELECT id FROM lesson_details WHERE student_id=$1 AND teacher_id=$2 LIMIT 1`,
             [studentId, actor.id],
           )
         ).rowCount !== 0);

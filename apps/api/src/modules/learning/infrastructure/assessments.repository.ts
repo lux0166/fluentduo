@@ -22,13 +22,10 @@ const COLUMNS = `id,enrollment_id,lesson_id,assessor_id,rubric_version,status,as
 @Injectable()
 export class AssessmentsRepository {
   async find(sql: SqlClient, id: string, lock = false) {
+    if (lock) await sql.query('SELECT id FROM assessments WHERE id=$1 FOR UPDATE', [id]);
     return (
-      (
-        await sql.query<Assessment>(
-          `SELECT ${COLUMNS} FROM assessments WHERE id=$1 ${lock ? 'FOR UPDATE' : ''}`,
-          [id],
-        )
-      ).rows[0] ?? null
+      (await sql.query<Assessment>(`SELECT ${COLUMNS} FROM assessment_details WHERE id=$1`, [id]))
+        .rows[0] ?? null
     );
   }
   async scores(sql: SqlClient, id: string): Promise<SkillScore[]> {
@@ -62,19 +59,26 @@ export class AssessmentsRepository {
   ) {
     const assessmentId = randomUUID();
     await sql.query(
-      `INSERT INTO assessments (id,enrollment_id,lesson_id,assessor_id,rubric_version,assessed_at,comment,supersedes_id,correction_reason) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+      `INSERT INTO assessments (id,enrollment_id,assessor_id,rubric_version,assessed_at,comment) VALUES ($1,$2,$3,$4,$5,$6)`,
       [
         assessmentId,
         data.enrollment_id,
-        data.lesson_id,
         data.assessor_id,
         data.rubric_version,
         data.assessed_at,
         data.comment,
-        data.supersedes_id ?? null,
-        data.correction_reason ?? null,
       ],
     );
+    if (data.lesson_id)
+      await sql.query('INSERT INTO assessment_lessons(assessment_id,lesson_id) VALUES($1,$2)', [
+        assessmentId,
+        data.lesson_id,
+      ]);
+    if (data.supersedes_id)
+      await sql.query(
+        'INSERT INTO assessment_corrections(assessment_id,supersedes_id,reason) VALUES($1,$2,$3)',
+        [assessmentId, data.supersedes_id, data.correction_reason],
+      );
     return assessmentId;
   }
   async edit(sql: SqlClient, id: string, comment: string) {
@@ -93,7 +97,7 @@ export class AssessmentsRepository {
     return (
       (
         await sql.query<{ id: string }>(
-          `SELECT id FROM assessments WHERE supersedes_id=$1 ${publishedOnly ? "AND status='published'" : ''}`,
+          `SELECT id FROM assessment_details WHERE supersedes_id=$1 ${publishedOnly ? "AND status='published'" : ''}`,
           [id],
         )
       ).rows.length > 0
@@ -109,7 +113,7 @@ export class AssessmentsRepository {
   ) {
     return (
       await sql.query<Assessment>(
-        `SELECT ${COLUMNS} FROM assessments WHERE enrollment_id=$1 AND ($2 OR status='published') AND ($3::timestamptz IS NULL OR (created_at,id)<($3,$4::uuid)) ORDER BY created_at DESC,id DESC LIMIT $5`,
+        `SELECT ${COLUMNS} FROM assessment_details WHERE enrollment_id=$1 AND ($2 OR status='published') AND ($3::timestamptz IS NULL OR (created_at,id)<($3,$4::uuid)) ORDER BY created_at DESC,id DESC LIMIT $5`,
         [enrollmentId, includeDrafts, before, beforeId, limit],
       )
     ).rows;
@@ -117,7 +121,7 @@ export class AssessmentsRepository {
   async effective(sql: SqlClient, enrollmentId: string, rubric: string) {
     return (
       await sql.query<Assessment>(
-        `SELECT ${COLUMNS} FROM assessments a WHERE a.enrollment_id=$1 AND a.rubric_version=$2 AND a.status='published' AND NOT EXISTS (SELECT 1 FROM assessments replacement WHERE replacement.supersedes_id=a.id AND replacement.status='published') ORDER BY a.assessed_at,a.id`,
+        `SELECT ${COLUMNS} FROM assessment_details a WHERE a.enrollment_id=$1 AND a.rubric_version=$2 AND a.status='published' AND NOT EXISTS (SELECT 1 FROM assessment_details replacement WHERE replacement.supersedes_id=a.id AND replacement.status='published') ORDER BY a.assessed_at,a.id`,
         [enrollmentId, rubric],
       )
     ).rows;

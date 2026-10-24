@@ -22,7 +22,7 @@ export async function seedDemo(env: NodeJS.ProcessEnv, now = new Date()) {
   let ownedManifest = false;
   await client.connect();
   try {
-    await client.query('BEGIN');
+    await client.query('BEGIN ISOLATION LEVEL READ COMMITTED');
     await client.query('SELECT pg_advisory_xact_lock($1)', [741902312]);
     // Only the freshly bootstrapped admin may exist. Never reset or merge existing demo data.
     const admin = (
@@ -89,10 +89,11 @@ export async function seedDemo(env: NodeJS.ProcessEnv, now = new Date()) {
         `INSERT INTO payment_records(id,enrollment_id,amount_vnd,credit_units,method,reference,status,confirmed_by,confirmed_at) VALUES($1,$2,$3,$4,'cash',$5,'confirmed',$6,$7)`,
         [paymentId, enrollmentId, units * 100000, units, `DEMO-${paymentId}`, admin.id, now],
       );
-      await client.query(
-        `INSERT INTO credit_entries(id,enrollment_id,payment_id,kind,available_delta,reserved_delta,consumed_delta,actor_id) VALUES($1,$2,$3,'grant',$4,0,0,$5)`,
-        [randomUUID(), enrollmentId, paymentId, units, admin.id],
-      );
+      await client.query(`INSERT INTO credit_movements(id,payment_id,actor_id) VALUES($1,$2,$3)`, [
+        randomUUID(),
+        paymentId,
+        admin.id,
+      ]);
       for (const [id, start, end] of [
         [pastAvailability, pastStart, new Date(pastStart.getTime() + HOUR_MS)],
         [futureAvailability, futureStart, futureEnd],
@@ -104,21 +105,14 @@ export async function seedDemo(env: NodeJS.ProcessEnv, now = new Date()) {
       // This explicitly labelled historical fixture lets the ordinary completion endpoint be
       // demonstrated immediately. No runtime clock override or auth bypass is installed.
       await client.query(
-        `INSERT INTO lessons(id,enrollment_id,student_id,teacher_id,availability_id,starts_at,ends_at) VALUES($1,$2,$3,$4,$5,$6,$7)`,
-        [
-          lessonId,
-          enrollmentId,
-          student.id,
-          teacher.id,
-          pastAvailability,
-          pastStart,
-          new Date(pastStart.getTime() + HOUR_MS),
-        ],
+        `INSERT INTO lessons(id,enrollment_id,availability_id,starts_at) VALUES($1,$2,$3,$4)`,
+        [lessonId, enrollmentId, pastAvailability, pastStart],
       );
-      await client.query(
-        `INSERT INTO credit_entries(id,enrollment_id,lesson_id,kind,available_delta,reserved_delta,consumed_delta,actor_id) VALUES($1,$2,$3,'reserve',-1,1,0,$4)`,
-        [randomUUID(), enrollmentId, lessonId, student.id],
-      );
+      await client.query(`INSERT INTO credit_movements(id,lesson_id,actor_id) VALUES($1,$2,$3)`, [
+        randomUUID(),
+        lessonId,
+        student.id,
+      ]);
       enrollments.push({
         id: enrollmentId,
         student_id: student.id,
@@ -171,7 +165,7 @@ export async function seedDemo(env: NodeJS.ProcessEnv, now = new Date()) {
       [randomUUID(), 1, 99, 'published', 'historical-demo-v0', null],
     ] as const) {
       await client.query(
-        `INSERT INTO assessments(id,enrollment_id,assessor_id,rubric_version,status,assessed_at,published_at,supersedes_id,correction_reason,comment) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+        `INSERT INTO assessments(id,enrollment_id,assessor_id,rubric_version,status,assessed_at,published_at,comment) VALUES($1,$2,$3,$4,$5,$6,$7,$8)`,
         [
           id,
           main.id,
@@ -180,11 +174,14 @@ export async function seedDemo(env: NodeJS.ProcessEnv, now = new Date()) {
           status,
           new Date(now.getTime() - daysAgo * DAY_MS),
           status === 'published' ? now : null,
-          supersedes,
-          supersedes ? 'Corrected synthetic baseline' : null,
           'Synthetic demo assessment; no external certification claim',
         ],
       );
+      if (supersedes)
+        await client.query(
+          'INSERT INTO assessment_corrections(assessment_id,supersedes_id,reason) VALUES($1,$2,$3)',
+          [id, supersedes, 'Corrected synthetic baseline'],
+        );
       for (const skill of SKILLS)
         await client.query(
           'INSERT INTO assessment_scores(assessment_id,skill,score,rationale) VALUES($1,$2,$3,$4)',

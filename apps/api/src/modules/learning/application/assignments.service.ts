@@ -109,7 +109,6 @@ export class AssignmentsService {
       await this.repo.submit(
         tx,
         id,
-        actor.id,
         input.answer_text,
         input.answer_url,
         this.clock.now(),

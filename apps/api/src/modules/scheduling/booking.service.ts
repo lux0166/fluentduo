@@ -36,15 +36,7 @@ export class BookingService {
       checkBookingTime(start, now);
       if (start < new Date(availability.starts_at) || end > new Date(availability.ends_at))
         throw new AppError(422, 'OUTSIDE_AVAILABILITY');
-      const lesson = await this.lessons.create(
-        tx,
-        enrollment.id,
-        enrollment.student_id,
-        availability.teacher_id,
-        availability.id,
-        start,
-        end,
-      );
+      const lesson = await this.lessons.create(tx, enrollment.id, availability.id, start);
       const credits = await reserveCredit(tx, actor, enrollment.id, lesson.id);
       await scheduleLessonReminders(tx, lesson, now);
       await appendAudit(tx, actor, 'lesson.booked', 'lesson', lesson.id);

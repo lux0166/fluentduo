@@ -33,7 +33,7 @@ export async function lessonInEnrollment(
       await sql.query<
         Pick<Lesson, 'id' | 'enrollment_id' | 'teacher_id' | 'student_id' | 'status'>
       >(
-        'SELECT id,enrollment_id,teacher_id,student_id,status FROM lessons WHERE id=$1 AND enrollment_id=$2',
+        'SELECT id,enrollment_id,teacher_id,student_id,status FROM lesson_details WHERE id=$1 AND enrollment_id=$2',
         [lessonId, enrollmentId],
       )
     ).rows[0],
@@ -46,12 +46,12 @@ export async function lessonFor(
   permission: 'read' | 'teach' | 'manage' = 'read',
   lock = false,
 ): Promise<Lesson> {
+  if (lock) await sql.query('SELECT id FROM lessons WHERE id=$1 FOR UPDATE', [lessonId]);
   const row = required(
     (
-      await sql.query<Lesson>(
-        `SELECT ${LESSON_COLUMNS} FROM lessons WHERE id=$1${lock ? ' FOR UPDATE' : ''}`,
-        [lessonId],
-      )
+      await sql.query<Lesson>(`SELECT ${LESSON_COLUMNS} FROM lesson_details WHERE id=$1`, [
+        lessonId,
+      ])
     ).rows[0],
   );
   const teacher = actor.roles.includes('teacher') && row.teacher_id === actor.id;

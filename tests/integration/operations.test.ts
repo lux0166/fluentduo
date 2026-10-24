@@ -74,15 +74,12 @@ async function lesson(startsAt: string, status: 'scheduled' | 'cancelled') {
     [availability, teacher.id, start, end],
   );
   await fixtures.query(
-    `INSERT INTO lessons(id,enrollment_id,student_id,teacher_id,availability_id,starts_at,ends_at,status,cancellation_policy,cancellation_reason,cancelled_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+    `INSERT INTO lessons(id,enrollment_id,availability_id,starts_at,status,cancellation_policy,cancellation_reason,cancelled_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8)`,
     [
       id,
       enrollmentId,
-      student.id,
-      teacher.id,
       availability,
       start,
-      end,
       status,
       status === 'cancelled' ? 'refundable' : null,
       status === 'cancelled' ? 'Integration fixture' : null,

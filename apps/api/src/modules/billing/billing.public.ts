@@ -26,10 +26,11 @@ export async function reserveCredit(
 ): Promise<CreditBalance> {
   const balance = await creditBalance(tx, enrollmentId);
   if (balance.available < 1) throw new AppError(409, 'INSUFFICIENT_CREDITS');
-  await tx.query(
-    `INSERT INTO credit_entries(id,enrollment_id,lesson_id,kind,available_delta,reserved_delta,consumed_delta,actor_id) VALUES($1,$2,$3,'reserve',-1,1,0,$4)`,
-    [randomUUID(), enrollmentId, lessonId, actor.id],
-  );
+  await tx.query(`INSERT INTO credit_movements(id,lesson_id,actor_id) VALUES($1,$2,$3)`, [
+    randomUUID(),
+    lessonId,
+    actor.id,
+  ]);
   return creditBalance(tx, enrollmentId);
 }
 export async function settleCredit(
@@ -45,16 +46,8 @@ export async function settleCredit(
   );
   if (!reserved.rowCount) throw new AppError(409, 'MISSING_RESERVATION');
   await tx.query(
-    `INSERT INTO credit_entries(id,enrollment_id,lesson_id,kind,available_delta,reserved_delta,consumed_delta,actor_id) VALUES($1,$2,$3,$4,$5,-1,$6,$7)`,
-    [
-      randomUUID(),
-      enrollmentId,
-      lessonId,
-      kind,
-      kind === 'release' ? 1 : 0,
-      kind === 'consume' ? 1 : 0,
-      actor.id,
-    ],
+    `INSERT INTO credit_movements(id,lesson_id,settlement_kind,actor_id) VALUES($1,$2,$3,$4)`,
+    [randomUUID(), lessonId, kind, actor.id],
   );
   return creditBalance(tx, enrollmentId);
 }

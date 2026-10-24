@@ -43,7 +43,7 @@ test('local provision and atomic demo seed preserve existing targets and refuse 
     configuration = parseEnv(await readFile(envFile, 'utf8'));
     const migratorUrl = configuration.MIGRATOR_DATABASE_URL;
     assert.ok(migratorUrl);
-    assert.equal((await migrate(migratorUrl)).length, 5);
+    assert.equal((await migrate(migratorUrl)).length, 6);
     const db = new Client({ connectionString: migratorUrl });
     await db.connect();
     try {
@@ -98,7 +98,7 @@ test('local provision and atomic demo seed preserve existing targets and refuse 
           /permission denied/,
         );
         await assert.rejects(
-          runtime.query('UPDATE credit_entries SET available_delta=0'),
+          runtime.query('UPDATE credit_movements SET settlement_kind=NULL'),
           /permission denied/,
         );
       } finally {
