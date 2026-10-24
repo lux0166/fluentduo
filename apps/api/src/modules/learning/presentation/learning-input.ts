@@ -46,9 +46,11 @@ export const planInput = z
   .object({
     goal: text(5000),
     items: z.array(planItem).min(1).max(100),
+    base_plan_id: id.nullable(),
     base_version: z.number().int().min(0).max(2147483647),
   })
-  .strict();
+  .strict()
+  .refine((value) => (value.base_plan_id === null) === (value.base_version === 0));
 export const planEdit = z
   .object({ goal: text(5000), items: z.array(planItem).min(1).max(100), version })
   .strict();

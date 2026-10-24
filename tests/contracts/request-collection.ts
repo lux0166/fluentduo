@@ -184,6 +184,32 @@ export async function runRequestCollection(
       idempotency(),
     ),
   );
+  const planHistory = z
+    .array(entity.extend({ revision: z.number() }))
+    .parse(await teacher.call('GET', planPath, 200));
+  const latestPlan = planHistory[0];
+  assert.ok(latestPlan, 'Teacher must see the latest plan base');
+  const nextPlan: paths['/api/v1/enrollments/{id}/learning-plans']['post']['requestBody']['content']['application/json'] =
+    {
+      goal: 'Synthetic follow-up draft',
+      items: [
+        {
+          skill: 'speaking',
+          objective: 'Explain a familiar subject',
+          target_score: 80,
+          target_date: null,
+        },
+      ],
+      base_plan_id: latestPlan.id,
+      base_version: latestPlan.version,
+    };
+  await teacher.call('POST', planPath, 201, nextPlan);
+  await teacher.call('POST', planPath, 409, nextPlan);
+  await teacher.call('POST', planPath, 422, {
+    goal: nextPlan.goal,
+    items: nextPlan.items,
+    base_version: nextPlan.base_version,
+  });
   const afterPlans = z
     .array(entity)
     .parse(await student.call('GET', `${planPath}?status=published`, 200));

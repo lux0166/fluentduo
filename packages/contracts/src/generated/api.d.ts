@@ -3060,6 +3060,8 @@ export interface operations {
                          */
                         target_date?: string | null;
                     }[];
+                    /** Format: uuid */
+                    base_plan_id: string | null;
                     base_version: number;
                 };
             };

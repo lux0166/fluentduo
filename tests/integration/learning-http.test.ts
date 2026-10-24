@@ -81,6 +81,7 @@ test('real HTTP learning journey preserves scoped drafts, published goals, lesso
   const plan = await m.request('POST', `/api/v1/enrollments/${enrollmentId}/learning-plans`, {
     goal: 'Published educational goal',
     items: planItems,
+    base_plan_id: null,
     base_version: 0,
   });
   assert.equal(plan.status, 201, JSON.stringify(plan.body));

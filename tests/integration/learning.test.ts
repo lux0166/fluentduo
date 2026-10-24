@@ -29,7 +29,17 @@ class TestClock extends Clock {
   }
 }
 const clock = new TestClock();
-let db: Database;
+class CountingDatabase extends Database {
+  queries = 0;
+  override query<T extends object = Record<string, unknown>>(
+    sql: string,
+    values: readonly unknown[] = [],
+  ) {
+    this.queries++;
+    return super.query<T>(sql, values);
+  }
+}
+let db: CountingDatabase;
 let fixtures: Pool;
 let plans: PlansService;
 let assessments: AssessmentsService;
@@ -92,7 +102,7 @@ before(async () => {
     APP_ORIGIN: 'https://learning.example.invalid',
     CSRF_SECRET: randomUUID() + randomUUID(),
   });
-  db = new Database(config);
+  db = new CountingDatabase(config);
   fixtures = new Pool({ connectionString: migrator, max: 2 });
   const pagination = new Pagination(config);
   const idem = new Idempotency(db);
@@ -136,6 +146,7 @@ test('plan publication races serialize and student cannot obtain drafts', async 
   const draft = await plans.create(mentor, enrollmentId, {
     goal: 'First published goal',
     items,
+    base_plan_id: null,
     base_version: 0,
   });
   assert.deepEqual(await plans.list(student, enrollmentId), []);
@@ -144,7 +155,12 @@ test('plan publication races serialize and student cannot obtain drafts', async 
     fail('INVALID_PLAN_STATUS_FILTER'),
   );
   await assert.rejects(
-    plans.create(admin, enrollmentId, { goal: 'Unauthorized', items, base_version: 1 }),
+    plans.create(admin, enrollmentId, {
+      goal: 'Unauthorized',
+      items,
+      base_plan_id: draft.id,
+      base_version: 1,
+    }),
     fail('NOT_FOUND'),
   );
   const results = await Promise.allSettled([
@@ -157,6 +173,7 @@ test('plan publication races serialize and student cannot obtain drafts', async 
   const next = await plans.create(mentor, enrollmentId, {
     goal: 'Updated goal',
     items,
+    base_plan_id: draft.id,
     base_version: 2,
   });
   await plans.publish(mentor, next.id, { version: 1 }, randomUUID());
@@ -355,4 +372,76 @@ test('assessment pagination preserves PostgreSQL microseconds and rejects tamper
     assessments.list(mentor, enrollmentId, 1, `${page.next_cursor}tampered`),
     fail('INVALID_CURSOR'),
   );
+});
+
+test('learning read query counts stay constant as plan and published assessment history grows', async () => {
+  const course = randomUUID(),
+    enrollment = randomUUID();
+  await fixtures.query(
+    "INSERT INTO courses(id,code,title,package_units,price_vnd) VALUES($1,$2,'Read-count fixture',12,1200000)",
+    [course, randomUUID()],
+  );
+  await fixtures.query(
+    "INSERT INTO enrollments(id,student_id,mentor_id,course_id,course_title_snapshot,package_units_snapshot,agreed_price_vnd) VALUES($1,$2,$3,$4,'Read-count fixture',12,1200000)",
+    [enrollment, student.id, mentor.id, course],
+  );
+  let latest: { id: string; version: number } | null = null;
+  const originalTime = clock.instant;
+  try {
+    async function addHistory(index: number) {
+      latest = await plans.create(mentor, enrollment, {
+        goal: `Goal ${index}`,
+        items,
+        base_plan_id: latest?.id ?? null,
+        base_version: latest?.version ?? 0,
+      });
+      clock.instant = new Date(originalTime.getTime() + index * 1000);
+      const measurement = await assessments.create(mentor, {
+        enrollment_id: enrollment,
+        rubric_version: 'internal-v1',
+        scores: scores(40 + index),
+        comment: `Measurement ${index}`,
+      });
+      await assessments.publish(mentor, measurement.id, { version: 1 }, randomUUID());
+    }
+    async function reads() {
+      db.queries = 0;
+      const planRows = await plans.list(mentor, enrollment);
+      const planQueries = db.queries;
+      db.queries = 0;
+      const assessmentPage = await assessments.list(mentor, enrollment, 20);
+      const assessmentQueries = db.queries;
+      db.queries = 0;
+      const comparison = await progress.get(student, enrollment, 'internal-v1');
+      const progressQueries = db.queries;
+      return {
+        planRows,
+        assessmentPage,
+        comparison,
+        counts: { planQueries, assessmentQueries, progressQueries },
+      };
+    }
+    await addHistory(0);
+    const small = await reads();
+    for (let i = 1; i < 10; i++) await addHistory(i);
+    const large = await reads();
+    assert.deepEqual(
+      large.counts,
+      small.counts,
+      'History growth must not add one database query per parent row',
+    );
+    assert.equal(large.planRows.length, 10);
+    assert.equal(large.assessmentPage.items.length, 10);
+    assert.ok(
+      large.planRows.every(
+        (plan) => plan.items.length === 1 && plan.items[0]?.objective === items[0]?.objective,
+      ),
+    );
+    assert.ok(large.assessmentPage.items.every((row) => row.scores.length === 4));
+    assert.equal(large.comparison.skills[0]?.baseline, 40);
+    assert.equal(large.comparison.skills[0]?.latest, 49);
+    assert.equal(large.comparison.skills[0]?.delta, 9);
+  } finally {
+    clock.instant = originalTime;
+  }
 });

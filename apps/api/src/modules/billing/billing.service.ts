@@ -21,10 +21,17 @@ export class BillingService {
   ) {}
   create(actor: Actor, input: z.infer<typeof paymentInput>, key: unknown) {
     requireRole(actor, 'admin');
-    return this.idem.execute(actor, 'POST /payment-records', key, input, async (tx) => ({
-      status: 201,
-      body: await this.repo.create(tx, actor, input),
-    }));
+    return this.idem.execute(
+      actor,
+      'POST /payment-records',
+      key,
+      input,
+      async (tx) => ({
+        status: 201,
+        body: await this.repo.create(tx, actor, input),
+      }),
+      () => requireRole(actor, 'admin'),
+    );
   }
   action(
     actor: Actor,
@@ -41,6 +48,7 @@ export class BillingService {
         key,
         input,
         async (tx) => ({ status: 200, body: await this.repo.action(tx, actor, id, input, kind) }),
+        () => requireRole(actor, 'admin'),
       );
     return this.db.transaction(async (tx) => ({
       status: 200,

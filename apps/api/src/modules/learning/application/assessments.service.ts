@@ -59,14 +59,13 @@ export class AssessmentsService {
       after?.id ?? null,
     );
     const result = this.pagination.page(rows, limit, scope);
+    const scores = await this.repo.scoresFor(
+      this.db,
+      result.items.map((row) => row.id),
+    );
     return {
       ...result,
-      items: await Promise.all(
-        result.items.map(async (row) => ({
-          ...row,
-          scores: await this.repo.scores(this.db, row.id),
-        })),
-      ),
+      items: result.items.map((row) => ({ ...row, scores: scores.get(row.id) ?? [] })),
     };
   }
   async create(actor: Actor, input: AssessmentInput) {

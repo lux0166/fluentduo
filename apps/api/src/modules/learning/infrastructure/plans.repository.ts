@@ -20,6 +20,10 @@ export interface PlanItem {
   target_score: number | null;
   target_date: string | null;
 }
+export interface StoredPlanItem extends PlanItem {
+  id: string;
+  sequence_no: number;
+}
 const COLUMNS = 'id,enrollment_id,author_id,revision,goal,status,version,published_at,created_at';
 @Injectable()
 export class PlansRepository {
@@ -52,12 +56,21 @@ export class PlansRepository {
     ).rows;
   }
   async items(sql: SqlClient, id: string) {
-    return (
-      await sql.query<PlanItem & { id: string; sequence_no: number }>(
-        `SELECT id,sequence_no,skill,objective,target_score::float8 AS target_score,to_char(target_date,'YYYY-MM-DD') AS target_date FROM learning_plan_items WHERE plan_id=$1 ORDER BY sequence_no`,
-        [id],
-      )
-    ).rows;
+    return (await this.itemsFor(sql, [id])).get(id) ?? [];
+  }
+  async itemsFor(sql: SqlClient, ids: readonly string[]): Promise<Map<string, StoredPlanItem[]>> {
+    const grouped = new Map<string, StoredPlanItem[]>();
+    if (!ids.length) return grouped;
+    const rows = await sql.query<StoredPlanItem & { plan_id: string }>(
+      `SELECT plan_id,id,sequence_no,skill,objective,target_score::float8 AS target_score,to_char(target_date,'YYYY-MM-DD') AS target_date FROM learning_plan_items WHERE plan_id=ANY($1::uuid[]) ORDER BY plan_id,sequence_no`,
+      [ids],
+    );
+    for (const { plan_id, ...item } of rows.rows) {
+      const items = grouped.get(plan_id) ?? [];
+      items.push(item);
+      grouped.set(plan_id, items);
+    }
+    return grouped;
   }
   async create(
     sql: SqlClient,

@@ -32,7 +32,7 @@ export class Idempotency {
     key: unknown,
     body: unknown,
     work: (tx: Transaction) => Promise<ApiResult>,
-    authorizeReplay?: (tx: Transaction) => Promise<void>,
+    authorizeReplay: (tx: Transaction) => Promise<void> | void,
   ): Promise<ApiResult> {
     const validKey = z.uuid().safeParse(key);
     if (!validKey.success) throw new AppError(422, 'IDEMPOTENCY_KEY_REQUIRED');
@@ -57,7 +57,7 @@ export class Idempotency {
           ).rows[0],
         );
         if (!row.expired) {
-          if (authorizeReplay) await authorizeReplay(tx);
+          await authorizeReplay(tx);
           if (row.request_hash !== hash) throw new AppError(409, 'IDEMPOTENCY_MISMATCH');
           if (!row.response_status) throw new AppError(409, 'REQUEST_IN_PROGRESS');
           return { status: row.response_status, body: row.response_body };

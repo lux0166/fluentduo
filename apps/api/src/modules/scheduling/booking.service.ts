@@ -24,23 +24,32 @@ export class BookingService {
   ) {}
   book(actor: Actor, input: z.infer<typeof bookingInput>, key: unknown) {
     requireRole(actor, 'admin', 'student');
-    return this.idem.execute(actor, 'POST /lessons', key, input, async (tx) => {
-      const enrollment = await enrollmentFor(tx, actor, input.enrollment_id, 'book', true);
-      if (enrollment.status !== 'active') throw new AppError(409, 'INVALID_STATE');
-      const availability = await this.availabilities.lock(tx, input.availability_id);
-      if (!(await this.lessons.activeTeacher(tx, availability.teacher_id)))
-        throw new AppError(409, 'TEACHER_UNAVAILABLE');
-      const now = this.clock.now(),
-        start = new Date(input.starts_at),
-        end = new Date(start.getTime() + LESSON_MS);
-      checkBookingTime(start, now);
-      if (start < new Date(availability.starts_at) || end > new Date(availability.ends_at))
-        throw new AppError(422, 'OUTSIDE_AVAILABILITY');
-      const lesson = await this.lessons.create(tx, enrollment.id, availability.id, start);
-      const credits = await reserveCredit(tx, actor, enrollment.id, lesson.id);
-      await scheduleLessonReminders(tx, lesson, now);
-      await appendAudit(tx, actor, 'lesson.booked', 'lesson', lesson.id);
-      return { status: 201, body: { ...lesson, credits } };
-    });
+    return this.idem.execute(
+      actor,
+      'POST /lessons',
+      key,
+      input,
+      async (tx) => {
+        const enrollment = await enrollmentFor(tx, actor, input.enrollment_id, 'book', true);
+        if (enrollment.status !== 'active') throw new AppError(409, 'INVALID_STATE');
+        const availability = await this.availabilities.lock(tx, input.availability_id);
+        if (!(await this.lessons.activeTeacher(tx, availability.teacher_id)))
+          throw new AppError(409, 'TEACHER_UNAVAILABLE');
+        const now = this.clock.now(),
+          start = new Date(input.starts_at),
+          end = new Date(start.getTime() + LESSON_MS);
+        checkBookingTime(start, now);
+        if (start < new Date(availability.starts_at) || end > new Date(availability.ends_at))
+          throw new AppError(422, 'OUTSIDE_AVAILABILITY');
+        const lesson = await this.lessons.create(tx, enrollment.id, availability.id, start);
+        const credits = await reserveCredit(tx, actor, enrollment.id, lesson.id);
+        await scheduleLessonReminders(tx, lesson, now);
+        await appendAudit(tx, actor, 'lesson.booked', 'lesson', lesson.id);
+        return { status: 201, body: { ...lesson, credits } };
+      },
+      async (tx) => {
+        await enrollmentFor(tx, actor, input.enrollment_id, 'book', true);
+      },
+    );
   }
 }

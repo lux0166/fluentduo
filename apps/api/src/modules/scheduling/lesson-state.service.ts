@@ -43,46 +43,64 @@ export class LessonStateService {
   }
   cancel(actor: Actor, id: string, input: z.infer<typeof cancellationInput>, key: unknown) {
     requireRole(actor, 'admin', 'teacher', 'student');
-    return this.idem.execute(actor, `POST /lessons/${id}/cancellations`, key, input, async (tx) => {
-      const row = await this.lock(tx, actor, id);
-      checkVersion(row.version, input.version);
-      if (row.status !== 'scheduled') throw new AppError(409, 'INVALID_STATE');
-      const center =
-        isAdmin(actor) || (actor.roles.includes('teacher') && row.teacher_id === actor.id);
-      const now = this.clock.now();
-      const kind = cancellationKind(
-        !center,
-        new Date(row.starts_at),
-        now,
-        input.accept_late_charge,
-      );
-      const updated = await this.lessons.cancel(tx, row, input.reason, kind, now);
-      const credits = await settleCredit(tx, actor, row.enrollment_id, row.id, kind);
-      await cancelLessonReminders(tx, row.id);
-      await appendAudit(tx, actor, 'lesson.cancelled', 'lesson', id, {
-        reason: input.reason,
-        policy: kind === 'release' ? 'refundable' : 'late',
-      });
-      return { status: 200, body: { ...updated, credits } };
-    });
+    return this.idem.execute(
+      actor,
+      `POST /lessons/${id}/cancellations`,
+      key,
+      input,
+      async (tx) => {
+        const row = await this.lock(tx, actor, id);
+        checkVersion(row.version, input.version);
+        if (row.status !== 'scheduled') throw new AppError(409, 'INVALID_STATE');
+        const center =
+          isAdmin(actor) || (actor.roles.includes('teacher') && row.teacher_id === actor.id);
+        const now = this.clock.now();
+        const kind = cancellationKind(
+          !center,
+          new Date(row.starts_at),
+          now,
+          input.accept_late_charge,
+        );
+        const updated = await this.lessons.cancel(tx, row, input.reason, kind, now);
+        const credits = await settleCredit(tx, actor, row.enrollment_id, row.id, kind);
+        await cancelLessonReminders(tx, row.id);
+        await appendAudit(tx, actor, 'lesson.cancelled', 'lesson', id, {
+          reason: input.reason,
+          policy: kind === 'release' ? 'refundable' : 'late',
+        });
+        return { status: 200, body: { ...updated, credits } };
+      },
+      async (tx) => {
+        await this.lock(tx, actor, id);
+      },
+    );
   }
   complete(actor: Actor, id: string, input: z.infer<typeof completionInput>, key: unknown) {
     requireRole(actor, 'teacher');
-    return this.idem.execute(actor, `POST /lessons/${id}/completions`, key, input, async (tx) => {
-      const row = await this.lock(tx, actor, id, 'teach');
-      checkVersion(row.version, input.version);
-      if (row.status !== 'scheduled') throw new AppError(409, 'INVALID_STATE');
-      const now = this.clock.now();
-      if (now < new Date(row.ends_at)) throw new AppError(409, 'TOO_EARLY');
-      const updated = await this.lessons.complete(tx, row, input.attendance, now);
-      const credits = await settleCredit(tx, actor, row.enrollment_id, row.id, 'consume');
-      await this.notes.complete(tx, actor, id, input.summary);
-      await cancelLessonReminders(tx, row.id);
-      await appendAudit(tx, actor, 'lesson.completed', 'lesson', id, {
-        attendance: input.attendance,
-      });
-      return { status: 200, body: { ...updated, credits } };
-    });
+    return this.idem.execute(
+      actor,
+      `POST /lessons/${id}/completions`,
+      key,
+      input,
+      async (tx) => {
+        const row = await this.lock(tx, actor, id, 'teach');
+        checkVersion(row.version, input.version);
+        if (row.status !== 'scheduled') throw new AppError(409, 'INVALID_STATE');
+        const now = this.clock.now();
+        if (now < new Date(row.ends_at)) throw new AppError(409, 'TOO_EARLY');
+        const updated = await this.lessons.complete(tx, row, input.attendance, now);
+        const credits = await settleCredit(tx, actor, row.enrollment_id, row.id, 'consume');
+        await this.notes.complete(tx, actor, id, input.summary);
+        await cancelLessonReminders(tx, row.id);
+        await appendAudit(tx, actor, 'lesson.completed', 'lesson', id, {
+          attendance: input.attendance,
+        });
+        return { status: 200, body: { ...updated, credits } };
+      },
+      async (tx) => {
+        await this.lock(tx, actor, id, 'teach');
+      },
+    );
   }
   meeting(actor: Actor, id: string, input: z.infer<typeof meetingInput>) {
     requireRole(actor, 'admin', 'teacher');

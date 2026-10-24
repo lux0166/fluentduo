@@ -16,13 +16,15 @@ export class ProgressService {
   async get(actor: Actor, enrollmentId: string, rubric: string) {
     await enrollmentFor(this.db, actor, enrollmentId);
     const effective = await this.assessments.effective(this.db, enrollmentId, rubric);
-    const measurements = await Promise.all(
-      effective.map(async (row) => ({
-        id: row.id,
-        assessed_at: row.assessed_at,
-        scores: await this.assessments.scores(this.db, row.id),
-      })),
+    const scores = await this.assessments.scoresFor(
+      this.db,
+      effective.map((row) => row.id),
     );
+    const measurements = effective.map((row) => ({
+      id: row.id,
+      assessed_at: row.assessed_at,
+      scores: scores.get(row.id) ?? [],
+    }));
     return {
       enrollment_id: enrollmentId,
       rubric_version: rubric,

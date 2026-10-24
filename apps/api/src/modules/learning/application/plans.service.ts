@@ -29,14 +29,17 @@ export class PlansService {
     if (selected !== null && !['draft', 'published', 'retired'].includes(selected))
       throw new AppError(422, 'INVALID_PLAN_STATUS_FILTER');
     const rows = await this.repo.list(this.db, enrollmentId, selected, publicOnly);
-    return Promise.all(
-      rows.map(async (row) => ({ ...row, items: await this.repo.items(this.db, row.id) })),
+    const items = await this.repo.itemsFor(
+      this.db,
+      rows.map((row) => row.id),
     );
+    return rows.map((row) => ({ ...row, items: items.get(row.id) ?? [] }));
   }
   async create(actor: Actor, enrollmentId: string, input: PlanInput) {
     return this.db.transaction(async (tx) => {
       await enrollmentFor(tx, actor, enrollmentId, 'mentor', true);
       const current = await this.repo.latest(tx, enrollmentId);
+      if ((current?.id ?? null) !== input.base_plan_id) throw new AppError(409, 'VERSION_CONFLICT');
       checkVersion(current?.version ?? 0, input.base_version);
       const id = await this.repo.create(
         tx,

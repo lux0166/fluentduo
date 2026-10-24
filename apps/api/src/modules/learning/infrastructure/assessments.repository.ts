@@ -29,12 +29,21 @@ export class AssessmentsRepository {
     );
   }
   async scores(sql: SqlClient, id: string): Promise<SkillScore[]> {
-    return (
-      await sql.query<SkillScore>(
-        `SELECT skill,score::float8 AS score,rationale FROM assessment_scores WHERE assessment_id=$1 ORDER BY skill`,
-        [id],
-      )
-    ).rows;
+    return (await this.scoresFor(sql, [id])).get(id) ?? [];
+  }
+  async scoresFor(sql: SqlClient, ids: readonly string[]): Promise<Map<string, SkillScore[]>> {
+    const grouped = new Map<string, SkillScore[]>();
+    if (!ids.length) return grouped;
+    const rows = await sql.query<SkillScore & { assessment_id: string }>(
+      `SELECT assessment_id,skill,score::float8 AS score,rationale FROM assessment_scores WHERE assessment_id=ANY($1::uuid[]) ORDER BY assessment_id,skill`,
+      [ids],
+    );
+    for (const { assessment_id, ...score } of rows.rows) {
+      const scores = grouped.get(assessment_id) ?? [];
+      scores.push(score);
+      grouped.set(assessment_id, scores);
+    }
+    return grouped;
   }
   async replaceScores(sql: SqlClient, id: string, scores: readonly SkillScore[]) {
     await sql.query('DELETE FROM assessment_scores WHERE assessment_id=$1', [id]);
