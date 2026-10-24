@@ -42,7 +42,7 @@ export class ProblemFilter implements ExceptionFilter {
     } else if (error instanceof DatabaseError) {
       if (error.code === '23P01') {
         status = 409;
-        code = 'SLOT_CONFLICT';
+        code = error.table === 'teacher_availabilities' ? 'OVERLAP' : 'SLOT_CONFLICT';
       } else if (error.code === '23505') {
         status = 409;
         const name = error.constraint ?? '';

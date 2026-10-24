@@ -441,6 +441,14 @@ test('HTTP parser and unknown routes return bounded problem responses instead of
   assert.equal(missing.headers.get('Content-Type')?.includes('application/problem+json'), true);
 });
 test('slot queries preserve adjacent hours, UTC offset equivalence and midnight boundaries', async () => {
+  const client = await ctx.client(teacher);
+  const overlap = await client.request('POST', '/api/v1/teacher-availabilities', {
+    teacher_id: teacher.id,
+    starts_at: '2026-10-25T09:00:00Z',
+    ends_at: '2026-10-25T10:00:00Z',
+  });
+  assert.equal(overlap.status, 409);
+  assert.equal(objectBody(overlap.body).code, 'OVERLAP');
   const slots = await availability.slots(student, {
     teacher_id: teacher.id,
     from: '2026-10-25T08:00:00Z',
