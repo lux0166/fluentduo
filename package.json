@@ -1,0 +1,48 @@
+{
+  "name": "fluentduo",
+  "version": "0.1.0",
+  "private": true,
+  "overrides": {
+    "multer": "2.5.0"
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=24.22.1 <25",
+    "npm": ">=11 <12"
+  },
+  "scripts": {
+    "dev": "npm run dev -w @fluentduo/api",
+    "build": "npm run build -w @fluentduo/api",
+    "start": "npm run start -w @fluentduo/api",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "lint": "eslint apps/api/src database scripts tests infra/backup --max-warnings 0",
+    "format": "prettier --write apps/api/src database scripts tests *.json *.mjs .github infra",
+    "format:check": "prettier --check apps/api/src database scripts tests *.json *.mjs .github infra",
+    "test": "node --import tsx --test --test-concurrency=1 tests/unit/*.test.ts",
+    "test:integration": "node --env-file-if-exists=.env --import tsx --test --test-concurrency=1 tests/integration/*.test.ts",
+    "db:migrate": "node --env-file-if-exists=.env --import tsx database/migrate.ts",
+    "db:bootstrap-admin": "node --env-file-if-exists=.env --import tsx database/bootstrap-admin.ts",
+    "contracts:export": "node --env-file-if-exists=.env --import tsx scripts/export-contracts.ts",
+    "repo:check": "node scripts/check-repository.mjs",
+    "contracts:check": "node --env-file-if-exists=.env --import tsx scripts/export-contracts.ts --check",
+    "test:load": "node --env-file-if-exists=.env --import tsx tests/load/api-mix.ts",
+    "db:backup": "node --env-file-if-exists=.env --import tsx infra/backup/cli.ts backup",
+    "db:restore-check": "node --env-file-if-exists=.env --import tsx infra/backup/cli.ts restore-check"
+  },
+  "devDependencies": {
+    "@apidevtools/swagger-parser": "13.1.0",
+    "@types/cookie-parser": "1.4.10",
+    "@types/express": "5.0.6",
+    "@types/node": "24.19.2",
+    "@types/pg": "8.23.1",
+    "eslint": "10.13.0",
+    "openapi-typescript": "7.13.0",
+    "prettier": "3.9.10",
+    "tsx": "4.23.15",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.72.0"
+  }
+}

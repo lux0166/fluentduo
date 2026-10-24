@@ -1,0 +1,88 @@
+import { Inject, Injectable } from '@nestjs/common';
+import type { Actor } from '../../../shared/authorization/actor';
+import { Database } from '../../../shared/database/database';
+import type { SqlClient } from '../../../shared/database/database';
+import { Clock } from '../../../shared/clock/clock';
+import { AppError, checkVersion, required } from '../../../shared/errors/app-error';
+import { Idempotency } from '../../../shared/idempotency/idempotency';
+import { enrollmentFor } from '../../academics/academics.public';
+import { appendAudit } from '../../audit/audit.public';
+import { PlansRepository } from '../infrastructure/plans.repository';
+import { planStatusForStudent } from '../domain/learning-policy';
+import type { PlanInput, PlanEdit } from '../presentation/learning-input';
+
+@Injectable()
+export class PlansService {
+  constructor(
+    @Inject(Database) private readonly db: Database,
+    @Inject(Clock) private readonly clock: Clock,
+    @Inject(PlansRepository) private readonly repo: PlansRepository,
+    @Inject(Idempotency) private readonly idem: Idempotency,
+  ) {}
+  private async projection(sql: SqlClient, id: string) {
+    return { ...required(await this.repo.find(sql, id)), items: await this.repo.items(sql, id) };
+  }
+  async list(actor: Actor, enrollmentId: string, status?: string) {
+    const enrollment = await enrollmentFor(this.db, actor, enrollmentId);
+    const publicOnly = !actor.roles.includes('admin') && actor.id !== enrollment.mentor_id;
+    const selected = publicOnly ? planStatusForStudent(status) : (status ?? null);
+    if (selected !== null && !['draft', 'published', 'retired'].includes(selected))
+      throw new AppError(422, 'INVALID_PLAN_STATUS_FILTER');
+    const rows = await this.repo.list(this.db, enrollmentId, selected, publicOnly);
+    return Promise.all(
+      rows.map(async (row) => ({ ...row, items: await this.repo.items(this.db, row.id) })),
+    );
+  }
+  async create(actor: Actor, enrollmentId: string, input: PlanInput) {
+    return this.db.transaction(async (tx) => {
+      await enrollmentFor(tx, actor, enrollmentId, 'mentor', true);
+      const current = await this.repo.latest(tx, enrollmentId);
+      checkVersion(current?.version ?? 0, input.base_version);
+      const id = await this.repo.create(
+        tx,
+        enrollmentId,
+        actor.id,
+        (current?.revision ?? 0) + 1,
+        input.goal,
+      );
+      await this.repo.replaceItems(tx, id, input.items);
+      await appendAudit(tx, actor, 'learning_plan.created', 'learning_plan', id);
+      return this.projection(tx, id);
+    });
+  }
+  async edit(actor: Actor, id: string, input: PlanEdit) {
+    return this.db.transaction(async (tx) => {
+      const prior = required(await this.repo.find(tx, id));
+      await enrollmentFor(tx, actor, prior.enrollment_id, 'mentor', true);
+      const current = required(await this.repo.find(tx, id, true));
+      checkVersion(current.version, input.version);
+      if (current.status !== 'draft') throw new AppError(409, 'IMMUTABLE_PUBLISHED');
+      await this.repo.replaceItems(tx, id, input.items);
+      await this.repo.edit(tx, id, input.goal);
+      await appendAudit(tx, actor, 'learning_plan.updated', 'learning_plan', id);
+      return this.projection(tx, id);
+    });
+  }
+  async publish(actor: Actor, id: string, input: { version: number }, key: unknown) {
+    return this.idem.execute(
+      actor,
+      `POST /learning-plans/${id}/publications`,
+      key,
+      input,
+      async (tx) => {
+        const prior = required(await this.repo.find(tx, id));
+        await enrollmentFor(tx, actor, prior.enrollment_id, 'mentor', true);
+        const current = required(await this.repo.find(tx, id, true));
+        checkVersion(current.version, input.version);
+        if (current.status !== 'draft') throw new AppError(409, 'INVALID_STATE');
+        await this.repo.publish(tx, id, current.enrollment_id, this.clock.now());
+        await appendAudit(tx, actor, 'learning_plan.published', 'learning_plan', id);
+        return { status: 200, body: await this.projection(tx, id) };
+      },
+      async (tx) => {
+        const prior = required(await this.repo.find(tx, id));
+        await enrollmentFor(tx, actor, prior.enrollment_id, 'mentor', true);
+      },
+    );
+  }
+}

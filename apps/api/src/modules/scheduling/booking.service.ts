@@ -1,0 +1,54 @@
+import { Inject, Injectable } from '@nestjs/common';
+import type { z } from 'zod';
+import type { Actor } from '../../shared/authorization/actor';
+import { requireRole } from '../../shared/authorization/actor';
+import { Clock } from '../../shared/clock/clock';
+import { Idempotency } from '../../shared/idempotency/idempotency';
+import { AppError } from '../../shared/errors/app-error';
+import { enrollmentFor } from '../academics/academics.public';
+import { reserveCredit } from '../billing/billing.public';
+import { appendAudit } from '../audit/audit.public';
+import { scheduleLessonReminders } from '../notifications/notifications.public';
+import { AvailabilityRepository } from './availability.repository';
+import { LessonRepository } from './lesson.repository';
+import { checkBookingTime, LESSON_MS } from './scheduling.policy';
+import type { bookingInput } from './scheduling.dto';
+
+@Injectable()
+export class BookingService {
+  constructor(
+    @Inject(Idempotency) private readonly idem: Idempotency,
+    @Inject(Clock) private readonly clock: Clock,
+    @Inject(AvailabilityRepository) private readonly availabilities: AvailabilityRepository,
+    @Inject(LessonRepository) private readonly lessons: LessonRepository,
+  ) {}
+  book(actor: Actor, input: z.infer<typeof bookingInput>, key: unknown) {
+    requireRole(actor, 'admin', 'student');
+    return this.idem.execute(actor, 'POST /lessons', key, input, async (tx) => {
+      const enrollment = await enrollmentFor(tx, actor, input.enrollment_id, 'book', true);
+      if (enrollment.status !== 'active') throw new AppError(409, 'INVALID_STATE');
+      const availability = await this.availabilities.lock(tx, input.availability_id);
+      if (!(await this.lessons.activeTeacher(tx, availability.teacher_id)))
+        throw new AppError(409, 'TEACHER_UNAVAILABLE');
+      const now = this.clock.now(),
+        start = new Date(input.starts_at),
+        end = new Date(start.getTime() + LESSON_MS);
+      checkBookingTime(start, now);
+      if (start < new Date(availability.starts_at) || end > new Date(availability.ends_at))
+        throw new AppError(422, 'OUTSIDE_AVAILABILITY');
+      const lesson = await this.lessons.create(
+        tx,
+        enrollment.id,
+        enrollment.student_id,
+        availability.teacher_id,
+        availability.id,
+        start,
+        end,
+      );
+      const credits = await reserveCredit(tx, actor, enrollment.id, lesson.id);
+      await scheduleLessonReminders(tx, lesson, now);
+      await appendAudit(tx, actor, 'lesson.booked', 'lesson', lesson.id);
+      return { status: 201, body: { ...lesson, credits } };
+    });
+  }
+}

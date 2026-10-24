@@ -1,0 +1,49 @@
+# Dependency/build/test output
+node_modules/
+dist/
+build/
+coverage/
+*.tsbuildinfo
+.vite/
+test-results/
+playwright-report/
+
+# Local environment and credentials
+.env
+.env.*
+!.env.example
+!.env.*.example
+*.pem
+*.key
+*.p12
+*.pfx
+.secrets/
+
+# Runtime data and raw backups; SQL migrations are deliberately tracked
+.data/
+backups/
+*.dump
+*.backup
+*.encrypted
+*.enc
+*.log
+
+# Per-machine files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.example.json
+
+# Local planning/report files must never be published to GitHub
+plan/
+tasks/
+docs/
+BaoCao/
+*.[mM][dD]
+*.[dD][oO][cC]
+*.[dD][oO][cC][xX]
+*.[pP][dD][fF]
+*.[pP][pP][tT][xX]
+.gitkeep

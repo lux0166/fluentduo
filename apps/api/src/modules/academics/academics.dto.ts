@@ -1,0 +1,34 @@
+import { z } from 'zod';
+import { id, pageInput, text, version } from '../../bootstrap/input';
+
+export const courseInput = z
+  .object({
+    code: text(40),
+    title: text(200),
+    package_units: z.number().int().min(1).max(1000),
+    price_vnd: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+  })
+  .strict();
+export const courseQuery = pageInput.extend({ status: z.enum(['active', 'inactive']).optional() });
+export const enrollmentInput = z.object({ student_id: id, mentor_id: id, course_id: id }).strict();
+export const enrollmentQuery = pageInput.extend({
+  student_id: id.optional(),
+  status: z.enum(['active', 'paused', 'closed']).optional(),
+});
+export const enrollmentPatch = z
+  .object({
+    status: z.enum(['active', 'paused', 'closed']).optional(),
+    mentor_id: id.optional(),
+    version,
+    reason: text(1000),
+  })
+  .strict()
+  .refine((v) => v.status !== undefined || v.mentor_id !== undefined);
+export const studentPatch = z
+  .object({
+    contact: z.string().trim().max(300).nullable().optional(),
+    target_description: z.string().trim().max(2000).optional(),
+    version,
+  })
+  .strict()
+  .refine((v) => v.contact !== undefined || v.target_description !== undefined);

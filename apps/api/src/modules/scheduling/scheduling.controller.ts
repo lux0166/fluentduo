@@ -1,0 +1,147 @@
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Headers,
+  HttpCode,
+  Inject,
+  Param,
+  Patch,
+  Post,
+  Query,
+  Req,
+  Res,
+} from '@nestjs/common';
+import { ApiCookieAuth, ApiTags } from '@nestjs/swagger';
+import type { Response } from 'express';
+import { ApiInput, ApiOutput, ApiQueryInput, id, parse } from '../../bootstrap/input';
+import { actorFrom } from '../../shared/authorization/actor';
+import type { AuthRequest } from '../../shared/authorization/actor';
+import { z } from 'zod';
+import {
+  pageOf,
+  availabilityOutput,
+  slotOutput,
+  lessonOutput,
+  lessonWithCreditsOutput,
+} from '../../bootstrap/output-schemas';
+import { Clock } from '../../shared/clock/clock';
+import { RequestThrottle } from '../../shared/authorization/request-throttle';
+import { AvailabilityService } from './availability.service';
+import { BookingService } from './booking.service';
+import { LessonStateService } from './lesson-state.service';
+import { LessonQueryService } from './lesson-query.service';
+import {
+  availabilityDelete,
+  availabilityInput,
+  availabilityPatch,
+  slotQuery,
+  bookingInput,
+  cancellationInput,
+  completionInput,
+  meetingInput,
+  lessonQuery,
+} from './scheduling.dto';
+
+@ApiTags('Scheduling')
+@ApiCookieAuth()
+@Controller()
+export class SchedulingController {
+  private readonly bookingRequests = new RequestThrottle(10, 60_000);
+  constructor(
+    @Inject(Clock) private readonly clock: Clock,
+    @Inject(AvailabilityService) private readonly availabilities: AvailabilityService,
+    @Inject(BookingService) private readonly booking: BookingService,
+    @Inject(LessonStateService) private readonly state: LessonStateService,
+    @Inject(LessonQueryService) private readonly lessons: LessonQueryService,
+  ) {}
+  @Post('teacher-availabilities')
+  @ApiInput(availabilityInput)
+  @ApiOutput(availabilityOutput, 201)
+  create(@Req() r: AuthRequest, @Body() b: unknown) {
+    return this.availabilities.create(actorFrom(r), parse(availabilityInput, b));
+  }
+  @Patch('teacher-availabilities/:id')
+  @ApiInput(availabilityPatch)
+  @ApiOutput(availabilityOutput)
+  patch(@Req() r: AuthRequest, @Param('id') raw: string, @Body() b: unknown) {
+    return this.availabilities.patch(actorFrom(r), parse(id, raw), parse(availabilityPatch, b));
+  }
+  @Delete('teacher-availabilities/:id') @HttpCode(204) @ApiInput(availabilityDelete) async remove(
+    @Req() r: AuthRequest,
+    @Param('id') raw: string,
+    @Body() b: unknown,
+  ) {
+    await this.availabilities.remove(
+      actorFrom(r),
+      parse(id, raw),
+      parse(availabilityDelete, b).version,
+    );
+  }
+  @Get('lesson-slots') @ApiQueryInput(slotQuery) @ApiOutput(z.array(slotOutput)) slots(
+    @Req() r: AuthRequest,
+    @Query() q: unknown,
+  ) {
+    return this.availabilities.slots(actorFrom(r), parse(slotQuery, q));
+  }
+  @Post('lessons') @ApiInput(bookingInput) @ApiOutput(lessonWithCreditsOutput, 201) async book(
+    @Req() r: AuthRequest,
+    @Body() b: unknown,
+    @Headers('idempotency-key') key: unknown,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const actor = actorFrom(r);
+    const now = this.clock.now().getTime();
+    this.bookingRequests.check(actor.id, now);
+    this.bookingRequests.record(actor.id, now);
+    const out = await this.booking.book(actor, parse(bookingInput, b), key);
+    res.status(out.status);
+    return out.body;
+  }
+  @Get('lessons') @ApiQueryInput(lessonQuery) @ApiOutput(pageOf(lessonOutput)) list(
+    @Req() r: AuthRequest,
+    @Query() q: unknown,
+  ) {
+    return this.lessons.list(actorFrom(r), parse(lessonQuery, q));
+  }
+  @Get('lessons/:id') @ApiOutput(lessonOutput) detail(
+    @Req() r: AuthRequest,
+    @Param('id') raw: string,
+  ) {
+    return this.lessons.detail(actorFrom(r), parse(id, raw));
+  }
+  @Post('lessons/:id/cancellations')
+  @HttpCode(200)
+  @ApiInput(cancellationInput)
+  @ApiOutput(lessonWithCreditsOutput)
+  async cancel(
+    @Req() r: AuthRequest,
+    @Param('id') raw: string,
+    @Body() b: unknown,
+    @Headers('idempotency-key') key: unknown,
+  ) {
+    return (await this.state.cancel(actorFrom(r), parse(id, raw), parse(cancellationInput, b), key))
+      .body;
+  }
+  @Post('lessons/:id/completions')
+  @HttpCode(200)
+  @ApiInput(completionInput)
+  @ApiOutput(lessonWithCreditsOutput)
+  async complete(
+    @Req() r: AuthRequest,
+    @Param('id') raw: string,
+    @Body() b: unknown,
+    @Headers('idempotency-key') key: unknown,
+  ) {
+    return (await this.state.complete(actorFrom(r), parse(id, raw), parse(completionInput, b), key))
+      .body;
+  }
+  @Patch('lessons/:id/meeting-link') @ApiInput(meetingInput) @ApiOutput(lessonOutput) meeting(
+    @Req() r: AuthRequest,
+    @Param('id') raw: string,
+    @Body() b: unknown,
+  ) {
+    return this.state.meeting(actorFrom(r), parse(id, raw), parse(meetingInput, b));
+  }
+}

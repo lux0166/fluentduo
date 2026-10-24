@@ -1,0 +1,14 @@
+node_modules
+**/node_modules
+**/dist
+.git
+.data
+.env
+.env.*
+plan
+tasks
+docs
+BaoCao
+**/*.md
+**/*.docx
+coverage

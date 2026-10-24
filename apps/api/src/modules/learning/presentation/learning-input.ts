@@ -1,0 +1,95 @@
+import { z } from 'zod';
+import { id, instant, text, version } from '../../../bootstrap/input';
+import { CURRENT_RUBRIC, SKILLS } from '../domain/learning-policy';
+
+const score = z.number().min(0).max(100).multipleOf(0.01);
+const scores = z
+  .array(
+    z
+      .object({ skill: z.enum(SKILLS), score, rationale: z.string().trim().max(2000).default('') })
+      .strict(),
+  )
+  .max(4);
+export const noteInput = z
+  .object({
+    summary: text(5000),
+    strengths: z.string().trim().max(5000).default(''),
+    improvements: z.string().trim().max(5000).default(''),
+    version: z.number().int().min(0).max(2147483647),
+  })
+  .strict();
+export const assessmentInput = z
+  .object({
+    enrollment_id: id,
+    lesson_id: id.optional(),
+    rubric_version: z.literal(CURRENT_RUBRIC),
+    scores,
+    comment: z.string().trim().max(5000).default(''),
+  })
+  .strict();
+export const assessmentEdit = z
+  .object({ scores, comment: z.string().trim().max(5000).default(''), version })
+  .strict();
+export const correctionInput = z
+  .object({ reason: text(2000), scores, comment: z.string().trim().max(5000).default('') })
+  .strict();
+export const publicationInput = z.object({ version }).strict();
+const planItem = z
+  .object({
+    skill: z.enum(SKILLS),
+    objective: text(2000),
+    target_score: score.nullable().default(null),
+    target_date: z.iso.date().nullable().default(null),
+  })
+  .strict();
+export const planInput = z
+  .object({
+    goal: text(5000),
+    items: z.array(planItem).min(1).max(100),
+    base_version: z.number().int().min(0).max(2147483647),
+  })
+  .strict();
+export const planEdit = z
+  .object({ goal: text(5000), items: z.array(planItem).min(1).max(100), version })
+  .strict();
+export const assignmentInput = z
+  .object({
+    enrollment_id: id,
+    lesson_id: id.optional(),
+    title: text(250),
+    instructions: text(10000),
+    due_at: instant,
+  })
+  .strict();
+export const submissionInput = z
+  .object({
+    answer_text: text(20000),
+    answer_url: z
+      .url({ protocol: /^https$/ })
+      .max(2000)
+      .nullable()
+      .default(null),
+    version: z.number().int().min(0).max(2147483647),
+  })
+  .strict();
+export const reviewInput = z.object({ score, feedback: text(5000), version }).strict();
+export const enrollmentQuery = z
+  .object({
+    enrollment_id: id,
+    limit: z.coerce.number().int().min(1).max(100).default(20),
+    cursor: z.string().max(1500).optional(),
+  })
+  .strict();
+export const planQuery = z.object({ status: z.string().max(30).optional() }).strict();
+export const progressQuery = z
+  .object({ rubric_version: z.literal(CURRENT_RUBRIC).default(CURRENT_RUBRIC) })
+  .strict();
+export type NoteInput = z.infer<typeof noteInput>;
+export type AssessmentInput = z.infer<typeof assessmentInput>;
+export type AssessmentEdit = z.infer<typeof assessmentEdit>;
+export type CorrectionInput = z.infer<typeof correctionInput>;
+export type PlanInput = z.infer<typeof planInput>;
+export type PlanEdit = z.infer<typeof planEdit>;
+export type AssignmentInput = z.infer<typeof assignmentInput>;
+export type SubmissionInput = z.infer<typeof submissionInput>;
+export type ReviewInput = z.infer<typeof reviewInput>;

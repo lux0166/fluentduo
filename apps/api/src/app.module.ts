@@ -1,0 +1,87 @@
+import { Module } from '@nestjs/common';
+import type { DynamicModule } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
+import { AppConfig } from './shared/config/app-config';
+import { Clock } from './shared/clock/clock';
+import { Database } from './shared/database/database';
+import { Pagination } from './shared/database/pagination';
+import { Idempotency } from './shared/idempotency/idempotency';
+import { SessionGuard } from './shared/authorization/session.guard';
+import { HealthController } from './bootstrap/health.controller';
+import { AuthController } from './modules/identity/presentation/auth.controller';
+import { UserController } from './modules/identity/presentation/user.controller';
+import { PasswordHasher } from './modules/identity/application/password-hasher';
+import { SessionService } from './modules/identity/application/session.service';
+import { CsrfService } from './modules/identity/application/csrf.service';
+import { UserService } from './modules/identity/application/user.service';
+import { SessionRepository } from './modules/identity/infrastructure/session.repository';
+import { UserRepository } from './modules/identity/infrastructure/user.repository';
+import { AcademicsController } from './modules/academics/academics.controller';
+import { AcademicsService } from './modules/academics/academics.service';
+import { AcademicsRepository } from './modules/academics/academics.repository';
+import { BillingController } from './modules/billing/billing.controller';
+import { BillingService } from './modules/billing/billing.service';
+import { BillingRepository } from './modules/billing/billing.repository';
+import { SchedulingController } from './modules/scheduling/scheduling.controller';
+import { AvailabilityService } from './modules/scheduling/availability.service';
+import { AvailabilityRepository } from './modules/scheduling/availability.repository';
+import { LessonRepository } from './modules/scheduling/lesson.repository';
+import { BookingService } from './modules/scheduling/booking.service';
+import { LessonStateService } from './modules/scheduling/lesson-state.service';
+import { LessonQueryService } from './modules/scheduling/lesson-query.service';
+import { LEARNING_CONTROLLERS, LEARNING_PROVIDERS } from './modules/learning/learning.module';
+import { NotificationsController } from './modules/notifications/notifications.controller';
+import { NotificationsService } from './modules/notifications/notifications.service';
+import { NotificationsRepository } from './modules/notifications/infrastructure/notifications.repository';
+import { AuditController } from './modules/audit/audit.controller';
+import { AuditService } from './modules/audit/audit.service';
+import { AuditRepository } from './modules/audit/infrastructure/audit.repository';
+
+@Module({})
+export class AppModule {
+  static register(config: AppConfig, clock: Clock): DynamicModule {
+    return {
+      module: AppModule,
+      controllers: [
+        HealthController,
+        AuthController,
+        UserController,
+        AcademicsController,
+        BillingController,
+        SchedulingController,
+        ...LEARNING_CONTROLLERS,
+        NotificationsController,
+        AuditController,
+      ],
+      providers: [
+        { provide: AppConfig, useValue: config },
+        { provide: Clock, useValue: clock },
+        Database,
+        Pagination,
+        Idempotency,
+        PasswordHasher,
+        SessionRepository,
+        UserRepository,
+        SessionService,
+        CsrfService,
+        UserService,
+        AcademicsService,
+        AcademicsRepository,
+        BillingService,
+        BillingRepository,
+        AvailabilityService,
+        AvailabilityRepository,
+        LessonRepository,
+        BookingService,
+        LessonStateService,
+        LessonQueryService,
+        ...LEARNING_PROVIDERS,
+        NotificationsService,
+        NotificationsRepository,
+        AuditService,
+        AuditRepository,
+        { provide: APP_GUARD, useClass: SessionGuard },
+      ],
+    };
+  }
+}

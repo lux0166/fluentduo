@@ -1,0 +1,96 @@
+import { Injectable } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import type { SqlClient } from '../../shared/database/database';
+import type { Actor } from '../../shared/authorization/actor';
+import { isAdmin } from '../../shared/authorization/actor';
+import { AppError, required } from '../../shared/errors/app-error';
+import { appendAudit } from '../audit/audit.public';
+
+export interface Availability {
+  id: string;
+  teacher_id: string;
+  starts_at: Date;
+  ends_at: Date;
+  version: number;
+}
+const COLUMNS = 'id,teacher_id,starts_at,ends_at,version';
+@Injectable()
+export class AvailabilityRepository {
+  async lock(sql: SqlClient, id: string): Promise<Availability> {
+    return required(
+      (
+        await sql.query<Availability>(
+          `SELECT ${COLUMNS} FROM teacher_availabilities WHERE id=$1 FOR UPDATE`,
+          [id],
+        )
+      ).rows[0],
+    );
+  }
+  async create(tx: SqlClient, actor: Actor, teacherId: string, start: Date, end: Date) {
+    const teacher = await tx.query(
+      `SELECT p.user_id FROM teacher_profiles p JOIN users u ON p.user_id=u.id WHERE p.user_id=$1 AND u.status='active'`,
+      [teacherId],
+    );
+    if (!teacher.rowCount) throw new AppError(404, 'NOT_FOUND');
+    const row = required(
+      (
+        await tx.query<Availability>(
+          `INSERT INTO teacher_availabilities(id,teacher_id,starts_at,ends_at) VALUES($1,$2,$3,$4) RETURNING ${COLUMNS}`,
+          [randomUUID(), teacherId, start, end],
+        )
+      ).rows[0],
+    );
+    await appendAudit(tx, actor, 'availability.created', 'availability', row.id);
+    return row;
+  }
+  assertOwner(actor: Actor, row: Availability): void {
+    if (!isAdmin(actor) && !(actor.roles.includes('teacher') && actor.id === row.teacher_id))
+      throw new AppError(404, 'NOT_FOUND');
+  }
+  async patch(tx: SqlClient, actor: Actor, row: Availability, start: Date, end: Date) {
+    const conflict = await tx.query(
+      `SELECT id FROM lessons WHERE availability_id=$1 AND status<>'cancelled' AND (starts_at<$2 OR ends_at>$3) LIMIT 1`,
+      [row.id, start, end],
+    );
+    if (conflict.rowCount) throw new AppError(409, 'CONTAINS_LESSONS');
+    const updated = required(
+      (
+        await tx.query<Availability>(
+          `UPDATE teacher_availabilities SET starts_at=$2,ends_at=$3,version=version+1 WHERE id=$1 RETURNING ${COLUMNS}`,
+          [row.id, start, end],
+        )
+      ).rows[0],
+    );
+    await appendAudit(tx, actor, 'availability.updated', 'availability', row.id);
+    return updated;
+  }
+  async remove(tx: SqlClient, actor: Actor, row: Availability) {
+    if (
+      (await tx.query('SELECT id FROM lessons WHERE availability_id=$1 LIMIT 1', [row.id])).rowCount
+    )
+      throw new AppError(409, 'CONTAINS_LESSONS');
+    await tx.query('DELETE FROM teacher_availabilities WHERE id=$1', [row.id]);
+    await appendAudit(tx, actor, 'availability.deleted', 'availability', row.id);
+  }
+  async slots(
+    sql: SqlClient,
+    actor: Actor,
+    teacherId: string,
+    from: Date,
+    to: Date,
+    earliest: Date,
+    latest: Date,
+  ) {
+    return (
+      await sql.query<{
+        availability_id: string;
+        teacher_id: string;
+        starts_at: Date;
+        ends_at: Date;
+      }>(
+        `SELECT a.id AS availability_id,a.teacher_id,s AS starts_at,s+INTERVAL '60 minutes' AS ends_at FROM teacher_availabilities a CROSS JOIN LATERAL generate_series(a.starts_at,a.ends_at-INTERVAL '60 minutes',INTERVAL '60 minutes') s WHERE a.teacher_id=$1 AND a.ends_at>$2 AND a.starts_at<$3 AND s >= $2 AND s+INTERVAL '60 minutes'<=$3 AND s>=$4 AND s<=$5 AND EXISTS(SELECT 1 FROM users u WHERE u.id=a.teacher_id AND u.status='active') AND NOT EXISTS(SELECT 1 FROM lessons l WHERE l.status<>'cancelled' AND (l.teacher_id=$1 OR (l.student_id=$6 AND $7)) AND tstzrange(l.starts_at,l.ends_at,'[)') && tstzrange(s,s+INTERVAL '60 minutes','[)')) ORDER BY s,a.id LIMIT 1000`,
+        [teacherId, from, to, earliest, latest, actor.id, actor.roles.includes('student')],
+      )
+    ).rows;
+  }
+}

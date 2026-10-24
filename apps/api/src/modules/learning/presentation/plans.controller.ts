@@ -1,0 +1,67 @@
+import {
+  Body,
+  Controller,
+  Get,
+  Headers,
+  Inject,
+  Param,
+  Patch,
+  Post,
+  Query,
+  Req,
+  Res,
+} from '@nestjs/common';
+import { ApiCookieAuth, ApiHeader, ApiTags } from '@nestjs/swagger';
+import type { Response } from 'express';
+import { ApiInput, ApiOutput, ApiQueryInput, id, parse } from '../../../bootstrap/input';
+import { z } from 'zod';
+import { planOutput } from '../../../bootstrap/output-schemas';
+import { actorFrom } from '../../../shared/authorization/actor';
+import type { AuthRequest } from '../../../shared/authorization/actor';
+import { PlansService } from '../application/plans.service';
+import { planEdit, planInput, planQuery, publicationInput } from './learning-input';
+
+@ApiTags('Learning plans')
+@ApiCookieAuth()
+@Controller()
+export class PlansController {
+  constructor(@Inject(PlansService) private readonly plans: PlansService) {}
+  @ApiQueryInput(planQuery)
+  @ApiOutput(z.array(planOutput))
+  @Get('enrollments/:id/learning-plans')
+  list(@Req() req: AuthRequest, @Param('id') enrollmentId: string, @Query() query: unknown) {
+    return this.plans.list(actorFrom(req), parse(id, enrollmentId), parse(planQuery, query).status);
+  }
+  @Post('enrollments/:id/learning-plans')
+  @ApiInput(planInput)
+  @ApiOutput(planOutput, 201)
+  create(@Req() req: AuthRequest, @Param('id') enrollmentId: string, @Body() body: unknown) {
+    return this.plans.create(actorFrom(req), parse(id, enrollmentId), parse(planInput, body));
+  }
+  @Patch('learning-plans/:id')
+  @ApiInput(planEdit)
+  @ApiOutput(planOutput)
+  edit(@Req() req: AuthRequest, @Param('id') planId: string, @Body() body: unknown) {
+    return this.plans.edit(actorFrom(req), parse(id, planId), parse(planEdit, body));
+  }
+  @Post('learning-plans/:id/publications')
+  @ApiInput(publicationInput)
+  @ApiHeader({ name: 'Idempotency-Key', required: true })
+  @ApiOutput(planOutput)
+  async publish(
+    @Req() req: AuthRequest,
+    @Param('id') planId: string,
+    @Body() body: unknown,
+    @Headers('idempotency-key') key: unknown,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const result = await this.plans.publish(
+      actorFrom(req),
+      parse(id, planId),
+      parse(publicationInput, body),
+      key,
+    );
+    response.status(result.status);
+    return result.body;
+  }
+}

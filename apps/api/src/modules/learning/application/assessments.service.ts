@@ -1,0 +1,151 @@
+import { Inject, Injectable } from '@nestjs/common';
+import type { Actor } from '../../../shared/authorization/actor';
+import { Database } from '../../../shared/database/database';
+import { Pagination } from '../../../shared/database/pagination';
+import type { SqlClient, Transaction } from '../../../shared/database/database';
+import { Clock } from '../../../shared/clock/clock';
+import { AppError, checkVersion, required } from '../../../shared/errors/app-error';
+import { Idempotency } from '../../../shared/idempotency/idempotency';
+import { enrollmentFor } from '../../academics/academics.public';
+import { lessonInEnrollment } from '../../scheduling/scheduling.public';
+import { appendAudit } from '../../audit/audit.public';
+import { AssessmentsRepository } from '../infrastructure/assessments.repository';
+import type {
+  AssessmentInput,
+  AssessmentEdit,
+  CorrectionInput,
+} from '../presentation/learning-input';
+import { validateScores } from '../domain/learning-policy';
+
+@Injectable()
+export class AssessmentsService {
+  constructor(
+    @Inject(Database) private readonly db: Database,
+    @Inject(Clock) private readonly clock: Clock,
+    @Inject(AssessmentsRepository) private readonly repo: AssessmentsRepository,
+    @Inject(Idempotency) private readonly idem: Idempotency,
+    @Inject(Pagination) private readonly pagination: Pagination,
+  ) {}
+  private async projection(sql: SqlClient, id: string) {
+    return { ...required(await this.repo.find(sql, id)), scores: await this.repo.scores(sql, id) };
+  }
+  private async writable(tx: Transaction, actor: Actor, id: string) {
+    const existing = required(await this.repo.find(tx, id));
+    await enrollmentFor(tx, actor, existing.enrollment_id, 'mentor', true);
+    return required(await this.repo.find(tx, id, true));
+  }
+  async get(actor: Actor, id: string) {
+    const row = required(await this.repo.find(this.db, id));
+    const enrollment = await enrollmentFor(this.db, actor, row.enrollment_id);
+    if (
+      row.status === 'draft' &&
+      actor.id !== enrollment.mentor_id &&
+      !actor.roles.includes('admin')
+    )
+      throw new AppError(404, 'NOT_FOUND');
+    return this.projection(this.db, id);
+  }
+  async list(actor: Actor, enrollmentId: string, limit: number, cursor?: string) {
+    const enrollment = await enrollmentFor(this.db, actor, enrollmentId);
+    const drafts = actor.id === enrollment.mentor_id || actor.roles.includes('admin');
+    const scope = `assessments:${enrollmentId}:${drafts}`;
+    const after = this.pagination.read(cursor, scope);
+    const rows = await this.repo.list(
+      this.db,
+      enrollmentId,
+      drafts,
+      limit + 1,
+      after?.created_at ?? null,
+      after?.id ?? null,
+    );
+    const result = this.pagination.page(rows, limit, scope);
+    return {
+      ...result,
+      items: await Promise.all(
+        result.items.map(async (row) => ({
+          ...row,
+          scores: await this.repo.scores(this.db, row.id),
+        })),
+      ),
+    };
+  }
+  async create(actor: Actor, input: AssessmentInput) {
+    validateScores(input.scores);
+    return this.db.transaction(async (tx) => {
+      await enrollmentFor(tx, actor, input.enrollment_id, 'mentor', true);
+      if (input.lesson_id) {
+        await lessonInEnrollment(tx, input.enrollment_id, input.lesson_id);
+      }
+      const id = await this.repo.create(tx, {
+        ...input,
+        lesson_id: input.lesson_id ?? null,
+        assessor_id: actor.id,
+        assessed_at: this.clock.now(),
+      });
+      await this.repo.replaceScores(tx, id, input.scores);
+      await appendAudit(tx, actor, 'assessment.created', 'assessment', id);
+      return this.projection(tx, id);
+    });
+  }
+  async edit(actor: Actor, id: string, input: AssessmentEdit) {
+    validateScores(input.scores);
+    return this.db.transaction(async (tx) => {
+      const current = await this.writable(tx, actor, id);
+      checkVersion(current.version, input.version);
+      if (current.status !== 'draft') throw new AppError(409, 'IMMUTABLE_PUBLISHED');
+      await this.repo.replaceScores(tx, id, input.scores);
+      await this.repo.edit(tx, id, input.comment);
+      await appendAudit(tx, actor, 'assessment.updated', 'assessment', id);
+      return this.projection(tx, id);
+    });
+  }
+  async publish(actor: Actor, id: string, input: { version: number }, key: unknown) {
+    return this.idem.execute(
+      actor,
+      `POST /assessments/${id}/publications`,
+      key,
+      input,
+      async (tx) => {
+        const current = await this.writable(tx, actor, id);
+        checkVersion(current.version, input.version);
+        if (current.status !== 'draft') throw new AppError(409, 'INVALID_STATE');
+        validateScores(await this.repo.scores(tx, id), true);
+        if (current.supersedes_id) {
+          const parent = required(await this.repo.find(tx, current.supersedes_id, true));
+          if (parent.status !== 'published' || (await this.repo.hasSuccessor(tx, parent.id, true)))
+            throw new AppError(409, 'ALREADY_SUPERSEDED');
+        }
+        await this.repo.publish(tx, id, this.clock.now());
+        await appendAudit(tx, actor, 'assessment.published', 'assessment', id);
+        return { status: 200, body: await this.projection(tx, id) };
+      },
+      async (tx) => {
+        const prior = required(await this.repo.find(tx, id));
+        await enrollmentFor(tx, actor, prior.enrollment_id, 'mentor', true);
+      },
+    );
+  }
+  async correct(actor: Actor, id: string, input: CorrectionInput) {
+    validateScores(input.scores);
+    return this.db.transaction(async (tx) => {
+      const current = await this.writable(tx, actor, id);
+      if (current.status !== 'published') throw new AppError(409, 'INVALID_STATE');
+      if (await this.repo.hasSuccessor(tx, id)) throw new AppError(409, 'ALREADY_SUPERSEDED');
+      const replacementId = await this.repo.create(tx, {
+        enrollment_id: current.enrollment_id,
+        lesson_id: current.lesson_id,
+        assessor_id: actor.id,
+        rubric_version: current.rubric_version,
+        assessed_at: current.assessed_at,
+        comment: input.comment,
+        supersedes_id: id,
+        correction_reason: input.reason,
+      });
+      await this.repo.replaceScores(tx, replacementId, input.scores);
+      await appendAudit(tx, actor, 'assessment.correction_created', 'assessment', replacementId, {
+        supersedes_id: id,
+      });
+      return this.projection(tx, replacementId);
+    });
+  }
+}

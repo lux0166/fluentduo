@@ -1,0 +1,85 @@
+import { Injectable } from '@nestjs/common';
+import type { SqlClient } from '../../../shared/database/database';
+
+export interface Notification {
+  id: string;
+  lesson_id: string | null;
+  title: string;
+  body: string;
+  due_at: Date;
+  status: 'pending' | 'delivered' | 'read' | 'cancelled';
+  delivered_at: Date | null;
+  read_at: Date | null;
+  created_at: string;
+}
+export interface DueNotification {
+  id: string;
+  lesson_id: string | null;
+}
+const COLUMNS = `id,lesson_id,title,body,due_at,status,delivered_at,read_at,to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at`;
+@Injectable()
+export class NotificationsRepository {
+  async list(
+    sql: SqlClient,
+    userId: string,
+    limit: number,
+    cursor: { id: string; created_at: string } | null,
+  ) {
+    return (
+      await sql.query<Notification>(
+        `SELECT ${COLUMNS} FROM notifications WHERE user_id=$1 AND status IN ('delivered','read') AND ($2::timestamptz IS NULL OR (created_at,id)<($2,$3::uuid)) ORDER BY created_at DESC,id DESC LIMIT $4`,
+        [userId, cursor?.created_at ?? null, cursor?.id ?? null, limit],
+      )
+    ).rows;
+  }
+  async markRead(sql: SqlClient, userId: string, id: string, now: Date) {
+    return (
+      (
+        await sql.query(
+          `UPDATE notifications SET status='read',read_at=COALESCE(read_at,$3) WHERE id=$1 AND user_id=$2 AND status IN ('delivered','read')`,
+          [id, userId, now],
+        )
+      ).rowCount === 1
+    );
+  }
+  async candidates(sql: SqlClient, now: Date, limit: number) {
+    return (
+      await sql.query<DueNotification>(
+        `SELECT id,lesson_id FROM notifications WHERE status='pending' AND due_at<=$1 ORDER BY due_at,id LIMIT $2`,
+        [now, limit],
+      )
+    ).rows;
+  }
+  async lockLesson(sql: SqlClient, id: string) {
+    return (
+      (
+        await sql.query<{ status: string; starts_at: Date }>(
+          'SELECT status,starts_at FROM lessons WHERE id=$1 FOR UPDATE SKIP LOCKED',
+          [id],
+        )
+      ).rows[0] ?? null
+    );
+  }
+  async claim(sql: SqlClient, id: string, now: Date) {
+    return (
+      (
+        await sql.query<DueNotification>(
+          `SELECT id,lesson_id FROM notifications WHERE id=$1 AND status='pending' AND due_at<=$2 FOR UPDATE SKIP LOCKED`,
+          [id, now],
+        )
+      ).rows[0] ?? null
+    );
+  }
+  async deliver(sql: SqlClient, id: string, now: Date) {
+    await sql.query(
+      "UPDATE notifications SET status='delivered',delivered_at=$2 WHERE id=$1 AND status='pending'",
+      [id, now],
+    );
+  }
+  async cancel(sql: SqlClient, id: string) {
+    await sql.query(
+      "UPDATE notifications SET status='cancelled' WHERE id=$1 AND status='pending'",
+      [id],
+    );
+  }
+}

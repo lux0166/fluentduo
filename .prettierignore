@@ -1,0 +1,9 @@
+node_modules/
+dist/
+build/
+coverage/
+package-lock.json
+packages/contracts/src/generated/
+test-results/
+playwright-report/
+*.sql

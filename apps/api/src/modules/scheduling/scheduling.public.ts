@@ -1,0 +1,67 @@
+import type { SqlClient } from '../../shared/database/database';
+import type { Actor } from '../../shared/authorization/actor';
+import { isAdmin } from '../../shared/authorization/actor';
+import { AppError, required } from '../../shared/errors/app-error';
+
+export interface Lesson {
+  id: string;
+  enrollment_id: string;
+  student_id: string;
+  teacher_id: string;
+  availability_id: string;
+  starts_at: Date;
+  ends_at: Date;
+  status: 'scheduled' | 'completed' | 'no_show' | 'cancelled';
+  meeting_url: string | null;
+  cancellation_policy: 'refundable' | 'late' | null;
+  cancellation_reason: string | null;
+  cancelled_at: Date | null;
+  ended_at: Date | null;
+  version: number;
+  created_at: Date;
+}
+export const LESSON_COLUMNS =
+  'id,enrollment_id,student_id,teacher_id,availability_id,starts_at,ends_at,status,meeting_url,cancellation_policy,cancellation_reason,cancelled_at,ended_at,version,created_at';
+// Caller must authorize the enrollment first. This checks association without granting meeting-link access.
+export async function lessonInEnrollment(
+  sql: SqlClient,
+  enrollmentId: string,
+  lessonId: string,
+): Promise<Pick<Lesson, 'id' | 'enrollment_id' | 'teacher_id' | 'student_id' | 'status'>> {
+  return required(
+    (
+      await sql.query<
+        Pick<Lesson, 'id' | 'enrollment_id' | 'teacher_id' | 'student_id' | 'status'>
+      >(
+        'SELECT id,enrollment_id,teacher_id,student_id,status FROM lessons WHERE id=$1 AND enrollment_id=$2',
+        [lessonId, enrollmentId],
+      )
+    ).rows[0],
+  );
+}
+export async function lessonFor(
+  sql: SqlClient,
+  actor: Actor,
+  lessonId: string,
+  permission: 'read' | 'teach' | 'manage' = 'read',
+  lock = false,
+): Promise<Lesson> {
+  const row = required(
+    (
+      await sql.query<Lesson>(
+        `SELECT ${LESSON_COLUMNS} FROM lessons WHERE id=$1${lock ? ' FOR UPDATE' : ''}`,
+        [lessonId],
+      )
+    ).rows[0],
+  );
+  const teacher = actor.roles.includes('teacher') && row.teacher_id === actor.id;
+  const student = actor.roles.includes('student') && row.student_id === actor.id;
+  const allowed =
+    permission === 'teach'
+      ? teacher
+      : permission === 'manage'
+        ? teacher || isAdmin(actor)
+        : teacher || student || isAdmin(actor);
+  if (!allowed) throw new AppError(404, 'NOT_FOUND');
+  return row;
+}

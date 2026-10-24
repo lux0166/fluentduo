@@ -1,0 +1,69 @@
+import { spawn } from 'node:child_process';
+import type { ChildProcessByStdio } from 'node:child_process';
+import type { Readable } from 'node:stream';
+import { join, resolve } from 'node:path';
+import { access } from 'node:fs/promises';
+
+export function postgresConnection(value: string): { database: string; env: NodeJS.ProcessEnv } {
+  try {
+    const url = new URL(value);
+    if (!['postgresql:', 'postgres:'].includes(url.protocol) || !url.hostname || !url.username)
+      throw new Error('Invalid PostgreSQL connection');
+    const database = decodeURIComponent(url.pathname.slice(1));
+    if (!database || database.includes('/')) throw new Error('Invalid database');
+    const sslmode = url.searchParams.get('sslmode') ?? 'prefer';
+    if (!['disable', 'allow', 'prefer', 'require', 'verify-ca', 'verify-full'].includes(sslmode))
+      throw new Error('Invalid SSL mode');
+    const env: NodeJS.ProcessEnv = {};
+    for (const name of [
+      'PATH',
+      'Path',
+      'SYSTEMROOT',
+      'SystemRoot',
+      'WINDIR',
+      'TEMP',
+      'TMP',
+      'HOME',
+      'LANG',
+    ])
+      if (process.env[name]) env[name] = process.env[name];
+    Object.assign(env, {
+      PGHOST: url.hostname.replace(/^\[|\]$/g, ''),
+      PGPORT: url.port || '5432',
+      PGUSER: decodeURIComponent(url.username),
+      PGPASSWORD: decodeURIComponent(url.password),
+      PGDATABASE: database,
+      PGSSLMODE: sslmode,
+      PGCONNECT_TIMEOUT: '5',
+    });
+    return { database, env };
+  } catch {
+    throw new Error('Invalid PostgreSQL backup connection configuration');
+  }
+}
+export async function pgBinary(directory: string, name: 'pg_dump' | 'pg_restore'): Promise<string> {
+  if (!directory) throw new Error('PG_BIN is required');
+  const path = join(resolve(directory), process.platform === 'win32' ? `${name}.exe` : name);
+  await access(path);
+  return path;
+}
+export function startPg(
+  binary: string,
+  args: string[],
+  env: NodeJS.ProcessEnv,
+): { process: ChildProcessByStdio<null, Readable, Readable>; completed: Promise<void> } {
+  const process = spawn(binary, args, {
+    env,
+    windowsHide: true,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  // Drain stderr without copying server messages, credentials, or data into logs.
+  process.stderr.resume();
+  const completed = new Promise<void>((resolve, reject) => {
+    process.once('error', () => reject(new Error('PostgreSQL backup tool could not start')));
+    process.once('exit', (code) =>
+      code === 0 ? resolve() : reject(new Error('PostgreSQL backup tool failed')),
+    );
+  });
+  return { process, completed };
+}
