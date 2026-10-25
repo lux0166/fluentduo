@@ -106,13 +106,14 @@ export class PlansRepository {
     await sql.query('UPDATE learning_plans SET goal=$2,version=version+1 WHERE id=$1', [id, goal]);
   }
   async publish(sql: SqlClient, id: string, enrollmentId: string, now: Date) {
-    await sql.query(
-      "UPDATE learning_plans SET status='retired',version=version+1 WHERE enrollment_id=$1 AND status='published'",
+    const retired = await sql.query<{ id: string; version: number; revision: number }>(
+      "UPDATE learning_plans SET status='retired',version=version+1 WHERE enrollment_id=$1 AND status='published' RETURNING id,version,revision",
       [enrollmentId],
     );
     await sql.query(
       "UPDATE learning_plans SET status='published',published_at=$2,version=version+1 WHERE id=$1",
       [id, now],
     );
+    return retired.rows;
   }
 }

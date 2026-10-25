@@ -57,6 +57,19 @@ test('real HTTP learning journey preserves scoped drafts, published goals, lesso
   });
   assert.equal(enrollment.status, 201, JSON.stringify(enrollment.body));
   const enrollmentId = valueId(enrollment.body);
+  const emptyProgress = await s.request('GET', `/api/v1/enrollments/${enrollmentId}/progress`);
+  assert.equal(emptyProgress.status, 200);
+  const emptyData = z
+    .object({
+      baseline: z.null(),
+      latest: z.null(),
+      comparison_available: z.literal(false),
+      skills: z
+        .array(z.object({ baseline: z.null(), latest: z.null(), delta: z.null() }))
+        .length(4),
+    })
+    .parse(emptyProgress.body);
+  assert.equal(emptyData.comparison_available, false);
   const payment = await a.request(
     'POST',
     '/api/v1/payment-records',
@@ -77,6 +90,18 @@ test('real HTTP learning journey preserves scoped drafts, published goals, lesso
     { 'Idempotency-Key': randomUUID() },
   );
   assert.equal(confirmation.status, 200, JSON.stringify(confirmation.body));
+  const ledgerPath = `/api/v1/enrollments/${enrollmentId}/credit-ledger`;
+  assert.deepEqual(objectBody((await s.request('GET', ledgerPath)).body).totals, {
+    available: 12,
+    reserved: 0,
+    consumed: 0,
+  });
+  assert.equal(
+    (await m.request('GET', ledgerPath)).status,
+    404,
+    'Mentor history must not open billing access',
+  );
+  assert.equal((await o.request('GET', ledgerPath)).status, 404);
 
   const plan = await m.request('POST', `/api/v1/enrollments/${enrollmentId}/learning-plans`, {
     goal: 'Published educational goal',
@@ -123,8 +148,14 @@ test('real HTTP learning journey preserves scoped drafts, published goals, lesso
   const profileChange = await s.request('PATCH', `/api/v1/students/${student.id}`, {
     version: valueVersion(profile.body),
     target_description: 'My new self-declared target',
+    contact: 'Synthetic private contact',
   });
   assert.equal(profileChange.status, 200);
+  assert.equal(objectBody(profileChange.body).target_description, 'My new self-declared target');
+  assert.equal(
+    objectBody((await m.request('GET', `/api/v1/students/${student.id}`)).body).contact,
+    null,
+  );
   const stillPublished = await s.request(
     'GET',
     `/api/v1/enrollments/${enrollmentId}/learning-plans`,
@@ -157,6 +188,15 @@ test('real HTTP learning journey preserves scoped drafts, published goals, lesso
   assert.equal(basePublish.status, 200, JSON.stringify(basePublish.body));
   assert.equal((await s.request('GET', `/api/v1/assessments/${baselineId}`)).status, 200);
   assert.equal((await o.request('GET', `/api/v1/assessments/${baselineId}`)).status, 404);
+  const oneMeasurement = z
+    .object({
+      comparison_available: z.literal(false),
+      skills: z
+        .array(z.object({ baseline: z.literal(20), latest: z.literal(20), delta: z.null() }))
+        .length(4),
+    })
+    .parse((await s.request('GET', `/api/v1/enrollments/${enrollmentId}/progress`)).body);
+  assert.equal(oneMeasurement.comparison_available, false);
 
   const available = await m.request('POST', '/api/v1/teacher-availabilities', {
     teacher_id: mentor.id,
@@ -164,6 +204,8 @@ test('real HTTP learning journey preserves scoped drafts, published goals, lesso
     ends_at: '2026-10-24T03:00:00Z',
   });
   assert.equal(available.status, 201, JSON.stringify(available.body));
+  const slotPath = `/api/v1/lesson-slots?teacher_id=${mentor.id}&from=2026-10-24T02:00:00Z&to=2026-10-24T03:00:00Z`;
+  assert.equal(z.array(z.unknown()).parse((await s.request('GET', slotPath)).body).length, 1);
   const booked = await s.request(
     'POST',
     '/api/v1/lessons',
@@ -176,6 +218,23 @@ test('real HTTP learning journey preserves scoped drafts, published goals, lesso
   );
   assert.equal(booked.status, 201, JSON.stringify(booked.body));
   const lessonId = valueId(booked.body);
+  assert.deepEqual(objectBody((await s.request('GET', ledgerPath)).body).totals, {
+    available: 11,
+    reserved: 1,
+    consumed: 0,
+  });
+  assert.deepEqual((await s.request('GET', slotPath)).body, []);
+  const calendar = await s.request(
+    'GET',
+    '/api/v1/lessons?from=2026-10-24T00:00:00Z&to=2026-10-25T00:00:00Z',
+  );
+  assert.equal(calendar.status, 200);
+  assert.ok(
+    z
+      .object({ items: z.array(z.object({ id: z.uuid(), status: z.string() })) })
+      .parse(calendar.body)
+      .items.some((row) => row.id === lessonId && row.status === 'scheduled'),
+  );
   ctx.clock.instant = new Date('2026-10-24T03:00:00Z');
   try {
     const completion = await m.request(
@@ -194,6 +253,11 @@ test('real HTTP learning journey preserves scoped drafts, published goals, lesso
     assert.equal(note.status, 200);
     assert.equal(objectBody(note.body).summary, 'Completed the exercise with useful feedback');
     assert.equal((await o.request('GET', `/api/v1/lessons/${lessonId}/notes`)).status, 404);
+    assert.deepEqual(objectBody((await s.request('GET', ledgerPath)).body).totals, {
+      available: 11,
+      reserved: 0,
+      consumed: 1,
+    });
   } finally {
     ctx.clock.instant = new Date('2026-10-24T00:00:00Z');
   }
@@ -207,6 +271,14 @@ test('real HTTP learning journey preserves scoped drafts, published goals, lesso
   });
   assert.equal(assignment.status, 201, JSON.stringify(assignment.body));
   const assignmentId = valueId(assignment.body);
+  const homework = await s.request('GET', `/api/v1/assignments?enrollment_id=${enrollmentId}`);
+  assert.equal(homework.status, 200);
+  assert.ok(
+    z
+      .object({ items: z.array(z.object({ id: z.uuid() })) })
+      .parse(homework.body)
+      .items.some((row) => row.id === assignmentId),
+  );
   const submission = await s.request('PUT', `/api/v1/assignments/${assignmentId}/submission`, {
     answer_text: 'My first completed answer',
     answer_url: null,
@@ -247,6 +319,13 @@ test('real HTTP learning journey preserves scoped drafts, published goals, lesso
     comment: 'Latest',
   });
   assert.equal(latest.status, 201, JSON.stringify(latest.body));
+  const privateDraft = await m.request('POST', '/api/v1/assessments', {
+    enrollment_id: enrollmentId,
+    rubric_version: 'internal-v1',
+    scores: scoreValues(99),
+    comment: 'Unpublished draft must not influence progress',
+  });
+  assert.equal(privateDraft.status, 201);
   assert.equal(
     (
       await m.request(
@@ -291,6 +370,101 @@ test('real HTTP learning journey preserves scoped drafts, published goals, lesso
   assert.ok(parsed.skills.every((skill) => skill.delta === 50));
   assert.equal(parsed.lessons.completed, 1);
   assert.equal(parsed.assignments.reviewed, 1);
+  const nextPlan = await m.request('POST', `/api/v1/enrollments/${enrollmentId}/learning-plans`, {
+    goal: 'Next published educational objective',
+    items: planItems,
+    base_plan_id: planId,
+    base_version: valueVersion(published.body),
+  });
+  assert.equal(nextPlan.status, 201);
+  const nextPublicationKey = randomUUID();
+  assert.equal(
+    (
+      await m.request(
+        'POST',
+        `/api/v1/learning-plans/${valueId(nextPlan.body)}/publications`,
+        { version: 1 },
+        { 'Idempotency-Key': nextPublicationKey },
+      )
+    ).status,
+    200,
+  );
+  assert.equal(
+    (
+      await m.request(
+        'POST',
+        `/api/v1/learning-plans/${valueId(nextPlan.body)}/publications`,
+        { version: 1 },
+        { 'Idempotency-Key': nextPublicationKey },
+      )
+    ).status,
+    200,
+  );
+  const currentPlans = planList.parse(
+    (await s.request('GET', `/api/v1/enrollments/${enrollmentId}/learning-plans`)).body,
+  );
+  assert.equal(currentPlans.length, 1);
+  assert.equal(currentPlans[0]?.goal, 'Next published educational objective');
+  const oldPlans = planList.parse(
+    (await s.request('GET', `/api/v1/enrollments/${enrollmentId}/learning-plans?status=retired`))
+      .body,
+  );
+  assert.equal(oldPlans.length, 1);
+  assert.equal(oldPlans[0]?.id, planId);
+  assert.equal(oldPlans[0]?.goal, 'Published educational goal');
+  const history = await m.request(
+    'GET',
+    `/api/v1/enrollments/${enrollmentId}/learning-history?from=${new Date(Date.now() - 86400000).toISOString()}&to=${new Date(Date.now() + 86400000).toISOString()}&limit=100`,
+  );
+  assert.equal(history.status, 200);
+  const changes = z
+    .object({
+      items: z.array(
+        z.object({
+          action: z.string(),
+          entity_id: z.uuid(),
+          safe_metadata: z.record(z.string(), z.unknown()),
+        }),
+      ),
+    })
+    .parse(history.body).items;
+  assert.equal(
+    changes.filter(
+      (e) =>
+        e.action === 'learning_plan.retired' &&
+        e.entity_id === planId &&
+        e.safe_metadata.version === 3 &&
+        e.safe_metadata.revision === 1,
+    ).length,
+    1,
+    'Publication replay must not duplicate retirement history',
+  );
+  assert.ok(
+    changes.some(
+      (e) =>
+        e.action === 'lesson.completed' &&
+        e.entity_id === lessonId &&
+        e.safe_metadata.attendance === 'attended' &&
+        e.safe_metadata.version === 2,
+    ),
+  );
+  assert.ok(
+    changes.some(
+      (e) =>
+        e.action === 'lesson_note.completed' &&
+        e.entity_id === lessonId &&
+        e.safe_metadata.version === 1,
+    ),
+  );
+  assert.ok(
+    changes.some(
+      (e) =>
+        e.action === 'assessment.correction_created' &&
+        e.entity_id === valueId(correction.body) &&
+        e.safe_metadata.supersedes_id === baselineId &&
+        e.safe_metadata.reason === 'Correct baseline evidence',
+    ),
+  );
   assert.equal(
     (await o.request('GET', `/api/v1/enrollments/${enrollmentId}/progress`)).status,
     404,

@@ -49,7 +49,10 @@ export class PlansService {
         input.goal,
       );
       await this.repo.replaceItems(tx, id, input.items);
-      await appendAudit(tx, actor, 'learning_plan.created', 'learning_plan', id);
+      await appendAudit(tx, actor, 'learning_plan.created', 'learning_plan', id, {
+        version: 1,
+        revision: (current?.revision ?? 0) + 1,
+      });
       return this.projection(tx, id);
     });
   }
@@ -62,7 +65,11 @@ export class PlansService {
       if (current.status !== 'draft') throw new AppError(409, 'IMMUTABLE_PUBLISHED');
       await this.repo.replaceItems(tx, id, input.items);
       await this.repo.edit(tx, id, input.goal);
-      await appendAudit(tx, actor, 'learning_plan.updated', 'learning_plan', id);
+      await appendAudit(tx, actor, 'learning_plan.updated', 'learning_plan', id, {
+        previous_version: current.version,
+        version: current.version + 1,
+        revision: current.revision,
+      });
       return this.projection(tx, id);
     });
   }
@@ -78,8 +85,18 @@ export class PlansService {
         const current = required(await this.repo.find(tx, id, true));
         checkVersion(current.version, input.version);
         if (current.status !== 'draft') throw new AppError(409, 'INVALID_STATE');
-        await this.repo.publish(tx, id, current.enrollment_id, this.clock.now());
-        await appendAudit(tx, actor, 'learning_plan.published', 'learning_plan', id);
+        const retired = await this.repo.publish(tx, id, current.enrollment_id, this.clock.now());
+        for (const previous of retired)
+          await appendAudit(tx, actor, 'learning_plan.retired', 'learning_plan', previous.id, {
+            previous_version: previous.version - 1,
+            version: previous.version,
+            revision: previous.revision,
+          });
+        await appendAudit(tx, actor, 'learning_plan.published', 'learning_plan', id, {
+          previous_version: current.version,
+          version: current.version + 1,
+          revision: current.revision,
+        });
         return { status: 200, body: await this.projection(tx, id) };
       },
       async (tx) => {

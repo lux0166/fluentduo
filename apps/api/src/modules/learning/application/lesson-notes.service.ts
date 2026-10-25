@@ -34,6 +34,7 @@ export class LessonNotesService {
         this.clock.now(),
       );
       await appendAudit(tx, actor, 'lesson_note.updated', 'lesson', lessonId, {
+        previous_version: current?.version ?? 0,
         version: note.version,
       });
       return note;
@@ -51,6 +52,7 @@ export class LessonNotesService {
       this.clock.now(),
     );
     await appendAudit(tx, actor, 'lesson_note.completed', 'lesson', lessonId, {
+      previous_version: current?.version ?? 0,
       version: note.version,
     });
   }

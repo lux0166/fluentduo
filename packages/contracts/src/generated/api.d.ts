@@ -687,6 +687,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/enrollments/{id}/learning-history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["LearningHistoryController_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -3810,6 +3826,73 @@ export interface operations {
                                 previous_score?: number | null;
                                 new_score?: number;
                                 attendance?: string;
+                            };
+                            /** Format: date-time */
+                            created_at: string;
+                        }[];
+                        next_cursor: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    LearningHistoryController_list: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string;
+                entity_type?: "lesson" | "learning_plan" | "assessment" | "assignment" | "submission";
+                entity_id?: string;
+                from?: string;
+                to?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            actor_id: string | null;
+                            actor_display_name: string | null;
+                            /** @enum {string} */
+                            action: "learning_plan.created" | "learning_plan.updated" | "learning_plan.published" | "learning_plan.retired" | "assessment.created" | "assessment.updated" | "assessment.published" | "assessment.correction_created" | "assignment.created" | "submission.updated" | "submission.reviewed" | "lesson.booked" | "lesson.cancelled" | "lesson.completed" | "lesson.meeting_updated" | "lesson_note.updated" | "lesson_note.completed";
+                            /** @enum {string} */
+                            entity_type: "lesson" | "learning_plan" | "assessment" | "assignment" | "submission";
+                            /** Format: uuid */
+                            entity_id: string;
+                            safe_metadata: {
+                                version?: number;
+                                previous_version?: number;
+                                revision?: number;
+                                reason?: string;
+                                /** Format: uuid */
+                                supersedes_id?: string;
+                                previous_score?: number | null;
+                                new_score?: number;
+                                /** @enum {string} */
+                                attendance?: "attended" | "no_show";
+                                /** @enum {string} */
+                                policy?: "refundable" | "late";
                             };
                             /** Format: date-time */
                             created_at: string;

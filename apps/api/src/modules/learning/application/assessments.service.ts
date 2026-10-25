@@ -82,7 +82,7 @@ export class AssessmentsService {
         assessed_at: this.clock.now(),
       });
       await this.repo.replaceScores(tx, id, input.scores);
-      await appendAudit(tx, actor, 'assessment.created', 'assessment', id);
+      await appendAudit(tx, actor, 'assessment.created', 'assessment', id, { version: 1 });
       return this.projection(tx, id);
     });
   }
@@ -94,7 +94,10 @@ export class AssessmentsService {
       if (current.status !== 'draft') throw new AppError(409, 'IMMUTABLE_PUBLISHED');
       await this.repo.replaceScores(tx, id, input.scores);
       await this.repo.edit(tx, id, input.comment);
-      await appendAudit(tx, actor, 'assessment.updated', 'assessment', id);
+      await appendAudit(tx, actor, 'assessment.updated', 'assessment', id, {
+        previous_version: current.version,
+        version: current.version + 1,
+      });
       return this.projection(tx, id);
     });
   }
@@ -115,7 +118,10 @@ export class AssessmentsService {
             throw new AppError(409, 'ALREADY_SUPERSEDED');
         }
         await this.repo.publish(tx, id, this.clock.now());
-        await appendAudit(tx, actor, 'assessment.published', 'assessment', id);
+        await appendAudit(tx, actor, 'assessment.published', 'assessment', id, {
+          previous_version: current.version,
+          version: current.version + 1,
+        });
         return { status: 200, body: await this.projection(tx, id) };
       },
       async (tx) => {
@@ -143,6 +149,8 @@ export class AssessmentsService {
       await this.repo.replaceScores(tx, replacementId, input.scores);
       await appendAudit(tx, actor, 'assessment.correction_created', 'assessment', replacementId, {
         supersedes_id: id,
+        reason: input.reason,
+        version: 1,
       });
       return this.projection(tx, replacementId);
     });

@@ -65,6 +65,8 @@ export class LessonStateService {
         const credits = await settleCredit(tx, actor, row.enrollment_id, row.id, kind);
         await cancelLessonReminders(tx, row.id);
         await appendAudit(tx, actor, 'lesson.cancelled', 'lesson', id, {
+          previous_version: row.version,
+          version: updated.version,
           reason: input.reason,
           policy: kind === 'release' ? 'refundable' : 'late',
         });
@@ -93,6 +95,8 @@ export class LessonStateService {
         await this.notes.complete(tx, actor, id, input.summary);
         await cancelLessonReminders(tx, row.id);
         await appendAudit(tx, actor, 'lesson.completed', 'lesson', id, {
+          previous_version: row.version,
+          version: updated.version,
           attendance: input.attendance,
         });
         return { status: 200, body: { ...updated, credits } };
@@ -119,7 +123,10 @@ export class LessonStateService {
       checkVersion(row.version, input.version);
       if (row.status !== 'scheduled') throw new AppError(409, 'INVALID_STATE');
       const updated = await this.lessons.meeting(tx, row, url.href);
-      await appendAudit(tx, actor, 'lesson.meeting_updated', 'lesson', id);
+      await appendAudit(tx, actor, 'lesson.meeting_updated', 'lesson', id, {
+        previous_version: row.version,
+        version: updated.version,
+      });
       return updated;
     });
   }

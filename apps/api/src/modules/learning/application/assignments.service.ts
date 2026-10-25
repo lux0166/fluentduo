@@ -49,7 +49,7 @@ export class AssignmentsService {
       if (new Date(input.due_at).getTime() <= now.getTime())
         throw new AppError(422, 'INVALID_DEADLINE');
       const id = await this.repo.create(tx, input, actor.id, now);
-      await appendAudit(tx, actor, 'assignment.created', 'assignment', id);
+      await appendAudit(tx, actor, 'assignment.created', 'assignment', id, { version: 1 });
       return required(await this.repo.find(tx, id));
     });
   }
@@ -116,6 +116,7 @@ export class AssignmentsService {
       );
       const result = required(await this.repo.submission(tx, id));
       await appendAudit(tx, actor, 'submission.updated', 'submission', result.id, {
+        previous_version: current?.version ?? 0,
         version: result.version,
       });
       return { status: current ? 200 : 201, body: result };
@@ -130,6 +131,7 @@ export class AssignmentsService {
       checkVersion(current.version, input.version);
       await this.repo.review(tx, id, actor.id, input.score, input.feedback, this.clock.now());
       await appendAudit(tx, actor, 'submission.reviewed', 'submission', id, {
+        previous_version: current.version,
         version: current.version + 1,
         previous_score: current.score,
         new_score: input.score,

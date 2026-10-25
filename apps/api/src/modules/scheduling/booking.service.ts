@@ -44,7 +44,9 @@ export class BookingService {
         const lesson = await this.lessons.create(tx, enrollment.id, availability.id, start);
         const credits = await reserveCredit(tx, actor, enrollment.id, lesson.id);
         await scheduleLessonReminders(tx, lesson, now);
-        await appendAudit(tx, actor, 'lesson.booked', 'lesson', lesson.id);
+        await appendAudit(tx, actor, 'lesson.booked', 'lesson', lesson.id, {
+          version: lesson.version,
+        });
         return { status: 201, body: { ...lesson, credits } };
       },
       async (tx) => {
