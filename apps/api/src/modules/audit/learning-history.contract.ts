@@ -7,6 +7,8 @@ export const LEARNING_HISTORY_ACTIONS = [
   'learning_plan.updated',
   'learning_plan.published',
   'learning_plan.retired',
+  'learning_plan.stage_progress_updated',
+  'learning_plan.adapted',
   'assessment.created',
   'assessment.updated',
   'assessment.published',
@@ -41,6 +43,11 @@ export const learningHistoryMetadata = z
     new_score: z.number().min(0).max(100).optional(),
     attendance: z.enum(['attended', 'no_show']).optional(),
     policy: z.enum(['refundable', 'late']).optional(),
+    item_id: id.optional(),
+    source_plan_id: id.optional(),
+    shift_days: z.number().int().min(1).max(365).optional(),
+    status: z.enum(['not_started', 'in_progress', 'completed']).optional(),
+    previous_status: z.enum(['not_started', 'in_progress', 'completed']).optional(),
   })
   .strict();
 export const learningHistoryEvent = z

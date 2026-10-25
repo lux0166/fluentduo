@@ -43,7 +43,7 @@ test('local provision and atomic demo seed preserve existing targets and refuse 
     configuration = parseEnv(await readFile(envFile, 'utf8'));
     const migratorUrl = configuration.MIGRATOR_DATABASE_URL;
     assert.ok(migratorUrl);
-    assert.equal((await migrate(migratorUrl)).length, 6);
+    assert.equal((await migrate(migratorUrl)).length, 7);
     const db = new Client({ connectionString: migratorUrl });
     await db.connect();
     try {

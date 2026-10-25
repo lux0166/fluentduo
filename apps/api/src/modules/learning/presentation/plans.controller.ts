@@ -20,6 +20,7 @@ import { actorFrom } from '../../../shared/authorization/actor';
 import type { AuthRequest } from '../../../shared/authorization/actor';
 import { PlansService } from '../application/plans.service';
 import { planEdit, planInput, planQuery, publicationInput } from './learning-input';
+import { adaptationInput } from './stage-progress.contract';
 
 @ApiTags('Learning plans')
 @ApiCookieAuth()
@@ -59,6 +60,26 @@ export class PlansController {
       actorFrom(req),
       parse(id, planId),
       parse(publicationInput, body),
+      key,
+    );
+    response.status(result.status);
+    return result.body;
+  }
+  @Post('learning-plans/:id/adaptations')
+  @ApiInput(adaptationInput)
+  @ApiHeader({ name: 'Idempotency-Key', required: true })
+  @ApiOutput(planOutput, 201)
+  async adapt(
+    @Req() req: AuthRequest,
+    @Param('id') planId: string,
+    @Body() body: unknown,
+    @Headers('idempotency-key') key: unknown,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const result = await this.plans.adapt(
+      actorFrom(req),
+      parse(id, planId),
+      parse(adaptationInput, body),
       key,
     );
     response.status(result.status);

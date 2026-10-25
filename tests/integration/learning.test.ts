@@ -12,6 +12,7 @@ import { AppError } from '../../apps/api/src/shared/errors/app-error';
 import type { Actor, Role } from '../../apps/api/src/shared/authorization/actor';
 import { PlansService } from '../../apps/api/src/modules/learning/application/plans.service';
 import { PlansRepository } from '../../apps/api/src/modules/learning/infrastructure/plans.repository';
+import { StageProgressRepository } from '../../apps/api/src/modules/learning/infrastructure/stage-progress.repository';
 import { AssessmentsService } from '../../apps/api/src/modules/learning/application/assessments.service';
 import { AssessmentsRepository } from '../../apps/api/src/modules/learning/infrastructure/assessments.repository';
 import { AssignmentsService } from '../../apps/api/src/modules/learning/application/assignments.service';
@@ -107,7 +108,7 @@ before(async () => {
   const pagination = new Pagination(config);
   const idem = new Idempotency(db);
   const assessmentsRepo = new AssessmentsRepository();
-  plans = new PlansService(db, clock, new PlansRepository(), idem);
+  plans = new PlansService(db, clock, new PlansRepository(), idem, new StageProgressRepository());
   assessments = new AssessmentsService(db, clock, assessmentsRepo, idem, pagination);
   assignments = new AssignmentsService(db, clock, new AssignmentsRepository(), pagination);
   notes = new LessonNotesService(db, clock, new NotesRepository());

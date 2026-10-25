@@ -10,6 +10,9 @@ import { appendAudit } from '../../audit/audit.public';
 import { PlansRepository } from '../infrastructure/plans.repository';
 import { planStatusForStudent } from '../domain/learning-policy';
 import type { PlanInput, PlanEdit } from '../presentation/learning-input';
+import type { AdaptationInput } from '../presentation/stage-progress.contract';
+import { StageProgressRepository } from '../infrastructure/stage-progress.repository';
+import { shiftTargetDate } from '../domain/stage-progress';
 
 @Injectable()
 export class PlansService {
@@ -18,6 +21,7 @@ export class PlansService {
     @Inject(Clock) private readonly clock: Clock,
     @Inject(PlansRepository) private readonly repo: PlansRepository,
     @Inject(Idempotency) private readonly idem: Idempotency,
+    @Inject(StageProgressRepository) private readonly stages: StageProgressRepository,
   ) {}
   private async projection(sql: SqlClient, id: string) {
     return { ...required(await this.repo.find(sql, id)), items: await this.repo.items(sql, id) };
@@ -72,6 +76,58 @@ export class PlansService {
       });
       return this.projection(tx, id);
     });
+  }
+  async adapt(actor: Actor, id: string, input: AdaptationInput, key: unknown) {
+    return this.idem.execute(
+      actor,
+      `POST /learning-plans/${id}/adaptations`,
+      key,
+      input,
+      async (tx) => {
+        const prior = required(await this.repo.find(tx, id));
+        await enrollmentFor(tx, actor, prior.enrollment_id, 'mentor', true);
+        const current = required(await this.repo.find(tx, id, true));
+        const latest = required(await this.repo.latest(tx, current.enrollment_id));
+        if (input.base_plan_id !== id || latest.id !== id)
+          throw new AppError(409, 'VERSION_CONFLICT');
+        checkVersion(current.version, input.base_version);
+        if (current.status !== 'published') throw new AppError(409, 'PLAN_NOT_CURRENT');
+        const completed = new Set(
+          (await this.stages.list(tx, id))
+            .filter((row) => row.status === 'completed')
+            .map((row) => row.item_id),
+        );
+        const items = (await this.repo.items(tx, id))
+          .filter((item) => !completed.has(item.id))
+          .map((item) => ({
+            skill: item.skill,
+            objective: item.objective,
+            target_score: item.target_score,
+            target_date: shiftTargetDate(item.target_date, input.shift_days),
+          }));
+        if (!items.length) throw new AppError(409, 'ALL_STAGES_COMPLETED');
+        const draftId = await this.repo.create(
+          tx,
+          current.enrollment_id,
+          actor.id,
+          current.revision + 1,
+          current.goal,
+        );
+        await this.repo.replaceItems(tx, draftId, items);
+        await appendAudit(tx, actor, 'learning_plan.adapted', 'learning_plan', draftId, {
+          source_plan_id: id,
+          shift_days: input.shift_days,
+          reason: input.reason,
+          version: 1,
+          revision: current.revision + 1,
+        });
+        return { status: 201, body: await this.projection(tx, draftId) };
+      },
+      async (tx) => {
+        const prior = required(await this.repo.find(tx, id));
+        await enrollmentFor(tx, actor, prior.enrollment_id, 'mentor', true);
+      },
+    );
   }
   async publish(actor: Actor, id: string, input: { version: number }, key: unknown) {
     return this.idem.execute(
