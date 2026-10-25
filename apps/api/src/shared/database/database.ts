@@ -42,6 +42,13 @@ export class Database implements SqlClient, OnApplicationShutdown {
   query<T extends object = Record<string, unknown>>(sql: string, values: readonly unknown[] = []) {
     return this.pool.query<T & QueryResultRow>(sql, [...values]);
   }
+  poolSnapshot() {
+    return {
+      total: this.pool.totalCount,
+      idle: this.pool.idleCount,
+      waiting: this.pool.waitingCount,
+    };
+  }
   async transaction<T>(work: (tx: Transaction) => Promise<T>): Promise<T> {
     const client = await this.pool.connect();
     try {

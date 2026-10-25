@@ -66,7 +66,7 @@ export async function testApp() {
       must_change_password: false,
     };
   }
-  async function client(user: Actor) {
+  async function client(user: Actor, baseUrl = base) {
     const cookies = new Map<string, string>();
     let csrf = '';
     async function request(
@@ -79,9 +79,10 @@ export async function testApp() {
       if (cookies.size) headers.Cookie = [...cookies].map(([k, v]) => `${k}=${v}`).join('; ');
       if (csrf) headers['X-CSRF-Token'] = csrf;
       if (body !== undefined) headers['Content-Type'] = 'application/json';
-      const response = await fetch(`${base}${path}`, {
+      const response = await fetch(`${baseUrl}${path}`, {
         method,
         headers,
+        signal: AbortSignal.timeout(10000),
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       });
       for (const cookie of response.headers.getSetCookie()) {
