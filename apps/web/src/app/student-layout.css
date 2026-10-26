@@ -1,0 +1,490 @@
+.student-app {
+  min-height: 100dvh;
+}
+.skip-link {
+  position: fixed;
+  top: 12px;
+  left: 12px;
+  z-index: 60;
+  transform: translateY(-200%);
+  padding: 12px 16px;
+  background: var(--card);
+  border: 1px solid var(--input);
+  border-radius: 8px;
+}
+.skip-link:focus {
+  transform: none;
+}
+.student-sidebar {
+  width: 224px;
+  position: fixed;
+  inset: 0 auto 0 0;
+  background: var(--sidebar);
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+}
+.student-brand {
+  display: flex;
+  align-items: center;
+  height: 80px;
+  padding: 0 24px;
+}
+.student-navigation {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 24px 16px;
+}
+.student-nav-link {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 46px;
+  padding: 12px 14px;
+  border-radius: 8px;
+  font-size: 14px;
+  color: var(--muted-foreground);
+}
+.student-nav-link svg {
+  width: 19px;
+  height: 19px;
+  stroke-width: 1.7;
+  flex-shrink: 0;
+}
+.student-nav-link:hover {
+  background: var(--muted);
+  color: var(--foreground);
+}
+.student-nav-link.is-active {
+  background: var(--accent);
+  color: var(--accent-foreground);
+  font-weight: 600;
+}
+.sidebar-footer {
+  margin-top: auto;
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+.student-workspace {
+  margin-left: 224px;
+}
+.student-topbar {
+  height: 80px;
+  padding: 0 32px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  background: var(--card);
+  border-bottom: 1px solid var(--border);
+}
+.course-context {
+  font-size: 14px;
+  font-weight: 500;
+}
+.mobile-menu-button,
+.mobile-brand {
+  display: none;
+}
+.student-main {
+  width: 100%;
+  max-width: 1344px;
+  margin: 0 auto;
+  padding: 40px 32px 64px;
+}
+.page-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 32px;
+}
+.page-heading h1 {
+  font-size: 30px;
+  font-weight: 600;
+  letter-spacing: -0.035em;
+  line-height: 1.3;
+}
+.page-heading h1:focus {
+  outline: none;
+}
+.page-heading h1:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 5px;
+}
+.overview-grid {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 24px;
+  align-items: start;
+}
+.overview-primary {
+  grid-column: span 8;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 36px;
+}
+.next-lesson {
+  --card-spacing: 24px;
+}
+.lesson-date {
+  font-size: 30px;
+  font-weight: 600;
+  letter-spacing: -0.035em;
+  line-height: 1.3;
+  text-transform: capitalize;
+}
+.lesson-time {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 14px;
+  font-size: 20px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.next-lesson [data-slot='card-footer'] {
+  background: var(--card);
+  padding: 24px;
+  border-top: 1px solid var(--border);
+}
+.learning-context {
+  grid-column: span 4;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+  padding: 5px 8px 0 16px;
+}
+.context-label {
+  font-size: 13px;
+  color: var(--muted-foreground);
+  font-weight: 500;
+}
+.learning-goal {
+  margin-top: 14px;
+  font-size: 19px;
+  font-weight: 500;
+  line-height: 1.6;
+  letter-spacing: -0.02em;
+}
+.credit-number {
+  font-size: 36px;
+  font-weight: 600;
+  letter-spacing: -0.04em;
+  margin: 8px 0 12px;
+}
+.section-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+.section-heading h2 {
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+}
+.quiet-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--muted-foreground);
+}
+.quiet-link svg {
+  width: 15px;
+  height: 15px;
+}
+.quiet-link:hover {
+  color: var(--foreground);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.assignment-list {
+  border-top: 1px solid var(--border);
+}
+.assignment-list > li {
+  border-bottom: 1px solid var(--border);
+}
+.assignment-row {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto 16px;
+  align-items: center;
+  gap: 16px;
+  min-height: 88px;
+  padding: 20px 4px;
+}
+.assignment-row:hover {
+  background: var(--muted);
+}
+.row-index {
+  font-size: 12px;
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+}
+.assignment-name {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.6;
+}
+.assignment-due {
+  color: var(--muted-foreground);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.assignment-row-large {
+  min-height: 100px;
+}
+.assignment-detail {
+  max-width: 760px;
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+.assignment-instructions {
+  font-size: 16px;
+  line-height: 1.8;
+  padding: 24px 0;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+}
+.schedule-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+}
+.week-label {
+  min-width: 140px;
+  text-align: center;
+  font-size: 16px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.lesson-agenda {
+  border-top: 1px solid var(--border);
+}
+.agenda-row {
+  display: grid;
+  grid-template-columns: 140px minmax(0, 1fr) auto;
+  gap: 24px;
+  align-items: center;
+  padding: 28px 8px;
+  border-bottom: 1px solid var(--border);
+}
+.agenda-date {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  text-transform: capitalize;
+}
+.agenda-date strong {
+  font-weight: 500;
+  font-size: 18px;
+}
+.goal-summary {
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 32px;
+}
+.stage-index {
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 14px;
+  flex-shrink: 0;
+}
+.stage-items {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding: 12px 0 12px 52px;
+}
+.stage-items li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  line-height: 1.6;
+}
+.stage-items svg {
+  flex-shrink: 0;
+}
+.teacher-feedback {
+  border-top: 1px solid var(--border);
+  padding-top: 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+.teacher-feedback blockquote {
+  font-size: 16px;
+  line-height: 1.8;
+  max-width: 65ch;
+}
+.credit-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding: 24px 0 32px;
+  border-bottom: 1px solid var(--border);
+  gap: 24px;
+}
+.credit-summary dt {
+  font-size: 13px;
+  color: var(--muted-foreground);
+}
+.credit-summary dd {
+  font-size: 40px;
+  font-weight: 500;
+  letter-spacing: -0.04em;
+  margin-top: 12px;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 1199px) {
+  .overview-primary,
+  .learning-context {
+    grid-column: span 12;
+  }
+  .learning-context {
+    padding: 0;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 24px;
+    border-top: 1px solid var(--border);
+    padding-top: 24px;
+  }
+  .learning-context > [data-slot='separator'] {
+    display: none;
+  }
+  .learning-goal {
+    font-size: 16px;
+  }
+  .student-main {
+    padding: 32px 24px 48px;
+  }
+  .student-topbar {
+    padding: 0 24px;
+  }
+}
+@media (max-width: 1023px) {
+  .student-sidebar {
+    display: none;
+  }
+  .student-workspace {
+    margin-left: 0;
+  }
+  .mobile-menu-button {
+    display: inline-flex;
+  }
+  .mobile-brand {
+    display: inline-flex;
+    margin-right: auto;
+  }
+  .course-context {
+    margin-right: auto;
+  }
+  .student-topbar {
+    height: 64px;
+    gap: 8px;
+  }
+  .student-main {
+    max-width: 900px;
+  }
+}
+@media (max-width: 639px) {
+  .student-main {
+    padding: 28px 16px 48px;
+  }
+  .student-topbar {
+    padding: 0 12px;
+  }
+  .course-context {
+    display: none;
+  }
+  .page-heading {
+    margin-bottom: 24px;
+  }
+  .page-heading h1 {
+    font-size: 24px;
+  }
+  .page-heading > span {
+    font-size: 12px;
+  }
+  .overview-primary {
+    gap: 28px;
+  }
+  .next-lesson {
+    --card-spacing: 20px;
+  }
+  .lesson-date {
+    font-size: 26px;
+  }
+  .lesson-time {
+    font-size: 18px;
+  }
+  .next-lesson [data-slot='card-footer'] {
+    padding: 20px;
+  }
+  .learning-context {
+    display: flex;
+    gap: 24px;
+  }
+  .learning-context > [data-slot='separator'] {
+    display: block;
+  }
+  .assignment-row {
+    grid-template-columns: 20px minmax(0, 1fr) 16px;
+    gap: 12px;
+    padding: 18px 0;
+  }
+  .assignment-name {
+    grid-column: 2;
+  }
+  .assignment-due {
+    grid-row: 2;
+    grid-column: 2;
+  }
+  .assignment-row > svg {
+    grid-column: 3;
+    grid-row: 1 / span 2;
+  }
+  .row-index {
+    grid-row: 1 / span 2;
+  }
+  .agenda-row {
+    grid-template-columns: 84px minmax(0, 1fr);
+    gap: 16px;
+    padding: 24px 0;
+  }
+  .agenda-row > button {
+    grid-column: 2;
+    justify-self: start;
+  }
+  .week-label {
+    min-width: 128px;
+  }
+  .credit-summary {
+    gap: 12px;
+    padding-top: 0;
+  }
+  .credit-summary dd {
+    font-size: 32px;
+  }
+  .credit-summary dt {
+    min-height: 40px;
+  }
+  .stage-items {
+    padding-left: 0;
+  }
+}

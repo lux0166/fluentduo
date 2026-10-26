@@ -1,0 +1,41 @@
+name: Frontend verification
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/web/**'
+      - 'package*.json'
+      - 'tsconfig.base.json'
+      - 'eslint.config.mjs'
+      - '.node-version'
+      - '.npmrc'
+      - '.github/workflows/frontend.yml'
+  pull_request:
+    paths:
+      - 'apps/web/**'
+      - 'package*.json'
+      - 'tsconfig.base.json'
+      - 'eslint.config.mjs'
+      - '.node-version'
+      - '.npmrc'
+      - '.github/workflows/frontend.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci
+      - run: npm run repo:check
+      - run: npm run format:check:web
+      - run: npm run lint:web
+      - run: npm run typecheck:web
+      - run: npm run build:web
+      - run: npm exec -w @fluentduo/web -- playwright install --with-deps chromium
+      - run: npm run test:web

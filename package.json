@@ -33,7 +33,13 @@
     "contracts:check": "node --env-file-if-exists=.env --import tsx scripts/export-contracts.ts --check",
     "test:load": "node --env-file-if-exists=.env --import tsx tests/load/api-mix.ts",
     "db:backup": "node --env-file-if-exists=.env --import tsx infra/backup/cli.ts backup",
-    "db:restore-check": "node --env-file-if-exists=.env --import tsx infra/backup/cli.ts restore-check"
+    "db:restore-check": "node --env-file-if-exists=.env --import tsx infra/backup/cli.ts restore-check",
+    "dev:web": "npm run dev -w @fluentduo/web",
+    "build:web": "npm run build -w @fluentduo/web",
+    "typecheck:web": "npm run typecheck -w @fluentduo/web",
+    "lint:web": "npm run lint -w @fluentduo/web",
+    "format:check:web": "npm run format:check -w @fluentduo/web",
+    "test:web": "npm run test:ui -w @fluentduo/web"
   },
   "devDependencies": {
     "@apidevtools/swagger-parser": "13.1.0",
