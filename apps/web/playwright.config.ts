@@ -5,6 +5,7 @@ const executablePath = process.env['PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH'];
 export default defineConfig({
   testDir: './tests',
   fullyParallel: true,
+  workers: process.env['CI'] ? 2 : 4,
   forbidOnly: Boolean(process.env['CI']),
   retries: 0,
   reporter: 'list',

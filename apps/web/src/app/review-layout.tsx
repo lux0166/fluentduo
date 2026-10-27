@@ -1,19 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import {
-  Bell,
-  BookOpen,
-  CalendarDays,
-  ChartNoAxesColumnIncreasing,
-  ChevronRight,
-  ClipboardList,
-  Coins,
-  House,
-  Menu,
-  X,
-} from 'lucide-react';
+import { Bell, ChevronRight, Menu, X } from 'lucide-react';
 import { Link, NavLink, Outlet, useLocation, useSearchParams } from 'react-router';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Alert, AlertTitle } from '@/components/ui/alert';
 import { Empty, EmptyHeader, EmptyTitle } from '@/components/ui/empty';
@@ -29,28 +17,28 @@ import {
 } from '@/components/ui/sheet';
 import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/utils';
-import { reviewCourse, reviewStudent } from '@/features/learning/review/review-data';
+import { reviewWorkspaces } from '@/app/review-workspaces';
+import type { ReviewWorkspace, ReviewWorkspaceKind } from '@/app/review-workspaces';
 
-const base = '/preview/student';
-const navigation = [
-  { to: base, label: 'Việc học', icon: House },
-  { to: `${base}/schedule`, label: 'Lịch học', icon: CalendarDays },
-  { to: `${base}/plan`, label: 'Lộ trình', icon: BookOpen },
-  { to: `${base}/assignments`, label: 'Bài tập', icon: ClipboardList },
-  { to: `${base}/progress`, label: 'Tiến bộ', icon: ChartNoAxesColumnIncreasing },
-  { to: `${base}/credits`, label: 'Số buổi', icon: Coins },
-];
-
-function StudentNavigation({ onNavigate }: { onNavigate?: () => void }) {
+function ReviewNavigation({
+  workspace,
+  onNavigate,
+}: {
+  workspace: ReviewWorkspace;
+  onNavigate?: () => void;
+}) {
   return (
-    <nav aria-label="Điều hướng học viên" className="student-navigation">
-      {navigation.map(({ to, label, icon: Icon }) => (
+    <nav
+      aria-label={`Điều hướng ${workspace.label.toLocaleLowerCase('vi')}`}
+      className="review-navigation"
+    >
+      {workspace.navigation.map(({ to, label, icon: Icon }) => (
         <NavLink
           key={to}
           to={to}
-          end={to === base}
+          end={to === workspace.root}
           onClick={onNavigate}
-          className={({ isActive }) => cn('student-nav-link', isActive && 'is-active')}
+          className={({ isActive }) => cn('review-nav-link', isActive && 'is-active')}
         >
           <Icon aria-hidden="true" />
           <span>{label}</span>
@@ -60,10 +48,19 @@ function StudentNavigation({ onNavigate }: { onNavigate?: () => void }) {
   );
 }
 
-export function StudentLayout() {
+export function ReviewLayout({
+  workspaceKind = 'student',
+}: {
+  workspaceKind?: ReviewWorkspaceKind;
+}) {
+  const workspace = reviewWorkspaces[workspaceKind];
+  const base = workspace.root;
+  const navigation = workspace.navigation;
+  const previewUser = workspace.user;
   const location = useLocation();
   const [params, setParams] = useSearchParams();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [previewMenuOpen, setPreviewMenuOpen] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const previousPath = useRef(location.pathname);
   const title =
@@ -81,30 +78,30 @@ export function StudentLayout() {
   }, [location.pathname, title]);
 
   return (
-    <div className="student-app">
-      <a className="skip-link" href="#student-main">
+    <div className="review-app">
+      <a className="skip-link" href="#review-main">
         Đến nội dung chính
       </a>
-      <aside className="student-sidebar">
-        <Link to={base} className="student-brand">
+      <aside className="review-sidebar">
+        <Link to={base} className="review-brand">
           <img src="/brand/fluentduo-logo.svg" alt="FluentDuo" width="168" height="38" />
         </Link>
-        <StudentNavigation />
+        <ReviewNavigation workspace={workspace} />
         <div className="sidebar-footer">
           <Separator />
           <div className="flex items-center gap-3">
             <Avatar>
-              <AvatarFallback>{reviewStudent.initials}</AvatarFallback>
+              <AvatarFallback>{previewUser.initials}</AvatarFallback>
             </Avatar>
             <div>
-              <p className="text-sm font-medium">{reviewStudent.name}</p>
-              <p className="text-xs text-muted-foreground">Học viên</p>
+              <p className="text-sm font-medium">{previewUser.name}</p>
+              <p className="text-xs text-muted-foreground">{workspace.label}</p>
             </div>
           </div>
         </div>
       </aside>
-      <div className="student-workspace">
-        <header className="student-topbar">
+      <div className="review-workspace">
+        <header className="review-topbar">
           <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
             <SheetTrigger asChild>
               <Button
@@ -121,38 +118,66 @@ export function StudentLayout() {
                 <SheetTitle>
                   <img src="/brand/fluentduo-logo.svg" alt="FluentDuo" width="152" height="35" />
                 </SheetTitle>
-                <SheetDescription className="sr-only">Điều hướng học viên</SheetDescription>
+                <SheetDescription className="sr-only">
+                  Điều hướng {workspace.label.toLocaleLowerCase('vi')}
+                </SheetDescription>
               </SheetHeader>
-              <StudentNavigation onNavigate={() => setMenuOpen(false)} />
+              <ReviewNavigation workspace={workspace} onNavigate={() => setMenuOpen(false)} />
             </SheetContent>
           </Sheet>
           <Link to={base} className="mobile-brand">
             <img src="/brand/fluentduo-symbol.svg" alt="FluentDuo" width="30" height="30" />
           </Link>
-          <span className="course-context">{reviewCourse}</span>
+          <span className="course-context">{workspace.context}</span>
           <div className="flex items-center gap-2 sm:gap-4">
-            <Badge variant="secondary">Bản thử</Badge>
+            <Popover open={previewMenuOpen} onOpenChange={setPreviewMenuOpen}>
+              <PopoverTrigger asChild>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="min-h-11"
+                  aria-label="Chọn bản thử"
+                >
+                  Bản thử
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent align="end" aria-label="Chọn bản thử">
+                <p className="text-sm font-medium">Xem giao diện</p>
+                <nav aria-label="Các bản thử" className="mt-3 flex flex-col gap-1">
+                  {Object.values(reviewWorkspaces).map((item) => (
+                    <Link
+                      key={item.root}
+                      to={item.root}
+                      onClick={() => setPreviewMenuOpen(false)}
+                      className="review-nav-link"
+                    >
+                      {item.label}
+                    </Link>
+                  ))}
+                </nav>
+              </PopoverContent>
+            </Popover>
             <Popover>
               <PopoverTrigger asChild>
                 <Button variant="ghost" size="icon" aria-label="Thông báo">
                   <Bell />
                 </Button>
               </PopoverTrigger>
-              <PopoverContent align="end">
+              <PopoverContent align="end" aria-label="Thông báo">
                 <p className="font-medium">Thông báo</p>
                 <p className="mt-3 text-sm text-muted-foreground">Chưa có thông báo mới.</p>
               </PopoverContent>
             </Popover>
             <Popover>
               <PopoverTrigger asChild>
-                <Button variant="ghost" size="icon" aria-label="Tài khoản Minh Anh">
+                <Button variant="ghost" size="icon" aria-label={`Tài khoản ${previewUser.name}`}>
                   <Avatar>
-                    <AvatarFallback>MA</AvatarFallback>
+                    <AvatarFallback>{previewUser.initials}</AvatarFallback>
                   </Avatar>
                 </Button>
               </PopoverTrigger>
-              <PopoverContent align="end">
-                <p className="font-medium">{reviewStudent.name}</p>
+              <PopoverContent align="end" aria-label={`Tài khoản ${previewUser.name}`}>
+                <p className="font-medium">{previewUser.name}</p>
                 <p className="mt-1 text-sm text-muted-foreground">
                   Dữ liệu mẫu để duyệt giao diện.
                 </p>
@@ -164,7 +189,7 @@ export function StudentLayout() {
             </Popover>
           </div>
         </header>
-        <main id="student-main" tabIndex={-1} className="student-main">
+        <main id="review-main" tabIndex={-1} className="review-main">
           <div className="page-heading">
             <h1 ref={heading} tabIndex={-1}>
               {title}
@@ -190,7 +215,7 @@ export function StudentLayout() {
           ) : state === 'empty' ? (
             <Empty className="border">
               <EmptyHeader>
-                <EmptyTitle>Chưa có dữ liệu học tập</EmptyTitle>
+                <EmptyTitle>Chưa có dữ liệu</EmptyTitle>
               </EmptyHeader>
               <Button variant="outline" onClick={() => setParams({})}>
                 Xem dữ liệu mẫu

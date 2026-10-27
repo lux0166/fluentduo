@@ -13,7 +13,7 @@ export function ReviewProgress() {
     <div className="flex max-w-4xl flex-col gap-7">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <h2 className="text-lg font-semibold">Đánh giá kỹ năng</h2>
-        <p className="text-sm text-muted-foreground">Rubric internal-v1 · Thang 10</p>
+        <p className="text-sm text-muted-foreground">Thang điểm 10</p>
       </div>
       <Table>
         <caption className="sr-only">Điểm đầu vào và lần đánh giá ngày 24/10/2026</caption>

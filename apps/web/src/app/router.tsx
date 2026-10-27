@@ -1,5 +1,5 @@
 import { createBrowserRouter, Link, Navigate } from 'react-router';
-import { StudentLayout } from '@/app/student-layout';
+import { ReviewLayout } from '@/app/review-layout';
 import { Button } from '@/components/ui/button';
 import { Empty, EmptyHeader, EmptyTitle } from '@/components/ui/empty';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -61,7 +61,7 @@ export const router = createBrowserRouter([
   {
     path: '/preview/student',
     HydrateFallback: RouteLoading,
-    element: <StudentLayout />,
+    element: <ReviewLayout />,
     errorElement: <RouteFailure />,
     children: [
       {
@@ -106,6 +106,84 @@ export const router = createBrowserRouter([
         path: 'credits',
         lazy: async () => ({
           Component: (await import('@/features/learning/review/review-credits')).ReviewCredits,
+        }),
+      },
+    ],
+  },
+  {
+    path: '/preview/teacher',
+    HydrateFallback: RouteLoading,
+    element: <ReviewLayout workspaceKind="teacher" />,
+    errorElement: <RouteFailure />,
+    children: [
+      {
+        index: true,
+        lazy: async () => ({
+          Component: (await import('@/features/academics/review/teacher-schedule')).TeacherSchedule,
+        }),
+      },
+      {
+        path: 'students',
+        lazy: async () => ({
+          Component: (await import('@/features/academics/review/teacher-students')).TeacherStudents,
+        }),
+      },
+      {
+        path: 'students/:studentId',
+        lazy: async () => ({
+          Component: (await import('@/features/academics/review/teacher-student-detail'))
+            .TeacherStudentDetail,
+        }),
+      },
+      {
+        path: 'availability',
+        lazy: async () => ({
+          Component: (await import('@/features/academics/review/teacher-availability'))
+            .TeacherAvailability,
+        }),
+      },
+      {
+        path: 'quality',
+        lazy: async () => ({
+          Component: (await import('@/features/academics/review/teacher-quality')).TeacherQuality,
+        }),
+      },
+    ],
+  },
+  {
+    path: '/preview/admin',
+    HydrateFallback: RouteLoading,
+    element: <ReviewLayout workspaceKind="admin" />,
+    errorElement: <RouteFailure />,
+    children: [
+      {
+        index: true,
+        lazy: async () => ({
+          Component: (await import('@/features/academics/review/admin-students')).AdminStudents,
+        }),
+      },
+      {
+        path: 'teachers',
+        lazy: async () => ({
+          Component: (await import('@/features/academics/review/admin-teachers')).AdminTeachers,
+        }),
+      },
+      {
+        path: 'courses',
+        lazy: async () => ({
+          Component: (await import('@/features/academics/review/admin-courses')).AdminCourses,
+        }),
+      },
+      {
+        path: 'payments',
+        lazy: async () => ({
+          Component: (await import('@/features/academics/review/admin-payments')).AdminPayments,
+        }),
+      },
+      {
+        path: 'audit',
+        lazy: async () => ({
+          Component: (await import('@/features/academics/review/admin-audit')).AdminAudit,
         }),
       },
     ],

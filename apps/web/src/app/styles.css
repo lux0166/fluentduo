@@ -2,7 +2,7 @@
 @import 'tw-animate-css';
 @import 'shadcn/tailwind.css';
 @import '@fontsource-variable/inter';
-@import './student-layout.css';
+@import './review-layout.css';
 
 @custom-variant dark (&:is(.dark *));
 
