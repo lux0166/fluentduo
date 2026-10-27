@@ -164,7 +164,7 @@ export function StudentLayout() {
             </Popover>
           </div>
         </header>
-      <main id="student-main" tabIndex={-1} className="student-main">
+        <main id="student-main" tabIndex={-1} className="student-main">
           <div className="page-heading">
             <h1 ref={heading} tabIndex={-1}>
               {title}
