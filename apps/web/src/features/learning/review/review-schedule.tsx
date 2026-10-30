@@ -13,7 +13,7 @@ import { Empty, EmptyHeader, EmptyTitle } from '@/components/ui/empty';
 import { Field, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
-import { reviewLessons, reviewDate, reviewTime, reviewBookingSlots } from './review-data';
+import { reviewLessons, reviewDate, reviewTime } from './review-data';
 import type { ReviewLesson } from './review-data';
 import { LessonDetail, TeacherLabel } from './review-shared';
 
@@ -25,7 +25,6 @@ export function ReviewSchedule() {
   const bookingTrigger = useRef<HTMLButtonElement>(null);
   const [date, setDate] = useState('2026-10-28');
   const [slot, setSlot] = useState('19:00');
-  const selectedSlot = reviewBookingSlots.find((item) => item.startsAt === slot);
   const start = new Date(Date.UTC(2026, 9, 26 + week * 7));
   const end = new Date(Date.UTC(2026, 9, 26 + week * 7 + 6));
   const lessons = week === 0 ? reviewLessons : [];
@@ -144,25 +143,18 @@ export function ReviewSchedule() {
                 aria-labelledby="booking-slots"
                 className="grid grid-cols-2 gap-3"
               >
-                {reviewBookingSlots.map((time) => (
+                {['19:00', '20:00'].map((time) => (
                   <label
-                    key={time.startsAt}
+                    key={time}
                     className="flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border border-input p-3"
                   >
-                    <RadioGroupItem value={time.startsAt} />
-                    <span className="tabular-nums">
-                      {time.startsAt}–{time.endsAt}
-                    </span>
+                    <RadioGroupItem value={time} />
+                    {time}
                   </label>
                 ))}
               </RadioGroup>
             </Field>
           </FieldGroup>
-          {selectedSlot && (
-            <p className="text-sm">
-              Khi xác nhận, giữ {selectedSlot.creditCost} buổi từ số buổi có thể đặt.
-            </p>
-          )}
           <p className="text-sm text-muted-foreground">Bản thử, chưa đặt buổi học.</p>
           <DialogFooter>
             <Button disabled>Xác nhận lịch</Button>

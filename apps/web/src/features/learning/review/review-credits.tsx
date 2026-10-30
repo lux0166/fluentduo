@@ -1,4 +1,3 @@
-import { useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { Button } from '@/components/ui/button';
 import {
@@ -9,23 +8,13 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import {
-  reviewCredits,
-  reviewMovements,
-  reviewDate,
-  reviewLessons,
-  reviewPastLessons,
-} from './review-data';
-import type { ReviewLesson } from './review-data';
-import { LessonDetail } from './review-shared';
+import { reviewCredits, reviewMovements, reviewDate } from './review-data';
 
 function delta(value: number) {
   return value > 0 ? `+${value}` : value === 0 ? '—' : String(value);
 }
 
 export function ReviewCredits() {
-  const [selected, setSelected] = useState<ReviewLesson>();
-  const trigger = useRef<HTMLButtonElement>(null);
   return (
     <div className="flex flex-col gap-10">
       <dl className="credit-summary">
@@ -62,25 +51,7 @@ export function ReviewCredits() {
             {reviewMovements.map((item) => (
               <TableRow key={item.date}>
                 <TableCell className="whitespace-nowrap">{reviewDate(item.date)}</TableCell>
-                <TableCell className="min-w-48">
-                  <Button
-                    variant="link"
-                    className="credit-event-link"
-                    aria-haspopup="dialog"
-                    aria-expanded={selected?.id === item.lessonId}
-                    onClick={(event) => {
-                      trigger.current = event.currentTarget;
-                      setSelected(
-                        [...reviewLessons, ...reviewPastLessons].find(
-                          (lesson) => lesson.id === item.lessonId,
-                        ),
-                      );
-                    }}
-                  >
-                    {item.text}
-                    <span aria-hidden="true"> ↗</span>
-                  </Button>
-                </TableCell>
+                <TableCell className="min-w-48">{item.text}</TableCell>
                 <TableCell className="text-right tabular-nums">{delta(item.available)}</TableCell>
                 <TableCell className="text-right tabular-nums">{delta(item.reserved)}</TableCell>
                 <TableCell className="text-right tabular-nums">{delta(item.consumed)}</TableCell>
@@ -89,11 +60,6 @@ export function ReviewCredits() {
           </TableBody>
         </Table>
       </section>
-      <LessonDetail
-        lesson={selected}
-        onClose={() => setSelected(undefined)}
-        restoreFocus={() => trigger.current?.focus()}
-      />
     </div>
   );
 }

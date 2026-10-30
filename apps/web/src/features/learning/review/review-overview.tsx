@@ -15,7 +15,6 @@ import {
 } from './review-data';
 import type { ReviewLesson } from './review-data';
 import { LessonDetail, TeacherLabel } from './review-shared';
-import { ReviewAssignmentStatus } from './review-assignment-status';
 
 export function ReviewOverview() {
   const [selected, setSelected] = useState<ReviewLesson>();
@@ -65,10 +64,7 @@ export function ReviewOverview() {
               <li key={assignment.id}>
                 <Link to={`assignments/${assignment.id}`} className="assignment-row">
                   <span className="row-index">{String(index + 1).padStart(2, '0')}</span>
-                  <span className="assignment-name">
-                    <span>{assignment.title}</span>
-                    <ReviewAssignmentStatus assignmentId={assignment.id} />
-                  </span>
+                  <span className="assignment-name">{assignment.title}</span>
                   <span className="assignment-due">Hạn {reviewDate(assignment.dueAt)}</span>
                   <ArrowRight aria-hidden="true" className="size-4" />
                 </Link>

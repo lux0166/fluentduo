@@ -7,9 +7,7 @@ import { Empty, EmptyHeader, EmptyTitle } from '@/components/ui/empty';
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
-import { reviewAssignments, reviewDate, reviewTime, reviewSubmissions } from './review-data';
-import { ReviewUnsavedChanges } from './review-unsaved-changes';
-import { ReviewAssignmentStatus } from './review-assignment-status';
+import { reviewAssignments, reviewDate, reviewTime } from './review-data';
 
 export function ReviewAssignments() {
   const [search, setSearch] = useState('');
@@ -33,10 +31,7 @@ export function ReviewAssignments() {
             <li key={item.id}>
               <Link to={item.id} className="assignment-row assignment-row-large">
                 <span className="row-index">{String(index + 1).padStart(2, '0')}</span>
-                <span className="assignment-name">
-                  <span>{item.title}</span>
-                  <ReviewAssignmentStatus assignmentId={item.id} />
-                </span>
+                <span className="assignment-name">{item.title}</span>
                 <span className="assignment-due">Hạn {reviewDate(item.dueAt)}</span>
                 <ArrowUpRight className="size-4" aria-hidden="true" />
               </Link>
@@ -59,17 +54,9 @@ export function ReviewAssignments() {
 
 export function ReviewAssignmentDetail() {
   const { assignmentId } = useParams();
-  return <ReviewAssignmentContent key={assignmentId} assignmentId={assignmentId} />;
-}
-
-function ReviewAssignmentContent({ assignmentId }: { assignmentId: string | undefined }) {
   const assignment = reviewAssignments.find((item) => item.id === assignmentId);
-  const submission = assignment ? reviewSubmissions[assignment.id] : undefined;
-  const initialContent =
-    submission && submission.state !== 'not_submitted' ? submission.content : '';
   const input = useRef<HTMLTextAreaElement>(null);
-  const urlInput = useRef<HTMLInputElement>(null);
-  const [content, setContent] = useState(initialContent);
+  const [content, setContent] = useState('');
   const [url, setUrl] = useState('');
   const [errors, setErrors] = useState<{ content?: string; url?: string }>({});
   const [message, setMessage] = useState('');
@@ -88,7 +75,6 @@ function ReviewAssignmentContent({ assignmentId }: { assignmentId: string | unde
     setErrors(nextErrors);
     setMessage(Object.keys(nextErrors).length ? '' : 'Bản thử: bài chưa được gửi.');
     if (nextErrors.content) input.current?.focus();
-    else if (nextErrors.url) urlInput.current?.focus();
   }
 
   if (!assignment)
@@ -104,16 +90,12 @@ function ReviewAssignmentContent({ assignmentId }: { assignmentId: string | unde
     );
   return (
     <div className="assignment-detail">
-      <ReviewUnsavedChanges dirty={content !== initialContent || Boolean(url)} />
       <Link to="/preview/student/assignments" className="quiet-link">
         <ArrowLeft aria-hidden="true" />
         Tất cả bài tập
       </Link>
       <div>
         <h2 className="text-2xl font-semibold tracking-tight">{assignment.title}</h2>
-        <div className="mt-3">
-          <ReviewAssignmentStatus assignmentId={assignment.id} />
-        </div>
         <p className="mt-3 text-sm text-muted-foreground">
           Hạn {reviewTime(assignment.dueAt)}, {reviewDate(assignment.dueAt)} · Giờ Việt Nam
         </p>
@@ -121,64 +103,51 @@ function ReviewAssignmentContent({ assignmentId }: { assignmentId: string | unde
       <section className="assignment-instructions" aria-label="Yêu cầu bài tập">
         <p>{assignment.instructions}</p>
       </section>
-      {submission?.state === 'reviewed' ? (
-        <section className="flex flex-col gap-4" aria-label="Bài đã nhận xét">
-          <h3 className="font-semibold">Bài đã nộp</h3>
-          <p className="leading-relaxed">{submission.content}</p>
-          <h3 className="font-semibold">Nhận xét của giáo viên</h3>
-          <p className="leading-relaxed">{submission.feedback}</p>
-        </section>
-      ) : (
-        <>
-          <form onSubmit={submit} noValidate className="flex flex-col gap-6">
-            <p className="text-sm text-muted-foreground">Bản thử: nội dung nhập chưa được lưu.</p>
-            <FieldGroup>
-              <Field data-invalid={Boolean(errors.content)}>
-                <FieldLabel htmlFor="submission-content">Bài nộp</FieldLabel>
-                <Textarea
-                  ref={input}
-                  id="submission-content"
-                  rows={7}
-                  value={content}
-                  onChange={(e) => {
-                    setContent(e.target.value);
-                    setMessage('');
-                  }}
-                  aria-invalid={Boolean(errors.content)}
-                  aria-describedby={errors.content ? 'content-error' : undefined}
-                  required
-                />
-                {errors.content && <FieldError id="content-error">{errors.content}</FieldError>}
-              </Field>
-              <Field data-invalid={Boolean(errors.url)}>
-                <FieldLabel htmlFor="submission-url">Liên kết đính kèm</FieldLabel>
-                <Input
-                  ref={urlInput}
-                  id="submission-url"
-                  type="url"
-                  value={url}
-                  onChange={(e) => {
-                    setUrl(e.target.value);
-                    setMessage('');
-                  }}
-                  aria-invalid={Boolean(errors.url)}
-                  aria-describedby={errors.url ? 'url-error' : 'url-help'}
-                />
-                <FieldDescription id="url-help">
-                  Không bắt buộc. Chỉ nhận liên kết HTTPS.
-                </FieldDescription>
-                {errors.url && <FieldError id="url-error">{errors.url}</FieldError>}
-              </Field>
-            </FieldGroup>
-            <div className="flex flex-wrap items-center gap-4">
-              <Button type="submit">Nộp bài</Button>
-              <span role="status" className="text-sm text-muted-foreground">
-                {message}
-              </span>
-            </div>
-          </form>
-        </>
-      )}
+      <form onSubmit={submit} noValidate className="flex flex-col gap-6">
+        <FieldGroup>
+          <Field data-invalid={Boolean(errors.content)}>
+            <FieldLabel htmlFor="submission-content">Bài nộp</FieldLabel>
+            <Textarea
+              ref={input}
+              id="submission-content"
+              rows={7}
+              value={content}
+              onChange={(e) => {
+                setContent(e.target.value);
+                setMessage('');
+              }}
+              aria-invalid={Boolean(errors.content)}
+              aria-describedby={errors.content ? 'content-error' : undefined}
+              required
+            />
+            {errors.content && <FieldError id="content-error">{errors.content}</FieldError>}
+          </Field>
+          <Field data-invalid={Boolean(errors.url)}>
+            <FieldLabel htmlFor="submission-url">Liên kết đính kèm</FieldLabel>
+            <Input
+              id="submission-url"
+              type="url"
+              value={url}
+              onChange={(e) => {
+                setUrl(e.target.value);
+                setMessage('');
+              }}
+              aria-invalid={Boolean(errors.url)}
+              aria-describedby={errors.url ? 'url-error' : 'url-help'}
+            />
+            <FieldDescription id="url-help">
+              Không bắt buộc. Chỉ nhận liên kết HTTPS.
+            </FieldDescription>
+            {errors.url && <FieldError id="url-error">{errors.url}</FieldError>}
+          </Field>
+        </FieldGroup>
+        <div className="flex flex-wrap items-center gap-4">
+          <Button type="submit">Nộp bài</Button>
+          <span role="status" className="text-sm text-muted-foreground">
+            {message}
+          </span>
+        </div>
+      </form>
     </div>
   );
 }

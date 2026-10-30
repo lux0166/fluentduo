@@ -53,9 +53,7 @@ export function LessonDetail({
         </DialogHeader>
         {lesson && (
           <div className="flex flex-col gap-5 py-2">
-            <Badge variant="secondary">
-              {lesson.status === 'completed' ? 'Đã hoàn thành' : 'Đã lên lịch'}
-            </Badge>
+            <Badge variant="secondary">Đã lên lịch</Badge>
             <p className="flex items-center gap-2">
               <CalendarDays className="size-4" aria-hidden="true" />
               {reviewDate(lesson.startsAt, { weekday: 'long' })}
@@ -65,9 +63,7 @@ export function LessonDetail({
               {reviewTime(lesson.startsAt)}–{reviewTime(lesson.endsAt)}
             </p>
             <TeacherLabel />
-            {lesson.status === 'scheduled' && (
-              <p className="text-sm text-muted-foreground">Chưa có liên kết phòng học.</p>
-            )}
+            <p className="text-sm text-muted-foreground">Chưa có liên kết phòng học.</p>
           </div>
         )}
       </DialogContent>
