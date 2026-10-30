@@ -8,6 +8,12 @@ import {
 } from '@/components/ui/table';
 import { reviewScores } from './review-data';
 
+const scoreFormatter = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 });
+const changeFormatter = new Intl.NumberFormat('vi-VN', {
+  maximumFractionDigits: 2,
+  signDisplay: 'exceptZero',
+});
+
 export function ReviewProgress() {
   return (
     <div className="flex max-w-4xl flex-col gap-7">
@@ -29,12 +35,16 @@ export function ReviewProgress() {
           {reviewScores.map((score) => (
             <TableRow key={score.skill}>
               <TableCell className="font-medium">{score.skill}</TableCell>
-              <TableCell className="text-right tabular-nums">{score.baseline}</TableCell>
               <TableCell className="text-right tabular-nums">
-                {score.latest ?? 'Chưa đánh giá'}
+                {scoreFormatter.format(score.baseline)}
               </TableCell>
               <TableCell className="text-right tabular-nums">
-                {score.latest === null ? '—' : `+${score.latest - score.baseline}`}
+                {score.latest === null ? 'Chưa đánh giá' : scoreFormatter.format(score.latest)}
+              </TableCell>
+              <TableCell className="text-right tabular-nums">
+                {score.latest === null
+                  ? '—'
+                  : changeFormatter.format(score.latest - score.baseline)}
               </TableCell>
             </TableRow>
           ))}

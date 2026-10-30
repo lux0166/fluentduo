@@ -1,4 +1,5 @@
 import { Check, Circle } from 'lucide-react';
+import { Link } from 'react-router';
 import {
   Accordion,
   AccordionContent,
@@ -9,7 +10,7 @@ import { Badge } from '@/components/ui/badge';
 import { Progress } from '@/components/ui/progress';
 import { reviewGoal, reviewStages } from './review-data';
 
-export function ReviewPlan() {
+export function ReviewPlan({ showActivities = true }: { showActivities?: boolean }) {
   return (
     <div className="flex max-w-4xl flex-col gap-8">
       <section className="goal-summary">
@@ -53,7 +54,17 @@ export function ReviewPlan() {
                         aria-label="Chưa hoàn thành"
                       />
                     )}
-                    <span>{item.title}</span>
+                    {showActivities && item.assignmentId ? (
+                      <Link
+                        to={`/preview/student/assignments/${item.assignmentId}`}
+                        className="plan-activity-link"
+                      >
+                        {item.title}
+                        <span aria-hidden="true"> →</span>
+                      </Link>
+                    ) : (
+                      <span>{item.title}</span>
+                    )}
                   </li>
                 ))}
               </ul>

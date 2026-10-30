@@ -37,7 +37,7 @@ export function TeacherStudentDetail() {
         </TabsList>
         <TabsContent value="plan" className="pt-7">
           {hasPlan ? (
-            <ReviewPlan />
+            <ReviewPlan showActivities={false} />
           ) : (
             <Empty>
               <EmptyHeader>

@@ -1,5 +1,80 @@
 .review-app {
   min-height: 100dvh;
+  background-color: var(--background);
+  background-image: url('/brand/dither.svg');
+}
+body:has(.review-app) {
+  --review-shadow: 5px 6px 0 #0d1c4d3d, 0 16px 32px -18px #0d1c4d45;
+  --review-shadow-overlay: 7px 9px 0 #0d1c4d38, 0 24px 56px -16px #0d1c4d59;
+}
+.review-app
+  :is(
+    .next-lesson,
+    .lesson-agenda,
+    .assignment-list,
+    .credit-summary,
+    .goal-summary,
+    .teacher-feedback,
+    [data-slot='table-container']
+  ) {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: var(--review-shadow);
+}
+.review-app :is(.lesson-agenda, .assignment-list) {
+  padding-inline: 20px;
+}
+.review-app :is(.credit-summary, .goal-summary, .teacher-feedback) {
+  padding: 24px;
+}
+.review-app [data-slot='table-container'] {
+  padding: 8px;
+}
+.review-app :is(input, textarea, [data-slot='select-trigger']) {
+  background-color: var(--card);
+}
+.review-app :is(.assignment-list > li:last-child, .agenda-row:last-child) {
+  border-bottom: 0;
+}
+body:has(.review-app) [data-slot='button'][data-variant='default']:not(:disabled) {
+  box-shadow: 3px 4px 0 #0d1c4d40;
+}
+body:has(.review-app)
+  :is(
+    [data-slot='dialog-content'],
+    [data-slot='sheet-content'],
+    [data-slot='popover-content'],
+    [data-slot='select-content']
+  ) {
+  box-shadow: var(--review-shadow-overlay);
+  border: 1px solid var(--border);
+  overscroll-behavior: contain;
+}
+.assignment-name {
+  display: flex;
+  align-items: flex-start;
+  flex-direction: column;
+  gap: 8px;
+}
+.assignment-status {
+  width: fit-content;
+  white-space: normal;
+}
+.plan-activity-link {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  text-decoration-color: var(--input);
+}
+.review-app .credit-event-link {
+  height: auto;
+  min-height: 40px;
+  padding: 4px 0;
+  white-space: normal;
+  text-align: start;
+  color: var(--foreground);
+  text-decoration: underline;
+  text-underline-offset: 4px;
 }
 .skip-link {
   position: fixed;

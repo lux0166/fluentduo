@@ -55,7 +55,7 @@ test('schedule has an empty week and preview booking cannot confirm', async ({ p
   await expect(page.getByText('Chưa có lịch học trong tuần này', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Về tuần 26/10', exact: true }).click();
   await page.getByRole('button', { name: 'Chọn lịch học', exact: true }).click();
-  await page.getByRole('radio', { name: '20:00', exact: true }).check();
-  await expect(page.getByRole('radio', { name: '20:00', exact: true })).toBeChecked();
+  await page.getByRole('radio', { name: '20:00–21:00', exact: true }).check();
+  await expect(page.getByRole('radio', { name: '20:00–21:00', exact: true })).toBeChecked();
   await expect(page.getByRole('button', { name: 'Xác nhận lịch', exact: true })).toBeDisabled();
 });

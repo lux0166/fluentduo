@@ -63,7 +63,34 @@ export const reviewAssignments: ReviewAssignment[] = [
   },
 ];
 
-export const reviewStages = [
+// Explicit submission/detail fixtures, not inferred from the assignment list or deadlines.
+export type ReviewSubmission =
+  | { state: 'not_submitted' }
+  | { state: 'submitted'; content: string }
+  | { state: 'reviewed'; content: string; feedback: string };
+export const reviewSubmissions: Partial<Record<string, ReviewSubmission>> = {
+  'gioi-thieu-du-an': { state: 'not_submitted' },
+  'cau-hoi-cuoc-hop': {
+    state: 'submitted',
+    content:
+      'Could you clarify the deadline? What should we deliver first? Who will review the draft? Can we confirm the requirements? What is the next step?',
+  },
+  'tom-tat-cuoc-hop': {
+    state: 'reviewed',
+    content:
+      'We agreed to prepare the project outline by Friday. I will write the introduction and share it with the team for review.',
+    feedback: 'Các quyết định đã rõ. Bổ sung người phụ trách và thời hạn cho từng việc.',
+  },
+};
+
+export interface ReviewStage {
+  id: string;
+  title: string;
+  period: string;
+  items: { title: string; complete: boolean; assignmentId?: string }[];
+}
+
+export const reviewStages: ReviewStage[] = [
   {
     id: 'foundation',
     title: 'Giới thiệu bản thân và công việc',
@@ -80,10 +107,10 @@ export const reviewStages = [
     title: 'Trao đổi trong cuộc họp',
     period: 'Tuần 3–4',
     items: [
-      { title: 'Trình bày mục tiêu dự án', complete: false },
-      { title: 'Hỏi và làm rõ yêu cầu', complete: false },
+      { title: 'Trình bày mục tiêu dự án', complete: false, assignmentId: 'gioi-thieu-du-an' },
+      { title: 'Hỏi và làm rõ yêu cầu', complete: false, assignmentId: 'cau-hoi-cuoc-hop' },
       { title: 'Đưa ra ý kiến và phản hồi', complete: false },
-      { title: 'Tóm tắt nội dung cuộc họp', complete: false },
+      { title: 'Tóm tắt nội dung cuộc họp', complete: false, assignmentId: 'tom-tat-cuoc-hop' },
     ],
   },
   {
@@ -107,8 +134,27 @@ export const reviewScores = [
 ];
 
 export const reviewCredits = { available: 8, reserved: 3, consumed: 5 };
+export const reviewPastLessons: ReviewLesson[] = [
+  {
+    id: 'lesson-24',
+    startsAt: '2026-10-24T19:00:00+07:00',
+    endsAt: '2026-10-24T20:00:00+07:00',
+    status: 'completed',
+  },
+  {
+    id: 'lesson-22',
+    startsAt: '2026-10-22T19:00:00+07:00',
+    endsAt: '2026-10-22T20:00:00+07:00',
+    status: 'completed',
+  },
+];
+export const reviewBookingSlots = [
+  { startsAt: '19:00', endsAt: '20:00', creditCost: 1 },
+  { startsAt: '20:00', endsAt: '21:00', creditCost: 1 },
+];
 export const reviewMovements = [
   {
+    lessonId: 'lesson-27',
     date: '2026-10-25T19:00:00+07:00',
     text: 'Đặt buổi học 27/10',
     available: -1,
@@ -116,6 +162,7 @@ export const reviewMovements = [
     consumed: 0,
   },
   {
+    lessonId: 'lesson-24',
     date: '2026-10-24T20:00:00+07:00',
     text: 'Hoàn thành buổi học 24/10',
     available: 0,
@@ -123,6 +170,7 @@ export const reviewMovements = [
     consumed: 1,
   },
   {
+    lessonId: 'lesson-22',
     date: '2026-10-22T20:00:00+07:00',
     text: 'Hoàn thành buổi học 22/10',
     available: 0,
