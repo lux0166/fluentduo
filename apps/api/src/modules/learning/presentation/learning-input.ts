@@ -34,7 +34,7 @@ export const correctionInput = z
   .object({ reason: text(2000), scores, comment: z.string().trim().max(5000).default('') })
   .strict();
 export const publicationInput = z.object({ version }).strict();
-const planItem = z
+export const planItem = z
   .object({
     skill: z.enum(SKILLS),
     objective: text(2000),

@@ -20,6 +20,11 @@ import { StageProgressRepository } from './infrastructure/stage-progress.reposit
 import { QualityController } from './presentation/quality.controller';
 import { QualityService } from './application/quality.service';
 import { QualityRepository } from './infrastructure/quality.repository';
+import { LearningPathController } from './path/path.controller';
+import { LearningPathService } from './path/path.service';
+import { PathRecommendationsService } from './path/path-recommendations.service';
+import { PathRepository } from './path/path.repository';
+import { PRACTICE_CONTROLLERS, PRACTICE_PROVIDERS } from './path/practice.module';
 
 export const LEARNING_CONTROLLERS = [
   NotesController,
@@ -29,6 +34,8 @@ export const LEARNING_CONTROLLERS = [
   ProgressController,
   StageProgressController,
   QualityController,
+  LearningPathController,
+  ...PRACTICE_CONTROLLERS,
 ];
 export const LEARNING_PROVIDERS = [
   LessonNotesService,
@@ -45,6 +52,10 @@ export const LEARNING_PROVIDERS = [
   StageProgressRepository,
   QualityService,
   QualityRepository,
+  LearningPathService,
+  PathRecommendationsService,
+  PathRepository,
+  ...PRACTICE_PROVIDERS,
 ];
 @Module({
   controllers: LEARNING_CONTROLLERS,

@@ -52,6 +52,22 @@ function RouteFailure() {
 export const router = createBrowserRouter([
   { path: '/', element: <Navigate to="/preview/student" replace /> },
   {
+    path: '/learn',
+    HydrateFallback: RouteLoading,
+    errorElement: <RouteFailure />,
+    lazy: async () => ({
+      Component: (await import('@/features/learning/live/live-page')).LiveLearningPage,
+    }),
+  },
+  {
+    path: '/teach/:enrollmentId',
+    HydrateFallback: RouteLoading,
+    errorElement: <RouteFailure />,
+    lazy: async () => ({
+      Component: (await import('@/features/learning/live/live-page')).LiveLearningPage,
+    }),
+  },
+  {
     path: '/components',
     HydrateFallback: RouteLoading,
     lazy: async () => ({
