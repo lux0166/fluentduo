@@ -8,6 +8,10 @@ export const availabilityPatch = z
   .strict();
 export const availabilityDelete = z.object({ version }).strict();
 export const slotQuery = z.object({ teacher_id: id, from: instant, to: instant }).strict();
+export const availabilityQuery = slotQuery.extend({
+  limit: pageInput.shape.limit,
+  cursor: pageInput.shape.cursor,
+});
 export const bookingInput = z
   .object({ enrollment_id: id, availability_id: id, starts_at: instant })
   .strict();

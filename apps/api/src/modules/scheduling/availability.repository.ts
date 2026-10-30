@@ -16,6 +16,21 @@ export interface Availability {
 const COLUMNS = 'id,teacher_id,starts_at,ends_at,version';
 @Injectable()
 export class AvailabilityRepository {
+  async list(
+    sql: SqlClient,
+    teacherId: string,
+    from: Date,
+    to: Date,
+    limit: number,
+    cursor: { id: string; created_at: string } | null,
+  ) {
+    return (
+      await sql.query<Availability & { created_at: string }>(
+        `SELECT ${COLUMNS},to_char(starts_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at FROM teacher_availabilities WHERE teacher_id=$1 AND ends_at>$2 AND starts_at<$3 AND ($4::timestamptz IS NULL OR (starts_at,id)<($4::timestamptz,$5::uuid)) ORDER BY starts_at DESC,id DESC LIMIT $6`,
+        [teacherId, from, to, cursor?.created_at ?? null, cursor?.id ?? null, limit],
+      )
+    ).rows;
+  }
   async lock(sql: SqlClient, id: string): Promise<Availability> {
     return required(
       (

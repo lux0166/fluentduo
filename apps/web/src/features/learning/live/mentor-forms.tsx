@@ -2,8 +2,14 @@ import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
-import { ActionForm, intValue, SelectField, TextField, textValue } from './action-form';
-import { useLiveData } from './use-live-data';
+import {
+  ActionForm,
+  intValue,
+  SelectField,
+  TextField,
+  textValue,
+} from '@/components/live/action-form';
+import { useLiveData } from '@/lib/http/use-api-data';
 import { list, number, record, string } from './live-model';
 import type { Workspace, Content, ContentState } from './live-model';
 

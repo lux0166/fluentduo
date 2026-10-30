@@ -35,6 +35,7 @@ import { LessonQueryService } from './lesson-query.service';
 import {
   availabilityDelete,
   availabilityInput,
+  availabilityQuery,
   availabilityPatch,
   slotQuery,
   bookingInput,
@@ -56,6 +57,12 @@ export class SchedulingController {
     @Inject(LessonStateService) private readonly state: LessonStateService,
     @Inject(LessonQueryService) private readonly lessons: LessonQueryService,
   ) {}
+  @Get('teacher-availabilities')
+  @ApiQueryInput(availabilityQuery)
+  @ApiOutput(pageOf(availabilityOutput))
+  listAvailability(@Req() r: AuthRequest, @Query() q: unknown) {
+    return this.availabilities.list(actorFrom(r), parse(availabilityQuery, q));
+  }
   @Post('teacher-availabilities')
   @ApiInput(availabilityInput)
   @ApiOutput(availabilityOutput, 201)

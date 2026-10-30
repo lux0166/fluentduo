@@ -1,4 +1,4 @@
-import { ActionForm, SelectField, TextField, textValue } from './action-form';
+import { ActionForm, SelectField, TextField, textValue } from '@/components/live/action-form';
 import type { Criterion } from './live-model';
 
 export function SubmissionObservationForm({

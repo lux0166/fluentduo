@@ -1,13 +1,19 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { z } from 'zod';
 import { Database } from '../../shared/database/database';
+import { Pagination } from '../../shared/database/pagination';
 import { Clock } from '../../shared/clock/clock';
 import type { Actor } from '../../shared/authorization/actor';
 import { isAdmin, requireRole } from '../../shared/authorization/actor';
 import { AppError, checkVersion } from '../../shared/errors/app-error';
 import { AvailabilityRepository } from './availability.repository';
 import { MAX_ADVANCE_MS, MIN_ADVANCE_MS } from './scheduling.policy';
-import type { availabilityInput, availabilityPatch, slotQuery } from './scheduling.dto';
+import type {
+  availabilityInput,
+  availabilityPatch,
+  availabilityQuery,
+  slotQuery,
+} from './scheduling.dto';
 
 @Injectable()
 export class AvailabilityService {
@@ -15,7 +21,30 @@ export class AvailabilityService {
     @Inject(Database) private readonly db: Database,
     @Inject(Clock) private readonly clock: Clock,
     @Inject(AvailabilityRepository) private readonly repo: AvailabilityRepository,
+    @Inject(Pagination) private readonly pages: Pagination,
   ) {}
+  async list(actor: Actor, input: z.infer<typeof availabilityQuery>) {
+    requireRole(actor, 'admin', 'teacher');
+    if (!isAdmin(actor) && actor.id !== input.teacher_id) throw new AppError(404, 'NOT_FOUND');
+    const [from, to] = this.range(input.from, input.to);
+    const scope = `availability:${actor.id}:${input.teacher_id}:${input.from}:${input.to}`;
+    const cursor = this.pages.read(input.cursor, scope);
+    const page = this.pages.page(
+      await this.repo.list(this.db, input.teacher_id, from, to, input.limit + 1, cursor),
+      input.limit,
+      scope,
+    );
+    return {
+      items: page.items.map((row) => ({
+        id: row.id,
+        teacher_id: row.teacher_id,
+        starts_at: row.starts_at,
+        ends_at: row.ends_at,
+        version: row.version,
+      })),
+      next_cursor: page.next_cursor,
+    };
+  }
   private range(from: string, to: string): [Date, Date] {
     const start = new Date(from),
       end = new Date(to);

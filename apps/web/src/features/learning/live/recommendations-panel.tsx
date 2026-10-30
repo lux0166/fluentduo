@@ -1,4 +1,4 @@
-import { ActionForm, instantValue, TextField, textValue } from './action-form';
+import { ActionForm, instantValue, TextField, textValue } from '@/components/live/action-form';
 import { reasonLabels, stateLabels } from './live-model';
 import type { ContentState, Workspace } from './live-model';
 

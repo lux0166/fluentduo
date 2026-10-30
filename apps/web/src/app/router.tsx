@@ -1,5 +1,9 @@
 import { createBrowserRouter, Link, Navigate } from 'react-router';
 import { ReviewLayout } from '@/app/review-layout';
+import { LiveLayout } from '@/app/live-layout';
+import { useSession } from '@/lib/auth/session-context';
+import type { SessionUser } from '@/lib/auth/session-user';
+import type { ComponentType } from 'react';
 import { Button } from '@/components/ui/button';
 import { Empty, EmptyHeader, EmptyTitle } from '@/components/ui/empty';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -27,7 +31,7 @@ function NotFound() {
           </EmptyTitle>
         </EmptyHeader>
         <Button asChild>
-          <Link to="/preview/student">Về việc học</Link>
+          <Link to="/learn">Về việc học</Link>
         </Button>
       </Empty>
     </main>
@@ -49,23 +53,105 @@ function RouteFailure() {
   );
 }
 
+function livePage(load: () => Promise<ComponentType<{ user: SessionUser }>>) {
+  return async () => {
+    const Page = await load();
+    return {
+      Component: function SessionPage() {
+        const { user } = useSession();
+        return <Page user={user} />;
+      },
+    };
+  };
+}
+
 export const router = createBrowserRouter([
-  { path: '/', element: <Navigate to="/preview/student" replace /> },
+  { path: '/', element: <Navigate to="/learn" replace /> },
   {
-    path: '/learn',
-    HydrateFallback: RouteLoading,
+    element: <LiveLayout />,
     errorElement: <RouteFailure />,
-    lazy: async () => ({
-      Component: (await import('@/features/learning/live/live-page')).LiveLearningPage,
-    }),
-  },
-  {
-    path: '/teach/:enrollmentId',
-    HydrateFallback: RouteLoading,
-    errorElement: <RouteFailure />,
-    lazy: async () => ({
-      Component: (await import('@/features/learning/live/live-page')).LiveLearningPage,
-    }),
+    children: [
+      {
+        path: '/schedule',
+        lazy: livePage(() =>
+          import('@/features/scheduling/live/public').then((m) => m.SchedulingPage),
+        ),
+      },
+      {
+        path: '/availability',
+        lazy: livePage(() =>
+          import('@/features/scheduling/live/public').then((m) => m.AvailabilityPage),
+        ),
+      },
+      {
+        path: '/credits',
+        lazy: livePage(() =>
+          import('@/features/scheduling/live/public').then((m) => m.CreditsPage),
+        ),
+      },
+      {
+        path: '/profile',
+        lazy: livePage(() => import('@/features/account/live/public').then((m) => m.ProfilePage)),
+      },
+      {
+        path: '/notifications',
+        lazy: livePage(() =>
+          import('@/features/account/live/public').then((m) => m.NotificationsPage),
+        ),
+      },
+      {
+        path: '/admin/enrollments',
+        lazy: livePage(() =>
+          import('@/features/administration/live/public').then((m) => m.AdminEnrollmentsPage),
+        ),
+      },
+      {
+        path: '/admin/users',
+        lazy: livePage(() =>
+          import('@/features/administration/live/public').then((m) => m.AdminUsersPage),
+        ),
+      },
+      {
+        path: '/admin/courses',
+        lazy: livePage(() =>
+          import('@/features/administration/live/public').then((m) => m.AdminCoursesPage),
+        ),
+      },
+      {
+        path: '/admin/payments',
+        lazy: livePage(() =>
+          import('@/features/administration/live/public').then((m) => m.AdminPaymentsPage),
+        ),
+      },
+      {
+        path: '/admin/audit',
+        lazy: livePage(() =>
+          import('@/features/administration/live/public').then((m) => m.AdminAuditPage),
+        ),
+      },
+      {
+        path: '/quality',
+        lazy: livePage(() =>
+          import('@/features/administration/live/public').then((m) => m.TeachingQualityPage),
+        ),
+      },
+      {
+        path: '/learn',
+        HydrateFallback: RouteLoading,
+        errorElement: <RouteFailure />,
+        lazy: async () => ({
+          Component: (await import('@/features/learning/live/live-page')).LiveLearningPage,
+        }),
+      },
+      {
+        path: '/teach/:enrollmentId',
+        HydrateFallback: RouteLoading,
+        errorElement: <RouteFailure />,
+        lazy: async () => ({
+          Component: (await import('@/features/learning/live/live-page')).LiveLearningPage,
+        }),
+      },
+    ],
   },
   {
     path: '/components',

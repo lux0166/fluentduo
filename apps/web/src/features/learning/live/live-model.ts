@@ -1,52 +1,8 @@
-export function record(value: unknown): Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value))
-    throw new Error('Dữ liệu học tập không hợp lệ.');
-  return value as Record<string, unknown>;
-}
-export function string(value: unknown): string {
-  if (typeof value !== 'string') throw new Error('Dữ liệu văn bản không hợp lệ.');
-  return value;
-}
-export function number(value: unknown): number {
-  if (typeof value !== 'number' || !Number.isFinite(value))
-    throw new Error('Dữ liệu số không hợp lệ.');
-  return value;
-}
-export function boolean(value: unknown): boolean {
-  if (typeof value !== 'boolean') throw new Error('Dữ liệu trạng thái không hợp lệ.');
-  return value;
-}
-export function list(value: unknown): unknown[] {
-  if (!Array.isArray(value)) throw new Error('Danh sách không hợp lệ.');
-  return value;
-}
-export function nullableString(value: unknown): string | null {
-  return value === null ? null : string(value);
-}
+import { record, string, number, list, boolean, nullableString } from '@/lib/http/response';
+export { record, string, number, list, boolean, nullableString } from '@/lib/http/response';
+export { parseUser } from '@/lib/auth/session-user';
+export type { SessionUser } from '@/lib/auth/session-user';
 
-export interface SessionUser {
-  id: SessionWire['id'];
-  name: SessionWire['display_name'];
-  roles: SessionWire['roles'];
-  mustChangePassword: SessionWire['must_change_password'];
-}
-export function parseUser(input: unknown): SessionUser {
-  const row = record(input);
-  const roles = list(row['roles']).map((value) => {
-    const role = string(value);
-    if (role !== 'student' && role !== 'teacher' && role !== 'admin')
-      throw new Error('Vai trò phiên không hợp lệ.');
-    return role;
-  });
-  if (!roles.length || roles.some((role) => !['student', 'teacher', 'admin'].includes(role)))
-    throw new Error('Vai trò phiên không hợp lệ.');
-  return {
-    id: string(row['id']),
-    name: string(row['display_name']),
-    roles,
-    mustChangePassword: boolean(row['must_change_password']),
-  };
-}
 export interface Enrollment {
   id: EnrollmentWire['id'];
   title: EnrollmentWire['course_title_snapshot'];
@@ -336,6 +292,6 @@ export const localTime = (value: string) =>
     timeZone: 'Asia/Ho_Chi_Minh',
   }).format(new Date(value));
 import type { paths } from '@fluentduo/contracts';
-type SessionWire = paths['/api/v1/auth/me']['get']['responses'][200]['content']['application/json'];
+
 type EnrollmentWire =
   paths['/api/v1/enrollments']['get']['responses'][200]['content']['application/json']['items'][number];

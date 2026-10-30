@@ -7,7 +7,7 @@ import { PracticePanel } from './practice-panel';
 import { AssignmentPanel } from './assignment-panel';
 import { AssessmentForm } from './assessment-form';
 import { ContentForm, LearnerErrorForm, MentorPlanForm, ObservationForm } from './mentor-forms';
-import { ActionForm } from './action-form';
+import { ActionForm } from '@/components/live/action-form';
 import {
   localTime,
   parseContent,
@@ -17,7 +17,7 @@ import {
   reasonLabels,
   stateLabels,
 } from './live-model';
-import { useLiveData } from './use-live-data';
+import { useLiveData } from '@/lib/http/use-api-data';
 const parseHistory = (input: unknown) => {
   if (!Array.isArray(input)) throw new Error('Lịch sử không hợp lệ.');
   return input.map((value) => {

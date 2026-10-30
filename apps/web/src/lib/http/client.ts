@@ -51,7 +51,15 @@ async function exchange(
   if (!response.ok) {
     const problem =
       typeof data === 'object' && data !== null && !Array.isArray(data) ? object(data) : {};
-    if (response.status === 401) clearSessionState();
+    if (response.status === 401) {
+      clearSessionState();
+      if (
+        path !== '/auth/me' &&
+        path !== '/auth/sessions' &&
+        !(path === '/auth/password-changes' && problem['code'] === 'INVALID_CREDENTIALS')
+      )
+        window.dispatchEvent(new Event('fluentduo:session-expired'));
+    }
     throw new ApiError(
       response.status,
       typeof problem['code'] === 'string' ? problem['code'] : 'REQUEST_FAILED',
@@ -112,6 +120,16 @@ export function errorText(error: unknown): string {
   if (!(error instanceof ApiError))
     return error instanceof Error ? error.message : 'Không thực hiện được yêu cầu.';
   const messages: Record<string, string> = {
+    POLICY_CONFIRMATION_REQUIRED:
+      'Hủy muộn sẽ trừ 1 buổi. Chọn đồng ý trừ buổi nếu bạn muốn tiếp tục.',
+    FEEDBACK_WINDOW_CLOSED: 'Đã hết thời hạn gửi phản hồi cho buổi học này. Hãy tải lại buổi học.',
+    FEEDBACK_ALREADY_SUBMITTED: 'Buổi học đã có phản hồi. Hãy tải lại để xem nội dung đã gửi.',
+    CONTAINS_LESSONS: 'Khung giờ đã có buổi học. Hãy giữ các giờ học đó khi sửa; không thể xóa.',
+    TOO_EARLY: 'Chưa đến giờ kết thúc. Hãy xác nhận hoàn thành sau buổi học.',
+    INVALID_BOOKING_TIME:
+      'Khung giờ không còn trong thời hạn cho phép đặt. Hãy cập nhật khung giờ.',
+    INSUFFICIENT_CREDITS: 'Chưa đủ số buổi để đặt lịch. Hãy kiểm tra số buổi và khoản thu.',
+    SLOT_UNAVAILABLE: 'Khung giờ đã được đặt hoặc thay đổi. Hãy cập nhật khung giờ.',
     INVALID_CREDENTIALS: 'Email hoặc mật khẩu không đúng.',
     VERSION_CONFLICT: 'Dữ liệu đã thay đổi. Hãy tải lại trước khi thao tác.',
     RECOMMENDATION_STALE: 'Bằng chứng đã thay đổi. Hãy tạo lại đề xuất.',
@@ -122,13 +140,15 @@ export function errorText(error: unknown): string {
     NOT_FOUND: 'Không tìm thấy dữ liệu trong phạm vi tài khoản.',
   };
   const message =
-    error.status === 401
-      ? 'Phiên đã hết hạn. Hãy đăng xuất rồi đăng nhập lại.'
-      : (messages[error.code] ??
-        (error.status === 422
-          ? 'Thông tin chưa hợp lệ. Hãy kiểm tra lại các trường.'
-          : error.status === 409
-            ? 'Trạng thái đã thay đổi hoặc chưa đủ điều kiện. Hãy tải lại dữ liệu.'
-            : 'Không thực hiện được yêu cầu.'));
+    error.code === 'INVALID_CREDENTIALS'
+      ? 'Email hoặc mật khẩu không đúng.'
+      : error.status === 401
+        ? 'Phiên đã hết hạn. Hãy đăng xuất rồi đăng nhập lại.'
+        : (messages[error.code] ??
+          (error.status === 422
+            ? 'Thông tin chưa hợp lệ. Hãy kiểm tra lại các trường.'
+            : error.status === 409
+              ? 'Trạng thái đã thay đổi hoặc chưa đủ điều kiện. Hãy tải lại dữ liệu.'
+              : 'Không thực hiện được yêu cầu.'));
   return error.traceId ? `${message} Mã tra cứu: ${error.traceId}` : message;
 }

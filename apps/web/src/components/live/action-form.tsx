@@ -17,12 +17,14 @@ export function ActionForm({
   action,
   onSuccess,
   disabled = false,
+  onPendingChange,
 }: {
   label: string;
   children: ReactNode;
   action: (form: FormData, send: Send) => Promise<unknown>;
   onSuccess: () => void;
   disabled?: boolean;
+  onPendingChange?: (pending: boolean) => void;
 }) {
   const [pending, setPending] = useState(false),
     [failure, setFailure] = useState(''),
@@ -33,6 +35,7 @@ export function ActionForm({
     if (busy.current) return;
     busy.current = true;
     setPending(true);
+    onPendingChange?.(true);
     setFailure('');
     setDone(false);
     const send: Send = (method, path, body, idempotent = false) => {
@@ -51,6 +54,7 @@ export function ActionForm({
     } finally {
       busy.current = false;
       setPending(false);
+      onPendingChange?.(false);
     }
   }
   return (
@@ -87,6 +91,7 @@ export function TextField({
   value,
   required = true,
   maxLength = 2000,
+  autoComplete,
 }: {
   name: string;
   label: string;
@@ -94,6 +99,7 @@ export function TextField({
   value?: string | undefined;
   required?: boolean;
   maxLength?: number;
+  autoComplete?: string;
 }) {
   const inputId = useId();
   return (
@@ -106,6 +112,7 @@ export function TextField({
         defaultValue={value}
         required={required}
         maxLength={maxLength}
+        autoComplete={autoComplete}
       />
     </div>
   );
@@ -142,6 +149,11 @@ export function textValue(form: FormData, name: string): string {
   if (typeof value !== 'string' || !value.trim()) throw new Error('Vui lòng điền đủ thông tin.');
   return value.trim();
 }
+export function passwordValue(form: FormData, name: string): string {
+  const value = form.get(name);
+  if (typeof value !== 'string' || value.length === 0) throw new Error('Vui lòng nhập mật khẩu.');
+  return value;
+}
 export function intValue(form: FormData, name: string, min: number, max: number): number {
   const value = Number(textValue(form, name));
   if (!Number.isInteger(value) || value < min || value > max)
@@ -149,7 +161,16 @@ export function intValue(form: FormData, name: string, min: number, max: number)
   return value;
 }
 export function instantValue(form: FormData, name: string): string {
-  const value = new Date(textValue(form, name));
+  const local = textValue(form, name);
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?$/.test(local))
+    throw new Error('Nhập ngày giờ Việt Nam hợp lệ.');
+  const value = new Date(`${local}+07:00`);
   if (!Number.isFinite(value.getTime())) throw new Error('Thời điểm không hợp lệ.');
   return value.toISOString();
+}
+export function optionalTextValue(form: FormData, name: string): string {
+  const value = form.get(name);
+  if (value === null) return '';
+  if (typeof value !== 'string') throw new Error('Thông tin văn bản không hợp lệ.');
+  return value.trim();
 }

@@ -1,4 +1,4 @@
-import { ActionForm, TextField, textValue } from './action-form';
+import { ActionForm, TextField, textValue } from '@/components/live/action-form';
 import { localTime, stateLabels } from './live-model';
 import type { Criterion } from './live-model';
 

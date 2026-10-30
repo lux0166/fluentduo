@@ -1,6 +1,6 @@
-import { ActionForm, intValue, TextField } from './action-form';
+import { ActionForm, intValue, TextField } from '@/components/live/action-form';
 import { list, number, record, string } from './live-model';
-import { useLiveData } from './use-live-data';
+import { useLiveData } from '@/lib/http/use-api-data';
 const skills = [
   ['listening', 'Nghe'],
   ['speaking', 'Nói'],

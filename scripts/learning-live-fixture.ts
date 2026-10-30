@@ -2,12 +2,107 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { z } from 'zod';
 import { PasswordHasher } from '../apps/api/src/modules/identity/application/password-hasher';
+import { NotificationsService } from '../apps/api/src/modules/notifications/notifications.service';
 import { learningPathFixture } from '../tests/helpers/learning-path-fixture';
 import { valueId, valueVersion } from '../tests/helpers/test-app';
 
 // Disposable identities on a dedicated local test DB; never reset or merge application data.
 const FIXTURE_DIRECTORY = '.data/learning-live';
 const LOCAL_ORIGIN = 'https://localhost:9443';
+async function operationsFixture(
+  f: Pick<
+    Awaited<ReturnType<typeof learningPathFixture>>,
+    'ctx' | 'a' | 'm' | 's' | 'student' | 'mentor'
+  >,
+) {
+  const now = new Date();
+  const course = await f.a.request('POST', '/api/v1/courses', {
+    code: randomUUID(),
+    title: 'Giao tiếp công việc 1–1',
+    package_units: 12,
+    price_vnd: 1200000,
+  });
+  if (course.status !== 201) throw new Error('Operations course fixture failed');
+  const enrollment = await f.a.request('POST', '/api/v1/enrollments', {
+    student_id: f.student.id,
+    mentor_id: f.mentor.id,
+    course_id: valueId(course.body),
+  });
+  if (enrollment.status !== 201) throw new Error('Operations enrollment fixture failed');
+  const enrollmentId = valueId(enrollment.body);
+  const payment = await f.a.request(
+    'POST',
+    '/api/v1/payment-records',
+    {
+      enrollment_id: enrollmentId,
+      amount_vnd: 1200000,
+      credit_units: 12,
+      method: 'bank_transfer',
+      reference: randomUUID(),
+    },
+    { 'Idempotency-Key': randomUUID() },
+  );
+  if (payment.status !== 201) throw new Error('Operations payment fixture failed');
+  const confirmed = await f.a.request(
+    'POST',
+    `/api/v1/payment-records/${valueId(payment.body)}/confirmations`,
+    {
+      version: valueVersion(payment.body),
+      reason: 'Isolated local browser fixture',
+    },
+    { 'Idempotency-Key': randomUUID() },
+  );
+  if (confirmed.status !== 200) throw new Error('Operations payment confirmation fixture failed');
+  // The injected clock prepares an ended scheduled lesson, without editing lesson/ledger rows.
+  f.ctx.clock.instant = new Date(now.getTime() - 2 * 86400000);
+  const pastStart = new Date(now.getTime() - 86400000);
+  pastStart.setUTCMinutes(0, 0, 0);
+  const past = await f.m.request('POST', '/api/v1/teacher-availabilities', {
+    teacher_id: f.mentor.id,
+    starts_at: pastStart.toISOString(),
+    ends_at: new Date(pastStart.getTime() + 3600000).toISOString(),
+  });
+  if (past.status !== 201) throw new Error('Operations past availability fixture failed');
+  const lesson = await f.s.request(
+    'POST',
+    '/api/v1/lessons',
+    {
+      enrollment_id: enrollmentId,
+      availability_id: valueId(past.body),
+      starts_at: pastStart.toISOString(),
+    },
+    { 'Idempotency-Key': randomUUID() },
+  );
+  if (lesson.status !== 201) throw new Error('Operations lesson fixture failed');
+  f.ctx.clock.instant = now;
+  const futureDate = new Date(now.getTime() + 7 * 3600000 + 86400000).toISOString().slice(0, 10);
+  const future = await f.m.request('POST', '/api/v1/teacher-availabilities', {
+    teacher_id: f.mentor.id,
+    starts_at: `${futureDate}T19:00:00+07:00`,
+    ends_at: `${futureDate}T21:00:00+07:00`,
+  });
+  if (future.status !== 201) throw new Error('Operations future availability fixture failed');
+  const notificationId = randomUUID();
+  await f.ctx.fixtures.query(
+    `INSERT INTO notifications(id,user_id,lesson_id,dedupe_key,title,body,due_at) VALUES($1,$2,NULL,$3,$4,$5,$6)`,
+    [
+      notificationId,
+      f.student.id,
+      randomUUID(),
+      'Lộ trình học đã sẵn sàng',
+      'Xem mục tiêu học tập trong khóa của bạn.',
+      now,
+    ],
+  );
+  await f.ctx.app.get(NotificationsService).deliverDue();
+  return {
+    enrollmentId,
+    lessonId: valueId(lesson.body),
+    futureDate,
+    notificationId,
+    availabilityId: valueId(future.body),
+  };
+}
 async function main() {
   for (const name of ['TEST_DATABASE_URL', 'TEST_MIGRATOR_DATABASE_URL']) {
     const connection = new URL(z.string().parse(process.env[name]));
@@ -59,9 +154,21 @@ async function main() {
       { 'Idempotency-Key': randomUUID() },
     );
     if (error.status !== 201) throw new Error('Fixture practice creation failed');
+    // Independent actors keep the learning and operations suites from sharing per-user quotas.
+    const operationsAdmin = await f.ctx.actor('admin'),
+      operationsMentor = await f.ctx.actor('teacher'),
+      operationsStudent = await f.ctx.actor('student');
+    const operations = await operationsFixture({
+      ctx: f.ctx,
+      mentor: operationsMentor,
+      student: operationsStudent,
+      a: await f.ctx.client(operationsAdmin),
+      m: await f.ctx.client(operationsMentor),
+      s: await f.ctx.client(operationsStudent),
+    });
     const password = `Live-${randomUUID()}-Aa1`;
     await f.ctx.fixtures.query('UPDATE users SET password_hash=$2 WHERE id=ANY($1::uuid[])', [
-      [f.student.id, f.mentor.id],
+      [f.student.id, f.mentor.id, operationsAdmin.id, operationsMentor.id, operationsStudent.id],
       await new PasswordHasher().hash(password),
     ]);
     const itemId = z.object({ item_id: z.uuid() }).parse(error.body).item_id;
@@ -73,6 +180,16 @@ async function main() {
         `LIVE_BASE_URL=${LOCAL_ORIGIN}`,
         `LIVE_STUDENT_EMAIL=${f.student.email}`,
         `LIVE_MENTOR_EMAIL=${f.mentor.email}`,
+        `LIVE_OPERATIONS_ADMIN_EMAIL=${operationsAdmin.email}`,
+        `LIVE_OPERATIONS_STUDENT_EMAIL=${operationsStudent.email}`,
+        `LIVE_OPERATIONS_MENTOR_EMAIL=${operationsMentor.email}`,
+        `LIVE_OPERATIONS_STUDENT_ID=${operationsStudent.id}`,
+        `LIVE_OPERATIONS_MENTOR_ID=${operationsMentor.id}`,
+        `LIVE_OPERATIONS_ENROLLMENT_ID=${operations.enrollmentId}`,
+        `LIVE_OPERATIONS_LESSON_ID=${operations.lessonId}`,
+        `LIVE_OPERATIONS_DATE=${operations.futureDate}`,
+        `LIVE_NOTIFICATION_ID=${operations.notificationId}`,
+        `LIVE_AVAILABILITY_ID=${operations.availabilityId}`,
         `LIVE_PASSWORD=${password}`,
         `LIVE_ENROLLMENT_ID=${f.enrollmentId}`,
         `LIVE_ITEM_ID=${itemId}`,

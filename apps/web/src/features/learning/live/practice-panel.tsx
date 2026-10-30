@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { getApi, errorText } from '@/lib/http/client';
-import { ActionForm, intValue } from './action-form';
+import { ActionForm, intValue } from '@/components/live/action-form';
 import { boolean, localTime, number, parsePractice, record, string } from './live-model';
 import type { PracticeItem } from './live-model';
 

@@ -1,9 +1,9 @@
 import { useId, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { getApi, ApiError, errorText } from '@/lib/http/client';
-import { ActionForm, intValue, TextField, textValue } from './action-form';
+import { ActionForm, intValue, TextField, textValue } from '@/components/live/action-form';
 import { list, localTime, number, record, string } from './live-model';
-import { useLiveData } from './use-live-data';
+import { useLiveData } from '@/lib/http/use-api-data';
 import { SubmissionObservationForm } from './submission-observation-form';
 import type { Criterion } from './live-model';
 

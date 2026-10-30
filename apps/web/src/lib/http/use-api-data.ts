@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { getApi, errorText } from '@/lib/http/client';
+import { ApiError, getApi, errorText } from '@/lib/http/client';
 
 async function readPages(path: string): Promise<unknown> {
   const items: unknown[] = [];
@@ -30,6 +30,7 @@ export function useLiveData<T>(
   parse: (input: unknown) => T,
   revision = 0,
   paged = false,
+  allowMissing = false,
 ) {
   const [state, setState] = useState<{
     path: string | null;
@@ -56,11 +57,20 @@ export function useLiveData<T>(
           if (active) setState({ path, data: parse(input), error: '', loading: false });
         })
         .catch((error) => {
-          if (active) setState({ path, data: null, error: errorText(error), loading: false });
+          if (active)
+            setState({
+              path,
+              data: null,
+              error:
+                allowMissing && error instanceof ApiError && error.status === 404
+                  ? ''
+                  : errorText(error),
+              loading: false,
+            });
         });
     return () => {
       active = false;
     };
-  }, [path, parse, revision, paged]);
+  }, [path, parse, revision, paged, allowMissing]);
   return state.path === path ? state : { path, data: null, error: '', loading: Boolean(path) };
 }

@@ -1,6 +1,23 @@
 .review-app {
   min-height: 100dvh;
 }
+.live-app .review-sidebar {
+  overflow-y: auto;
+}
+.live-app .review-navigation {
+  padding-block: 16px;
+}
+.live-app h1 {
+  font-size: 30px;
+  line-height: 1.3;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+}
+@media (max-width: 639px) {
+  .live-app h1 {
+    font-size: 24px;
+  }
+}
 .skip-link {
   position: fixed;
   top: 12px;
