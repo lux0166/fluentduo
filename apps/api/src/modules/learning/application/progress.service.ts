@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Actor } from '../../../shared/authorization/actor';
 import { Database } from '../../../shared/database/database';
+import type { SqlClient } from '../../../shared/database/database';
 import { enrollmentFor } from '../../academics/academics.public';
 import { AssessmentsRepository } from '../infrastructure/assessments.repository';
 import { ProgressRepository } from '../infrastructure/progress.repository';
@@ -15,9 +16,12 @@ export class ProgressService {
   ) {}
   async get(actor: Actor, enrollmentId: string, rubric: string) {
     await enrollmentFor(this.db, actor, enrollmentId);
-    const effective = await this.assessments.effective(this.db, enrollmentId, rubric);
+    return this.snapshot(this.db, enrollmentId, rubric);
+  }
+  async snapshot(sql: SqlClient, enrollmentId: string, rubric: string) {
+    const effective = await this.assessments.effective(sql, enrollmentId, rubric);
     const scores = await this.assessments.scoresFor(
-      this.db,
+      sql,
       effective.map((row) => row.id),
     );
     const measurements = effective.map((row) => ({
@@ -29,7 +33,7 @@ export class ProgressService {
       enrollment_id: enrollmentId,
       rubric_version: rubric,
       ...compareMeasurements(measurements),
-      ...(await this.progress.totals(this.db, enrollmentId)),
+      ...(await this.progress.totals(sql, enrollmentId)),
     };
   }
 }
