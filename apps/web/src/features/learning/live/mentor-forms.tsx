@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import type { ReactNode } from 'react';
-import { Button } from '@/components/ui/button';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import {
   ActionForm,
@@ -12,6 +11,7 @@ import {
 import { useLiveData } from '@/lib/http/use-api-data';
 import { list, number, record, string } from './live-model';
 import type { Workspace, Content, ContentState } from './live-model';
+import { ContentRevisionActions } from './teacher-actions/public';
 
 const parseSources = (input: unknown) =>
   list(record(input)['items']).map((input) => {
@@ -36,14 +36,6 @@ const parseSubmission = (input: unknown) => {
     reviewed: r['reviewed_at'] !== null,
   };
 };
-const skillOptions = (
-  <>
-    <option value="speaking">Nói</option>
-    <option value="writing">Viết</option>
-    <option value="listening">Nghe</option>
-    <option value="reading">Đọc</option>
-  </>
-);
 function Panel({ title, children }: { title: string; children: ReactNode }) {
   return (
     <Card>
@@ -60,111 +52,6 @@ function EmptyOption() {
   return <option value="">Chọn…</option>;
 }
 
-export function MentorPlanForm({
-  workspace,
-  reload,
-}: {
-  workspace: Workspace;
-  reload: () => void;
-}) {
-  const plan = workspace.plan;
-  return (
-    <Panel title="Lộ trình và tiêu chí">
-      {!plan || plan.status !== 'draft' ? (
-        <ActionForm
-          label="Tạo bản nháp lộ trình"
-          onSuccess={reload}
-          action={(form, send) =>
-            send('POST', `/enrollments/${workspace.enrollmentId}/learning-plans`, {
-              goal: textValue(form, 'goal'),
-              items: [{ skill: textValue(form, 'skill'), objective: textValue(form, 'objective') }],
-              base_plan_id: plan?.id ?? null,
-              base_version: plan?.version ?? 0,
-            })
-          }
-        >
-          <TextField name="goal" label="Mục tiêu" value={plan?.goal} maxLength={5000} />
-          <TextField name="objective" label="Nội dung chặng" />
-          <SelectField name="skill" label="Kỹ năng">
-            {skillOptions}
-          </SelectField>
-        </ActionForm>
-      ) : (
-        <div className="flex flex-col gap-5">
-          <CriteriaForm workspace={workspace} reload={reload} />
-          <ActionForm
-            label="Công bố lộ trình"
-            onSuccess={reload}
-            action={(_, send) =>
-              send(
-                'POST',
-                `/learning-plans/${plan.id}/publications`,
-                { version: plan.version },
-                true,
-              )
-            }
-          >
-            <p className="text-sm text-muted-foreground">
-              Công bố mục tiêu và tiêu chí để học viên xem. Nội dung đã công bố được giữ lịch sử.
-            </p>
-          </ActionForm>
-        </div>
-      )}
-    </Panel>
-  );
-}
-function CriteriaForm({ workspace, reload }: { workspace: Workspace; reload: () => void }) {
-  const [count, setCount] = useState(Math.max(1, workspace.criteria.length));
-  const plan = workspace.plan;
-  if (!plan) return null;
-  return (
-    <ActionForm
-      label="Lưu tiêu chí"
-      onSuccess={reload}
-      action={(form, send) =>
-        send('PUT', `/learning-plans/${plan.id}/criteria`, {
-          version: plan.version,
-          criteria: Array.from({ length: count }, (_, index) => ({
-            competency_code: textValue(form, `code_${index}`),
-            skill: textValue(form, `skill_${index}`),
-            label: textValue(form, `label_${index}`),
-          })),
-        })
-      }
-    >
-      {Array.from({ length: count }, (_, index) => (
-        <fieldset key={index} className="grid min-w-0 gap-3 rounded-lg border p-3 sm:grid-cols-2">
-          <legend className="px-1 text-sm font-medium">Tiêu chí {index + 1}</legend>
-          <TextField
-            name={`label_${index}`}
-            label="Việc học viên cần làm được"
-            value={workspace.criteria[index]?.label}
-            maxLength={1000}
-          />
-          <TextField
-            name={`code_${index}`}
-            label="Mã năng lực (chữ thường, số, gạch dưới)"
-            value={workspace.criteria[index]?.code}
-            maxLength={64}
-          />
-          <SelectField name={`skill_${index}`} label="Kỹ năng">
-            {skillOptions}
-          </SelectField>
-        </fieldset>
-      ))}
-      <div>
-        <Button
-          type="button"
-          variant="outline"
-          disabled={count >= 10}
-          onClick={() => setCount(count + 1)}
-        >
-          Thêm tiêu chí
-        </Button>
-      </div>
-    </ActionForm>
-  );
-}
 export function ObservationForm({
   workspace,
   reload,
@@ -298,9 +185,10 @@ export function ContentForm({
       {content.error && <p role="alert">{content.error}</p>}
       <div className="mt-5 flex flex-col gap-3">
         {content.data?.map((c) => (
-          <div key={c.id} className="rounded-lg border p-3">
+          <div key={c.id} data-content-id={c.id} className="rounded-lg border p-3">
             <p className="mb-2 font-medium">{c.title}</p>
             <ContentActions content={c} reload={reload} />
+            <ContentRevisionActions content={c} reload={reload} />
           </div>
         ))}
       </div>

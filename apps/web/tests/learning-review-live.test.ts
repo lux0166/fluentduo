@@ -143,8 +143,11 @@ test.describe('learning review using real HTTPS API and PostgreSQL', () => {
       await page.getByRole('button', { name: 'Rà soát việc học', exact: true }).click();
       const sheet = page.getByRole('region', { name: 'Rà soát việc học', exact: true });
       await expect(sheet).toBeVisible();
-      await expect(sheet.locator(`a[href="#assignment-${assignmentId}"]`)).toBeVisible();
-      await sheet.locator(`a[href="#assignment-${assignmentId}"]`).click();
+      await expect(sheet.locator(`a[href$="#assignment-${assignmentId}"]`)).toBeVisible();
+      await sheet.locator(`a[href$="#assignment-${assignmentId}"]`).click();
+      await expect(page).toHaveURL(new RegExp(`#assignment-${assignmentId}$`));
+      expect(new URL(page.url()).pathname).toBe('/learn');
+      expect(new URL(page.url()).searchParams.get('enrollment_id')).toBe(enrollmentId);
       await expect(page.locator(`[data-assignment-id="${assignmentId}"]`)).toBeInViewport();
       expect(reviewRequests).toBeGreaterThan(0);
       expect(historyRequests).toEqual([]);
@@ -168,7 +171,7 @@ test.describe('learning review using real HTTPS API and PostgreSQL', () => {
       await expect(
         page
           .getByRole('region', { name: 'Rà soát việc học', exact: true })
-          .locator(`a[href="#assignment-${assignmentId}"]`),
+          .locator(`a[href$="#assignment-${assignmentId}"]`),
       ).toBeVisible();
       await page.screenshot({ path: testInfo.outputPath('student-review.png'), fullPage: true });
 
@@ -185,7 +188,7 @@ test.describe('learning review using real HTTPS API and PostgreSQL', () => {
         await expect(
           teacherPage
             .getByRole('region', { name: 'Rà soát việc học', exact: true })
-            .locator(`a[href="#assignment-${assignmentId}"]`),
+            .locator(`a[href$="#assignment-${assignmentId}"]`),
         ).toBeVisible();
         await teacherPage.screenshot({
           path: testInfo.outputPath('mentor-review.png'),

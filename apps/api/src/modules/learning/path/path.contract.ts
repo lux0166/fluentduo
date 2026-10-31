@@ -60,6 +60,7 @@ export const criterionOutput = z
   .object({
     id,
     competency_code: z.string(),
+    skill: z.enum(SKILLS),
     label: z.string(),
     state: z.enum(['not_observed', 'needs_practice', 'with_support', 'independent']),
     observations: z.array(observationOutput),
@@ -109,7 +110,11 @@ export const workspaceOutput = z
 export const criteriaOutput = z
   .object({
     version,
-    criteria: z.array(z.object({ id, competency_code: z.string(), label: z.string() }).strict()),
+    criteria: z.array(
+      z
+        .object({ id, competency_code: z.string(), skill: z.enum(SKILLS), label: z.string() })
+        .strict(),
+    ),
   })
   .strict();
 export const recommendationList = z

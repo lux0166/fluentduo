@@ -1,17 +1,20 @@
 import { ActionForm, instantValue, TextField, textValue } from '@/components/live/action-form';
 import { reasonLabels, stateLabels } from './live-model';
 import type { ContentState, Workspace } from './live-model';
+import type { RefObject } from 'react';
 
 export function RecommendationsPanel({
   workspace,
   mentor,
   content,
   reload,
+  draftScope,
 }: {
   workspace: Workspace;
   mentor: boolean;
   content: ContentState;
   reload: () => void;
+  draftScope?: RefObject<HTMLElement | null>;
 }) {
   const contentById = new Map(content.data?.map((item) => [item.id, item]));
   return (
@@ -128,6 +131,7 @@ export function RecommendationsPanel({
           {mentor && item.status === 'pending' && (
             <ActionForm
               label={item.kind === 'plan' ? 'Duyệt thành bản nháp' : 'Duyệt và giao bài'}
+              {...(item.kind === 'plan' && draftScope ? { draftScope } : {})}
               disabled={
                 item.kind === 'task' &&
                 (content.loading ||
@@ -152,11 +156,7 @@ export function RecommendationsPanel({
             >
               <TextField name="reason" label="Lý do duyệt đề xuất" />
               {item.kind === 'task' && (
-                <TextField
-                  name="due_at"
-                  label="Hạn nộp bài (giờ trên thiết bị)"
-                  type="datetime-local"
-                />
+                <TextField name="due_at" label="Hạn nộp bài (giờ Việt Nam)" type="datetime-local" />
               )}
             </ActionForm>
           )}

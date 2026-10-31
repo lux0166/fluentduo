@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { SessionUser } from '@/lib/auth/session-user';
 import { useLiveData } from '@/lib/http/use-api-data';
 import {
@@ -22,6 +22,7 @@ import {
 import { parseLesson, parseNote, dateTime, time, lessonLabels } from './scheduling-model';
 import type { Lesson } from './scheduling-model';
 import { LessonFeedback } from './lesson-feedback';
+import { useConfirmDiscard } from '@/lib/forms/unsaved-context';
 
 export function LessonDetails({
   id,
@@ -36,6 +37,8 @@ export function LessonDetails({
   onChanged: () => void;
   restoreFocus?: () => void;
 }) {
+  const content = useRef<HTMLDivElement>(null),
+    confirmDiscard = useConfirmDiscard();
   const [revision, setRevision] = useState(0);
   const reload = () => {
     setRevision((n) => n + 1);
@@ -50,10 +53,11 @@ export function LessonDetails({
     <Dialog
       open={Boolean(id)}
       onOpenChange={(open) => {
-        if (!open) onClose();
+        if (!open) confirmDiscard(onClose, content.current);
       }}
     >
       <DialogContent
+        ref={content}
         className="sm:max-w-xl"
         onCloseAutoFocus={(event) => {
           if (restoreFocus) {
@@ -66,11 +70,17 @@ export function LessonDetails({
           <DialogTitle>Buổi học 1–1</DialogTitle>
           <DialogDescription>Giờ Việt Nam</DialogDescription>
         </DialogHeader>
-        <DataStatus {...detail} reload={reload} />
+        <DataStatus
+          {...detail}
+          reload={() => confirmDiscard(reload, content.current, { retainDrafts: true })}
+        />
         {detail.data && (
           <LessonBody lesson={detail.data} user={user} revision={revision} reload={reload} />
         )}
-        <Button variant="outline" onClick={reload}>
+        <Button
+          variant="outline"
+          onClick={() => confirmDiscard(reload, content.current, { retainDrafts: true })}
+        >
           Tải lại buổi học
         </Button>
       </DialogContent>
@@ -88,6 +98,7 @@ function LessonBody({
   revision: number;
   reload: () => void;
 }) {
+  const draftScope = useRef<HTMLDivElement>(null);
   const teacher = user.roles.includes('teacher') && user.id === lesson.teacherId,
     admin = user.roles.includes('admin'),
     owner = user.roles.includes('student') && user.id === lesson.studentId;
@@ -101,8 +112,22 @@ function LessonBody({
     }
   }
   return (
-    <div className="flex min-w-0 flex-col gap-5">
+    <div ref={draftScope} className="flex min-w-0 flex-col gap-5">
       <Badge variant="secondary">{lessonLabels[lesson.status]}</Badge>
+      {(lesson.studentName || lesson.teacherName) && (
+        <dl className="grid grid-cols-[auto_1fr] gap-x-5 gap-y-2 text-sm">
+          <dt>Học viên</dt>
+          <dd>{lesson.studentName ?? 'Chưa có tên'}</dd>
+          <dt>Giáo viên</dt>
+          <dd>{lesson.teacherName ?? 'Chưa có tên'}</dd>
+          {lesson.courseTitle && (
+            <>
+              <dt>Khóa học</dt>
+              <dd>{lesson.courseTitle}</dd>
+            </>
+          )}
+        </dl>
+      )}
       <p className="font-medium tabular-nums">
         {dateTime(lesson.startsAt)}–{time(lesson.endsAt)}
       </p>
@@ -122,6 +147,7 @@ function LessonBody({
             {(owner || teacher || admin) && (
               <ActionDialog
                 title="Hủy buổi học"
+                draftScope={draftScope}
                 description={
                   owner
                     ? 'Hủy trước giờ học ít nhất 12 giờ được hoàn 1 buổi; hủy muộn hơn sẽ trừ 1 buổi.'
@@ -157,6 +183,7 @@ function LessonBody({
             {teacher && (
               <ActionDialog
                 title="Hoàn thành buổi học"
+                draftScope={draftScope}
                 description="Hoàn thành hoặc ghi nhận vắng mặt đều sử dụng 1 buổi. Chỉ xác nhận sau giờ kết thúc."
                 onSuccess={reload}
                 action={(form, send) =>
@@ -225,7 +252,7 @@ function LessonNotes({
     <section className="flex flex-col gap-4 border-t pt-5">
       <h3 className="font-semibold">Nhận xét sau buổi học</h3>
       <DataStatus {...notes} reload={reload} />
-      {teacher && !notes.error ? (
+      {teacher && (!notes.error || notes.data) ? (
         <ActionForm
           key={notes.data?.version ?? 0}
           disabled={notes.loading}

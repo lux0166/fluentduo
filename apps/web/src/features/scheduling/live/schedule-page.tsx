@@ -83,6 +83,18 @@ export function SchedulingPage({ user }: { user: SessionUser }) {
                   {time(lesson.startsAt)}–{time(lesson.endsAt)}
                 </span>
               </div>
+              <div className="min-w-0 flex-1">
+                <p className="font-medium">
+                  {user.roles.includes('teacher')
+                    ? lesson.studentName
+                    : user.roles.includes('admin')
+                      ? `${lesson.studentName ?? 'Chưa có tên'} · ${lesson.teacherName ?? 'Chưa có tên'}`
+                      : lesson.teacherName}
+                </p>
+                {lesson.courseTitle && (
+                  <p className="text-sm text-muted-foreground">{lesson.courseTitle}</p>
+                )}
+              </div>
               <Badge variant="secondary">{lessonLabels[lesson.status]}</Badge>
               <Button
                 variant="outline"
@@ -161,6 +173,7 @@ function Booking({ user, onBooked }: { user: SessionUser; onBooked: () => void }
         <label className="flex flex-col gap-2 text-sm">
           Khóa học
           <select
+            disabled={busy}
             className="min-h-11 w-full rounded-lg border border-input bg-card px-3"
             value={enrollment}
             onChange={(e) => setEnrollment(e.target.value)}
@@ -179,6 +192,7 @@ function Booking({ user, onBooked }: { user: SessionUser; onBooked: () => void }
           Ngày học
           <Input
             type="date"
+            disabled={busy}
             required
             value={date}
             onChange={(e) => {

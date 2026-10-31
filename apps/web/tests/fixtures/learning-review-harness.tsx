@@ -1,5 +1,6 @@
 import { StrictMode, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { BrowserRouter } from 'react-router';
 import { LearningReviewPanel } from '../../src/features/learning/live/learning-review-panel';
 import '../../src/app/styles.css';
 
@@ -18,6 +19,9 @@ function Fixture() {
       <LearningReviewPanel
         enrollmentId={ENROLLMENTS[selected] ?? ''}
         mentor={new URLSearchParams(location.search).get('mentor') === '1'}
+        {...(new URLSearchParams(location.search).has('different_plan')
+          ? { displayedPlanId: '81000000-0000-4000-8000-000000000099' }
+          : {})}
       />
     </main>
   );
@@ -26,6 +30,8 @@ const root = document.getElementById('root');
 if (!root) throw new Error('Missing HTTP fixture root');
 createRoot(root).render(
   <StrictMode>
-    <Fixture />
+    <BrowserRouter>
+      <Fixture />
+    </BrowserRouter>
   </StrictMode>,
 );

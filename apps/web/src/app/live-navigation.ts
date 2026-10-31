@@ -19,7 +19,11 @@ export function liveNavigation(user: SessionUser) {
   const items = [
     ...(student || teacher
       ? [
-          { to: '/learn', label: teacher ? 'Học viên phụ trách' : 'Việc học', icon: BookOpen },
+          {
+            to: teacher ? '/students' : '/learn',
+            label: teacher ? 'Học viên phụ trách' : 'Việc học',
+            icon: BookOpen,
+          },
           { to: '/schedule', label: teacher ? 'Lịch dạy' : 'Lịch học', icon: CalendarDays },
         ]
       : []),
@@ -33,6 +37,7 @@ export function liveNavigation(user: SessionUser) {
     ...(admin
       ? [
           { to: '/admin/enrollments', label: 'Đăng ký học', icon: GraduationCap },
+          { to: '/students', label: 'Học viên', icon: BookOpen },
           { to: '/admin/users', label: 'Tài khoản', icon: Users },
           { to: '/admin/courses', label: 'Khóa học', icon: BookOpen },
           { to: '/admin/payments', label: 'Học phí', icon: Coins },

@@ -19,8 +19,18 @@ import type { SessionUser } from '@/lib/auth/session-user';
 import { SessionContext } from '@/lib/auth/session-context';
 import { liveNavigation } from './live-navigation';
 import { LoginForm, PasswordChange } from './auth-forms';
+import { UnsavedChangesProvider } from './unsaved-changes-provider';
+import { useConfirmDiscard } from '@/lib/forms/unsaved-context';
 
 export function LiveLayout() {
+  return (
+    <UnsavedChangesProvider>
+      <SessionLayout />
+    </UnsavedChangesProvider>
+  );
+}
+function SessionLayout() {
+  const confirmDiscard = useConfirmDiscard();
   const [user, setUser] = useState<SessionUser | null>(null),
     [loading, setLoading] = useState(true),
     [error, setError] = useState(''),
@@ -92,7 +102,7 @@ export function LiveLayout() {
           end
           onClick={() => setMenuOpen(false)}
           className={({ isActive }) =>
-            `review-nav-link ${isActive || (to === '/learn' && location.pathname.startsWith('/teach/')) ? 'is-active' : ''}`
+            `review-nav-link ${isActive || (to === '/students' && location.pathname.startsWith('/teach/')) ? 'is-active' : ''}`
           }
         >
           <Icon aria-hidden="true" />
@@ -139,9 +149,13 @@ export function LiveLayout() {
   return (
     <SessionContext value={{ user, logout, refresh }}>
       <div className="review-app live-app" key={user.id}>
-        <a className="skip-link" href="#live-main">
+        <Link
+          className="skip-link"
+          to={{ pathname: location.pathname, search: location.search, hash: '#live-main' }}
+          onClick={() => main.current?.focus()}
+        >
           Đến nội dung chính
-        </a>
+        </Link>
         <aside className="review-sidebar">
           <Link to={home} className="review-brand">
             <img src="/brand/fluentduo-logo.svg" alt="FluentDuo" width="168" height="38" />
@@ -152,7 +166,9 @@ export function LiveLayout() {
             <Button
               variant="outline"
               onClick={() => {
-                void logout();
+                confirmDiscard(() => {
+                  void logout();
+                });
               }}
               disabled={loggingOut}
             >
@@ -188,7 +204,9 @@ export function LiveLayout() {
                   className="mx-4"
                   disabled={loggingOut}
                   onClick={() => {
-                    void logout();
+                    confirmDiscard(() => {
+                      void logout();
+                    });
                   }}
                 >
                   Đăng xuất
@@ -233,6 +251,10 @@ export function LiveLayout() {
             user.roles.includes('admin') &&
             !user.roles.some((role) => role === 'student' || role === 'teacher') ? (
               <Navigate to={home} replace />
+            ) : location.pathname === '/learn' &&
+              user.roles.includes('teacher') &&
+              !location.search ? (
+              <Navigate to="/students" replace />
             ) : (
               <Outlet />
             )}

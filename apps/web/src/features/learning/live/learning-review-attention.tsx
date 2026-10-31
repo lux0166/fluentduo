@@ -1,3 +1,4 @@
+import { InPageLink } from '@/components/live/in-page-link';
 import { reviewSkillLabels } from './learning-review-model';
 import type { AttentionCode, LearningReview } from './learning-review-model';
 
@@ -34,9 +35,11 @@ function resourceLink(code: AttentionCode, id: string, mentor: boolean) {
 export function LearningReviewAttention({
   review,
   mentor,
+  linkPlanResources = true,
 }: {
   review: LearningReview;
   mentor: boolean;
+  linkPlanResources?: boolean;
 }) {
   return (
     <section aria-label="Việc cần theo dõi" className="flex flex-col gap-3">
@@ -96,20 +99,34 @@ export function LearningReviewAttention({
               {item.resourceIds.length > 0 && (
                 <div className="flex flex-wrap gap-x-4 gap-y-2">
                   {item.resourceIds.map((id, index) => {
-                    const link = resourceLink(item.code, id, mentor);
+                    const planResource = [
+                      'evidence_stale',
+                      'criteria_ready',
+                      'stages_overdue',
+                    ].includes(item.code);
+                    const link =
+                      planResource && !linkPlanResources
+                        ? null
+                        : resourceLink(item.code, id, mentor);
                     return link ? (
-                      <a
+                      <InPageLink
                         className="text-sm text-primary underline underline-offset-4"
                         href={link.href}
                         key={id}
                       >
                         {link.label}
                         {item.resourceIds.length > 1 ? ` ${index + 1}` : ''}
-                      </a>
+                      </InPageLink>
                     ) : null;
                   })}
                 </div>
               )}
+              {!linkPlanResources &&
+                ['evidence_stale', 'criteria_ready', 'stages_overdue'].includes(item.code) && (
+                  <p className="text-sm text-muted-foreground">
+                    Mục này thuộc lộ trình đã công bố. Bên dưới đang hiển thị phiên bản khác.
+                  </p>
+                )}
               {item.count > item.resourceIds.length && item.resourceIds.length > 0 && (
                 <p className="text-xs text-muted-foreground">
                   Hiển thị {item.resourceIds.length}/{item.count} mục cần theo dõi.

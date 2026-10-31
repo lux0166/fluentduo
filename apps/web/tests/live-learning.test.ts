@@ -36,7 +36,7 @@ async function login(page: Page, email: string, secret: string) {
 async function selectEnrollment(page: Page, mentor: boolean) {
   await page
     .locator(
-      `nav a[href="${mentor ? `/teach/${enrollmentId}` : `/learn?enrollment_id=${enrollmentId}`}"]`,
+      `a[href="${mentor ? `/teach/${enrollmentId}` : `/learn?enrollment_id=${enrollmentId}`}"]`,
     )
     .click();
   await expect(
@@ -95,7 +95,7 @@ test.describe('live learning integration with real API and PostgreSQL fixture', 
     await selectEnrollment(page, false);
     const item = page.locator(`[data-practice-item-id="${itemId}"]`).first();
     await expect(page.locator(`[data-practice-item-id="${itemId}"]`)).toHaveCount(1);
-    await expect(page.locator(`a[href="#practice-${itemId}"]`)).toBeVisible();
+    await expect(page.locator(`a[href$="#practice-${itemId}"]`)).toBeVisible();
     await item.getByRole('button', { name: 'Mở bài luyện', exact: true }).click();
     const before = await page.request.get(`/api/v1/practice-items/${itemId}`);
     expect(before.status()).toBe(200);
@@ -172,10 +172,8 @@ test.describe('live learning integration with real API and PostgreSQL fixture', 
       .getByLabel('Lý do duyệt đề xuất', { exact: true })
       .fill('Verify independent past-project explanation');
     const tomorrow = new Date(Date.now() + 86_400_000);
-    const localDeadline = new Date(tomorrow.getTime() - tomorrow.getTimezoneOffset() * 60_000)
-      .toISOString()
-      .slice(0, 16);
-    await task.getByLabel('Hạn nộp bài (giờ trên thiết bị)', { exact: true }).fill(localDeadline);
+    const localDeadline = new Date(tomorrow.getTime() + 7 * 60 * 60_000).toISOString().slice(0, 16);
+    await task.getByLabel('Hạn nộp bài (giờ Việt Nam)', { exact: true }).fill(localDeadline);
     const approved = mutation(page, `/learning-recommendations/${recommendationId}/decisions`);
     await task.getByRole('button', { name: 'Duyệt và giao bài', exact: true }).click();
     const approval = await approved;
@@ -191,7 +189,8 @@ test.describe('live learning integration with real API and PostgreSQL fixture', 
       recordServerFailures(learner, apiFailures.get(page));
       await login(learner, studentEmail, password);
       await selectEnrollment(learner, false);
-      await learner.locator(`a[href="#assignment-${assignmentId}"]`).click();
+      await learner.locator(`a[href$="#assignment-${assignmentId}"]`).click();
+      expect(new URL(learner.url()).searchParams.get('enrollment_id')).toBe(enrollmentId);
       const assignment = learner.locator(`[data-assignment-id="${assignmentId}"]`);
       await expect(assignment).toBeInViewport();
       await assignment.getByRole('button', { name: 'Mở bài nộp', exact: true }).click();
@@ -225,7 +224,7 @@ test.describe('live learning integration with real API and PostgreSQL fixture', 
       await expect(learnerAssignment.getByLabel('Nội dung bài làm', { exact: true })).toHaveValue(
         'I built a project and explained how the team tested it.',
       );
-      await expect(learner.locator(`a[href="#assignment-${assignmentId}"]`)).toHaveCount(0);
+      await expect(learner.locator(`a[href$="#assignment-${assignmentId}"]`)).toHaveCount(0);
       await page.reload();
       const teacherAssignment = page.locator(`[data-assignment-id="${assignmentId}"]`);
       await teacherAssignment.getByRole('button', { name: 'Mở bài nộp', exact: true }).click();

@@ -73,7 +73,7 @@ async function fixture(
   const api = await operationsApi(page, mentor ? 'teacher' : 'student', (call) =>
     call.path.endsWith('/learning-review') ? handle(call.path.split('/')[2] ?? '') : undefined,
   );
-  await page.route('**/src/main.tsx', (route) =>
+  await page.route(/\/src\/main\.tsx(?:\?.*)?$/, (route) =>
     route.fulfill({
       contentType: 'application/javascript',
       body: 'import "/tests/fixtures/learning-review-harness.tsx";',
@@ -126,15 +126,20 @@ test('HTTP fixture: review explains counts, keeps zero scores and links approved
   await expect(panel.locator('[data-attention-code="overdue_assignments"] a')).toHaveCount(5);
   await expect(
     panel.locator('[data-attention-code="overdue_assignments"] a').first(),
-  ).toHaveAttribute('href', `#assignment-${assignmentIds[0]}`);
+  ).toHaveAttribute('href', `/?mentor=0#assignment-${assignmentIds[0]}`);
   await expect(panel.locator('[data-attention-code="criteria_ready"] a')).toHaveAttribute(
     'href',
-    `#criterion-${criterionId}`,
+    `/?mentor=0#criterion-${criterionId}`,
   );
   await expect(panel.locator('[data-attention-code="reviews_due"] a')).toHaveAttribute(
     'href',
-    `#practice-${practiceId}`,
+    `/?mentor=0#practice-${practiceId}`,
   );
+  await panel.locator('[data-attention-code="overdue_assignments"] a').first().click();
+  await expect(page).toHaveURL(`/?mentor=0#assignment-${assignmentIds[0]}`);
+  await page.goBack();
+  await expect(page).toHaveURL('/?mentor=0');
+  await expect(panel).toBeVisible();
   await expect(panel.locator('time').first()).toHaveAttribute('datetime', '2026-10-31T12:00:00Z');
   expect(api.unexpected).toEqual([]);
 });
@@ -146,12 +151,43 @@ test('HTTP fixture: mentor review points to the error book and never requests bi
   const panel = page.getByRole('region', { name: 'Rà soát việc học', exact: true });
   await expect(panel.locator('[data-attention-code="reviews_due"] a')).toHaveAttribute(
     'href',
-    '#learning-errors',
+    '/?mentor=1#learning-errors',
   );
   await expect(panel.getByText('Mở bài nộp để đánh giá.', { exact: true })).toBeVisible();
   expect(api.calls.every((c) => c.path === `/enrollments/${ids.enrollment}/learning-review`)).toBe(
     true,
   );
+});
+
+test('HTTP fixture: a draft displayed beside a published review never produces broken plan anchors', async ({
+  page,
+}) => {
+  const api = await fixture(
+    page,
+    (id) => {
+      const review = payload(id, true);
+      review.attention.push({ code: 'stages_overdue', count: 1, resource_ids: [practiceId] });
+      return { body: review };
+    },
+    true,
+  );
+  await page.goto('/?mentor=1&different_plan=1');
+  await page.getByRole('button', { name: 'Rà soát việc học', exact: true }).click();
+  const panel = page.getByRole('region', { name: 'Rà soát việc học', exact: true });
+  await expect(
+    panel.getByText('Lộ trình đã công bố — bản 2: Phỏng vấn thực tập', { exact: true }),
+  ).toBeVisible();
+  for (const code of ['criteria_ready', 'stages_overdue']) {
+    const item = panel.locator(`[data-attention-code="${code}"]`);
+    await expect(item.getByRole('link')).toHaveCount(0);
+    await expect(item).toContainText('Mục này thuộc lộ trình đã công bố.');
+  }
+  await expect(panel.locator('[data-attention-code="overdue_assignments"] a')).toHaveCount(5);
+  await expect(panel.locator('[data-attention-code="reviews_due"] a')).toHaveAttribute(
+    'href',
+    '/?mentor=1&different_plan=1#learning-errors',
+  );
+  expect(api.unexpected).toEqual([]);
 });
 test('HTTP fixture: switching enrollment clears prior private review before fetching the new scope', async ({
   page,

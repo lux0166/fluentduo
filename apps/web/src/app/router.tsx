@@ -69,8 +69,15 @@ export const router = createBrowserRouter([
   { path: '/', element: <Navigate to="/learn" replace /> },
   {
     element: <LiveLayout />,
+    HydrateFallback: RouteLoading,
     errorElement: <RouteFailure />,
     children: [
+      {
+        path: '/students',
+        lazy: async () => ({
+          Component: (await import('@/features/learning/live/live-page')).LiveLearningPage,
+        }),
+      },
       {
         path: '/schedule',
         lazy: livePage(() =>

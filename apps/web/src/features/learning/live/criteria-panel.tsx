@@ -15,7 +15,12 @@ export function CriteriaPanel({
   return (
     <div className="flex flex-col gap-4">
       {criteria.map((criterion) => (
-        <article className="flex flex-col gap-3 rounded-xl border p-4" key={criterion.id}>
+        <article
+          id={`criterion-${criterion.id}`}
+          tabIndex={-1}
+          className="flex scroll-mt-6 flex-col gap-3 rounded-xl border p-4"
+          key={criterion.id}
+        >
           <div>
             <h3 className="font-semibold">{criterion.label}</h3>
             <p className="mt-1 text-sm">

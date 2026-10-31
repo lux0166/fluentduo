@@ -72,7 +72,11 @@ export const enrollmentOutput = z
   })
   .strict();
 export const enrollmentReadOutput = enrollmentOutput
-  .extend({ agreed_price_vnd: money.optional() })
+  .extend({
+    agreed_price_vnd: money.optional(),
+    student_display_name: z.string(),
+    mentor_display_name: z.string(),
+  })
   .strict();
 export const availabilityOutput = z
   .object({ id, teacher_id: id, starts_at: instant, ends_at: instant, version })
@@ -100,6 +104,13 @@ export const lessonOutput = z
     ended_at: instant.nullable(),
     version,
     created_at: instant,
+  })
+  .strict();
+export const lessonReadOutput = lessonOutput
+  .extend({
+    student_display_name: z.string(),
+    teacher_display_name: z.string(),
+    course_title: z.string(),
   })
   .strict();
 export const lessonWithCreditsOutput = lessonOutput.extend({ credits: creditsOutput }).strict();

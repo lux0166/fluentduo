@@ -1,3 +1,4 @@
+import { InPageLink } from '@/components/live/in-page-link';
 import { useEffect, useRef, useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -5,8 +6,11 @@ import { CriteriaPanel } from './criteria-panel';
 import { RecommendationsPanel } from './recommendations-panel';
 import { PracticePanel } from './practice-panel';
 import { AssignmentPanel } from './assignment-panel';
-import { AssessmentForm } from './assessment-form';
-import { ContentForm, LearnerErrorForm, MentorPlanForm, ObservationForm } from './mentor-forms';
+import { ContentForm, LearnerErrorForm, ObservationForm } from './mentor-forms';
+import { PlanEditor, StageProgressPanel } from './plan-editor';
+import { ProgressPanel, LearningHistoryPanel } from './evidence-views/public';
+import { ManualAssignmentForm, AssessmentManager } from './teacher-actions/public';
+import { LearningReviewPanel } from './learning-review-panel';
 import { ActionForm } from '@/components/live/action-form';
 import {
   localTime,
@@ -18,6 +22,7 @@ import {
   stateLabels,
 } from './live-model';
 import { useLiveData } from '@/lib/http/use-api-data';
+import { useConfirmDiscard } from '@/lib/forms/unsaved-context';
 const parseHistory = (input: unknown) => {
   if (!Array.isArray(input)) throw new Error('Lịch sử không hợp lệ.');
   return input.map((value) => {
@@ -33,25 +38,35 @@ export function LiveWorkspace({
   enrollmentId,
   mentor,
   student,
+  staffRead = mentor,
 }: {
   enrollmentId: string;
   mentor: boolean;
   student: boolean;
+  staffRead?: boolean;
 }) {
   const [revision, setRevision] = useState(0),
+    [contentRevision, setContentRevision] = useState(0),
     [budget, setBudget] = useState(15),
     [historyId, setHistoryId] = useState('');
   const reload = () => {
     setRevision((value) => value + 1);
   };
+  const reloadContent = () => {
+    setContentRevision((value) => value + 1);
+    reload();
+  };
   const titleRef = useRef<HTMLHeadingElement>(null);
+  const focusedEnrollment = useRef<string | null>(null);
+  const draftScope = useRef<HTMLDivElement>(null),
+    confirmDiscard = useConfirmDiscard();
   const workspace = useLiveData(
     `/enrollments/${enrollmentId}/learning-workspace`,
     parseWorkspace,
     revision,
   );
   const today = useLiveData(
-    `/enrollments/${enrollmentId}/today-study-plan?budget_minutes=${budget}`,
+    student ? `/enrollments/${enrollmentId}/today-study-plan?budget_minutes=${budget}` : null,
     parseToday,
     revision,
   );
@@ -64,7 +79,7 @@ export function LiveWorkspace({
   const content = useLiveData(
     mentor ? '/learning-content?limit=100' : null,
     parseContent,
-    revision,
+    contentRevision,
     true,
   );
   const history = useLiveData(
@@ -80,15 +95,18 @@ export function LiveWorkspace({
     revision,
   );
   useEffect(() => {
-    if (workspace.data) titleRef.current?.focus({ preventScroll: true });
-  }, [workspace.data]);
+    if (workspace.data && focusedEnrollment.current !== enrollmentId) {
+      focusedEnrollment.current = enrollmentId;
+      titleRef.current?.focus({ preventScroll: true });
+    }
+  }, [workspace.data, enrollmentId]);
   if (workspace.loading && !workspace.data)
     return (
       <p role="status" className="py-8">
         Đang tải hồ sơ học tập…
       </p>
     );
-  if (workspace.error)
+  if (workspace.error && !workspace.data)
     return (
       <div className="flex flex-col items-start gap-3 py-8">
         <p role="alert" className="text-destructive">
@@ -100,11 +118,20 @@ export function LiveWorkspace({
   const data = workspace.data;
   if (!data) return null;
   return (
-    <div className="flex flex-col gap-6">
+    <div ref={draftScope} className="flex flex-col gap-6">
+      {workspace.error && (
+        <p role="alert" className="text-destructive">
+          {workspace.error}
+        </p>
+      )}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 ref={titleRef} tabIndex={-1} className="text-2xl font-semibold">
-            {mentor ? 'Theo dõi mục tiêu học tập' : 'Việc học của tôi'}
+            {mentor
+              ? 'Theo dõi mục tiêu học tập'
+              : staffRead
+                ? 'Hồ sơ học tập'
+                : 'Việc học của tôi'}
           </h1>
           <p className="mt-2 max-w-3xl whitespace-pre-wrap">
             {data.plan?.goal ?? 'Chưa có lộ trình được công bố.'}
@@ -115,10 +142,38 @@ export function LiveWorkspace({
             </p>
           )}
         </div>
-        <Button variant="outline" onClick={reload}>
+        <Button
+          variant="outline"
+          onClick={() => confirmDiscard(reloadContent, draftScope.current, { retainDrafts: true })}
+        >
           Tải lại
         </Button>
       </div>
+      <nav aria-label="Mục trong hồ sơ" className="flex flex-wrap gap-4 border-b pb-4 text-sm">
+        <InPageLink className="underline underline-offset-4" href="#learning-stages">
+          Lộ trình
+        </InPageLink>
+        <InPageLink className="underline underline-offset-4" href="#learning-assignments">
+          Bài tập
+        </InPageLink>
+        <InPageLink className="underline underline-offset-4" href="#learning-errors">
+          Sổ lỗi
+        </InPageLink>
+        <InPageLink className="underline underline-offset-4" href="#skill-progress">
+          Tiến bộ
+        </InPageLink>
+        {staffRead && (
+          <InPageLink className="underline underline-offset-4" href="#learning-timeline">
+            Lịch sử
+          </InPageLink>
+        )}
+      </nav>
+      <LearningReviewPanel
+        enrollmentId={enrollmentId}
+        mentor={mentor}
+        revision={revision}
+        displayedPlanId={data.plan?.id ?? null}
+      />
       <Card>
         <CardHeader>
           <CardTitle>
@@ -134,7 +189,7 @@ export function LiveWorkspace({
           <CriteriaPanel criteria={data.criteria} mentor={mentor} reload={reload} />
         </CardContent>
       </Card>
-      {!mentor && (
+      {student && (
         <Card>
           <CardHeader>
             <CardTitle>
@@ -177,12 +232,12 @@ export function LiveWorkspace({
                     <p className="text-sm text-muted-foreground">
                       Ôn lỗi đến hạn · {item.minutes} phút ước tính
                     </p>
-                    <a
+                    <InPageLink
                       className="self-start text-primary underline underline-offset-4"
                       href={`#practice-${item.itemId}`}
                     >
                       Đến bài luyện
-                    </a>
+                    </InPageLink>
                   </article>
                 ))}
                 {today.data.assignments.map((assignment) => (
@@ -195,12 +250,12 @@ export function LiveWorkspace({
                       Bài tập theo mục tiêu · {assignment.minutes} phút ước tính · Hạn nộp:{' '}
                       {localTime(assignment.due)}
                     </p>
-                    <a
+                    <InPageLink
                       className="self-start rounded-lg border px-3 py-2 text-sm font-medium text-primary underline-offset-4 hover:underline"
                       href={`#assignment-${assignment.assignmentId}`}
                     >
                       Đi tới bài tập
-                    </a>
+                    </InPageLink>
                   </article>
                 ))}
               </>
@@ -208,17 +263,19 @@ export function LiveWorkspace({
           </CardContent>
         </Card>
       )}
-      <Card>
+      <Card id="learning-assignments">
         <CardHeader>
           <CardTitle>
             <h2>Bài tập được giao</h2>
           </CardTitle>
         </CardHeader>
         <CardContent>
+          {mentor && <ManualAssignmentForm enrollmentId={enrollmentId} reload={reload} />}
           <AssignmentPanel
             enrollmentId={enrollmentId}
             criteria={data.plan?.status === 'published' ? data.criteria : []}
             mentor={mentor}
+            canSubmit={student}
             revision={revision}
             onDone={reload}
           />
@@ -232,6 +289,7 @@ export function LiveWorkspace({
         </CardHeader>
         <CardContent>
           <RecommendationsPanel
+            draftScope={draftScope}
             workspace={data}
             mentor={mentor}
             content={content}
@@ -239,7 +297,7 @@ export function LiveWorkspace({
           />
         </CardContent>
       </Card>
-      <Card>
+      <Card id="learning-errors">
         <CardHeader>
           <CardTitle>
             <h2>Sổ lỗi cá nhân</h2>
@@ -284,7 +342,7 @@ export function LiveWorkspace({
       </Card>
       {mentor && (
         <div className="flex flex-col gap-6">
-          <MentorPlanForm workspace={data} reload={reload} />
+          <PlanEditor workspace={data} reload={reload} draftScope={draftScope} />
           <Card>
             <CardHeader>
               <CardTitle>
@@ -292,11 +350,11 @@ export function LiveWorkspace({
               </CardTitle>
             </CardHeader>
             <CardContent>
-              <AssessmentForm enrollmentId={enrollmentId} revision={revision} reload={reload} />
+              <AssessmentManager enrollmentId={enrollmentId} revision={revision} reload={reload} />
             </CardContent>
           </Card>
           <ObservationForm workspace={data} reload={reload} revision={revision} />
-          <ContentForm workspace={data} reload={reload} content={content} />
+          <ContentForm workspace={data} reload={reloadContent} content={content} />
           <LearnerErrorForm
             workspace={data}
             reload={reload}
@@ -304,6 +362,24 @@ export function LiveWorkspace({
             content={content}
           />
         </div>
+      )}
+      {data.plan && (
+        <section id="learning-stages">
+          <StageProgressPanel
+            planId={data.plan.id}
+            editable={mentor && data.plan.status === 'published'}
+            revision={revision}
+            onChanged={reload}
+          />
+        </section>
+      )}
+      <section id="skill-progress">
+        <ProgressPanel enrollmentId={enrollmentId} revision={revision} />
+      </section>
+      {staffRead && (
+        <section id="learning-timeline">
+          <LearningHistoryPanel enrollmentId={enrollmentId} revision={revision} />
+        </section>
       )}
       <Card>
         <CardHeader>

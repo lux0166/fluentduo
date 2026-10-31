@@ -48,12 +48,14 @@ export function AssignmentPanel({
   revision,
   onDone,
   criteria,
+  canSubmit,
 }: {
   enrollmentId: string;
   mentor: boolean;
   revision: number;
   onDone: () => void;
   criteria: readonly Criterion[];
+  canSubmit: boolean;
 }) {
   const assignments = useLiveData(
     `/assignments?enrollment_id=${enrollmentId}&limit=100`,
@@ -73,6 +75,7 @@ export function AssignmentPanel({
           mentor={mentor}
           onDone={onDone}
           criteria={criteria}
+          canSubmit={canSubmit}
           enrollmentId={enrollmentId}
         />
       ))}
@@ -85,12 +88,14 @@ function AssignmentWork({
   onDone,
   criteria,
   enrollmentId,
+  canSubmit,
 }: {
   assignment: Assignment;
   mentor: boolean;
   onDone: () => void;
   criteria: readonly Criterion[];
   enrollmentId: string;
+  canSubmit: boolean;
 }) {
   const answerId = useId();
   const [opened, setOpened] = useState(false),
@@ -176,7 +181,7 @@ function AssignmentWork({
                 <p>Học viên chưa nộp bài.</p>
               )}
             </>
-          ) : (
+          ) : canSubmit ? (
             <ActionForm
               label={submission ? 'Lưu bài nộp' : 'Nộp bài'}
               disabled={submission?.reviewed ?? false}
@@ -204,6 +209,10 @@ function AssignmentWork({
               </div>
               {submission?.reviewed && <p>Bài đã được đánh giá nên không sửa nội dung.</p>}
             </ActionForm>
+          ) : submission ? (
+            <p className="whitespace-pre-wrap rounded-lg bg-muted p-3">{submission.answer}</p>
+          ) : (
+            <p>Học viên chưa nộp bài.</p>
           )}
           {submission?.reviewed && (
             <p role="status">

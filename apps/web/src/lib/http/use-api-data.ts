@@ -58,15 +58,19 @@ export function useLiveData<T>(
         })
         .catch((error) => {
           if (active)
-            setState({
+            setState((previous) => ({
               path,
-              data: null,
+              data:
+                previous.path === path &&
+                !(error instanceof ApiError && [401, 403, 404].includes(error.status))
+                  ? previous.data
+                  : null,
               error:
                 allowMissing && error instanceof ApiError && error.status === 404
                   ? ''
                   : errorText(error),
               loading: false,
-            });
+            }));
         });
     return () => {
       active = false;

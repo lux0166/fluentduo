@@ -122,8 +122,18 @@ export class AcademicsRepository {
     const scope = `enrollments:${actor.id}:${input.student_id ?? ''}:${input.status ?? ''}`;
     const c = this.pages.read(input.cursor, scope);
     const rows = (
-      await this.db.query<Enrollment>(
-        `SELECT ${ENROLLMENT_COLUMNS.replace('created_at', `to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at`)} FROM enrollments WHERE ($1 OR (student_id=$2 AND $3) OR (mentor_id=$2 AND $4)) AND ($5::uuid IS NULL OR student_id=$5) AND ($6::text IS NULL OR status=$6) AND ($7::timestamptz IS NULL OR (created_at,id)<($7::timestamptz,$8::uuid)) ORDER BY created_at DESC,id DESC LIMIT $9`,
+      await this.db.query<
+        Enrollment & { student_display_name: string; mentor_display_name: string }
+      >(
+        `SELECT ${ENROLLMENT_COLUMNS.split(',')
+          .map((column) =>
+            column === 'created_at'
+              ? `to_char(e.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at`
+              : `e.${column}`,
+          )
+          .join(
+            ',',
+          )},student.display_name AS student_display_name,mentor.display_name AS mentor_display_name FROM enrollments e JOIN users student ON student.id=e.student_id JOIN users mentor ON mentor.id=e.mentor_id WHERE ($1 OR (e.student_id=$2 AND $3) OR (e.mentor_id=$2 AND $4)) AND ($5::uuid IS NULL OR e.student_id=$5) AND ($6::text IS NULL OR e.status=$6) AND ($7::timestamptz IS NULL OR (e.created_at,e.id)<($7::timestamptz,$8::uuid)) ORDER BY e.created_at DESC,e.id DESC LIMIT $9`,
         [
           isAdmin(actor),
           actor.id,

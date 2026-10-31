@@ -847,6 +847,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/enrollments/{id}/learning-review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["LearningReviewController_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/learning-content": {
         parameters: {
             query?: never;
@@ -1673,6 +1689,8 @@ export interface operations {
                             version: number;
                             /** Format: date-time */
                             created_at: string;
+                            student_display_name: string;
+                            mentor_display_name: string;
                         }[];
                         next_cursor: string | null;
                     };
@@ -2510,6 +2528,9 @@ export interface operations {
                             version: number;
                             /** Format: date-time */
                             created_at: string;
+                            student_display_name: string;
+                            teacher_display_name: string;
+                            course_title: string;
                         }[];
                         next_cursor: string | null;
                     };
@@ -2647,6 +2668,9 @@ export interface operations {
                         version: number;
                         /** Format: date-time */
                         created_at: string;
+                        student_display_name: string;
+                        teacher_display_name: string;
+                        course_title: string;
                     };
                 };
             };
@@ -4455,6 +4479,8 @@ export interface operations {
                             /** Format: uuid */
                             id: string;
                             competency_code: string;
+                            /** @enum {string} */
+                            skill: "listening" | "speaking" | "reading" | "writing";
                             label: string;
                             /** @enum {string} */
                             state: "not_observed" | "needs_practice" | "with_support" | "independent";
@@ -4570,6 +4596,8 @@ export interface operations {
                             /** Format: uuid */
                             id: string;
                             competency_code: string;
+                            /** @enum {string} */
+                            skill: "listening" | "speaking" | "reading" | "writing";
                             label: string;
                             /** @enum {string} */
                             state: "not_observed" | "needs_practice" | "with_support" | "independent";
@@ -4674,6 +4702,8 @@ export interface operations {
                             /** Format: uuid */
                             id: string;
                             competency_code: string;
+                            /** @enum {string} */
+                            skill: "listening" | "speaking" | "reading" | "writing";
                             label: string;
                         }[];
                     };
@@ -4725,6 +4755,8 @@ export interface operations {
                             /** Format: uuid */
                             id: string;
                             competency_code: string;
+                            /** @enum {string} */
+                            skill: "listening" | "speaking" | "reading" | "writing";
                             label: string;
                         }[];
                     };
@@ -5031,6 +5063,153 @@ export interface operations {
                     "application/json": {
                         /** Format: uuid */
                         id: string;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    LearningReviewController_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        enrollment_id: string;
+                        /** Format: date-time */
+                        as_of: string;
+                        /** @enum {string} */
+                        policy_version: "learning-review-v1";
+                        plan: {
+                            /** Format: uuid */
+                            id: string;
+                            goal: string;
+                            revision: number;
+                            version: number;
+                        } | null;
+                        progress: {
+                            /** Format: uuid */
+                            enrollment_id: string;
+                            rubric_version: string;
+                            baseline: {
+                                /** Format: uuid */
+                                id: string;
+                                /** Format: date-time */
+                                assessed_at: string;
+                                scores: {
+                                    /** @enum {string} */
+                                    skill: "listening" | "speaking" | "reading" | "writing";
+                                    score: number;
+                                    rationale: string;
+                                }[];
+                            } | null;
+                            latest: {
+                                /** Format: uuid */
+                                id: string;
+                                /** Format: date-time */
+                                assessed_at: string;
+                                scores: {
+                                    /** @enum {string} */
+                                    skill: "listening" | "speaking" | "reading" | "writing";
+                                    score: number;
+                                    rationale: string;
+                                }[];
+                            } | null;
+                            comparison_available: boolean;
+                            skills: {
+                                /** @enum {string} */
+                                skill: "listening" | "speaking" | "reading" | "writing";
+                                baseline: number | null;
+                                latest: number | null;
+                                delta: number | null;
+                            }[];
+                            lessons: {
+                                completed: number;
+                                no_show: number;
+                                cancelled: number;
+                                scheduled: number;
+                            };
+                            assignments: {
+                                assigned: number;
+                                submitted: number;
+                                reviewed: number;
+                            };
+                        };
+                        stages: {
+                            /** Format: uuid */
+                            plan_id: string;
+                            /** Format: date */
+                            as_of_date: string;
+                            /** @enum {string} */
+                            timezone: "Asia/Ho_Chi_Minh";
+                            items: {
+                                /** Format: uuid */
+                                item_id: string;
+                                /** @enum {string} */
+                                status: "not_started" | "in_progress" | "completed";
+                                reason: string;
+                                /** Format: uuid */
+                                updated_by: string | null;
+                                /** Format: date-time */
+                                updated_at: string | null;
+                                version: number;
+                                sequence_no: number;
+                                objective: string;
+                                /** Format: date */
+                                target_date: string | null;
+                                overdue: boolean;
+                            }[];
+                            summary: {
+                                total: number;
+                                completed: number;
+                                in_progress: number;
+                                not_started: number;
+                                overdue: number;
+                                completion_percent: number;
+                            };
+                            /** @enum {string} */
+                            recommendation: "review_pace" | "continue_plan" | "review_goals";
+                        } | null;
+                        criteria_summary: {
+                            total: number;
+                            not_observed: number;
+                            needs_practice: number;
+                            with_support: number;
+                            independent: number;
+                            confirmed: number;
+                            ready_for_review: number;
+                            stale: number;
+                        };
+                        workload: {
+                            overdue_assignments: number;
+                            awaiting_review: number;
+                            due_reviews: number;
+                        };
+                        attention: {
+                            /** @enum {string} */
+                            code: "plan_not_published" | "assessment_baseline_missing" | "assessment_comparison_missing" | "evidence_stale" | "overdue_assignments" | "stages_overdue" | "reviews_due" | "awaiting_review" | "criteria_ready" | "skill_score_declined";
+                            count: number;
+                            resource_ids: string[];
+                        }[];
                     };
                 };
             };

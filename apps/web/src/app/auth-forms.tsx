@@ -14,6 +14,7 @@ export function LoginForm({ onLogin }: { onLogin: (user: SessionUser) => void })
       </CardHeader>
       <CardContent>
         <ActionForm
+          protectDraft={false}
           label="Đăng nhập"
           onSuccess={() => {}}
           action={async (form) => {
@@ -39,6 +40,7 @@ export function PasswordChange({ onChanged }: { onChanged: (user: SessionUser) =
       </CardHeader>
       <CardContent>
         <ActionForm
+          protectDraft={false}
           label="Đổi mật khẩu"
           onSuccess={() => {}}
           action={async (form, send) => {

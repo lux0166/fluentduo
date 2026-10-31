@@ -9,8 +9,13 @@ export interface Enrollment {
   status: EnrollmentWire['status'];
   mentorId: EnrollmentWire['mentor_id'];
   studentId: EnrollmentWire['student_id'];
+  studentName: string | null;
+  mentorName: string | null;
 }
-export function parseEnrollments(input: unknown) {
+export function parseEnrollments(input: unknown): {
+  items: Enrollment[];
+  nextCursor: string | null;
+} {
   const body = record(input);
   return {
     items: list(body['items']).map((input) => {
@@ -26,6 +31,8 @@ export function parseEnrollments(input: unknown) {
         })(),
         mentorId: string(row['mentor_id']),
         studentId: string(row['student_id']),
+        studentName: nullableString(row['student_display_name'] ?? null),
+        mentorName: nullableString(row['mentor_display_name'] ?? null),
       };
     }),
     nextCursor: nullableString(body['next_cursor']),
@@ -43,6 +50,7 @@ export interface Observation {
 export interface Criterion {
   id: string;
   code: string;
+  skill: string;
   label: string;
   state: string;
   observations: Observation[];
@@ -93,6 +101,7 @@ export function parseWorkspace(input: unknown): Workspace {
       return {
         id: string(c['id']),
         code: string(c['competency_code']),
+        skill: string(c['skill']),
         label: string(c['label']),
         state: string(c['state']),
         achieved: boolean(c['achieved']),
@@ -227,6 +236,11 @@ export function parsePractice(input: unknown): PracticeItem {
   };
 }
 export interface Content {
+  authorId: string;
+  correctIndex: number | null;
+  explanation: string | null;
+  supportLevel: 'diagnostic' | 'guided' | 'independent';
+  estimatedMinutes: number;
   id: string;
   code: string;
   title: string;
@@ -246,6 +260,15 @@ export function parseContent(input: unknown): Content[] {
     return {
       id: string(r['id']),
       code: string(r['competency_code']),
+      authorId: string(r['author_id']),
+      correctIndex: r['correct_index'] === null ? null : number(r['correct_index']),
+      explanation: nullableString(r['explanation']),
+      supportLevel: (() => {
+        const value = r['support_level'];
+        if (value === 'diagnostic' || value === 'guided' || value === 'independent') return value;
+        throw new Error('Mức hỗ trợ không hợp lệ.');
+      })(),
+      estimatedMinutes: number(r['estimated_minutes']),
       title: string(r['title']),
       status: string(r['status']),
       version: number(r['version']),

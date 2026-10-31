@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import type { ReactNode } from 'react';
+import { useRef, useState } from 'react';
+import type { ReactNode, RefObject } from 'react';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -11,6 +11,7 @@ import {
 } from '@/components/ui/dialog';
 import { ActionForm } from './action-form';
 import type { Send } from './action-form';
+import { useConfirmDiscard } from '@/lib/forms/unsaved-context';
 
 export function ActionDialog({
   title,
@@ -19,6 +20,7 @@ export function ActionDialog({
   children,
   action,
   onSuccess,
+  draftScope,
 }: {
   title: string;
   description: string;
@@ -26,20 +28,27 @@ export function ActionDialog({
   children: ReactNode;
   action: (form: FormData, send: Send) => Promise<unknown>;
   onSuccess: () => void;
+  draftScope?: RefObject<HTMLElement | null>;
 }) {
+  const content = useRef<HTMLDivElement>(null),
+    confirmDiscard = useConfirmDiscard();
   const [open, setOpen] = useState(false),
     [pending, setPending] = useState(false);
   return (
     <Dialog
       open={open}
       onOpenChange={(value) => {
-        if (!pending) setOpen(value);
+        if (!pending) {
+          if (value) setOpen(true);
+          else confirmDiscard(() => setOpen(false), content.current);
+        }
       }}
     >
       <DialogTrigger asChild>
         <Button variant="outline">{label ?? title}</Button>
       </DialogTrigger>
       <DialogContent
+        ref={content}
         onEscapeKeyDown={(event) => {
           if (pending) event.preventDefault();
         }}
@@ -53,6 +62,7 @@ export function ActionDialog({
         </DialogHeader>
         <ActionForm
           label={title}
+          {...(draftScope ? { draftScope } : {})}
           action={action}
           onPendingChange={setPending}
           onSuccess={() => {

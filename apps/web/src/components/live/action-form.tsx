@@ -1,8 +1,9 @@
-import { useId, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
+import { useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import type { ReactNode, RefObject } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { errorText, mutateApi } from '@/lib/http/client';
+import { UnsavedContext } from '@/lib/forms/unsaved-context';
 
 type Method = 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 export type Send = (
@@ -18,6 +19,8 @@ export function ActionForm({
   onSuccess,
   disabled = false,
   onPendingChange,
+  protectDraft = true,
+  draftScope,
 }: {
   label: string;
   children: ReactNode;
@@ -25,15 +28,62 @@ export function ActionForm({
   onSuccess: () => void;
   disabled?: boolean;
   onPendingChange?: (pending: boolean) => void;
+  protectDraft?: boolean;
+  draftScope?: RefObject<HTMLElement | null>;
 }) {
+  const formRef = useRef<HTMLFormElement>(null),
+    baseline = useRef<string | null>(null),
+    id = useId();
+  const registry = useContext(UnsavedContext);
+  const dirty = useRef(false);
+  const snapshot = (form: HTMLFormElement) =>
+    JSON.stringify(
+      [...form.elements].flatMap((field) => {
+        if (field instanceof HTMLInputElement) {
+          if (!field.name || (['checkbox', 'radio'].includes(field.type) && !field.checked))
+            return [];
+          return [
+            [
+              field.name,
+              field.type === 'file'
+                ? [...(field.files ?? [])].map((file) => file.name).join(',')
+                : field.value,
+            ],
+          ];
+        }
+        if (field instanceof HTMLSelectElement)
+          return [...field.selectedOptions].map((option) => [field.name, option.value]);
+        if (field instanceof HTMLTextAreaElement) return [[field.name, field.value]];
+        return [];
+      }),
+    );
+  const syncDirty = () => {
+    if (!formRef.current || !protectDraft) return;
+    const value = snapshot(formRef.current);
+    baseline.current ??= value;
+    dirty.current = value !== baseline.current;
+    registry?.update(id, { dirty: dirty.current, pending: busy.current });
+  };
   const [pending, setPending] = useState(false),
     [failure, setFailure] = useState(''),
     [done, setDone] = useState(false);
   const intent = useRef<{ signature: string; key: string } | null>(null);
   const busy = useRef(false);
+  const mounted = useRef(true);
+  useLayoutEffect(() => {
+    if (!busy.current) syncDirty();
+  });
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      registry?.update(id, null);
+    };
+  }, [registry, id]);
   async function submit(form: HTMLFormElement) {
     if (busy.current) return;
     busy.current = true;
+    if (protectDraft) registry?.update(id, { dirty: dirty.current, pending: true });
     setPending(true);
     onPendingChange?.(true);
     setFailure('');
@@ -46,23 +96,43 @@ export function ActionForm({
     };
     try {
       await action(new FormData(form), send);
+      if (!mounted.current) return;
       intent.current = null;
+      baseline.current = null;
+      dirty.current = false;
+      if (protectDraft) registry?.update(id, { dirty: false, pending: false });
       setDone(true);
       onSuccess();
     } catch (error) {
-      setFailure(errorText(error));
+      if (mounted.current) setFailure(errorText(error));
     } finally {
       busy.current = false;
-      setPending(false);
-      onPendingChange?.(false);
+      if (mounted.current) {
+        if (protectDraft) registry?.update(id, { dirty: dirty.current, pending: false });
+        setPending(false);
+        onPendingChange?.(false);
+      }
     }
   }
   return (
     <form
+      ref={formRef}
+      data-unsaved-id={id}
+      onInputCapture={syncDirty}
+      onChangeCapture={syncDirty}
       className="flex flex-col gap-3"
       onSubmit={(event) => {
         event.preventDefault();
-        void submit(event.currentTarget);
+        const form = event.currentTarget;
+        if (registry && draftScope?.current)
+          registry.confirm(
+            () => {
+              void submit(form);
+            },
+            draftScope.current,
+            { excludeId: id, retainDrafts: true },
+          );
+        else void submit(form);
       }}
     >
       <fieldset className="flex min-w-0 flex-col gap-3" disabled={disabled || pending}>

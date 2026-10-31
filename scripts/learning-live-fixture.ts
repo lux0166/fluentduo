@@ -5,6 +5,7 @@ import { PasswordHasher } from '../apps/api/src/modules/identity/application/pas
 import { NotificationsService } from '../apps/api/src/modules/notifications/notifications.service';
 import { learningPathFixture } from '../tests/helpers/learning-path-fixture';
 import { valueId, valueVersion } from '../tests/helpers/test-app';
+import { priorityUiFixture } from '../tests/helpers/priority-ui-fixture';
 
 // Disposable identities on a dedicated local test DB; never reset or merge application data.
 const FIXTURE_DIRECTORY = '.data/learning-live';
@@ -166,9 +167,17 @@ async function main() {
       m: await f.ctx.client(operationsMentor),
       s: await f.ctx.client(operationsStudent),
     });
+    const priorities = await priorityUiFixture(f.ctx);
     const password = `Live-${randomUUID()}-Aa1`;
     await f.ctx.fixtures.query('UPDATE users SET password_hash=$2 WHERE id=ANY($1::uuid[])', [
-      [f.student.id, f.mentor.id, operationsAdmin.id, operationsMentor.id, operationsStudent.id],
+      [
+        f.student.id,
+        f.mentor.id,
+        operationsAdmin.id,
+        operationsMentor.id,
+        operationsStudent.id,
+        ...priorities.actors.map((actor) => actor.id),
+      ],
       await new PasswordHasher().hash(password),
     ]);
     const itemId = z.object({ item_id: z.uuid() }).parse(error.body).item_id;
@@ -191,6 +200,20 @@ async function main() {
         `LIVE_NOTIFICATION_ID=${operations.notificationId}`,
         `LIVE_AVAILABILITY_ID=${operations.availabilityId}`,
         `LIVE_PASSWORD=${password}`,
+        `LIVE_PRIORITY_ADMIN_EMAIL=${priorities.admin.email}`,
+        ...(['plan', 'actions'] as const).flatMap((name) => {
+          const group = priorities[name],
+            prefix = `LIVE_PRIORITY_${name.toUpperCase()}`;
+          return [
+            `${prefix}_STUDENT_EMAIL=${group.student.email}`,
+            `${prefix}_MENTOR_EMAIL=${group.mentor.email}`,
+            `${prefix}_STUDENT_ID=${group.student.id}`,
+            `${prefix}_MENTOR_ID=${group.mentor.id}`,
+            `${prefix}_ENROLLMENT_ID=${group.enrollmentId}`,
+            `${prefix}_PLAN_ID=${group.planId}`,
+            `${prefix}_CODE=${group.code}`,
+          ];
+        }),
         `LIVE_ENROLLMENT_ID=${f.enrollmentId}`,
         `LIVE_ITEM_ID=${itemId}`,
         'LIVE_ANSWER_INDEX=0',

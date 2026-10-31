@@ -36,6 +36,7 @@ export class LearningPathService {
       return {
         id: c.id,
         competency_code: c.competency_code,
+        skill: c.skill,
         label: c.label,
         state: valid[0]?.outcome ?? ('not_observed' as const),
         observations: rows.map((o) => ({
@@ -99,11 +100,14 @@ export class LearningPathService {
       if (!staff && (p.status === 'draft' || !p.published_at)) throw new AppError(404, 'NOT_FOUND');
       return {
         version: p.version,
-        criteria: (await this.repo.criteria(tx, planId)).map(({ id, competency_code, label }) => ({
-          id,
-          competency_code,
-          label,
-        })),
+        criteria: (await this.repo.criteria(tx, planId)).map(
+          ({ id, competency_code, skill, label }) => ({
+            id,
+            competency_code,
+            skill,
+            label,
+          }),
+        ),
       };
     });
   }
@@ -140,11 +144,14 @@ export class LearningPathService {
       });
       return {
         version: p.version + 1,
-        criteria: (await this.repo.criteria(tx, planId)).map(({ id, competency_code, label }) => ({
-          id,
-          competency_code,
-          label,
-        })),
+        criteria: (await this.repo.criteria(tx, planId)).map(
+          ({ id, competency_code, skill, label }) => ({
+            id,
+            competency_code,
+            skill,
+            label,
+          }),
+        ),
       };
     });
   }

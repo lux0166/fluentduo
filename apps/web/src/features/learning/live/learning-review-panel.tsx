@@ -10,10 +10,12 @@ export function LearningReviewPanel({
   enrollmentId,
   mentor,
   revision = 0,
+  displayedPlanId,
 }: {
   enrollmentId: string;
   mentor: boolean;
   revision?: number;
+  displayedPlanId?: string | null;
 }) {
   return (
     <ReviewSheet
@@ -21,6 +23,7 @@ export function LearningReviewPanel({
       enrollmentId={enrollmentId}
       mentor={mentor}
       revision={revision}
+      {...(displayedPlanId !== undefined ? { displayedPlanId } : {})}
     />
   );
 }
@@ -28,10 +31,12 @@ function ReviewSheet({
   enrollmentId,
   mentor,
   revision,
+  displayedPlanId,
 }: {
   enrollmentId: string;
   mentor: boolean;
   revision: number;
+  displayedPlanId?: string | null;
 }) {
   const [opened, setOpened] = useState(false),
     [refresh, setRefresh] = useState(0);
@@ -116,7 +121,11 @@ function ReviewSheet({
                 </>
               )}
             </div>
-            <LearningReviewAttention review={data} mentor={mentor} />
+            <LearningReviewAttention
+              review={data}
+              mentor={mentor}
+              linkPlanResources={displayedPlanId === undefined || displayedPlanId === data.plan?.id}
+            />
             {(data.baseline || data.latest) && (
               <div
                 className="flex flex-wrap gap-x-6 gap-y-2 border-t pt-3 text-xs text-muted-foreground"

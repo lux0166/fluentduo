@@ -24,6 +24,7 @@ import {
   availabilityOutput,
   slotOutput,
   lessonOutput,
+  lessonReadOutput,
   lessonWithCreditsOutput,
 } from '../../bootstrap/output-schemas';
 import { Clock } from '../../shared/clock/clock';
@@ -106,13 +107,13 @@ export class SchedulingController {
     res.status(out.status);
     return out.body;
   }
-  @Get('lessons') @ApiQueryInput(lessonQuery) @ApiOutput(pageOf(lessonOutput)) list(
+  @Get('lessons') @ApiQueryInput(lessonQuery) @ApiOutput(pageOf(lessonReadOutput)) list(
     @Req() r: AuthRequest,
     @Query() q: unknown,
   ) {
     return this.lessons.list(actorFrom(r), parse(lessonQuery, q));
   }
-  @Get('lessons/:id') @ApiOutput(lessonOutput) detail(
+  @Get('lessons/:id') @ApiOutput(lessonReadOutput) detail(
     @Req() r: AuthRequest,
     @Param('id') raw: string,
   ) {
