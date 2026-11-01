@@ -18,6 +18,7 @@ import { LEARNING_ERROR_SOURCE_VALID_SQL } from './path-access';
 import { publicRecommendation } from './path-presenter';
 import { evidenceReference } from './path.contract';
 import type { DecisionInput } from './path.contract';
+import { lockContentExposure } from '../improvement/content-exposure';
 
 @Injectable()
 export class PathRecommendationsService {
@@ -247,6 +248,8 @@ export class PathRecommendationsService {
       async (tx) => {
         const ref = required(await this.repo.recommendation(tx, id));
         const plan = await this.authorize(tx, actor, ref.base_plan_id);
+        const enrollment = await enrollmentFor(tx, actor, plan.enrollment_id, 'mentor', true);
+        await lockContentExposure(tx, enrollment.student_id);
         const row = required(await this.repo.recommendation(tx, id, true));
         checkVersion(row.version, input.version);
         if (row.status !== 'pending') throw new AppError(409, 'RECOMMENDATION_ALREADY_DECIDED');

@@ -45,6 +45,17 @@ export async function enrollmentFor(
   return enrollment;
 }
 
+// Caller must first authorize the resource (for example an owned lesson).
+// This does not grant enrollment read permission to a non-mentor lesson teacher.
+export async function lockAuthorizedEnrollment(
+  sql: SqlClient,
+  enrollmentId: string,
+): Promise<void> {
+  required(
+    (await sql.query('SELECT id FROM enrollments WHERE id=$1 FOR UPDATE', [enrollmentId])).rows[0],
+  );
+}
+
 export async function createRoleProfiles(
   tx: SqlClient,
   userId: string,

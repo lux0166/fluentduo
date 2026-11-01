@@ -28,6 +28,9 @@ import { PRACTICE_CONTROLLERS, PRACTICE_PROVIDERS } from './path/practice.module
 import { LearningReviewController } from './presentation/learning-review.controller';
 import { LearningReviewService } from './application/learning-review.service';
 import { LearningReviewRepository } from './infrastructure/learning-review.repository';
+import { ImprovementController } from './improvement/improvement.controller';
+import { ImprovementService } from './improvement/improvement.service';
+import { ImprovementRepository } from './improvement/improvement.repository';
 
 export const LEARNING_CONTROLLERS = [
   NotesController,
@@ -39,6 +42,7 @@ export const LEARNING_CONTROLLERS = [
   QualityController,
   LearningPathController,
   LearningReviewController,
+  ImprovementController,
   ...PRACTICE_CONTROLLERS,
 ];
 export const LEARNING_PROVIDERS = [
@@ -61,6 +65,8 @@ export const LEARNING_PROVIDERS = [
   PathRepository,
   LearningReviewService,
   LearningReviewRepository,
+  ImprovementService,
+  ImprovementRepository,
   ...PRACTICE_PROVIDERS,
 ];
 @Module({

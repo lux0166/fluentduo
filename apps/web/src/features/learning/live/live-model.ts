@@ -44,6 +44,7 @@ export interface Observation {
   reason: string;
   sourceKind: string;
   sourceId: string;
+  sourceVersion: number;
   valid: boolean;
   createdAt: string;
 }
@@ -115,6 +116,7 @@ export function parseWorkspace(input: unknown): Workspace {
             reason: string(o['reason']),
             sourceKind: string(o['source_kind']),
             sourceId: string(o['source_id']),
+            sourceVersion: number(o['source_version']),
             valid: boolean(o['valid']),
             createdAt: string(o['created_at']),
           };

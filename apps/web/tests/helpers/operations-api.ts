@@ -130,6 +130,9 @@ export async function operationsApi(
     } else reply = handler(call);
     if (!reply && call.method === 'GET') {
       if (call.path === '/enrollments') reply = { body: pageOf([enrollment]) };
+      else if (call.path.endsWith('/improvement-cycles')) reply = { body: pageOf([]) };
+      else if (call.path.endsWith('/learning-plans') && call.query.get('status') === 'published')
+        reply = { body: [] };
       else if (call.path === '/courses') reply = { body: pageOf([course]) };
       else if (call.path === '/users')
         reply = {

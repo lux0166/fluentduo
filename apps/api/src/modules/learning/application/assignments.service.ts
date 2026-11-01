@@ -6,13 +6,14 @@ import { Pagination } from '../../../shared/database/pagination';
 import type { SqlClient } from '../../../shared/database/database';
 import { Clock } from '../../../shared/clock/clock';
 import { AppError, checkVersion, required } from '../../../shared/errors/app-error';
-import { enrollmentFor } from '../../academics/academics.public';
+import { enrollmentFor, lockAuthorizedEnrollment } from '../../academics/academics.public';
 import { lessonFor, lessonInEnrollment } from '../../scheduling/scheduling.public';
 import { appendAudit } from '../../audit/audit.public';
 import { AssignmentsRepository } from '../infrastructure/assignments.repository';
 import type { Assignment } from '../infrastructure/assignments.repository';
 import { assertSubmissionEditable } from '../domain/learning-policy';
 import type { AssignmentInput, SubmissionInput, ReviewInput } from '../presentation/learning-input';
+import { lockContentExposure } from '../improvement/content-exposure';
 
 @Injectable()
 export class AssignmentsService {
@@ -34,17 +35,24 @@ export class AssignmentsService {
   async create(actor: Actor, input: AssignmentInput) {
     return this.db.transaction(async (tx) => {
       requireRole(actor, 'teacher');
+      let studentId: string;
       if (input.lesson_id) {
         try {
           const lesson = await lessonFor(tx, actor, input.lesson_id, 'teach');
           if (lesson.enrollment_id !== input.enrollment_id)
             throw new AppError(422, 'LESSON_ENROLLMENT_MISMATCH');
+          studentId = lesson.student_id;
+          await lockAuthorizedEnrollment(tx, input.enrollment_id);
         } catch (error) {
           if (!(error instanceof AppError) || error.code !== 'NOT_FOUND') throw error;
-          await enrollmentFor(tx, actor, input.enrollment_id, 'mentor');
+          studentId = (await enrollmentFor(tx, actor, input.enrollment_id, 'mentor', true))
+            .student_id;
           await lessonInEnrollment(tx, input.enrollment_id, input.lesson_id);
         }
-      } else await enrollmentFor(tx, actor, input.enrollment_id, 'mentor');
+      } else
+        studentId = (await enrollmentFor(tx, actor, input.enrollment_id, 'mentor', true))
+          .student_id;
+      await lockContentExposure(tx, studentId);
       const now = this.clock.now();
       if (new Date(input.due_at).getTime() <= now.getTime())
         throw new AppError(422, 'INVALID_DEADLINE');

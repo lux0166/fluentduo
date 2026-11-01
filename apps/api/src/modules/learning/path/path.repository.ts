@@ -1,5 +1,12 @@
 import { Injectable } from '@nestjs/common';
 import type { SqlClient } from '../../../shared/database/database';
+const OBSERVATION_VALID_SQL = `((s.id IS NOT NULL AND s.version=o.source_version AND s.reviewed_at IS NOT NULL) OR
+    (a.id IS NOT NULL AND a.version=o.source_version AND a.status='published' AND NOT EXISTS(SELECT 1 FROM assessment_corrections ac JOIN assessments successor ON successor.id=ac.assessment_id WHERE ac.supersedes_id=a.id AND successor.status='published')))
+    AND NOT EXISTS(SELECT 1 FROM criterion_observations replacement WHERE replacement.supersedes_id=o.id)`;
+const OBSERVATION_FIELDS = `o.id,o.criterion_id,o.outcome,o.reason,CASE WHEN o.submission_id IS NOT NULL THEN 'submission' ELSE 'assessment' END AS source_kind,
+    COALESCE(o.submission_id,o.assessment_id) AS source_id,o.source_version,
+    ${OBSERVATION_VALID_SQL} AS valid,
+    to_char(o.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at`;
 export interface Criterion {
   id: string;
   plan_id: string;
@@ -67,17 +74,22 @@ export class PathRepository {
     return (
       await sql.query<Observation>(
         `WITH ranked AS (
-    SELECT o.id,o.criterion_id,o.outcome,o.reason,CASE WHEN o.submission_id IS NOT NULL THEN 'submission' ELSE 'assessment' END AS source_kind,
-    COALESCE(o.submission_id,o.assessment_id) AS source_id,o.source_version,
-    ((s.id IS NOT NULL AND s.version=o.source_version AND s.reviewed_at IS NOT NULL) OR
-    (a.id IS NOT NULL AND a.version=o.source_version AND a.status='published' AND NOT EXISTS(SELECT 1 FROM assessment_corrections ac JOIN assessments successor ON successor.id=ac.assessment_id WHERE ac.supersedes_id=a.id AND successor.status='published')))
-    AND NOT EXISTS(SELECT 1 FROM criterion_observations replacement WHERE replacement.supersedes_id=o.id) AS valid,
-    to_char(o.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at,
+    SELECT ${OBSERVATION_FIELDS},
     row_number() OVER(PARTITION BY o.criterion_id ORDER BY o.created_at DESC,o.id DESC) AS position
     FROM criterion_observations o JOIN learning_criteria c ON c.id=o.criterion_id
     LEFT JOIN submissions s ON s.id=o.submission_id LEFT JOIN assessments a ON a.id=o.assessment_id WHERE c.plan_id=$1)
     SELECT id,criterion_id,outcome,reason,source_kind,source_id,source_version,valid,created_at FROM ranked WHERE position<=20 ORDER BY created_at DESC,id DESC`,
         [planId],
+      )
+    ).rows;
+  }
+  async observationsByIds(sql: SqlClient, ids: readonly string[]) {
+    return (
+      await sql.query<Observation>(
+        `SELECT ${OBSERVATION_FIELDS} FROM criterion_observations o
+       LEFT JOIN submissions s ON s.id=o.submission_id LEFT JOIN assessments a ON a.id=o.assessment_id
+       WHERE o.id=ANY($1::uuid[]) ORDER BY o.id`,
+        [ids],
       )
     ).rows;
   }

@@ -168,6 +168,9 @@ async function main() {
       s: await f.ctx.client(operationsStudent),
     });
     const priorities = await priorityUiFixture(f.ctx);
+    const improvementAdmin = await f.ctx.actor('admin'),
+      improvementMentor = await f.ctx.actor('teacher'),
+      improvementStudent = await f.ctx.actor('student');
     const password = `Live-${randomUUID()}-Aa1`;
     await f.ctx.fixtures.query('UPDATE users SET password_hash=$2 WHERE id=ANY($1::uuid[])', [
       [
@@ -176,6 +179,9 @@ async function main() {
         operationsAdmin.id,
         operationsMentor.id,
         operationsStudent.id,
+        improvementAdmin.id,
+        improvementMentor.id,
+        improvementStudent.id,
         ...priorities.actors.map((actor) => actor.id),
       ],
       await new PasswordHasher().hash(password),
@@ -200,6 +206,11 @@ async function main() {
         `LIVE_NOTIFICATION_ID=${operations.notificationId}`,
         `LIVE_AVAILABILITY_ID=${operations.availabilityId}`,
         `LIVE_PASSWORD=${password}`,
+        `LIVE_IMPROVEMENT_ADMIN_EMAIL=${improvementAdmin.email}`,
+        `LIVE_IMPROVEMENT_MENTOR_EMAIL=${improvementMentor.email}`,
+        `LIVE_IMPROVEMENT_STUDENT_EMAIL=${improvementStudent.email}`,
+        `LIVE_IMPROVEMENT_MENTOR_ID=${improvementMentor.id}`,
+        `LIVE_IMPROVEMENT_STUDENT_ID=${improvementStudent.id}`,
         `LIVE_PRIORITY_ADMIN_EMAIL=${priorities.admin.email}`,
         ...(['plan', 'actions'] as const).flatMap((name) => {
           const group = priorities[name],

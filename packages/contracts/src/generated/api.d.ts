@@ -863,6 +863,102 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/enrollments/{id}/improvement-cycles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ImprovementController_list"];
+        put?: never;
+        post: operations["ImprovementController_start"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/improvement-cycles/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ImprovementController_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/improvement-cycles/{id}/reassessment-candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ImprovementController_candidates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/improvement-cycles/{id}/reassessments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ImprovementController_release"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/improvement-cycles/{id}/conclusions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ImprovementController_conclude"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/improvement-cycles/{id}/cancellations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ImprovementController_cancel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/learning-content": {
         parameters: {
             query?: never;
@@ -5225,6 +5321,725 @@ export interface operations {
             503: components["responses"]["Problem"];
         };
     };
+    ImprovementController_list: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            enrollment_id: string;
+                            /** Format: uuid */
+                            plan_id: string;
+                            /** Format: uuid */
+                            criterion_id: string;
+                            criterion_label: string;
+                            competency_code: string;
+                            reason: string;
+                            /** Format: date-time */
+                            created_at: string;
+                            version: number;
+                            /** @enum {string} */
+                            policy_version: "improvement-v1";
+                            /** @enum {string} */
+                            status: "practicing" | "reassessing" | "concluded" | "cancelled";
+                            baseline: {
+                                /** Format: uuid */
+                                id: string;
+                                /** @enum {string} */
+                                outcome: "needs_practice" | "with_support" | "independent";
+                                reason: string;
+                                /** @enum {string} */
+                                source_kind: "submission" | "assessment";
+                                /** Format: uuid */
+                                source_id: string;
+                                source_version: number;
+                                valid: boolean;
+                                /** Format: date-time */
+                                created_at: string;
+                            };
+                            tasks: {
+                                /** @enum {string} */
+                                phase: "practice" | "reassessment";
+                                /** Format: uuid */
+                                assignment_id: string;
+                                /** Format: uuid */
+                                content_id: string;
+                                title: string;
+                                /** Format: date-time */
+                                due_at: string;
+                                /** Format: uuid */
+                                submission_id: string | null;
+                                submission_version: number | null;
+                                reviewed: boolean;
+                            }[];
+                            closure: {
+                                /** @enum {string} */
+                                result: "improved" | "not_improved" | "cancelled";
+                                reason: string;
+                                /** Format: date-time */
+                                created_at: string;
+                                /** Format: uuid */
+                                mentor_id: string;
+                                after: {
+                                    /** Format: uuid */
+                                    id: string;
+                                    /** @enum {string} */
+                                    outcome: "needs_practice" | "with_support" | "independent";
+                                    reason: string;
+                                    /** @enum {string} */
+                                    source_kind: "submission" | "assessment";
+                                    /** Format: uuid */
+                                    source_id: string;
+                                    source_version: number;
+                                    valid: boolean;
+                                    /** Format: date-time */
+                                    created_at: string;
+                                } | null;
+                            } | null;
+                            stale_reasons: ("baseline_changed" | "plan_not_current" | "practice_changed" | "reassessment_changed")[];
+                        }[];
+                        next_cursor: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    ImprovementController_start: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    baseline_observation_id: string;
+                    /** Format: uuid */
+                    practice_content_id: string;
+                    /** Format: date-time */
+                    due_at: string;
+                    reason: string;
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        enrollment_id: string;
+                        /** Format: uuid */
+                        plan_id: string;
+                        /** Format: uuid */
+                        criterion_id: string;
+                        criterion_label: string;
+                        competency_code: string;
+                        reason: string;
+                        /** Format: date-time */
+                        created_at: string;
+                        version: number;
+                        /** @enum {string} */
+                        policy_version: "improvement-v1";
+                        /** @enum {string} */
+                        status: "practicing" | "reassessing" | "concluded" | "cancelled";
+                        baseline: {
+                            /** Format: uuid */
+                            id: string;
+                            /** @enum {string} */
+                            outcome: "needs_practice" | "with_support" | "independent";
+                            reason: string;
+                            /** @enum {string} */
+                            source_kind: "submission" | "assessment";
+                            /** Format: uuid */
+                            source_id: string;
+                            source_version: number;
+                            valid: boolean;
+                            /** Format: date-time */
+                            created_at: string;
+                        };
+                        tasks: {
+                            /** @enum {string} */
+                            phase: "practice" | "reassessment";
+                            /** Format: uuid */
+                            assignment_id: string;
+                            /** Format: uuid */
+                            content_id: string;
+                            title: string;
+                            /** Format: date-time */
+                            due_at: string;
+                            /** Format: uuid */
+                            submission_id: string | null;
+                            submission_version: number | null;
+                            reviewed: boolean;
+                        }[];
+                        closure: {
+                            /** @enum {string} */
+                            result: "improved" | "not_improved" | "cancelled";
+                            reason: string;
+                            /** Format: date-time */
+                            created_at: string;
+                            /** Format: uuid */
+                            mentor_id: string;
+                            after: {
+                                /** Format: uuid */
+                                id: string;
+                                /** @enum {string} */
+                                outcome: "needs_practice" | "with_support" | "independent";
+                                reason: string;
+                                /** @enum {string} */
+                                source_kind: "submission" | "assessment";
+                                /** Format: uuid */
+                                source_id: string;
+                                source_version: number;
+                                valid: boolean;
+                                /** Format: date-time */
+                                created_at: string;
+                            } | null;
+                        } | null;
+                        stale_reasons: ("baseline_changed" | "plan_not_current" | "practice_changed" | "reassessment_changed")[];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    ImprovementController_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        enrollment_id: string;
+                        /** Format: uuid */
+                        plan_id: string;
+                        /** Format: uuid */
+                        criterion_id: string;
+                        criterion_label: string;
+                        competency_code: string;
+                        reason: string;
+                        /** Format: date-time */
+                        created_at: string;
+                        version: number;
+                        /** @enum {string} */
+                        policy_version: "improvement-v1";
+                        /** @enum {string} */
+                        status: "practicing" | "reassessing" | "concluded" | "cancelled";
+                        baseline: {
+                            /** Format: uuid */
+                            id: string;
+                            /** @enum {string} */
+                            outcome: "needs_practice" | "with_support" | "independent";
+                            reason: string;
+                            /** @enum {string} */
+                            source_kind: "submission" | "assessment";
+                            /** Format: uuid */
+                            source_id: string;
+                            source_version: number;
+                            valid: boolean;
+                            /** Format: date-time */
+                            created_at: string;
+                        };
+                        tasks: {
+                            /** @enum {string} */
+                            phase: "practice" | "reassessment";
+                            /** Format: uuid */
+                            assignment_id: string;
+                            /** Format: uuid */
+                            content_id: string;
+                            title: string;
+                            /** Format: date-time */
+                            due_at: string;
+                            /** Format: uuid */
+                            submission_id: string | null;
+                            submission_version: number | null;
+                            reviewed: boolean;
+                        }[];
+                        closure: {
+                            /** @enum {string} */
+                            result: "improved" | "not_improved" | "cancelled";
+                            reason: string;
+                            /** Format: date-time */
+                            created_at: string;
+                            /** Format: uuid */
+                            mentor_id: string;
+                            after: {
+                                /** Format: uuid */
+                                id: string;
+                                /** @enum {string} */
+                                outcome: "needs_practice" | "with_support" | "independent";
+                                reason: string;
+                                /** @enum {string} */
+                                source_kind: "submission" | "assessment";
+                                /** Format: uuid */
+                                source_id: string;
+                                source_version: number;
+                                valid: boolean;
+                                /** Format: date-time */
+                                created_at: string;
+                            } | null;
+                        } | null;
+                        stale_reasons: ("baseline_changed" | "plan_not_current" | "practice_changed" | "reassessment_changed")[];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    ImprovementController_candidates: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            /** Format: uuid */
+                            id: string;
+                            title: string;
+                            prompt: string;
+                            options: string[];
+                            estimated_minutes: number;
+                            version: number;
+                        }[];
+                        next_cursor: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    ImprovementController_release: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    version: number;
+                    /** Format: uuid */
+                    content_id: string;
+                    /** Format: date-time */
+                    due_at: string;
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        enrollment_id: string;
+                        /** Format: uuid */
+                        plan_id: string;
+                        /** Format: uuid */
+                        criterion_id: string;
+                        criterion_label: string;
+                        competency_code: string;
+                        reason: string;
+                        /** Format: date-time */
+                        created_at: string;
+                        version: number;
+                        /** @enum {string} */
+                        policy_version: "improvement-v1";
+                        /** @enum {string} */
+                        status: "practicing" | "reassessing" | "concluded" | "cancelled";
+                        baseline: {
+                            /** Format: uuid */
+                            id: string;
+                            /** @enum {string} */
+                            outcome: "needs_practice" | "with_support" | "independent";
+                            reason: string;
+                            /** @enum {string} */
+                            source_kind: "submission" | "assessment";
+                            /** Format: uuid */
+                            source_id: string;
+                            source_version: number;
+                            valid: boolean;
+                            /** Format: date-time */
+                            created_at: string;
+                        };
+                        tasks: {
+                            /** @enum {string} */
+                            phase: "practice" | "reassessment";
+                            /** Format: uuid */
+                            assignment_id: string;
+                            /** Format: uuid */
+                            content_id: string;
+                            title: string;
+                            /** Format: date-time */
+                            due_at: string;
+                            /** Format: uuid */
+                            submission_id: string | null;
+                            submission_version: number | null;
+                            reviewed: boolean;
+                        }[];
+                        closure: {
+                            /** @enum {string} */
+                            result: "improved" | "not_improved" | "cancelled";
+                            reason: string;
+                            /** Format: date-time */
+                            created_at: string;
+                            /** Format: uuid */
+                            mentor_id: string;
+                            after: {
+                                /** Format: uuid */
+                                id: string;
+                                /** @enum {string} */
+                                outcome: "needs_practice" | "with_support" | "independent";
+                                reason: string;
+                                /** @enum {string} */
+                                source_kind: "submission" | "assessment";
+                                /** Format: uuid */
+                                source_id: string;
+                                source_version: number;
+                                valid: boolean;
+                                /** Format: date-time */
+                                created_at: string;
+                            } | null;
+                        } | null;
+                        stale_reasons: ("baseline_changed" | "plan_not_current" | "practice_changed" | "reassessment_changed")[];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    ImprovementController_conclude: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    version: number;
+                    /** Format: uuid */
+                    after_observation_id: string;
+                    /** @enum {string} */
+                    result: "improved" | "not_improved";
+                    reason: string;
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        enrollment_id: string;
+                        /** Format: uuid */
+                        plan_id: string;
+                        /** Format: uuid */
+                        criterion_id: string;
+                        criterion_label: string;
+                        competency_code: string;
+                        reason: string;
+                        /** Format: date-time */
+                        created_at: string;
+                        version: number;
+                        /** @enum {string} */
+                        policy_version: "improvement-v1";
+                        /** @enum {string} */
+                        status: "practicing" | "reassessing" | "concluded" | "cancelled";
+                        baseline: {
+                            /** Format: uuid */
+                            id: string;
+                            /** @enum {string} */
+                            outcome: "needs_practice" | "with_support" | "independent";
+                            reason: string;
+                            /** @enum {string} */
+                            source_kind: "submission" | "assessment";
+                            /** Format: uuid */
+                            source_id: string;
+                            source_version: number;
+                            valid: boolean;
+                            /** Format: date-time */
+                            created_at: string;
+                        };
+                        tasks: {
+                            /** @enum {string} */
+                            phase: "practice" | "reassessment";
+                            /** Format: uuid */
+                            assignment_id: string;
+                            /** Format: uuid */
+                            content_id: string;
+                            title: string;
+                            /** Format: date-time */
+                            due_at: string;
+                            /** Format: uuid */
+                            submission_id: string | null;
+                            submission_version: number | null;
+                            reviewed: boolean;
+                        }[];
+                        closure: {
+                            /** @enum {string} */
+                            result: "improved" | "not_improved" | "cancelled";
+                            reason: string;
+                            /** Format: date-time */
+                            created_at: string;
+                            /** Format: uuid */
+                            mentor_id: string;
+                            after: {
+                                /** Format: uuid */
+                                id: string;
+                                /** @enum {string} */
+                                outcome: "needs_practice" | "with_support" | "independent";
+                                reason: string;
+                                /** @enum {string} */
+                                source_kind: "submission" | "assessment";
+                                /** Format: uuid */
+                                source_id: string;
+                                source_version: number;
+                                valid: boolean;
+                                /** Format: date-time */
+                                created_at: string;
+                            } | null;
+                        } | null;
+                        stale_reasons: ("baseline_changed" | "plan_not_current" | "practice_changed" | "reassessment_changed")[];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    ImprovementController_cancel: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    version: number;
+                    reason: string;
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        enrollment_id: string;
+                        /** Format: uuid */
+                        plan_id: string;
+                        /** Format: uuid */
+                        criterion_id: string;
+                        criterion_label: string;
+                        competency_code: string;
+                        reason: string;
+                        /** Format: date-time */
+                        created_at: string;
+                        version: number;
+                        /** @enum {string} */
+                        policy_version: "improvement-v1";
+                        /** @enum {string} */
+                        status: "practicing" | "reassessing" | "concluded" | "cancelled";
+                        baseline: {
+                            /** Format: uuid */
+                            id: string;
+                            /** @enum {string} */
+                            outcome: "needs_practice" | "with_support" | "independent";
+                            reason: string;
+                            /** @enum {string} */
+                            source_kind: "submission" | "assessment";
+                            /** Format: uuid */
+                            source_id: string;
+                            source_version: number;
+                            valid: boolean;
+                            /** Format: date-time */
+                            created_at: string;
+                        };
+                        tasks: {
+                            /** @enum {string} */
+                            phase: "practice" | "reassessment";
+                            /** Format: uuid */
+                            assignment_id: string;
+                            /** Format: uuid */
+                            content_id: string;
+                            title: string;
+                            /** Format: date-time */
+                            due_at: string;
+                            /** Format: uuid */
+                            submission_id: string | null;
+                            submission_version: number | null;
+                            reviewed: boolean;
+                        }[];
+                        closure: {
+                            /** @enum {string} */
+                            result: "improved" | "not_improved" | "cancelled";
+                            reason: string;
+                            /** Format: date-time */
+                            created_at: string;
+                            /** Format: uuid */
+                            mentor_id: string;
+                            after: {
+                                /** Format: uuid */
+                                id: string;
+                                /** @enum {string} */
+                                outcome: "needs_practice" | "with_support" | "independent";
+                                reason: string;
+                                /** @enum {string} */
+                                source_kind: "submission" | "assessment";
+                                /** Format: uuid */
+                                source_id: string;
+                                source_version: number;
+                                valid: boolean;
+                                /** Format: date-time */
+                                created_at: string;
+                            } | null;
+                        } | null;
+                        stale_reasons: ("baseline_changed" | "plan_not_current" | "practice_changed" | "reassessment_changed")[];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
     ContentController_list: {
         parameters: {
             query?: {
@@ -5998,7 +6813,7 @@ export interface operations {
                             actor_id: string | null;
                             actor_display_name: string | null;
                             /** @enum {string} */
-                            action: "learning_plan.created" | "learning_plan.updated" | "learning_plan.published" | "learning_plan.retired" | "learning_plan.stage_progress_updated" | "learning_plan.adapted" | "learning_plan.criteria_updated" | "learning_plan.observed" | "learning_plan.recommendation_decided" | "learning_plan.criterion_confirmed" | "assessment.created" | "assessment.updated" | "assessment.published" | "assessment.correction_created" | "assignment.created" | "submission.updated" | "submission.reviewed" | "lesson.booked" | "lesson.cancelled" | "lesson.completed" | "lesson.meeting_updated" | "lesson_note.updated" | "lesson_note.completed";
+                            action: "learning_plan.created" | "learning_plan.updated" | "learning_plan.published" | "learning_plan.retired" | "learning_plan.stage_progress_updated" | "learning_plan.adapted" | "learning_plan.criteria_updated" | "learning_plan.observed" | "learning_plan.recommendation_decided" | "learning_plan.criterion_confirmed" | "learning_plan.improvement_started" | "learning_plan.reassessment_released" | "learning_plan.improvement_concluded" | "learning_plan.improvement_cancelled" | "assessment.created" | "assessment.updated" | "assessment.published" | "assessment.correction_created" | "assignment.created" | "submission.updated" | "submission.reviewed" | "lesson.booked" | "lesson.cancelled" | "lesson.completed" | "lesson.meeting_updated" | "lesson_note.updated" | "lesson_note.completed";
                             /** @enum {string} */
                             entity_type: "lesson" | "learning_plan" | "assessment" | "assignment" | "submission";
                             /** Format: uuid */
@@ -6020,6 +6835,8 @@ export interface operations {
                                 item_id?: string;
                                 /** Format: uuid */
                                 source_plan_id?: string;
+                                /** Format: uuid */
+                                cycle_id?: string;
                                 shift_days?: number;
                                 /** @enum {string} */
                                 status?: "not_started" | "in_progress" | "completed";

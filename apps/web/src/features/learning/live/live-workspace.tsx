@@ -11,6 +11,7 @@ import { PlanEditor, StageProgressPanel } from './plan-editor';
 import { ProgressPanel, LearningHistoryPanel } from './evidence-views/public';
 import { ManualAssignmentForm, AssessmentManager } from './teacher-actions/public';
 import { LearningReviewPanel } from './learning-review-panel';
+import { ImprovementPanel } from './improvement/public';
 import { ActionForm } from '@/components/live/action-form';
 import {
   localTime,
@@ -47,6 +48,7 @@ export function LiveWorkspace({
 }) {
   const [revision, setRevision] = useState(0),
     [contentRevision, setContentRevision] = useState(0),
+    [improvementRevision, setImprovementRevision] = useState(0),
     [budget, setBudget] = useState(15),
     [historyId, setHistoryId] = useState('');
   const reload = () => {
@@ -162,6 +164,9 @@ export function LiveWorkspace({
         <InPageLink className="underline underline-offset-4" href="#skill-progress">
           Tiến bộ
         </InPageLink>
+        <InPageLink className="underline underline-offset-4" href="#learning-improvements">
+          Cải thiện
+        </InPageLink>
         {staffRead && (
           <InPageLink className="underline underline-offset-4" href="#learning-timeline">
             Lịch sử
@@ -171,7 +176,7 @@ export function LiveWorkspace({
       <LearningReviewPanel
         enrollmentId={enrollmentId}
         mentor={mentor}
-        revision={revision}
+        revision={revision + improvementRevision}
         displayedPlanId={data.plan?.id ?? null}
       />
       <Card>
@@ -189,6 +194,17 @@ export function LiveWorkspace({
           <CriteriaPanel criteria={data.criteria} mentor={mentor} reload={reload} />
         </CardContent>
       </Card>
+      <ImprovementPanel
+        workspace={data}
+        mentor={mentor}
+        revision={revision}
+        content={content}
+        reload={reload}
+        onChange={(kind) => {
+          if (kind === 'evidence') reload();
+          else setImprovementRevision((value) => value + 1);
+        }}
+      />
       {student && (
         <Card>
           <CardHeader>
@@ -276,7 +292,7 @@ export function LiveWorkspace({
             criteria={data.plan?.status === 'published' ? data.criteria : []}
             mentor={mentor}
             canSubmit={student}
-            revision={revision}
+            revision={revision + improvementRevision}
             onDone={reload}
           />
         </CardContent>
@@ -378,7 +394,10 @@ export function LiveWorkspace({
       </section>
       {staffRead && (
         <section id="learning-timeline">
-          <LearningHistoryPanel enrollmentId={enrollmentId} revision={revision} />
+          <LearningHistoryPanel
+            enrollmentId={enrollmentId}
+            revision={revision + improvementRevision}
+          />
         </section>
       )}
       <Card>

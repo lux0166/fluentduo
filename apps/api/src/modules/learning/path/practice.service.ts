@@ -15,6 +15,7 @@ import type { PracticeItem } from './practice.repository';
 import { sourceCheck, lockEvidence } from './path-access';
 import { nextReview, selectToday } from './practice.policy';
 import type { ErrorInput } from './practice.contract';
+import { lockContentExposure } from '../improvement/content-exposure';
 @Injectable()
 export class PracticeService {
   constructor(
@@ -52,7 +53,8 @@ export class PracticeService {
       key,
       input,
       async (tx) => {
-        await enrollmentFor(tx, actor, enrollmentId, 'mentor', true);
+        const enrollment = await enrollmentFor(tx, actor, enrollmentId, 'mentor', true);
+        await lockContentExposure(tx, enrollment.student_id);
         await lockEvidence(tx, input.source_kind, input.source_id);
         if (
           !(await sourceCheck(
