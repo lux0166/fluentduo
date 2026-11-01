@@ -8,6 +8,7 @@ export const id = z.uuid();
 export const version = z.number().int().min(1).max(2147483647);
 export const instant = z.iso.datetime({ offset: true });
 export const text = (max = 2000) => z.string().trim().min(1).max(max);
+export const searchText = z.string().trim().min(1).max(100);
 export const pageInput = z
   .object({
     limit: z.coerce.number().int().min(1).max(100).default(20),

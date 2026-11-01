@@ -63,6 +63,11 @@ export const payment = {
   version: 1,
   created_at: '2026-10-30T00:00:00Z',
 };
+export const paymentRead = {
+  ...payment,
+  student_display_name: enrollment.student_display_name,
+  course_title_snapshot: enrollment.course_title_snapshot,
+};
 export const pageOf = (items: unknown[]) => ({ items, next_cursor: null });
 export interface ApiCall {
   path: string;

@@ -49,6 +49,8 @@ export function parseEnrollment(value: unknown) {
     id: string(row['id']),
     studentId: string(row['student_id']),
     mentorId: string(row['mentor_id']),
+    studentName: string(row['student_display_name']),
+    mentorName: string(row['mentor_display_name']),
     courseId: string(row['course_id']),
     title: string(row['course_title_snapshot']),
     units: integer(row['package_units_snapshot']),
@@ -73,6 +75,8 @@ export function parsePayment(value: unknown) {
   return {
     id: string(row['id']),
     enrollmentId: string(row['enrollment_id']),
+    studentName: string(row['student_display_name']),
+    courseTitle: string(row['course_title_snapshot']),
     amount: integer(row['amount_vnd']),
     units: integer(row['credit_units']),
     method: member(row['method'], ['cash', 'bank_transfer'] as const),

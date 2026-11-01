@@ -1463,6 +1463,7 @@ export interface operations {
                 cursor?: string;
                 role?: "admin" | "teacher" | "student";
                 status?: "active" | "blocked";
+                q?: string;
             };
             header?: never;
             path?: never;
@@ -1656,6 +1657,7 @@ export interface operations {
                 limit?: number;
                 cursor?: string;
                 status?: "active" | "inactive";
+                q?: string;
             };
             header?: never;
             path?: never;
@@ -1753,6 +1755,7 @@ export interface operations {
             query?: {
                 limit?: number;
                 cursor?: string;
+                q?: string;
                 student_id?: string;
                 status?: "active" | "paused" | "closed";
             };
@@ -2055,6 +2058,8 @@ export interface operations {
                 limit?: number;
                 cursor?: string;
                 enrollment_id?: string;
+                q?: string;
+                status?: "pending" | "confirmed" | "voided";
             };
             header?: never;
             path?: never;
@@ -2087,6 +2092,8 @@ export interface operations {
                             version: number;
                             /** Format: date-time */
                             created_at: string;
+                            student_display_name: string;
+                            course_title_snapshot: string;
                         }[];
                         next_cursor: string | null;
                     };

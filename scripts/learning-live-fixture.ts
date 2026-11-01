@@ -171,6 +171,39 @@ async function main() {
     const improvementAdmin = await f.ctx.actor('admin'),
       improvementMentor = await f.ctx.actor('teacher'),
       improvementStudent = await f.ctx.actor('student');
+    const searchAdmin = await f.ctx.actor('admin'),
+      searchMentor = await f.ctx.actor('teacher'),
+      searchStudent = await f.ctx.actor('student');
+    const searchSuffix = randomUUID().slice(0, 8);
+    const searchStudentName = `Học viên tra cứu ${searchSuffix}`,
+      searchMentorName = `Giáo viên tra cứu ${searchSuffix}`,
+      searchCourseTitle = `Khóa tra cứu ${searchSuffix}`,
+      searchCourseCode = `lookup_${searchSuffix}`;
+    const searchCourse = await (
+      await f.ctx.client(searchAdmin)
+    ).request('POST', '/api/v1/courses', {
+      code: searchCourseCode,
+      title: searchCourseTitle,
+      package_units: 12,
+      price_vnd: 1200000,
+    });
+    if (searchCourse.status !== 201) throw new Error('Search course fixture failed');
+    // Make these disposable records older than the accumulated catalogue, so search must find them.
+    const searchFixtureDate = new Date('2020-01-01T00:00:00Z');
+    await f.ctx.fixtures.query('UPDATE users SET display_name=$2,created_at=$3 WHERE id=$1', [
+      searchStudent.id,
+      searchStudentName,
+      searchFixtureDate,
+    ]);
+    await f.ctx.fixtures.query('UPDATE users SET display_name=$2,created_at=$3 WHERE id=$1', [
+      searchMentor.id,
+      searchMentorName,
+      searchFixtureDate,
+    ]);
+    await f.ctx.fixtures.query('UPDATE courses SET created_at=$2 WHERE id=$1', [
+      valueId(searchCourse.body),
+      searchFixtureDate,
+    ]);
     const password = `Live-${randomUUID()}-Aa1`;
     await f.ctx.fixtures.query('UPDATE users SET password_hash=$2 WHERE id=ANY($1::uuid[])', [
       [
@@ -182,6 +215,9 @@ async function main() {
         improvementAdmin.id,
         improvementMentor.id,
         improvementStudent.id,
+        searchAdmin.id,
+        searchMentor.id,
+        searchStudent.id,
         ...priorities.actors.map((actor) => actor.id),
       ],
       await new PasswordHasher().hash(password),
@@ -206,6 +242,16 @@ async function main() {
         `LIVE_NOTIFICATION_ID=${operations.notificationId}`,
         `LIVE_AVAILABILITY_ID=${operations.availabilityId}`,
         `LIVE_PASSWORD=${password}`,
+        `LIVE_ADMIN_SEARCH_ADMIN_EMAIL=${searchAdmin.email}`,
+        `LIVE_ADMIN_SEARCH_MENTOR_EMAIL=${searchMentor.email}`,
+        `LIVE_ADMIN_SEARCH_STUDENT_EMAIL=${searchStudent.email}`,
+        `LIVE_ADMIN_SEARCH_MENTOR_ID=${searchMentor.id}`,
+        `LIVE_ADMIN_SEARCH_STUDENT_ID=${searchStudent.id}`,
+        `LIVE_ADMIN_SEARCH_MENTOR_NAME=${searchMentorName}`,
+        `LIVE_ADMIN_SEARCH_STUDENT_NAME=${searchStudentName}`,
+        `LIVE_ADMIN_SEARCH_COURSE_ID=${valueId(searchCourse.body)}`,
+        `LIVE_ADMIN_SEARCH_COURSE_CODE=${searchCourseCode}`,
+        `LIVE_ADMIN_SEARCH_COURSE_TITLE=${searchCourseTitle}`,
         `LIVE_IMPROVEMENT_ADMIN_EMAIL=${improvementAdmin.email}`,
         `LIVE_IMPROVEMENT_MENTOR_EMAIL=${improvementMentor.email}`,
         `LIVE_IMPROVEMENT_STUDENT_EMAIL=${improvementStudent.email}`,

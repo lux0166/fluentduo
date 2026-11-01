@@ -3,6 +3,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { z } from 'zod';
 import { Database } from '../../shared/database/database';
 import type { SqlClient } from '../../shared/database/database';
+import { containsPattern } from '../../shared/database/search';
 import type { Actor } from '../../shared/authorization/actor';
 import { isAdmin } from '../../shared/authorization/actor';
 import { Pagination } from '../../shared/database/pagination';
@@ -62,16 +63,19 @@ export class AcademicsRepository {
     return row;
   }
   async courses(input: z.infer<typeof courseQuery>) {
-    const scope = `courses:${input.status ?? ''}`;
+    const scope = input.q
+      ? JSON.stringify(['courses-search', input.status ?? null, input.q])
+      : `courses:${input.status ?? ''}`;
     const cursor = this.pages.read(input.cursor, scope);
     const rows = (
       await this.db.query<Course>(
-        `SELECT ${COURSE_COLUMNS.replace('created_at', `to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at`)} FROM courses WHERE ($1::boolean IS NULL OR active=$1) AND ($2::timestamptz IS NULL OR (created_at,id)<($2::timestamptz,$3::uuid)) ORDER BY created_at DESC,id DESC LIMIT $4`,
+        `SELECT ${COURSE_COLUMNS.replace('created_at', `to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at`)} FROM courses WHERE ($1::boolean IS NULL OR active=$1) AND ($2::timestamptz IS NULL OR (created_at,id)<($2::timestamptz,$3::uuid)) AND ($5::text IS NULL OR code ILIKE $5 OR title ILIKE $5) ORDER BY created_at DESC,id DESC LIMIT $4`,
         [
           input.status ? input.status === 'active' : null,
           cursor?.created_at ?? null,
           cursor?.id ?? null,
           input.limit + 1,
+          containsPattern(input.q),
         ],
       )
     ).rows;
@@ -119,7 +123,15 @@ export class AcademicsRepository {
     return row;
   }
   async enrollments(actor: Actor, input: z.infer<typeof enrollmentQuery>) {
-    const scope = `enrollments:${actor.id}:${input.student_id ?? ''}:${input.status ?? ''}`;
+    const scope = input.q
+      ? JSON.stringify([
+          'enrollments-search',
+          actor.id,
+          input.student_id ?? null,
+          input.status ?? null,
+          input.q,
+        ])
+      : `enrollments:${actor.id}:${input.student_id ?? ''}:${input.status ?? ''}`;
     const c = this.pages.read(input.cursor, scope);
     const rows = (
       await this.db.query<
@@ -133,7 +145,9 @@ export class AcademicsRepository {
           )
           .join(
             ',',
-          )},student.display_name AS student_display_name,mentor.display_name AS mentor_display_name FROM enrollments e JOIN users student ON student.id=e.student_id JOIN users mentor ON mentor.id=e.mentor_id WHERE ($1 OR (e.student_id=$2 AND $3) OR (e.mentor_id=$2 AND $4)) AND ($5::uuid IS NULL OR e.student_id=$5) AND ($6::text IS NULL OR e.status=$6) AND ($7::timestamptz IS NULL OR (e.created_at,e.id)<($7::timestamptz,$8::uuid)) ORDER BY e.created_at DESC,e.id DESC LIMIT $9`,
+          )},student.display_name AS student_display_name,mentor.display_name AS mentor_display_name FROM enrollments e JOIN users student ON student.id=e.student_id JOIN users mentor ON mentor.id=e.mentor_id WHERE ($1 OR (e.student_id=$2 AND $3) OR (e.mentor_id=$2 AND $4)) AND ($5::uuid IS NULL OR e.student_id=$5) AND ($6::text IS NULL OR e.status=$6) AND ($7::timestamptz IS NULL OR (e.created_at,e.id)<($7::timestamptz,$8::uuid))
+          AND ($10::text IS NULL OR student.display_name ILIKE $10 OR mentor.display_name ILIKE $10 OR e.course_title_snapshot ILIKE $10 OR e.id::text ILIKE $10)
+          ORDER BY e.created_at DESC,e.id DESC LIMIT $9`,
         [
           isAdmin(actor),
           actor.id,
@@ -144,6 +158,7 @@ export class AcademicsRepository {
           c?.created_at ?? null,
           c?.id ?? null,
           input.limit + 1,
+          containsPattern(input.q),
         ],
       )
     ).rows;

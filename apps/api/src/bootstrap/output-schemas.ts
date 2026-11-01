@@ -130,6 +130,12 @@ export const paymentOutput = z
   })
   .strict();
 export const paymentWithCreditsOutput = paymentOutput.extend({ credits: creditsOutput }).strict();
+export const paymentReadOutput = paymentOutput
+  .extend({
+    student_display_name: z.string(),
+    course_title_snapshot: z.string(),
+  })
+  .strict();
 export const ledgerEntryOutput = z
   .object({
     id,

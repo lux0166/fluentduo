@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { id, pageInput, text, version } from '../../bootstrap/input';
+import { id, pageInput, searchText, text, version } from '../../bootstrap/input';
 export const paymentInput = z
   .object({
     enrollment_id: id,
@@ -10,4 +10,8 @@ export const paymentInput = z
   })
   .strict();
 export const paymentAction = z.object({ version, reason: text(1000) }).strict();
-export const paymentQuery = pageInput.extend({ enrollment_id: id.optional() });
+export const paymentQuery = pageInput.extend({
+  enrollment_id: id.optional(),
+  q: searchText.optional(),
+  status: z.enum(['pending', 'confirmed', 'voided']).optional(),
+});

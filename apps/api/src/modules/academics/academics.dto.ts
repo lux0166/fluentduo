@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { id, pageInput, text, version } from '../../bootstrap/input';
+import { id, pageInput, searchText, text, version } from '../../bootstrap/input';
 
 export const courseInput = z
   .object({
@@ -9,9 +9,13 @@ export const courseInput = z
     price_vnd: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
   })
   .strict();
-export const courseQuery = pageInput.extend({ status: z.enum(['active', 'inactive']).optional() });
+export const courseQuery = pageInput.extend({
+  status: z.enum(['active', 'inactive']).optional(),
+  q: searchText.optional(),
+});
 export const enrollmentInput = z.object({ student_id: id, mentor_id: id, course_id: id }).strict();
 export const enrollmentQuery = pageInput.extend({
+  q: searchText.optional(),
   student_id: id.optional(),
   status: z.enum(['active', 'paused', 'closed']).optional(),
 });

@@ -7,8 +7,7 @@ import { isAdmin, requireRole } from '../../shared/authorization/actor';
 import { Idempotency } from '../../shared/idempotency/idempotency';
 import { enrollmentFor } from '../academics/academics.public';
 import { creditBalance } from './billing.public';
-import { BillingRepository, PAYMENT_COLUMNS } from './billing.repository';
-import type { Payment } from './billing.repository';
+import { BillingRepository } from './billing.repository';
 import type { paymentAction, paymentInput, paymentQuery } from './billing.dto';
 
 @Injectable()
@@ -58,29 +57,19 @@ export class BillingService {
   async list(actor: Actor, input: z.infer<typeof paymentQuery>) {
     requireRole(actor, 'admin', 'student');
     if (input.enrollment_id) await enrollmentFor(this.db, actor, input.enrollment_id, 'billing');
-    const scope = `payments:${actor.id}:${input.enrollment_id ?? ''}`;
+    const scope =
+      input.q || input.status
+        ? JSON.stringify([
+            'payments-search',
+            actor.id,
+            isAdmin(actor),
+            input.enrollment_id ?? null,
+            input.status ?? null,
+            input.q ?? null,
+          ])
+        : `payments:${actor.id}:${input.enrollment_id ?? ''}`;
     const c = this.pages.read(input.cursor, scope);
-    const rows = (
-      await this.db.query<Payment>(
-        `SELECT ${PAYMENT_COLUMNS.split(',')
-          .map((c) =>
-            c === 'created_at'
-              ? `to_char(p.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at`
-              : `p.${c}`,
-          )
-          .join(
-            ',',
-          )} FROM payment_records p JOIN enrollments e ON e.id=p.enrollment_id WHERE ($1 OR e.student_id=$2) AND ($3::uuid IS NULL OR p.enrollment_id=$3) AND ($4::timestamptz IS NULL OR (p.created_at,p.id)<($4::timestamptz,$5::uuid)) ORDER BY p.created_at DESC,p.id DESC LIMIT $6`,
-        [
-          isAdmin(actor),
-          actor.id,
-          input.enrollment_id ?? null,
-          c?.created_at ?? null,
-          c?.id ?? null,
-          input.limit + 1,
-        ],
-      )
-    ).rows;
+    const rows = await this.repo.list(this.db, actor, input, c);
     return this.pages.page(rows, input.limit, scope);
   }
   async ledger(

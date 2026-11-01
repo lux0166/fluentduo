@@ -14,99 +14,90 @@ import {
   TableCell,
 } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
-import {
-  parsePayments,
-  parseEnrollments,
-  parseUsers,
-  paymentLabels,
-  money,
-  dateTime,
-} from './admin-model';
+import { parsePayments, paymentLabels, money, dateTime } from './admin-model';
 import { AdminDenied, DataStatus } from './admin-status';
+import { AdminLookupSelect } from './admin-lookup-select';
+import { AdminSearchInput } from './admin-search-input';
 export function AdminPaymentsPage({ user }: { user: SessionUser }) {
   return user.roles.includes('admin') ? <Payments /> : <AdminDenied />;
 }
 function Payments() {
   const page = usePageCursor();
-  const [catalogRevision, setCatalogRevision] = useState(0);
-  const retry = () => {
-    reload();
-    setCatalogRevision((n) => n + 1);
-  };
   const [revision, setRevision] = useState(0),
+    [draft, setDraft] = useState(''),
+    [query, setQuery] = useState(''),
     [status, setStatus] = useState('all'),
     reload = () => {
       page.reset();
       setRevision((n) => n + 1);
     };
-  const payments = useLiveData(`/payment-records?limit=100${page.query}`, parsePayments, revision),
-    enrollments = useLiveData('/enrollments?limit=100', parseEnrollments, catalogRevision, true),
-    students = useLiveData('/users?role=student&limit=100', parseUsers, catalogRevision, true);
-  const label = (id: string) => {
-    const e = enrollments.data?.items.find((i) => i.id === id);
-    return e
-      ? `${students.data?.items.find((s) => s.id === e.studentId)?.name ?? e.studentId} · ${e.title}`
-      : id;
-  };
-  const items = payments.data?.items.filter((p) => status === 'all' || p.status === status);
+  const payments = useLiveData(
+    `/payment-records?limit=20${status === 'all' ? '' : `&status=${status}`}${query ? `&q=${encodeURIComponent(query)}` : ''}${page.query}`,
+    parsePayments,
+    revision,
+  );
+  const items = payments.data?.items;
   return (
     <div className="flex flex-col gap-7">
       <h1 tabIndex={-1}>Học phí</h1>
-      <label className="flex max-w-xs flex-col gap-2 text-sm">
-        Trạng thái khoản thu (trang hiện tại)
+      <div className="max-w-xl">
+        <AdminSearchInput
+          label="Tìm khoản thu, học viên hoặc khóa học"
+          value={draft}
+          onChange={setDraft}
+          onSearch={() => {
+            page.reset();
+            setQuery(draft.trim());
+            setRevision((value) => value + 1);
+          }}
+        />
+      </div>
+      <div className="flex max-w-xs flex-col gap-2 text-sm">
+        <label htmlFor="payment-status">Trạng thái khoản thu</label>
         <select
+          id="payment-status"
           className="min-h-11 rounded-lg border border-input bg-card px-3"
           value={status}
-          onChange={(e) => setStatus(e.target.value)}
+          onChange={(e) => {
+            setStatus(e.target.value);
+            page.reset();
+          }}
         >
           <option value="all">Tất cả</option>
           <option value="pending">Chờ xác nhận</option>
           <option value="confirmed">Đã xác nhận</option>
           <option value="voided">Đã hủy</option>
         </select>
-      </label>
-      <DataStatus
-        loading={payments.loading || enrollments.loading || students.loading}
-        error={payments.error || enrollments.error || students.error}
-        reload={retry}
-      />
-      {enrollments.data && (
-        <ActionDialog
-          title="Tạo khoản thu"
-          description="Khoản thu chờ xác nhận chưa cấp số buổi cho học viên."
-          onSuccess={reload}
-          action={(form, send) =>
-            send(
-              'POST',
-              '/payment-records',
-              {
-                enrollment_id: textValue(form, 'enrollment_id'),
-                amount_vnd: intValue(form, 'amount_vnd', 1, Number.MAX_SAFE_INTEGER),
-                credit_units: intValue(form, 'credit_units', 1, 1000),
-                method: textValue(form, 'method'),
-                reference: textValue(form, 'reference'),
-              },
-              true,
-            )
-          }
-        >
-          <SelectField name="enrollment_id" label="Đăng ký học">
-            <option value="">Chọn đăng ký học</option>
-            {enrollments.data.items.map((e) => (
-              <option key={e.id} value={e.id}>
-                {label(e.id)}
-              </option>
-            ))}
-          </SelectField>
-          <TextField name="amount_vnd" label="Số tiền (VND)" type="number" />
-          <TextField name="credit_units" label="Số buổi cấp" type="number" />
-          <SelectField name="method" label="Hình thức">
-            <option value="bank_transfer">Chuyển khoản</option>
-            <option value="cash">Tiền mặt</option>
-          </SelectField>
-          <TextField name="reference" label="Mã tham chiếu" maxLength={200} />
-        </ActionDialog>
-      )}
+      </div>
+      <DataStatus {...payments} reload={reload} />
+      <ActionDialog
+        title="Tạo khoản thu"
+        description="Khoản thu chờ xác nhận chưa cấp số buổi cho học viên."
+        onSuccess={reload}
+        action={(form, send) =>
+          send(
+            'POST',
+            '/payment-records',
+            {
+              enrollment_id: textValue(form, 'enrollment_id'),
+              amount_vnd: intValue(form, 'amount_vnd', 1, Number.MAX_SAFE_INTEGER),
+              credit_units: intValue(form, 'credit_units', 1, 1000),
+              method: textValue(form, 'method'),
+              reference: textValue(form, 'reference'),
+            },
+            true,
+          )
+        }
+      >
+        <AdminLookupSelect kind="enrollment" name="enrollment_id" label="Đăng ký học" />
+        <TextField name="amount_vnd" label="Số tiền (VND)" type="number" />
+        <TextField name="credit_units" label="Số buổi cấp" type="number" />
+        <SelectField name="method" label="Hình thức">
+          <option value="bank_transfer">Chuyển khoản</option>
+          <option value="cash">Tiền mặt</option>
+        </SelectField>
+        <TextField name="reference" label="Mã tham chiếu" maxLength={200} />
+      </ActionDialog>
       <Table aria-label="Danh sách khoản thu">
         <TableHeader>
           <TableRow>
@@ -121,7 +112,9 @@ function Payments() {
           {items?.map((p) => (
             <TableRow key={p.id}>
               <TableCell>
-                <p>{label(p.enrollmentId)}</p>
+                <p>
+                  {p.studentName} · {p.courseTitle}
+                </p>
                 <time className="text-xs text-muted-foreground">{dateTime(p.createdAt)}</time>
               </TableCell>
               <TableCell className="text-right tabular-nums">
@@ -140,7 +133,7 @@ function Payments() {
                       key={`confirm:${p.id}:${p.version}`}
                       label={`Xác nhận ${p.reference}`}
                       title="Xác nhận khoản thu"
-                      description={`Xác nhận ${money(p.amount)} và cấp ${p.units} buổi cho ${label(p.enrollmentId)}. Khoản đã xác nhận không thể sửa.`}
+                      description={`Xác nhận ${money(p.amount)} và cấp ${p.units} buổi cho ${p.studentName} · ${p.courseTitle}. Khoản đã xác nhận không thể sửa.`}
                       onSuccess={reload}
                       action={(form, send) =>
                         send(

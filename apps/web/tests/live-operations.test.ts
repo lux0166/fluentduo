@@ -229,11 +229,21 @@ test.describe('operations through real HTTPS API and PostgreSQL', () => {
     await page.getByRole('button', { name: 'Tạo đăng ký học', exact: true }).click();
     const enrollment = page.getByRole('dialog', { name: 'Tạo đăng ký học', exact: true });
     await enrollment
+      .getByLabel('Tìm học viên', { exact: true })
+      .fill(required('LIVE_OPERATIONS_STUDENT_EMAIL'));
+    await enrollment.getByLabel('Tìm học viên', { exact: true }).press('Enter');
+    await enrollment
       .getByLabel('Học viên', { exact: true })
       .selectOption(required('LIVE_OPERATIONS_STUDENT_ID'));
     await enrollment
+      .getByLabel('Tìm giáo viên', { exact: true })
+      .fill(required('LIVE_OPERATIONS_MENTOR_EMAIL'));
+    await enrollment.getByLabel('Tìm giáo viên', { exact: true }).press('Enter');
+    await enrollment
       .getByLabel('Giáo viên', { exact: true })
       .selectOption(required('LIVE_OPERATIONS_MENTOR_ID'));
+    await enrollment.getByLabel('Tìm khóa học', { exact: true }).fill(courseTitle);
+    await enrollment.getByLabel('Tìm khóa học', { exact: true }).press('Enter');
     await enrollment.getByLabel('Khóa học', { exact: true }).selectOption(courseId);
     const created = mutation(page, '/enrollments');
     await enrollment.getByRole('button', { name: 'Tạo đăng ký học', exact: true }).click();
@@ -255,6 +265,8 @@ test.describe('operations through real HTTPS API and PostgreSQL', () => {
       await page.goto('/admin/payments');
       await page.getByRole('button', { name: 'Tạo khoản thu', exact: true }).click();
       const payment = page.getByRole('dialog', { name: 'Tạo khoản thu', exact: true });
+      await payment.getByLabel('Tìm đăng ký học', { exact: true }).fill(enrollmentId);
+      await payment.getByLabel('Tìm đăng ký học', { exact: true }).press('Enter');
       await payment.getByLabel('Đăng ký học', { exact: true }).selectOption(enrollmentId);
       await payment.getByLabel('Số tiền (VND)', { exact: true }).fill('800000');
       await payment.getByLabel('Số buổi cấp', { exact: true }).fill('8');
@@ -326,6 +338,10 @@ test.describe('operations through real HTTPS API and PostgreSQL', () => {
     await create.getByRole('button', { name: 'Tạo tài khoản', exact: true }).click();
     const userId = resourceId(await (await expectStatus(created, 201)).json());
     await expect(create).toBeHidden();
+    await page.getByRole('searchbox', { name: 'Tìm họ tên hoặc email', exact: true }).fill(email);
+    await page
+      .getByRole('searchbox', { name: 'Tìm họ tên hoặc email', exact: true })
+      .press('Enter');
     const row = page.getByRole('row').filter({ hasText: email });
     for (const status of ['blocked', 'active']) {
       await row.getByRole('button', { name: 'Sửa Học viên kiểm thử', exact: true }).click();

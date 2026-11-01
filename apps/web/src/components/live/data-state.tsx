@@ -15,7 +15,7 @@ export function DataStatus({
     return (
       <Alert variant="destructive">
         <AlertTitle>{error}</AlertTitle>
-        <Button variant="outline" className="mt-3" onClick={reload}>
+        <Button type="button" variant="outline" className="mt-3" onClick={reload}>
           Tải lại dữ liệu
         </Button>
       </Alert>

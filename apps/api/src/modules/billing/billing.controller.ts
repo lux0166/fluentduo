@@ -19,6 +19,7 @@ import type { AuthRequest } from '../../shared/authorization/actor';
 import {
   pageOf,
   paymentOutput,
+  paymentReadOutput,
   paymentWithCreditsOutput,
   ledgerOutput,
 } from '../../bootstrap/output-schemas';
@@ -75,7 +76,7 @@ export class BillingController {
       )
     ).body;
   }
-  @Get('payment-records') @ApiQueryInput(paymentQuery) @ApiOutput(pageOf(paymentOutput)) list(
+  @Get('payment-records') @ApiQueryInput(paymentQuery) @ApiOutput(pageOf(paymentReadOutput)) list(
     @Req() r: AuthRequest,
     @Query() q: unknown,
   ) {

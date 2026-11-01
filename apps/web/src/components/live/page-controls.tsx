@@ -12,10 +12,16 @@ export function PageControls({
 }) {
   return (
     <nav aria-label="Phân trang" className="flex gap-3">
-      <Button variant="outline" disabled={loading || !page.hasPrevious} onClick={page.back}>
+      <Button
+        type="button"
+        variant="outline"
+        disabled={loading || !page.hasPrevious}
+        onClick={page.back}
+      >
         Trang trước
       </Button>
       <Button
+        type="button"
         variant="outline"
         disabled={loading || !nextCursor}
         onClick={() => {

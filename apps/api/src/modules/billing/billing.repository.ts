@@ -3,6 +3,8 @@ import { Injectable } from '@nestjs/common';
 import type { z } from 'zod';
 import type { SqlClient } from '../../shared/database/database';
 import type { Actor } from '../../shared/authorization/actor';
+import { isAdmin } from '../../shared/authorization/actor';
+import { containsPattern } from '../../shared/database/search';
 import { AppError, checkVersion, required } from '../../shared/errors/app-error';
 import { enrollmentFor } from '../academics/academics.public';
 import { appendAudit } from '../audit/audit.public';
@@ -24,8 +26,52 @@ export interface Payment {
 }
 export const PAYMENT_COLUMNS =
   'id,enrollment_id,amount_vnd,credit_units,method,reference,status,confirmed_by,confirmed_at,version,created_at';
+interface PaymentRead extends Omit<Payment, 'created_at'> {
+  created_at: string;
+  student_display_name: string;
+  course_title_snapshot: string;
+}
 @Injectable()
 export class BillingRepository {
+  async list(
+    sql: SqlClient,
+    actor: Actor,
+    input: {
+      enrollment_id?: string | undefined;
+      status?: Payment['status'] | undefined;
+      q?: string | undefined;
+      limit: number;
+    },
+    cursor: { created_at: string; id: string } | null,
+  ) {
+    return (
+      await sql.query<PaymentRead>(
+        `SELECT ${PAYMENT_COLUMNS.split(',')
+          .map((column) =>
+            column === 'created_at'
+              ? `to_char(p.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at`
+              : `p.${column}`,
+          )
+          .join(',')},student.display_name AS student_display_name,e.course_title_snapshot
+       FROM payment_records p JOIN enrollments e ON e.id=p.enrollment_id JOIN users student ON student.id=e.student_id
+       WHERE ($1 OR e.student_id=$2) AND ($3::uuid IS NULL OR p.enrollment_id=$3)
+         AND ($4::timestamptz IS NULL OR (p.created_at,p.id)<($4::timestamptz,$5::uuid))
+         AND ($7::text IS NULL OR p.status=$7)
+         AND ($8::text IS NULL OR p.reference ILIKE $8 OR student.display_name ILIKE $8 OR e.course_title_snapshot ILIKE $8 OR p.id::text ILIKE $8)
+       ORDER BY p.created_at DESC,p.id DESC LIMIT $6`,
+        [
+          isAdmin(actor),
+          actor.id,
+          input.enrollment_id ?? null,
+          cursor?.created_at ?? null,
+          cursor?.id ?? null,
+          input.limit + 1,
+          input.status ?? null,
+          containsPattern(input.q),
+        ],
+      )
+    ).rows;
+  }
   async create(tx: SqlClient, actor: Actor, input: z.infer<typeof paymentInput>): Promise<Payment> {
     const enrollment = await enrollmentFor(tx, actor, input.enrollment_id, 'billing', true);
     if (enrollment.status === 'closed') throw new AppError(409, 'INVALID_STATE');

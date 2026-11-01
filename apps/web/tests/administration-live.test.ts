@@ -1,5 +1,12 @@
 import { expect, test } from '@playwright/test';
-import { ids, enrollment, payment, operationsApi, pageOf } from './helpers/operations-api';
+import {
+  ids,
+  enrollment,
+  payment,
+  paymentRead,
+  operationsApi,
+  pageOf,
+} from './helpers/operations-api';
 test('HTTP fixture: admin enrollment creation uses selectors and server identifiers', async ({
   page,
 }) => {
@@ -36,7 +43,11 @@ test('HTTP fixture: payment confirmation shows consequence and retries same inte
     if (call.path === '/payment-records')
       return {
         body: pageOf([
-          { ...payment, status: confirmed ? 'confirmed' : 'pending', version: confirmed ? 2 : 1 },
+          {
+            ...paymentRead,
+            status: confirmed ? 'confirmed' : 'pending',
+            version: confirmed ? 2 : 1,
+          },
         ]),
       };
     if (call.path === `/payment-records/${ids.payment}/confirmations`) {
@@ -62,8 +73,8 @@ test('HTTP fixture: payment confirmation shows consequence and retries same inte
   expect(writes).toHaveLength(2);
   expect(writes[0]?.key).toBe(writes[1]?.key);
   expect(writes[0]?.key).toBeTruthy();
-  expect(api.calls.filter((c) => c.path === '/users')).toHaveLength(1);
-  expect(api.calls.filter((c) => c.path === '/enrollments')).toHaveLength(1);
+  expect(api.calls.filter((c) => c.path === '/users')).toHaveLength(0);
+  expect(api.calls.filter((c) => c.path === '/enrollments')).toHaveLength(0);
   expect(api.unexpected).toEqual([]);
 });
 

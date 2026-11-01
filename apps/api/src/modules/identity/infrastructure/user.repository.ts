@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { Role } from '../../../shared/authorization/actor';
 import { Database } from '../../../shared/database/database';
 import type { SqlClient } from '../../../shared/database/database';
+import { containsPattern } from '../../../shared/database/search';
 
 export interface SafeUser {
   id: string;
@@ -94,6 +95,7 @@ export class UserRepository {
     status: string | undefined,
     cursor: { created_at: string; id: string } | null,
     limit: number,
+    query?: string,
   ): Promise<SafeUser[]> {
     return (
       await this.db.query<SafeUser>(
@@ -101,8 +103,16 @@ export class UserRepository {
       WHERE ($1::text IS NULL OR EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role=$1))
       AND ($2::text IS NULL OR u.status=$2)
       AND ($3::timestamptz IS NULL OR (u.created_at,u.id)<($3::timestamptz,$4::uuid))
+      AND ($6::text IS NULL OR u.display_name ILIKE $6 OR u.email ILIKE $6)
       ORDER BY u.created_at DESC,u.id DESC LIMIT $5`,
-        [role ?? null, status ?? null, cursor?.created_at ?? null, cursor?.id ?? null, limit + 1],
+        [
+          role ?? null,
+          status ?? null,
+          cursor?.created_at ?? null,
+          cursor?.id ?? null,
+          limit + 1,
+          containsPattern(query),
+        ],
       )
     ).rows;
   }

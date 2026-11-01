@@ -16,6 +16,7 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { parseUsers, roleLabels } from './admin-model';
 import { AdminDenied, DataStatus } from './admin-status';
+import { AdminSearchInput } from './admin-search-input';
 
 export function AdminUsersPage({ user }: { user: SessionUser }) {
   return user.roles.includes('admin') ? <Users /> : <AdminDenied />;
@@ -23,18 +24,37 @@ export function AdminUsersPage({ user }: { user: SessionUser }) {
 function Users() {
   const page = usePageCursor();
   const [revision, setRevision] = useState(0),
+    [draft, setDraft] = useState(''),
+    [query, setQuery] = useState(''),
     [role, setRole] = useState('student');
   const reload = () => {
     page.reset();
     setRevision((n) => n + 1);
   };
-  const data = useLiveData(`/users?role=${role}&limit=100${page.query}`, parseUsers, revision);
+  const data = useLiveData(
+    `/users?role=${role}&limit=20${query ? `&q=${encodeURIComponent(query)}` : ''}${page.query}`,
+    parseUsers,
+    revision,
+  );
   return (
     <div className="flex flex-col gap-7">
       <h1 tabIndex={-1}>Tài khoản</h1>
-      <label className="flex max-w-xs flex-col gap-2 text-sm">
-        Vai trò
+      <div className="max-w-xl">
+        <AdminSearchInput
+          label="Tìm họ tên hoặc email"
+          value={draft}
+          onChange={setDraft}
+          onSearch={() => {
+            page.reset();
+            setQuery(draft.trim());
+            setRevision((value) => value + 1);
+          }}
+        />
+      </div>
+      <div className="flex max-w-xs flex-col gap-2 text-sm">
+        <label htmlFor="user-role">Vai trò</label>
         <select
+          id="user-role"
           className="min-h-11 rounded-lg border border-input bg-card px-3"
           value={role}
           onChange={(e) => {
@@ -46,7 +66,7 @@ function Users() {
           <option value="teacher">Giáo viên</option>
           <option value="admin">Quản trị</option>
         </select>
-      </label>
+      </div>
       <DataStatus {...data} reload={reload} />
       <ActionDialog
         title="Tạo tài khoản"
@@ -153,7 +173,7 @@ function Users() {
         </TableBody>
       </Table>
       <PageControls page={page} nextCursor={data.data?.nextCursor} loading={data.loading} />
-      {data.data?.items.length === 0 && <p>Chưa có tài khoản thuộc vai trò này.</p>}
+      {data.data?.items.length === 0 && <p>Không có tài khoản phù hợp.</p>}
     </div>
   );
 }

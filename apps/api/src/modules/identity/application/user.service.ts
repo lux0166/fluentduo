@@ -92,15 +92,24 @@ export class UserService {
     query: {
       role?: Role | undefined;
       status?: 'active' | 'blocked' | undefined;
+      q?: string | undefined;
       cursor?: string | undefined;
       limit: number;
     },
   ) {
     requireRole(actor, 'admin');
-    const scope = `users:${query.role ?? ''}:${query.status ?? ''}`;
+    const scope = query.q
+      ? JSON.stringify([
+          'users-search',
+          actor.id,
+          query.role ?? null,
+          query.status ?? null,
+          query.q,
+        ])
+      : `users:${query.role ?? ''}:${query.status ?? ''}`;
     const cursor = this.pagination.read(query.cursor, scope);
     const page = this.pagination.page(
-      await this.users.list(query.role, query.status, cursor, query.limit),
+      await this.users.list(query.role, query.status, cursor, query.limit, query.q),
       query.limit,
       scope,
     );

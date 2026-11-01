@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { pageInput, text, version } from '../../../bootstrap/input';
+import { pageInput, searchText, text, version } from '../../../bootstrap/input';
 
 const email = z
   .email()
@@ -35,5 +35,9 @@ export const resetPasswordInput = z
   .object({ temporary_password: password, version, reason: text(500) })
   .strict();
 export const listUsersInput = pageInput
-  .extend({ role: role.optional(), status: z.enum(['active', 'blocked']).optional() })
+  .extend({
+    role: role.optional(),
+    status: z.enum(['active', 'blocked']).optional(),
+    q: searchText.optional(),
+  })
   .strict();

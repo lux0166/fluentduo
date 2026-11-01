@@ -15,20 +15,39 @@ import {
 } from '@/components/ui/table';
 import { parseCourses, money } from './admin-model';
 import { AdminDenied, DataStatus } from './admin-status';
+import { AdminSearchInput } from './admin-search-input';
 export function AdminCoursesPage({ user }: { user: SessionUser }) {
   return user.roles.includes('admin') ? <Courses /> : <AdminDenied />;
 }
 function Courses() {
   const page = usePageCursor();
   const [revision, setRevision] = useState(0),
+    [draft, setDraft] = useState(''),
+    [query, setQuery] = useState(''),
     reload = () => {
       page.reset();
       setRevision((n) => n + 1);
     };
-  const data = useLiveData(`/courses?limit=100${page.query}`, parseCourses, revision);
+  const data = useLiveData(
+    `/courses?limit=20${query ? `&q=${encodeURIComponent(query)}` : ''}${page.query}`,
+    parseCourses,
+    revision,
+  );
   return (
     <div className="flex flex-col gap-7">
       <h1 tabIndex={-1}>Khóa học</h1>
+      <div className="max-w-xl">
+        <AdminSearchInput
+          label="Tìm mã hoặc tên khóa học"
+          value={draft}
+          onChange={setDraft}
+          onSearch={() => {
+            page.reset();
+            setQuery(draft.trim());
+            setRevision((value) => value + 1);
+          }}
+        />
+      </div>
       <DataStatus {...data} reload={reload} />
       <ActionDialog
         title="Tạo khóa học"
@@ -70,7 +89,7 @@ function Courses() {
         </TableBody>
       </Table>
       <PageControls page={page} nextCursor={data.data?.nextCursor} loading={data.loading} />
-      {data.data?.items.length === 0 && <p>Chưa có khóa học.</p>}
+      {data.data?.items.length === 0 && <p>Không có khóa học phù hợp.</p>}
     </div>
   );
 }
