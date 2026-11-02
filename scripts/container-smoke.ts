@@ -48,6 +48,7 @@ function compose(args: string[], allowedFailure = false) {
   return command('docker', [...composeArgs, ...args], allowedFailure);
 }
 function operation(args: string[], allowedFailure = false) {
+  if (!allowedFailure) console.log(`Running isolated operation: ${args.join(' ')}`);
   return compose(['run', '--rm', '--pull', 'never', ...args], allowedFailure);
 }
 function jsonOutput<T>(value: string, schema: z.ZodType<T>): T {

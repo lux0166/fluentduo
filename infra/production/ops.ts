@@ -119,7 +119,39 @@ async function main(): Promise<void> {
   }
 }
 
-void main().catch(() => {
+void main().catch((error: unknown) => {
+  if (error instanceof z.ZodError)
+    console.error(
+      `Invalid operation configuration keys: ${error.issues.map((issue) => issue.path.join('.')).join(', ')}`,
+    );
+  if (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    typeof error.code === 'string' &&
+    /^(?:[A-Z0-9]{5}|ENOENT|ECONNREFUSED|ENOTFOUND|EACCES|ETIMEDOUT)$/u.test(error.code)
+  )
+    console.error(`Operation error code: ${error.code}`);
+  const operation = process.argv[2];
+  if (
+    [
+      'provision',
+      'migrate',
+      'verify-schema',
+      'bootstrap-admin',
+      'backup',
+      'restore-check',
+    ].includes(operation ?? '')
+  )
+    console.error(`Failed production operation: ${operation}`);
+  if (
+    error instanceof Error &&
+    (error.name === 'ProductionProvisionRefusal' ||
+      /^Production provisioning failed; database code: (?:[A-Z0-9]{5}|unavailable); inspect partial resources before retrying$/u.test(
+        error.message,
+      ))
+  )
+    console.error(error.message);
   console.error(
     'Production operation refused or failed; check opt-in, secrets, fresh target and schema.',
   );

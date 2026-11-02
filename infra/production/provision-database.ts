@@ -13,7 +13,9 @@ export interface ProductionDatabaseInput {
   database: string;
 }
 
-class ProvisionRefusal extends Error {}
+class ProvisionRefusal extends Error {
+  override readonly name = 'ProductionProvisionRefusal';
+}
 
 function connection(value: string): URL {
   try {
@@ -132,7 +134,17 @@ export async function provisionProductionDatabase(input: ProductionDatabaseInput
     await client.query(`ALTER DATABASE ${sqlIdentifier(input.database)} ALLOW_CONNECTIONS true`);
   } catch (error) {
     if (error instanceof ProvisionRefusal) throw error;
-    throw new Error('Production provisioning failed; inspect partial resources before retrying');
+    const code =
+      typeof error === 'object' &&
+      error !== null &&
+      'code' in error &&
+      typeof error.code === 'string' &&
+      /^[A-Z0-9]{5}$/u.test(error.code)
+        ? error.code
+        : 'unavailable';
+    throw new Error(
+      `Production provisioning failed; database code: ${code}; inspect partial resources before retrying`,
+    );
   } finally {
     if (locked)
       await client
