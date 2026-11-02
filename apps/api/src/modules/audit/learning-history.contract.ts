@@ -30,6 +30,11 @@ export const LEARNING_HISTORY_ACTIONS = [
   'lesson.meeting_updated',
   'lesson_note.updated',
   'lesson_note.completed',
+  'lesson_preparation.created',
+  'lesson_agenda.created',
+  'lesson_follow_up.created',
+  'lesson_follow_up.completed',
+  'lesson_follow_up.cancelled',
 ] as const;
 const entityType = z.enum(['lesson', 'learning_plan', 'assessment', 'assignment', 'submission']);
 export const learningHistoryQuery = pageInput
@@ -54,6 +59,10 @@ export const learningHistoryMetadata = z
     item_id: id.optional(),
     source_plan_id: id.optional(),
     cycle_id: id.optional(),
+    action_id: id.optional(),
+    preparation_version: version.nullable().optional(),
+    owner_role: z.enum(['student', 'teacher']).optional(),
+    follow_up_status: z.enum(['open', 'completed', 'cancelled']).optional(),
     shift_days: z.number().int().min(1).max(365).optional(),
     status: z.enum(['not_started', 'in_progress', 'completed']).optional(),
     previous_status: z.enum(['not_started', 'in_progress', 'completed']).optional(),

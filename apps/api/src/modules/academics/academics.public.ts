@@ -56,6 +56,23 @@ export async function lockAuthorizedEnrollment(
   );
 }
 
+// A capability check for a separately authorized resource; does not grant enrollment read access.
+export async function isCurrentMentor(
+  sql: SqlClient,
+  actor: Actor,
+  enrollmentId: string,
+): Promise<boolean> {
+  if (!actor.roles.includes('teacher')) return false;
+  return (
+    (
+      await sql.query('SELECT id FROM enrollments WHERE id=$1 AND mentor_id=$2', [
+        enrollmentId,
+        actor.id,
+      ])
+    ).rowCount === 1
+  );
+}
+
 export async function createRoleProfiles(
   tx: SqlClient,
   userId: string,

@@ -31,6 +31,10 @@ import { LearningReviewRepository } from './infrastructure/learning-review.repos
 import { ImprovementController } from './improvement/improvement.controller';
 import { ImprovementService } from './improvement/improvement.service';
 import { ImprovementRepository } from './improvement/improvement.repository';
+import { JournalController } from './journal/journal.controller';
+import { JournalService } from './journal/journal.service';
+import { JournalRepository } from './journal/journal.repository';
+import { JournalSourcesRepository } from './journal/journal-sources.repository';
 
 export const LEARNING_CONTROLLERS = [
   NotesController,
@@ -43,6 +47,7 @@ export const LEARNING_CONTROLLERS = [
   LearningPathController,
   LearningReviewController,
   ImprovementController,
+  JournalController,
   ...PRACTICE_CONTROLLERS,
 ];
 export const LEARNING_PROVIDERS = [
@@ -67,6 +72,9 @@ export const LEARNING_PROVIDERS = [
   LearningReviewRepository,
   ImprovementService,
   ImprovementRepository,
+  JournalService,
+  JournalRepository,
+  JournalSourcesRepository,
   ...PRACTICE_PROVIDERS,
 ];
 @Module({

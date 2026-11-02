@@ -16,6 +16,10 @@ const METADATA_KEYS = new Set([
   'previous_score',
   'new_score',
   'attendance',
+  'action_id',
+  'preparation_version',
+  'owner_role',
+  'follow_up_status',
 ]);
 function redactedMetadata(input: unknown): Record<string, string | number | boolean | null> {
   const output: Record<string, string | number | boolean | null> = {};

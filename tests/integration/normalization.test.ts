@@ -279,6 +279,7 @@ test('v5 to 3NF upgrade is lossless, rolls back bad legacy data and enforces nor
       '0009_learning_explanations.sql',
       '0010_learning_path_guards.sql',
       '0011_improvement_cycles.sql',
+      '0012_lesson_journals.sql',
     ]);
     assert.deepEqual(
       await snapshot(db, true),
@@ -291,7 +292,7 @@ test('v5 to 3NF upgrade is lossless, rolls back bad legacy data and enforces nor
           "SELECT count(*)::int AS n FROM pg_tables WHERE schemaname='public'",
         )
       ).rows[0]?.n,
-      42,
+      45,
     );
     const removed = await db.query(
       "SELECT column_name FROM information_schema.columns WHERE table_schema='public' AND ((table_name='lessons' AND column_name IN ('student_id','teacher_id','ends_at')) OR (table_name='credit_movements' AND column_name IN ('enrollment_id','kind','available_delta','reserved_delta','consumed_delta')) OR (table_name='assessments' AND column_name IN ('lesson_id','supersedes_id','correction_reason')) OR (table_name='assignments' AND column_name='lesson_id') OR (table_name='submissions' AND column_name='student_id') OR (table_name='lesson_notes' AND column_name='teacher_id'))",

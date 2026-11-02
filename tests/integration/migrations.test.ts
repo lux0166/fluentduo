@@ -14,7 +14,7 @@ test('concurrent migration runners apply once; failed migration rolls back and a
   const target = new URL(adminUrl);
   target.pathname = `/${database}`;
   const directory = resolve('.data', `migration-test-${suffix}`);
-  const file = resolve(directory, '0012_atomic_probe.sql');
+  const file = resolve(directory, '0013_atomic_probe.sql');
   const admin = new Client({ connectionString: adminUrl });
   await admin.connect();
   let created = false;
@@ -26,7 +26,7 @@ test('concurrent migration runners apply once; failed migration rolls back and a
     const applied = await Promise.all([migrate(target.href), migrate(target.href)]);
     assert.deepEqual(
       applied.map((a) => a.length).sort((a, b) => a - b),
-      [0, 11],
+      [0, 12],
     );
     assert.deepEqual(await migrate(target.href), []);
     await mkdir(directory, { recursive: true });
@@ -49,13 +49,13 @@ test('concurrent migration runners apply once; failed migration rolls back and a
       assert.equal(
         (await check.query<{ n: number }>('SELECT COUNT(*)::int AS n FROM schema_migrations'))
           .rows[0]?.n,
-        11,
+        12,
       );
     } finally {
       await check.end();
     }
     await writeFile(file, 'CREATE TABLE migration_probe(id INTEGER PRIMARY KEY);\n');
-    assert.deepEqual(await migrate(target.href, directory), ['0012_atomic_probe.sql']);
+    assert.deepEqual(await migrate(target.href, directory), ['0013_atomic_probe.sql']);
     await writeFile(
       file,
       'CREATE TABLE migration_probe(id INTEGER PRIMARY KEY); -- modified after apply\n',

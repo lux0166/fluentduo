@@ -165,6 +165,26 @@ export function LearningHistoryPanel({
                 {item.metadata.revision !== undefined && (
                   <p className="text-sm">Bản lộ trình {item.metadata.revision}</p>
                 )}
+                {item.metadata.preparationVersion != null && (
+                  <p className="text-sm">
+                    Dựa trên chuẩn bị bản {item.metadata.preparationVersion}
+                  </p>
+                )}
+                {item.metadata.ownerRole && (
+                  <p className="text-sm">
+                    Người phụ trách:{' '}
+                    {item.metadata.ownerRole === 'student' ? 'Học viên' : 'Giáo viên'}
+                  </p>
+                )}
+                {item.metadata.followUpStatus && (
+                  <p className="text-sm">
+                    {item.metadata.followUpStatus === 'open'
+                      ? 'Cần làm'
+                      : item.metadata.followUpStatus === 'completed'
+                        ? 'Đã hoàn thành'
+                        : 'Đã hủy'}
+                  </p>
+                )}
                 {item.metadata.newScore !== undefined && (
                   <p className="text-sm">
                     Điểm:{' '}
@@ -202,14 +222,17 @@ export function LearningHistoryPanel({
                 {item.metadata.shiftDays !== undefined && (
                   <p className="text-sm">Dời mốc học {item.metadata.shiftDays} ngày</p>
                 )}
-                {item.entityType === 'lesson' && (
-                  <Link
-                    className="self-start text-sm underline underline-offset-4"
-                    to={`/schedule?lesson_id=${encodeURIComponent(item.entityId)}`}
-                  >
-                    Xem buổi học
-                  </Link>
-                )}
+                {item.entityType === 'lesson' &&
+                  !item.action.startsWith('lesson_preparation.') &&
+                  !item.action.startsWith('lesson_agenda.') &&
+                  !item.action.startsWith('lesson_follow_up.') && (
+                    <Link
+                      className="self-start text-sm underline underline-offset-4"
+                      to={`/schedule?lesson_id=${encodeURIComponent(item.entityId)}`}
+                    >
+                      Xem buổi học
+                    </Link>
+                  )}
               </li>
             ))}
           </ol>

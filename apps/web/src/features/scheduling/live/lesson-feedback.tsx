@@ -1,4 +1,5 @@
 import type { SessionUser } from '@/lib/auth/session-user';
+import type { RefObject } from 'react';
 import { useLiveData } from '@/lib/http/use-api-data';
 import {
   ActionForm,
@@ -10,18 +11,22 @@ import {
 import { DataStatus } from '@/components/live/data-state';
 import { parseFeedback } from './scheduling-model';
 import type { Lesson } from './scheduling-model';
+import { useConfirmDiscard } from '@/lib/forms/unsaved-context';
 
 export function LessonFeedback({
   lesson,
   user,
   revision,
   reload,
+  draftScope,
 }: {
   lesson: Lesson;
   user: SessionUser;
   revision: number;
   reload: () => void;
+  draftScope: RefObject<HTMLElement | null>;
 }) {
+  const confirmDiscard = useConfirmDiscard();
   const owner = user.roles.includes('student') && user.id === lesson.studentId;
   const feedback = useLiveData(
     owner && lesson.status === 'completed' ? `/lessons/${lesson.id}/feedback` : null,
@@ -36,7 +41,10 @@ export function LessonFeedback({
   return (
     <section className="flex flex-col gap-4 border-t pt-5">
       <h3 className="font-semibold">Đánh giá buổi học</h3>
-      <DataStatus {...feedback} reload={reload} />
+      <DataStatus
+        {...feedback}
+        reload={() => confirmDiscard(reload, draftScope.current, { retainDrafts: true })}
+      />
       {feedback.data ? (
         <div className="flex flex-col gap-2">
           <p>Mức hài lòng: {feedback.data.satisfaction}/5</p>
@@ -48,6 +56,7 @@ export function LessonFeedback({
       ) : !feedback.loading && !feedback.error ? (
         <ActionForm
           label="Gửi đánh giá"
+          draftScope={draftScope}
           onSuccess={reload}
           action={(form, send) =>
             send('POST', `/lessons/${lesson.id}/feedback`, {

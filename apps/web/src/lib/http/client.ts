@@ -132,6 +132,13 @@ export function errorText(error: unknown): string {
     SLOT_UNAVAILABLE: 'Khung giờ đã được đặt hoặc thay đổi. Hãy cập nhật khung giờ.',
     INVALID_CREDENTIALS: 'Email hoặc mật khẩu không đúng.',
     VERSION_CONFLICT: 'Dữ liệu đã thay đổi. Hãy tải lại trước khi thao tác.',
+    JOURNAL_CLOSED:
+      'Buổi học đã bắt đầu hoặc đã đóng. Không thể sửa chuẩn bị và nội dung buổi học.',
+    STALE_PREPARATION:
+      'Học viên đã cập nhật chuẩn bị. Hãy tải lại phiếu và xem bản mới trước khi lưu.',
+    STALE_LEARNING_SOURCE: 'Nguồn học tập đã thay đổi. Hãy tìm và chọn lại nguồn trước khi lưu.',
+    FOLLOW_UP_LIMIT_REACHED: 'Buổi học đã có đủ 10 việc tiếp theo.',
+    INVALID_DEADLINE: 'Hạn thực hiện cần ở tương lai.',
     RECOMMENDATION_STALE: 'Bằng chứng đã thay đổi. Hãy tạo lại đề xuất.',
     STALE_RECOMMENDATION: 'Bằng chứng đã thay đổi. Hãy tạo lại đề xuất.',
     SOURCE_INVALID: 'Nguồn bài học hoặc bài nộp đã thay đổi. Cần mentor kiểm tra lại.',

@@ -23,6 +23,8 @@ import { parseLesson, parseNote, dateTime, time, lessonLabels } from './scheduli
 import type { Lesson } from './scheduling-model';
 import { LessonFeedback } from './lesson-feedback';
 import { useConfirmDiscard } from '@/lib/forms/unsaved-context';
+import { LessonJournal } from './lesson-journal';
+import type { RefObject } from 'react';
 
 export function LessonDetails({
   id,
@@ -39,15 +41,20 @@ export function LessonDetails({
 }) {
   const content = useRef<HTMLDivElement>(null),
     confirmDiscard = useConfirmDiscard();
-  const [revision, setRevision] = useState(0);
+  const [revision, setRevision] = useState(0),
+    [detailRevision, setDetailRevision] = useState(0);
+  const reloadDetail = () => {
+    setDetailRevision((n) => n + 1);
+    onChanged();
+  };
   const reload = () => {
     setRevision((n) => n + 1);
-    onChanged();
+    reloadDetail();
   };
   const detail = useLiveData(
     id ? `/lessons/${encodeURIComponent(id)}` : null,
     parseLesson,
-    revision,
+    detailRevision,
   );
   return (
     <Dialog
@@ -75,7 +82,14 @@ export function LessonDetails({
           reload={() => confirmDiscard(reload, content.current, { retainDrafts: true })}
         />
         {detail.data && (
-          <LessonBody lesson={detail.data} user={user} revision={revision} reload={reload} />
+          <LessonBody
+            key={`${user.id}:${detail.data.id}`}
+            lesson={detail.data}
+            user={user}
+            revision={revision}
+            reload={reload}
+            onMeetingChanged={reloadDetail}
+          />
         )}
         <Button
           variant="outline"
@@ -92,11 +106,13 @@ function LessonBody({
   user,
   revision,
   reload,
+  onMeetingChanged,
 }: {
   lesson: Lesson;
   user: SessionUser;
   revision: number;
   reload: () => void;
+  onMeetingChanged: () => void;
 }) {
   const draftScope = useRef<HTMLDivElement>(null);
   const teacher = user.roles.includes('teacher') && user.id === lesson.teacherId,
@@ -210,7 +226,7 @@ function LessonBody({
           {(teacher || admin) && (
             <ActionForm
               label="Lưu liên kết phòng học"
-              onSuccess={reload}
+              onSuccess={onMeetingChanged}
               action={(form, send) => {
                 const value = textValue(form, 'meeting_url');
                 const url = new URL(value);
@@ -231,8 +247,21 @@ function LessonBody({
           )}
         </>
       )}
-      <LessonNotes lesson={lesson} teacher={teacher} revision={revision} reload={reload} />
-      <LessonFeedback lesson={lesson} user={user} revision={revision} reload={reload} />
+      <LessonJournal lesson={lesson} user={user} draftScope={draftScope} revision={revision} />
+      <LessonNotes
+        lesson={lesson}
+        teacher={teacher}
+        revision={revision}
+        reload={reload}
+        draftScope={draftScope}
+      />
+      <LessonFeedback
+        lesson={lesson}
+        user={user}
+        revision={revision}
+        reload={reload}
+        draftScope={draftScope}
+      />
     </div>
   );
 }
@@ -241,22 +270,29 @@ function LessonNotes({
   teacher,
   revision,
   reload,
+  draftScope,
 }: {
   lesson: Lesson;
   teacher: boolean;
   revision: number;
   reload: () => void;
+  draftScope: RefObject<HTMLElement | null>;
 }) {
+  const confirmDiscard = useConfirmDiscard();
   const notes = useLiveData(`/lessons/${lesson.id}/notes`, parseNote, revision, false, true);
   return (
     <section className="flex flex-col gap-4 border-t pt-5">
       <h3 className="font-semibold">Nhận xét sau buổi học</h3>
-      <DataStatus {...notes} reload={reload} />
+      <DataStatus
+        {...notes}
+        reload={() => confirmDiscard(reload, draftScope.current, { retainDrafts: true })}
+      />
       {teacher && (!notes.error || notes.data) ? (
         <ActionForm
           key={notes.data?.version ?? 0}
           disabled={notes.loading}
           label="Lưu nhận xét"
+          draftScope={draftScope}
           onSuccess={reload}
           action={(form, send) =>
             send('PUT', `/lessons/${lesson.id}/notes`, {

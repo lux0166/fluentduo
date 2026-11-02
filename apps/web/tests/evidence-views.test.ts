@@ -211,3 +211,67 @@ test('HTTP fixture: mentor history uses enrollment-scoped cursors and resets the
   await expect(panel.getByRole('alert')).toHaveText('Chọn khoảng thời gian từ 1 đến 90 ngày.');
   expect(requests()).toHaveLength(requestCount);
 });
+
+test('HTTP fixture: lesson journal history renders safe event labels without private journal text or inferred access links', async ({
+  page,
+}) => {
+  const actions = [
+    'lesson_preparation.created',
+    'lesson_agenda.created',
+    'lesson_follow_up.created',
+    'lesson_follow_up.completed',
+    'lesson_follow_up.cancelled',
+  ];
+  const api = await evidenceApi(page, 'teacher', (call) =>
+    call.path.endsWith('/learning-history')
+      ? {
+          body: pageOf(
+            actions.map((action, index) => ({
+              id: `d0000000-0000-4000-8000-00000000000${index + 1}`,
+              actor_id: ids.teacher,
+              actor_display_name: 'Ngọc Anh',
+              action,
+              entity_type: 'lesson',
+              entity_id: ids.lesson,
+              created_at: '2026-10-30T12:00:00Z',
+              safe_metadata: {
+                version: 2,
+                previous_version: 1,
+                preparation_version: index === 1 ? 1 : null,
+                owner_role: index > 1 ? 'student' : undefined,
+                follow_up_status:
+                  index === 2
+                    ? 'open'
+                    : index === 3
+                      ? 'completed'
+                      : index === 4
+                        ? 'cancelled'
+                        : undefined,
+                action_id: index > 1 ? ids.availability : undefined,
+                needs_help_with: 'PRIVATE PREPARATION',
+                focus: 'PRIVATE AGENDA',
+                task: 'PRIVATE TASK',
+                result_text: 'PRIVATE RESULT',
+              },
+            })),
+          ),
+        }
+      : undefined,
+  );
+  await page.goto(`/teach/${ids.enrollment}`);
+  const panel = page.getByRole('region', { name: 'Lịch sử học tập', exact: true });
+  for (const label of [
+    'Lưu chuẩn bị buổi học',
+    'Chốt nội dung buổi học',
+    'Giao việc tiếp theo',
+    'Hoàn thành việc tiếp theo',
+    'Hủy việc tiếp theo',
+  ])
+    await expect(panel.getByRole('heading', { name: label, exact: true })).toBeVisible();
+  await expect(panel).toContainText('Dựa trên chuẩn bị bản 1');
+  await expect(panel).toContainText('Người phụ trách: Học viên');
+  await expect(panel).not.toContainText('PRIVATE');
+  await expect(panel.getByRole('link', { name: 'Xem buổi học', exact: true })).toHaveCount(0);
+  expect(api.calls.some((call) => call.path.endsWith('/journal'))).toBe(false);
+  expect(api.unexpected).toEqual([]);
+});

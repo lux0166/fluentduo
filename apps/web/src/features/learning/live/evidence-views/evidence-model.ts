@@ -50,6 +50,11 @@ export const actionLabels: Record<HistoryAction, string> = {
   'lesson.meeting_updated': 'Cập nhật phòng học',
   'lesson_note.updated': 'Cập nhật nhận xét buổi học',
   'lesson_note.completed': 'Lưu nhận xét khi hoàn thành buổi học',
+  'lesson_preparation.created': 'Lưu chuẩn bị buổi học',
+  'lesson_agenda.created': 'Chốt nội dung buổi học',
+  'lesson_follow_up.created': 'Giao việc tiếp theo',
+  'lesson_follow_up.completed': 'Hoàn thành việc tiếp theo',
+  'lesson_follow_up.cancelled': 'Hủy việc tiếp theo',
 };
 function member<T extends string>(input: unknown, allowed: readonly T[]): T {
   for (const value of allowed) if (input === value) return value;
@@ -133,6 +138,19 @@ export function parseLearningHistory(input: unknown) {
           version: optionalNumber(metadata, 'version'),
           previousVersion: optionalNumber(metadata, 'previous_version'),
           revision: optionalNumber(metadata, 'revision'),
+          actionId: optionalString(metadata, 'action_id'),
+          preparationVersion:
+            metadata['preparation_version'] === null
+              ? null
+              : optionalNumber(metadata, 'preparation_version'),
+          ownerRole:
+            metadata['owner_role'] === undefined
+              ? undefined
+              : member(metadata['owner_role'], ['student', 'teacher'] as const),
+          followUpStatus:
+            metadata['follow_up_status'] === undefined
+              ? undefined
+              : member(metadata['follow_up_status'], ['open', 'completed', 'cancelled'] as const),
           previousScore:
             metadata['previous_score'] === undefined
               ? undefined

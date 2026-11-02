@@ -6,6 +6,7 @@ import { NotificationsService } from '../apps/api/src/modules/notifications/noti
 import { learningPathFixture } from '../tests/helpers/learning-path-fixture';
 import { valueId, valueVersion } from '../tests/helpers/test-app';
 import { priorityUiFixture } from '../tests/helpers/priority-ui-fixture';
+import { lessonJournalFixture } from '../tests/helpers/lesson-journal-fixture';
 
 // Disposable identities on a dedicated local test DB; never reset or merge application data.
 const FIXTURE_DIRECTORY = '.data/learning-live';
@@ -204,6 +205,15 @@ async function main() {
       valueId(searchCourse.body),
       searchFixtureDate,
     ]);
+    // Independent journal actors use the same test DB through the primary HTTPS API.
+    const journal = await lessonJournalFixture();
+    await journal.ctx.close();
+    const journalAssignment = await f.a.request(
+      'GET',
+      `/api/v1/assignments/${journal.assignmentId}`,
+    );
+    if (journalAssignment.status !== 200) throw new Error('Journal assignment fixture failed');
+    const journalSourceLabel = z.object({ title: z.string() }).parse(journalAssignment.body).title;
     const password = `Live-${randomUUID()}-Aa1`;
     await f.ctx.fixtures.query('UPDATE users SET password_hash=$2 WHERE id=ANY($1::uuid[])', [
       [
@@ -218,6 +228,11 @@ async function main() {
         searchAdmin.id,
         searchMentor.id,
         searchStudent.id,
+        journal.admin.id,
+        journal.mentor.id,
+        journal.student.id,
+        journal.other.id,
+        journal.studentB.id,
         ...priorities.actors.map((actor) => actor.id),
       ],
       await new PasswordHasher().hash(password),
@@ -252,6 +267,26 @@ async function main() {
         `LIVE_ADMIN_SEARCH_COURSE_ID=${valueId(searchCourse.body)}`,
         `LIVE_ADMIN_SEARCH_COURSE_CODE=${searchCourseCode}`,
         `LIVE_ADMIN_SEARCH_COURSE_TITLE=${searchCourseTitle}`,
+        `LIVE_JOURNAL_ADMIN_EMAIL=${journal.admin.email}`,
+        `LIVE_JOURNAL_MENTOR_EMAIL=${journal.mentor.email}`,
+        `LIVE_JOURNAL_TEACHER_EMAIL=${journal.mentor.email}`,
+        `LIVE_JOURNAL_STUDENT_EMAIL=${journal.student.email}`,
+        `LIVE_JOURNAL_SUBSTITUTE_EMAIL=${journal.other.email}`,
+        `LIVE_JOURNAL_OUTSIDER_EMAIL=${journal.studentB.email}`,
+        `LIVE_JOURNAL_STUDENT_ID=${journal.student.id}`,
+        `LIVE_JOURNAL_MENTOR_ID=${journal.mentor.id}`,
+        `LIVE_JOURNAL_FUTURE_LESSON_ID=${journal.futureLessonId}`,
+        `LIVE_JOURNAL_PREP_LESSON_ID=${journal.futureLessonId}`,
+        `LIVE_JOURNAL_COMPLETED_LESSON_ID=${journal.completedLessonId}`,
+        `LIVE_JOURNAL_SUBSTITUTE_LESSON_ID=${journal.substituteLessonId}`,
+        `LIVE_JOURNAL_ENROLLMENT_ID=${journal.enrollmentId}`,
+        `LIVE_JOURNAL_CRITERION_ID=${journal.p.criterionId}`,
+        `LIVE_JOURNAL_PLAN_VERSION=${journal.planVersion}`,
+        `LIVE_JOURNAL_ERROR_ID=${journal.errorId}`,
+        `LIVE_JOURNAL_ERROR_VERSION=${journal.errorVersion}`,
+        `LIVE_JOURNAL_ASSIGNMENT_ID=${journal.assignmentId}`,
+        `LIVE_JOURNAL_ASSIGNMENT_VERSION=${journal.assignmentVersion}`,
+        `LIVE_JOURNAL_SOURCE_LABEL=${journalSourceLabel}`,
         `LIVE_IMPROVEMENT_ADMIN_EMAIL=${improvementAdmin.email}`,
         `LIVE_IMPROVEMENT_MENTOR_EMAIL=${improvementMentor.email}`,
         `LIVE_IMPROVEMENT_STUDENT_EMAIL=${improvementStudent.email}`,
