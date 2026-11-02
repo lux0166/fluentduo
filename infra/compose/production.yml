@@ -138,7 +138,7 @@ services:
       db: { condition: service_healthy }
     networks: [data]
     read_only: true
-    tmpfs: [/tmp]
+    tmpfs: [/tmp, '/app/.data:mode=0700']
     cap_drop: [ALL]
     security_opt: ['no-new-privileges:true']
     logging: *logging

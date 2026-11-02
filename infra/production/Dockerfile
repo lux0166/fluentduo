@@ -29,7 +29,7 @@ COPY --from=runtime-dependencies /app/apps/api/node_modules ./tools/apps/api/nod
 COPY --from=dependencies /app/infra/production/dist ./tools
 COPY database/migrations ./database/migrations
 COPY infra/production/load-secrets.mjs ./infra/production/load-secrets.mjs
-RUN node -e "require('reflect-metadata'); require('./tools/apps/api/src/modules/identity/application/password-hasher.js')"
+RUN mkdir -p /app/.data && chmod 0700 /app/.data && node -e "require('reflect-metadata'); require('./tools/apps/api/src/modules/identity/application/password-hasher.js')"
 ENV NODE_ENV=production PG_BIN=/usr/lib/postgresql/17/bin
 ENTRYPOINT ["node", "infra/production/load-secrets.mjs", "ops"]
 CMD ["verify-schema"]
