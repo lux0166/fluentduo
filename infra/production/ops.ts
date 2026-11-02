@@ -82,6 +82,9 @@ async function main(): Promise<void> {
             operation: 'backup',
             bytes: result.bytes,
             tables: Object.keys(result.verification.tables).length,
+            verification_sha256: createHash('sha256')
+              .update(JSON.stringify(result.verification))
+              .digest('hex'),
           }),
         );
       } else {
@@ -102,6 +105,7 @@ async function main(): Promise<void> {
             operation: 'restore_verified',
             tables: Object.keys(result.tables).length,
             migrations: result.migrations.length,
+            verification_sha256: createHash('sha256').update(JSON.stringify(result)).digest('hex'),
           }),
         );
       }

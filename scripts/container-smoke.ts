@@ -258,6 +258,7 @@ async function main() {
   );
   compose(['up', '--detach', '--wait', 'api', 'web']);
   const imageSizes = compose(['images', '--format', 'json']);
+  console.log(JSON.stringify({ operation: 'images_built', image_sizes: imageSizes }));
   for (const service of ['api', 'db']) {
     const id = compose(['ps', '--quiet', service]).trim();
     const inspected = command('docker', [
@@ -475,7 +476,11 @@ async function main() {
   }
   const backup = jsonOutput(
     operation(['-e', 'BACKUP_FILE=/backups/container.encrypted', 'ops', 'backup']),
-    z.object({ tables: z.number(), bytes: z.number().positive() }),
+    z.object({
+      tables: z.number(),
+      bytes: z.number().positive(),
+      verification_sha256: z.string().regex(/^[a-f0-9]{64}$/u),
+    }),
   );
   compose(['exec', '-T', 'db', 'createdb', '-U', 'postgres', restoreDatabase]);
   const restored = jsonOutput(
@@ -487,10 +492,21 @@ async function main() {
       'ops',
       'restore-check',
     ]),
-    z.object({ tables: z.number(), migrations: z.number() }),
+    z.object({
+      tables: z.number(),
+      migrations: z.number(),
+      verification_sha256: z.string().regex(/^[a-f0-9]{64}$/u),
+    }),
   );
   assert.equal(restored.tables, backup.tables);
   assert.equal(restored.migrations, migrationCount);
+  assert.equal(
+    restored.verification_sha256,
+    backup.verification_sha256,
+    'Restore must retain every table row count, migration checksum, user status count and ledger aggregate',
+  );
+  const dockerDiskUsage = command('docker', ['system', 'df']);
+  const sourceSha = command('git', ['rev-parse', 'HEAD']).trim();
   await writeFile(
     join(directory, 'verification.json'),
     JSON.stringify(
@@ -500,6 +516,7 @@ async function main() {
         backup_tables: backup.tables,
         backup_bytes: backup.bytes,
         restore_migrations: restored.migrations,
+        restore_verification_matches: true,
         booking_replay: true,
         credits_survive_api_restart: true,
         csrf_origin_ownership: true,
@@ -508,6 +525,8 @@ async function main() {
         test_ca_validated: true,
         public_tls: 'not_tested',
         image_sizes: imageSizes,
+        source_sha: sourceSha,
+        docker_disk_usage: dockerDiskUsage,
       },
       null,
       2,
@@ -520,12 +539,15 @@ async function main() {
       migrations: schema.migrations,
       tables: backup.tables,
       backup_bytes: backup.bytes,
+      restore_verification_matches: true,
       image_sizes: imageSizes,
       browser_login_reload: true,
       booking_replay: true,
       csrf_origin_ownership: true,
       credits_survive_api_restart: true,
       public_tls: 'not_tested',
+      source_sha: sourceSha,
+      docker_disk_usage: dockerDiskUsage,
     }),
   );
 }
