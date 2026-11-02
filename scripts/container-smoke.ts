@@ -48,7 +48,7 @@ function compose(args: string[], allowedFailure = false) {
   return command('docker', [...composeArgs, ...args], allowedFailure);
 }
 function operation(args: string[], allowedFailure = false) {
-  return compose(['run', '--rm', '--no-build', ...args], allowedFailure);
+  return compose(['run', '--rm', '--pull', 'never', ...args], allowedFailure);
 }
 function jsonOutput<T>(value: string, schema: z.ZodType<T>): T {
   const line = value.split(/\r?\n/u).findLast((candidate) => candidate.startsWith('{'));
@@ -531,7 +531,9 @@ async function main() {
 }
 
 void main()
-  .catch(() => {
+  .catch((error: unknown) => {
+    if (error instanceof assert.AssertionError)
+      console.error(`Acceptance assertion failed: ${error.message}`);
     console.error('Container smoke failed; no public deployment was performed.');
     process.exitCode = 1;
   })
