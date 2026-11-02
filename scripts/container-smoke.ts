@@ -27,6 +27,12 @@ const composeArgs = [
   resolve('infra/compose/production.yml'),
 ];
 let touched = false;
+let phase = 'setup';
+
+function checkpoint(value: string) {
+  phase = value;
+  console.log(`Container acceptance: ${value}`);
+}
 
 function command(binary: string, args: string[], allowedFailure = false): string {
   const result = spawnSync(binary, args, {
@@ -273,6 +279,7 @@ async function main() {
   compose(['up', '--detach', '--wait', 'api', 'web']);
   const imageSizes = compose(['images', '--format', 'json']);
   console.log(JSON.stringify({ operation: 'images_built', image_sizes: imageSizes }));
+  checkpoint('https-readiness');
   for (const service of ['api', 'db']) {
     const id = compose(['ps', '--quiet', service]).trim();
     const inspected = command('docker', [
@@ -331,6 +338,7 @@ async function main() {
   assert.equal(denied.status, 401);
   assert.ok(denied.headers['content-type']?.includes('application/problem+json'));
   const admin = new BrowserSession(ca);
+  checkpoint('api-business-workflow');
   const initialPassword = (
     await readFile(join(configuration, 'secrets/initial-admin-password'), 'utf8')
   ).trim();
@@ -454,6 +462,7 @@ async function main() {
   );
   const settled = balance.parse(await expected(student.session, 'GET', ledgerPath, 200)).totals;
   assert.deepEqual(settled, { available: 2, reserved: 0, consumed: 0 });
+  checkpoint('api-restart-and-ledger');
   compose(['restart', 'api']);
   for (let attempt = 0; ; attempt += 1) {
     try {
@@ -470,6 +479,7 @@ async function main() {
   );
   const browser = await chromium.launch();
   try {
+    checkpoint('browser-public-home');
     // Only isolated *.localhost uses a test CA; Node HTTPS above validates that CA explicitly.
     const context = await browser.newContext({ ignoreHTTPSErrors: true });
     const page = await context.newPage();
@@ -479,7 +489,8 @@ async function main() {
       .waitFor();
     assert.equal(new URL(page.url()).pathname, '/');
     await page.getByRole('link', { name: 'Đăng nhập', exact: true }).click();
-    assert.equal(new URL(page.url()).pathname, '/login');
+    await page.waitForURL(`${origin}/login`);
+    checkpoint('browser-admin-login');
     await page.getByLabel('Email', { exact: true }).fill(email);
     await page.getByLabel('Mật khẩu', { exact: true }).fill(adminPassword);
     await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
@@ -488,11 +499,14 @@ async function main() {
       .waitFor({ state: 'visible' });
     await page.goto(`${origin}/admin/courses`);
     await page.getByText(courseInput.title, { exact: true }).waitFor({ state: 'visible' });
+    checkpoint('browser-admin-reload');
     await page.reload();
     await page.getByText(courseInput.title, { exact: true }).waitFor({ state: 'visible' });
     await page.screenshot({ path: join(directory, 'production-container-ui.png'), fullPage: true });
     await context.close();
     for (const actor of [student, teacher]) {
+      const role = actor.id === teacher.id ? 'teacher' : 'student';
+      checkpoint(`browser-${role}-login`);
       const roleContext = await browser.newContext({ ignoreHTTPSErrors: true });
       try {
         const rolePage = await roleContext.newPage();
@@ -506,6 +520,7 @@ async function main() {
           actor.id === teacher.id ? '/students' : '/learn',
         );
         await rolePage.getByRole('button', { name: 'Đăng xuất', exact: true }).click();
+        checkpoint(`browser-${role}-logout`);
         await rolePage.waitForURL(`${origin}/login`);
       } finally {
         await roleContext.close();
@@ -514,6 +529,7 @@ async function main() {
   } finally {
     await browser.close();
   }
+  checkpoint('backup-and-restore');
   const backup = jsonOutput(
     operation(['-e', 'BACKUP_FILE=/backups/container.encrypted', 'ops', 'backup']),
     z.object({
@@ -596,6 +612,14 @@ async function main() {
 
 void main()
   .catch((error: unknown) => {
+    console.error(
+      JSON.stringify({
+        phase,
+        error_name: error instanceof Error ? error.name : 'unknown',
+        // Only the first summary line: Playwright call logs can contain filled test passwords.
+        error_summary: error instanceof Error ? error.message.split('\n')[0]?.slice(0, 180) : '',
+      }),
+    );
     if (error instanceof assert.AssertionError)
       console.error(`Acceptance assertion failed: ${error.message}`);
     console.error('Container smoke failed; no public deployment was performed.');
