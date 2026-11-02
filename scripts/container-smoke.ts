@@ -234,8 +234,20 @@ async function main() {
   });
   assert.equal(prepare.status, 0, 'A fresh private test configuration is required');
   compose(['config', '--quiet']);
-  console.log('Building API, web and operations images');
-  compose(['build', 'api', 'web', 'migrate']);
+  console.log('Building images sequentially within the existing 8 GiB host disk policy');
+  const buildDisk = jsonOutput(
+    command('bash', [
+      'infra/production/build-images.sh',
+      command('git', ['rev-parse', 'HEAD']).trim(),
+    ]),
+    z.object({
+      peak_growth_bytes: z.number().nonnegative(),
+      retained_growth_bytes: z.number().nonnegative(),
+      peak_budget_bytes: z.number().positive(),
+      builder_removed: z.literal(true),
+    }),
+  );
+  assert.ok(buildDisk.peak_growth_bytes <= buildDisk.peak_budget_bytes);
   touched = true;
   compose(['up', '--detach', '--wait', 'db']);
   operation(['-e', 'ALLOW_PRODUCTION_PROVISION=true', 'ops', 'provision']);
@@ -528,6 +540,7 @@ async function main() {
         image_sizes: imageSizes,
         source_sha: sourceSha,
         docker_disk_usage: dockerDiskUsage,
+        build_disk: buildDisk,
       },
       null,
       2,
@@ -549,6 +562,7 @@ async function main() {
       public_tls: 'not_tested',
       source_sha: sourceSha,
       docker_disk_usage: dockerDiskUsage,
+      build_disk: buildDisk,
     }),
   );
 }
