@@ -9,8 +9,9 @@ export function LoginForm({ onLogin }: { onLogin: (user: SessionUser) => void })
     <Card className="mx-auto w-full max-w-md">
       <CardHeader>
         <CardTitle>
-          <h1>Đăng nhập</h1>
+          <h1 tabIndex={-1}>Đăng nhập</h1>
         </CardTitle>
+        <p className="text-sm text-muted-foreground">Tài khoản do trung tâm cấp.</p>
       </CardHeader>
       <CardContent>
         <ActionForm
@@ -35,7 +36,7 @@ export function PasswordChange({ onChanged }: { onChanged: (user: SessionUser) =
     <Card className="mx-auto w-full max-w-md">
       <CardHeader>
         <CardTitle>
-          <h1>Đổi mật khẩu</h1>
+          <h1 tabIndex={-1}>Đổi mật khẩu</h1>
         </CardTitle>
       </CardHeader>
       <CardContent>

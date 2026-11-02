@@ -1,7 +1,7 @@
 name: Frontend verification
 on:
   push:
-    branches: [main]
+    branches: [main, codex/shadcn-foundation]
     paths:
       - 'apps/web/**'
       - 'package*.json'

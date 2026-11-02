@@ -214,9 +214,14 @@ test('HTTP fixture: in-page navigation keeps Router Back protection for an unsav
 }) => {
   const warnings: string[] = [];
   page.on('console', (message) => {
-    if (/blocker on a POP navigation|not created by.*router/i.test(message.text()))
+    if (
+      /blocker on a POP navigation|not created by.*router|Invalid blocker state transition/i.test(
+        message.text(),
+      )
+    )
       warnings.push(message.text());
   });
+  page.on('pageerror', (error) => warnings.push(error.message));
   await operationsApi(page, 'student', (call) => {
     if (call.path === '/lessons') return { body: pageOf([]) };
     if (call.path === `/students/${ids.student}`) return { body: profile() };

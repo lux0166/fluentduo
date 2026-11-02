@@ -369,8 +369,9 @@ async function main() {
     );
     const session = new BrowserSession(ca);
     await session.login(email, temporaryPassword);
-    await session.changePassword(temporaryPassword, randomBytes(24).toString('base64url'));
-    return { ...data, session };
+    const password = randomBytes(24).toString('base64url');
+    await session.changePassword(temporaryPassword, password);
+    return { ...data, session, email, password };
   };
   const student = await actor('student');
   const otherStudent = await actor('student');
@@ -472,7 +473,13 @@ async function main() {
     // Only isolated *.localhost uses a test CA; Node HTTPS above validates that CA explicitly.
     const context = await browser.newContext({ ignoreHTTPSErrors: true });
     const page = await context.newPage();
-    await page.goto(`${origin}/admin/courses`);
+    await page.goto(origin);
+    await page
+      .getByRole('heading', { name: 'Theo dõi việc học tiếng Anh 1 kèm 1', exact: true })
+      .waitFor();
+    assert.equal(new URL(page.url()).pathname, '/');
+    await page.getByRole('link', { name: 'Đăng nhập', exact: true }).click();
+    assert.equal(new URL(page.url()).pathname, '/login');
     await page.getByLabel('Email', { exact: true }).fill(email);
     await page.getByLabel('Mật khẩu', { exact: true }).fill(adminPassword);
     await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
@@ -485,6 +492,25 @@ async function main() {
     await page.getByText(courseInput.title, { exact: true }).waitFor({ state: 'visible' });
     await page.screenshot({ path: join(directory, 'production-container-ui.png'), fullPage: true });
     await context.close();
+    for (const actor of [student, teacher]) {
+      const roleContext = await browser.newContext({ ignoreHTTPSErrors: true });
+      try {
+        const rolePage = await roleContext.newPage();
+        await rolePage.goto(`${origin}/login`);
+        await rolePage.getByLabel('Email', { exact: true }).fill(actor.email);
+        await rolePage.getByLabel('Mật khẩu', { exact: true }).fill(actor.password);
+        await rolePage.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
+        await rolePage.getByRole('button', { name: 'Đăng xuất', exact: true }).waitFor();
+        assert.equal(
+          new URL(rolePage.url()).pathname,
+          actor.id === teacher.id ? '/students' : '/learn',
+        );
+        await rolePage.getByRole('button', { name: 'Đăng xuất', exact: true }).click();
+        await rolePage.waitForURL(`${origin}/login`);
+      } finally {
+        await roleContext.close();
+      }
+    }
   } finally {
     await browser.close();
   }

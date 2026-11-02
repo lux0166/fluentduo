@@ -1,0 +1,4 @@
+services:
+  web:
+    volumes:
+      - '${WEB_ASSETS_DIR:?Set WEB_ASSETS_DIR to the verified static release}:/srv:ro'

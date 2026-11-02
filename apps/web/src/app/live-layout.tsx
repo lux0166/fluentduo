@@ -18,6 +18,7 @@ import { parseUser } from '@/lib/auth/session-user';
 import type { SessionUser } from '@/lib/auth/session-user';
 import { SessionContext } from '@/lib/auth/session-context';
 import { liveNavigation } from './live-navigation';
+import { loginDestination, sessionHome } from './session-navigation';
 import { LoginForm, PasswordChange } from './auth-forms';
 import { UnsavedChangesProvider } from './unsaved-changes-provider';
 import { useConfirmDiscard } from '@/lib/forms/unsaved-context';
@@ -35,7 +36,8 @@ function SessionLayout() {
     [loading, setLoading] = useState(true),
     [error, setError] = useState(''),
     [menuOpen, setMenuOpen] = useState(false),
-    [loggingOut, setLoggingOut] = useState(false);
+    [loggingOut, setLoggingOut] = useState(false),
+    [loggedOut, setLoggedOut] = useState(false);
   const location = useLocation(),
     main = useRef<HTMLElement>(null),
     previousPath = useRef(location.pathname);
@@ -61,6 +63,7 @@ function SessionLayout() {
   }, []);
   useEffect(() => {
     const expired = () => {
+      setLoggedOut(false);
       setUser(null);
       setError('Phiên đã hết hạn. Hãy đăng nhập lại.');
     };
@@ -72,7 +75,7 @@ function SessionLayout() {
     nav.find((item) => item.to === location.pathname)?.label ??
     (location.pathname.startsWith('/teach/') ? 'Học tập' : 'Việc học');
   useEffect(() => {
-    document.title = `${user ? title : 'Đăng nhập'} · FluentDuo`;
+    document.title = `${user?.mustChangePassword ? 'Đổi mật khẩu' : location.pathname === '/login' || !user ? 'Đăng nhập' : title} · FluentDuo`;
     if (previousPath.current !== location.pathname) {
       (main.current?.querySelector<HTMLElement>('h1') ?? main.current)?.focus();
       window.scrollTo({ top: 0, behavior: 'instant' });
@@ -85,10 +88,14 @@ function SessionLayout() {
     try {
       await mutateApi('DELETE', '/auth/sessions/current');
       clearSessionState();
+      setLoggedOut(true);
       setUser(null);
     } catch (reason) {
-      if (reason instanceof ApiError && reason.status === 401) setUser(null);
-      else setError(errorText(reason));
+      if (reason instanceof ApiError && reason.status === 401) {
+        clearSessionState();
+        setLoggedOut(true);
+        setUser(null);
+      } else setError(errorText(reason));
     } finally {
       setLoggingOut(false);
     }
@@ -111,16 +118,38 @@ function SessionLayout() {
       ))}
     </nav>
   );
-  const home = user?.roles.includes('admin') ? '/admin/enrollments' : '/learn';
+  const home = user ? sessionHome(user) : '/learn';
+  const isLogin = location.pathname === '/login';
+  if (!loading && (!user || user.mustChangePassword) && !isLogin)
+    return (
+      <Navigate
+        to={
+          loggedOut
+            ? '/login'
+            : `/login?next=${encodeURIComponent(location.pathname + location.search + location.hash)}`
+        }
+        replace
+      />
+    );
+  if (!loading && user && !user.mustChangePassword && isLogin)
+    return (
+      <Navigate
+        to={loginDestination(user, new URLSearchParams(location.search).get('next'))}
+        replace
+      />
+    );
   if (!user || user.mustChangePassword)
     return (
       <div className="min-h-screen bg-background">
-        <header className="border-b bg-card px-6 py-5">
-          <Link to="/learn">
+        <header className="flex items-center justify-between gap-4 border-b bg-card px-6 py-5">
+          <Link to="/">
             <img src="/brand/fluentduo-logo.svg" alt="FluentDuo" width="168" height="38" />
           </Link>
+          <Link to="/" className="text-sm underline underline-offset-4">
+            Trang chủ
+          </Link>
         </header>
-        <main className="mx-auto flex max-w-5xl flex-col gap-5 px-4 py-10">
+        <main ref={main} tabIndex={-1} className="mx-auto flex max-w-5xl flex-col gap-5 px-4 py-10">
           {error && (
             <Alert variant="destructive">
               <AlertTitle>{error}</AlertTitle>
@@ -139,6 +168,7 @@ function SessionLayout() {
             <LoginForm
               onLogin={(value) => {
                 setError('');
+                setLoggedOut(false);
                 setUser(value);
               }}
             />

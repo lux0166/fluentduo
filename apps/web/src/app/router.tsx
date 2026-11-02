@@ -1,4 +1,4 @@
-import { createBrowserRouter, Link, Navigate } from 'react-router';
+import { createBrowserRouter, Link } from 'react-router';
 import { ReviewLayout } from '@/app/review-layout';
 import { LiveLayout } from '@/app/live-layout';
 import { useSession } from '@/lib/auth/session-context';
@@ -66,12 +66,18 @@ function livePage(load: () => Promise<ComponentType<{ user: SessionUser }>>) {
 }
 
 export const router = createBrowserRouter([
-  { path: '/', element: <Navigate to="/learn" replace /> },
+  {
+    path: '/',
+    HydrateFallback: RouteLoading,
+    errorElement: <RouteFailure />,
+    lazy: async () => ({ Component: (await import('@/features/public/public-home')).PublicHome }),
+  },
   {
     element: <LiveLayout />,
     HydrateFallback: RouteLoading,
     errorElement: <RouteFailure />,
     children: [
+      { path: '/login', element: null },
       {
         path: '/students',
         lazy: async () => ({

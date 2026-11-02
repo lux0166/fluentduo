@@ -86,7 +86,6 @@ export function UnsavedChangesProvider({ children }: { children: ReactNode }) {
     } else if (blocker.state === 'blocked') {
       drafts.current.clear();
       setStates([]);
-      blocker.proceed();
     }
   };
   useEffect(() => {
