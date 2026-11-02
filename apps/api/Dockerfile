@@ -24,8 +24,10 @@ FROM node:24.22.1-bookworm-slim AS runtime
 ENV NODE_ENV=production APP_HOST=0.0.0.0
 WORKDIR /app
 COPY --from=runtime-dependencies /app/node_modules ./node_modules
+COPY --from=runtime-dependencies /app/apps/api/node_modules ./apps/api/node_modules
 COPY --from=build /app/apps/api/dist ./apps/api/dist
 COPY infra/production/load-secrets.mjs ./infra/production/load-secrets.mjs
+RUN node -e "require('reflect-metadata'); require('./apps/api/dist/modules/identity/application/password-hasher.js')"
 USER node
 EXPOSE 3000
 CMD ["node", "infra/production/load-secrets.mjs", "api"]
