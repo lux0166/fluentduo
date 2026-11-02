@@ -13,7 +13,7 @@ const suffix = randomBytes(6).toString('hex');
 const project = `fd-smoke-${suffix}`;
 const directory = resolve('.data', `container-smoke-${suffix}`);
 const configuration = join(directory, 'configuration');
-const origin = 'https://app.fluentduo.localhost:8443';
+const origin = 'https://www.fluentduo.localhost:8443';
 const database = 'fluentduo_container_test';
 const restoreDatabase = 'fluentduo_container_restore_check';
 const email = 'container-admin@example.invalid';
@@ -74,7 +74,7 @@ class BrowserSession {
     body?: unknown,
     options: { host?: string; csrf?: boolean; foreignOrigin?: boolean; key?: string } = {},
   ): Promise<HttpResult> {
-    const host = options.host ?? 'app.fluentduo.localhost';
+    const host = options.host ?? 'www.fluentduo.localhost';
     const payload = body === undefined ? undefined : JSON.stringify(body);
     return new Promise((accept, reject) => {
       const req = request(
@@ -223,7 +223,8 @@ async function main() {
     env: {
       ...process.env,
       ROOT_DOMAIN: 'fluentduo.localhost:8443',
-      APP_DOMAIN: 'app.fluentduo.localhost:8443',
+      APP_DOMAIN: 'www.fluentduo.localhost:8443',
+      ALIAS_DOMAIN: 'app.fluentduo.localhost:8443',
       INITIAL_ADMIN_EMAIL: email,
       PRODUCTION_DATABASE_NAME: database,
       WEB_BIND_IP: '127.0.0.1',
@@ -321,7 +322,7 @@ async function main() {
   assert.equal(bundled.status, 200);
   assert.ok(bundled.headers['cache-control']?.includes('immutable'));
   assert.equal((await anonymous.call('GET', '/assets/missing-file.js')).status, 404);
-  for (const host of ['fluentduo.localhost', 'www.fluentduo.localhost']) {
+  for (const host of ['fluentduo.localhost', 'app.fluentduo.localhost']) {
     const redirect = await anonymous.call('GET', '/schedule?example=1', undefined, { host });
     assert.equal(redirect.status, 308);
     assert.equal(redirect.headers.location, `${origin}/schedule?example=1`);

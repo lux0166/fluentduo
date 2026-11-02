@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { mkdir, mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, writeFile, readFile, rm } from 'node:fs/promises';
 import { resolve, join, sep } from 'node:path';
 import { loadEnvironmentSecrets } from '../../infra/production/load-secrets.mjs';
 import { spawnSync } from 'node:child_process';
@@ -29,6 +29,48 @@ async function files(run) {
     await rm(directory, { recursive: true, force: true });
   }
 }
+
+test('production defaults to the www origin with a separate legacy app redirect', async () => {
+  await files(async (directory) => {
+    const environment = {
+      ...process.env,
+      ROOT_DOMAIN: 'example.invalid',
+      RELEASE_TAG: 'domain-fixture',
+    };
+    delete environment.APP_DOMAIN;
+    delete environment.ALIAS_DOMAIN;
+    const destination = join(directory, 'configuration');
+    const result = spawnSync(process.execPath, ['scripts/prepare-production.mjs', destination], {
+      encoding: 'utf8',
+      windowsHide: true,
+      env: environment,
+    });
+    assert.equal(result.status, 0);
+    const configuration = await readFile(join(destination, 'production.env'), 'utf8');
+    assert.match(configuration, /^APP_DOMAIN="www\.example\.invalid"$/mu);
+    assert.match(configuration, /^ALIAS_DOMAIN="app\.example\.invalid"$/mu);
+  });
+});
+
+test('production refuses colliding canonical and redirect hosts before creating secrets', async () => {
+  await files(async (directory) => {
+    for (const alias of ['example.invalid', 'www.example.invalid']) {
+      const destination = join(directory, 'configuration');
+      const result = spawnSync(process.execPath, ['scripts/prepare-production.mjs', destination], {
+        encoding: 'utf8',
+        windowsHide: true,
+        env: {
+          ...process.env,
+          ROOT_DOMAIN: 'example.invalid',
+          APP_DOMAIN: 'www.example.invalid',
+          ALIAS_DOMAIN: alias,
+        },
+      });
+      assert.equal(result.status, 1);
+      await assert.rejects(access(destination), { code: 'ENOENT' });
+    }
+  });
+});
 
 test('container secrets load from actual files without mutating input or retaining FILE pointers', async () => {
   await files(async (directory) => {

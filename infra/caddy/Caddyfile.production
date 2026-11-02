@@ -32,6 +32,6 @@
 	}
 }
 
-{$ROOT_DOMAIN}, www.{$ROOT_DOMAIN} {
+{$ROOT_DOMAIN}, {$ALIAS_DOMAIN} {
 	redir https://{$APP_DOMAIN}{uri} 308
 }

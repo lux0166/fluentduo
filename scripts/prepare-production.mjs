@@ -43,8 +43,10 @@ async function main() {
     throw new Error('New output directory required');
   await privateDestination(destination);
   const rootDomain = host(process.env.ROOT_DOMAIN ?? 'fluentduo.tech');
-  const appDomain = host(process.env.APP_DOMAIN ?? `app.${rootDomain}`);
-  if (appDomain === rootDomain) throw new Error('App and redirect domain must differ');
+  const appDomain = host(process.env.APP_DOMAIN ?? `www.${rootDomain}`);
+  const aliasDomain = host(process.env.ALIAS_DOMAIN ?? `app.${rootDomain}`);
+  if (new Set([appDomain, rootDomain, aliasDomain]).size !== 3)
+    throw new Error('Canonical, root and alias hosts must differ');
   const database = process.env.PRODUCTION_DATABASE_NAME ?? 'fluentduo_app_prod';
   if (!/^fluentduo_[a-z0-9_]{1,40}_(?:prod|test)$/u.test(database))
     throw new Error('Dedicated database required');
@@ -112,6 +114,7 @@ async function main() {
     RELEASE_TAG: release,
     APP_DOMAIN: appDomain,
     ROOT_DOMAIN: rootDomain,
+    ALIAS_DOMAIN: aliasDomain,
     PRODUCTION_DATABASE_NAME: database,
     INITIAL_ADMIN_EMAIL: email,
     SECRETS_DIR: hostSecrets,
