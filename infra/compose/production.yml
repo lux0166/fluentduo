@@ -1,0 +1,169 @@
+name: fluentduo
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: '10m'
+    max-file: '3'
+
+x-ops-build: &ops-build
+  context: ../..
+  dockerfile: infra/production/Dockerfile
+
+services:
+  db:
+    image: postgres:17.11-bookworm
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_DB: postgres
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_admin_password
+    command:
+      [
+        'postgres',
+        '-c',
+        'log_statement=none',
+        '-c',
+        'log_min_error_statement=panic',
+        '-c',
+        'log_error_verbosity=terse',
+      ]
+    secrets: [db_admin_password]
+    volumes: [postgres_data:/var/lib/postgresql/data]
+    networks: [data]
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U postgres -d postgres']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    logging: *logging
+
+  migrate:
+    image: fluentduo-ops:${RELEASE_TAG:?Set RELEASE_TAG to the tested release}
+    build: *ops-build
+    restart: 'no'
+    command: ['migrate']
+    environment:
+      MIGRATOR_DATABASE_URL_FILE: /run/secrets/db_migrator_url
+    secrets: [db_migrator_url]
+    depends_on:
+      db: { condition: service_healthy }
+    networks: [data]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    logging: *logging
+
+  api:
+    image: fluentduo-api:${RELEASE_TAG:?Set RELEASE_TAG to the tested release}
+    build:
+      context: ../..
+      dockerfile: apps/api/Dockerfile
+    restart: unless-stopped
+    init: true
+    environment:
+      NODE_ENV: production
+      APP_HOST: 0.0.0.0
+      PORT: '3000'
+      APP_ORIGIN: https://${APP_DOMAIN:?Set APP_DOMAIN}
+      TRUST_PROXY_HOPS: '1'
+      DATABASE_URL_FILE: /run/secrets/db_runtime_url
+      CSRF_SECRET_FILE: /run/secrets/csrf_secret
+    secrets: [db_runtime_url, csrf_secret]
+    depends_on:
+      db: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
+    networks: [data, edge]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:3000/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      start_period: 10s
+      retries: 12
+    logging: *logging
+
+  web:
+    image: fluentduo-web:${RELEASE_TAG:?Set RELEASE_TAG to the tested release}
+    build:
+      context: ../..
+      dockerfile: apps/web/Dockerfile
+    restart: unless-stopped
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN:?Set APP_DOMAIN}
+      ROOT_DOMAIN: ${ROOT_DOMAIN:?Set ROOT_DOMAIN}
+    ports:
+      - '${WEB_BIND_IP:-0.0.0.0}:${HTTP_PORT:-80}:80'
+      - '${WEB_BIND_IP:-0.0.0.0}:${HTTPS_PORT:-443}:${CADDY_HTTPS_PORT:-443}'
+    volumes: [caddy_data:/data]
+    networks: [edge]
+    depends_on:
+      api: { condition: service_healthy }
+    read_only: true
+    tmpfs: [/tmp, /config]
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ['no-new-privileges:true']
+    logging: *logging
+
+  ops:
+    image: fluentduo-ops:${RELEASE_TAG:?Set RELEASE_TAG to the tested release}
+    build: *ops-build
+    profiles: [tools]
+    environment:
+      ALLOW_PRODUCTION_PROVISION: 'false'
+      PRODUCTION_DATABASE_NAME: ${PRODUCTION_DATABASE_NAME:?Set PRODUCTION_DATABASE_NAME}
+      ADMIN_DATABASE_URL_FILE: /run/secrets/db_admin_url
+      MIGRATOR_DATABASE_URL_FILE: /run/secrets/db_migrator_url
+      DATABASE_URL_FILE: /run/secrets/db_runtime_url
+      BACKUP_DATABASE_URL_FILE: /run/secrets/db_migrator_url
+      BACKUP_ENCRYPTION_KEY_FILE: /run/secrets/backup_key
+      ALLOW_ADMIN_BOOTSTRAP: 'false'
+      BOOTSTRAP_ADMIN_EMAIL: ${INITIAL_ADMIN_EMAIL:?Set INITIAL_ADMIN_EMAIL}
+      BOOTSTRAP_ADMIN_NAME: FluentDuo administrator
+      BOOTSTRAP_ADMIN_PASSWORD_FILE: /run/secrets/initial_admin_password
+    secrets: [db_admin_url, db_migrator_url, db_runtime_url, backup_key, initial_admin_password]
+    volumes: [backups:/backups]
+    depends_on:
+      db: { condition: service_healthy }
+    networks: [data]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    logging: *logging
+
+networks:
+  data: { internal: true }
+  edge: {}
+
+volumes:
+  postgres_data:
+  caddy_data:
+  backups:
+
+secrets:
+  db_admin_password:
+    file: ${SECRETS_DIR:?Set SECRETS_DIR}/db-admin-password
+  db_admin_url:
+    file: ${SECRETS_DIR:?Set SECRETS_DIR}/db-admin-url
+  db_migrator_url:
+    file: ${SECRETS_DIR:?Set SECRETS_DIR}/db-migrator-url
+  db_runtime_url:
+    file: ${SECRETS_DIR:?Set SECRETS_DIR}/db-runtime-url
+  csrf_secret:
+    file: ${SECRETS_DIR:?Set SECRETS_DIR}/csrf-secret
+  backup_key:
+    file: ${SECRETS_DIR:?Set SECRETS_DIR}/backup-key
+  initial_admin_password:
+    file: ${SECRETS_DIR:?Set SECRETS_DIR}/initial-admin-password

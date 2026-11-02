@@ -1,6 +1,12 @@
 {
   "extends": "./tsconfig.base.json",
   "compilerOptions": { "noEmit": true },
-  "include": ["apps/api/src/**/*.ts", "database/**/*.ts", "scripts/**/*.ts", "tests/**/*.ts"],
+  "include": [
+    "apps/api/src/**/*.ts",
+    "database/**/*.ts",
+    "scripts/**/*.ts",
+    "tests/**/*.ts",
+    "infra/production/**/*.ts"
+  ],
   "exclude": ["node_modules", "**/dist", ".data"]
 }

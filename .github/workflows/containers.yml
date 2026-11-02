@@ -1,0 +1,35 @@
+name: Container verification
+on:
+  push:
+    branches: [main, codex/shadcn-foundation]
+    paths:
+      - 'apps/api/**'
+      - 'apps/web/**'
+      - 'database/**'
+      - 'packages/contracts/**'
+      - 'infra/**'
+      - 'scripts/container-smoke.ts'
+      - 'scripts/prepare-production.mjs'
+      - 'package*.json'
+      - 'tsconfig*.json'
+      - '.npmrc'
+      - '.dockerignore'
+      - '.github/workflows/containers.yml'
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  container-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci
+      - run: npm run repo:check
+      - run: npm exec -w @fluentduo/web -- playwright install --with-deps chromium
+      - run: npm run containers:smoke

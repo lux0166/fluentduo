@@ -12,3 +12,14 @@ BaoCao
 **/*.md
 **/*.docx
 coverage
+baocaothuchien
+test-results
+playwright-report
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx
+**/*.dump
+**/*.backup
+**/*.encrypted
+**/*.enc
