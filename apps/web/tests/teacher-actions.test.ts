@@ -330,7 +330,9 @@ test('HTTP fixture: a delayed content refresh blocks publication until the edite
   await expect(publish).toBeEnabled();
   await expect(page.locator(`[data-content-id="${contentId}"]`)).toContainText('Bài đã sửa');
   await publish.click();
-  await expect(page.locator('[data-content-id]').getByText('Đã công bố', { exact: true })).toBeVisible();
+  await expect(
+    page.locator('[data-content-id]').getByText('Đã công bố', { exact: true }),
+  ).toBeVisible();
   expect(api.calls.filter((call) => call.path.endsWith('/publications'))).toHaveLength(1);
 });
 
