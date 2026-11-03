@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import {
@@ -10,7 +10,9 @@ import {
 } from '@/components/live/action-form';
 import { useLiveData } from '@/lib/http/use-api-data';
 import { list, number, record, string } from './live-model';
-import type { Workspace, Content, ContentState } from './live-model';
+import type { Workspace, Content } from './live-model';
+import { ContentCatalogue, ContentPicker, parseContentDetail } from './content-catalogue';
+import { Button } from '@/components/ui/button';
 import { ContentRevisionActions } from './teacher-actions/public';
 
 const parseSources = (input: unknown) =>
@@ -126,20 +128,27 @@ export function ObservationForm({
 export function ContentForm({
   workspace,
   reload,
-  content,
+  revision,
 }: {
   workspace: Workspace;
   reload: () => void;
-  content: ContentState;
+  revision: number;
 }) {
+  const [opened, setOpened] = useState(false);
+  const [createdId, setCreatedId] = useState<string | null>(null);
+  const created = useLiveData(
+    createdId ? `/learning-content/${createdId}` : null,
+    parseContentDetail,
+    revision,
+  );
   return (
     <Panel title="Nội dung luyện tập">
       <ActionForm
         label="Tạo nội dung nháp"
         onSuccess={reload}
         disabled={!workspace.criteria.length}
-        action={(form, send) =>
-          send('POST', '/learning-content', {
+        action={async (form, send) => {
+          const result = await send('POST', '/learning-content', {
             competency_code: textValue(form, 'competency_code'),
             title: textValue(form, 'title'),
             prompt: textValue(form, 'prompt'),
@@ -148,8 +157,11 @@ export function ContentForm({
             explanation: textValue(form, 'explanation'),
             support_level: textValue(form, 'support_level'),
             estimated_minutes: intValue(form, 'estimated_minutes', 1, 60),
-          })
-        }
+          });
+          setCreatedId(parseContentDetail(result).id);
+          setOpened(true);
+          return result;
+        }}
       >
         <SelectField name="competency_code" label="Năng lực">
           <EmptyOption />
@@ -182,16 +194,32 @@ export function ContentForm({
           value="5"
         />
       </ActionForm>
-      {content.error && <p role="alert">{content.error}</p>}
-      <div className="mt-5 flex flex-col gap-3">
-        {content.data?.map((c) => (
-          <div key={c.id} data-content-id={c.id} className="rounded-lg border p-3">
-            <p className="mb-2 font-medium">{c.title}</p>
-            <ContentActions content={c} reload={reload} />
-            <ContentRevisionActions content={c} reload={reload} />
-          </div>
-        ))}
-      </div>
+      <Button type="button" variant="outline" className="my-4" onClick={() => setOpened(true)}>
+        Mở kho bài luyện
+      </Button>
+      {opened && (
+        <ContentCatalogue revision={revision} filterable>
+          {(items) => (
+            <div className="mt-5 flex flex-col gap-3">
+              {created.error && <p role="alert">{created.error}</p>}
+              {created.data && !items.some((item) => item.id === created.data?.id) && (
+                <div data-content-id={created.data.id} className="rounded-lg border p-3">
+                  <p className="mb-2 font-medium">{created.data.title}</p>
+                  <ContentActions content={created.data} reload={reload} />
+                  <ContentRevisionActions content={created.data} reload={reload} />
+                </div>
+              )}
+              {items.map((c) => (
+                <div key={c.id} data-content-id={c.id} className="rounded-lg border p-3">
+                  <p className="mb-2 font-medium">{c.title}</p>
+                  <ContentActions content={c} reload={reload} />
+                  <ContentRevisionActions content={c} reload={reload} />
+                </div>
+              ))}
+            </div>
+          )}
+        </ContentCatalogue>
+      )}
     </Panel>
   );
 }
@@ -226,12 +254,12 @@ export function LearnerErrorForm({
   workspace,
   reload,
   revision,
-  content,
+  contentRevision,
 }: {
   workspace: Workspace;
   reload: () => void;
   revision: number;
-  content: ContentState;
+  contentRevision: number;
 }) {
   const assignments = useLiveData(
     `/assignments?enrollment_id=${workspace.enrollmentId}&limit=100`,
@@ -245,13 +273,15 @@ export function LearnerErrorForm({
     parseSubmission,
     revision,
   );
-  const eligible = content.data?.filter((c) => c.status === 'published') ?? [];
+  const [chosen, setChosen] = useState<Content | null>(null);
+  const sourceSelectId = useId();
   return (
     <Panel title="Ghi nhận lỗi cần ôn">
       {assignments.error && <p role="alert">{assignments.error}</p>}
-      <label className="mb-3 flex flex-col gap-1.5 text-sm font-medium">
-        Bài tập nguồn
+      <div className="mb-3 flex flex-col gap-1.5 text-sm font-medium">
+        <label htmlFor={sourceSelectId}>Bài tập nguồn</label>
         <select
+          id={sourceSelectId}
           value={selected}
           onChange={(event) => setSelected(event.target.value)}
           className="min-h-11 w-full rounded-lg border bg-background px-2"
@@ -263,19 +293,20 @@ export function LearnerErrorForm({
             </option>
           ))}
         </select>
-      </label>
+      </div>
       {submission.loading && <p role="status">Đang tải bài nộp…</p>}
       {submission.error && <p role="alert">{submission.error}</p>}
       {submission.data && !submission.data.reviewed && <p>Bài nộp chưa được chấm.</p>}
       <ActionForm
         label="Lưu lỗi và giao bài ôn"
         onSuccess={reload}
-        disabled={!submission.data?.reviewed || !eligible.length}
+        disabled={!submission.data?.reviewed}
         action={(form, send) => {
           const source = submission.data;
           if (!source?.reviewed) throw new Error('Cần bài nộp đã được chấm.');
-          const item = eligible.find((c) => c.id === textValue(form, 'content_id'));
-          if (!item) throw new Error('Cần chọn bài luyện đã công bố.');
+          const item = chosen;
+          if (!item || item.id !== textValue(form, 'content_id') || item.status !== 'published')
+            throw new Error('Cần chọn bài luyện đã công bố.');
           return send(
             'POST',
             `/enrollments/${workspace.enrollmentId}/learning-errors`,
@@ -294,14 +325,13 @@ export function LearnerErrorForm({
       >
         <TextField name="excerpt" label="Lỗi được ghi nhận" />
         <TextField name="correction" label="Cách sửa và điều cần luyện" />
-        <SelectField name="content_id" label="Bài luyện đã công bố">
-          <EmptyOption />
-          {eligible.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.title}
-            </option>
-          ))}
-        </SelectField>
+        <ContentPicker
+          name="content_id"
+          label="Bài luyện đã công bố"
+          status="published"
+          revision={contentRevision}
+          onSelect={setChosen}
+        />
       </ActionForm>
     </Panel>
   );

@@ -7,7 +7,7 @@ import { useLiveData } from '@/lib/http/use-api-data';
 import { usePageCursor } from '@/lib/http/use-page-cursor';
 import { useConfirmDiscard } from '@/lib/forms/unsaved-context';
 import { parseWorkspace } from '../live-model';
-import type { ContentState, Workspace } from '../live-model';
+import type { Workspace } from '../live-model';
 import { parseCycles, parsePublishedIds } from './improvement-model';
 import { ImprovementCycleView } from './improvement-cycle';
 import { StartImprovement } from './start-improvement';
@@ -16,7 +16,6 @@ interface ImprovementPanelProps {
   workspace: Workspace;
   mentor: boolean;
   revision: number;
-  content: ContentState;
   reload: () => void;
   onChange?: (kind: 'tasks' | 'evidence' | 'cycle') => void;
 }
@@ -38,7 +37,6 @@ function ImprovementContent({
   workspace,
   mentor,
   revision,
-  content,
   reload,
   onChange,
 }: ImprovementPanelProps) {
@@ -99,22 +97,19 @@ function ImprovementContent({
         {mentor && (
           <>
             <DataStatus
-              loading={published.loading || evidence.loading || content.loading}
-              error={published.error || evidence.error || content.error}
+              loading={published.loading || evidence.loading}
+              error={published.error || evidence.error}
               reload={reload}
             />
             {!published.loading &&
               !evidence.loading &&
-              !content.loading &&
               !published.error &&
               !evidence.error &&
-              !content.error &&
               (source ? (
                 <div className="self-start">
                   <StartImprovement
                     key={source.plan?.id ?? 'none'}
                     workspace={source}
-                    content={content.data ?? []}
                     reload={() => changed('tasks')}
                     draftScope={scope}
                   />

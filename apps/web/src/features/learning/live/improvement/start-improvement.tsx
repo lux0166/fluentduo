@@ -5,15 +5,14 @@ import { SelectField, TextField, instantValue, textValue } from '@/components/li
 import type { Content, Workspace } from '../live-model';
 import { localTime } from '../live-model';
 import { outcomeLabels } from './improvement-model';
+import { ContentPicker } from '../content-catalogue';
 
 export function StartImprovement({
   workspace,
-  content,
   reload,
   draftScope,
 }: {
   workspace: Workspace;
-  content: Content[];
   reload: () => void;
   draftScope: RefObject<HTMLElement | null>;
 }) {
@@ -24,12 +23,7 @@ export function StartImprovement({
   );
   const [selected, setSelected] = useState('');
   const baseline = baselines.find((item) => item.observation.id === selected);
-  const guided = content.filter(
-    (item) =>
-      item.status === 'published' &&
-      item.supportLevel === 'guided' &&
-      item.code === baseline?.criterion.code,
-  );
+  const [chosen, setChosen] = useState<Content | null>(null);
   if (!baselines.length)
     return <p>Chưa có quan sát hợp lệ cần luyện thêm trên lộ trình đang học.</p>;
   return (
@@ -38,13 +32,23 @@ export function StartImprovement({
       description="Chọn bằng chứng ban đầu và một bài luyện có hướng dẫn. Bài luyện sẽ được giao cho học viên."
       onSuccess={reload}
       draftScope={draftScope}
+      onOpenChange={(open) => {
+        if (open) {
+          setSelected('');
+          setChosen(null);
+        }
+      }}
       action={(form, send) => {
         const observationId = textValue(form, 'baseline_observation_id'),
           contentId = textValue(form, 'practice_content_id');
         const before = baselines.find((item) => item.observation.id === observationId);
         if (
           !before ||
-          !guided.some((item) => item.id === contentId && item.code === before.criterion.code)
+          !chosen ||
+          chosen.id !== contentId ||
+          chosen.code !== before.criterion.code ||
+          chosen.status !== 'published' ||
+          chosen.supportLevel !== 'guided'
         )
           throw new Error('Chọn bằng chứng và bài luyện cùng năng lực.');
         return send(
@@ -80,16 +84,17 @@ export function StartImprovement({
           ))}
         </SelectField>
         {baseline && <p className="whitespace-pre-wrap text-sm">{baseline.observation.reason}</p>}
-        <SelectField name="practice_content_id" label="Bài luyện có hướng dẫn">
-          <option value="">Chọn bài luyện</option>
-          {guided.map((item) => (
-            <option key={item.id} value={item.id}>
-              {item.title}
-            </option>
-          ))}
-        </SelectField>
-        {baseline && !guided.length && (
-          <p>Chưa có bài luyện có hướng dẫn đã công bố cho năng lực này.</p>
+        {baseline && (
+          <ContentPicker
+            key={baseline.criterion.code}
+            name="practice_content_id"
+            label="Bài luyện có hướng dẫn"
+            code={baseline.criterion.code}
+            status="published"
+            supportLevel="guided"
+            revision={0}
+            onSelect={setChosen}
+          />
         )}
       </div>
       <TextField name="due_at" label="Hạn bài luyện (giờ Việt Nam)" type="datetime-local" />

@@ -8,6 +8,7 @@ import { AppError, checkVersion, required } from '../../../shared/errors/app-err
 import { Idempotency } from '../../../shared/idempotency/idempotency';
 import { appendAudit } from '../../audit/audit.public';
 import { ContentRepository } from './content.repository';
+import type { LearningContent } from './content.repository';
 import type { ContentInput, ContentEdit, ContentQuery } from './content.contract';
 @Injectable()
 export class ContentService {
@@ -20,19 +21,31 @@ export class ContentService {
   ) {}
   async list(actor: Actor, input: ContentQuery) {
     requireRole(actor, 'teacher', 'admin');
-    const scope = `learning-content:${actor.id}:${input.competency_code ?? ''}`;
+    const scope =
+      !input.q && !input.status && !input.support_level
+        ? `learning-content:${actor.id}:${input.competency_code ?? ''}`
+        : JSON.stringify([
+            'learning-content',
+            actor.id,
+            input.competency_code ?? '',
+            input.q ?? '',
+            input.status ?? '',
+            input.support_level ?? '',
+          ]);
     const cursor = this.pagination.read(input.cursor, scope);
-    const rows = await this.repo.list(
-      this.db,
-      actor.id,
-      input.competency_code,
-      input.limit + 1,
-      cursor,
-    );
-    const redacted = rows.map((row) =>
-      row.author_id === actor.id ? row : { ...row, correct_index: null, explanation: null },
-    );
+    const rows = await this.repo.list(this.db, actor.id, input, input.limit + 1, cursor);
+    const redacted = rows.map((row) => this.response(actor, row));
     return this.pagination.page(redacted, input.limit, scope);
+  }
+  async detail(actor: Actor, id: string) {
+    requireRole(actor, 'teacher', 'admin');
+    const row = required(await this.repo.find(this.db, id));
+    if (row.author_id !== actor.id && row.status !== 'published')
+      throw new AppError(404, 'NOT_FOUND');
+    return this.response(actor, row);
+  }
+  private response(actor: Actor, row: LearningContent) {
+    return row.author_id === actor.id ? row : { ...row, correct_index: null, explanation: null };
   }
   async create(actor: Actor, input: ContentInput) {
     requireRole(actor, 'teacher');

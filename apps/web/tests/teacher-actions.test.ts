@@ -236,6 +236,7 @@ test('HTTP fixture: own content draft is edited by version and retired after pub
     return undefined;
   });
   await page.goto(`/teach/${ids.enrollment}`);
+  await page.getByRole('button', { name: 'Mở kho bài luyện', exact: true }).click();
   await page.getByRole('button', { name: 'Sửa bài luyện nháp', exact: true }).click();
   const edit = page.getByRole('dialog', { name: 'Lưu bài luyện nháp', exact: true });
   await edit.getByLabel('Tên bài luyện', { exact: true }).fill('Kể lại công việc đã hoàn thành');
@@ -271,6 +272,7 @@ test('HTTP fixture: another author content stays read-only without exposing its 
       : undefined,
   );
   await page.goto(`/teach/${ids.enrollment}`);
+  await page.getByRole('button', { name: 'Mở kho bài luyện', exact: true }).click();
   await expect(page.getByRole('paragraph').filter({ hasText: /^Kể lại dự án$/ })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Sửa bài luyện nháp', exact: true })).toHaveCount(
     0,
@@ -282,4 +284,105 @@ test('HTTP fixture: another author content stays read-only without exposing its 
   expect(
     api.calls.filter((call) => call.path.startsWith('/learning-content/') && call.method !== 'GET'),
   ).toHaveLength(0);
+});
+
+test('HTTP fixture: catalogue opens on demand, reads one page at a time and searches without submitting the content draft', async ({
+  page,
+}) => {
+  const otherId = '90000000-0000-4000-8000-000000000002';
+  const api = await teacherApi(page, (call) => {
+    if (call.path === '/learning-content') {
+      expect(call.query.get('limit')).toBe('20');
+      if (call.query.get('q')) return { body: pageOf([]) };
+      return {
+        body: call.query.has('cursor')
+          ? pageOf([{ ...content, id: otherId, title: 'Bài trang sau' }])
+          : { items: [content], next_cursor: 'second' },
+      };
+    }
+    return undefined;
+  });
+  await page.goto(`/teach/${ids.enrollment}`);
+  await expect(
+    page.getByRole('heading', { name: 'Nội dung luyện tập', exact: true }),
+  ).toBeVisible();
+  expect(api.calls.filter((c) => c.path === '/learning-content')).toHaveLength(0);
+  await page.getByRole('button', { name: 'Mở kho bài luyện', exact: true }).click();
+  await expect(page.locator(`[data-content-id="${contentId}"]`)).toBeVisible();
+  expect(api.calls.filter((c) => c.path === '/learning-content')).toHaveLength(1);
+  const section = page
+    .getByRole('heading', { name: 'Nội dung luyện tập', exact: true })
+    .locator('..')
+    .locator('..')
+    .locator('..');
+  await section.getByRole('button', { name: 'Trang sau', exact: true }).click();
+  await expect(page.locator(`[data-content-id="${otherId}"]`)).toBeVisible();
+  expect(api.calls.filter((c) => c.path === '/learning-content')).toHaveLength(2);
+  await section.getByLabel('Tìm tên bài luyện', { exact: true }).fill('  %_ literal  ');
+  await section.getByLabel('Tìm tên bài luyện', { exact: true }).press('Enter');
+  await expect(section.getByText('Không có bài luyện phù hợp.', { exact: true })).toBeVisible();
+  const reads = api.calls.filter((c) => c.path === '/learning-content');
+  expect(reads).toHaveLength(3);
+  expect(reads.at(-1)?.query.get('q')).toBe('%_ literal');
+  expect(reads.at(-1)?.query.has('cursor')).toBe(false);
+  expect(api.calls.some((c) => c.method !== 'GET' && c.path.startsWith('/learning-content'))).toBe(
+    false,
+  );
+});
+
+test('HTTP fixture: a chosen published exercise and error draft survive paging, search, and a failed submission', async ({
+  page,
+}) => {
+  const sourceId = '91000000-0000-4000-8000-000000000001';
+  const submissionId = '92000000-0000-4000-8000-000000000001';
+  let attempts = 0;
+  const keys: (string | undefined)[] = [];
+  const api = await teacherApi(page, (call) => {
+    if (call.path === '/assignments')
+      return { body: pageOf([{ id: sourceId, title: 'Nguồn đã chấm' }]) };
+    if (call.path === `/assignments/${sourceId}/submission`)
+      return { body: { id: submissionId, version: 3, reviewed_at: '2026-11-02T12:00:00Z' } };
+    if (call.path === '/learning-content') {
+      expect(call.query.get('status')).toBe('published');
+      if (call.query.has('q') || call.query.has('cursor')) return { body: pageOf([]) };
+      return { body: { items: [{ ...content, status: 'published' }], next_cursor: 'second' } };
+    }
+    if (call.path.endsWith('/learning-errors') && call.method === 'POST') {
+      attempts++;
+      keys.push(call.key);
+      expect(call.body).toMatchObject({
+        content_id: contentId,
+        source_id: submissionId,
+        source_version: 3,
+        competency_code: 'past_project',
+        excerpt: 'I builded',
+        correction: 'Use built',
+      });
+      return attempts === 1
+        ? { status: 503, body: { code: 'REQUEST_FAILED' } }
+        : { status: 201, body: { id: sourceId } };
+    }
+    return undefined;
+  });
+  await page.goto(`/teach/${ids.enrollment}`);
+  await page.getByLabel('Bài tập nguồn', { exact: true }).selectOption(sourceId);
+  await page.getByLabel('Lỗi được ghi nhận', { exact: true }).fill('I builded');
+  await page.getByLabel('Cách sửa và điều cần luyện', { exact: true }).fill('Use built');
+  await page.getByRole('button', { name: 'Chọn bài luyện đã công bố', exact: true }).click();
+  await page.getByLabel('Bài luyện đã công bố', { exact: true }).selectOption(contentId);
+  const picker = page.getByRole('group', { name: 'Bài luyện đã công bố', exact: true });
+  await picker.getByRole('button', { name: 'Trang sau', exact: true }).click();
+  await expect(page.getByLabel('Bài luyện đã công bố', { exact: true })).toHaveValue(contentId);
+  await picker.getByLabel('Tìm tên bài luyện', { exact: true }).fill('Không tìm thấy');
+  await picker.getByRole('button', { name: 'Tìm bài luyện', exact: true }).click();
+  await expect(picker.getByText('Không có bài luyện phù hợp.', { exact: true })).toBeVisible();
+  expect(attempts).toBe(0);
+  await page.getByRole('button', { name: 'Lưu lỗi và giao bài ôn', exact: true }).click();
+  await expect(page.getByLabel('Lỗi được ghi nhận', { exact: true })).toHaveValue('I builded');
+  await expect(page.getByLabel('Bài luyện đã công bố', { exact: true })).toHaveValue(contentId);
+  await page.getByRole('button', { name: 'Lưu lỗi và giao bài ôn', exact: true }).click();
+  await expect.poll(() => attempts).toBe(2);
+  expect(keys[0]).toBeTruthy();
+  expect(keys[1]).toBe(keys[0]);
+  expect(api.unexpected.filter((path) => path.includes('learning-content'))).toEqual([]);
 });

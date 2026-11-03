@@ -1110,7 +1110,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        get: operations["ContentController_detail"];
         put?: never;
         post?: never;
         delete?: never;
@@ -6715,6 +6715,9 @@ export interface operations {
                 limit?: number;
                 cursor?: string;
                 competency_code?: string;
+                q?: string;
+                status?: "draft" | "published" | "retired";
+                support_level?: "diagnostic" | "guided" | "independent";
             };
             header?: never;
             path?: never;
@@ -6790,6 +6793,54 @@ export interface operations {
         };
         responses: {
             201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        author_id: string;
+                        competency_code: string;
+                        title: string;
+                        prompt: string;
+                        options: string[];
+                        correct_index: number | null;
+                        explanation: string | null;
+                        /** @enum {string} */
+                        support_level: "diagnostic" | "guided" | "independent";
+                        estimated_minutes: number;
+                        /** @enum {string} */
+                        status: "draft" | "published" | "retired";
+                        version: number;
+                        /** Format: date-time */
+                        created_at: string;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    ContentController_detail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };

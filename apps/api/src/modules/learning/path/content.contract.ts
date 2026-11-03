@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { id, instant, pageInput, text, version } from '../../../bootstrap/input';
+import { id, instant, pageInput, searchText, text, version } from '../../../bootstrap/input';
 export const competencyCode = z.string().regex(/^[a-z][a-z0-9_]{1,63}$/);
 export const contentInput = z
   .object({
@@ -21,7 +21,12 @@ export const contentInput = z
 export const contentEdit = contentInput.safeExtend({ version });
 export const contentAction = z.object({ version }).strict();
 export const contentQuery = pageInput
-  .extend({ competency_code: competencyCode.optional() })
+  .extend({
+    competency_code: competencyCode.optional(),
+    q: searchText.optional(),
+    status: z.enum(['draft', 'published', 'retired']).optional(),
+    support_level: z.enum(['diagnostic', 'guided', 'independent']).optional(),
+  })
   .strict();
 export const contentOutput = z
   .object({

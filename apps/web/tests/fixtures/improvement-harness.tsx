@@ -6,7 +6,7 @@ import { SessionContext } from '../../src/lib/auth/session-context';
 import { parseUser } from '../../src/lib/auth/session-user';
 import { useLiveData } from '../../src/lib/http/use-api-data';
 import { ImprovementPanel } from '../../src/features/learning/live/improvement/public';
-import { parseWorkspace, parseContent } from '../../src/features/learning/live/live-model';
+import { parseWorkspace } from '../../src/features/learning/live/live-model';
 import '../../src/app/styles.css';
 
 const enrollmentId = '20000000-0000-4000-8000-000000000001';
@@ -19,7 +19,6 @@ function Fixture() {
     parseWorkspace,
     revision,
   );
-  const content = useLiveData(mentor ? '/learning-content?limit=100' : null, parseContent);
   const reload = () => setRevision((value) => value + 1);
   return (
     <main className="mx-auto flex max-w-4xl flex-col gap-5 p-5">
@@ -34,7 +33,6 @@ function Fixture() {
             workspace={workspace.data}
             mentor={mentor}
             revision={revision}
-            content={content}
             reload={reload}
           />
         </SessionContext>

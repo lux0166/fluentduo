@@ -251,11 +251,6 @@ export interface Content {
   prompt: string;
   options: string[];
 }
-export interface ContentState {
-  data: Content[] | null;
-  error: string;
-  loading: boolean;
-}
 export function parseContent(input: unknown): Content[] {
   return list(record(input)['items']).map((input) => {
     const r = record(input);

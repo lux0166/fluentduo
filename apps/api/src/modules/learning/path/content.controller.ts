@@ -36,6 +36,11 @@ export class ContentController {
   list(@Req() req: AuthRequest, @Query() query: unknown) {
     return this.content.list(actorFrom(req), parse(contentQuery, query));
   }
+  @Get(':id')
+  @ApiOutput(contentOutput)
+  detail(@Req() req: AuthRequest, @Param('id') raw: string) {
+    return this.content.detail(actorFrom(req), parse(id, raw));
+  }
   @Post()
   @ApiInput(contentInput)
   @ApiOutput(contentOutput, 201)

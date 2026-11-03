@@ -1,0 +1,3 @@
+services:
+  api:
+    image: fluentduo-api:${API_RELEASE_TAG:?Set API_RELEASE_TAG to the verified API artifact release}

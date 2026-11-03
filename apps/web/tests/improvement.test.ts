@@ -138,11 +138,20 @@ async function fixture(page: Page, options: FixtureOptions = {}) {
       return { body: workspace(false, [...observations, ...after]) };
     if (call.path === '/learning-content')
       return {
-        body: pageOf([
-          content(guidedId),
-          content(independentId, 'independent'),
-          content('85000000-0000-4000-8000-000000000003', 'guided', 'other_draft'),
-        ]),
+        body: pageOf(
+          [
+            content(guidedId),
+            content(independentId, 'independent'),
+            content('85000000-0000-4000-8000-000000000003', 'guided', 'other_draft'),
+          ].filter(
+            (item) =>
+              (!call.query.get('support_level') ||
+                item.support_level === call.query.get('support_level')) &&
+              (!call.query.get('status') || item.status === call.query.get('status')) &&
+              (!call.query.get('competency_code') ||
+                item.competency_code === call.query.get('competency_code')),
+          ),
+        ),
       };
     if (call.path.endsWith('/improvement-cycles') && call.method === 'GET')
       return {
@@ -317,6 +326,7 @@ test('HTTP fixture: start uses the published evidence behind a draft, guided con
   await region(page).getByRole('button', { name: 'Mở đợt cải thiện', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Mở đợt cải thiện', exact: true });
   await dialog.getByLabel('Bằng chứng ban đầu').selectOption(beforeId);
+  await dialog.getByRole('button', { name: 'Chọn bài luyện có hướng dẫn', exact: true }).click();
   await expect(dialog.getByLabel('Bài luyện có hướng dẫn').locator('option')).toHaveCount(2);
   await dialog.getByLabel('Bài luyện có hướng dẫn').selectOption(guidedId);
   await dialog.getByLabel('Hạn bài luyện (giờ Việt Nam)').fill('2026-11-10T19:00');

@@ -21,6 +21,7 @@ export function ActionDialog({
   action,
   onSuccess,
   draftScope,
+  onOpenChange,
 }: {
   title: string;
   description: string;
@@ -29,6 +30,7 @@ export function ActionDialog({
   action: (form: FormData, send: Send) => Promise<unknown>;
   onSuccess: () => void;
   draftScope?: RefObject<HTMLElement | null>;
+  onOpenChange?: (open: boolean) => void;
 }) {
   const content = useRef<HTMLDivElement>(null),
     confirmDiscard = useConfirmDiscard();
@@ -39,8 +41,14 @@ export function ActionDialog({
       open={open}
       onOpenChange={(value) => {
         if (!pending) {
-          if (value) setOpen(true);
-          else confirmDiscard(() => setOpen(false), content.current);
+          if (value) {
+            setOpen(true);
+            onOpenChange?.(true);
+          } else
+            confirmDiscard(() => {
+              setOpen(false);
+              onOpenChange?.(false);
+            }, content.current);
         }
       }}
     >
@@ -68,6 +76,7 @@ export function ActionDialog({
           onSuccess={() => {
             onSuccess();
             setOpen(false);
+            onOpenChange?.(false);
           }}
         >
           {children}

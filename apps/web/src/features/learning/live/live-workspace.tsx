@@ -15,7 +15,6 @@ import { ImprovementPanel } from './improvement/public';
 import { ActionForm } from '@/components/live/action-form';
 import {
   localTime,
-  parseContent,
   parseErrors,
   parseToday,
   parseWorkspace,
@@ -56,7 +55,6 @@ export function LiveWorkspace({
   };
   const reloadContent = () => {
     setContentRevision((value) => value + 1);
-    reload();
   };
   const titleRef = useRef<HTMLHeadingElement>(null);
   const focusedEnrollment = useRef<string | null>(null);
@@ -76,12 +74,6 @@ export function LiveWorkspace({
     `/enrollments/${enrollmentId}/learning-errors?limit=100`,
     parseErrors,
     revision,
-    true,
-  );
-  const content = useLiveData(
-    mentor ? '/learning-content?limit=100' : null,
-    parseContent,
-    contentRevision,
     true,
   );
   const history = useLiveData(
@@ -146,7 +138,16 @@ export function LiveWorkspace({
         </div>
         <Button
           variant="outline"
-          onClick={() => confirmDiscard(reloadContent, draftScope.current, { retainDrafts: true })}
+          onClick={() =>
+            confirmDiscard(
+              () => {
+                reloadContent();
+                reload();
+              },
+              draftScope.current,
+              { retainDrafts: true },
+            )
+          }
         >
           Tải lại
         </Button>
@@ -198,7 +199,6 @@ export function LiveWorkspace({
         workspace={data}
         mentor={mentor}
         revision={revision}
-        content={content}
         reload={reload}
         onChange={(kind) => {
           if (kind === 'evidence') reload();
@@ -308,7 +308,7 @@ export function LiveWorkspace({
             draftScope={draftScope}
             workspace={data}
             mentor={mentor}
-            content={content}
+            contentRevision={contentRevision}
             reload={reload}
           />
         </CardContent>
@@ -370,12 +370,12 @@ export function LiveWorkspace({
             </CardContent>
           </Card>
           <ObservationForm workspace={data} reload={reload} revision={revision} />
-          <ContentForm workspace={data} reload={reloadContent} content={content} />
+          <ContentForm workspace={data} reload={reloadContent} revision={contentRevision} />
           <LearnerErrorForm
             workspace={data}
             reload={reload}
             revision={revision}
-            content={content}
+            contentRevision={contentRevision}
           />
         </div>
       )}

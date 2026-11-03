@@ -164,6 +164,7 @@ test.describe('live learning integration with real API and PostgreSQL fixture', 
     await expect(
       task.getByRole('heading', { name: 'Bài tập dự kiến giao', exact: true }),
     ).toBeVisible();
+    await task.getByRole('button', { name: 'Xem bài dự kiến', exact: true }).click();
     await expect(task.getByText('Choose the correct past tense', { exact: true })).toBeVisible();
     await expect(task.getByRole('listitem').filter({ hasText: 'I built it' })).toBeVisible();
     await task.getByText(/^Bằng chứng của đề xuất/).click();

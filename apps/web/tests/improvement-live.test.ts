@@ -68,6 +68,7 @@ test.describe('improvement cycle through real HTTPS API and PostgreSQL', () => {
       await panel.getByRole('button', { name: 'Mở đợt cải thiện', exact: true }).click();
       const start = page.getByRole('dialog', { name: 'Mở đợt cải thiện', exact: true });
       await start.getByLabel('Bằng chứng ban đầu').selectOption(f.beforeId);
+      await start.getByRole('button', { name: 'Chọn bài luyện có hướng dẫn', exact: true }).click();
       await start.getByLabel('Bài luyện có hướng dẫn').selectOption(f.guidedId);
       await start.getByLabel('Hạn bài luyện (giờ Việt Nam)').fill(deadline());
       await start

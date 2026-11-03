@@ -1,0 +1,8 @@
+ARG API_RUNTIME_BASE
+FROM ${API_RUNTIME_BASE}
+ARG SOURCE_SHA
+LABEL org.opencontainers.image.revision=${SOURCE_SHA}
+USER root
+RUN rm -rf /app/apps/api/dist
+COPY dist/ /app/apps/api/dist/
+USER node

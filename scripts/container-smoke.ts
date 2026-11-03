@@ -277,6 +277,30 @@ async function main() {
     /Admin bootstrap refused or failed/u,
   );
   compose(['up', '--detach', '--wait', 'api', 'web']);
+  checkpoint('compiled-api-artifact');
+  const apiArtifact = join(directory, 'api-artifact');
+  await mkdir(apiArtifact);
+  compose(['cp', 'api:/app/apps/api/dist', join(apiArtifact, 'dist')]);
+  const releaseSha = command('git', ['rev-parse', 'HEAD']).trim();
+  const artifactTag = `${releaseSha}-artifact`;
+  command('docker', [
+    'build',
+    '--network',
+    'none',
+    '--file',
+    'infra/production/Dockerfile.api-artifact',
+    '--build-arg',
+    `API_RUNTIME_BASE=fluentduo-api:${releaseSha}`,
+    '--build-arg',
+    `SOURCE_SHA=${releaseSha}`,
+    '--tag',
+    `fluentduo-api:${artifactTag}`,
+    apiArtifact,
+  ]);
+  process.env['API_RELEASE_TAG'] = artifactTag;
+  composeArgs.push('-f', resolve('infra/compose/api-release.yml'));
+  compose(['up', '--detach', '--wait', '--no-deps', '--no-build', '--force-recreate', 'api']);
+  compose(['up', '--detach', '--wait', '--no-deps', '--no-build', '--force-recreate', 'web']);
   const imageSizes = compose(['images', '--format', 'json']);
   console.log(JSON.stringify({ operation: 'images_built', image_sizes: imageSizes }));
   checkpoint('https-readiness');
@@ -384,6 +408,13 @@ async function main() {
   const student = await actor('student');
   const otherStudent = await actor('student');
   const teacher = await actor('teacher');
+  await expected(student.session, 'GET', `/api/v1/learning-content/${randomUUID()}`, 403);
+  await expected(
+    admin,
+    'GET',
+    '/api/v1/learning-content?q=missing&status=draft&support_level=guided&limit=20',
+    200,
+  );
   const course = record.parse(await expected(admin, 'POST', '/api/v1/courses', 201, courseInput));
   const enrollment = record.parse(
     await expected(admin, 'POST', '/api/v1/enrollments', 201, {

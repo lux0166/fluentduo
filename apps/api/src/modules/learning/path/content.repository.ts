@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import type { SqlClient } from '../../../shared/database/database';
-import type { ContentInput } from './content.contract';
+import type { ContentInput, ContentQuery } from './content.contract';
 export interface LearningContent extends ContentInput {
   id: string;
   author_id: string;
@@ -73,7 +73,7 @@ export class ContentRepository {
   async list(
     sql: SqlClient,
     actorId: string,
-    code: string | undefined,
+    filters: Pick<ContentQuery, 'competency_code' | 'q' | 'status' | 'support_level'>,
     limit: number,
     cursor: { id: string; created_at: string } | null,
   ) {
@@ -81,8 +81,21 @@ export class ContentRepository {
       await sql.query<LearningContent>(
         `SELECT ${CONTENT_COLUMNS} FROM learning_content
       WHERE (author_id=$1 OR status='published') AND ($2::text IS NULL OR competency_code=$2)
-      AND ($3::timestamptz IS NULL OR (created_at,id)<($3,$4::uuid)) ORDER BY created_at DESC,id DESC LIMIT $5`,
-        [actorId, code ?? null, cursor?.created_at ?? null, cursor?.id ?? null, limit],
+      AND ($3::timestamptz IS NULL OR (created_at,id)<($3,$4::uuid))
+      AND ($6::text IS NULL OR position(lower($6) in lower(title))>0)
+      AND ($7::text IS NULL OR status=$7)
+      AND ($8::text IS NULL OR support_level=$8)
+      ORDER BY created_at DESC,id DESC LIMIT $5`,
+        [
+          actorId,
+          filters.competency_code ?? null,
+          cursor?.created_at ?? null,
+          cursor?.id ?? null,
+          limit,
+          filters.q ?? null,
+          filters.status ?? null,
+          filters.support_level ?? null,
+        ],
       )
     ).rows;
   }
