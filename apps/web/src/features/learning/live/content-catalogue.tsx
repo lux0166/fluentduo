@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react';
+import { useCallback, useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -51,11 +51,12 @@ export function ContentCatalogue({
   if (code) params.set('competency_code', code);
   if (status || statusFilter) params.set('status', status ?? statusFilter);
   if (supportLevel || supportFilter) params.set('support_level', supportLevel ?? supportFilter);
-  const data = useLiveData(
-    `/learning-content?${params}${page.query}`,
-    parsePage,
-    revision + localRevision,
+  const readRevision = revision + localRevision;
+  const parse = useCallback(
+    (input: unknown) => ({ ...parsePage(input), sourceRevision: readRevision }),
+    [readRevision],
   );
+  const data = useLiveData(`/learning-content?${params}${page.query}`, parse, readRevision);
   const search = () =>
     confirm(() => {
       page.reset();
@@ -127,7 +128,10 @@ export function ContentCatalogue({
         Tìm bài luyện
       </Button>
       <DataStatus {...data} reload={() => setLocalRevision((n) => n + 1)} />
-      {children(data.data?.items ?? [], data.loading || Boolean(data.error))}
+      {children(
+        data.data?.items ?? [],
+        data.loading || Boolean(data.error) || data.data?.sourceRevision !== readRevision,
+      )}
       {!data.loading && !data.error && data.data?.items.length === 0 && (
         <p>Không có bài luyện phù hợp.</p>
       )}

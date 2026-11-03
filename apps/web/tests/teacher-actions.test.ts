@@ -286,6 +286,54 @@ test('HTTP fixture: another author content stays read-only without exposing its 
   ).toHaveLength(0);
 });
 
+test('HTTP fixture: a delayed content refresh blocks publication until the edited version has arrived', async ({
+  page,
+}) => {
+  let stored = { ...content };
+  let holdRefresh = false;
+  let releaseRefresh: () => void = () => undefined;
+  const delayed = new Promise<void>((resolve) => {
+    releaseRefresh = resolve;
+  });
+  const api = await teacherApi(page, (call) => {
+    if (call.path === '/learning-content') return { body: pageOf([stored]) };
+    if (call.path === `/learning-content/${contentId}` && call.method === 'PATCH') {
+      stored = { ...stored, title: 'Bài đã sửa', version: 2 };
+      holdRefresh = true;
+      return { body: stored };
+    }
+    if (call.path.endsWith('/publications')) {
+      expect(call.body).toEqual({ version: 2 });
+      stored = { ...stored, status: 'published', version: 3 };
+      return { body: stored };
+    }
+    return undefined;
+  });
+  await page.route('**/api/v1/learning-content?**', async (route) => {
+    if (holdRefresh) await delayed;
+    await route.fallback();
+  });
+  await page.goto(`/teach/${ids.enrollment}`);
+  await page.getByRole('button', { name: 'Mở kho bài luyện', exact: true }).click();
+  await page.getByRole('button', { name: 'Sửa bài luyện nháp', exact: true }).click();
+  const edit = page.getByRole('dialog', { name: 'Lưu bài luyện nháp', exact: true });
+  await edit.getByLabel('Tên bài luyện', { exact: true }).fill('Bài đã sửa');
+  await edit.getByRole('button', { name: 'Lưu bài luyện nháp', exact: true }).click();
+  await expect(edit).toBeHidden();
+  const publish = page.getByRole('button', { name: 'Công bố bài luyện', exact: true });
+  try {
+    await expect(publish).toBeDisabled();
+  } finally {
+    holdRefresh = false;
+    releaseRefresh();
+  }
+  await expect(publish).toBeEnabled();
+  await expect(page.locator(`[data-content-id="${contentId}"]`)).toContainText('Bài đã sửa');
+  await publish.click();
+  await expect(page.locator('[data-content-id]').getByText('Đã công bố', { exact: true })).toBeVisible();
+  expect(api.calls.filter((call) => call.path.endsWith('/publications'))).toHaveLength(1);
+});
+
 test('HTTP fixture: catalogue opens on demand, reads one page at a time and searches without submitting the content draft', async ({
   page,
 }) => {

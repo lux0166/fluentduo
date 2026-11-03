@@ -539,11 +539,35 @@ async function main() {
       const role = actor.id === teacher.id ? 'teacher' : 'student';
       checkpoint(`browser-${role}-login`);
       const roleContext = await browser.newContext({ ignoreHTTPSErrors: true });
+      const rolePage = await roleContext.newPage();
+      const responses: { path: string; status: number }[] = [];
+      const failedRequests: { path: string; reason: string | undefined }[] = [];
+      const runtimeErrors: { name: string; summary: string }[] = [];
+      rolePage.on('pageerror', (error) => {
+        if (runtimeErrors.length < 3)
+          runtimeErrors.push({
+            name: error.name,
+            summary: error.message.split('\n')[0]?.slice(0, 160) ?? '',
+          });
+      });
+      rolePage.on('response', (response) => {
+        if (responses.length < 30)
+          responses.push({ path: new URL(response.url()).pathname, status: response.status() });
+      });
+      rolePage.on('requestfailed', (request) => {
+        if (failedRequests.length < 10)
+          failedRequests.push({
+            path: new URL(request.url()).pathname,
+            reason: request.failure()?.errorText,
+          });
+      });
       try {
-        const rolePage = await roleContext.newPage();
         await rolePage.goto(`${origin}/login`);
+        checkpoint(`browser-${role}-email`);
         await rolePage.getByLabel('Email', { exact: true }).fill(actor.email);
+        checkpoint(`browser-${role}-password`);
         await rolePage.getByLabel('Mật khẩu', { exact: true }).fill(actor.password);
+        checkpoint(`browser-${role}-submit`);
         await rolePage.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
         await rolePage.getByRole('button', { name: 'Đăng xuất', exact: true }).waitFor();
         assert.equal(
@@ -553,6 +577,32 @@ async function main() {
         await rolePage.getByRole('button', { name: 'Đăng xuất', exact: true }).click();
         checkpoint(`browser-${role}-logout`);
         await rolePage.waitForURL(`${origin}/login`);
+      } catch (error) {
+        const state = await rolePage
+          .evaluate(() => ({
+            path: location.pathname,
+            ready: document.readyState,
+            loginHeading: [...document.querySelectorAll('h1')].some(
+              (h) => h.textContent === 'Đăng nhập',
+            ),
+            fields: [...document.querySelectorAll('input')].map((input) => ({
+              name: input.name,
+              type: input.type,
+              disabled: input.matches(':disabled'),
+            })),
+          }))
+          .catch(() => ({ unavailable: true }));
+        console.error(
+          JSON.stringify({
+            operation: 'browser_login_diagnostic',
+            role,
+            state,
+            responses,
+            failed_requests: failedRequests,
+            runtime_errors: runtimeErrors,
+          }),
+        );
+        throw error;
       } finally {
         await roleContext.close();
       }

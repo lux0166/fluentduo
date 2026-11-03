@@ -199,8 +199,11 @@ export function ContentForm({
       </Button>
       {opened && (
         <ContentCatalogue revision={revision} filterable>
-          {(items) => (
-            <div className="mt-5 flex flex-col gap-3">
+          {(items, blocked) => (
+            <fieldset
+              disabled={blocked || created.loading || Boolean(created.error)}
+              className="mt-5 flex min-w-0 flex-col gap-3"
+            >
               {created.error && <p role="alert">{created.error}</p>}
               {created.data && !items.some((item) => item.id === created.data?.id) && (
                 <div data-content-id={created.data.id} className="rounded-lg border p-3">
@@ -216,7 +219,7 @@ export function ContentForm({
                   <ContentRevisionActions content={c} reload={reload} />
                 </div>
               ))}
-            </div>
+            </fieldset>
           )}
         </ContentCatalogue>
       )}
