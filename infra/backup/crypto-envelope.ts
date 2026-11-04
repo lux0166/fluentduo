@@ -3,7 +3,7 @@ import { createReadStream, createWriteStream } from 'node:fs';
 import { appendFile, mkdir, mkdtemp, open, rm, rmdir, stat } from 'node:fs/promises';
 import { dirname, isAbsolute, relative, resolve } from 'node:path';
 import { pipeline } from 'node:stream/promises';
-import type { Readable } from 'node:stream';
+import { Transform, type Readable } from 'node:stream';
 
 const MAGIC = Buffer.from('FLDUBK01', 'ascii');
 const IV_BYTES = 12;
@@ -24,8 +24,14 @@ export async function encryptStream(
   input: Readable,
   destination: string,
   key: Buffer,
+  maxBytes?: number,
 ): Promise<void> {
   checkKey(key);
+  if (
+    maxBytes !== undefined &&
+    (!Number.isSafeInteger(maxBytes) || maxBytes <= HEADER_BYTES + TAG_BYTES)
+  )
+    throw new Error('Invalid encrypted backup size limit');
   const path = resolve(destination);
   await mkdir(dirname(path), { recursive: true });
   const header = Buffer.concat([MAGIC, randomBytes(IV_BYTES)]);
@@ -38,7 +44,19 @@ export async function encryptStream(
   try {
     const cipher = createCipheriv('aes-256-gcm', key, header.subarray(MAGIC.length));
     cipher.setAAD(header);
-    await pipeline(input, cipher, createWriteStream(path, { flags: 'a', mode: 0o600 }));
+    const output = createWriteStream(path, { flags: 'a', mode: 0o600 });
+    if (maxBytes === undefined) await pipeline(input, cipher, output);
+    else {
+      let bytes = HEADER_BYTES + TAG_BYTES;
+      const limit = new Transform({
+        transform(chunk: Buffer, _encoding, done) {
+          bytes += chunk.length;
+          if (bytes > maxBytes) done(new Error('Encrypted backup size limit exceeded'));
+          else done(null, chunk);
+        },
+      });
+      await pipeline(input, cipher, limit, output);
+    }
     await appendFile(path, cipher.getAuthTag());
   } catch {
     await rm(path, { force: true });

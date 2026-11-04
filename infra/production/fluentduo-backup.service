@@ -1,0 +1,11 @@
+[Unit]
+Description=FluentDuo encrypted PostgreSQL backup
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/fluentduo/backup.env
+ExecStart=/bin/bash /opt/fluentduo/backup/current/backup-service.sh /opt/fluentduo/backup/current
+TimeoutStartSec=5min
+UMask=0077

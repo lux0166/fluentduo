@@ -67,6 +67,7 @@ export async function createBackup(options: {
   destination: string;
   key: Buffer;
   pgBin: string;
+  maxBytes?: number;
 }): Promise<{ path: string; bytes: number; verification: BackupVerification }> {
   const destination = resolve(options.destination);
   const executable = await pgBinary(options.pgBin, 'pg_dump');
@@ -84,10 +85,15 @@ export async function createBackup(options: {
     // pg_dump imports the same snapshot used by the verification queries.
     const dump = startPg(
       executable,
-      ['--format=custom', '--no-owner', '--no-acl', `--snapshot=${snapshot}`],
+      ['--format=custom', '--no-owner', `--snapshot=${snapshot}`],
       connection.env,
     );
-    const encryption = encryptStream(dump.process.stdout, destination, options.key)
+    const encryption = encryptStream(
+      dump.process.stdout,
+      destination,
+      options.key,
+      options.maxBytes,
+    )
       .then(() => {
         ownedDestination = true;
       })
@@ -128,6 +134,7 @@ export async function restoreBackup(options: {
   key: Buffer;
   pgBin: string;
   stagingRoot?: string;
+  restoreAcl?: boolean;
 }): Promise<BackupVerification> {
   const connection = postgresConnection(options.connectionString);
   if (!/^[a-z][a-z0-9_]*_(?:restore_check|restore_test)$/.test(connection.database))
@@ -153,7 +160,7 @@ export async function restoreBackup(options: {
       executable,
       [
         '--no-owner',
-        '--no-acl',
+        ...(options.restoreAcl ? [] : ['--no-acl']),
         '--exit-on-error',
         '--single-transaction',
         `--dbname=${connection.database}`,

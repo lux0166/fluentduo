@@ -5,6 +5,7 @@ import { resolve } from 'node:path';
 import { test } from 'node:test';
 import { Client } from 'pg';
 import { createBackup, restoreBackup } from '../../infra/backup/backup';
+import { drillRuntimeRestore } from '../../infra/production/runtime-restore';
 
 test('encrypted PostgreSQL backup authenticates before restore and restores counts, migrations and ledger', async () => {
   const source = process.env.TEST_MIGRATOR_DATABASE_URL;
@@ -80,6 +81,64 @@ test('encrypted PostgreSQL backup authenticates before restore and restores coun
     key.fill(0);
     await rm(file, { force: true });
     await rm(tampered, { force: true });
+    await rmdir(directory);
+  }
+});
+
+test('scheduled archive restores owner and runtime access on a dedicated database', async () => {
+  const migratorUrl = process.env.TEST_MIGRATOR_DATABASE_URL;
+  const runtimeUrl = process.env.TEST_DATABASE_URL;
+  const adminUrl = process.env.RESTORE_ADMIN_DATABASE_URL ?? process.env.TEST_ADMIN_DATABASE_URL;
+  const pgBin = process.env.PG_BIN;
+  if (!migratorUrl || !runtimeUrl || !adminUrl || !pgBin)
+    throw new Error('Dedicated runtime, migrator and maintenance test connections required');
+  const source = new URL(migratorUrl);
+  if (
+    !['localhost', '127.0.0.1', 'db'].includes(source.hostname) ||
+    !source.pathname.endsWith('_test')
+  )
+    throw new Error('Dedicated PostgreSQL test database required');
+  const suffix = randomUUID().replaceAll('-', '');
+  const directory = resolve('.data', `backup-acl-${suffix}`);
+  const database = `fluentduo_${suffix}_restore_test`;
+  const file = resolve(directory, 'snapshot.encrypted');
+  const key = randomBytes(32);
+  await mkdir(directory);
+  try {
+    await assert.rejects(
+      createBackup({ connectionString: migratorUrl, destination: file, key, pgBin, maxBytes: 64 }),
+      /backup failed/,
+    );
+    await assert.rejects(readFile(file), { code: 'ENOENT' });
+    const backup = await createBackup({
+      connectionString: migratorUrl,
+      destination: file,
+      key,
+      pgBin,
+      maxBytes: 64 * 1024 * 1024,
+    });
+    const result = await drillRuntimeRestore({
+      adminUrl,
+      migratorUrl,
+      runtimeUrl,
+      database,
+      source: file,
+      key,
+      pgBin,
+    });
+    assert.deepEqual(result.verification, backup.verification);
+    assert.ok(result.relations > Object.keys(result.verification.tables).length);
+    const admin = new Client({ connectionString: adminUrl });
+    await admin.connect();
+    try {
+      const remaining = await admin.query('SELECT 1 FROM pg_database WHERE datname=$1', [database]);
+      assert.equal(remaining.rowCount, 0);
+    } finally {
+      await admin.end();
+    }
+  } finally {
+    key.fill(0);
+    await rm(file, { force: true });
     await rmdir(directory);
   }
 });

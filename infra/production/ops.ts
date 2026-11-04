@@ -7,6 +7,7 @@ import { migrate } from '../../database/migration-runner';
 import { createBackup, restoreBackup } from '../backup/backup';
 import { encryptionKey } from '../backup/crypto-envelope';
 import { provisionProductionDatabase } from './provision-database';
+import { drillRuntimeRestore } from './runtime-restore';
 
 const connection = z.string().startsWith('postgresql://');
 async function verifySchema(connectionString: string): Promise<number> {
@@ -64,7 +65,11 @@ async function main(): Promise<void> {
     );
   } else if (command === 'bootstrap-admin') {
     await import('../../database/bootstrap-admin.js');
-  } else if (command === 'backup' || command === 'restore-check') {
+  } else if (
+    command === 'backup' ||
+    command === 'restore-check' ||
+    command === 'restore-check-runtime'
+  ) {
     const input = z
       .object({ PG_BIN: z.string().min(1), BACKUP_FILE: z.string().min(1) })
       .parse(process.env);
@@ -76,6 +81,9 @@ async function main(): Promise<void> {
           destination: input.BACKUP_FILE,
           key,
           pgBin: input.PG_BIN,
+          ...(process.env.BACKUP_MAX_BYTES === undefined
+            ? {}
+            : { maxBytes: z.coerce.number().int().positive().parse(process.env.BACKUP_MAX_BYTES) }),
         });
         console.log(
           JSON.stringify({
@@ -92,20 +100,36 @@ async function main(): Promise<void> {
           .string()
           .regex(/^fluentduo_[a-z0-9_]{1,40}_restore_(?:check|test)$/u)
           .parse(process.env.RESTORE_DATABASE_NAME);
-        const target = new URL(connection.parse(process.env.ADMIN_DATABASE_URL));
+        const adminUrl = connection.parse(process.env.ADMIN_DATABASE_URL);
+        const started = performance.now();
+        const options = { source: input.BACKUP_FILE, key, pgBin: input.PG_BIN };
+        const target = new URL(adminUrl);
         target.pathname = `/${name}`;
-        const result = await restoreBackup({
-          connectionString: target.href,
-          source: input.BACKUP_FILE,
-          key,
-          pgBin: input.PG_BIN,
-        });
+        const drill =
+          command === 'restore-check-runtime'
+            ? await drillRuntimeRestore({
+                ...options,
+                adminUrl,
+                migratorUrl: connection.parse(process.env.MIGRATOR_DATABASE_URL),
+                runtimeUrl: connection.parse(process.env.DATABASE_URL),
+                database: name,
+              })
+            : null;
+        const result =
+          drill?.verification ??
+          (await restoreBackup({
+            ...options,
+            connectionString: target.href,
+          }));
         console.log(
           JSON.stringify({
-            operation: 'restore_verified',
+            operation: drill ? 'restore_runtime_verified' : 'restore_verified',
             tables: Object.keys(result.tables).length,
             migrations: result.migrations.length,
             verification_sha256: createHash('sha256').update(JSON.stringify(result)).digest('hex'),
+            ...(drill
+              ? { relations: drill.relations, elapsed_ms: Math.round(performance.now() - started) }
+              : {}),
           }),
         );
       }
@@ -114,7 +138,7 @@ async function main(): Promise<void> {
     }
   } else {
     throw new Error(
-      'Expected provision, migrate, verify-schema, bootstrap-admin, backup or restore-check',
+      'Expected provision, migrate, verify-schema, bootstrap-admin, backup, restore-check or restore-check-runtime',
     );
   }
 }
@@ -141,6 +165,7 @@ void main().catch((error: unknown) => {
       'bootstrap-admin',
       'backup',
       'restore-check',
+      'restore-check-runtime',
     ].includes(operation ?? '')
   )
     console.error(`Failed production operation: ${operation}`);
