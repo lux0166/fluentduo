@@ -92,6 +92,8 @@ test('scheduled archive restores owner and runtime access on a dedicated databas
   const pgBin = process.env.PG_BIN;
   if (!migratorUrl || !runtimeUrl || !adminUrl || !pgBin)
     throw new Error('Dedicated runtime, migrator and maintenance test connections required');
+  const maintenance = new URL(adminUrl);
+  maintenance.pathname = '/postgres';
   const source = new URL(migratorUrl);
   if (
     !['localhost', '127.0.0.1', 'db'].includes(source.hostname) ||
@@ -118,7 +120,7 @@ test('scheduled archive restores owner and runtime access on a dedicated databas
       maxBytes: 64 * 1024 * 1024,
     });
     const result = await drillRuntimeRestore({
-      adminUrl,
+      adminUrl: maintenance.href,
       migratorUrl,
       runtimeUrl,
       database,
@@ -128,7 +130,7 @@ test('scheduled archive restores owner and runtime access on a dedicated databas
     });
     assert.deepEqual(result.verification, backup.verification);
     assert.ok(result.relations > Object.keys(result.verification.tables).length);
-    const admin = new Client({ connectionString: adminUrl });
+    const admin = new Client({ connectionString: maintenance.href });
     await admin.connect();
     try {
       const remaining = await admin.query('SELECT 1 FROM pg_database WHERE datname=$1', [database]);
