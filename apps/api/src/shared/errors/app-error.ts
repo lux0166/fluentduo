@@ -1,8 +1,22 @@
+export const VALIDATION_CODES = [
+  'INVALID_TYPE',
+  'TOO_SMALL',
+  'TOO_BIG',
+  'INVALID_FORMAT',
+  'INVALID_VALUE',
+  'INVALID_INPUT',
+] as const;
+export interface ValidationIssue {
+  path: (string | number)[];
+  code: (typeof VALIDATION_CODES)[number];
+}
+
 export class AppError extends Error {
   constructor(
     readonly status: number,
     readonly code: string,
     message = code,
+    readonly errors?: readonly ValidationIssue[],
   ) {
     super(message);
   }

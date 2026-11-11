@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { SKILLS } from '../modules/learning/learning.public';
 import { id, instant, version } from './input';
+import { VALIDATION_CODES } from '../shared/errors/app-error';
 
 const score = z.number().min(0).max(100);
 const count = z.number().int().nonnegative();
@@ -285,5 +286,16 @@ export const problemOutput = z
     code: z.string(),
     instance: z.string(),
     trace_id: id,
+    errors: z
+      .array(
+        z
+          .object({
+            path: z.array(z.union([z.string(), z.number().int().nonnegative()])),
+            code: z.enum(VALIDATION_CODES),
+          })
+          .strict(),
+      )
+      .max(100)
+      .optional(),
   })
   .strict();

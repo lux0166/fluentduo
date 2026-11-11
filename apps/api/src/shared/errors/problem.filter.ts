@@ -80,6 +80,7 @@ export class ProblemFilter implements ExceptionFilter {
         code,
         instance: request.path,
         trace_id: response.getHeader('X-Trace-Id'),
+        ...(error instanceof AppError && error.errors && { errors: error.errors }),
       });
   }
 }

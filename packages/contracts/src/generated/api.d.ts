@@ -827,6 +827,11 @@ export interface components {
             instance: string;
             /** Format: uuid */
             trace_id: string;
+            errors?: {
+                path: (string | number)[];
+                /** @enum {string} */
+                code: "INVALID_TYPE" | "TOO_SMALL" | "TOO_BIG" | "INVALID_FORMAT" | "INVALID_VALUE" | "INVALID_INPUT";
+            }[];
         };
     };
     responses: {

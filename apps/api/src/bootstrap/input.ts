@@ -3,6 +3,7 @@ import { ApiBody, ApiQuery, ApiResponse } from '@nestjs/swagger';
 import { z } from 'zod';
 import type { SchemaObject } from '@nestjs/swagger';
 import { AppError } from '../shared/errors/app-error';
+import type { ValidationIssue } from '../shared/errors/app-error';
 
 export const id = z.uuid();
 export const version = z.number().int().min(1).max(2147483647);
@@ -16,7 +17,29 @@ export const pageInput = z
   .strict();
 export function parse<T>(schema: z.ZodType<T>, input: unknown): T {
   const result = schema.safeParse(input);
-  if (!result.success) throw new AppError(422, 'VALIDATION_FAILED');
+  if (!result.success) {
+    const errors = result.error.issues.slice(0, 100).map((issue): ValidationIssue => {
+      const code: ValidationIssue['code'] =
+        issue.code === 'invalid_type'
+          ? 'INVALID_TYPE'
+          : issue.code === 'too_small'
+            ? 'TOO_SMALL'
+            : issue.code === 'too_big'
+              ? 'TOO_BIG'
+              : issue.code === 'invalid_format'
+                ? 'INVALID_FORMAT'
+                : ['invalid_value', 'invalid_union', 'not_multiple_of'].includes(issue.code)
+                  ? 'INVALID_VALUE'
+                  : 'INVALID_INPUT';
+      return {
+        path: issue.path.filter(
+          (part): part is string | number => typeof part === 'string' || typeof part === 'number',
+        ),
+        code,
+      };
+    });
+    throw new AppError(422, 'VALIDATION_FAILED', 'VALIDATION_FAILED', errors);
+  }
   return result.data;
 }
 export function ApiInput(schema: z.ZodType) {

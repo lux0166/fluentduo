@@ -18,6 +18,7 @@
     "build": "npm run build -w @fluentduo/api",
     "build:web": "npm run build -w @fluentduo/web",
     "test:web:e2e": "npm run test:e2e -w @fluentduo/web",
+    "test:web:unit": "npm run test:unit -w @fluentduo/web",
     "start": "npm run start -w @fluentduo/api",
     "typecheck": "tsc --noEmit -p tsconfig.json && npm run typecheck -w @fluentduo/web",
     "lint": "eslint apps/api/src apps/web database scripts tests infra/backup --max-warnings 0",

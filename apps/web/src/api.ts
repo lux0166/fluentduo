@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
-import type { paths } from '@fluentduo/contracts';
+import type { paths, components } from '@fluentduo/contracts';
 import { errorMessage } from './copy';
 
 type Route = keyof paths;
@@ -29,11 +29,14 @@ export type Assignment = Output<'/api/v1/assignments/{id}'>;
 export type Submission = Output<'/api/v1/assignments/{id}/submission'>;
 export type Payment = Output<'/api/v1/payment-records'>['items'][number];
 export type Credits = Output<'/api/v1/enrollments/{id}/credit-ledger'>['totals'];
+type Problem = components['schemas']['Problem'];
+export type ValidationIssue = NonNullable<Problem['errors']>[number];
 
 export class ApiError extends Error {
   constructor(
     public readonly code: string,
     public readonly status: number,
+    public readonly errors: readonly ValidationIssue[] = [],
   ) {
     super(code);
   }
@@ -68,7 +71,7 @@ export async function request<T>(path: string, options: Options = {}): Promise<T
     ...(options.signal && { signal: options.signal }),
   });
   if (!response.ok) {
-    const problem: { code?: string } | null = await response.json().catch(() => null);
+    const problem: Partial<Problem> | null = await response.json().catch(() => null);
     const code =
       problem?.code ?? (response.status >= 500 ? 'SERVICE_UNAVAILABLE' : 'REQUEST_FAILED');
     if (code === 'CSRF_FAILED') clearSessionToken();
@@ -76,7 +79,7 @@ export async function request<T>(path: string, options: Options = {}): Promise<T
       clearSessionToken();
       window.dispatchEvent(new Event('fluentduo:expired'));
     }
-    throw new ApiError(code, response.status);
+    throw new ApiError(code, response.status, problem?.errors ?? []);
   }
   return response.status === 204 ? (undefined as T) : ((await response.json()) as T);
 }
