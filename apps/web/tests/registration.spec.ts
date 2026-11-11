@@ -109,7 +109,9 @@ test('admin reviews applications, creates restricted accounts once and requires 
     await dialog.getByLabel('Mật khẩu tạm', { exact: true }).fill(password);
     await dialog.getByRole('button', { name: 'Xác nhận và cấp tài khoản' }).click();
     await expect(dialog).not.toBeVisible();
-    await expect(page.getByRole('status')).toContainText('Đã tiếp nhận hồ sơ và cấp tài khoản');
+    await expect(
+      page.getByRole('status').filter({ hasText: 'Đã tiếp nhận hồ sơ và cấp tài khoản' }),
+    ).toBeVisible();
     const context = await browser.newContext({ baseURL: baseURL ?? 'https://localhost:8443' });
     const applicant = await context.newPage();
     await signIn(applicant, email ?? '', password);
