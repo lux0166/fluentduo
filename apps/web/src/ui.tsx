@@ -1,0 +1,341 @@
+import { useEffect, useRef } from 'react';
+import type { ReactNode } from 'react';
+import {
+  IconArrowRight,
+  IconCalendar,
+  IconCheck,
+  IconChevronLeft,
+  IconChevronRight,
+  IconClipboardText,
+  IconHome,
+  IconLayoutList,
+  IconMap2,
+  IconWallet,
+  IconX,
+} from '@tabler/icons-react';
+import { Link, NavLink } from 'react-router';
+import type { Credits, Lesson, Role } from './api';
+import { copy, roles } from './copy';
+import { dateKey, fullDay, shortDay, shiftDay, timeRange } from './dates';
+
+const navigation = {
+  student: [
+    ['/student', 'Hôm nay', IconHome],
+    ['/student/lich-hoc', 'Lịch học', IconCalendar],
+    ['/student/lo-trinh', 'Lộ trình', IconMap2],
+    ['/student/bai-tap', 'Bài tập', IconClipboardText],
+  ],
+  teacher: [
+    ['/teacher', 'Lịch dạy', IconCalendar],
+    ['/teacher/hoc-vien', 'Học viên', IconLayoutList],
+  ],
+  admin: [
+    ['/admin', 'Hồ sơ học', IconLayoutList],
+    ['/admin/thanh-toan', 'Thanh toán', IconWallet],
+    ['/admin/dang-ky', 'Hồ sơ đăng ký', IconClipboardText],
+  ],
+} as const;
+
+export function Brand({ dark = false, compact = false }: { dark?: boolean; compact?: boolean }) {
+  return (
+    <img
+      className={'brand-logo' + (compact ? ' brand-logo-compact' : '')}
+      src={
+        '/brand/' +
+        (compact ? 'fluentduo-symbol.svg' : dark ? 'fluentduo-logo-dark.svg' : 'fluentduo-logo.svg')
+      }
+      alt="FluentDuo"
+      width={compact ? 32 : 176}
+      height={compact ? 32 : 40}
+    />
+  );
+}
+
+export function Shell({
+  role,
+  name,
+  account,
+  children,
+}: {
+  role: Role;
+  name: string;
+  account: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <>
+      <a className="skip-link" href="#main">
+        Đến nội dung chính
+      </a>
+      <header className="shell-header">
+        <Link className="brand-link" to={'/' + role} aria-label="FluentDuo">
+          <Brand />
+        </Link>
+        <nav className="nav-dock" aria-label="Điều hướng chính">
+          {navigation[role].map(([to, title, Icon]) => (
+            <NavLink key={to} to={to} end={to === '/' + role}>
+              <Icon size={19} stroke={1.75} aria-hidden="true" />
+              <span>{title}</span>
+            </NavLink>
+          ))}
+        </nav>
+        <details className="account">
+          <summary aria-label={'Tài khoản ' + name}>
+            <span className="account-avatar" aria-hidden="true">
+              {name.trim().charAt(0).toUpperCase()}
+            </span>
+            <span className="account-meta">
+              <strong>{name}</strong>
+              <span>{roles[role]}</span>
+            </span>
+          </summary>
+          <div className="account-menu">{account}</div>
+        </details>
+      </header>
+      <main className="shell-main" id="main" tabIndex={-1}>
+        {children}
+      </main>
+    </>
+  );
+}
+
+export function Heading({
+  title,
+  description,
+  aside,
+}: {
+  title: string;
+  description: string;
+  aside?: ReactNode;
+}) {
+  return (
+    <div className="page-heading">
+      <div>
+        <h1>{title}</h1>
+        <p>{description}</p>
+      </div>
+      {aside}
+    </div>
+  );
+}
+
+export function Empty({ children, action }: { children: ReactNode; action?: ReactNode }) {
+  return (
+    <div className="empty">
+      <p>{children}</p>
+      {action}
+    </div>
+  );
+}
+
+export function Notice({ error, children }: { error?: boolean; children: ReactNode }) {
+  return (
+    <p
+      className={'notice' + (error ? ' notice-error' : ' notice-success')}
+      role={error ? 'alert' : 'status'}
+    >
+      {!error && <IconCheck size={19} aria-hidden="true" />}
+      {children}
+    </p>
+  );
+}
+
+export function LoadState({ message, retry }: { message?: string; retry?: () => void }) {
+  return message ? (
+    <div className="load-state">
+      <Notice error>{message}</Notice>
+      <button className="button secondary" onClick={retry}>
+        Thử lại
+      </button>
+    </div>
+  ) : (
+    <div className="load-state" role="status">
+      <span className="loading-dot" aria-hidden="true" />
+      Đang tải…
+    </div>
+  );
+}
+
+export function Field({
+  id,
+  label,
+  help,
+  error,
+  children,
+}: {
+  id: string;
+  label: string;
+  help?: string;
+  error?: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="field">
+      <label htmlFor={id}>{label}</label>
+      {children}
+      {help && <small id={id + '-help'}>{help}</small>}
+      {error && (
+        <small className="field-error" id={id + '-error'} role="alert">
+          {error}
+        </small>
+      )}
+    </div>
+  );
+}
+
+export function Modal({
+  title,
+  close,
+  children,
+  busy = false,
+}: {
+  title: string;
+  close: () => void;
+  children: ReactNode;
+  busy?: boolean;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const dialog = ref.current;
+    dialog?.showModal();
+    return () => dialog?.close();
+  }, []);
+  return (
+    <dialog
+      ref={ref}
+      className="modal"
+      aria-labelledby="modal-title"
+      onCancel={(event) => {
+        event.preventDefault();
+        if (!busy) close();
+      }}
+      onClick={(event) => {
+        if (event.target === event.currentTarget && !busy) close();
+      }}
+    >
+      <div className="modal-inner">
+        <header>
+          <h2 id="modal-title">{title}</h2>
+          <button
+            type="button"
+            className="icon-button"
+            onClick={close}
+            disabled={busy}
+            aria-label="Đóng"
+          >
+            <IconX size={22} />
+          </button>
+        </header>
+        {children}
+      </div>
+    </dialog>
+  );
+}
+
+export function Balance({ credits, action }: { credits: Credits; action?: ReactNode }) {
+  return (
+    <section className="panel balance" aria-label="Số buổi học">
+      <div className="panel-kicker">
+        <IconWallet size={19} aria-hidden="true" /> Số buổi học
+      </div>
+      <dl>
+        <div className="balance-main">
+          <dt>{copy.available}</dt>
+          <dd>{credits.available}</dd>
+        </div>
+        <div className="balance-pair">
+          <div>
+            <dt>{copy.reserved}</dt>
+            <dd>{credits.reserved}</dd>
+          </div>
+          <div>
+            <dt>{copy.consumed}</dt>
+            <dd>{credits.consumed}</dd>
+          </div>
+        </div>
+      </dl>
+      {action}
+    </section>
+  );
+}
+
+export const lessonStatus: Record<Lesson['status'], string> = {
+  scheduled: 'Đã đặt',
+  completed: 'Đã hoàn thành',
+  no_show: 'Vắng mặt',
+  cancelled: 'Đã hủy',
+};
+
+export function LessonRow({
+  lesson,
+  name,
+  children,
+}: {
+  lesson: Lesson;
+  name: string;
+  children?: ReactNode;
+}) {
+  return (
+    <div className="list-row lesson-row">
+      <div className="date-tile">
+        <strong>{dateKey(lesson.starts_at).slice(8)}</strong>
+        <span>{shortDay(lesson.starts_at)}</span>
+      </div>
+      <div className="row-copy">
+        <strong>{name}</strong>
+        <span>
+          {fullDay(lesson.starts_at)} · {timeRange(lesson.starts_at, lesson.ends_at)}
+        </span>
+      </div>
+      <span className={'pill ' + (lesson.status === 'scheduled' ? 'positive' : '')}>
+        {lessonStatus[lesson.status]}
+      </span>
+      {children}
+    </div>
+  );
+}
+
+export function WeekControls({
+  start,
+  change,
+  previousDisabled,
+  nextDisabled,
+}: {
+  start: string;
+  change: (day: string) => void;
+  previousDisabled?: boolean;
+  nextDisabled?: boolean;
+}) {
+  return (
+    <div className="week-controls">
+      <button
+        className="icon-button"
+        onClick={() => change(shiftDay(start, -7))}
+        aria-label="Tuần trước"
+        disabled={previousDisabled}
+      >
+        <IconChevronLeft size={20} />
+      </button>
+      <span>
+        {shortDay(start)}–{shortDay(shiftDay(start, 6))}
+      </span>
+      <button
+        className="icon-button"
+        onClick={() => change(shiftDay(start, 7))}
+        aria-label="Tuần sau"
+        disabled={nextDisabled}
+      >
+        <IconChevronRight size={20} />
+      </button>
+    </div>
+  );
+}
+
+export function TextLink({ to, children }: { to: string; children: ReactNode }) {
+  return (
+    <Link className="text-link" to={to}>
+      {children}
+      <IconArrowRight size={18} aria-hidden="true" />
+    </Link>
+  );
+}

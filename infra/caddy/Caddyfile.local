@@ -11,5 +11,17 @@
 https://localhost:8443 {
 	bind 127.0.0.1 ::1
 	tls internal
-	reverse_proxy {$API_UPSTREAM:127.0.0.1:3000}
+	@api path /api/* /health/*
+	handle @api {
+		reverse_proxy {$API_UPSTREAM:127.0.0.1:3000}
+	}
+	handle /assets/* {
+		root * {$WEB_ROOT:apps/web/dist}
+		file_server
+	}
+	handle {
+		root * {$WEB_ROOT:apps/web/dist}
+		try_files {path} /index.html
+		file_server
+	}
 }

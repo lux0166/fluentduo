@@ -1,0 +1,57 @@
+{
+  "name": "FluentDuo",
+  "status": "user-approved",
+  "approvedOn": "2026-11-11",
+  "usage": "Mặc định cho các UI tiếp theo trong apps/web. Mở rộng hệ thống này thay vì tạo một phong cách mới cho mỗi màn hình.",
+  "sources": {
+    "brandColors": "src/brand-tokens.css",
+    "tokens": "src/design-system.css",
+    "sharedComponents": "src/ui.tsx",
+    "landingReference": "src/landing.tsx",
+    "methodReference": "src/learning-roadmap.tsx",
+    "logo": "public/brand/fluentduo-logo.svg",
+    "darkLogo": "public/brand/fluentduo-logo-dark.svg",
+    "symbol": "public/brand/fluentduo-symbol.svg",
+    "dither": "public/images/dither-field.png",
+    "ditherGenerator": "scripts/generate-dither.mjs"
+  },
+  "visualRules": [
+    "Dùng token --fd-*; màu logo gốc nằm trong --brand-*. Giữ navy–coral, nền trắng, xanh nhạt và giấy ấm đã chốt.",
+    "Dùng Be Vietnam Pro có dấu tiếng Việt, tự lưu font qua @fontsource. Dùng bộ icon Tabler đã cài.",
+    "Navy dành cho chữ và hành động chính; coral dùng cho điểm nhấn, mốc đang chọn. Chữ nhỏ màu coral dùng --fd-color-accent-text để đủ tương phản.",
+    "Giữ khoảng trắng, lưới rõ và bo góc theo token. Menu nổi và CTA có thể dùng dạng pill; form và bảng ưu tiên nội dung dễ đọc.",
+    "Bóng đổ theo vai trò: --fd-shadow-control, --fd-shadow-panel, --fd-shadow-floating, --fd-shadow-primary. Không tạo bóng cứng dạng bệ hoặc thêm glow vào mọi thành phần.",
+    "Dither tĩnh thật nhẹ ở nền hero hoặc phần giới thiệu; không phủ lên chữ, ảnh, form hay bảng dữ liệu. Không thêm canvas, WebGL hoặc chuyển động nền để tái tạo chất liệu này.",
+    "Ưu tiên một hành động chính trên mỗi nhóm nội dung. Tái sử dụng component sẵn có trước khi thêm biến thể."
+  ],
+  "copyRules": [
+    "UI tiếng Việt tự nhiên, rõ và tôn trọng. Tiêu đề gọi tên nội dung; nút nói rõ hành động và đối tượng.",
+    "Không dùng lời quảng cáo chung chung, cam kết kết quả không có căn cứ, số liệu tin cậy bịa đặt hoặc nội dung kỹ thuật dành cho người duyệt thiết kế.",
+    "Landing giải thích người dùng sẽ học như thế nào. Không biến phần giới thiệu thành hồ sơ của một người có tên riêng, điểm số, lịch hay số dư mẫu.",
+    "UI nghiệp vụ lấy trạng thái, số buổi, học phí, ngày giờ và quyền từ API; chỉ báo thành công khi API xác nhận. Không gọi tính năng dự kiến là tính năng đã có.",
+    "Thống nhất: buổi học, giáo viên phụ trách, lộ trình, bài tập, bài nộp. Phân biệt Buổi còn lại, Buổi đã giữ chỗ và Buổi đã sử dụng.",
+    "Ghi nhận thanh toán là tạo bản ghi; Xác nhận thanh toán là xác nhận giao dịch. Lỗi nêu việc vừa xảy ra và cách xử lý, đặt cạnh trường liên quan."
+  ],
+  "interactionRules": [
+    "Phản hồi nhấn 120–160 ms, panel/dialog 180–240 ms; phần lớn chuyển động UI dưới 300 ms. Dùng --fd-ease-out cho xuất hiện, không dùng ease-in hoặc transition: all.",
+    "Bàn phím phản hồi ngay. Chuyển động đang chạy phải cho phép thao tác tiếp hoặc đảo hướng; không chờ animation mới nhận input.",
+    "Hover chỉ áp dụng khi thiết bị hỗ trợ hover và con trỏ chính xác. Vùng chạm ít nhất 44 px, focus rõ và không bị menu nổi che.",
+    "prefers-reduced-motion bỏ dịch chuyển và co giãn. prefers-contrast: more bỏ dither và tăng độ rõ của viền. prefers-reduced-transparency dùng bề mặt đặc.",
+    "Cuộn trang bình thường; không khóa cuộn để phát chuyển động."
+  ],
+  "verification": {
+    "widths": [1440, 1024, 768, 390, 320],
+    "checks": [
+      "Tiếng Việt và xuống dòng",
+      "Bàn phím và focus",
+      "Tương phản",
+      "Reduced motion",
+      "Loading, empty, error và submitting theo thao tác"
+    ],
+    "artifacts": "Giữ mockup, ảnh chụp và báo cáo QA ngoài Git theo chính sách repo."
+  },
+  "examples": {
+    "panel": "background: var(--fd-color-surface); border: 1px solid var(--fd-color-line); border-radius: var(--fd-radius-panel); box-shadow: var(--fd-shadow-panel);",
+    "control": "min-height: var(--fd-target-min); border-radius: var(--fd-radius-control); transition: transform var(--fd-duration-press) var(--fd-ease-out);"
+  }
+}

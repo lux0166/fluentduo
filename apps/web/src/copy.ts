@@ -1,0 +1,59 @@
+import type { Role } from './api';
+
+export const roles: Record<Role, string> = {
+  student: 'Học viên',
+  teacher: 'Giáo viên',
+  admin: 'Quản trị',
+};
+export const copy = {
+  book: 'Đặt buổi học',
+  noAssignments: 'Bạn chưa có bài tập được giao.',
+  noSlots: 'Chưa có khung giờ trống trong tuần này.',
+  lateCancellation: 'Nếu hủy lúc này, buổi học sẽ được tính là đã sử dụng.',
+  planPublished: 'Đã công bố lộ trình. Học viên có thể xem từ bây giờ.',
+  paymentConfirmed: 'Đã xác nhận thanh toán. Số buổi còn lại của học viên đã được cập nhật.',
+  available: 'Buổi còn lại',
+  reserved: 'Buổi đã giữ chỗ',
+  consumed: 'Buổi đã sử dụng',
+} as const;
+
+const errors: Record<string, string> = {
+  EMAIL_EXISTS: 'Email đã có tài khoản. Hãy kiểm tra tài khoản hiện có trước khi cấp mới.',
+  ADMISSION_CLOSED: 'Hồ sơ đã được xử lý. Hãy tải lại danh sách để xem kết quả.',
+  IDEMPOTENCY_KEY_REUSED: 'Nội dung gửi lại đã thay đổi. Hãy kiểm tra thông tin rồi gửi lại.',
+  INVALID_CREDENTIALS: 'Email hoặc mật khẩu chưa đúng. Hãy kiểm tra và thử lại.',
+  PASSWORD_UNCHANGED: 'Hãy chọn mật khẩu khác với mật khẩu hiện tại.',
+  UNAUTHENTICATED: 'Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại để tiếp tục.',
+  CSRF_FAILED: 'Chưa xác nhận được thao tác. Hãy thử gửi lại.',
+  PASSWORD_CHANGE_REQUIRED: 'Hãy đổi mật khẩu để tiếp tục.',
+  INVALID_BOOKING_TIME: 'Bạn có thể đặt buổi học trước ít nhất 2 giờ và tối đa 30 ngày.',
+  SLOT_CONFLICT: 'Khung giờ này không còn trống. Hãy chọn giờ khác.',
+  OUTSIDE_AVAILABILITY: 'Khung giờ này không còn trống. Hãy chọn giờ khác.',
+  TEACHER_UNAVAILABLE: 'Giáo viên này hiện không nhận đặt lịch.',
+  INSUFFICIENT_CREDITS: 'Bạn đã hết số buổi có thể đặt. Hãy liên hệ quản trị để kiểm tra gói học.',
+  POLICY_CONFIRMATION_REQUIRED: copy.lateCancellation,
+  PAYMENT_REFERENCE_EXISTS:
+    'Mã tham chiếu này đã được dùng. Hãy kiểm tra giao dịch trước khi nhập mã khác.',
+  DEADLINE_PASSED: 'Bài tập đã quá hạn nộp.',
+  INVALID_DEADLINE: 'Hãy chọn hạn nộp sau thời điểm hiện tại.',
+  SUBMISSION_ALREADY_REVIEWED: 'Giáo viên đã chấm bài này. Bạn có thể xem điểm và nhận xét.',
+  VERSION_CONFLICT: 'Thông tin vừa được cập nhật. Hãy kiểm tra phiên bản mới trước khi gửi lại.',
+  INVALID_STATE: 'Trạng thái đã thay đổi. Hãy kiểm tra thông tin rồi thử lại.',
+  REQUEST_IN_PROGRESS: 'Yêu cầu đang được xử lý. Hãy đợi một chút rồi thử lại.',
+};
+
+export function errorCode(error: unknown) {
+  return error instanceof Error && 'code' in error ? String(error.code) : '';
+}
+
+export function errorMessage(error: unknown) {
+  const code = errorCode(error);
+  if (errors[code]) return errors[code];
+  if (error instanceof Error && 'status' in error) {
+    if (error.status === 403) return 'Tài khoản này không có quyền thực hiện thao tác.';
+    if (error.status === 404) return 'Không tìm thấy thông tin này. Hãy quay lại danh sách.';
+    if (error.status === 429) return 'Thao tác đang bị giới hạn. Hãy chờ một lúc rồi thử lại.';
+    if (error.status === 422) return 'Hãy kiểm tra thông tin đã nhập rồi thử lại.';
+  }
+  return 'Chưa thể hoàn tất yêu cầu. Hãy thử lại.';
+}

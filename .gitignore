@@ -5,6 +5,7 @@ build/
 coverage/
 *.tsbuildinfo
 .vite/
+.taste-skill/
 test-results/
 playwright-report/
 
@@ -40,6 +41,7 @@ Thumbs.db
 plan/
 tasks/
 docs/
+fluentduo-selected-logo/
 BaoCao/
 *.[mM][dD]
 *.[dD][oO][cC]

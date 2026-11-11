@@ -1,7 +1,16 @@
 import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
-  { ignores: ['**/dist/**', '**/generated/**', '.data/**', 'node_modules/**'] },
+  {
+    ignores: [
+      '**/.taste-skill/**',
+      '**/dist/**',
+      '**/generated/**',
+      '.data/**',
+      'node_modules/**',
+      'apps/web/public/assets/moments/**',
+    ],
+  },
   ...tseslint.configs.recommended,
   {
     files: ['**/*.ts'],

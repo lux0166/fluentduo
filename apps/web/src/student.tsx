@@ -1,0 +1,724 @@
+import { useState } from 'react';
+import { Link, Route, Routes, useParams, useSearchParams } from 'react-router';
+import {
+  IconArrowRight,
+  IconCalendar,
+  IconChevronRight,
+  IconClipboardText,
+  IconClock,
+  IconMap2,
+} from '@tabler/icons-react';
+import { collectPages, getSubmission, listPath, request, useAction, useLoad } from './api';
+import type { Assignment, Enrollment, Input, Lesson, Output, Plan, Slot } from './api';
+import { copy, errorCode, errorMessage } from './copy';
+import {
+  dateKey,
+  dayWithWeekday,
+  fullDay,
+  midnight,
+  shiftDay,
+  shortDay,
+  timeLabel,
+  timeRange,
+  weekStart,
+} from './dates';
+import { EnrollmentArea, loadTeachers } from './enrollments';
+import { AssignmentDetail, PlanContent } from './learning';
+import {
+  Balance,
+  Empty,
+  Field,
+  Heading,
+  LessonRow,
+  LoadState,
+  Modal,
+  Notice,
+  TextLink,
+  WeekControls,
+} from './ui';
+
+const maxBookingDays = 30;
+const lateNotice = 12 * 60 * 60 * 1000;
+
+function lessonList(signal: AbortSignal, from: string, to: string, status?: Lesson['status']) {
+  return collectPages<Lesson>(
+    '/lessons',
+    {
+      from,
+      to,
+      ...(status && { status }),
+    },
+    signal,
+  );
+}
+
+function ledger(id: string, signal: AbortSignal) {
+  return request<Output<'/api/v1/enrollments/{id}/credit-ledger'>>(
+    '/enrollments/' + id + '/credit-ledger?limit=1',
+    { signal },
+  );
+}
+
+function publishedPlan(id: string, signal: AbortSignal) {
+  return request<Plan[]>('/enrollments/' + id + '/learning-plans?status=published', { signal });
+}
+
+function withEnrollment(path: string, enrollment: Enrollment) {
+  return path + '?ho-so=' + enrollment.id;
+}
+
+function Today({ enrollment }: { enrollment: Enrollment }) {
+  const { result, reload } = useLoad(enrollment.id + ':today', async (signal) => {
+    const now = new Date();
+    const [lessons, teachers, credits, plans, assignments] = await Promise.all([
+      lessonList(
+        signal,
+        now.toISOString(),
+        new Date(now.getTime() + maxBookingDays * 86_400_000).toISOString(),
+        'scheduled',
+      ),
+      loadTeachers(signal),
+      ledger(enrollment.id, signal),
+      publishedPlan(enrollment.id, signal),
+      request<Output<'/api/v1/assignments'>>(
+        listPath('/assignments', { enrollment_id: enrollment.id }),
+        { signal },
+      ),
+    ]);
+    const next = lessons
+      .filter(
+        (lesson) =>
+          lesson.enrollment_id === enrollment.id && Date.parse(lesson.ends_at) > now.getTime(),
+      )
+      .sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at))[0];
+    const candidates = assignments.items
+      .filter((item) => Date.parse(item.due_at) > now.getTime())
+      .sort((a, b) => Date.parse(a.due_at) - Date.parse(b.due_at))
+      .slice(0, 5);
+    const queue = await Promise.all(
+      candidates.map(async (assignment) => ({
+        assignment,
+        submission: await getSubmission(assignment.id, signal),
+      })),
+    );
+    return {
+      next,
+      teacher: teachers.find((teacher) => teacher.id === next?.teacher_id)?.display_name,
+      credits: credits.totals,
+      plan: plans[0],
+      tasks: queue.filter((item) => !item.submission).slice(0, 3),
+      hasAssignments: assignments.items.length > 0,
+    };
+  });
+  const schedule = withEnrollment('/student/lich-hoc', enrollment) + '&dat=1';
+
+  return (
+    <>
+      <Heading
+        title="Hôm nay"
+        description="Buổi học sắp tới, bài tập cần nộp và số buổi còn lại."
+        aside={
+          <span className="page-date">
+            <IconCalendar size={18} aria-hidden="true" />
+            {fullDay(new Date())}
+          </span>
+        }
+      />
+      {result.state !== 'ready' ? (
+        <LoadState {...(result.state === 'error' && { message: result.message, retry: reload })} />
+      ) : (
+        <>
+          <div className="hero-grid">
+            <section className="lesson-hero" aria-labelledby="lesson-hero-title">
+              <div className="hero-copy">
+                <p className="eyebrow">
+                  <span className="signal" />{' '}
+                  {result.data.next ? 'Buổi học tiếp theo' : 'Lịch học 1–1'}
+                </p>
+                <h2 id="lesson-hero-title">
+                  {result.data.next ? (
+                    <>
+                      Tiếng Anh <span className="keep-together">1–1</span>
+                      {result.data.teacher && ' với ' + result.data.teacher}
+                    </>
+                  ) : (
+                    'Bạn chưa có buổi học sắp tới.'
+                  )}
+                </h2>
+                <p className="hero-detail">
+                  {result.data.next ? (
+                    <>
+                      <IconClock size={21} aria-hidden="true" />{' '}
+                      <span>
+                        {dayWithWeekday(result.data.next.starts_at)} ·{' '}
+                        <span className="keep-together">
+                          {timeRange(result.data.next.starts_at, result.data.next.ends_at)}
+                        </span>
+                      </span>
+                    </>
+                  ) : (
+                    'Chọn ngày và giờ còn trống trong lịch của giáo viên phụ trách.'
+                  )}
+                </p>
+                <Link
+                  className="button hero-button"
+                  to={
+                    result.data.next
+                      ? withEnrollment('/student/lich-hoc/' + result.data.next.id, enrollment)
+                      : schedule
+                  }
+                >
+                  {result.data.next ? 'Xem buổi học' : copy.book}
+                  <IconArrowRight size={20} aria-hidden="true" />
+                </Link>
+              </div>
+              {result.data.next ? (
+                <div className="hero-date" aria-hidden="true">
+                  <span>{dateKey(result.data.next.starts_at).slice(8)}</span>
+                  <small>THÁNG {Number(dateKey(result.data.next.starts_at).slice(5, 7))}</small>
+                </div>
+              ) : (
+                <div className="hero-date hero-calendar" aria-hidden="true">
+                  <IconCalendar size={78} stroke={1.15} />
+                </div>
+              )}
+            </section>
+            <Balance
+              credits={result.data.credits}
+              action={
+                result.data.next ? (
+                  <Link className="button secondary" to={schedule}>
+                    {copy.book}
+                    <IconArrowRight size={18} aria-hidden="true" />
+                  </Link>
+                ) : undefined
+              }
+            />
+          </div>
+          <div className="work-grid">
+            <section className="panel">
+              <div className="panel-heading">
+                <h2>Bài tập cần làm</h2>
+                <TextLink to={withEnrollment('/student/bai-tap', enrollment)}>Xem bài tập</TextLink>
+              </div>
+              {result.data.tasks.length ? (
+                result.data.tasks.map(({ assignment }) => (
+                  <Link
+                    key={assignment.id}
+                    className="list-row task-link"
+                    to={withEnrollment('/student/bai-tap/' + assignment.id, enrollment)}
+                  >
+                    <span className="tile-icon">
+                      <IconClipboardText size={23} aria-hidden="true" />
+                    </span>
+                    <span className="row-copy">
+                      <strong>{assignment.title}</strong>
+                      <span>Hạn nộp {shortDay(assignment.due_at)}</span>
+                    </span>
+                    <span className="pill pending">Chưa nộp</span>
+                    <IconChevronRight size={18} aria-hidden="true" />
+                  </Link>
+                ))
+              ) : (
+                <Empty>
+                  {result.data.hasAssignments
+                    ? 'Mở Bài tập để xem toàn bộ bài được giao, hạn nộp và nhận xét.'
+                    : copy.noAssignments}
+                </Empty>
+              )}
+            </section>
+            <section className="panel">
+              <div className="panel-heading">
+                <h2>Lộ trình học</h2>
+              </div>
+              {result.data.plan ? (
+                <>
+                  <div className="list-row no-line">
+                    <span className="tile-icon">
+                      <IconMap2 size={23} aria-hidden="true" />
+                    </span>
+                    <div className="row-copy">
+                      <strong>{result.data.plan.goal}</strong>
+                      <span>{result.data.plan.items.length} mục tiêu học tập</span>
+                    </div>
+                  </div>
+                  <TextLink to={withEnrollment('/student/lo-trinh', enrollment)}>
+                    Xem lộ trình
+                  </TextLink>
+                </>
+              ) : (
+                <Empty>Giáo viên chưa công bố lộ trình của bạn.</Empty>
+              )}
+            </section>
+          </div>
+        </>
+      )}
+    </>
+  );
+}
+
+function Booking({ enrollment }: { enrollment: Enrollment }) {
+  const [start, setStart] = useState(weekStart);
+  const [day, setDay] = useState(dateKey);
+  const [slot, setSlot] = useState<Slot>();
+  const [confirmation, setConfirmation] = useState('');
+  const action = useAction();
+  const today = dateKey();
+  const limit = shiftDay(today, maxBookingDays);
+  const slots = useLoad(enrollment.id + ':' + start, async (signal) => {
+    const search = new URLSearchParams({
+      teacher_id: enrollment.mentor_id,
+      from: midnight(start),
+      to: midnight(shiftDay(start, 7)),
+    });
+    const [times, credits, teachers] = await Promise.all([
+      request<Slot[]>('/lesson-slots?' + search.toString(), { signal }),
+      ledger(enrollment.id, signal),
+      loadTeachers(signal),
+    ]);
+    return {
+      times,
+      credits: credits.totals,
+      mentor: teachers.find(({ id }) => id === enrollment.mentor_id)?.display_name,
+    };
+  });
+
+  function moveWeek(next: string) {
+    setStart(next);
+    setDay(next < today ? today : next);
+  }
+
+  return (
+    <>
+      <TextLink to={withEnrollment('/student/lich-hoc', enrollment)}>Về lịch học</TextLink>
+      <Heading
+        title={copy.book}
+        description="Chọn ngày và khung giờ còn trống với giáo viên phụ trách."
+      />
+      {confirmation && <Notice>{confirmation}</Notice>}
+      {action.error && !slot && <Notice error>{action.error}</Notice>}
+      {slots.result.state !== 'ready' ? (
+        <LoadState
+          {...(slots.result.state === 'error' && {
+            message: slots.result.message,
+            retry: slots.reload,
+          })}
+        />
+      ) : (
+        <div className="hero-grid booking-grid">
+          <section className="panel">
+            <div className="panel-heading">
+              <div>
+                <h2>Chọn ngày học</h2>
+                <p>{slots.result.data.mentor ?? 'Giáo viên phụ trách'} · Giờ Việt Nam</p>
+              </div>
+              <WeekControls
+                start={start}
+                change={moveWeek}
+                previousDisabled={start <= weekStart(today)}
+                nextDisabled={shiftDay(start, 7) > limit}
+              />
+            </div>
+            <div className="day-grid" aria-label="Ngày học">
+              {['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'].map((label, index) => {
+                const value = shiftDay(start, index);
+                return (
+                  <button
+                    key={value}
+                    className="day-button"
+                    disabled={value < today || value > limit}
+                    aria-label={fullDay(value)}
+                    aria-pressed={day === value}
+                    onClick={() => setDay(value)}
+                  >
+                    <span>{label}</span>
+                    <strong>{value.slice(8)}</strong>
+                  </button>
+                );
+              })}
+            </div>
+            <h3>Khung giờ</h3>
+            {enrollment.status !== 'active' ? (
+              <Empty>
+                Hồ sơ đang tạm dừng hoặc đã kết thúc. Liên hệ quản trị nếu bạn muốn đặt thêm buổi
+                học.
+              </Empty>
+            ) : slots.result.data.credits.available < 1 ? (
+              <Empty>
+                Bạn đã hết số buổi có thể đặt. Hãy liên hệ quản trị để kiểm tra gói học.
+              </Empty>
+            ) : slots.result.data.times.length === 0 ? (
+              <Empty>{copy.noSlots}</Empty>
+            ) : slots.result.data.times.some((time) => dateKey(time.starts_at) === day) ? (
+              <div className="time-grid">
+                {slots.result.data.times
+                  .filter((time) => dateKey(time.starts_at) === day)
+                  .map((time) => (
+                    <button
+                      key={time.availability_id + time.starts_at}
+                      className="button secondary"
+                      onClick={() => {
+                        action.clearError();
+                        setSlot(time);
+                      }}
+                    >
+                      {timeLabel(time.starts_at)}
+                    </button>
+                  ))}
+              </div>
+            ) : (
+              <Empty>Ngày này chưa có khung giờ trống. Hãy chọn ngày khác.</Empty>
+            )}
+          </section>
+          <Balance credits={slots.result.data.credits} />
+        </div>
+      )}
+      {slot && (
+        <Modal title="Xác nhận đặt buổi" busy={action.busy} close={() => setSlot(undefined)}>
+          <p>
+            {fullDay(slot.starts_at)} · {timeRange(slot.starts_at, slot.ends_at)} (giờ Việt Nam)
+          </p>
+          <p className="muted">FluentDuo sẽ giữ chỗ 1 buổi trong số buổi còn lại của bạn.</p>
+          {action.error && <Notice error>{action.error}</Notice>}
+          <div className="form-actions">
+            <button
+              type="button"
+              className="button secondary"
+              disabled={action.busy}
+              onClick={() => setSlot(undefined)}
+            >
+              Chọn giờ khác
+            </button>
+            <button
+              type="button"
+              className="button primary"
+              disabled={action.busy}
+              onClick={() =>
+                void action.run(
+                  async () => {
+                    const body: Input<'/api/v1/lessons'> = {
+                      enrollment_id: enrollment.id,
+                      availability_id: slot.availability_id,
+                      starts_at: slot.starts_at,
+                    };
+                    await action.send('/lessons', { method: 'POST', body }, true);
+                    setSlot(undefined);
+                    setConfirmation('Đã đặt buổi học. Bạn có thể xem buổi này trong lịch học.');
+                    slots.reload();
+                  },
+                  (caught) => {
+                    if (
+                      [
+                        'SLOT_CONFLICT',
+                        'OUTSIDE_AVAILABILITY',
+                        'INVALID_BOOKING_TIME',
+                        'INSUFFICIENT_CREDITS',
+                      ].includes(errorCode(caught))
+                    ) {
+                      setSlot(undefined);
+                      slots.reload();
+                    }
+                    return errorMessage(caught);
+                  },
+                )
+              }
+            >
+              {action.busy ? 'Đang đặt…' : 'Xác nhận đặt buổi'}
+            </button>
+          </div>
+        </Modal>
+      )}
+    </>
+  );
+}
+
+function Schedule({ enrollment }: { enrollment: Enrollment }) {
+  const [params] = useSearchParams();
+  return params.has('dat') ? (
+    <Booking enrollment={enrollment} />
+  ) : (
+    <ScheduleList enrollment={enrollment} />
+  );
+}
+
+function ScheduleList({ enrollment }: { enrollment: Enrollment }) {
+  const [start, setStart] = useState(weekStart);
+  const { result, reload } = useLoad(start, async (signal) => {
+    const rows = await lessonList(signal, midnight(start), midnight(shiftDay(start, 7)));
+    return rows
+      .filter((lesson) => lesson.enrollment_id === enrollment.id)
+      .sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at));
+  });
+  return (
+    <>
+      <Heading
+        title="Lịch học"
+        description="Xem các buổi đã đặt và tìm khung giờ học tiếp theo."
+        aside={
+          <Link
+            className="button primary"
+            to={withEnrollment('/student/lich-hoc', enrollment) + '&dat=1'}
+          >
+            {copy.book}
+            <IconArrowRight size={18} aria-hidden="true" />
+          </Link>
+        }
+      />
+      <section className="panel">
+        <div className="panel-heading">
+          <h2>Buổi học trong tuần</h2>
+          <WeekControls start={start} change={setStart} />
+        </div>
+        {result.state !== 'ready' ? (
+          <LoadState
+            {...(result.state === 'error' && { message: result.message, retry: reload })}
+          />
+        ) : result.data.length ? (
+          result.data.map((lesson) => (
+            <LessonRow key={lesson.id} lesson={lesson} name="Tiếng Anh 1–1">
+              <TextLink to={withEnrollment('/student/lich-hoc/' + lesson.id, enrollment)}>
+                Xem buổi học
+              </TextLink>
+            </LessonRow>
+          ))
+        ) : (
+          <Empty>Tuần này chưa có buổi học.</Empty>
+        )}
+      </section>
+    </>
+  );
+}
+
+function LessonDetail() {
+  const id = useParams().id ?? '';
+  const [updated, setUpdated] = useState<Lesson>();
+  const [cancel, setCancel] = useState(false);
+  const [late, setLate] = useState(false);
+  const [reason, setReason] = useState('');
+  const [confirmation, setConfirmation] = useState('');
+  const [params] = useSearchParams();
+  const action = useAction();
+  const { result, reload } = useLoad(id, (signal) => request<Lesson>('/lessons/' + id, { signal }));
+  if (result.state !== 'ready')
+    return (
+      <LoadState {...(result.state === 'error' && { message: result.message, retry: reload })} />
+    );
+  const lesson = updated?.id === id ? updated : result.data;
+  const remaining = Date.parse(lesson.starts_at) - Date.now();
+  return (
+    <>
+      <TextLink to={'/student/lich-hoc?' + params.toString()}>Về lịch học</TextLink>
+      <Heading
+        title="Chi tiết buổi học"
+        description="Kiểm tra giờ bắt đầu, mở liên kết học hoặc hủy buổi đã đặt."
+      />
+      {confirmation && <Notice>{confirmation}</Notice>}
+      <section className="panel">
+        <LessonRow lesson={lesson} name="Tiếng Anh 1–1" />
+        <div className="form-actions">
+          {lesson.meeting_url && lesson.status === 'scheduled' && (
+            <a
+              className="button primary"
+              href={lesson.meeting_url}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Mở liên kết buổi học
+            </a>
+          )}
+          {remaining > 0 && lesson.status === 'scheduled' && (
+            <button
+              className="button secondary"
+              onClick={() => {
+                action.clearError();
+                setLate(remaining < lateNotice);
+                setReason('');
+                setCancel(true);
+              }}
+            >
+              Hủy buổi học
+            </button>
+          )}
+        </div>
+      </section>
+      {cancel && (
+        <Modal title="Hủy buổi học" busy={action.busy} close={() => setCancel(false)}>
+          <p>
+            {late
+              ? copy.lateCancellation
+              : 'Khi hủy, một buổi sẽ được trả lại vào số buổi còn lại của bạn.'}
+          </p>
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              void action.run(
+                async () => {
+                  const body: Input<'/api/v1/lessons/{id}/cancellations'> = {
+                    reason: reason.trim(),
+                    version: lesson.version,
+                    accept_late_charge: late,
+                  };
+                  setUpdated(
+                    await action.send<Lesson>(
+                      '/lessons/' + id + '/cancellations',
+                      { method: 'POST', body },
+                      true,
+                    ),
+                  );
+                  setConfirmation('Đã hủy buổi học.');
+                  setCancel(false);
+                },
+                (caught) => {
+                  const code = errorCode(caught);
+                  if (code === 'POLICY_CONFIRMATION_REQUIRED') {
+                    setLate(true);
+                    return '';
+                  }
+                  if (code === 'VERSION_CONFLICT' || code === 'INVALID_STATE') {
+                    void request<Lesson>('/lessons/' + id).then(setUpdated, () => undefined);
+                  }
+                  return errorMessage(caught);
+                },
+              );
+            }}
+          >
+            <Field id="cancel-reason" label="Lý do hủy">
+              <textarea
+                id="cancel-reason"
+                required
+                maxLength={1000}
+                value={reason}
+                onChange={(event) => setReason(event.target.value)}
+              />
+            </Field>
+            {action.error && <Notice error>{action.error}</Notice>}
+            <div className="form-actions">
+              <button
+                type="button"
+                className="button secondary"
+                disabled={action.busy}
+                onClick={() => setCancel(false)}
+              >
+                Giữ lịch
+              </button>
+              <button
+                className="button destructive"
+                disabled={action.busy || !reason.trim() || lesson.status !== 'scheduled'}
+              >
+                {action.busy ? 'Đang hủy…' : 'Hủy buổi học'}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+    </>
+  );
+}
+
+function StudentPlan({ enrollment }: { enrollment: Enrollment }) {
+  const { result, reload } = useLoad(enrollment.id, (signal) =>
+    publishedPlan(enrollment.id, signal),
+  );
+  return (
+    <>
+      <Heading title="Lộ trình học" description="Xem các mục tiêu đã được giáo viên công bố." />
+      {result.state !== 'ready' ? (
+        <LoadState {...(result.state === 'error' && { message: result.message, retry: reload })} />
+      ) : result.data[0] ? (
+        <PlanContent plan={result.data[0]} />
+      ) : (
+        <Empty>Giáo viên chưa công bố lộ trình của bạn.</Empty>
+      )}
+    </>
+  );
+}
+
+function StudentAssignments({ enrollment }: { enrollment: Enrollment }) {
+  const { result, reload } = useLoad(enrollment.id, (signal) =>
+    collectPages<Assignment>('/assignments', { enrollment_id: enrollment.id }, signal),
+  );
+  return (
+    <>
+      <Heading title="Bài tập" description="Xem yêu cầu, nộp bài và đọc nhận xét từ giáo viên." />
+      {result.state !== 'ready' ? (
+        <LoadState {...(result.state === 'error' && { message: result.message, retry: reload })} />
+      ) : (
+        <section className="panel">
+          {result.data.length ? (
+            result.data.map((assignment) => (
+              <Link
+                className="list-row task-link"
+                key={assignment.id}
+                to={withEnrollment('/student/bai-tap/' + assignment.id, enrollment)}
+              >
+                <span className="tile-icon">
+                  <IconClipboardText size={23} aria-hidden="true" />
+                </span>
+                <span className="row-copy">
+                  <strong>{assignment.title}</strong>
+                  <span>Hạn nộp {shortDay(assignment.due_at)}</span>
+                </span>
+                <IconChevronRight size={19} aria-hidden="true" />
+              </Link>
+            ))
+          ) : (
+            <Empty>{copy.noAssignments}</Empty>
+          )}
+        </section>
+      )}
+    </>
+  );
+}
+
+export function StudentArea() {
+  const [params] = useSearchParams();
+  return (
+    <Routes>
+      <Route
+        index
+        element={
+          <EnrollmentArea scope="student:today">
+            {(enrollment) => <Today enrollment={enrollment} />}
+          </EnrollmentArea>
+        }
+      />
+      <Route
+        path="lich-hoc"
+        element={
+          <EnrollmentArea scope="student:schedule">
+            {(enrollment) => <Schedule enrollment={enrollment} />}
+          </EnrollmentArea>
+        }
+      />
+      <Route path="lich-hoc/:id" element={<LessonDetail />} />
+      <Route
+        path="lo-trinh"
+        element={
+          <EnrollmentArea scope="student:plan">
+            {(enrollment) => <StudentPlan enrollment={enrollment} />}
+          </EnrollmentArea>
+        }
+      />
+      <Route
+        path="bai-tap"
+        element={
+          <EnrollmentArea scope="student:assignments">
+            {(enrollment) => <StudentAssignments enrollment={enrollment} />}
+          </EnrollmentArea>
+        }
+      />
+      <Route
+        path="bai-tap/:id"
+        element={<AssignmentDetail role="student" back={'/student/bai-tap?' + params.toString()} />}
+      />
+      <Route
+        path="*"
+        element={
+          <Empty action={<TextLink to="/student">Về trang chính</TextLink>}>
+            Không tìm thấy trang này.
+          </Empty>
+        }
+      />
+    </Routes>
+  );
+}

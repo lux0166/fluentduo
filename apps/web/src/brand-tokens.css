@@ -1,0 +1,10 @@
+/* Original approved FluentDuo logo colours. Semantic UI roles live in design-system.css. */
+:root {
+  --brand-navy: #0d1c4d;
+  --brand-coral: #f04b2d;
+  --brand-symbol-slate: #35516f;
+  --brand-symbol-orange: #f75e35;
+  --brand-symbol-overlap: #cd482f;
+  --brand-dark-coral: #ff7856;
+  --brand-paper: #ffffff;
+}

@@ -1,0 +1,64 @@
+/* Approved FluentDuo foundations. New UI should consume these semantic tokens.
+   Brand assets and the Vietnamese copy rules are indexed in ../design-system.json. */
+:root {
+  --fd-color-ink: var(--brand-navy);
+  --fd-color-accent: var(--brand-coral);
+  --fd-color-accent-text: #a53520;
+  --fd-color-accent-soft: #fff0e9;
+  --fd-color-muted: #526079;
+  --fd-color-muted-on-paper: #59647a;
+  --fd-color-surface: #fff;
+  --fd-color-canvas: #f7f8fb;
+  --fd-color-paper: #faf9f5;
+  --fd-color-sky: #e7eef9;
+  --fd-color-line: #dbe1ec;
+  --fd-color-line-on-paper: #e1e4e9;
+  --fd-color-focus: var(--brand-symbol-slate);
+
+  --fd-font-text: 'Be Vietnam Pro', system-ui, sans-serif;
+  --fd-text-xs: 12px;
+  --fd-text-sm: 14px;
+  --fd-text-body: 16px;
+  --fd-text-lead: 20px;
+  --fd-leading-body: 1.65;
+  --fd-leading-heading: 1.2;
+
+  --fd-space-1: 4px;
+  --fd-space-2: 8px;
+  --fd-space-3: 12px;
+  --fd-space-4: 16px;
+  --fd-space-6: 24px;
+  --fd-space-8: 32px;
+  --fd-space-12: 48px;
+  --fd-space-16: 64px;
+  --fd-radius-control: 12px;
+  --fd-radius-panel: 24px;
+  --fd-radius-large: 28px;
+  --fd-radius-hero: 42px;
+  --fd-radius-pill: 999px;
+  --fd-target-min: 44px;
+
+  --fd-duration-press: 140ms;
+  --fd-duration-control: 160ms;
+  --fd-duration-panel: 220ms;
+  --fd-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+
+  --fd-shadow-floating:
+    0 1px 2px rgb(13 28 77 / 0.04), 0 12px 32px -12px rgb(13 28 77 / 0.14),
+    0 32px 64px -32px rgb(13 28 77 / 0.14), inset 0 1px 0 rgb(255 255 255 / 0.95);
+  --fd-shadow-panel:
+    0 1px 2px rgb(13 28 77 / 0.04), 0 8px 20px -8px rgb(13 28 77 / 0.07),
+    0 28px 56px -24px rgb(13 28 77 / 0.15), inset 0 1px 0 #fff;
+  --fd-shadow-control:
+    0 1px 2px rgb(13 28 77 / 0.05), 0 5px 10px -5px rgb(13 28 77 / 0.14), inset 0 1px 0 #fff;
+  --fd-shadow-primary:
+    inset 0 1px 0 rgb(255 255 255 / 0.16), 0 2px 3px rgb(13 28 77 / 0.1),
+    0 8px 16px -8px rgb(13 28 77 / 0.32);
+  --fd-shadow-selected:
+    inset 0 1px 0 rgb(255 255 255 / 0.35), 0 2px 3px rgb(167 48 24 / 0.18),
+    0 8px 18px -5px rgb(240 75 45 / 0.32), 0 0 0 6px rgb(240 75 45 / 0.06);
+
+  /* Static ordered Bayer texture; apply to backgrounds, never over content. */
+  --fd-dither-image: url('/images/dither-field.png');
+  --fd-dither-size: 1280px 960px;
+}
