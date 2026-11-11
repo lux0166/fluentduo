@@ -6,6 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { test } from 'node:test';
 import { Client, DatabaseError } from 'pg';
 import { migrate } from '../../database/migration-runner';
+import { expectedPublicTables } from '../helpers/schema';
 
 const sqlCode = (code: string) => (error: unknown) =>
   error instanceof DatabaseError && error.code === code;
@@ -282,13 +283,13 @@ test('v5 to 3NF upgrade is lossless, rolls back bad legacy data and enforces nor
       before,
       'All legacy event IDs, timestamps, notes, grades and API read shapes must survive',
     );
-    assert.equal(
+    assert.deepEqual(
       (
-        await db.query<{ n: number }>(
-          "SELECT count(*)::int AS n FROM pg_tables WHERE schemaname='public'",
+        await db.query<{ tablename: string }>(
+          "SELECT tablename FROM pg_tables WHERE schemaname='public' ORDER BY tablename",
         )
-      ).rows[0]?.n,
-      27,
+      ).rows.map((row) => row.tablename),
+      expectedPublicTables,
     );
     const removed = await db.query(
       "SELECT column_name FROM information_schema.columns WHERE table_schema='public' AND ((table_name='lessons' AND column_name IN ('student_id','teacher_id','ends_at')) OR (table_name='credit_movements' AND column_name IN ('enrollment_id','kind','available_delta','reserved_delta','consumed_delta')) OR (table_name='assessments' AND column_name IN ('lesson_id','supersedes_id','correction_reason')) OR (table_name='assignments' AND column_name='lesson_id') OR (table_name='submissions' AND column_name='student_id') OR (table_name='lesson_notes' AND column_name='teacher_id'))",
