@@ -30,7 +30,7 @@ test('encrypted PostgreSQL backup authenticates before restore and restores coun
     assert.equal(Object.keys(backup.verification.tables).length, 27);
     assert.ok('learning_stage_progress' in backup.verification.tables);
     assert.ok('lesson_feedback' in backup.verification.tables);
-    assert.equal(backup.verification.migrations.length, 7);
+    assert.equal(backup.verification.migrations.length, 8);
     const encrypted = await readFile(file);
     assert.notEqual(encrypted.subarray(0, 5).toString(), 'PGDMP');
     const invalid = new URL(target);

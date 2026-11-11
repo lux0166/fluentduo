@@ -26,7 +26,7 @@ test('concurrent migration runners apply once; failed migration rolls back and a
     const applied = await Promise.all([migrate(target.href), migrate(target.href)]);
     assert.deepEqual(
       applied.map((a) => a.length).sort((a, b) => a - b),
-      [0, 7],
+      [0, 8],
     );
     assert.deepEqual(await migrate(target.href), []);
     await mkdir(directory, { recursive: true });
@@ -49,7 +49,7 @@ test('concurrent migration runners apply once; failed migration rolls back and a
       assert.equal(
         (await check.query<{ n: number }>('SELECT COUNT(*)::int AS n FROM schema_migrations'))
           .rows[0]?.n,
-        7,
+        8,
       );
     } finally {
       await check.end();

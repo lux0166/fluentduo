@@ -39,6 +39,8 @@ import { AuditRepository } from './modules/audit/infrastructure/audit.repository
 import { LearningHistoryController } from './modules/audit/learning-history.controller';
 import { LearningHistoryService } from './modules/audit/learning-history.service';
 import { LearningHistoryRepository } from './modules/audit/infrastructure/learning-history.repository';
+import { AdmissionsController } from './modules/admissions/admissions.controller';
+import { AdmissionsService } from './modules/admissions/admissions.service';
 
 @Module({})
 export class AppModule {
@@ -56,6 +58,7 @@ export class AppModule {
         NotificationsController,
         AuditController,
         LearningHistoryController,
+        AdmissionsController,
       ],
       providers: [
         { provide: AppConfig, useValue: config },
@@ -86,6 +89,7 @@ export class AppModule {
         AuditRepository,
         LearningHistoryService,
         LearningHistoryRepository,
+        AdmissionsService,
         { provide: APP_GUARD, useClass: SessionGuard },
       ],
     };

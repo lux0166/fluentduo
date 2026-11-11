@@ -275,6 +275,7 @@ test('v5 to 3NF upgrade is lossless, rolls back bad legacy data and enforces nor
     assert.deepEqual(await migrate(target.href), [
       '0006_normalize_business_facts.sql',
       '0007_learning_extensions.sql',
+      '0008_admissions.sql',
     ]);
     assert.deepEqual(
       await snapshot(db, true),
