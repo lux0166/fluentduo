@@ -15,6 +15,7 @@ import {
   IconBooks,
   IconChartBar,
   IconCalendarTime,
+  IconBell,
 } from '@tabler/icons-react';
 import { Link, NavLink, useLocation } from 'react-router';
 import type { Credits, Lesson, Role } from './api';
@@ -108,18 +109,27 @@ export function Shell({
             );
           })}
         </nav>
-        <details className="account">
-          <summary aria-label={'Tài khoản ' + name}>
-            <span className="account-avatar" aria-hidden="true">
-              {name.trim().charAt(0).toUpperCase()}
-            </span>
-            <span className="account-meta">
-              <strong>{name}</strong>
-              <span>{roles[role]}</span>
-            </span>
-          </summary>
-          <div className="account-menu">{account}</div>
-        </details>
+        <div className="shell-actions">
+          <NavLink
+            className="icon-button notification-link"
+            to={'/' + role + '/thong-bao'}
+            aria-label="Thông báo"
+          >
+            <IconBell size={21} stroke={1.75} aria-hidden="true" />
+          </NavLink>
+          <details className="account">
+            <summary aria-label={'Tài khoản ' + name}>
+              <span className="account-avatar" aria-hidden="true">
+                {name.trim().charAt(0).toUpperCase()}
+              </span>
+              <span className="account-meta">
+                <strong>{name}</strong>
+                <span>{roles[role]}</span>
+              </span>
+            </summary>
+            <div className="account-menu">{account}</div>
+          </details>
+        </div>
       </header>
       <main className="shell-main" id="main" tabIndex={-1}>
         {children}

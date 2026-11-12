@@ -10,6 +10,7 @@ import { TeacherArea } from './teacher';
 import { AdminArea } from './admin';
 import { Landing } from './landing';
 import { Registration } from './registration';
+import { Notifications } from './notifications';
 
 function AuthPage({
   user,
@@ -243,6 +244,10 @@ function Workspace({ user, logout }: { user: User; logout: () => Promise<void> }
       }
     >
       <Routes>
+        <Route
+          path={'/' + role + '/thong-bao'}
+          element={<Notifications key={role} user={user} role={role} />}
+        />
         <Route path={'/' + role + '/*'} element={<div key={role}>{areas[role]}</div>} />
       </Routes>
     </Shell>
