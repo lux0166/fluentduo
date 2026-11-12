@@ -7,6 +7,7 @@ import { AssessmentResult } from './competency-profile';
 import { copy, errorCode, errorMessage } from './copy';
 import { PlanContent } from './learning';
 import { PlanEditor } from './plan-editor';
+import { StageProgress } from './stage-progress';
 import { Empty, Field, keepFocusedControlVisible, LoadState, Modal, Notice } from './ui';
 
 export function TeacherPlans({
@@ -183,7 +184,26 @@ export function TeacherPlans({
               ))}
           </div>
           {current ? (
-            <PlanContent plan={current} />
+            current.status === 'draft' ? (
+              <PlanContent plan={current} />
+            ) : (
+              <StageProgress
+                key={current.id}
+                plan={current}
+                editable={writable}
+                onPlanChanged={() => {
+                  returnFocus.current = true;
+                  reload();
+                }}
+                allowAdapt={writable && latest?.id === current.id && current.status === 'published'}
+                onDraftCreated={(row, confirmation) => {
+                  choose(row.id);
+                  setMessage(confirmation);
+                  returnFocus.current = true;
+                  reload();
+                }}
+              />
+            )
           ) : (
             <Empty>
               {selected

@@ -23,9 +23,10 @@ import {
   weekStart,
 } from './dates';
 import { EnrollmentArea, loadTeachers } from './enrollments';
-import { AssignmentDetail, PlanContent } from './learning';
+import { AssignmentDetail } from './learning';
 import { CompetencyProfile } from './competency-profile';
 import { LessonNotes } from './lesson-notes';
+import { StageProgress } from './stage-progress';
 import './scheduling.css';
 import {
   Balance,
@@ -729,7 +730,7 @@ function StudentPlan({ enrollment }: { enrollment: Enrollment }) {
       {result.state !== 'ready' ? (
         <LoadState {...(result.state === 'error' && { message: result.message, retry: reload })} />
       ) : result.data[0] ? (
-        <PlanContent plan={result.data[0]} />
+        <StageProgress key={result.data[0].id} plan={result.data[0]} />
       ) : (
         <Empty>Giáo viên chưa công bố lộ trình của bạn.</Empty>
       )}

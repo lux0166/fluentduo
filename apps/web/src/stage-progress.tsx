@@ -1,0 +1,376 @@
+import { useEffect, useRef, useState } from 'react';
+import { request, useAction, useLoad } from './api';
+import type { Input, Plan } from './api';
+import { errorCode } from './copy';
+import { PlanContent } from './learning';
+import { PlanAdaptation } from './plan-adaptation';
+import { focusField, serverFields, uncertainWrite } from './setup-forms';
+import { stageNames } from './stage-data';
+import type { StageItem, StageReport } from './stage-data';
+import { Field, keepFocusedControlVisible, LoadState, Modal, Notice } from './ui';
+import './stage-progress.css';
+
+export function loadStageReport(planId: string, signal?: AbortSignal) {
+  return request<StageReport>('/learning-plans/' + planId + '/stage-progress', {
+    ...(signal && { signal }),
+  });
+}
+export function StageProgress({
+  plan,
+  editable = false,
+  onPlanChanged,
+  allowAdapt = false,
+  onDraftCreated,
+}: {
+  plan: Plan;
+  editable?: boolean;
+  onPlanChanged?: (() => void) | undefined;
+  allowAdapt?: boolean;
+  onDraftCreated?: ((row: Plan, confirmation: string) => void) | undefined;
+}) {
+  const { result, reload } = useLoad(plan.id + ':' + plan.version, (signal) =>
+    loadStageReport(plan.id, signal),
+  );
+  const [editing, setEditing] = useState<StageItem>();
+  const [adapting, setAdapting] = useState(false);
+  const [message, setMessage] = useState('');
+  const returnFocus = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!editing && !adapting && result.state === 'ready' && returnFocus.current) {
+      const target =
+        document.getElementById(returnFocus.current) ??
+        document.getElementById('plan-section-title');
+      target?.focus();
+      if (target) keepFocusedControlVisible(target);
+      returnFocus.current = undefined;
+    }
+  }, [editing, adapting, result.state]);
+  return (
+    <>
+      {message && <Notice>{message}</Notice>}
+      <PlanContent
+        plan={plan}
+        progress={result.state === 'ready' ? result.data : undefined}
+        updateStage={
+          editable && plan.status === 'published' && result.state === 'ready'
+            ? (item) => {
+                setMessage('');
+                setEditing(item);
+              }
+            : undefined
+        }
+      />
+      {result.state !== 'ready' ? (
+        <div className="section-gap">
+          <LoadState
+            {...(result.state === 'error' && { message: result.message, retry: reload })}
+          />
+        </div>
+      ) : (
+        <div className="stage-actions">
+          <button
+            id={'stage-reload-' + plan.id}
+            className="button secondary"
+            onClick={() => {
+              returnFocus.current = 'stage-reload-' + plan.id;
+              reload();
+            }}
+          >
+            Tải lại tiến độ
+          </button>
+          {allowAdapt && onDraftCreated && (
+            <button
+              id={'plan-adapt-' + plan.id}
+              className="button secondary"
+              disabled={
+                result.data.summary.total > 0 &&
+                result.data.summary.completed === result.data.summary.total
+              }
+              onClick={() => {
+                setMessage('');
+                setAdapting(true);
+              }}
+            >
+              Gia hạn phần chưa hoàn thành
+            </button>
+          )}
+          {allowAdapt &&
+            result.data.summary.total > 0 &&
+            result.data.summary.completed === result.data.summary.total && (
+              <p className="muted">
+                Tất cả mục tiêu đã hoàn thành. Không còn mục tiêu cần gia hạn.
+              </p>
+            )}
+        </div>
+      )}
+      {editing && (
+        <StageForm
+          plan={plan}
+          initial={editing}
+          close={(changed) => {
+            returnFocus.current = 'stage-edit-' + editing.item_id;
+            setEditing(undefined);
+            reload();
+            if (changed) onPlanChanged?.();
+          }}
+          saved={(confirmation) => {
+            returnFocus.current = 'stage-edit-' + editing.item_id;
+            setMessage(confirmation);
+            setEditing(undefined);
+            reload();
+          }}
+        />
+      )}
+      {adapting && result.state === 'ready' && onDraftCreated && (
+        <PlanAdaptation
+          plan={plan}
+          initial={result.data}
+          close={() => {
+            returnFocus.current = 'plan-adapt-' + plan.id;
+            setAdapting(false);
+            reload();
+            onPlanChanged?.();
+          }}
+          created={(row, confirmation) => {
+            setAdapting(false);
+            onDraftCreated(row, confirmation);
+          }}
+        />
+      )}
+    </>
+  );
+}
+type StageBody = Input<'/api/v1/learning-plans/{id}/stage-progress/{itemId}', 'put'>;
+function StageForm({
+  plan,
+  initial,
+  close,
+  saved,
+}: {
+  plan: Plan;
+  initial: StageItem;
+  close: (changed?: boolean) => void;
+  saved: (confirmation: string) => void;
+}) {
+  const [status, setStatus] = useState(initial.status),
+    [reason, setReason] = useState(''),
+    [version, setVersion] = useState(initial.version);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [conflict, setConflict] = useState(false),
+    [latest, setLatest] = useState<StageItem>(),
+    [obsolete, setObsolete] = useState(false);
+  const [pending, setPending] = useState<StageBody>(),
+    [match, setMatch] = useState(false),
+    [choice, setChoice] = useState('');
+  const action = useAction();
+  async function compareLatest() {
+    const report = await loadStageReport(plan.id, AbortSignal.timeout(10_000));
+    const row = report.items.find((item) => item.item_id === initial.item_id);
+    setLatest(row);
+    return row;
+  }
+  async function reconcile(body: StageBody) {
+    const row = await compareLatest();
+    setMatch(
+      Boolean(
+        row && row.version > version && row.status === body.status && row.reason === body.reason,
+      ),
+    );
+  }
+  return (
+    <Modal
+      title="Cập nhật trạng thái mục tiêu"
+      close={() => close(obsolete)}
+      busy={action.busy}
+      initialFocusId="stage-status"
+    >
+      <p className="stage-objective">{initial.objective}</p>
+      <p className="muted">Học viên xem được trạng thái và lý do ngay sau khi lưu.</p>
+      <form
+        noValidate
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (pending || conflict || obsolete) return;
+          const invalid =
+            !reason.trim() || reason.trim().length > 2000
+              ? { reason: 'Nhập lý do cập nhật từ 1 đến 2.000 ký tự.' }
+              : {};
+          setErrors(invalid);
+          setChoice('');
+          focusField('stage-', invalid);
+          if (Object.keys(invalid).length) return;
+          const body: StageBody = { status, reason: reason.trim(), version };
+          void action.run(async () => {
+            try {
+              await request('/learning-plans/' + plan.id + '/stage-progress/' + initial.item_id, {
+                method: 'PUT',
+                body,
+              });
+              saved('Đã cập nhật trạng thái mục tiêu.');
+            } catch (error) {
+              if (uncertainWrite(error)) {
+                setPending(body);
+                await reconcile(body);
+                return;
+              }
+              if (errorCode(error) === 'VERSION_CONFLICT') {
+                setConflict(true);
+                await compareLatest();
+                return;
+              }
+              if (errorCode(error) === 'PLAN_NOT_CURRENT') {
+                setObsolete(true);
+                return;
+              }
+              const fields = serverFields(error, {
+                reason: 'Nhập lý do cập nhật từ 1 đến 2.000 ký tự.',
+                status: 'Chọn một trạng thái trong danh sách.',
+              });
+              setErrors(fields);
+              focusField('stage-', fields);
+              if (!Object.keys(fields).length) throw error;
+            }
+          });
+        }}
+      >
+        <Field id="stage-status" label="Trạng thái" error={errors.status}>
+          <select
+            id="stage-status"
+            value={status}
+            disabled={action.busy || Boolean(pending)}
+            aria-invalid={Boolean(errors.status)}
+            aria-describedby={errors.status ? 'stage-status-error' : undefined}
+            onChange={(event) => setStatus(event.target.value as StageItem['status'])}
+          >
+            {Object.entries(stageNames).map(([value, title]) => (
+              <option key={value} value={value}>
+                {title}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field id="stage-reason" label="Lý do cập nhật" error={errors.reason}>
+          <textarea
+            id="stage-reason"
+            rows={4}
+            maxLength={2000}
+            value={reason}
+            disabled={action.busy || Boolean(pending)}
+            aria-invalid={Boolean(errors.reason)}
+            aria-describedby={errors.reason ? 'stage-reason-error' : undefined}
+            onChange={(event) => setReason(event.target.value)}
+          />
+        </Field>
+        {action.error && <Notice error>{action.error}</Notice>}
+        {choice && <Notice>{choice}</Notice>}
+        {obsolete && (
+          <p role="alert" className="notice notice-error">
+            Lộ trình này không còn đang áp dụng. Lý do đang nhập vẫn được giữ. Về lộ trình để xem
+            phiên bản đang áp dụng.
+          </p>
+        )}
+        {conflict && (
+          <div className="stage-comparison" role="alert">
+            <p>
+              Trạng thái mục tiêu đã thay đổi. Nội dung đang nhập vẫn được giữ. Kiểm tra bản mới
+              trước khi lưu.
+            </p>
+            {latest ? (
+              <>
+                <p>Trạng thái mới: {stageNames[latest.status]}</p>
+                <p className="prose">{latest.reason}</p>
+                <button
+                  type="button"
+                  className="button secondary"
+                  onClick={() => {
+                    setVersion(latest.version);
+                    setConflict(false);
+                    action.clearError();
+                    setChoice(
+                      'Đã giữ nội dung đang nhập. Lưu sẽ thay thế trạng thái và lý do vừa xem.',
+                    );
+                  }}
+                >
+                  Giữ nội dung đang nhập
+                </button>
+                <button
+                  type="button"
+                  className="button secondary"
+                  onClick={() => {
+                    setVersion(latest.version);
+                    setStatus(latest.status);
+                    setReason(latest.reason);
+                    setErrors({});
+                    setConflict(false);
+                    action.clearError();
+                    setChoice('Đã nạp trạng thái và lý do hiện tại trên hệ thống.');
+                  }}
+                >
+                  Nạp trạng thái mới
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                className="button secondary"
+                disabled={action.busy}
+                onClick={() =>
+                  void action.run(async () => {
+                    await compareLatest();
+                  })
+                }
+              >
+                Tải trạng thái mới
+              </button>
+            )}
+          </div>
+        )}
+        {pending && (
+          <div className="stage-comparison" role="status">
+            <p>
+              {match
+                ? 'Đã tìm thấy trạng thái và lý do trùng nội dung trên hệ thống. Mở lại lộ trình để kiểm tra.'
+                : 'Chưa xác nhận được kết quả lưu. Nội dung đang nhập vẫn được giữ. Hãy kiểm tra lại kết quả.'}
+            </p>
+            {match ? (
+              <button
+                type="button"
+                className="button secondary"
+                onClick={() =>
+                  saved('Đã tìm thấy trạng thái và lý do trùng nội dung trên hệ thống.')
+                }
+              >
+                Xem trạng thái đã lưu
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="button secondary"
+                disabled={action.busy}
+                onClick={() => void action.run(() => reconcile(pending))}
+              >
+                Kiểm tra kết quả
+              </button>
+            )}
+          </div>
+        )}
+        <div className="form-actions">
+          <button
+            type="button"
+            className="button secondary"
+            disabled={action.busy}
+            onClick={() => close(obsolete)}
+          >
+            Về lộ trình
+          </button>
+          <button
+            className="button primary"
+            disabled={action.busy || Boolean(pending) || conflict || obsolete}
+          >
+            {action.busy ? 'Đang lưu…' : 'Lưu trạng thái'}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
