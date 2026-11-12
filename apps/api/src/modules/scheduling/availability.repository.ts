@@ -13,9 +13,39 @@ export interface Availability {
   ends_at: Date;
   version: number;
 }
+type AvailabilityRead = Omit<Availability, 'starts_at' | 'ends_at'> & {
+  starts_at: string;
+  ends_at: string;
+};
 const COLUMNS = 'id,teacher_id,starts_at,ends_at,version';
+const READ_COLUMNS = `id,teacher_id,to_char(starts_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS starts_at,to_char(ends_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS ends_at,version`;
 @Injectable()
 export class AvailabilityRepository {
+  async find(sql: SqlClient, id: string) {
+    return (
+      (
+        await sql.query<AvailabilityRead>(
+          `SELECT ${READ_COLUMNS} FROM teacher_availabilities WHERE id=$1`,
+          [id],
+        )
+      ).rows[0] ?? null
+    );
+  }
+  async list(
+    sql: SqlClient,
+    teacherId: string | null,
+    from: Date,
+    to: Date,
+    limit: number,
+    after: { id: string; created_at: string } | null,
+  ) {
+    return (
+      await sql.query<AvailabilityRead>(
+        `SELECT ${READ_COLUMNS} FROM teacher_availabilities WHERE ($1::uuid IS NULL OR teacher_id=$1) AND starts_at<$3 AND ends_at>$2 AND ($4::timestamptz IS NULL OR (starts_at,id)<($4::timestamptz,$5::uuid)) ORDER BY starts_at DESC,id DESC LIMIT $6`,
+        [teacherId, from, to, after?.created_at ?? null, after?.id ?? null, limit],
+      )
+    ).rows;
+  }
   async lock(sql: SqlClient, id: string): Promise<Availability> {
     return required(
       (
@@ -43,7 +73,7 @@ export class AvailabilityRepository {
     await appendAudit(tx, actor, 'availability.created', 'availability', row.id);
     return row;
   }
-  assertOwner(actor: Actor, row: Availability): void {
+  assertOwner(actor: Actor, row: Pick<Availability, 'teacher_id'>): void {
     if (!isAdmin(actor) && !(actor.roles.includes('teacher') && actor.id === row.teacher_id))
       throw new AppError(404, 'NOT_FOUND');
   }
