@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { IconArrowRight } from '@tabler/icons-react';
+import { Link } from 'react-router';
 import { collectPages, request, useAction, useLoad } from './api';
 import type { Input, Output } from './api';
 import { errorCode } from './copy';
@@ -24,6 +25,7 @@ export function AdmissionsAdmin() {
   );
   const [note, setNote] = useState('');
   const [message, setMessage] = useState('');
+  const [acceptedStudent, setAcceptedStudent] = useState<string>();
   const action = useAction();
   const params = { ...(kind && { kind }), ...(status && { status }) };
   const { result, reload } = useLoad('admissions:' + kind + ':' + status, (signal) =>
@@ -37,6 +39,14 @@ export function AdmissionsAdmin() {
         description="Xem đăng ký học, xét hồ sơ giáo viên và cấp tài khoản sau khi duyệt."
       />
       {message && <Notice>{message}</Notice>}
+      {acceptedStudent && (
+        <div className="setup-back">
+          <Link className="button secondary" to={'/admin/ho-so-moi?hoc-vien=' + acceptedStudent}>
+            Tạo hồ sơ học
+            <IconArrowRight size={17} aria-hidden="true" />
+          </Link>
+        </div>
+      )}
       <div className="admission-filters">
         <Field id="admission-kind" label="Loại hồ sơ">
           <select
@@ -149,6 +159,12 @@ export function AdmissionsAdmin() {
                   cần đổi mật khẩu khi đăng nhập lần đầu.
                 </p>
               )}
+              {item.kind === 'student' && item.status === 'accepted' && item.user_id && (
+                <Link className="button secondary" to={'/admin/ho-so-moi?hoc-vien=' + item.user_id}>
+                  Tạo hồ sơ học
+                  <IconArrowRight size={17} aria-hidden="true" />
+                </Link>
+              )}
               {(item.status === 'pending' || item.status === 'needs_information') && (
                 <button
                   className="button secondary"
@@ -195,10 +211,18 @@ export function AdmissionsAdmin() {
                     : { status: decision, version: selected.version, note: note.trim() };
                 void action.run(async () => {
                   try {
-                    await request('/admissions/' + selected.id + '/decisions', {
-                      method: 'POST',
-                      body,
-                    });
+                    const updated = await request<Admission>(
+                      '/admissions/' + selected.id + '/decisions',
+                      {
+                        method: 'POST',
+                        body,
+                      },
+                    );
+                    setAcceptedStudent(
+                      updated.kind === 'student' && updated.status === 'accepted'
+                        ? (updated.user_id ?? undefined)
+                        : undefined,
+                    );
                     setMessage(
                       decision === 'accepted'
                         ? 'Đã tiếp nhận hồ sơ và cấp tài khoản. Hãy gửi thông tin đăng nhập cho người đăng ký sau khi xác minh email.'

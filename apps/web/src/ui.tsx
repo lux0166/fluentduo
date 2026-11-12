@@ -12,8 +12,9 @@ import {
   IconMap2,
   IconWallet,
   IconX,
+  IconBooks,
 } from '@tabler/icons-react';
-import { Link, NavLink } from 'react-router';
+import { Link, NavLink, useLocation } from 'react-router';
 import type { Credits, Lesson, Role } from './api';
 import { copy, roles } from './copy';
 import { dateKey, fullDay, shortDay, shiftDay, timeRange } from './dates';
@@ -31,6 +32,7 @@ const navigation = {
   ],
   admin: [
     ['/admin', 'Hồ sơ học', IconLayoutList],
+    ['/admin/khoa-hoc', 'Khóa học', IconBooks],
     ['/admin/thanh-toan', 'Thanh toán', IconWallet],
     ['/admin/dang-ky', 'Hồ sơ đăng ký', IconClipboardText],
   ],
@@ -62,18 +64,20 @@ export function Shell({
   account: ReactNode;
   children: ReactNode;
 }) {
+  const { pathname } = useLocation();
+  const creatingEnrollment = role === 'admin' && pathname === '/admin/ho-so-moi';
   return (
     <>
       <a className="skip-link" href="#main">
         Đến nội dung chính
       </a>
-      <header className="shell-header">
+      <header className="shell-header" data-role={role}>
         <Link className="brand-link" to={'/' + role} aria-label="FluentDuo">
           <Brand />
         </Link>
-        <nav className="nav-dock" aria-label="Điều hướng chính">
+        <nav className="nav-dock" data-role={role} aria-label="Điều hướng chính">
           {navigation[role].map(([to, title, Icon]) => (
-            <NavLink key={to} to={to} end={to === '/' + role}>
+            <NavLink key={to} to={to} end={to === '/' + role && !creatingEnrollment}>
               <Icon size={19} stroke={1.75} aria-hidden="true" />
               <span>{title}</span>
             </NavLink>
@@ -165,8 +169,8 @@ export function Field({
 }: {
   id: string;
   label: string;
-  help?: string;
-  error?: string;
+  help?: string | undefined;
+  error?: string | undefined;
   children: ReactNode;
 }) {
   return (
@@ -188,18 +192,29 @@ export function Modal({
   close,
   children,
   busy = false,
+  initialFocusId,
 }: {
   title: string;
   close: () => void;
   children: ReactNode;
   busy?: boolean;
+  initialFocusId?: string;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const dialog = ref.current;
+    const previousFocus =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
     dialog?.showModal();
-    return () => dialog?.close();
-  }, []);
+    if (initialFocusId) {
+      const target = document.getElementById(initialFocusId);
+      if (target && dialog?.contains(target)) target.focus();
+    }
+    return () => {
+      dialog?.close();
+      if (previousFocus?.isConnected) previousFocus.focus({ preventScroll: true });
+    };
+  }, [initialFocusId]);
   return (
     <dialog
       ref={ref}

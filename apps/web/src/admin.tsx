@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Route, Routes } from 'react-router';
+import { Link, Route, Routes, useLocation } from 'react-router';
 import { IconArrowRight, IconReceipt, IconUser } from '@tabler/icons-react';
 import { collectPages, request, useAction, useLoad } from './api';
 import type { Enrollment, Input, Output, Payment } from './api';
@@ -8,6 +8,8 @@ import { fullDay } from './dates';
 import { EnrollmentArea, loadTeachers } from './enrollments';
 import { Balance, Empty, Field, Heading, LoadState, Modal, Notice, TextLink } from './ui';
 import { AdmissionsAdmin } from './admissions-admin';
+import { Courses } from './courses';
+import { EnrollmentSetup } from './enrollment-setup';
 
 const formatMoney = new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' });
 const paymentStatus: Record<Payment['status'], string> = {
@@ -39,7 +41,6 @@ function AdminFile({ enrollment }: { enrollment: Enrollment }) {
   });
   return (
     <>
-      <Heading title="Hồ sơ học" description="Xem thông tin học viên, khóa học và số buổi." />
       {result.state !== 'ready' ? (
         <LoadState {...(result.state === 'error' && { message: result.message, retry: reload })} />
       ) : (
@@ -363,18 +364,40 @@ function Payments({ enrollment }: { enrollment: Enrollment }) {
   );
 }
 
+function AdminFiles() {
+  const { state, search } = useLocation();
+  return (
+    <>
+      <Heading
+        title="Hồ sơ học"
+        description="Xem thông tin học viên, khóa học và số buổi."
+        aside={
+          <Link className="button primary" to="/admin/ho-so-moi">
+            Tạo hồ sơ học
+            <IconArrowRight size={18} aria-hidden="true" />
+          </Link>
+        }
+      />
+      {state?.createdEnrollmentId &&
+        state.createdEnrollmentId === new URLSearchParams(search).get('ho-so') && (
+          <Notice>
+            Đã tạo hồ sơ học. Hãy ghi nhận và xác nhận thanh toán để cấp số buổi cho học viên.
+          </Notice>
+        )}
+      <EnrollmentArea scope="admin:files">
+        {(enrollment) => <AdminFile enrollment={enrollment} />}
+      </EnrollmentArea>
+    </>
+  );
+}
+
 export function AdminArea() {
   return (
     <Routes>
       <Route path="dang-ky" element={<AdmissionsAdmin />} />
-      <Route
-        index
-        element={
-          <EnrollmentArea scope="admin:files">
-            {(enrollment) => <AdminFile enrollment={enrollment} />}
-          </EnrollmentArea>
-        }
-      />
+      <Route path="khoa-hoc" element={<Courses />} />
+      <Route path="ho-so-moi" element={<EnrollmentSetup />} />
+      <Route index element={<AdminFiles />} />
       <Route
         path="thanh-toan"
         element={
