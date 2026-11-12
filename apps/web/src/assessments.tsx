@@ -8,6 +8,7 @@ import { AssessmentEditor } from './assessment-editor';
 import { AssessmentPicker, AssessmentResult } from './competency-profile';
 import { errorCode, errorMessage } from './copy';
 import { Empty, Heading, LoadState, Modal, Notice } from './ui';
+import { LearningLinks } from './learning-links';
 
 export function Assessments({ enrollment, user }: { enrollment: Enrollment; user: User }) {
   const [params, setParams] = useSearchParams();
@@ -76,6 +77,7 @@ export function Assessments({ enrollment, user }: { enrollment: Enrollment; user
         }
       />
       {message && <Notice>{message}</Notice>}
+      <LearningLinks role="teacher" enrollment={enrollment} />
       {action.error && !publishing && <Notice error>{action.error}</Notice>}
       {editing ? (
         <AssessmentEditor

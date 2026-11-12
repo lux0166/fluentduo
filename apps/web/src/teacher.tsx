@@ -10,6 +10,9 @@ import { Assessments } from './assessments';
 import { TeacherPlans } from './plan-workspace';
 import { TeacherAvailability } from './teacher-availability';
 import { TeacherLesson } from './teacher-lesson';
+import { LearningProgress } from './learning-progress';
+import { LearningLinks } from './learning-links';
+import { LearningHistory } from './learning-history';
 import {
   Empty,
   Field,
@@ -190,6 +193,7 @@ function StudentFile({ enrollment, user }: { enrollment: Enrollment; user: User 
         }
       />
       {confirmation && <Notice>{confirmation}</Notice>}
+      <LearningLinks role="teacher" enrollment={enrollment} />
       {result.state !== 'ready' ? (
         <LoadState {...(result.state === 'error' && { message: result.message, retry: reload })} />
       ) : (
@@ -251,6 +255,22 @@ export function TeacherArea({ user }: { user: User }) {
   const [params] = useSearchParams();
   return (
     <Routes>
+      <Route
+        path="hoc-vien/lich-su"
+        element={
+          <EnrollmentArea scope="teacher:history">
+            {(enrollment) => <LearningHistory enrollment={enrollment} role="teacher" />}
+          </EnrollmentArea>
+        }
+      />
+      <Route
+        path="hoc-vien/tien-bo"
+        element={
+          <EnrollmentArea scope="teacher:progress">
+            {(enrollment) => <LearningProgress enrollment={enrollment} role="teacher" />}
+          </EnrollmentArea>
+        }
+      />
       <Route index element={<TeachingSchedule />} />
       <Route path="gio-ranh" element={<TeacherAvailability user={user} />} />
       <Route path="buoi-hoc/:id" element={<TeacherLesson user={user} />} />

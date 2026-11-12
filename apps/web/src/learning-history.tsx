@@ -1,0 +1,259 @@
+import { useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router';
+import { listPath, request, useLoad } from './api';
+import type { Enrollment, Output } from './api';
+import { fullDay, timeLabel } from './dates';
+import { defaultHistoryRange, historyActions, historyRange, historyTypes } from './history-data';
+import type { HistoryPage } from './history-data';
+import { HistoryFilters } from './history-filters';
+import { HistoryResource } from './history-resource';
+import { LearningLinks } from './learning-links';
+import { stageNames } from './stage-data';
+import { Empty, Heading, keepFocusedControlVisible, LoadState, Modal, Notice } from './ui';
+import './learning-history.css';
+
+export function LearningHistory({
+  enrollment,
+  role,
+}: {
+  enrollment: Enrollment;
+  role: 'admin' | 'teacher';
+}) {
+  const [params, setParams] = useSearchParams();
+  const [defaults] = useState(defaultHistoryRange);
+  const from = params.get('tu') ?? defaults.from,
+    to = params.get('den') ?? defaults.to;
+  const type = params.get('nhom') ?? '',
+    cursor = params.get('sau') ?? '';
+  const range = historyRange(from, to, 90);
+  const filterError =
+    range.error ||
+    (type && !Object.hasOwn(historyTypes, type) ? 'Chọn một loại nội dung trong bộ lọc.' : '');
+  const selectedType = params.get('loai'),
+    selectedId = params.get('noi-dung');
+  const [previous, setPrevious] = useState<string[]>([]);
+  const focusTarget = useRef('');
+  const returnTarget = useRef('history-results-title');
+  const key = JSON.stringify([enrollment.id, from, to, type, cursor]);
+  const { result, reload } = useLoad(key, (signal) =>
+    filterError
+      ? Promise.resolve(null)
+      : Promise.all([
+          request<HistoryPage>(
+            listPath('/enrollments/' + enrollment.id + '/learning-history', {
+              from: range.from,
+              to: range.to,
+              ...(type && { entity_type: type }),
+              ...(cursor && { cursor }),
+            }),
+            { signal },
+          ),
+          request<Output<'/api/v1/students/{id}'>>('/students/' + enrollment.student_id, {
+            signal,
+          }),
+        ]).then(([page, profile]) => ({ ...page, studentName: profile.display_name })),
+  );
+  useEffect(() => {
+    if (result.state !== 'loading' && focusTarget.current) {
+      const element =
+        document.getElementById(focusTarget.current) ??
+        document.getElementById('history-results-title');
+      element?.focus();
+      if (element) keepFocusedControlVisible(element);
+      focusTarget.current = '';
+    }
+  }, [result.state, selectedId]);
+  function page(next: string, back = false) {
+    if (!back) setPrevious((old) => [...old, cursor]);
+    const query = new URLSearchParams(params);
+    query.set('ho-so', enrollment.id);
+    query.set('tu', from);
+    query.set('den', to);
+    query.delete('loai');
+    query.delete('noi-dung');
+    if (next) query.set('sau', next);
+    else query.delete('sau');
+    focusTarget.current = 'history-results-title';
+    setParams(query);
+  }
+  function close() {
+    const query = new URLSearchParams(params);
+    query.delete('loai');
+    query.delete('noi-dung');
+    setParams(query);
+    focusTarget.current = returnTarget.current;
+  }
+  return (
+    <div className="learning-history">
+      <Heading
+        title="Nhật ký thay đổi"
+        description={
+          (result.state === 'ready' && result.data ? result.data.studentName + ' · ' : '') +
+          enrollment.course_title_snapshot
+        }
+      />
+      <LearningLinks role={role} enrollment={enrollment} />
+      <section className="panel" aria-label="Nhật ký hồ sơ học">
+        <HistoryFilters
+          key={from + to + type}
+          from={from}
+          to={to}
+          type={type}
+          maxDays={90}
+          apply={(start, end, kind) => {
+            const query = new URLSearchParams({ 'ho-so': enrollment.id, tu: start, den: end });
+            if (kind) query.set('nhom', kind);
+            setPrevious([]);
+            focusTarget.current = 'history-results-title';
+            setParams(query);
+            reload();
+          }}
+        />
+        <h2 id="history-results-title" tabIndex={-1}>
+          Các thay đổi trong khoảng đã chọn
+        </h2>
+        {filterError ? (
+          <Notice error>{filterError}</Notice>
+        ) : result.state !== 'ready' ? (
+          <LoadState
+            {...(result.state === 'error' && {
+              message: result.message,
+              retry: () => {
+                focusTarget.current = 'history-results-title';
+                reload();
+              },
+            })}
+          />
+        ) : (
+          result.data && (
+            <>
+              {result.data.items.length ? (
+                <ol className="history-events">
+                  {result.data.items.map((event) => {
+                    const meta = event.safe_metadata;
+                    return (
+                      <li key={event.id} aria-label={historyActions[event.action]}>
+                        <div className="history-event-heading">
+                          <h3>{historyActions[event.action]}</h3>
+                          <time dateTime={event.created_at}>
+                            {fullDay(event.created_at)} · {timeLabel(event.created_at)}
+                          </time>
+                        </div>
+                        <p className="muted">
+                          {event.actor_display_name ?? 'Không có thông tin người thực hiện'} ·{' '}
+                          {historyTypes[event.entity_type]}
+                        </p>
+                        {meta.reason && <p className="prose">{meta.reason}</p>}
+                        <dl className="history-metadata">
+                          {meta.revision !== undefined && (
+                            <div>
+                              <dt>Phiên bản lộ trình</dt>
+                              <dd>{meta.revision}</dd>
+                            </div>
+                          )}
+                          {meta.status && (
+                            <div>
+                              <dt>Trạng thái mục tiêu</dt>
+                              <dd>
+                                {meta.previous_status
+                                  ? stageNames[meta.previous_status] + ' → '
+                                  : ''}
+                                {stageNames[meta.status]}
+                              </dd>
+                            </div>
+                          )}
+                          {meta.shift_days !== undefined && (
+                            <div>
+                              <dt>Gia hạn</dt>
+                              <dd>{meta.shift_days} ngày</dd>
+                            </div>
+                          )}
+                          {meta.attendance && (
+                            <div>
+                              <dt>Kết quả buổi học</dt>
+                              <dd>{meta.attendance === 'attended' ? 'Đã học' : 'Vắng mặt'}</dd>
+                            </div>
+                          )}
+                          {meta.new_score !== undefined && (
+                            <div>
+                              <dt>Điểm bài nộp</dt>
+                              <dd>
+                                {meta.previous_score != null ? meta.previous_score + ' → ' : ''}
+                                {meta.new_score}/100
+                              </dd>
+                            </div>
+                          )}
+                          {meta.policy && (
+                            <div>
+                              <dt>Số buổi khi hủy</dt>
+                              <dd>
+                                {meta.policy === 'late'
+                                  ? 'Tính là đã sử dụng'
+                                  : 'Hoàn lại buổi giữ chỗ'}
+                              </dd>
+                            </div>
+                          )}
+                        </dl>
+                        <button
+                          className="button secondary"
+                          id={'history-open-' + event.id}
+                          onClick={() => {
+                            returnTarget.current = 'history-open-' + event.id;
+                            const query = new URLSearchParams(params);
+                            query.set('ho-so', enrollment.id);
+                            query.set('loai', event.entity_type);
+                            query.set('noi-dung', event.entity_id);
+                            setParams(query);
+                          }}
+                        >
+                          Xem nội dung
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ol>
+              ) : (
+                <Empty>Không có thay đổi nào trong khoảng và loại nội dung đã chọn.</Empty>
+              )}
+              <div className="history-pagination">
+                {cursor && (
+                  <button
+                    className="button secondary"
+                    onClick={() => {
+                      const next = previous.at(-1) ?? '';
+                      setPrevious((old) => old.slice(0, -1));
+                      page(next, true);
+                    }}
+                  >
+                    {previous.length ? 'Trang trước' : 'Về trang đầu'}
+                  </button>
+                )}
+                {result.data.next_cursor && (
+                  <button
+                    className="button secondary"
+                    onClick={() => page(result.data?.next_cursor ?? '')}
+                  >
+                    Trang sau
+                  </button>
+                )}
+              </div>
+            </>
+          )
+        )}
+      </section>
+      {selectedId && selectedType && Object.hasOwn(historyTypes, selectedType) && (
+        <Modal title="Nội dung liên quan" close={close}>
+          <p className="muted">
+            Các chi tiết bên dưới có thể đã được cập nhật sau lần ghi nhận này.
+          </p>
+          {selectedType === 'lesson' && (
+            <p className="muted">
+              Chỉ giáo viên đứng lớp, học viên của buổi và quản trị được mở nội dung buổi học.
+            </p>
+          )}
+          <HistoryResource enrollment={enrollment} type={selectedType} id={selectedId} />
+        </Modal>
+      )}
+    </div>
+  );
+}

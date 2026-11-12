@@ -27,6 +27,9 @@ import { AssignmentDetail } from './learning';
 import { CompetencyProfile } from './competency-profile';
 import { LessonNotes } from './lesson-notes';
 import { StageProgress } from './stage-progress';
+import { LearningProgress } from './learning-progress';
+import { LearningLinks } from './learning-links';
+import { LearningJournal } from './learning-journal';
 import './scheduling.css';
 import {
   Balance,
@@ -721,16 +724,69 @@ function LessonCredits({ enrollmentId, revision }: { enrollmentId: string; revis
 }
 
 function StudentPlan({ enrollment }: { enrollment: Enrollment }) {
-  const { result, reload } = useLoad(enrollment.id, (signal) =>
-    publishedPlan(enrollment.id, signal),
-  );
+  const [params, setParams] = useSearchParams();
+  const { result, reload } = useLoad(enrollment.id, async (signal) => {
+    const [current, previous] = await Promise.all([
+      publishedPlan(enrollment.id, signal),
+      request<Plan[]>('/enrollments/' + enrollment.id + '/learning-plans?status=retired', {
+        signal,
+      }),
+    ]);
+    return [...current, ...previous]
+      .filter((row) => row.published_at)
+      .sort((a, b) => b.revision - a.revision);
+  });
+  const selected = params.get('lo-trinh');
+  const current =
+    result.state === 'ready'
+      ? selected
+        ? result.data.find((row) => row.id === selected)
+        : (result.data.find((row) => row.status === 'published') ?? result.data[0])
+      : undefined;
   return (
     <>
       <Heading title="Lộ trình học" description="Xem các mục tiêu đã được giáo viên công bố." />
+      <LearningLinks role="student" enrollment={enrollment} />
       {result.state !== 'ready' ? (
         <LoadState {...(result.state === 'error' && { message: result.message, retry: reload })} />
-      ) : result.data[0] ? (
-        <StageProgress key={result.data[0].id} plan={result.data[0]} />
+      ) : result.data.length ? (
+        <>
+          <div className="panel student-plan-selection">
+            <Field id="student-plan-choice" label="Phiên bản lộ trình">
+              <select
+                id="student-plan-choice"
+                value={current?.id ?? ''}
+                onChange={(event) => {
+                  const next = new URLSearchParams(params);
+                  next.set('ho-so', enrollment.id);
+                  next.set('lo-trinh', event.target.value);
+                  setParams(next);
+                }}
+              >
+                {!current && (
+                  <option value="" disabled>
+                    Chọn phiên bản lộ trình
+                  </option>
+                )}
+                {result.data.map((row) => (
+                  <option key={row.id} value={row.id}>
+                    Phiên bản {row.revision} ·{' '}
+                    {row.status === 'published' ? 'Đang áp dụng' : 'Phiên bản trước'}
+                    {row.published_at ? ' · Công bố ' + fullDay(row.published_at) : ''}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          </div>
+          {current ? (
+            <StageProgress key={current.id} plan={current} />
+          ) : (
+            <Empty>
+              Phiên bản này không có trong các lộ trình bạn được xem. Chọn một phiên bản ở phía
+              trên.
+            </Empty>
+          )}
+        </>
       ) : (
         <Empty>Giáo viên chưa công bố lộ trình của bạn.</Empty>
       )}
@@ -779,6 +835,22 @@ export function StudentArea() {
   const [params] = useSearchParams();
   return (
     <Routes>
+      <Route
+        path="lich-su-hoc"
+        element={
+          <EnrollmentArea scope="student:journal">
+            {(enrollment) => <LearningJournal enrollment={enrollment} />}
+          </EnrollmentArea>
+        }
+      />
+      <Route
+        path="tien-bo"
+        element={
+          <EnrollmentArea scope="student:progress">
+            {(enrollment) => <LearningProgress enrollment={enrollment} role="student" />}
+          </EnrollmentArea>
+        }
+      />
       <Route
         index
         element={

@@ -6,6 +6,7 @@ import type { Assessment } from './assessment-data';
 import { fullDay, timeLabel } from './dates';
 import { Empty, Field, Heading, LoadState } from './ui';
 import './assessments.css';
+import { LearningLinks } from './learning-links';
 
 const assessmentDay = new Intl.DateTimeFormat('vi-VN', {
   timeZone: 'Asia/Ho_Chi_Minh',
@@ -142,6 +143,7 @@ export function CompetencyProfile({ enrollment }: { enrollment: Enrollment }) {
   return (
     <>
       <Heading title="Hồ sơ năng lực" description="Xem điểm và nhận xét giáo viên đã công bố." />
+      <LearningLinks role="student" enrollment={enrollment} />
       {result.state !== 'ready' ? (
         <LoadState {...(result.state === 'error' && { message: result.message, retry: reload })} />
       ) : !result.data.rows.length ? (

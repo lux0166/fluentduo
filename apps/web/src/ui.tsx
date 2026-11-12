@@ -82,16 +82,31 @@ export function Shell({
           <Brand />
         </Link>
         <nav className="nav-dock" data-role={role} aria-label="Điều hướng chính">
-          {navigation[role].map(([to, title, Icon]) => (
-            <NavLink
-              key={to}
-              to={to}
-              end={to === '/' + role && !creatingEnrollment && !viewingLesson}
-            >
-              <Icon size={19} stroke={1.75} aria-hidden="true" />
-              <span>{title}</span>
-            </NavLink>
-          ))}
+          {navigation[role].map(([to, title, Icon]) => {
+            const grouped =
+              (to === '/student/lo-trinh' &&
+                ['/student/tien-bo', '/student/lich-su-hoc'].includes(pathname)) ||
+              (to === '/admin' && ['/admin/tien-bo', '/admin/lich-su'].includes(pathname));
+            const content = (
+              <>
+                <Icon size={19} stroke={1.75} aria-hidden="true" />
+                <span>{title}</span>
+              </>
+            );
+            return grouped ? (
+              <Link key={to} to={to} className="active" aria-current="page">
+                {content}
+              </Link>
+            ) : (
+              <NavLink
+                key={to}
+                to={to}
+                end={to === '/' + role && !creatingEnrollment && !viewingLesson}
+              >
+                {content}
+              </NavLink>
+            );
+          })}
         </nav>
         <details className="account">
           <summary aria-label={'Tài khoản ' + name}>

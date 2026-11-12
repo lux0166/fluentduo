@@ -209,7 +209,11 @@ test('a fresh local demo connects admin, teacher and student', async ({ browser,
     await expect(student.getByText('84/100')).toBeVisible();
     await expect(student.getByText('Bài viết rõ ý. Hãy bổ sung một ví dụ cụ thể.')).toBeVisible();
     await student.goto('/student/lo-trinh');
-    await expect(student.getByText('Phiên bản 2')).toBeVisible();
+    await expect(
+      student
+        .getByRole('region', { name: 'Nội dung lộ trình', exact: true })
+        .getByText('Phiên bản 2', { exact: true }),
+    ).toBeVisible();
 
     await student.goto('/admin');
     await expect(student.getByRole('heading', { name: 'Không mở được trang' })).toBeVisible();
@@ -263,8 +267,11 @@ test('a fresh local demo connects admin, teacher and student', async ({ browser,
     await student.emulateMedia({ reducedMotion: 'reduce' });
     await student.setViewportSize({ width: 390, height: 844 });
     await expect(student.getByRole('navigation', { name: 'Điều hướng chính' })).toBeVisible();
+    const scheduleLink = student.getByRole('link', { name: 'Lịch học', exact: true });
+    await scheduleLink.focus();
+    await expect(scheduleLink).toBeFocused();
     await student.context().clearCookies();
-    await student.getByRole('link', { name: 'Lịch học', exact: true }).click();
+    await student.keyboard.press('Enter');
     await expect(student.getByRole('heading', { name: 'Đăng nhập' })).toBeVisible();
     await expect(student.getByRole('alert')).toContainText('Phiên đăng nhập đã hết hạn');
     expect(pageErrors).toEqual([]);

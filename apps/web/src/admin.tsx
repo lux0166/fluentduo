@@ -10,6 +10,9 @@ import { Balance, Empty, Field, Heading, LoadState, Modal, Notice, TextLink } fr
 import { AdmissionsAdmin } from './admissions-admin';
 import { Courses } from './courses';
 import { EnrollmentSetup } from './enrollment-setup';
+import { LearningProgress } from './learning-progress';
+import { LearningLinks } from './learning-links';
+import { LearningHistory } from './learning-history';
 
 const formatMoney = new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' });
 const paymentStatus: Record<Payment['status'], string> = {
@@ -41,6 +44,7 @@ function AdminFile({ enrollment }: { enrollment: Enrollment }) {
   });
   return (
     <>
+      <LearningLinks role="admin" enrollment={enrollment} />
       {result.state !== 'ready' ? (
         <LoadState {...(result.state === 'error' && { message: result.message, retry: reload })} />
       ) : (
@@ -394,6 +398,22 @@ function AdminFiles() {
 export function AdminArea() {
   return (
     <Routes>
+      <Route
+        path="lich-su"
+        element={
+          <EnrollmentArea scope="admin:history">
+            {(enrollment) => <LearningHistory enrollment={enrollment} role="admin" />}
+          </EnrollmentArea>
+        }
+      />
+      <Route
+        path="tien-bo"
+        element={
+          <EnrollmentArea scope="admin:progress">
+            {(enrollment) => <LearningProgress enrollment={enrollment} role="admin" />}
+          </EnrollmentArea>
+        }
+      />
       <Route path="dang-ky" element={<AdmissionsAdmin />} />
       <Route path="khoa-hoc" element={<Courses />} />
       <Route path="ho-so-moi" element={<EnrollmentSetup />} />
