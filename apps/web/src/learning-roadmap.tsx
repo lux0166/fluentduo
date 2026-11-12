@@ -45,7 +45,7 @@ const stages = [
     icon: IconVideo,
     title: 'Đặt lịch và học 1–1',
     points: [
-      'Chọn giờ còn trống trong lịch của giáo viên phụ trách.',
+      'Chọn giáo viên đang nhận lịch và giờ học còn trống.',
       'Học trực tuyến trong 60 phút, luyện nội dung đã đề ra trong lộ trình.',
     ],
   },

@@ -14,6 +14,7 @@ import {
   IconX,
   IconBooks,
   IconChartBar,
+  IconCalendarTime,
 } from '@tabler/icons-react';
 import { Link, NavLink, useLocation } from 'react-router';
 import type { Credits, Lesson, Role } from './api';
@@ -32,6 +33,7 @@ const navigation = {
     ['/teacher', 'Lịch dạy', IconCalendar],
     ['/teacher/hoc-vien', 'Học viên', IconLayoutList],
     ['/teacher/danh-gia', 'Đánh giá', IconChartBar],
+    ['/teacher/gio-ranh', 'Giờ rảnh', IconCalendarTime],
   ],
   admin: [
     ['/admin', 'Hồ sơ học', IconLayoutList],

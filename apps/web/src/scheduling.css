@@ -1,0 +1,101 @@
+.availability-list-help {
+  margin-bottom: var(--fd-space-6);
+  font-size: var(--fd-text-sm);
+}
+.availability-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--fd-space-6);
+  padding-block: var(--fd-space-6);
+  border-top: 1px solid var(--fd-color-line);
+}
+.availability-row dl {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--fd-space-6);
+}
+.availability-row dt {
+  font-size: var(--fd-text-xs);
+  color: var(--fd-color-muted);
+  margin-bottom: var(--fd-space-2);
+}
+.availability-row dd {
+  font-size: var(--fd-text-sm);
+  font-weight: 500;
+}
+.availability-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--fd-space-2);
+}
+.availability-form {
+  margin-top: var(--fd-space-6);
+}
+.availability-form input {
+  min-width: 0;
+  max-width: 100%;
+}
+.availability-conflict {
+  display: grid;
+  gap: var(--fd-space-4);
+  font-size: var(--fd-text-sm);
+}
+.booking-teacher {
+  margin-bottom: var(--fd-space-6);
+}
+.booking-teacher .field {
+  max-width: 600px;
+}
+.booking-teacher > p {
+  margin-top: var(--fd-space-3);
+  color: var(--fd-color-muted);
+  font-size: var(--fd-text-sm);
+}
+@media (min-width: 801px) and (max-width: 1150px) {
+  .shell-header[data-role='teacher'] {
+    grid-template-columns: auto 1fr auto;
+    gap: 8px;
+  }
+  .shell-header[data-role='teacher'] .brand-logo {
+    width: 135px;
+  }
+  .shell-header[data-role='teacher'] .account-meta {
+    display: none;
+  }
+  .nav-dock[data-role='teacher'] {
+    justify-self: center;
+  }
+  .nav-dock[data-role='teacher'] a {
+    padding-inline: 10px;
+  }
+}
+@media (max-width: 900px) {
+  .availability-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 800px) {
+  .nav-dock[data-role='teacher'] {
+    width: calc(100% - 24px);
+  }
+  .nav-dock[data-role='teacher'] a {
+    min-width: 0;
+    flex: 1;
+    padding-inline: 4px;
+  }
+  .nav-dock[data-role='teacher'] a span {
+    white-space: normal;
+    text-align: center;
+    line-height: 1.3;
+  }
+}
+@media (max-width: 480px) {
+  .availability-row dl {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--fd-space-4);
+  }
+  .availability-actions > .button {
+    flex: 1;
+  }
+}

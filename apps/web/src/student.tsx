@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, Route, Routes, useParams, useSearchParams } from 'react-router';
 import {
   IconArrowRight,
@@ -25,6 +25,7 @@ import {
 import { EnrollmentArea, loadTeachers } from './enrollments';
 import { AssignmentDetail, PlanContent } from './learning';
 import { CompetencyProfile } from './competency-profile';
+import './scheduling.css';
 import {
   Balance,
   Empty,
@@ -158,7 +159,7 @@ function Today({ enrollment }: { enrollment: Enrollment }) {
                       </span>
                     </>
                   ) : (
-                    'Chọn ngày và giờ còn trống trong lịch của giáo viên phụ trách.'
+                    'Chọn giáo viên và giờ còn trống để đặt buổi học.'
                   )}
                 </p>
                 <Link
@@ -259,6 +260,8 @@ function Today({ enrollment }: { enrollment: Enrollment }) {
 }
 
 function Booking({ enrollment }: { enrollment: Enrollment }) {
+  const [params, setParams] = useSearchParams();
+  const teacherId = params.get('giao-vien') ?? enrollment.mentor_id;
   const [start, setStart] = useState(weekStart);
   const [day, setDay] = useState(dateKey);
   const [slot, setSlot] = useState<Slot>();
@@ -266,23 +269,35 @@ function Booking({ enrollment }: { enrollment: Enrollment }) {
   const action = useAction();
   const today = dateKey();
   const limit = shiftDay(today, maxBookingDays);
-  const slots = useLoad(enrollment.id + ':' + start, async (signal) => {
-    const search = new URLSearchParams({
-      teacher_id: enrollment.mentor_id,
-      from: midnight(start),
-      to: midnight(shiftDay(start, 7)),
-    });
-    const [times, credits, teachers] = await Promise.all([
-      request<Slot[]>('/lesson-slots?' + search.toString(), { signal }),
-      ledger(enrollment.id, signal),
-      loadTeachers(signal),
-    ]);
-    return {
-      times,
-      credits: credits.totals,
-      mentor: teachers.find(({ id }) => id === enrollment.mentor_id)?.display_name,
-    };
-  });
+  const teachers = useLoad(enrollment.id + ':booking-teachers', loadTeachers);
+  const selectedTeacher =
+    teachers.result.state === 'ready'
+      ? teachers.result.data.find((row) => row.id === teacherId)
+      : undefined;
+  useEffect(() => {
+    setSlot(undefined);
+  }, [teacherId, start]);
+  const slots = useLoad(
+    enrollment.id + ':' + teacherId + ':' + start + ':' + teachers.result.state,
+    async (signal) => {
+      const search = new URLSearchParams({
+        teacher_id: teacherId,
+        from: midnight(start),
+        to: midnight(shiftDay(start, 7)),
+      });
+      const [times, credits] = await Promise.all([
+        selectedTeacher
+          ? request<Slot[]>('/lesson-slots?' + search.toString(), { signal })
+          : Promise.resolve([]),
+        ledger(enrollment.id, signal),
+      ]);
+      return {
+        times,
+        credits: credits.totals,
+        teacher: selectedTeacher?.display_name,
+      };
+    },
+  );
 
   function moveWeek(next: string) {
     setStart(next);
@@ -292,13 +307,52 @@ function Booking({ enrollment }: { enrollment: Enrollment }) {
   return (
     <>
       <TextLink to={withEnrollment('/student/lich-hoc', enrollment)}>Về lịch học</TextLink>
-      <Heading
-        title={copy.book}
-        description="Chọn ngày và khung giờ còn trống với giáo viên phụ trách."
-      />
+      <Heading title={copy.book} description="Chọn giáo viên, ngày và khung giờ còn trống." />
       {confirmation && <Notice>{confirmation}</Notice>}
       {action.error && !slot && <Notice error>{action.error}</Notice>}
-      {slots.result.state !== 'ready' ? (
+      {teachers.result.state !== 'ready' ? (
+        <LoadState
+          {...(teachers.result.state === 'error' && {
+            message: teachers.result.message,
+            retry: teachers.reload,
+          })}
+        />
+      ) : (
+        <section className="panel booking-teacher">
+          <Field id="booking-teacher" label="Giáo viên cho buổi học">
+            <select
+              id="booking-teacher"
+              value={teacherId}
+              disabled={!teachers.result.data.length}
+              onChange={(event) => {
+                setSlot(undefined);
+                action.clearError();
+                setConfirmation('');
+                const next = new URLSearchParams(params);
+                next.set('giao-vien', event.target.value);
+                setParams(next, { replace: true });
+              }}
+            >
+              {!selectedTeacher && (
+                <option value={teacherId} disabled>
+                  Giáo viên đã chọn không có trong danh sách nhận lịch
+                </option>
+              )}
+              {teachers.result.data.map((row) => (
+                <option key={row.id} value={row.id}>
+                  {row.display_name}
+                  {row.id === enrollment.mentor_id ? ' · Giáo viên phụ trách' : ''}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <p>
+            Giáo viên phụ trách theo dõi hồ sơ và lộ trình. Bạn có thể đặt buổi với giáo viên khác
+            còn giờ trống.
+          </p>
+        </section>
+      )}
+      {teachers.result.state !== 'ready' ? null : slots.result.state !== 'ready' ? (
         <LoadState
           {...(slots.result.state === 'error' && {
             message: slots.result.message,
@@ -311,7 +365,9 @@ function Booking({ enrollment }: { enrollment: Enrollment }) {
             <div className="panel-heading">
               <div>
                 <h2>Chọn ngày học</h2>
-                <p>{slots.result.data.mentor ?? 'Giáo viên phụ trách'} · Giờ Việt Nam</p>
+                <p>
+                  {slots.result.data.teacher ?? 'Chọn giáo viên để xem giờ trống'} · Giờ Việt Nam
+                </p>
               </div>
               <WeekControls
                 start={start}
@@ -339,7 +395,13 @@ function Booking({ enrollment }: { enrollment: Enrollment }) {
               })}
             </div>
             <h3>Khung giờ</h3>
-            {enrollment.status !== 'active' ? (
+            {!selectedTeacher ? (
+              <Empty>
+                {teachers.result.data.length
+                  ? 'Giáo viên này hiện không nhận đặt lịch. Hãy chọn giáo viên khác.'
+                  : 'Hiện chưa có giáo viên đang nhận lịch. Hãy thử lại sau hoặc liên hệ quản trị.'}
+              </Empty>
+            ) : enrollment.status !== 'active' ? (
               <Empty>
                 Hồ sơ đang tạm dừng hoặc đã kết thúc. Liên hệ quản trị nếu bạn muốn đặt thêm buổi
                 học.
@@ -374,8 +436,16 @@ function Booking({ enrollment }: { enrollment: Enrollment }) {
           <Balance credits={slots.result.data.credits} />
         </div>
       )}
-      {slot && (
+      {slot && slot.teacher_id === teacherId && (
         <Modal title="Xác nhận đặt buổi" busy={action.busy} close={() => setSlot(undefined)}>
+          <p>
+            Giáo viên:{' '}
+            {teachers.result.state === 'ready'
+              ? teachers.result.data.find((row) => row.id === slot.teacher_id)?.display_name
+              : slots.result.state === 'ready'
+                ? slots.result.data.teacher
+                : ''}
+          </p>
           <p>
             {fullDay(slot.starts_at)} · {timeRange(slot.starts_at, slot.ends_at)} (giờ Việt Nam)
           </p>
@@ -414,11 +484,17 @@ function Booking({ enrollment }: { enrollment: Enrollment }) {
                         'OUTSIDE_AVAILABILITY',
                         'INVALID_BOOKING_TIME',
                         'INSUFFICIENT_CREDITS',
+                        'TEACHER_UNAVAILABLE',
+                        'NOT_FOUND',
                       ].includes(errorCode(caught))
                     ) {
                       setSlot(undefined);
                       slots.reload();
+                      if (['TEACHER_UNAVAILABLE', 'NOT_FOUND'].includes(errorCode(caught)))
+                        teachers.reload();
                     }
+                    if (errorCode(caught) === 'NOT_FOUND')
+                      return 'Khung giờ này không còn nhận đặt lịch. Hãy chọn giờ khác.';
                     return errorMessage(caught);
                   },
                 )

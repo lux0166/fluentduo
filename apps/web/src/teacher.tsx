@@ -8,6 +8,7 @@ import { EnrollmentArea } from './enrollments';
 import { AssignmentDetail } from './learning';
 import { Assessments } from './assessments';
 import { TeacherPlans } from './plan-workspace';
+import { TeacherAvailability } from './teacher-availability';
 import {
   Empty,
   Field,
@@ -236,6 +237,7 @@ export function TeacherArea({ user }: { user: User }) {
   return (
     <Routes>
       <Route index element={<TeachingSchedule />} />
+      <Route path="gio-ranh" element={<TeacherAvailability user={user} />} />
       <Route
         path="danh-gia"
         element={

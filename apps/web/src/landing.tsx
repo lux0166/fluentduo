@@ -30,7 +30,7 @@ const steps = [
     'Nhận lộ trình từ giáo viên',
     'Giáo viên xác định những kỹ năng cần luyện và các mục tiêu trong lộ trình của bạn.',
   ],
-  ['Đặt buổi học', 'Chọn ngày và giờ còn trống trong lịch của giáo viên phụ trách.'],
+  ['Đặt buổi học', 'Chọn giáo viên đang nhận lịch, sau đó chọn ngày và giờ còn trống.'],
   [
     'Nộp bài và đọc nhận xét',
     'Làm bài được giao giữa các buổi học. Xem điểm và những phần cần sửa khi giáo viên chấm xong.',
@@ -43,11 +43,11 @@ const faqs = [
   ],
   [
     'Tôi có thể đặt lịch trước bao lâu?',
-    'Bạn có thể đặt buổi học trước ít nhất 2 giờ và tối đa 30 ngày. Chọn khung giờ còn trống của giáo viên phụ trách. Để đặt lịch, hồ sơ cần đang học và còn ít nhất 1 buổi.',
+    'Bạn có thể đặt buổi học trước ít nhất 2 giờ và tối đa 30 ngày. Chọn giáo viên đang nhận lịch và khung giờ còn trống. Để đặt lịch, hồ sơ cần đang học và còn ít nhất 1 buổi.',
   ],
   [
     'Tôi học với giáo viên nào?',
-    'Quản trị phân công giáo viên phụ trách cho hồ sơ học của bạn. Sau khi đăng nhập, bạn xem tên giáo viên và chọn giờ còn trống trong mục Lịch học.',
+    'Giáo viên phụ trách theo dõi hồ sơ và lộ trình của bạn. Khi đặt buổi, bạn có thể chọn giáo viên khác đang nhận lịch và còn giờ trống trong mục Lịch học.',
   ],
   [
     'Hủy buổi học được tính như thế nào?',
@@ -397,7 +397,7 @@ export function Landing() {
             <div className="lp-section-head">
               <p className="lp-eyebrow">Cách học cùng FluentDuo</p>
               <h2 id="how-title">Bạn sẽ học như thế nào?</h2>
-              <p>Bạn học với giáo viên phụ trách và luyện tập thêm qua bài tập được giao.</p>
+              <p>Bạn chọn giáo viên cho từng buổi học và luyện tập thêm qua bài tập được giao.</p>
             </div>
             <ol className="lp-steps">
               {steps.map(([title, description], index) => (
