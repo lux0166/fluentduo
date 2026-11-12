@@ -24,6 +24,7 @@ import {
 } from './dates';
 import { EnrollmentArea, loadTeachers } from './enrollments';
 import { AssignmentDetail, PlanContent } from './learning';
+import { CompetencyProfile } from './competency-profile';
 import {
   Balance,
   Empty,
@@ -691,6 +692,14 @@ export function StudentArea() {
         }
       />
       <Route path="lich-hoc/:id" element={<LessonDetail />} />
+      <Route
+        path="nang-luc"
+        element={
+          <EnrollmentArea scope="student:competency">
+            {(enrollment) => <CompetencyProfile enrollment={enrollment} />}
+          </EnrollmentArea>
+        }
+      />
       <Route
         path="lo-trinh"
         element={

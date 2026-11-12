@@ -13,6 +13,7 @@ import {
   IconWallet,
   IconX,
   IconBooks,
+  IconChartBar,
 } from '@tabler/icons-react';
 import { Link, NavLink, useLocation } from 'react-router';
 import type { Credits, Lesson, Role } from './api';
@@ -25,10 +26,12 @@ const navigation = {
     ['/student/lich-hoc', 'Lịch học', IconCalendar],
     ['/student/lo-trinh', 'Lộ trình', IconMap2],
     ['/student/bai-tap', 'Bài tập', IconClipboardText],
+    ['/student/nang-luc', 'Năng lực', IconChartBar],
   ],
   teacher: [
     ['/teacher', 'Lịch dạy', IconCalendar],
     ['/teacher/hoc-vien', 'Học viên', IconLayoutList],
+    ['/teacher/danh-gia', 'Đánh giá', IconChartBar],
   ],
   admin: [
     ['/admin', 'Hồ sơ học', IconLayoutList],

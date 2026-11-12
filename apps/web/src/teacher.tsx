@@ -2,11 +2,12 @@ import { useState } from 'react';
 import { Link, Route, Routes, useSearchParams } from 'react-router';
 import { IconChevronRight, IconClipboardText } from '@tabler/icons-react';
 import { collectPages, request, useAction, useLoad } from './api';
-import type { Assignment, Enrollment, Input, Lesson, Output, Plan } from './api';
+import type { Assignment, Enrollment, Input, Lesson, Output, Plan, User } from './api';
 import { copy, errorCode, errorMessage } from './copy';
 import { midnight, shiftDay, shortDay, weekStart } from './dates';
 import { EnrollmentArea } from './enrollments';
 import { AssignmentDetail, PlanContent } from './learning';
+import { Assessments } from './assessments';
 import {
   Empty,
   Field,
@@ -168,6 +169,11 @@ function StudentFile({ enrollment }: { enrollment: Enrollment }) {
             ? result.data.profile.display_name + ' · ' + enrollment.course_title_snapshot
             : 'Xem lộ trình và bài tập của học viên.'
         }
+        aside={
+          <Link className="button secondary" to={'/teacher/danh-gia?ho-so=' + enrollment.id}>
+            Xem đánh giá năng lực
+          </Link>
+        }
       />
       {confirmation && <Notice>{confirmation}</Notice>}
       {action.error && !publish && <Notice error>{action.error}</Notice>}
@@ -288,11 +294,19 @@ function StudentFile({ enrollment }: { enrollment: Enrollment }) {
   );
 }
 
-export function TeacherArea() {
+export function TeacherArea({ user }: { user: User }) {
   const [params] = useSearchParams();
   return (
     <Routes>
       <Route index element={<TeachingSchedule />} />
+      <Route
+        path="danh-gia"
+        element={
+          <EnrollmentArea scope="teacher:assessments">
+            {(enrollment) => <Assessments enrollment={enrollment} user={user} />}
+          </EnrollmentArea>
+        }
+      />
       <Route
         path="hoc-vien"
         element={

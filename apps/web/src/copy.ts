@@ -40,6 +40,10 @@ const errors: Record<string, string> = {
   VERSION_CONFLICT: 'Thông tin vừa được cập nhật. Hãy kiểm tra phiên bản mới trước khi gửi lại.',
   INVALID_STATE: 'Trạng thái đã thay đổi. Hãy kiểm tra thông tin rồi thử lại.',
   REQUEST_IN_PROGRESS: 'Yêu cầu đang được xử lý. Hãy đợi một chút rồi thử lại.',
+  INCOMPLETE_RUBRIC: 'Cần có điểm cho đủ bốn kỹ năng trước khi công bố.',
+  DUPLICATE_SKILL: 'Mỗi kỹ năng chỉ có một điểm đánh giá. Hãy kiểm tra lại các kỹ năng.',
+  IMMUTABLE_PUBLISHED: 'Kết quả đã được công bố. Hãy tạo bản điều chỉnh nếu cần sửa.',
+  ALREADY_SUPERSEDED: 'Đã có bản điều chỉnh cho kết quả này. Hãy kiểm tra danh sách đánh giá.',
 };
 
 export function errorCode(error: unknown) {

@@ -203,7 +203,7 @@ function Workspace({ user, logout }: { user: User; logout: () => Promise<void> }
 
   const areas: Record<Role, React.JSX.Element> = {
     student: <StudentArea />,
-    teacher: <TeacherArea />,
+    teacher: <TeacherArea user={user} />,
     admin: <AdminArea />,
   };
   return (
@@ -304,6 +304,7 @@ export function App() {
     navigate('/dang-nhap', { replace: true });
   }
 
+  if (!user && pathname !== '/dang-nhap') return <Navigate to="/dang-nhap" replace />;
   if (!user || user.must_change_password)
     return (
       <AuthPage
