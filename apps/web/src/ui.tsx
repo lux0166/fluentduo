@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import type { ReactNode } from 'react';
+import type { FocusEvent, ReactNode } from 'react';
 import {
   IconArrowRight,
   IconCalendar,
@@ -188,6 +188,47 @@ export function Field({
       )}
     </div>
   );
+}
+
+export function keepFocusedControlVisible(target: HTMLElement) {
+  const header = document.querySelector('.shell-header')?.getBoundingClientRect();
+  const dock = document.querySelector('.nav-dock')?.getBoundingClientRect();
+  const viewport = window.visualViewport;
+  const top = Math.max(header?.bottom ?? 0, viewport?.offsetTop ?? 0) + 12;
+  const bottom =
+    Math.min(
+      viewport ? viewport.offsetTop + viewport.height : innerHeight,
+      dock && dock.top > innerHeight / 2 ? dock.top : innerHeight,
+    ) - 12;
+  const bounds = target.getBoundingClientRect();
+  if (bounds.top < top || bounds.bottom > bottom)
+    target.scrollIntoView({ block: 'center', behavior: 'instant' });
+}
+
+export function useFormFocusVisibility() {
+  const pointerDown = useRef(false);
+  useEffect(() => {
+    const reset = () => {
+      pointerDown.current = false;
+    };
+    document.addEventListener('pointerup', reset, true);
+    document.addEventListener('pointercancel', reset, true);
+    return () => {
+      document.removeEventListener('pointerup', reset, true);
+      document.removeEventListener('pointercancel', reset, true);
+    };
+  }, []);
+  return {
+    onPointerDownCapture: () => {
+      pointerDown.current = true;
+    },
+    onKeyDownCapture: () => {
+      pointerDown.current = false;
+    },
+    onFocusCapture: (event: FocusEvent<HTMLElement>) => {
+      if (!pointerDown.current) keepFocusedControlVisible(event.target);
+    },
+  };
 }
 
 export function Modal({

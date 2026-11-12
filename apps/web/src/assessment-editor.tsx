@@ -6,7 +6,7 @@ import type { Assessment, Skill } from './assessment-data';
 import { AssessmentResult } from './competency-profile';
 import { errorCode } from './copy';
 import { focusField, uncertainWrite } from './setup-forms';
-import { Field, Notice } from './ui';
+import { Field, Notice, useFormFocusVisibility } from './ui';
 
 type Values = {
   scores: Record<Skill, { score: string; rationale: string }>;
@@ -53,6 +53,7 @@ export function AssessmentEditor({
   const [matches, setMatches] = useState<Assessment[]>([]);
   const [message, setMessage] = useState('');
   const action = useAction();
+  const formFocus = useFormFocusVisibility();
   const title = correction ? 'Điều chỉnh kết quả' : initial ? 'Sửa bản nháp' : 'Thêm đánh giá';
   const locked = action.busy || Boolean(pending);
   useEffect(() => {
@@ -102,21 +103,7 @@ export function AssessmentEditor({
       </p>
       <form
         noValidate
-        onFocusCapture={(event) => {
-          const target = event.target;
-          const header = document.querySelector('.shell-header')?.getBoundingClientRect();
-          const dock = document.querySelector('.nav-dock')?.getBoundingClientRect();
-          const viewport = window.visualViewport;
-          const top = Math.max(header?.bottom ?? 0, viewport?.offsetTop ?? 0) + 12;
-          const bottom =
-            Math.min(
-              viewport ? viewport.offsetTop + viewport.height : innerHeight,
-              dock && dock.top > innerHeight / 2 ? dock.top : innerHeight,
-            ) - 12;
-          const bounds = target.getBoundingClientRect();
-          if (bounds.top < top || bounds.bottom > bottom)
-            target.scrollIntoView({ block: 'center', behavior: 'instant' });
-        }}
+        {...formFocus}
         onSubmit={(event) => {
           event.preventDefault();
           if (pending || conflict) return;

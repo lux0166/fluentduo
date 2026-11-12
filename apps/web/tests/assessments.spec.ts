@@ -1,14 +1,11 @@
-import { randomUUID } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { hash } from 'argon2';
-import { Client } from 'pg';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import type { Assessment } from '../src/assessment-data';
+import { learningFixture, required, signIn, write } from './learning-fixture';
+import type { Account } from './learning-fixture';
 
-type Account = { id: string; email: string };
-const sessionTokens = new WeakMap<Page, string>();
 let teacher: Account, student: Account, outsider: Account, stranger: Account;
 let enrollmentId = '';
 const skills = ['Nghe', 'Nói', 'Đọc', 'Viết'] as const;
@@ -18,119 +15,12 @@ const scoreBody = (score = 60) =>
     score,
     rationale: 'Nhận xét có căn cứ từ buổi đánh giá.',
   }));
-
-function required(name: string) {
-  const value = process.env[name];
-  if (!value) throw new Error('Missing test environment variable ' + name);
-  return value;
-}
-
-async function signIn(page: Page, account: Account) {
-  await page.goto('/dang-nhap');
-  await page.getByLabel('Email', { exact: true }).fill(account.email);
-  await page.getByLabel('Mật khẩu', { exact: true }).fill(required('DEMO_PASSWORD'));
-  const response = page.waitForResponse(
-    (response) =>
-      response.url().endsWith('/api/v1/auth/sessions') && response.request().method() === 'POST',
-  );
-  await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
-  const login = await response;
-  expect(login.status()).toBe(201);
-  const body = (await login.json()) as { csrf_token: string };
-  if (!body.csrf_token) throw new Error('Login did not return a CSRF token');
-  sessionTokens.set(page, body.csrf_token);
-  page.on('response', (response) => {
-    if (!response.url().endsWith('/api/v1/auth/csrf') || response.status() !== 200) return;
-    void response
-      .json()
-      .then((body: { csrf_token?: string }) => {
-        if (body.csrf_token) sessionTokens.set(page, body.csrf_token);
-      })
-      .catch(() => undefined);
-  });
-  await expect(page).toHaveURL(/\/(admin|student|teacher)(?:\?|\/|$)/);
-}
-
-async function write(page: Page, path: string, body: object, method: 'POST' | 'PATCH' = 'POST') {
-  const token = sessionTokens.get(page);
-  if (!token) throw new Error('Sign in before writing through the API');
-  return page.request.fetch('/api/v1' + path, {
-    method,
-    data: body,
-    headers: {
-      Origin: required('APP_ORIGIN'),
-      'X-CSRF-Token': token,
-      'Idempotency-Key': randomUUID(),
-    },
-  });
-}
-
 test.beforeEach(async ({ browser, baseURL }) => {
-  if (!baseURL) throw new Error('Explicit browser baseURL required.');
-  const database = new URL(required('MIGRATOR_DATABASE_URL'));
-  const origin = new URL(baseURL ?? '');
-  if (
-    process.env.ALLOW_HANDOVER_JOURNEY !== 'true' ||
-    !['localhost', '127.0.0.1'].includes(database.hostname) ||
-    !/^\/fluentduo_[a-z0-9_]+_demo$/.test(database.pathname) ||
-    origin.protocol !== 'https:' ||
-    !['localhost', '127.0.0.1'].includes(origin.hostname)
-  )
-    throw new Error('A fresh dedicated loopback demo is required.');
-  const admin = { id: randomUUID(), email: `assessment-admin-${randomUUID()}@example.invalid` };
-  teacher = { id: randomUUID(), email: `assessment-teacher-${randomUUID()}@example.invalid` };
-  student = { id: randomUUID(), email: `assessment-student-${randomUUID()}@example.invalid` };
-  outsider = { id: randomUUID(), email: `assessment-outsider-${randomUUID()}@example.invalid` };
-  stranger = { id: randomUUID(), email: `assessment-stranger-${randomUUID()}@example.invalid` };
-  const client = new Client({ connectionString: database.href });
-  await client.connect();
-  try {
-    const password = await hash(required('DEMO_PASSWORD'));
-    await client.query('BEGIN');
-    for (const [account, role, name] of [
-      [admin, 'admin', 'Quản trị kiểm thử'],
-      [teacher, 'teacher', 'Trần Lan'],
-      [student, 'student', 'Nguyễn Hà'],
-      [outsider, 'teacher', 'Phạm Nam'],
-      [stranger, 'student', 'Lê Hoa'],
-    ] as const) {
-      await client.query(
-        'INSERT INTO users(id,email,password_hash,display_name,must_change_password) VALUES($1,$2,$3,$4,FALSE)',
-        [account.id, account.email, password, name],
-      );
-      await client.query('INSERT INTO user_roles(user_id,role) VALUES($1,$2)', [account.id, role]);
-      if (role === 'teacher')
-        await client.query('INSERT INTO teacher_profiles(user_id) VALUES($1)', [account.id]);
-      if (role === 'student')
-        await client.query('INSERT INTO student_profiles(user_id) VALUES($1)', [account.id]);
-    }
-    await client.query('COMMIT');
-  } finally {
-    await client.end();
-  }
-  const context = await browser.newContext({ baseURL });
-  try {
-    const page = await context.newPage();
-    await signIn(page, admin);
-    const course = await write(page, '/courses', {
-      code: 'ASSESS-' + randomUUID().slice(0, 8),
-      title: 'Tiếng Anh trong công việc',
-      package_units: 8,
-      price_vnd: 2400000,
-    });
-    expect(course.status()).toBe(201);
-    const saved = await write(page, '/enrollments', {
-      student_id: student.id,
-      mentor_id: teacher.id,
-      course_id: ((await course.json()) as { id: string }).id,
-    });
-    expect(saved.status()).toBe(201);
-    enrollmentId = ((await saved.json()) as { id: string }).id;
-  } finally {
-    await context.close();
-  }
+  ({ teacher, student, outsider, stranger, enrollmentId } = await learningFixture(
+    browser,
+    baseURL,
+  ));
 });
-
 test('teacher records a partial draft; the student sees no unpublished result', async ({
   page,
   browser,

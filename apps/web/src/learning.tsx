@@ -3,14 +3,21 @@ import { useParams } from 'react-router';
 import { getSubmission, request, useAction, useLoad } from './api';
 import type { Assignment, Input, Plan, Submission } from './api';
 import { errorCode, errorMessage } from './copy';
-import { fullDay, shortDay, timeLabel } from './dates';
+import { fullDay, timeLabel } from './dates';
 import { Empty, Field, Heading, LoadState, Notice, TextLink } from './ui';
 
 const skills = { listening: 'Nghe', speaking: 'Nói', reading: 'Đọc', writing: 'Viết' };
+const targetScoreFormat = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 });
+const targetDateFormat = new Intl.DateTimeFormat('vi-VN', {
+  timeZone: 'Asia/Ho_Chi_Minh',
+  day: '2-digit',
+  month: '2-digit',
+  year: 'numeric',
+});
 
 export function PlanContent({ plan }: { plan: Plan }) {
   return (
-    <section className="panel">
+    <section className="panel" aria-label="Nội dung lộ trình">
       <div className="panel-heading">
         <div>
           <p className="eyebrow">Mục tiêu học tập</p>
@@ -34,8 +41,15 @@ export function PlanContent({ plan }: { plan: Plan }) {
               <span>{skills[item.skill]}</span>
             </div>
             <div className="row-copy plan-target">
-              {item.target_score !== null && <span>Điểm mục tiêu {item.target_score}/100</span>}
-              {item.target_date && <span>Ngày dự kiến {shortDay(item.target_date)}</span>}
+              {item.target_score !== null && (
+                <span>Điểm mục tiêu {targetScoreFormat.format(item.target_score)}/100</span>
+              )}
+              {item.target_date && (
+                <span>
+                  Ngày dự kiến{' '}
+                  {targetDateFormat.format(new Date(item.target_date + 'T00:00:00+07:00'))}
+                </span>
+              )}
             </div>
           </li>
         ))}

@@ -2,12 +2,12 @@ import { useState } from 'react';
 import { Link, Route, Routes, useSearchParams } from 'react-router';
 import { IconChevronRight, IconClipboardText } from '@tabler/icons-react';
 import { collectPages, request, useAction, useLoad } from './api';
-import type { Assignment, Enrollment, Input, Lesson, Output, Plan, User } from './api';
-import { copy, errorCode, errorMessage } from './copy';
+import type { Assignment, Enrollment, Input, Lesson, Output, User } from './api';
 import { midnight, shiftDay, shortDay, weekStart } from './dates';
 import { EnrollmentArea } from './enrollments';
-import { AssignmentDetail, PlanContent } from './learning';
+import { AssignmentDetail } from './learning';
 import { Assessments } from './assessments';
+import { TeacherPlans } from './plan-workspace';
 import {
   Empty,
   Field,
@@ -147,18 +147,16 @@ function AssignForm({
   );
 }
 
-function StudentFile({ enrollment }: { enrollment: Enrollment }) {
+function StudentFile({ enrollment, user }: { enrollment: Enrollment; user: User }) {
   const [assign, setAssign] = useState(false);
-  const [publish, setPublish] = useState<Plan>();
+  const [editingPlan, setEditingPlan] = useState(false);
   const [confirmation, setConfirmation] = useState('');
-  const action = useAction();
   const { result, reload } = useLoad(enrollment.id, async (signal) => {
-    const [profile, plans, tasks] = await Promise.all([
+    const [profile, tasks] = await Promise.all([
       request<Output<'/api/v1/students/{id}'>>('/students/' + enrollment.student_id, { signal }),
-      request<Plan[]>('/enrollments/' + enrollment.id + '/learning-plans', { signal }),
       collectPages<Assignment>('/assignments', { enrollment_id: enrollment.id }, signal),
     ]);
-    return { profile, plans, tasks };
+    return { profile, tasks };
   });
   return (
     <>
@@ -176,58 +174,46 @@ function StudentFile({ enrollment }: { enrollment: Enrollment }) {
         }
       />
       {confirmation && <Notice>{confirmation}</Notice>}
-      {action.error && !publish && <Notice error>{action.error}</Notice>}
       {result.state !== 'ready' ? (
         <LoadState {...(result.state === 'error' && { message: result.message, retry: reload })} />
       ) : (
         <>
-          <div className="section-heading">
-            <h2>Lộ trình</h2>
-            {result.data.plans.find((plan) => plan.status === 'draft') && (
-              <button
-                className="button secondary"
-                onClick={() => {
-                  action.clearError();
-                  setPublish(result.data.plans.find((plan) => plan.status === 'draft'));
-                }}
-              >
-                Công bố lộ trình
-              </button>
-            )}
-          </div>
-          {result.data.plans[0] ? (
-            <PlanContent plan={result.data.plans[0]} />
-          ) : (
-            <Empty>Chưa có lộ trình cho hồ sơ này.</Empty>
+          <TeacherPlans
+            enrollment={enrollment}
+            user={user}
+            profile={result.data.profile}
+            onEditing={setEditingPlan}
+          />
+          {!editingPlan && (
+            <section className="panel section-gap">
+              <div className="panel-heading">
+                <h2>Bài tập</h2>
+                <button className="button primary" onClick={() => setAssign(true)}>
+                  Giao bài tập
+                </button>
+              </div>
+              {result.data.tasks.length ? (
+                result.data.tasks.map((task) => (
+                  <Link
+                    className="list-row task-link"
+                    key={task.id}
+                    to={'/teacher/hoc-vien/bai-tap/' + task.id + '?ho-so=' + enrollment.id}
+                  >
+                    <span className="tile-icon">
+                      <IconClipboardText size={23} aria-hidden="true" />
+                    </span>
+                    <span className="row-copy">
+                      <strong>{task.title}</strong>
+                      <span>Hạn nộp {shortDay(task.due_at)}</span>
+                    </span>
+                    <IconChevronRight size={19} aria-hidden="true" />
+                  </Link>
+                ))
+              ) : (
+                <Empty>Chưa có bài tập cho học viên này. Chọn Giao bài tập để tạo bài mới.</Empty>
+              )}
+            </section>
           )}
-          <section className="panel section-gap">
-            <div className="panel-heading">
-              <h2>Bài tập</h2>
-              <button className="button primary" onClick={() => setAssign(true)}>
-                Giao bài tập
-              </button>
-            </div>
-            {result.data.tasks.length ? (
-              result.data.tasks.map((task) => (
-                <Link
-                  className="list-row task-link"
-                  key={task.id}
-                  to={'/teacher/hoc-vien/bai-tap/' + task.id + '?ho-so=' + enrollment.id}
-                >
-                  <span className="tile-icon">
-                    <IconClipboardText size={23} aria-hidden="true" />
-                  </span>
-                  <span className="row-copy">
-                    <strong>{task.title}</strong>
-                    <span>Hạn nộp {shortDay(task.due_at)}</span>
-                  </span>
-                  <IconChevronRight size={19} aria-hidden="true" />
-                </Link>
-              ))
-            ) : (
-              <Empty>Chưa có bài tập cho học viên này. Chọn Giao bài tập để tạo bài mới.</Empty>
-            )}
-          </section>
         </>
       )}
       {assign && (
@@ -240,55 +226,6 @@ function StudentFile({ enrollment }: { enrollment: Enrollment }) {
             reload();
           }}
         />
-      )}
-      {publish && (
-        <Modal title="Công bố lộ trình" close={() => setPublish(undefined)} busy={action.busy}>
-          <p>Khi công bố, học viên sẽ thấy phiên bản lộ trình này.</p>
-          <p className="muted">
-            {publish.goal} · Phiên bản {publish.revision}
-          </p>
-          {action.error && <Notice error>{action.error}</Notice>}
-          <div className="form-actions">
-            <button
-              type="button"
-              className="button secondary"
-              disabled={action.busy}
-              onClick={() => setPublish(undefined)}
-            >
-              Giữ bản nháp
-            </button>
-            <button
-              className="button primary"
-              disabled={action.busy}
-              onClick={() =>
-                void action.run(
-                  async () => {
-                    const body: Input<'/api/v1/learning-plans/{id}/publications'> = {
-                      version: publish.version,
-                    };
-                    await action.send(
-                      '/learning-plans/' + publish.id + '/publications',
-                      { method: 'POST', body },
-                      true,
-                    );
-                    setPublish(undefined);
-                    setConfirmation(copy.planPublished);
-                    reload();
-                  },
-                  (caught) => {
-                    if (['VERSION_CONFLICT', 'INVALID_STATE'].includes(errorCode(caught))) {
-                      setPublish(undefined);
-                      reload();
-                    }
-                    return errorMessage(caught);
-                  },
-                )
-              }
-            >
-              {action.busy ? 'Đang công bố…' : 'Công bố lộ trình'}
-            </button>
-          </div>
-        </Modal>
       )}
     </>
   );
@@ -311,7 +248,7 @@ export function TeacherArea({ user }: { user: User }) {
         path="hoc-vien"
         element={
           <EnrollmentArea scope="teacher:files">
-            {(enrollment) => <StudentFile enrollment={enrollment} />}
+            {(enrollment) => <StudentFile enrollment={enrollment} user={user} />}
           </EnrollmentArea>
         }
       />
