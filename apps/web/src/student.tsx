@@ -25,6 +25,7 @@ import {
 import { EnrollmentArea, loadTeachers } from './enrollments';
 import { AssignmentDetail, PlanContent } from './learning';
 import { CompetencyProfile } from './competency-profile';
+import { LessonNotes } from './lesson-notes';
 import './scheduling.css';
 import {
   Balance,
@@ -587,7 +588,13 @@ function LessonDetail() {
       <TextLink to={'/student/lich-hoc?' + params.toString()}>Về lịch học</TextLink>
       <Heading
         title="Chi tiết buổi học"
-        description="Kiểm tra giờ bắt đầu, mở liên kết học hoặc hủy buổi đã đặt."
+        description={
+          lesson.status === 'scheduled'
+            ? 'Kiểm tra giờ học, liên kết phòng học và trạng thái buổi đã đặt.'
+            : lesson.status === 'cancelled'
+              ? 'Xem trạng thái và số buổi còn lại.'
+              : 'Xem kết quả và nhận xét của buổi học.'
+        }
       />
       {confirmation && <Notice>{confirmation}</Notice>}
       <section className="panel">
@@ -602,6 +609,9 @@ function LessonDetail() {
             >
               Mở liên kết buổi học
             </a>
+          )}
+          {!lesson.meeting_url && lesson.status === 'scheduled' && (
+            <p className="muted">Giáo viên chưa thêm liên kết cho buổi học này.</p>
           )}
           {remaining > 0 && lesson.status === 'scheduled' && (
             <button
@@ -618,6 +628,8 @@ function LessonDetail() {
           )}
         </div>
       </section>
+      <LessonNotes key={id} lessonId={id} canEdit={false} revision={lesson.version} />
+      <LessonCredits enrollmentId={lesson.enrollment_id} revision={lesson.version} />
       {cancel && (
         <Modal title="Hủy buổi học" busy={action.busy} close={() => setCancel(false)}>
           <p>
@@ -689,6 +701,21 @@ function LessonDetail() {
         </Modal>
       )}
     </>
+  );
+}
+
+function LessonCredits({ enrollmentId, revision }: { enrollmentId: string; revision: number }) {
+  const { result, reload } = useLoad(enrollmentId + ':' + revision, (signal) =>
+    ledger(enrollmentId, signal),
+  );
+  return (
+    <div className="section-gap">
+      {result.state === 'ready' ? (
+        <Balance credits={result.data.totals} />
+      ) : (
+        <LoadState {...(result.state === 'error' && { message: result.message, retry: reload })} />
+      )}
+    </div>
   );
 }
 

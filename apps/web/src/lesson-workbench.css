@@ -1,0 +1,47 @@
+.lesson-meeting-area {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--fd-space-4);
+}
+.lesson-meeting-area h3 {
+  flex-basis: 100%;
+}
+.lesson-comparison {
+  display: grid;
+  gap: var(--fd-space-4);
+  font-size: var(--fd-text-sm);
+}
+.lesson-url {
+  overflow-wrap: anywhere;
+}
+.lesson-overview {
+  margin-bottom: var(--fd-space-6);
+}
+.lesson-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--fd-space-4);
+}
+.lesson-note-content {
+  display: grid;
+  gap: var(--fd-space-6);
+}
+.lesson-note-content p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin-top: var(--fd-space-2);
+}
+.lesson-note-time {
+  font-size: var(--fd-text-xs);
+}
+.lesson-completion-panel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--fd-space-6);
+}
+.lesson-completion-panel > div {
+  flex: 1 1 300px;
+}

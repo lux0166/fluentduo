@@ -71,6 +71,7 @@ export function Shell({
 }) {
   const { pathname } = useLocation();
   const creatingEnrollment = role === 'admin' && pathname === '/admin/ho-so-moi';
+  const viewingLesson = role === 'teacher' && pathname.startsWith('/teacher/buoi-hoc/');
   return (
     <>
       <a className="skip-link" href="#main">
@@ -82,7 +83,11 @@ export function Shell({
         </Link>
         <nav className="nav-dock" data-role={role} aria-label="Điều hướng chính">
           {navigation[role].map(([to, title, Icon]) => (
-            <NavLink key={to} to={to} end={to === '/' + role && !creatingEnrollment}>
+            <NavLink
+              key={to}
+              to={to}
+              end={to === '/' + role && !creatingEnrollment && !viewingLesson}
+            >
               <Icon size={19} stroke={1.75} aria-hidden="true" />
               <span>{title}</span>
             </NavLink>

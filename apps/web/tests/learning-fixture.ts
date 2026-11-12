@@ -40,7 +40,7 @@ export async function write(
   page: Page,
   path: string,
   body: object,
-  method: 'POST' | 'PATCH' | 'DELETE' = 'POST',
+  method: 'POST' | 'PATCH' | 'PUT' | 'DELETE' = 'POST',
 ) {
   const token = sessionTokens.get(page);
   if (!token) throw new Error('Sign in before writing through the API');

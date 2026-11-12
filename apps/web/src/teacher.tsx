@@ -9,6 +9,7 @@ import { AssignmentDetail } from './learning';
 import { Assessments } from './assessments';
 import { TeacherPlans } from './plan-workspace';
 import { TeacherAvailability } from './teacher-availability';
+import { TeacherLesson } from './teacher-lesson';
 import {
   Empty,
   Field,
@@ -24,11 +25,14 @@ import {
 function TeachingSchedule() {
   const [start, setStart] = useState(weekStart);
   const { result, reload } = useLoad(start, async (signal) => {
-    const items = await collectPages<Lesson>(
-      '/lessons',
-      { from: midnight(start), to: midnight(shiftDay(start, 7)) },
-      signal,
-    );
+    const [items, profiles] = await Promise.all([
+      collectPages<Lesson>(
+        '/lessons',
+        { from: midnight(start), to: midnight(shiftDay(start, 7)) },
+        signal,
+      ),
+      collectPages<Enrollment>('/enrollments', {}, signal),
+    ]);
     const ids = [...new Set(items.map((item) => item.student_id))];
     const names = await Promise.all(
       ids.map(async (id) => {
@@ -41,11 +45,15 @@ function TeachingSchedule() {
     return {
       items: items.sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at)),
       names: new Map(names),
+      profileIds: new Set(profiles.map((profile) => profile.id)),
     };
   });
   return (
     <>
-      <Heading title="Lịch dạy" description="Xem các buổi học và mở hồ sơ của từng học viên." />
+      <Heading
+        title="Lịch dạy"
+        description="Xem giờ học, mở phòng học và ghi nhận kết quả từng buổi."
+      />
       <section className="panel">
         <div className="panel-heading">
           <div>
@@ -65,7 +73,14 @@ function TeachingSchedule() {
               lesson={lesson}
               name={result.data.names.get(lesson.student_id) ?? 'Buổi học 1–1'}
             >
-              <TextLink to={'/teacher/hoc-vien?ho-so=' + lesson.enrollment_id}>Xem hồ sơ</TextLink>
+              <div className="lesson-row-actions">
+                <TextLink to={'/teacher/buoi-hoc/' + lesson.id}>Xem buổi học</TextLink>
+                {result.data.profileIds.has(lesson.enrollment_id) && (
+                  <TextLink to={'/teacher/hoc-vien?ho-so=' + lesson.enrollment_id}>
+                    Xem hồ sơ
+                  </TextLink>
+                )}
+              </div>
             </LessonRow>
           ))
         ) : (
@@ -238,6 +253,7 @@ export function TeacherArea({ user }: { user: User }) {
     <Routes>
       <Route index element={<TeachingSchedule />} />
       <Route path="gio-ranh" element={<TeacherAvailability user={user} />} />
+      <Route path="buoi-hoc/:id" element={<TeacherLesson user={user} />} />
       <Route
         path="danh-gia"
         element={
