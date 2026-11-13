@@ -18,8 +18,8 @@ const stages = [
     icon: IconClipboardCheck,
     title: 'Đánh giá trình độ trước khi học',
     points: [
-      'Làm bài đánh giá nghe, nói, đọc và viết.',
-      'Giáo viên ghi nhận kỹ năng đã vững và phần cần luyện.',
+      'Giáo viên ghi nhận kết quả nghe, nói, đọc và viết.',
+      'Bạn xem những kỹ năng đã vững và phần cần luyện trong hồ sơ năng lực.',
     ],
   },
   {

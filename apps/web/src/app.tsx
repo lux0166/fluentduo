@@ -2,12 +2,10 @@ import { useEffect, useState } from 'react';
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router';
 import { IconArrowRight, IconEye, IconEyeOff } from '@tabler/icons-react';
 import { ApiError, clearSessionToken, login, request, useAction, useLoad } from './api';
-import type { Role, User } from './api';
+import type { User } from './api';
 import { errorCode, errorMessage, roles } from './copy';
 import { Brand, Empty, Field, Heading, LoadState, Notice, Shell } from './ui';
-import { StudentArea } from './student';
-import { TeacherArea } from './teacher';
-import { AdminArea } from './admin';
+import { WorkspaceArea } from './workspace-area';
 import { Landing } from './landing';
 import { Registration } from './registration';
 import { Notifications } from './notifications';
@@ -217,11 +215,6 @@ function Workspace({
       </main>
     );
 
-  const areas: Record<Role, React.JSX.Element> = {
-    student: <StudentArea user={user} />,
-    teacher: <TeacherArea user={user} />,
-    admin: <AdminArea actor={user} ownUpdated={ownUpdated} revoked={revoked} />,
-  };
   return (
     <Shell
       role={role}
@@ -301,7 +294,14 @@ function Workspace({
           path={'/' + role + '/thong-bao'}
           element={<Notifications key={role} user={user} role={role} />}
         />
-        <Route path={'/' + role + '/*'} element={<div key={role}>{areas[role]}</div>} />
+        <Route
+          path={'/' + role + '/*'}
+          element={
+            <div key={role}>
+              <WorkspaceArea role={role} user={user} ownUpdated={ownUpdated} revoked={revoked} />
+            </div>
+          }
+        />
       </Routes>
     </Shell>
   );

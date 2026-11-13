@@ -2,12 +2,17 @@ import { randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { identityFixture } from './learning-fixture';
 
 test.describe.configure({ mode: 'serial' });
 const suffix = randomUUID().slice(0, 8);
 const studentEmail = `intake-${suffix}@example.invalid`;
 const tutorEmail = `tutor-${suffix}@example.invalid`;
 let receiptCode = '';
+let adminEmail = '';
+test.beforeAll(async ({ baseURL }) => {
+  adminEmail = (await identityFixture(baseURL)).admin.email;
+});
 
 async function fillCommon(page: Page, name: string, email: string) {
   await page.getByLabel('Họ và tên *', { exact: true }).fill(name);
@@ -91,7 +96,7 @@ test('admin reviews applications, creates restricted accounts once and requires 
 }) => {
   const password = process.env.DEMO_PASSWORD;
   if (!password) throw new Error('A seeded local demo is required.');
-  await signIn(page, 'admin@example.invalid', password);
+  await signIn(page, adminEmail, password);
   await page.goto('/admin/dang-ky');
   await expect(page.getByRole('heading', { name: 'Hồ sơ đăng ký', exact: true })).toBeVisible();
   for (const [name, email, role] of [

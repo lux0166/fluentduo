@@ -284,11 +284,26 @@ export function Modal({
     const previousFocus =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
     dialog?.showModal();
+    const animation =
+      dialog &&
+      !previousFocus?.matches(':focus-visible') &&
+      !matchMedia('(prefers-reduced-motion: reduce)').matches
+        ? dialog.animate(
+            { opacity: [0, 1] },
+            {
+              duration: parseFloat(
+                getComputedStyle(dialog).getPropertyValue('--fd-duration-panel'),
+              ),
+              easing: getComputedStyle(dialog).getPropertyValue('--fd-ease-out').trim(),
+            },
+          )
+        : undefined;
     if (initialFocusId) {
       const target = document.getElementById(initialFocusId);
       if (target && dialog?.contains(target)) target.focus();
     }
     return () => {
+      animation?.cancel();
       dialog?.close();
       if (previousFocus?.isConnected) previousFocus.focus({ preventScroll: true });
     };

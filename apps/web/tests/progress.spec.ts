@@ -577,7 +577,9 @@ test('staff history pages and filters real events, opens related content, and ne
     ).toBe(403);
     const requests: string[] = [];
     learner.on('request', (request) => {
-      if (request.url().includes('learning-history')) requests.push(request.url());
+      const path = new URL(request.url()).pathname;
+      if (path.startsWith('/api/v1/enrollments/') && path.endsWith('/learning-history'))
+        requests.push(request.url());
     });
     await learner.goto('/student/lo-trinh?ho-so=' + fixture.enrollmentId);
     await expect(

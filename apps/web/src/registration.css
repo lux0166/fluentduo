@@ -58,7 +58,7 @@
   display: flex;
   align-items: start;
   gap: 12px;
-  background: #fff0e9;
+  background: var(--fd-color-accent-soft);
   padding: 18px;
   border-radius: 18px;
 }
@@ -68,10 +68,10 @@
 .registration-card {
   min-width: 0;
   padding: clamp(24px, 3vw, 40px);
-  border-radius: 28px;
+  border-radius: var(--fd-radius-large);
   border: 1px solid var(--line);
-  background: white;
-  box-shadow: 0 15px 60px #0d1c4d08;
+  background: var(--fd-color-surface);
+  box-shadow: var(--fd-shadow-panel);
 }
 .registration-page .registration-card > h2,
 .registration-page .registration-success h2 {
@@ -102,9 +102,9 @@
 }
 .registration-card input:not([type='checkbox']),
 .registration-card textarea {
-  background: #fff;
-  border-color: #aeb8c9;
-  border-radius: 12px;
+  background: var(--fd-color-surface);
+  border-color: var(--fd-color-control-line);
+  border-radius: var(--fd-radius-control);
 }
 .registration-card small {
   font-size: 12px;
@@ -170,7 +170,7 @@
   height: 60px;
   border-radius: 20px;
   color: var(--brand-navy);
-  background: #eaf0f8;
+  background: var(--fd-color-sky);
   margin-bottom: 24px;
 }
 .registration-success > p {
@@ -181,7 +181,7 @@
   margin-block: 26px;
   padding: 18px;
   border-radius: 14px;
-  background: #f4f6fa;
+  background: var(--fd-color-canvas);
   display: grid;
   gap: 8px;
 }
@@ -286,7 +286,7 @@
   }
   .registration-card {
     padding: 22px 18px;
-    border-radius: 22px;
+    border-radius: var(--fd-radius-panel);
   }
   .registration-card .form-grid {
     grid-template-columns: 1fr;

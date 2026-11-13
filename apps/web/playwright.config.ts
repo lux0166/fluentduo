@@ -2,6 +2,10 @@ import { createHash, X509Certificate } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { defineConfig } from '@playwright/test';
 
+// Playwright's automatic AI error snapshot includes password input values.
+// Keep failure diagnostics and deliberate screenshots without that page snapshot.
+process.env.PLAYWRIGHT_NO_COPY_PROMPT = '1';
+
 const certificatePath = process.env.FLUENTDUO_WEB_CERT;
 const certificate = certificatePath
   ? new X509Certificate(readFileSync(certificatePath))

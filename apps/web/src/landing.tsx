@@ -1,41 +1,25 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import {
   IconArrowDownRight,
   IconArrowRight,
-  IconCalendar,
+  IconVideo,
   IconCheck,
   IconChevronDown,
   IconClock,
   IconMenu2,
   IconX,
 } from '@tabler/icons-react';
-import { Brand, Balance, LessonRow } from './ui';
+import { Brand } from './ui';
 import { LearningRoadmap } from './learning-roadmap';
-import type { Lesson } from './api';
 import './landing.css';
 
 const mainAction = 'Đăng ký đánh giá đầu vào';
 const navItems = [
-  ['#cach-hoc', 'Cách học'],
-  ['#lo-trinh', 'Lộ trình'],
+  ['#lo-trinh', 'Cách học'],
+  ['#goi-hoc', 'Số buổi học'],
   ['#cau-hoi', 'Câu hỏi thường gặp'],
 ] as const;
-const steps = [
-  [
-    'Cho biết mục tiêu học',
-    'Bạn cần tiếng Anh để phỏng vấn, làm việc hay giao tiếp hằng ngày? Ghi mục tiêu khi đăng ký.',
-  ],
-  [
-    'Nhận lộ trình từ giáo viên',
-    'Giáo viên xác định những kỹ năng cần luyện và các mục tiêu trong lộ trình của bạn.',
-  ],
-  ['Đặt buổi học', 'Chọn giáo viên đang nhận lịch, sau đó chọn ngày và giờ còn trống.'],
-  [
-    'Nộp bài và đọc nhận xét',
-    'Làm bài được giao giữa các buổi học. Xem điểm và những phần cần sửa khi giáo viên chấm xong.',
-  ],
-];
 const faqs = [
   [
     'Mỗi buổi học kéo dài bao lâu?',
@@ -59,28 +43,9 @@ const faqs = [
   ],
   [
     'Tôi đăng nhập bằng tài khoản nào?',
-    'Dùng email và mật khẩu FluentDuo đã cung cấp. Nếu chưa có tài khoản, hãy gửi đăng ký đánh giá đầu vào. FluentDuo sẽ liên hệ qua email và cấp tài khoản khi đăng ký được duyệt. Bạn cần đổi mật khẩu khi đăng nhập lần đầu.',
+    'Dùng email và mật khẩu FluentDuo đã cung cấp. Nếu chưa có tài khoản, hãy gửi đăng ký đánh giá đầu vào. FluentDuo xem đăng ký, liên hệ qua email và cấp tài khoản khi đăng ký được duyệt. Bạn cần đổi mật khẩu khi đăng nhập lần đầu.',
   ],
 ];
-
-const sampleDate = '2026-11-13T12:00:00.000Z';
-const sampleLesson: Lesson = {
-  id: 'illustrative-lesson',
-  enrollment_id: 'illustrative-enrollment',
-  student_id: 'illustrative-student',
-  teacher_id: 'illustrative-teacher',
-  availability_id: 'illustrative-availability',
-  starts_at: sampleDate,
-  ends_at: '2026-11-13T13:00:00.000Z',
-  status: 'scheduled',
-  meeting_url: null,
-  cancellation_policy: null,
-  cancellation_reason: null,
-  cancelled_at: null,
-  ended_at: null,
-  version: 1,
-  created_at: '2026-11-11T00:00:00.000Z',
-};
 
 function LoginLink() {
   return (
@@ -170,149 +135,6 @@ export function LandingNavigation() {
   );
 }
 
-function DemoFrame({
-  children,
-  label = 'Tài khoản học viên',
-}: {
-  children: React.ReactNode;
-  label?: string;
-}) {
-  return (
-    <div className="lp-app-frame app-frame" data-ui="fluentduo-preview">
-      <div className="lp-app-toolbar">
-        <Brand compact />
-        <span>Tài khoản học viên</span>
-      </div>
-      <div className="lp-app-body">
-        <p className="lp-app-label">{label}</p>
-        {children}
-      </div>
-    </div>
-  );
-}
-
-function ScheduleDemo() {
-  return (
-    <DemoFrame label="Lịch học">
-      <h3>Buổi học tiếp theo</h3>
-      <LessonRow lesson={sampleLesson} name="Tiếng Anh 1–1" />
-      <div className="lp-demo-note">
-        <IconClock size={19} aria-hidden="true" />
-        <span>Mỗi buổi học 60 phút</span>
-      </div>
-    </DemoFrame>
-  );
-}
-
-function AssignmentDemo() {
-  return (
-    <DemoFrame label="Bài tập">
-      <span className="pill pending">Chưa nộp</span>
-      <h3>Viết đoạn giới thiệu bản thân</h3>
-      <p>Viết 5 câu về sở thích và mục tiêu học tiếng Anh của bạn.</p>
-      <div className="lp-answer">
-        <span>Bài làm của bạn</span>
-        <p>
-          My name is Minh. I work in customer support. I like reading. I study English to talk with
-          customers. I want to explain things clearly.
-        </p>
-      </div>
-    </DemoFrame>
-  );
-}
-
-function ReviewDemo() {
-  return (
-    <DemoFrame label="Điểm và nhận xét">
-      <span className="pill positive">Đã chấm</span>
-      <h3>Viết đoạn giới thiệu bản thân</h3>
-      <div className="lp-demo-score">
-        <strong>
-          84<span>/100</span>
-        </strong>
-        <span>Điểm bài nộp</span>
-      </div>
-      <div className="lp-review">
-        <IconCheck size={21} aria-hidden="true" />
-        <p>
-          Bạn đã nêu công việc và mục tiêu học. Ở câu cuối, hãy thêm một tình huống bạn thường gặp
-          khi hỗ trợ khách hàng.
-        </p>
-      </div>
-    </DemoFrame>
-  );
-}
-
-function Experience() {
-  const root = useRef<HTMLElement>(null);
-  useLayoutEffect(() => {
-    let cancelled = false;
-    let dispose: (() => void) | undefined;
-    const modulePath = new URL('/assets/moments/moments.js', window.location.origin).href;
-    void import(/* @vite-ignore */ modulePath)
-      .then(async (module) => {
-        if (cancelled || !root.current) return;
-        const section = root.current;
-        const parent = section.parentElement;
-        const mounted = (await module.mount(section)) as { destroy?: () => void };
-        if (cancelled) {
-          mounted.destroy?.();
-          return;
-        }
-        dispose = () => module.unmountAll(parent);
-      })
-      .catch(() => {
-        /* The complete static version remains visible when the optional moment is unavailable. */
-      });
-    return () => {
-      cancelled = true;
-      dispose?.();
-    };
-  }, []);
-
-  return (
-    <section
-      ref={root}
-      id="khong-gian-hoc"
-      className="lp-section lp-experience section"
-      data-moment="pinned-chapters"
-      aria-labelledby="space-title"
-      tabIndex={-1}
-    >
-      <div className="lp-wrap wrap mo-pc__grid">
-        <div className="mo-pc__text">
-          <p className="lp-eyebrow">Trong tài khoản học viên</p>
-          <h2 id="space-title">Xem lịch, nộp bài, đọc nhận xét</h2>
-          <ol className="mo-pc__steps">
-            <li className="mo-pc__step">
-              <h3>01 · Xem buổi học sắp tới</h3>
-              <p>Kiểm tra ngày, giờ bắt đầu và trạng thái của buổi đã đặt.</p>
-              <figure className="mo-pc__visual">
-                <ScheduleDemo />
-              </figure>
-            </li>
-            <li className="mo-pc__step">
-              <h3>02 · Làm bài được giao</h3>
-              <p>Đọc yêu cầu và hạn nộp trước khi gửi bài làm.</p>
-              <figure className="mo-pc__visual">
-                <AssignmentDemo />
-              </figure>
-            </li>
-            <li className="mo-pc__step">
-              <h3>03 · Xem điểm và nhận xét</h3>
-              <p>Xem điểm và đọc góp ý trong bài đã chấm.</p>
-              <figure className="mo-pc__visual">
-                <ReviewDemo />
-              </figure>
-            </li>
-          </ol>
-        </div>
-        <div className="mo-pc__visuals" />
-      </div>
-    </section>
-  );
-}
-
 export function Landing() {
   useEffect(() => {
     document.title = 'FluentDuo · Tiếng Anh trực tuyến cùng giáo viên';
@@ -367,24 +189,16 @@ export function Landing() {
                   data-subject="online lesson"
                 />
                 <div className="lp-photo-ui">
+                  <IconVideo size={24} aria-hidden="true" />
                   <div>
-                    <span className="lp-status-dot" />
-                    Lịch học
+                    <strong>Học trực tuyến 1–1</strong>
+                    <p>Trao đổi trực tiếp cùng giáo viên</p>
                   </div>
-                  <strong>Buổi học sắp tới</strong>
-                  <span>
-                    <IconCalendar size={17} aria-hidden="true" />
-                    Thứ Sáu · 19:00–20:00
-                  </span>
-                  <span className="lp-small-status">
-                    <IconCheck size={16} aria-hidden="true" />
-                    Đã đặt
-                  </span>
                 </div>
               </div>
             </div>
             <div className="lp-hero-bottom">
-              <span>Lịch học và bài tập được cập nhật trong tài khoản của bạn.</span>
+              <span>Giáo viên ghi nhận kết quả và theo dõi tiến bộ trong hồ sơ học.</span>
               <a href="#cach-hoc" aria-label="Xem cách học">
                 <IconArrowDownRight size={22} />
               </a>
@@ -392,36 +206,7 @@ export function Landing() {
           </div>
         </section>
 
-        <section id="cach-hoc" className="lp-section" aria-labelledby="how-title" tabIndex={-1}>
-          <div className="lp-wrap wrap">
-            <div className="lp-section-head">
-              <p className="lp-eyebrow">Cách học cùng FluentDuo</p>
-              <h2 id="how-title">Bạn sẽ học như thế nào?</h2>
-              <p>Bạn chọn giáo viên cho từng buổi học và luyện tập thêm qua bài tập được giao.</p>
-            </div>
-            <ol className="lp-steps">
-              {steps.map(([title, description], index) => (
-                <li key={title}>
-                  <span className="lp-step-number">0{index + 1}</span>
-                  <h3>{title}</h3>
-                  <p>{description}</p>
-                </li>
-              ))}
-            </ol>
-            <div className="lp-process-photo">
-              <img
-                src="/images/study-notes.jpg"
-                alt="Một người học đeo tai nghe ghi chép bên máy tính."
-                width={1200}
-                height={1798}
-                loading="lazy"
-                data-source="stand-in"
-                data-subject="online study and notes"
-              />
-            </div>
-          </div>
-        </section>
-
+        <div id="cach-hoc" className="lp-anchor" />
         <LearningRoadmap />
 
         <section className="lp-section lp-teacher" aria-labelledby="teacher-title">
@@ -448,22 +233,27 @@ export function Landing() {
                   <li>
                     <span>01</span>
                     <div>
-                      <h3>Đặt mục tiêu học</h3>
-                      <p>Nêu kỹ năng cần luyện và mục tiêu cần đạt trong lộ trình.</p>
+                      <h3>Lưu kết quả trong hồ sơ học</h3>
+                      <p>
+                        Mục tiêu, đánh giá năng lực và các phiên bản lộ trình được lưu cùng hồ sơ.
+                      </p>
                     </div>
                   </li>
                   <li>
                     <span>02</span>
                     <div>
-                      <h3>Giao bài tập</h3>
-                      <p>Ghi yêu cầu và hạn nộp cho từng bài.</p>
+                      <h3>Nhận xét sau buổi học</h3>
+                      <p>Xem tổng kết buổi học và góp ý cho từng bài làm trong tài khoản.</p>
                     </div>
                   </li>
                   <li>
                     <span>03</span>
                     <div>
-                      <h3>Chấm bài và nhận xét</h3>
-                      <p>Cho điểm và góp ý về bài làm để bạn biết phần cần sửa.</p>
+                      <h3>Điều chỉnh phần chưa hoàn thành</h3>
+                      <p>
+                        Giáo viên theo dõi từng mục tiêu và cập nhật lộ trình khi cần thêm thời gian
+                        luyện tập.
+                      </p>
                     </div>
                   </li>
                 </ul>
@@ -471,7 +261,6 @@ export function Landing() {
             </div>
           </div>
         </section>
-        <Experience />
 
         <section
           id="goi-hoc"
@@ -511,9 +300,20 @@ export function Landing() {
                   Đặt 1 buổi học: số còn lại giảm 1, số đã giữ chỗ tăng 1.
                 </p>
               </div>
-              <DemoFrame label="Số buổi học">
-                <Balance credits={{ available: 10, reserved: 1, consumed: 1 }} />
-              </DemoFrame>
+              <article className="lp-credit-policy">
+                <IconCheck size={28} aria-hidden="true" />
+                <h3>Thanh toán được xác nhận trước khi cộng buổi</h3>
+                <p>
+                  Sau khi FluentDuo xác nhận giao dịch, số buổi được cập nhật trong hồ sơ để bạn đặt
+                  lịch.
+                </p>
+                <p>
+                  Bạn xem được giao dịch đã xác nhận và lịch sử sử dụng số buổi trong tài khoản.
+                </p>
+                <a className="lp-button lp-secondary" href="#cau-hoi">
+                  Đọc quy định đặt và hủy buổi
+                </a>
+              </article>
             </div>
           </div>
         </section>

@@ -1,5 +1,21 @@
 import { resolve } from 'node:path';
+import { mkdir } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
+
+test('the introduction explains teacher-led assessment without showing invented learner records', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await expect(page.getByText('Buổi học sắp tới', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('Điểm bài nộp', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('My name is Minh.', { exact: false })).toHaveCount(0);
+  await expect(
+    page.getByRole('heading', { name: 'Cách học tại FluentDuo', exact: true }),
+  ).toHaveCount(1);
+  await expect(
+    page.getByText('Giáo viên ghi nhận kết quả nghe, nói, đọc và viết.', { exact: true }),
+  ).toBeVisible();
+});
 
 test('the public landing works without requesting protected data', async ({ page }) => {
   const errors: string[] = [];
@@ -48,14 +64,9 @@ test('landing controls remain usable at all requested widths', async ({ page }) 
     await page.setViewportSize({ width, height: width >= 768 ? 900 : 844 });
     await page.evaluate(() => window.scrollTo(0, 0));
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-    const experience = page.locator('[data-moment="pinned-chapters"]');
-    if (width >= 1024) {
-      await expect(experience).toHaveClass(/is-live/);
-      await expect(experience).toHaveAttribute('data-moment-mounted', '1');
-      await expect(experience.locator('.mo-pc__step.is-on')).toContainText('Xem buổi học sắp tới');
-    } else {
-      await expect(experience).not.toHaveClass(/is-live/);
-    }
+    await expect(page.getByRole('group', { name: 'Sáu bước học và nhánh luyện thêm' })).toHaveCount(
+      1,
+    );
     await page.locator('.lp-hero').evaluate(async (hero) => {
       await Promise.all(
         hero.getAnimations({ subtree: true }).map((animation) => animation.finished),
@@ -64,30 +75,14 @@ test('landing controls remain usable at all requested widths', async ({ page }) 
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
       true,
     );
-    const shotDirectory = process.env.FLUENTDUO_WEB_SHOTS;
+    const shotDirectory = resolve(import.meta.dirname, '../../../.data/phase12-visual');
+    await mkdir(shotDirectory, { recursive: true });
     if (shotDirectory) {
       await page.screenshot({ path: resolve(shotDirectory, 'landing-' + width + '.png') });
       await page.screenshot({
         path: resolve(shotDirectory, 'landing-full-' + width + '.png'),
         fullPage: true,
       });
-    }
-    if (width === 1440) {
-      const sectionTop = await experience.evaluate(
-        (section) => section.getBoundingClientRect().top + scrollY,
-      );
-      await page.evaluate((top) => scrollTo(0, top + innerHeight * 0.45), sectionTop);
-      await expect(experience.locator('.mo-pc__step.is-on')).toContainText('Làm bài được giao');
-      await expect(experience.locator('.mo-pc__visual.is-on')).toHaveCSS('opacity', '1');
-      if (shotDirectory)
-        await page.screenshot({
-          path: resolve(shotDirectory, 'landing-experience-assignments.png'),
-        });
-      await page.evaluate((top) => scrollTo(0, top + innerHeight * 0.95), sectionTop);
-      await expect(experience.locator('.mo-pc__step.is-on')).toContainText('Xem điểm và nhận xét');
-      await expect(experience.locator('.mo-pc__visual.is-on')).toHaveCSS('opacity', '1');
-      if (shotDirectory)
-        await page.screenshot({ path: resolve(shotDirectory, 'landing-experience-feedback.png') });
     }
     if (width <= 900) {
       const menuButton = page.getByRole('button', { name: 'Mở menu' });
@@ -100,11 +95,11 @@ test('landing controls remain usable at all requested widths', async ({ page }) 
       await expect(menuButton).toBeFocused();
       await expect(menuButton).toHaveAttribute('aria-expanded', 'false');
       await menuButton.click();
-      await menu.getByRole('link', { name: 'Lộ trình', exact: true }).click();
+      await menu.getByRole('link', { name: 'Cách học', exact: true }).click();
     } else {
       await page
         .getByRole('navigation', { name: 'Điều hướng trang giới thiệu' })
-        .getByRole('link', { name: 'Lộ trình', exact: true })
+        .getByRole('link', { name: 'Cách học', exact: true })
         .click();
     }
     await expect(page).toHaveURL(/#lo-trinh$/);
@@ -135,8 +130,7 @@ test('keyboard and reduced motion preserve content and feedback', async ({ page 
   await expect(page.getByRole('link', { name: 'Đến nội dung chính' })).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(page.locator('#landing-main')).toBeFocused();
-  const moment = page.locator('[data-moment="pinned-chapters"]');
-  await expect(moment).not.toHaveClass(/is-live/);
+  await expect(page.getByRole('group', { name: 'Sáu bước học và nhánh luyện thêm' })).toBeVisible();
   const motion = await page
     .locator('.lp-hero-copy')
     .evaluate((element) => getComputedStyle(element).animationName);

@@ -54,7 +54,7 @@ export async function write(
     },
   });
 }
-export async function learningFixture(browser: Browser, baseURL: string | undefined) {
+export async function identityFixture(baseURL: string | undefined) {
   if (!baseURL) throw new Error('Explicit browser baseURL required.');
   const database = new URL(required('MIGRATOR_DATABASE_URL'));
   const origin = new URL(baseURL);
@@ -104,6 +104,11 @@ export async function learningFixture(browser: Browser, baseURL: string | undefi
   } finally {
     await client.end();
   }
+  return { admin, teacher, student, outsider, stranger };
+}
+export async function learningFixture(browser: Browser, baseURL: string | undefined) {
+  if (!baseURL) throw new Error('Explicit browser baseURL required.');
+  const { admin, teacher, student, outsider, stranger } = await identityFixture(baseURL);
   const context = await browser.newContext({ baseURL });
   try {
     const page = await context.newPage();

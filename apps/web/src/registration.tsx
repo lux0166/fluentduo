@@ -105,7 +105,7 @@ export function Registration({ kind }: { kind: Kind }) {
             <p>
               {tutor
                 ? 'Hồ sơ cần được duyệt trước khi bạn nhận lớp.'
-                : 'Gửi đăng ký chưa phát sinh học phí.'}
+                : 'Gửi đăng ký chưa phát sinh học phí. Giáo viên ghi nhận kết quả đánh giá trước khi lên lộ trình.'}
             </p>
           </div>
         </aside>
