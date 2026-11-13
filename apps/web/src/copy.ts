@@ -29,6 +29,8 @@ const errors: Record<string, string> = {
   INVALID_BOOKING_TIME: 'Bạn có thể đặt buổi học trước ít nhất 2 giờ và tối đa 30 ngày.',
   SLOT_CONFLICT: 'Khung giờ này không còn trống. Hãy chọn giờ khác.',
   OUTSIDE_AVAILABILITY: 'Khung giờ này không còn trống. Hãy chọn giờ khác.',
+  SELF_BOOKING_NOT_ALLOWED: 'Học viên và giáo viên của buổi học phải là hai tài khoản khác nhau.',
+  SELF_FEEDBACK_NOT_ALLOWED: 'Bạn không thể đánh giá buổi học do chính mình giảng dạy.',
   TEACHER_UNAVAILABLE: 'Giáo viên này hiện không nhận đặt lịch.',
   INSUFFICIENT_CREDITS: 'Bạn đã hết số buổi có thể đặt. Hãy liên hệ quản trị để kiểm tra gói học.',
   POLICY_CONFIRMATION_REQUIRED: copy.lateCancellation,

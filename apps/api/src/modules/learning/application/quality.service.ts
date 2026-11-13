@@ -35,6 +35,8 @@ export class QualityService {
       if (actor.id !== lesson.student_id) throw new AppError(404, 'NOT_FOUND');
       if (lesson.status !== 'completed' || lesson.ended_at === null)
         throw new AppError(409, 'LESSON_NOT_COMPLETED');
+      if (lesson.student_id === lesson.teacher_id)
+        throw new AppError(409, 'SELF_FEEDBACK_NOT_ALLOWED');
       if (!(await this.repo.teacherExists(tx, lesson.teacher_id, 'FOR SHARE')))
         throw new AppError(404, 'NOT_FOUND');
       const now = this.clock.now();

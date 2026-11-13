@@ -72,7 +72,7 @@ export class QualityRepository {
       AVG(f.satisfaction) FILTER(WHERE l.status='completed')::float8 AS average_satisfaction,
       AVG(f.content_fit) FILTER(WHERE l.status='completed')::float8 AS average_content_fit
       FROM lesson_details l LEFT JOIN lesson_feedback f ON f.lesson_id=l.id AND f.created_at<=$5
-      WHERE l.teacher_id=$1 AND l.starts_at>=$2 AND l.starts_at<$3 AND l.ends_at<=$4`,
+      WHERE l.teacher_id=$1 AND l.student_id<>l.teacher_id AND l.starts_at>=$2 AND l.starts_at<$3 AND l.ends_at<=$4`,
         [teacherId, from, to, now, cutoff],
       )
     ).rows[0];

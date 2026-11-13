@@ -110,6 +110,91 @@ test('student may book an active teacher other than the mentor, but not a blocke
   assert.equal(objectBody(refused.body).code, 'TEACHER_UNAVAILABLE');
 });
 
+test('dual-role accounts cannot book themselves, including bookings made by an administrator', async () => {
+  const f = await fixture();
+  await ctx.fixtures.query("INSERT INTO user_roles(user_id,role) VALUES($1,'teacher')", [
+    f.student.id,
+  ]);
+  await ctx.fixtures.query('INSERT INTO teacher_profiles(user_id) VALUES($1)', [f.student.id]);
+  const availability = await ctx.app.get(AvailabilityService).create(f.admin, {
+    teacher_id: f.student.id,
+    starts_at: '2026-10-25T08:00:00Z',
+    ends_at: '2026-10-25T12:00:00Z',
+  });
+  const student = await ctx.client(f.student);
+  const admin = await ctx.client(f.admin);
+  for (const client of [student, admin]) {
+    const response = await client.request(
+      'POST',
+      '/api/v1/lessons',
+      {
+        enrollment_id: f.enrollment.id,
+        availability_id: availability.id,
+        starts_at: '2026-10-25T08:00:00Z',
+      },
+      { 'Idempotency-Key': randomUUID() },
+    );
+    assert.equal(response.status, 422);
+    assert.equal(objectBody(response.body).code, 'SELF_BOOKING_NOT_ALLOWED');
+  }
+  const slots = await student.request(
+    'GET',
+    `/api/v1/lesson-slots?teacher_id=${f.student.id}&from=2026-10-25T08:00:00Z&to=2026-10-25T12:00:00Z`,
+  );
+  assert.deepEqual(slots.body, []);
+  const ledger = await student.request(
+    'GET',
+    `/api/v1/enrollments/${f.enrollment.id}/credit-ledger`,
+  );
+  assert.deepEqual(objectBody(ledger.body).totals, { available: 3, reserved: 0, consumed: 0 });
+});
+
+test('historical self-taught lessons cannot receive feedback or influence quality reports', async () => {
+  const f = await fixture();
+  await ctx.fixtures.query("INSERT INTO user_roles(user_id,role) VALUES($1,'teacher')", [
+    f.student.id,
+  ]);
+  await ctx.fixtures.query('INSERT INTO teacher_profiles(user_id) VALUES($1)', [f.student.id]);
+  const availability = await ctx.app.get(AvailabilityService).create(f.admin, {
+    teacher_id: f.student.id,
+    starts_at: '2026-10-25T08:00:00Z',
+    ends_at: '2026-10-25T12:00:00Z',
+  });
+  const lessonId = randomUUID();
+  await ctx.fixtures.query(
+    `INSERT INTO lessons(id,enrollment_id,availability_id,starts_at,status,ended_at)
+     VALUES($1,$2,$3,'2026-10-25T08:00:00Z','completed','2026-10-25T09:00:00Z')`,
+    [lessonId, f.enrollment.id, availability.id],
+  );
+  ctx.clock.instant = new Date('2026-10-25T10:00:00Z');
+  const student = await ctx.client(f.student);
+  const response = await student.request('POST', `/api/v1/lessons/${lessonId}/feedback`, {
+    satisfaction: 5,
+    content_fit: 5,
+    comment: 'Self-rating must be rejected',
+  });
+  assert.equal(response.status, 409);
+  assert.equal(objectBody(response.body).code, 'SELF_FEEDBACK_NOT_ALLOWED');
+  await ctx.fixtures.query(
+    `INSERT INTO lesson_feedback(lesson_id,satisfaction,content_fit,comment,created_at)
+     VALUES($1,5,5,'Legacy self-rating','2026-10-25T09:30:00Z')`,
+    [lessonId],
+  );
+  const admin = await ctx.client(f.admin);
+  const report = await admin.request(
+    'GET',
+    `/api/v1/reports/teaching-quality?teacher_id=${f.student.id}&from=2026-10-25T00:00:00Z&to=2026-10-26T00:00:00Z`,
+  );
+  assert.equal(report.status, 200);
+  assert.equal(objectBody(report.body).feedback_count, 0);
+  assert.deepEqual(objectBody(report.body).lessons, {
+    completed: 0,
+    no_show: 0,
+    cancelled: 0,
+    pending_overdue: 0,
+  });
+});
+
 test('mentor handover preserves booked teacher and credits; only the actual teacher completes the old lesson', async () => {
   const f = await fixture(true);
   const admin = await ctx.client(f.admin),
