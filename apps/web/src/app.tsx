@@ -19,11 +19,13 @@ function AuthPage({
   finished,
   expired,
   logout,
+  notice,
 }: {
   user: User | null;
   finished: (user: User) => void;
   expired: boolean;
   logout: () => Promise<void>;
+  notice: string;
 }) {
   const change = Boolean(user?.must_change_password);
   const action = useAction();
@@ -59,6 +61,7 @@ function AuthPage({
         {expired && (
           <Notice error>Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại để tiếp tục.</Notice>
         )}
+        {notice && <Notice>{notice}</Notice>}
         <form
           onSubmit={(event) => {
             event.preventDefault();
@@ -181,7 +184,17 @@ function AuthPage({
   );
 }
 
-function Workspace({ user, logout }: { user: User; logout: () => Promise<void> }) {
+function Workspace({
+  user,
+  logout,
+  ownUpdated,
+  revoked,
+}: {
+  user: User;
+  logout: () => Promise<void>;
+  ownUpdated: (row: User) => void;
+  revoked: (reason: 'blocked' | 'password') => void;
+}) {
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const action = useAction();
@@ -207,7 +220,7 @@ function Workspace({ user, logout }: { user: User; logout: () => Promise<void> }
   const areas: Record<Role, React.JSX.Element> = {
     student: <StudentArea user={user} />,
     teacher: <TeacherArea user={user} />,
-    admin: <AdminArea />,
+    admin: <AdminArea actor={user} ownUpdated={ownUpdated} revoked={revoked} />,
   };
   return (
     <Shell
@@ -297,6 +310,7 @@ function Workspace({ user, logout }: { user: User; logout: () => Promise<void> }
 export function App() {
   const [session, setSession] = useState<User | null>();
   const [expired, setExpired] = useState(false);
+  const [authNotice, setAuthNotice] = useState('');
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const isLanding = pathname === '/' || pathname === '/index.html';
@@ -316,6 +330,7 @@ export function App() {
       clearSessionToken();
       setSession(null);
       setExpired(true);
+      setAuthNotice('');
       navigate('/dang-nhap', { replace: true });
     }
     window.addEventListener('fluentduo:expired', expire);
@@ -346,6 +361,7 @@ export function App() {
     await request<void>('/auth/sessions/current', { method: 'DELETE' });
     clearSessionToken();
     setSession(null);
+    setAuthNotice('');
     navigate('/dang-nhap', { replace: true });
   }
 
@@ -356,10 +372,12 @@ export function App() {
         key={user?.id ?? 'login'}
         user={user}
         expired={expired}
+        notice={authNotice}
         logout={logout}
         finished={(next) => {
           setSession(next);
           setExpired(false);
+          setAuthNotice('');
           navigate(
             next.must_change_password ? '/doi-mat-khau' : '/' + (next.roles[0] ?? 'student'),
             { replace: true },
@@ -367,5 +385,25 @@ export function App() {
         }}
       />
     );
-  return <Workspace key={user.id} user={user} logout={logout} />;
+  return (
+    <Workspace
+      key={user.id}
+      user={user}
+      logout={logout}
+      ownUpdated={(row) => {
+        if (row.id === user.id) setSession(row);
+      }}
+      revoked={(reason) => {
+        clearSessionToken();
+        setSession(null);
+        setExpired(false);
+        setAuthNotice(
+          reason === 'blocked'
+            ? 'Đã khóa tài khoản đang dùng. Cần một quản trị khác mở lại tài khoản để đăng nhập.'
+            : 'Đã đặt lại mật khẩu. Hãy đăng nhập bằng mật khẩu tạm vừa nhập.',
+        );
+        navigate('/dang-nhap', { replace: true });
+      }}
+    />
+  );
 }

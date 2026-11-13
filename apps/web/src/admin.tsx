@@ -15,6 +15,8 @@ import { EnrollmentSetup } from './enrollment-setup';
 import { LearningProgress } from './learning-progress';
 import { LearningLinks } from './learning-links';
 import { LearningHistory } from './learning-history';
+import { AccountsEntry } from './accounts-entry';
+import type { AccountsProps } from './accounts-data';
 
 const formatMoney = new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' });
 const paymentStatus: Record<Payment['status'], string> = {
@@ -410,9 +412,10 @@ function AdminFiles() {
   );
 }
 
-export function AdminArea() {
+export function AdminArea(props: AccountsProps) {
   return (
     <Routes>
+      <Route path="tai-khoan" element={<AccountsEntry {...props} />} />
       <Route
         path="lich-su"
         element={

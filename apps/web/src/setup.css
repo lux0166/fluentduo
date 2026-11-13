@@ -135,6 +135,10 @@
   }
 }
 @media (max-width: 480px) {
+  .nav-dock[data-role='admin'] a {
+    padding-block: 6px;
+    align-self: stretch;
+  }
   .setup-pagination {
     justify-content: space-between;
     gap: 6px;

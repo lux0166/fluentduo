@@ -212,7 +212,7 @@ test('approved student gets one enrollment despite a lost response, then teacher
     await page.getByRole('link', { name: 'Mở hồ sơ học', exact: true }).click();
     await expect(page).toHaveURL(new RegExp('ho-so=' + enrollmentId));
     await page.reload();
-    await expect(page.getByText(studentName, { exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: studentName, exact: true })).toBeVisible();
     await expect(
       page.getByRole('region', { name: 'Số buổi học' }).locator('.balance-main dd'),
     ).toHaveText('0');
