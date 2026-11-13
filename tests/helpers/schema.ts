@@ -1,4 +1,4 @@
-// Expected public tables after migration 0009. Views such as credit_entries are excluded.
+// Expected public tables after migration 0010. Views such as credit_entries are excluded.
 export const expectedPublicTables = [
   'admission_requests',
   'assessment_corrections',
