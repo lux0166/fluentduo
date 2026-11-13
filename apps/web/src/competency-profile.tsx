@@ -1,4 +1,4 @@
-import { useSearchParams } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { request, useLoad } from './api';
 import type { Enrollment, Output } from './api';
 import { assessmentSkills, latestAssessment, loadAssessments, skillNames } from './assessment-data';
@@ -142,7 +142,15 @@ export function CompetencyProfile({ enrollment }: { enrollment: Enrollment }) {
       : undefined;
   return (
     <>
-      <Heading title="Hồ sơ năng lực" description="Xem điểm và nhận xét giáo viên đã công bố." />
+      <Heading
+        title="Hồ sơ năng lực"
+        description="Xem điểm và nhận xét giáo viên đã công bố."
+        aside={
+          <Link className="button secondary" to="/student/ho-so">
+            Thông tin và mục tiêu học
+          </Link>
+        }
+      />
       <LearningLinks role="student" enrollment={enrollment} />
       {result.state !== 'ready' ? (
         <LoadState {...(result.state === 'error' && { message: result.message, retry: reload })} />

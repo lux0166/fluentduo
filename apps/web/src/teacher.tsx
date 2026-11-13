@@ -13,6 +13,7 @@ import { TeacherLesson } from './teacher-lesson';
 import { LearningProgress } from './learning-progress';
 import { LearningLinks } from './learning-links';
 import { LearningHistory } from './learning-history';
+import { StudentProfileDetails } from './student-profile';
 import {
   Empty,
   Field,
@@ -203,6 +204,12 @@ function StudentFile({ enrollment, user }: { enrollment: Enrollment; user: User 
         <LoadState {...(result.state === 'error' && { message: result.message, retry: reload })} />
       ) : (
         <>
+          {!editingPlan && (
+            <section className="panel section-gap student-profile" aria-label="Thông tin học viên">
+              <h2>Thông tin học viên</h2>
+              <StudentProfileDetails profile={result.data.profile} showContact={false} />
+            </section>
+          )}
           <TeacherPlans
             enrollment={enrollment}
             user={user}

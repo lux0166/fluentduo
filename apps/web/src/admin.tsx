@@ -5,7 +5,9 @@ import { collectPages, request, useAction, useLoad } from './api';
 import type { Enrollment, Input, Output, Payment } from './api';
 import { copy, errorCode, errorMessage } from './copy';
 import { fullDay } from './dates';
-import { EnrollmentArea, loadTeachers } from './enrollments';
+import { EnrollmentArea } from './enrollments';
+import { EnrollmentManagement } from './enrollment-management';
+import { StudentProfile } from './student-profile';
 import { Balance, Empty, Field, Heading, LoadState, Modal, Notice, TextLink } from './ui';
 import { AdmissionsAdmin } from './admissions-admin';
 import { Courses } from './courses';
@@ -26,11 +28,17 @@ const enrollmentStatus: Record<Enrollment['status'], string> = {
   closed: 'Đã kết thúc',
 };
 
-function AdminFile({ enrollment }: { enrollment: Enrollment }) {
-  const { result, reload } = useLoad(enrollment.id, async (signal) => {
+function AdminFile({
+  enrollment,
+  updated,
+}: {
+  enrollment: Enrollment;
+  updated: (row: Enrollment) => void;
+}) {
+  const { result, reload } = useLoad(enrollment.id + ':' + enrollment.version, async (signal) => {
     const [student, teachers, credits] = await Promise.all([
       request<Output<'/api/v1/students/{id}'>>('/students/' + enrollment.student_id, { signal }),
-      loadTeachers(signal),
+      collectPages<Output<'/api/v1/users'>['items'][number]>('/users', { role: 'teacher' }, signal),
       request<Output<'/api/v1/enrollments/{id}/credit-ledger'>>(
         '/enrollments/' + enrollment.id + '/credit-ledger?limit=1',
         { signal },
@@ -52,7 +60,7 @@ function AdminFile({ enrollment }: { enrollment: Enrollment }) {
           <section className="panel">
             <div className="panel-heading">
               <div>
-                <p className="eyebrow">Thông tin học viên</p>
+                <p className="eyebrow">Hồ sơ học</p>
                 <h2>{result.data.student.display_name}</h2>
               </div>
               <span className={'pill ' + (enrollment.status === 'active' ? 'positive' : '')}>
@@ -80,6 +88,8 @@ function AdminFile({ enrollment }: { enrollment: Enrollment }) {
           <Balance credits={result.data.credits} />
         </div>
       )}
+      <EnrollmentManagement enrollment={enrollment} updated={updated} />
+      <StudentProfile key={enrollment.student_id} studentId={enrollment.student_id} />
     </>
   );
 }
@@ -394,7 +404,7 @@ function AdminFiles() {
           </Notice>
         )}
       <EnrollmentArea scope="admin:files">
-        {(enrollment) => <AdminFile enrollment={enrollment} />}
+        {(enrollment, updated) => <AdminFile enrollment={enrollment} updated={updated} />}
       </EnrollmentArea>
     </>
   );

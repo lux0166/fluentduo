@@ -4,7 +4,7 @@ import { IconArrowRight, IconEye, IconEyeOff } from '@tabler/icons-react';
 import { ApiError, clearSessionToken, login, request, useAction, useLoad } from './api';
 import type { Role, User } from './api';
 import { errorCode, errorMessage, roles } from './copy';
-import { Brand, Empty, Field, LoadState, Notice, Shell } from './ui';
+import { Brand, Empty, Field, Heading, LoadState, Notice, Shell } from './ui';
 import { StudentArea } from './student';
 import { TeacherArea } from './teacher';
 import { AdminArea } from './admin';
@@ -12,6 +12,7 @@ import { Landing } from './landing';
 import { Registration } from './registration';
 import { Notifications } from './notifications';
 import { TeachingQuality } from './teaching-quality';
+import { StudentProfile } from './student-profile';
 
 function AuthPage({
   user,
@@ -215,6 +216,15 @@ function Workspace({ user, logout }: { user: User; logout: () => Promise<void> }
       account={
         <>
           <p className="account-title">{user.display_name}</p>
+          {role === 'student' && (
+            <Link
+              className="button secondary"
+              to="/student/ho-so"
+              onClick={(event) => event.currentTarget.closest('details')?.removeAttribute('open')}
+            >
+              Thông tin học viên
+            </Link>
+          )}
           {role !== 'student' && (
             <Link
               className="button secondary"
@@ -254,6 +264,20 @@ function Workspace({ user, logout }: { user: User; logout: () => Promise<void> }
       }
     >
       <Routes>
+        {role === 'student' && (
+          <Route
+            path="/student/ho-so"
+            element={
+              <>
+                <Heading
+                  title="Thông tin cá nhân"
+                  description="Cập nhật cách liên hệ và mục tiêu học của bạn."
+                />
+                <StudentProfile key={user.id} studentId={user.id} />
+              </>
+            }
+          />
+        )}
         {role !== 'student' && (
           <Route
             path={'/' + role + '/chat-luong'}

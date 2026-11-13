@@ -1,4 +1,5 @@
 import { useSearchParams } from 'react-router';
+import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { collectPages, useLoad } from './api';
 import type { Enrollment, Output } from './api';
@@ -15,9 +16,10 @@ export function EnrollmentArea({
   children,
 }: {
   scope: string;
-  children: (enrollment: Enrollment) => ReactNode;
+  children: (enrollment: Enrollment, updated: (row: Enrollment) => void) => ReactNode;
 }) {
   const [params, setParams] = useSearchParams();
+  const [updates, setUpdates] = useState<{ scope: string; rows: Record<string, Enrollment> }>();
   const enrollments = useLoad(scope, (signal) =>
     collectPages<Enrollment>('/enrollments', {}, signal),
   );
@@ -25,7 +27,10 @@ export function EnrollmentArea({
   if (enrollments.result.state === 'error')
     return <LoadState message={enrollments.result.message} retry={enrollments.reload} />;
 
-  const items = enrollments.result.data;
+  const items = enrollments.result.data.map((row) => {
+    const saved = updates?.scope === scope ? updates.rows[row.id] : undefined;
+    return saved && saved.version >= row.version ? saved : row;
+  });
   const selected = params.get('ho-so');
   const current =
     items.find(({ id }) => id === selected) ??
@@ -69,7 +74,20 @@ export function EnrollmentArea({
         </div>
       )}
       {current ? (
-        <div key={current.id}>{children(current)}</div>
+        <div key={current.id}>
+          {children(current, (row) => {
+            if (row.id !== current.id) return;
+            setUpdates((previous) => ({
+              scope,
+              rows: { ...(previous?.scope === scope ? previous.rows : {}), [row.id]: row },
+            }));
+            if (params.get('ho-so') !== row.id) {
+              const next = new URLSearchParams(params);
+              next.set('ho-so', row.id);
+              setParams(next, { replace: true });
+            }
+          })}
+        </div>
       ) : (
         <Empty>Hồ sơ này không có trong danh sách của bạn. Chọn một hồ sơ khác ở phía trên.</Empty>
       )}
