@@ -376,10 +376,15 @@ function AdminFiles() {
         title="Hồ sơ học"
         description="Xem thông tin học viên, khóa học và số buổi."
         aside={
-          <Link className="button primary" to="/admin/ho-so-moi">
-            Tạo hồ sơ học
-            <IconArrowRight size={18} aria-hidden="true" />
-          </Link>
+          <div className="form-actions">
+            <Link className="button secondary" to="/admin/chat-luong">
+              Chất lượng giảng dạy
+            </Link>
+            <Link className="button primary" to="/admin/ho-so-moi">
+              Tạo hồ sơ học
+              <IconArrowRight size={18} aria-hidden="true" />
+            </Link>
+          </div>
         }
       />
       {state?.createdEnrollmentId &&

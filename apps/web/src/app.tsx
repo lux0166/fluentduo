@@ -11,6 +11,7 @@ import { AdminArea } from './admin';
 import { Landing } from './landing';
 import { Registration } from './registration';
 import { Notifications } from './notifications';
+import { TeachingQuality } from './teaching-quality';
 
 function AuthPage({
   user,
@@ -203,7 +204,7 @@ function Workspace({ user, logout }: { user: User; logout: () => Promise<void> }
     );
 
   const areas: Record<Role, React.JSX.Element> = {
-    student: <StudentArea />,
+    student: <StudentArea user={user} />,
     teacher: <TeacherArea user={user} />,
     admin: <AdminArea />,
   };
@@ -214,6 +215,15 @@ function Workspace({ user, logout }: { user: User; logout: () => Promise<void> }
       account={
         <>
           <p className="account-title">{user.display_name}</p>
+          {role !== 'student' && (
+            <Link
+              className="button secondary"
+              to={'/' + role + '/chat-luong'}
+              onClick={(event) => event.currentTarget.closest('details')?.removeAttribute('open')}
+            >
+              Chất lượng giảng dạy
+            </Link>
+          )}
           <Link className="button secondary" to="/">
             Giới thiệu FluentDuo
           </Link>
@@ -244,6 +254,12 @@ function Workspace({ user, logout }: { user: User; logout: () => Promise<void> }
       }
     >
       <Routes>
+        {role !== 'student' && (
+          <Route
+            path={'/' + role + '/chat-luong'}
+            element={<TeachingQuality key={role} user={user} />}
+          />
+        )}
         <Route
           path={'/' + role + '/thong-bao'}
           element={<Notifications key={role} user={user} role={role} />}

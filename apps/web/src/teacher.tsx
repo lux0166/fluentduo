@@ -56,6 +56,11 @@ function TeachingSchedule() {
       <Heading
         title="Lịch dạy"
         description="Xem giờ học, mở phòng học và ghi nhận kết quả từng buổi."
+        aside={
+          <Link className="button secondary" to="/teacher/chat-luong">
+            Chất lượng giảng dạy
+          </Link>
+        }
       />
       <section className="panel">
         <div className="panel-heading">

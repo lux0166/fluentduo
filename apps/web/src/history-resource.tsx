@@ -6,6 +6,7 @@ import { loadAssessments } from './assessment-data';
 import { fullDay, timeRange } from './dates';
 import { PlanContent } from './learning';
 import { LessonNotes } from './lesson-notes';
+import { LessonFeedback } from './lesson-feedback';
 import { StageProgress } from './stage-progress';
 import { Empty, LoadState } from './ui';
 
@@ -66,10 +67,12 @@ export function HistoryResource({
   enrollment,
   type,
   id,
+  canReadFeedback = false,
 }: {
   enrollment: Enrollment;
   type: string;
   id: string;
+  canReadFeedback?: boolean;
 }) {
   const returnFocus = useRef(false);
   const { result, reload } = useLoad(enrollment.id + ':' + type + ':' + id, (signal) =>
@@ -111,6 +114,9 @@ export function HistoryResource({
           {fullDay(data.lesson.starts_at)} · {timeRange(data.lesson.starts_at, data.lesson.ends_at)}
         </p>
         <LessonNotes lessonId={data.lesson.id} canEdit={false} revision={0} />
+        {canReadFeedback && (
+          <LessonFeedback key={data.lesson.id} lesson={data.lesson} canSubmit={false} />
+        )}
       </>
     );
   return (

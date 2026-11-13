@@ -26,6 +26,8 @@ import { EnrollmentArea, loadTeachers } from './enrollments';
 import { AssignmentDetail } from './learning';
 import { CompetencyProfile } from './competency-profile';
 import { LessonNotes } from './lesson-notes';
+import { LessonFeedback } from './lesson-feedback';
+import type { User } from './api';
 import { StageProgress } from './stage-progress';
 import { LearningProgress } from './learning-progress';
 import { LearningLinks } from './learning-links';
@@ -571,7 +573,7 @@ function ScheduleList({ enrollment }: { enrollment: Enrollment }) {
   );
 }
 
-function LessonDetail() {
+function LessonDetail({ user }: { user: User }) {
   const id = useParams().id ?? '';
   const [updated, setUpdated] = useState<Lesson>();
   const [cancel, setCancel] = useState(false);
@@ -633,6 +635,13 @@ function LessonDetail() {
         </div>
       </section>
       <LessonNotes key={id} lessonId={id} canEdit={false} revision={lesson.version} />
+      {(user.id === lesson.student_id || user.roles.includes('admin')) && (
+        <LessonFeedback
+          key={id + ':feedback'}
+          lesson={lesson}
+          canSubmit={user.id === lesson.student_id && user.roles.includes('student')}
+        />
+      )}
       <LessonCredits enrollmentId={lesson.enrollment_id} revision={lesson.version} />
       {cancel && (
         <Modal title="Hủy buổi học" busy={action.busy} close={() => setCancel(false)}>
@@ -831,7 +840,7 @@ function StudentAssignments({ enrollment }: { enrollment: Enrollment }) {
   );
 }
 
-export function StudentArea() {
+export function StudentArea({ user }: { user: User }) {
   const [params] = useSearchParams();
   return (
     <Routes>
@@ -867,7 +876,7 @@ export function StudentArea() {
           </EnrollmentArea>
         }
       />
-      <Route path="lich-hoc/:id" element={<LessonDetail />} />
+      <Route path="lich-hoc/:id" element={<LessonDetail user={user} />} />
       <Route
         path="nang-luc"
         element={

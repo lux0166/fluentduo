@@ -251,7 +251,12 @@ export function LearningHistory({
               Chỉ giáo viên đứng lớp, học viên của buổi và quản trị được mở nội dung buổi học.
             </p>
           )}
-          <HistoryResource enrollment={enrollment} type={selectedType} id={selectedId} />
+          <HistoryResource
+            enrollment={enrollment}
+            type={selectedType}
+            id={selectedId}
+            canReadFeedback={role === 'admin'}
+          />
         </Modal>
       )}
     </div>

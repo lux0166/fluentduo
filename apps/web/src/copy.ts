@@ -44,6 +44,8 @@ const errors: Record<string, string> = {
   DUPLICATE_SKILL: 'Mỗi kỹ năng chỉ có một điểm đánh giá. Hãy kiểm tra lại các kỹ năng.',
   IMMUTABLE_PUBLISHED: 'Kết quả đã được công bố. Hãy tạo bản điều chỉnh nếu cần sửa.',
   ALREADY_SUPERSEDED: 'Đã có bản điều chỉnh cho kết quả này. Hãy kiểm tra danh sách đánh giá.',
+  INVALID_REPORT_WINDOW:
+    'Chọn khoảng không quá 90 ngày, với ngày kết thúc cùng hoặc sau ngày bắt đầu.',
 };
 
 export function errorCode(error: unknown) {
