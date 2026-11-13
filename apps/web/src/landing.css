@@ -87,22 +87,9 @@
   align-items: center;
   scroll-margin-top: 100px;
 }
-.lp-section:focus {
+.lp-section:focus-visible {
   outline: 3px solid var(--focus);
   outline-offset: -4px;
-}
-.lp-section-head {
-  margin-bottom: 38px;
-}
-.lp-section-head h2 {
-  margin-top: 12px;
-  max-width: 800px;
-}
-.lp-section-head > p:last-child {
-  margin-top: 18px;
-  color: var(--muted);
-  max-width: 640px;
-  font-size: 17px;
 }
 .lp-eyebrow {
   display: block;
@@ -271,13 +258,6 @@
   justify-content: center;
   padding-block: 128px 22px;
 }
-.lp-hero-grid {
-  display: grid;
-  grid-template-columns: 1.08fr 1fr;
-  gap: clamp(35px, 5vw, 76px);
-  align-items: center;
-  flex: 1;
-}
 .lp-hero-content {
   display: flex;
   flex: 1;
@@ -313,45 +293,8 @@
   object-fit: cover;
   object-position: center 63%;
 }
-.lp-photo-ui {
-  position: absolute;
-  inset: auto 22px 22px;
-  display: flex;
-  align-items: center;
-  gap: var(--fd-space-4);
-  padding: var(--fd-space-4);
-  border: 1px solid var(--fd-color-line);
-  border-radius: var(--fd-radius-panel);
-  background: rgb(255 255 255 / 0.96);
-  box-shadow: var(--fd-shadow-panel);
-}
-.lp-photo-ui strong {
-  font-size: 18px;
-}
-.lp-photo-ui p {
-  margin-top: var(--fd-space-1);
-  color: var(--muted);
-  font-size: 13px;
-}
 .lp-anchor {
   scroll-margin-top: 100px;
-}
-.lp-credit-policy {
-  padding: clamp(24px, 4vw, 40px);
-  border: 1px solid var(--fd-color-line);
-  border-radius: var(--fd-radius-large);
-  background: var(--fd-color-sky);
-  box-shadow: var(--fd-shadow-panel);
-}
-.lp-credit-policy h3 {
-  margin-block: var(--fd-space-6) var(--fd-space-4);
-}
-.lp-credit-policy p {
-  margin-top: var(--fd-space-4);
-  color: var(--muted);
-}
-.lp-credit-policy .lp-button {
-  margin-top: var(--fd-space-6);
 }
 .lp-hero-fact {
   display: flex;
@@ -361,23 +304,6 @@
   margin-top: 25px;
   color: var(--muted);
   font-size: 11px;
-}
-.lp-hero-bottom {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 10px;
-  color: var(--muted);
-  font-size: 10px;
-  margin-top: 20px;
-}
-.lp-hero-bottom a {
-  width: 44px;
-  height: 44px;
-  display: grid;
-  place-items: center;
-  border: 1px solid #b9c8df;
-  border-radius: 50%;
 }
 .lp-hero-copy,
 .lp-hero-visual {
@@ -392,88 +318,6 @@
     opacity: 1;
     transform: none;
   }
-}
-.lp-plain-note {
-  margin-top: 27px;
-  display: flex;
-  align-items: flex-start;
-  gap: 9px;
-  font-size: 13px;
-  color: var(--muted);
-}
-.lp-plain-note svg {
-  margin-top: 2px;
-}
-.lp-teacher-grid {
-  display: grid;
-  grid-template-columns: 1fr 1.03fr;
-  gap: 80px;
-  align-items: center;
-  margin-top: 24px;
-}
-.lp-teacher-photo {
-  height: min(65svh, 630px);
-  overflow: hidden;
-  border-radius: 32px 180px 32px 32px;
-  background: #e4dfd4;
-}
-.lp-teacher-photo img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: center 62%;
-}
-.lp-teacher h2 {
-  font-size: clamp(34px, 3.5vw, 50px);
-}
-.lp-teacher-list {
-  list-style: none;
-  padding: 0;
-  margin: 30px 0 0;
-  display: grid;
-}
-.lp-teacher-list li {
-  display: flex;
-  gap: 20px;
-  padding-block: 18px;
-  border-top: 1px solid var(--line);
-}
-.lp-teacher-list li > span {
-  font-size: 11px;
-  color: var(--accent);
-  padding-top: 4px;
-}
-.lp-teacher-list h3 {
-  font-size: 16px;
-}
-.lp-teacher-list p {
-  color: var(--muted);
-  font-size: 13px;
-  margin-top: 3px;
-}
-.lp-credit-grid {
-  display: grid;
-  grid-template-columns: 1.1fr 0.9fr;
-  gap: 85px;
-  align-items: center;
-}
-.lp-credit-explainer dl {
-  margin-top: 23px;
-}
-.lp-credit-explainer dl > div {
-  display: grid;
-  grid-template-columns: 155px 1fr;
-  gap: 20px;
-  border-top: 1px solid var(--line);
-  padding: 17px 0;
-}
-.lp-credit-explainer dt {
-  font-size: 14px;
-  font-weight: 600;
-}
-.lp-credit-explainer dd {
-  font-size: 14px;
-  color: var(--muted);
 }
 .lp-faq {
   background: var(--fd-color-surface);
@@ -626,12 +470,7 @@
   .lp-header {
     gap: 12px;
   }
-  .lp-hero-grid {
-    gap: 30px;
-  }
-  .lp-teacher-grid,
-  .lp-faq-grid,
-  .lp-credit-grid {
+  .lp-faq-grid {
     gap: 40px;
   }
 }
@@ -667,40 +506,12 @@
     min-height: 390px;
     height: 55svh;
   }
-  .lp-photo-ui {
-    padding: 13px;
-    left: 14px;
-    right: 14px;
-    bottom: 14px;
-    gap: 6px;
-  }
   .lp-hero-fact {
     font-size: 10px;
   }
-  .lp-teacher-grid,
-  .lp-credit-grid,
   .lp-faq-grid {
     grid-template-columns: 1fr;
     gap: 35px;
-  }
-  .lp-teacher-photo {
-    height: 38svh;
-    order: 2;
-    border-radius: 28px;
-  }
-  .lp-teacher-grid > div:last-child {
-    order: 1;
-  }
-  .lp-teacher-list {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 18px;
-    display: grid;
-  }
-  .lp-teacher-list li {
-    gap: 12px;
-  }
-  .lp-teacher-list h3 {
-    font-size: 14px;
   }
   .lp-faq .lp-lead {
     max-width: 47ch;
@@ -739,10 +550,6 @@
     min-height: calc(100svh - 16px);
     border-radius: 28px;
     padding: 110px 0 20px;
-  }
-  .lp-hero-grid {
-    grid-template-columns: 1fr;
-    gap: 25px;
   }
   .lp-hero-copy {
     padding: 0;
@@ -790,20 +597,6 @@
   .lp-hero-visual > img {
     object-position: center 57%;
   }
-  .lp-photo-ui {
-    left: auto;
-    right: 12px;
-    bottom: 12px;
-    padding: 10px 12px;
-    max-width: calc(100% - 24px);
-    border-radius: 15px;
-  }
-  .lp-photo-ui strong {
-    font-size: 14px;
-  }
-  .lp-hero-bottom {
-    display: none;
-  }
   .lp-section {
     padding-block: 95px 55px;
   }
@@ -812,34 +605,8 @@
     line-height: 1.2;
     letter-spacing: -0.05em;
   }
-  .lp-section-head > p:last-child,
   .lp-lead {
     font-size: 15px;
-  }
-  .lp-section-head {
-    margin-bottom: 29px;
-  }
-  .lp-teacher-list {
-    grid-template-columns: 1fr;
-    gap: 0;
-  }
-  .lp-teacher-list li {
-    gap: 15px;
-    padding-block: 15px;
-  }
-  .lp-teacher-list h3 {
-    font-size: 16px;
-  }
-  .lp-teacher-photo {
-    min-height: 280px;
-    border-radius: 22px;
-  }
-  .lp-credit-explainer dl > div {
-    grid-template-columns: 1fr;
-    gap: 6px;
-  }
-  .lp-credit-explainer h3 {
-    font-size: 18px;
   }
   .lp-faq-list summary {
     min-height: 72px;
@@ -887,9 +654,6 @@
   .lp-header {
     background: var(--fd-color-surface);
     backdrop-filter: none;
-  }
-  .lp-photo-ui {
-    background: var(--fd-color-surface);
   }
 }
 @media (prefers-contrast: more) {

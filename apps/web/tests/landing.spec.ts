@@ -142,7 +142,9 @@ test('keyboard and reduced motion preserve content and feedback', async ({ page 
   await question.focus();
   await page.keyboard.press('Enter');
   await expect(
-    page.getByText('Mỗi buổi học trên FluentDuo kéo dài 60 phút.', { exact: false }),
+    page.getByText('Mỗi buổi học kéo dài 60 phút, theo hình thức trực tuyến 1–1.', {
+      exact: false,
+    }),
   ).toBeVisible();
 });
 

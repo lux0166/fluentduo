@@ -45,6 +45,7 @@ test('landing varies section pacing and keeps readable calls to action', async (
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
       true,
     );
+    expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBeLessThan(4000);
     expect(
       await page.locator('#landing-title').evaluate((el) => {
         const tops = new Set<number>(),
@@ -60,63 +61,26 @@ test('landing varies section pacing and keeps readable calls to action', async (
     ).toBeLessThanOrEqual(3);
   }
   await page.setViewportSize({ width: 1440, height: 1024 });
-  for (const selector of ['#goi-hoc', '#cau-hoi', '.lp-footer']) {
+  for (const selector of ['#cau-hoi', '.lp-footer']) {
     expect(
       await page.locator(selector).evaluate((el) => el.getBoundingClientRect().height),
     ).toBeLessThan(900);
   }
 });
 
-test('credit slices work by keyboard and preserve the cancellation policy', async ({ page }) => {
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.goto('/#goi-hoc');
-  const credits = page.locator('.lp-credit-accordion');
-  const held = credits.getByRole('button', { name: 'Buổi đã giữ chỗ' });
-  await held.focus();
-  await page.keyboard.press('Enter');
-  await expect(held).toHaveAttribute('aria-expanded', 'true');
-  await expect(credits.getByText(/Hủy trước giờ bắt đầu từ 12 giờ/)).toBeVisible();
-  await page.keyboard.press('Tab');
-  const used = credits.getByRole('button', { name: 'Buổi đã sử dụng' });
-  await expect(used).toBeFocused();
-  await page.keyboard.press('Space');
-  await expect(credits.getByText(/Buổi đã học, vắng mặt/)).toBeVisible();
-  await expect(held).toHaveAttribute('aria-expanded', 'false');
-});
-
-test('learning scene follows scrolling, pauses its marquee and fully reverts when motion is off', async ({
+test('prospective learners can read payment and cancellation terms before registering', async ({
   page,
 }) => {
-  const errors: string[] = [];
-  page.on('pageerror', (error) => errors.push(error.message));
-  await page.emulateMedia({ reducedMotion: 'no-preference' });
   await page.goto('/');
-  await page.evaluate(() => document.fonts.ready);
-  const photo = page.locator('.lp-scene-image');
-  await expect.poll(() => photo.evaluate((el) => Number(el.style.opacity))).toBeCloseTo(0.65, 1);
-  await page.locator('.lp-scene-stage').scrollIntoViewIfNeeded();
-  await expect.poll(() => photo.evaluate((el) => Number(el.style.opacity))).toBeGreaterThan(0.7);
-  await page.locator('.lp-scene-card').last().scrollIntoViewIfNeeded();
-  await expect
-    .poll(() =>
-      page
-        .locator('.lp-scene-card')
-        .first()
-        .evaluate((el) => new DOMMatrixReadOnly(getComputedStyle(el).transform).a),
-    )
-    .toBeLessThan(0.99);
-  const pause = page.getByRole('button', { name: 'Dừng dải kỹ năng' });
-  await pause.click();
-  await expect(page.locator('.lp-skills-track')).toHaveCSS('animation-play-state', 'paused');
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-  await expect(photo).not.toHaveAttribute('style', /transform|opacity/);
-  await expect(page.locator('.lp-scene-card').first()).toHaveCSS('position', 'relative');
-  await expect(page.locator('.lp-skills-track')).toHaveCSS('animation-name', 'none');
-  await expect(page.locator('.lp-skills-toggle')).toHaveCount(0);
-  await expect(page.locator('.lp-skills-track > span').first()).toContainText('Viết');
-  await page.getByRole('link', { name: 'Đăng nhập', exact: true }).first().click();
-  await expect(page).toHaveURL(/\/dang-nhap$/);
-  await page.getByRole('link', { name: 'Về trang giới thiệu' }).click();
-  await expect(page.locator('.lp-scene-card')).toHaveCount(3);
-  expect(errors).toEqual([]);
+  const faq = page.locator('#cau-hoi');
+  await faq.getByText('Khi nào tôi cần thanh toán học phí?', { exact: true }).click();
+  await expect(faq.getByText(/Gửi đăng ký chưa phát sinh học phí/)).toBeVisible();
+  const cancellation = faq.getByText('Hủy buổi học được tính như thế nào?', { exact: true });
+  await cancellation.focus();
+  await page.keyboard.press('Enter');
+  await expect(faq.getByText(/Hủy trước giờ bắt đầu từ 12 giờ/)).toBeVisible();
+  await page.getByRole('link', { name: 'Đăng ký đánh giá đầu vào', exact: true }).last().click();
+  await expect(page.getByLabel('Họ và tên *', { exact: true })).toBeVisible();
+  await page.getByRole('link', { name: 'Về trang giới thiệu', exact: true }).click();
+  await expect(page.locator('#landing-title')).toBeVisible();
 });

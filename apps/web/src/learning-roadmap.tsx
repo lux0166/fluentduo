@@ -1,7 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import {
-  IconArrowLeft,
-  IconArrowRight,
   IconClipboardCheck,
   IconMap,
   IconNotebook,
@@ -70,7 +68,6 @@ const stages = [
 type Decision = 'unreviewed' | 'continue' | 'practice';
 type RoadmapController = {
   goToStage: (index: number, animate: boolean) => void;
-  setProgress: (progress: number) => void;
 };
 
 function StageContent({
@@ -123,11 +120,10 @@ function StageContent({
 
 export function LearningRoadmap() {
   const mapRef = useRef<HTMLDivElement>(null);
-  const rangeRef = useRef<HTMLInputElement>(null);
   const detailRef = useRef<HTMLDivElement>(null);
   const contextFrame = useRef(0);
   const contextTarget = useRef<number | null>(null);
-  const controller = useRef<RoadmapController>({ goToStage: () => {}, setProgress: () => {} });
+  const controller = useRef<RoadmapController>({ goToStage: () => {} });
   const [selected, setSelected] = useState(0);
   const [decision, setDecision] = useState<Decision>('unreviewed');
   const stage = stages[selected] ?? stages[0];
@@ -162,8 +158,7 @@ export function LearningRoadmap() {
 
   useLayoutEffect(() => {
     const map = mapRef.current;
-    const range = rangeRef.current;
-    if (!map || !range) return;
+    if (!map) return;
     const track = map.querySelector<SVGPathElement>('.fd-track');
     const travel = map.querySelector<SVGPathElement>('.fd-travel');
     const loop = map.querySelector<SVGPathElement>('.fd-loop');
@@ -186,7 +181,7 @@ export function LearningRoadmap() {
       );
 
     function paint() {
-      if (!length || !track || !travel || !dot || !range) return;
+      if (!length || !track || !travel || !dot) return;
       travel.style.strokeDasharray = String(length);
       travel.style.strokeDashoffset = String(length * (1 - progress));
       const point = track.getPointAtLength(length * progress);
@@ -194,11 +189,6 @@ export function LearningRoadmap() {
       dot.setAttribute('cy', String(point.y));
       const index = focusedTarget ?? nearest(progress);
       setSelected(index);
-      range.value = String(Math.round(progress * 1000));
-      range.setAttribute(
-        'aria-valuetext',
-        `${index + 1} / 6 · ${stages[index]?.name ?? stages[0].name}`,
-      );
     }
 
     function go(value: number, animate: boolean, index: number | null = null) {
@@ -328,7 +318,6 @@ export function LearningRoadmap() {
 
     controller.current = {
       goToStage: (index, animate) => go(stops[index] ?? 0, animate, index),
-      setProgress: (value) => go(value, false),
     };
     function wheel(event: WheelEvent) {
       if (
@@ -356,7 +345,7 @@ export function LearningRoadmap() {
       observer.disconnect();
       map.removeEventListener('wheel', wheel);
       unsubscribe();
-      controller.current = { goToStage: () => {}, setProgress: () => {} };
+      controller.current = { goToStage: () => {} };
     };
   }, []);
 
@@ -370,12 +359,8 @@ export function LearningRoadmap() {
       <div className="lp-wrap wrap">
         <div className="fd-intro" data-reveal>
           <div>
-            <p className="fd-eyebrow">Học tiếng Anh 1–1</p>
             <h2 id="plan-title">Cách học tại FluentDuo</h2>
           </div>
-          <p className="fd-count">
-            Bước <strong>{selected + 1} / 6</strong>
-          </p>
         </div>
         <div className="fd-stage">
           <div className="fd-map-column">
@@ -400,6 +385,25 @@ export function LearningRoadmap() {
                   aria-pressed={selected === index}
                   aria-controls="fd-roadmap-detail"
                   onClick={(event) => chooseStage(index, event.detail !== 0)}
+                  onKeyDown={(event) => {
+                    if (event.altKey || event.ctrlKey || event.metaKey) return;
+                    const destination =
+                      event.key === 'Home'
+                        ? 0
+                        : event.key === 'End'
+                          ? stages.length - 1
+                          : event.key === 'ArrowRight' || event.key === 'ArrowDown'
+                            ? Math.min(stages.length - 1, index + 1)
+                            : event.key === 'ArrowLeft' || event.key === 'ArrowUp'
+                              ? Math.max(0, index - 1)
+                              : null;
+                    if (destination === null) return;
+                    event.preventDefault();
+                    chooseStage(destination, false);
+                    mapRef.current
+                      ?.querySelector<HTMLButtonElement>(`[data-node="${destination}"]`)
+                      ?.focus({ preventScroll: true });
+                  }}
                 >
                   <span className="fd-node-number" aria-hidden="true">
                     0{index + 1}
@@ -424,48 +428,6 @@ export function LearningRoadmap() {
                   <IconRepeat aria-hidden="true" />
                 </span>
                 <span className="fd-node-label">Luyện thêm</span>
-              </button>
-            </div>
-            <div className="fd-map-controls">
-              <button
-                type="button"
-                className="fd-arrow"
-                aria-label="Mốc trước"
-                disabled={selected === 0}
-                onClick={(event) => chooseStage(Math.max(0, selected - 1), event.detail !== 0)}
-              >
-                <IconArrowLeft aria-hidden="true" />
-              </button>
-              <div className="fd-range-wrap">
-                <label htmlFor="fd-roadmap-position">
-                  <span>Các bước học</span>
-                  <span>
-                    {String(selected + 1).padStart(2, '0')} · {stage.name}
-                  </span>
-                </label>
-                <input
-                  ref={rangeRef}
-                  id="fd-roadmap-position"
-                  className="fd-range"
-                  type="range"
-                  min="0"
-                  max="1000"
-                  defaultValue="0"
-                  aria-label="Vị trí trong các bước học"
-                  onInput={(event) => {
-                    controller.current.setProgress(Number(event.currentTarget.value) / 1000);
-                    showContext();
-                  }}
-                />
-              </div>
-              <button
-                type="button"
-                className="fd-arrow"
-                aria-label="Mốc tiếp"
-                disabled={selected === 5}
-                onClick={(event) => chooseStage(Math.min(5, selected + 1), event.detail !== 0)}
-              >
-                <IconArrowRight aria-hidden="true" />
               </button>
             </div>
           </div>

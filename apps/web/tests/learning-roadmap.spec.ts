@@ -24,7 +24,7 @@ test('the roadmap explains all six milestones and the reassessment loop without 
     await roadmap.locator(`[data-node="${index}"]`).click();
     await expect(roadmap.getByRole('heading', { name: title, exact: true })).toBeVisible();
     await expect(roadmap.locator('[data-node][aria-pressed="true"]')).toHaveCount(1);
-    await expect(roadmap.locator('.fd-count')).toHaveText(`Bước ${index + 1} / 6`);
+    await expect(roadmap.locator('.fd-detail-kicker')).toContainText(`Bước ${index + 1}`);
   }
   const practice = roadmap.getByRole('button', { name: 'Khi cần luyện thêm', exact: true });
   const passed = roadmap.getByRole('button', { name: 'Khi đã đạt mục tiêu', exact: true });
@@ -40,9 +40,9 @@ test('the roadmap explains all six milestones and the reassessment loop without 
   await passed.click();
   await expect(roadmap.locator('.fd-loop')).not.toHaveClass(/is-on/);
   await expect(roadmap.locator('.fd-branch-message')).toContainText('Bạn học nội dung tiếp theo');
-  await roadmap.getByRole('button', { name: 'Mốc trước', exact: true }).click();
+  await roadmap.locator('[data-node="4"]').click();
   await expect(roadmap.locator('#fd-detail-title')).toHaveText(titles[4] ?? '');
-  await roadmap.getByRole('button', { name: 'Mốc tiếp', exact: true }).click();
+  await roadmap.locator('[data-node="5"]').click();
   await expect(passed).toHaveAttribute('aria-pressed', 'true');
   expect(writes).toEqual([]);
   expect(errors).toEqual([]);
@@ -53,19 +53,32 @@ test('roadmap controls support keyboard, normal page scrolling, and reduced moti
 }) => {
   await page.goto('/#lo-trinh');
   const roadmap = page.locator('#lo-trinh');
-  const range = roadmap.getByRole('slider', { name: 'Vị trí trong các bước học' });
-  await range.focus();
+  const first = roadmap.locator('[data-node="0"]');
+  await first.focus();
   await page.keyboard.press('End');
   await expect(roadmap.locator('[data-node="5"]')).toHaveAttribute('aria-pressed', 'true');
-  await expect(range).toHaveAttribute('aria-valuetext', '6 / 6 · Đánh giá lại');
-  await expect(roadmap.getByRole('button', { name: 'Mốc tiếp', exact: true })).toBeDisabled();
+  await expect(roadmap.locator('[data-node="5"]')).toBeFocused();
   await page.keyboard.press('Home');
-  await expect(roadmap.locator('[data-node="0"]')).toHaveAttribute('aria-pressed', 'true');
-  await expect(roadmap.getByRole('button', { name: 'Mốc trước', exact: true })).toBeDisabled();
+  await expect(first).toHaveAttribute('aria-pressed', 'true');
+  await expect(first).toBeFocused();
+  await page.keyboard.press('ArrowRight');
+  await expect(roadmap.locator('[data-node="1"]')).toBeFocused();
+  await page.keyboard.press('ArrowLeft');
+  await expect(first).toBeFocused();
   await roadmap.locator('.fd-map').hover({ position: { x: 100, y: 160 } });
   const before = await page.evaluate(() => scrollY);
   await page.mouse.wheel(0, 240);
-  await expect(range).not.toHaveValue('0');
+  await expect
+    .poll(() =>
+      roadmap
+        .locator('.fd-travel')
+        .evaluate(
+          (el) =>
+            parseFloat((el as SVGPathElement).style.strokeDashoffset) <
+            parseFloat((el as SVGPathElement).style.strokeDasharray),
+        ),
+    )
+    .toBe(true);
   await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(before);
 
   await page.emulateMedia({ reducedMotion: 'reduce' });

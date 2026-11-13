@@ -69,35 +69,38 @@ test('roadmap animation obeys the explicit choice and keyboard selection stays i
     .getByLabel('Chuyển động giao diện')
     .selectOption('on');
   await page.keyboard.press('Escape');
-  const range = page.locator('#fd-roadmap-position');
-  await page
-    .locator('[data-node="5"]')
-    .evaluate((element) =>
-      element.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })),
-    );
-  await expect(range).toHaveValue('1000');
+  const progress = () =>
+    page.locator('.fd-travel').evaluate((el) => {
+      const path = el as SVGPathElement;
+      return 1 - parseFloat(path.style.strokeDashoffset) / parseFloat(path.style.strokeDasharray);
+    });
+  await page.locator('[data-node="5"]').click();
+  await expect.poll(progress).toBeCloseTo(1, 3);
   const keyboardValue = await page.locator('[data-node="0"]').evaluate((element) => {
     element.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 0 }));
-    return (document.querySelector('#fd-roadmap-position') as HTMLInputElement).value;
+    const path = document.querySelector('.fd-travel') as SVGPathElement;
+    return 1 - parseFloat(path.style.strokeDashoffset) / parseFloat(path.style.strokeDasharray);
   });
-  expect(keyboardValue).toBe('0');
-  // Dispatch and read in the same task: pointer motion must not snap to the destination.
+  expect(keyboardValue).toBeCloseTo(0, 3);
+  await expect.poll(progress).toBeCloseTo(0, 3);
   const startingValue = await page.locator('[data-node="5"]').evaluate((element) => {
     element.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
-    return (document.querySelector('#fd-roadmap-position') as HTMLInputElement).value;
+    const path = document.querySelector('.fd-travel') as SVGPathElement;
+    return 1 - parseFloat(path.style.strokeDashoffset) / parseFloat(path.style.strokeDasharray);
   });
-  expect(startingValue).not.toBe('1000');
+  expect(startingValue).toBeLessThan(1);
   await page.getByLabel('Cài đặt chuyển động', { exact: true }).click();
   await page
     .locator('.motion-settings[open]')
     .getByLabel('Chuyển động giao diện')
     .selectOption('off');
-  await expect(range).toHaveValue('1000');
+  await expect.poll(progress).toBeCloseTo(1, 3);
   const reducedValue = await page.locator('[data-node="0"]').evaluate((element) => {
     element.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
-    return (document.querySelector('#fd-roadmap-position') as HTMLInputElement).value;
+    const path = document.querySelector('.fd-travel') as SVGPathElement;
+    return 1 - parseFloat(path.style.strokeDashoffset) / parseFloat(path.style.strokeDasharray);
   });
-  expect(reducedValue).toBe('0');
+  expect(reducedValue).toBeCloseTo(0, 3);
 });
 
 test('section entrances play once, stop across tabs, and clean up on navigation', async ({
@@ -114,14 +117,14 @@ test('section entrances play once, stop across tabs, and clean up on navigation'
     .getByLabel('Chuyển động giao diện')
     .selectOption('on');
   await page.keyboard.press('Escape');
-  await page.locator('#teacher-title').scrollIntoViewIfNeeded();
+  await page.locator('#faq-title').scrollIntoViewIfNeeded();
   const entrances = () =>
     page.evaluate(
-      () => window.motionRecords.filter((record) => record.target.id === 'teacher-title').length,
+      () => window.motionRecords.filter((record) => record.target.id === 'faq-title').length,
     );
   await expect.poll(entrances).toBe(1);
   await page.evaluate(() => scrollTo(0, 0));
-  await page.locator('#teacher-title').scrollIntoViewIfNeeded();
+  await page.locator('#faq-title').scrollIntoViewIfNeeded();
   expect(await entrances()).toBe(1);
   const other = await context.newPage();
   try {
@@ -150,7 +153,7 @@ test('section entrances play once, stop across tabs, and clean up on navigation'
     ),
   ).toBe(0);
   await page.getByRole('link', { name: 'Về trang giới thiệu' }).click();
-  await page.locator('#teacher-title').scrollIntoViewIfNeeded();
+  await page.locator('#faq-title').scrollIntoViewIfNeeded();
   await expect.poll(entrances).toBe(2);
   expect(errors).toEqual([]);
 });
@@ -178,8 +181,8 @@ test('settings work without persistent storage or IntersectionObserver', async (
     .selectOption('on');
   await expect(page.locator('html')).toHaveAttribute('data-motion', 'full');
   await page.keyboard.press('Escape');
-  await page.locator('#teacher-title').scrollIntoViewIfNeeded();
-  await expect(page.locator('#teacher-title')).toBeVisible();
+  await page.locator('#faq-title').scrollIntoViewIfNeeded();
+  await expect(page.locator('#faq-title')).toBeVisible();
   await page.getByRole('link', { name: 'Đăng nhập', exact: true }).first().click();
   await expect(page).toHaveURL(/\/dang-nhap$/);
   await expect(page.getByRole('heading', { name: 'Đăng nhập', exact: true })).toBeVisible();

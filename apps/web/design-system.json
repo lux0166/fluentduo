@@ -15,9 +15,7 @@
     "darkLogo": "public/brand/fluentduo-logo-dark.svg",
     "symbol": "public/brand/fluentduo-symbol.svg",
     "dither": "public/images/dither-field.png",
-    "ditherGenerator": "scripts/generate-dither.mjs",
-    "learningSceneReference": "src/learning-scene.tsx",
-    "learningSceneMotion": "src/learning-scene-motion.ts"
+    "ditherGenerator": "scripts/generate-dither.mjs"
   },
   "visualRules": [
     "Dùng token --fd-*; màu logo gốc nằm trong --brand-*. Giữ navy–coral, nền trắng, xanh nhạt và giấy ấm đã chốt.",
@@ -26,7 +24,8 @@
     "Giữ khoảng trắng, lưới rõ và bo góc theo token. Menu nổi và CTA có thể dùng dạng pill; form và bảng ưu tiên nội dung dễ đọc.",
     "Bóng đổ theo vai trò: --fd-shadow-control, --fd-shadow-panel, --fd-shadow-floating, --fd-shadow-primary. Không tạo bóng cứng dạng bệ hoặc thêm glow vào mọi thành phần.",
     "Dither tĩnh thật nhẹ ở nền hero hoặc phần giới thiệu; không phủ lên chữ, ảnh, form hay bảng dữ liệu. Không thêm canvas, WebGL hoặc chuyển động nền để tái tạo chất liệu này.",
-    "Ưu tiên một hành động chính trên mỗi nhóm nội dung. Tái sử dụng component sẵn có trước khi thêm biến thể."
+    "Ưu tiên một hành động chính trên mỗi nhóm nội dung. Tái sử dụng component sẵn có trước khi thêm biến thể.",
+    "Landing tập trung vào hero, roadmap sáu bước, FAQ trước đăng ký và CTA. Không thêm section kể lại các mốc roadmap, dải chữ tự chạy hoặc khối giải thích số dư dành cho tài khoản."
   ],
   "copyRules": [
     "UI tiếng Việt tự nhiên, rõ và tôn trọng. Tiêu đề gọi tên nội dung; nút nói rõ hành động và đối tượng.",
@@ -44,8 +43,7 @@
     "Chuyển động giao diện có ba lựa chọn Theo thiết bị / Bật / Tắt, lưu riêng trên trình duyệt. Mặc định Theo thiết bị đọc prefers-reduced-motion; lựa chọn Bật hoặc Tắt của người dùng được ưu tiên. CSS, roadmap và dialog cùng dùng src/motion.ts.",
     "Chế độ chuyển động hiệu lực là Tắt bỏ dịch chuyển và co giãn, dừng hiệu ứng đang chạy. prefers-contrast: more bỏ dither và tăng độ rõ của viền. prefers-reduced-transparency dùng bề mặt đặc.",
     "Landing được phép xuất hiện theo cuộn một lần với opacity/transform trong 420 ms; không tách ký tự tiếng Việt, không ẩn nội dung trước khi observer hoạt động và dừng hiệu ứng ngay khi focus vào nội dung.",
-    "Cuộn trang bình thường; không khóa cuộn để phát chuyển động.",
-    "Cảnh giới thiệu buổi học dùng GSAP ScrollTrigger cho ảnh và thẻ xếp chồng, không khóa cuộn. Dọn context khi rời trang hoặc đổi tùy chọn chuyển động. Chế độ Tắt trả ảnh về đầy đủ và thẻ về bố cục tĩnh; dải chữ có nút dừng riêng. Không áp dụng chuyển động cuộn vào form hoặc dữ liệu nghiệp vụ."
+    "Cuộn trang bình thường; không khóa cuộn để phát chuyển động."
   ],
   "verification": {
     "widths": [1440, 1024, 768, 390, 320],
