@@ -231,15 +231,24 @@ function ReportContent({
     <>
       {name && <h3>{name}</h3>}
       <p className="muted">
-        Từ {fullDay(report.from)} đến {fullDay(new Date(Date.parse(report.to) - 1).toISOString())} ·
-        Giờ Việt Nam
+        {admin ? (
+          <>
+            Từ {fullDay(report.from)} đến{' '}
+            {fullDay(new Date(Date.parse(report.to) - 1).toISOString())} · Giờ Việt Nam
+          </>
+        ) : (
+          <>
+            Tháng {report.from.slice(5, 7)}/{report.from.slice(0, 4)} · UTC
+          </>
+        )}
       </p>
       <p className="muted">
-        Số liệu tính đến {fullDay(report.as_of)} · {timeLabel(report.as_of)}.
+        Số liệu tính đến {fullDay(report.as_of)} · {timeLabel(report.as_of)} · Giờ Việt Nam.
       </p>
       <p className="muted">
-        Chỉ tính buổi có giờ bắt đầu trong khoảng đã chọn và đã đến giờ kết thúc tại thời điểm tính
-        số liệu.
+        Chỉ tính buổi có giờ bắt đầu{' '}
+        {admin ? 'trong khoảng ngày đã chọn (giờ Việt Nam)' : 'trong tháng đã chọn (giờ UTC)'} và đã
+        đến giờ kết thúc tại thời điểm tính số liệu.
       </p>
       {!ended && <Empty>Chưa có buổi học đã đến giờ kết thúc trong khoảng này.</Empty>}
       <dl className="quality-stats quality-counts">

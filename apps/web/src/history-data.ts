@@ -69,12 +69,15 @@ export function defaultQualityMonth(now = new Date()) {
 export function qualityMonthRange(month: string) {
   const match = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(month.trim());
   if (!match) return { error: 'Chọn tháng hợp lệ theo định dạng YYYY-MM.' };
-  const year = Number(match[1]),
-    index = Number(match[2]) - 1;
+  const year = Number(match[1]);
   if (year < 1 || year > 9998) return { error: 'Chọn tháng trong khoảng từ năm 0001 đến 9998.' };
+  // Numeric Date.UTC years below 100 are interpreted as 1900–1999.
+  const start = new Date(month.trim() + '-01T00:00:00.000Z');
+  const end = new Date(start);
+  end.setUTCMonth(end.getUTCMonth() + 1);
   return {
-    from: new Date(Date.UTC(year, index, 1)).toISOString(),
-    to: new Date(Date.UTC(year, index + 1, 1)).toISOString(),
+    from: start.toISOString(),
+    to: end.toISOString(),
     error: '',
   };
 }
