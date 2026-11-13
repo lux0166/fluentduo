@@ -11,6 +11,7 @@ import { Registration } from './registration';
 import { Notifications } from './notifications';
 import { TeachingQuality } from './teaching-quality';
 import { StudentProfile } from './student-profile';
+import { MotionSettings } from './motion-settings';
 
 function AuthPage({
   user,
@@ -177,6 +178,7 @@ function AuthPage({
             </Link>
           </p>
         )}
+        <MotionSettings />
       </section>
     </main>
   );

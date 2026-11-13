@@ -11,6 +11,7 @@ import {
   IconVideo,
 } from '@tabler/icons-react';
 import './learning-roadmap.css';
+import { isMotionReduced, subscribeMotion } from './motion';
 
 const stages = [
   {
@@ -140,7 +141,6 @@ export function LearningRoadmap() {
     const branch = map.querySelector<HTMLButtonElement>('.fd-branch');
     const nodes = [...map.querySelectorAll<HTMLButtonElement>('[data-node]')];
     if (!track || !travel || !loop || !dot || !branch) return;
-    const reduced = matchMedia('(prefers-reduced-motion: reduce)');
     let progress = 0;
     let stops = [0, 0.18, 0.4, 0.6, 0.8, 1];
     let length = 0;
@@ -175,7 +175,7 @@ export function LearningRoadmap() {
       cancelAnimationFrame(animation);
       target = clamp(value);
       focusedTarget = index;
-      if (!animate || reduced.matches) {
+      if (!animate || isMotionReduced()) {
         progress = target;
         paint();
         focusedTarget = null;
@@ -313,18 +313,18 @@ export function LearningRoadmap() {
       go(progress + pixels * 0.001, false);
     }
     function motionChange() {
-      if (reduced.matches) go(target, false);
+      if (isMotionReduced()) go(target, false);
     }
     const observer = new ResizeObserver(layout);
     observer.observe(map);
     map.addEventListener('wheel', wheel, { passive: true });
-    reduced.addEventListener('change', motionChange);
+    const unsubscribe = subscribeMotion(motionChange);
     layout();
     return () => {
       cancelAnimationFrame(animation);
       observer.disconnect();
       map.removeEventListener('wheel', wheel);
-      reduced.removeEventListener('change', motionChange);
+      unsubscribe();
       controller.current = { goToStage: () => {}, setProgress: () => {} };
     };
   }, []);
@@ -337,7 +337,7 @@ export function LearningRoadmap() {
       tabIndex={-1}
     >
       <div className="lp-wrap wrap">
-        <div className="fd-intro">
+        <div className="fd-intro" data-reveal>
           <div>
             <p className="fd-eyebrow">Học tiếng Anh 1–1</p>
             <h2 id="plan-title">Cách học tại FluentDuo</h2>

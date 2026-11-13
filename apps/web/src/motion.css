@@ -1,0 +1,83 @@
+.motion-control {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  color: var(--fd-color-ink);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.motion-control label {
+  font-weight: 600;
+}
+.motion-control select {
+  width: 100%;
+  min-height: var(--fd-target-min);
+  padding: 10px 12px;
+  border: 1px solid var(--fd-color-control-line);
+  border-radius: var(--fd-radius-control);
+  background: var(--fd-color-surface);
+  color: var(--fd-color-ink);
+}
+.motion-control p {
+  margin: 0;
+  max-width: 34ch;
+  color: var(--fd-color-muted);
+  font-size: 12px;
+}
+.motion-settings {
+  position: relative;
+  flex: none;
+}
+.motion-settings > summary {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  list-style: none;
+  border: 1px solid var(--fd-color-line);
+  border-radius: var(--fd-radius-pill);
+  background: var(--fd-color-surface);
+  color: var(--fd-color-ink);
+}
+.motion-settings > summary::-webkit-details-marker {
+  display: none;
+}
+.motion-settings-panel {
+  position: absolute;
+  top: calc(100% + 12px);
+  right: 0;
+  width: min(280px, calc(100vw - 48px));
+  padding: 20px;
+  border: 1px solid var(--fd-color-line);
+  border-radius: var(--fd-radius-panel);
+  background: var(--fd-color-surface);
+  box-shadow: var(--fd-shadow-floating);
+}
+.lp-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.lp-menu .motion-control {
+  margin-top: 24px;
+}
+.lp-footer-bottom .motion-control {
+  width: min(100%, 280px);
+}
+.auth-form > .motion-control {
+  margin-top: 28px;
+}
+.account-menu .motion-control {
+  padding-top: 12px;
+  border-top: 1px solid var(--fd-color-line);
+}
+@media (max-width: 1100px) {
+  .lp-header-actions > .motion-settings {
+    display: none;
+  }
+}
+@media (max-width: 900px) {
+  .lp-header-actions {
+    margin-left: auto;
+  }
+}

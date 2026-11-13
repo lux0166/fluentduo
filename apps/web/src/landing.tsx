@@ -12,6 +12,8 @@ import {
 } from '@tabler/icons-react';
 import { Brand } from './ui';
 import { LearningRoadmap } from './learning-roadmap';
+import { MotionSettings } from './motion-settings';
+import { useLandingMotion } from './landing-motion';
 import './landing.css';
 
 const mainAction = 'Đăng ký đánh giá đầu vào';
@@ -80,10 +82,13 @@ export function LandingNavigation() {
         ))}
         <Link to="/tro-thanh-giao-vien">Trở thành giáo viên</Link>
       </nav>
-      <Link className="lp-nav-login" to="/dang-nhap">
-        Đăng nhập
-        <IconArrowRight size={17} aria-hidden="true" />
-      </Link>
+      <div className="lp-header-actions">
+        <Link className="lp-nav-login" to="/dang-nhap">
+          Đăng nhập
+          <IconArrowRight size={17} aria-hidden="true" />
+        </Link>
+        <MotionSettings compact />
+      </div>
       <button
         ref={trigger}
         type="button"
@@ -130,12 +135,15 @@ export function LandingNavigation() {
           </Link>
         </nav>
         <LoginLink />
+        <MotionSettings />
       </dialog>
     </header>
   );
 }
 
 export function Landing() {
+  const root = useRef<HTMLDivElement>(null);
+  useLandingMotion(root);
   useEffect(() => {
     document.title = 'FluentDuo · Tiếng Anh trực tuyến cùng giáo viên';
     document.documentElement.dataset.radius = 'round';
@@ -146,7 +154,7 @@ export function Landing() {
     };
   }, []);
   return (
-    <div className="landing">
+    <div className="landing" ref={root}>
       <a className="skip-link" href="#landing-main">
         Đến nội dung chính
       </a>
@@ -213,7 +221,7 @@ export function Landing() {
           <div className="lp-wrap wrap">
             <p className="lp-eyebrow">Giáo viên phụ trách</p>
             <div className="lp-teacher-grid">
-              <div className="lp-teacher-photo">
+              <div className="lp-teacher-photo" data-reveal>
                 <img
                   src="/images/teacher-call.jpg"
                   alt="Một người đang trao đổi qua tai nghe và máy tính."
@@ -225,12 +233,14 @@ export function Landing() {
                 />
               </div>
               <div>
-                <h2 id="teacher-title">Giáo viên theo dõi mục tiêu và bài làm</h2>
+                <h2 id="teacher-title" data-reveal>
+                  Giáo viên theo dõi mục tiêu và bài làm
+                </h2>
                 <p className="lp-lead">
                   Bạn biết ai phụ trách lộ trình của mình và tìm được nhận xét trong từng bài tập.
                 </p>
                 <ul className="lp-teacher-list">
-                  <li>
+                  <li data-reveal>
                     <span>01</span>
                     <div>
                       <h3>Lưu kết quả trong hồ sơ học</h3>
@@ -239,14 +249,14 @@ export function Landing() {
                       </p>
                     </div>
                   </li>
-                  <li>
+                  <li data-reveal>
                     <span>02</span>
                     <div>
                       <h3>Nhận xét sau buổi học</h3>
                       <p>Xem tổng kết buổi học và góp ý cho từng bài làm trong tài khoản.</p>
                     </div>
                   </li>
-                  <li>
+                  <li data-reveal>
                     <span>03</span>
                     <div>
                       <h3>Điều chỉnh phần chưa hoàn thành</h3>
@@ -278,7 +288,7 @@ export function Landing() {
               </p>
             </div>
             <div className="lp-credit-grid">
-              <div className="lp-credit-explainer">
+              <div className="lp-credit-explainer" data-reveal>
                 <h3>Số buổi được tính thế nào?</h3>
                 <dl>
                   <div>
@@ -300,7 +310,7 @@ export function Landing() {
                   Đặt 1 buổi học: số còn lại giảm 1, số đã giữ chỗ tăng 1.
                 </p>
               </div>
-              <article className="lp-credit-policy">
+              <article className="lp-credit-policy" data-reveal>
                 <IconCheck size={28} aria-hidden="true" />
                 <h3>Thanh toán được xác nhận trước khi cộng buổi</h3>
                 <p>
@@ -327,7 +337,7 @@ export function Landing() {
           <div className="lp-wrap wrap lp-faq-grid">
             <div>
               <p className="lp-eyebrow">Trước khi bắt đầu</p>
-              <h2 id="faq-title">
+              <h2 id="faq-title" data-reveal>
                 Câu hỏi
                 <br />
                 thường gặp
@@ -352,7 +362,9 @@ export function Landing() {
         <div className="lp-wrap wrap">
           <div className="lp-closing">
             <p className="lp-eyebrow">Đăng ký học</p>
-            <h2 id="closing-title">Trao đổi về mục tiêu học của bạn</h2>
+            <h2 id="closing-title" data-reveal>
+              Trao đổi về mục tiêu học của bạn
+            </h2>
             <LoginLink />
           </div>
           <div className="lp-footer-main">
@@ -374,6 +386,7 @@ export function Landing() {
           </div>
           <div className="lp-footer-bottom">
             <span>© {new Date().getFullYear()} FluentDuo</span>
+            <MotionSettings />
             <a href="/photo-credits.html">Nguồn ảnh và giấy phép</a>
           </div>
         </div>

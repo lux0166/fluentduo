@@ -1117,15 +1117,13 @@ form {
     grid-template-columns: repeat(4, minmax(44px, 1fr));
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    transition-duration: 0s !important;
-    animation-duration: 0s !important;
-  }
-  .button:active,
-  .icon-button:active {
-    transform: none !important;
-  }
+:root[data-motion='reduced'] *,
+:root[data-motion='reduced'] *::before,
+:root[data-motion='reduced'] *::after {
+  transition: none !important;
+  animation: none !important;
+}
+:root[data-motion='reduced'] .button:active,
+:root[data-motion='reduced'] .icon-button:active {
+  transform: none !important;
 }

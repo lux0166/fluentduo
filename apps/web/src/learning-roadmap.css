@@ -367,14 +367,8 @@
     font-size: 11px;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .landing .lp-roadmap * {
-    transition: none !important;
-    animation: none !important;
-  }
-  .landing .lp-roadmap .fd-node:hover .fd-node-disc {
-    transform: none;
-  }
+:root[data-motion='reduced'] .landing .lp-roadmap .fd-node:hover .fd-node-disc {
+  transform: none;
 }
 @media (prefers-contrast: more) {
   .landing .lp-roadmap {
@@ -472,9 +466,7 @@
 .landing .lp-roadmap button:focus-visible .fd-node-disc {
   transition: none;
 }
-@media (prefers-reduced-motion: reduce) {
-  .landing .lp-roadmap button:active,
-  .landing .lp-roadmap .fd-node:active .fd-node-disc {
-    transform: none;
-  }
+:root[data-motion='reduced'] .landing .lp-roadmap button:active,
+:root[data-motion='reduced'] .landing .lp-roadmap .fd-node:active .fd-node-disc {
+  transform: none;
 }

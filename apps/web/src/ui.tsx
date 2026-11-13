@@ -22,6 +22,8 @@ import { Link, NavLink, useLocation } from 'react-router';
 import type { Credits, Lesson, Role } from './api';
 import { copy, roles } from './copy';
 import { dateKey, fullDay, shortDay, shiftDay, timeRange } from './dates';
+import { isKeyboardInteraction, isMotionReduced, subscribeMotion } from './motion';
+import { MotionSettings } from './motion-settings';
 
 const navigation = {
   student: [
@@ -129,7 +131,10 @@ export function Shell({
                 <span>{roles[role]}</span>
               </span>
             </summary>
-            <div className="account-menu">{account}</div>
+            <div className="account-menu">
+              {account}
+              <MotionSettings />
+            </div>
           </details>
         </div>
       </header>
@@ -286,8 +291,9 @@ export function Modal({
     dialog?.showModal();
     const animation =
       dialog &&
+      !isKeyboardInteraction() &&
       !previousFocus?.matches(':focus-visible') &&
-      !matchMedia('(prefers-reduced-motion: reduce)').matches
+      !isMotionReduced()
         ? dialog.animate(
             { opacity: [0, 1] },
             {
@@ -298,11 +304,15 @@ export function Modal({
             },
           )
         : undefined;
+    const unsubscribe = subscribeMotion(() => {
+      if (isMotionReduced()) animation?.cancel();
+    });
     if (initialFocusId) {
       const target = document.getElementById(initialFocusId);
       if (target && dialog?.contains(target)) target.focus();
     }
     return () => {
+      unsubscribe();
       animation?.cancel();
       dialog?.close();
       if (previousFocus?.isConnected) previousFocus.focus({ preventScroll: true });

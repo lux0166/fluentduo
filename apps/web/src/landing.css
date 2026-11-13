@@ -877,18 +877,11 @@
     padding-inline: 10px;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .landing *,
-  .landing *::before,
-  .landing *::after {
-    animation: none !important;
-    transition: none !important;
-  }
-  .landing .lp-button:active,
-  .landing .lp-nav-login:active,
-  .landing .lp-menu-button:active {
-    transform: none !important;
-  }
+:root[data-motion='reduced'] .landing .lp-button:active,
+:root[data-motion='reduced'] .landing .lp-nav-login:active,
+:root[data-motion='reduced'] .landing .lp-menu-button:active,
+:root[data-motion='reduced'] .landing .lp-primary:hover {
+  transform: none !important;
 }
 @media (prefers-reduced-transparency: reduce) {
   .lp-header {
