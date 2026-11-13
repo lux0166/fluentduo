@@ -46,6 +46,13 @@ export function MotionSettings({ compact = false }: { compact?: boolean }) {
     <details
       ref={ref}
       className="motion-settings"
+      onBlur={(event) => {
+        if (
+          event.relatedTarget instanceof Node &&
+          !event.currentTarget.contains(event.relatedTarget)
+        )
+          event.currentTarget.open = false;
+      }}
       onToggle={(event) => setOpen(event.currentTarget.open)}
       onKeyDown={(event) => {
         if (event.key === 'Escape' && ref.current?.open) {

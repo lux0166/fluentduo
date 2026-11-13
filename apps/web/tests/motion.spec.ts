@@ -48,6 +48,7 @@ test('an explicit motion choice overrides the device, survives navigation and ca
   await page.getByRole('link', { name: 'Đăng nhập', exact: true }).first().click();
   await expect(page).toHaveURL(/\/dang-nhap$/);
   await expect(page.getByRole('heading', { name: 'Đăng nhập', exact: true })).toBeVisible();
+  await page.getByLabel('Cài đặt chuyển động', { exact: true }).click();
   await expect(page.getByLabel('Chuyển động giao diện')).toHaveValue('on');
   await page.getByLabel('Chuyển động giao diện').selectOption('off');
   await page.emulateMedia({ reducedMotion: 'no-preference' });
@@ -129,6 +130,7 @@ test('section entrances play once, stop across tabs, and clean up on navigation'
   const other = await context.newPage();
   try {
     await other.goto('/dang-nhap');
+    await other.getByLabel('Cài đặt chuyển động', { exact: true }).click();
     await other.getByLabel('Chuyển động giao diện').selectOption('off');
     await expect(page.locator('html')).toHaveAttribute('data-motion', 'reduced');
     expect(
@@ -186,6 +188,7 @@ test('settings work without persistent storage or IntersectionObserver', async (
   await page.getByRole('link', { name: 'Đăng nhập', exact: true }).first().click();
   await expect(page).toHaveURL(/\/dang-nhap$/);
   await expect(page.getByRole('heading', { name: 'Đăng nhập', exact: true })).toBeVisible();
+  await page.getByLabel('Cài đặt chuyển động', { exact: true }).click();
   await expect(page.getByLabel('Chuyển động giao diện')).toHaveValue('on');
 });
 

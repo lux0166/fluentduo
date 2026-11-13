@@ -847,56 +847,51 @@ form {
 }
 
 .auth-wrap {
-  width: min(calc(100% - 64px), 1160px);
-  min-height: min(610px, calc(100svh - 100px));
-  margin: max(25px, calc((100svh - 650px) / 2)) auto 25px;
-  display: grid;
-  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
-  gap: 20px;
-}
-.auth-hero {
+  width: min(calc(100% - 32px), 460px);
+  min-height: 100svh;
+  margin-inline: auto;
+  padding-block: 48px;
   display: flex;
   flex-direction: column;
+  justify-content: center;
+  gap: 24px;
+}
+.auth-topbar {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
   justify-content: space-between;
-  gap: 46px;
-  padding: clamp(23px, 5vw, 65px);
-  border-radius: var(--fd-radius-large);
-  background: var(--hero);
-  color: var(--fd-color-on-ink);
+  gap: 24px;
 }
-.auth-hero .brand {
-  color: var(--fd-color-on-ink);
-  align-self: flex-start;
-}
-.auth-hero .brand > span:last-child,
-.auth-hero .eyebrow {
-  color: var(--lime);
-}
-.auth-hero h1 {
-  font-size: clamp(2.1rem, 5vw, 4.5rem);
-  letter-spacing: -0.045em;
-  line-height: 1.2;
-  margin-block: 9px 15px;
-}
-.auth-hero p:not(.eyebrow) {
-  color: var(--fd-color-on-ink-muted);
-  font-size: 0.95rem;
-  max-width: 39ch;
+.auth-topbar > a {
+  min-height: var(--fd-target-min);
+  display: inline-flex;
+  align-items: center;
 }
 .auth-form {
-  box-shadow: var(--fd-shadow-panel);
-  align-self: center;
-  border: 1px solid var(--line);
+  border: 1px solid var(--fd-color-line);
   border-radius: var(--fd-radius-panel);
-  background: var(--surface);
-  padding: clamp(21px, 4vw, 44px);
+  background: var(--fd-color-surface);
+  padding: 32px;
+  box-shadow: var(--fd-shadow-panel);
 }
-.auth-form h2 {
-  font-size: clamp(1.65rem, 3vw, 2.15rem);
+.auth-form h1 {
+  font-size: 32px;
+  letter-spacing: -0.04em;
+  line-height: 1.2;
 }
 .auth-form p {
-  margin-block: 6px 16px;
-  font-size: 0.87rem;
+  margin-block: 8px 24px;
+  font-size: 14px;
+}
+.auth-form .auth-register {
+  margin-block: 20px 0;
+}
+.auth-back {
+  align-self: center;
+  min-height: var(--fd-target-min);
+  font-size: 14px;
 }
 .auth-register .text-link {
   display: inline;
@@ -908,18 +903,11 @@ form {
 }
 @media (max-width: 600px) {
   .auth-wrap {
-    grid-template-columns: 1fr;
-    width: min(calc(100% - 32px), 440px);
-    gap: 16px;
-    margin: 20px auto;
+    padding-block: 28px;
+    gap: 20px;
   }
-  .auth-hero {
-    padding: 20px;
-    border-radius: 20px;
-    gap: 0;
-  }
-  .auth-hero > div {
-    display: none;
+  .auth-form {
+    padding: 24px;
   }
 }
 .auth-form form .primary {
@@ -1100,16 +1088,6 @@ form {
   }
   .day-button {
     border-radius: 8px;
-  }
-  .auth-wrap {
-    width: calc(100% - 24px);
-    grid-template-columns: 1fr;
-    gap: 13px;
-    margin: 12px auto;
-  }
-  .auth-hero {
-    gap: 30px;
-    border-radius: var(--fd-radius-panel);
   }
 }
 @media (max-width: 389px) {

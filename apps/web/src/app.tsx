@@ -34,25 +34,19 @@ function AuthPage({
   const [newError, setNewError] = useState('');
   const passwordName = change ? 'Mật khẩu hiện tại' : 'Mật khẩu';
   const errorId = currentError ? 'password-error' : undefined;
+  useEffect(() => {
+    document.title = (change ? 'Đổi mật khẩu' : 'Đăng nhập') + ' · FluentDuo';
+  }, [change]);
   return (
     <main className="auth-wrap">
-      <section className="auth-hero">
-        <Brand dark />
-        <div>
-          <p className="eyebrow">Tài khoản FluentDuo</p>
-          <h1>
-            Lịch học, bài tập
-            <br />
-            và hồ sơ học
-          </h1>
-          <p>Đăng nhập bằng tài khoản học viên, giáo viên hoặc quản trị.</p>
-        </div>
-      </section>
-      <section className="auth-form" aria-labelledby="auth-title">
-        <Link className="text-link" to="/">
-          Về trang giới thiệu
+      <header className="auth-topbar">
+        <Link to="/" aria-label="FluentDuo, trang giới thiệu">
+          <Brand />
         </Link>
-        <h2 id="auth-title">{change ? 'Đổi mật khẩu' : 'Đăng nhập'}</h2>
+        <MotionSettings compact />
+      </header>
+      <section className="auth-form" aria-labelledby="auth-title">
+        <h1 id="auth-title">{change ? 'Đổi mật khẩu' : 'Đăng nhập'}</h1>
         <p className="muted">
           {change
             ? 'Hãy tạo mật khẩu mới để tiếp tục vào FluentDuo.'
@@ -178,14 +172,16 @@ function AuthPage({
         </form>
         {!change && (
           <p className="auth-register">
-            Chưa có tài khoản?{' '}
+            Chưa đăng ký học?{' '}
             <Link className="text-link" to="/dang-ky">
               Đăng ký đánh giá đầu vào
             </Link>
           </p>
         )}
-        <MotionSettings />
       </section>
+      <Link className="text-link auth-back" to="/">
+        Về trang giới thiệu
+      </Link>
     </main>
   );
 }

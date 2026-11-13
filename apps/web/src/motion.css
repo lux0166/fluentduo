@@ -64,9 +64,6 @@
 .lp-footer-bottom .motion-control {
   width: min(100%, 280px);
 }
-.auth-form > .motion-control {
-  margin-top: 28px;
-}
 .account-menu .motion-control {
   padding-top: 12px;
   border-top: 1px solid var(--fd-color-line);

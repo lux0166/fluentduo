@@ -25,7 +25,8 @@
     "Bóng đổ theo vai trò: --fd-shadow-control, --fd-shadow-panel, --fd-shadow-floating, --fd-shadow-primary. Không tạo bóng cứng dạng bệ hoặc thêm glow vào mọi thành phần.",
     "Dither tĩnh thật nhẹ ở nền hero hoặc phần giới thiệu; không phủ lên chữ, ảnh, form hay bảng dữ liệu. Không thêm canvas, WebGL hoặc chuyển động nền để tái tạo chất liệu này.",
     "Ưu tiên một hành động chính trên mỗi nhóm nội dung. Tái sử dụng component sẵn có trước khi thêm biến thể.",
-    "Landing tập trung vào hero, roadmap sáu bước, FAQ trước đăng ký và CTA. Không thêm section kể lại các mốc roadmap, dải chữ tự chạy hoặc khối giải thích số dư dành cho tài khoản."
+    "Landing tập trung vào hero, roadmap sáu bước, FAQ trước đăng ký và CTA. Không thêm section kể lại các mốc roadmap, dải chữ tự chạy hoặc khối giải thích số dư dành cho tài khoản.",
+    "Đăng nhập và đổi mật khẩu dùng một form ở giữa, logo phía trên. Không thêm panel quảng bá hoặc liệt kê vai trò; đặt tùy chọn chuyển động trong menu nhỏ."
   ],
   "copyRules": [
     "UI tiếng Việt tự nhiên, rõ và tôn trọng. Tiêu đề gọi tên nội dung; nút nói rõ hành động và đối tượng.",
