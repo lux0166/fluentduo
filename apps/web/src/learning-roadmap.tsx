@@ -124,11 +124,41 @@ function StageContent({
 export function LearningRoadmap() {
   const mapRef = useRef<HTMLDivElement>(null);
   const rangeRef = useRef<HTMLInputElement>(null);
+  const detailRef = useRef<HTMLDivElement>(null);
+  const contextFrame = useRef(0);
+  const contextTarget = useRef<number | null>(null);
   const controller = useRef<RoadmapController>({ goToStage: () => {}, setProgress: () => {} });
   const [selected, setSelected] = useState(0);
   const [decision, setDecision] = useState<Decision>('unreviewed');
   const stage = stages[selected] ?? stages[0];
   const extraPractice = decision === 'practice';
+
+  function showContext() {
+    cancelAnimationFrame(contextFrame.current);
+    contextFrame.current = requestAnimationFrame(() => {
+      if (!matchMedia('(max-width: 660px)').matches) return;
+      const detail = detailRef.current;
+      const node = mapRef.current?.querySelector<HTMLElement>('[data-node][aria-pressed="true"]');
+      if (!detail || !node) return;
+      if (contextTarget.current !== null && Number(node.dataset.node) !== contextTarget.current)
+        return;
+      contextTarget.current = null;
+      const needed = detail.getBoundingClientRect().bottom - innerHeight + 16;
+      const available = node.getBoundingClientRect().top - 108;
+      if (needed > 0 && available > 0)
+        scrollBy({ top: Math.min(needed, available), behavior: 'instant' });
+    });
+  }
+
+  function chooseStage(index: number, animate: boolean) {
+    contextTarget.current = index;
+    controller.current.goToStage(index, animate);
+    showContext();
+  }
+
+  useLayoutEffect(() => {
+    if (contextTarget.current === selected) showContext();
+  }, [selected]);
 
   useLayoutEffect(() => {
     const map = mapRef.current;
@@ -211,12 +241,12 @@ export function LearningRoadmap() {
       const narrow = width < 450;
       const coordinates = narrow
         ? ([
-            [0.24, 0.09],
-            [0.72, 0.22],
-            [0.28, 0.38],
-            [0.73, 0.52],
-            [0.24, 0.67],
-            [0.44, 0.87],
+            [0.16, 0.13],
+            [0.5, 0.13],
+            [0.84, 0.13],
+            [0.84, 0.5],
+            [0.5, 0.5],
+            [0.16, 0.5],
           ] as const)
         : ([
             [0.13, 0.19],
@@ -234,8 +264,8 @@ export function LearningRoadmap() {
         if (!a || !b) continue;
         let c1, c2;
         if (narrow) {
-          c1 = { x: a.x, y: a.y + (b.y - a.y) * 0.65 };
-          c2 = { x: b.x, y: b.y - (b.y - a.y) * 0.65 };
+          c1 = { x: a.x + (b.x - a.x) * 0.5, y: a.y };
+          c2 = { x: b.x, y: b.y - (b.y - a.y) * 0.5 };
         } else if (i === 0) {
           c1 = { x: a.x + width * 0.15, y: a.y };
           c2 = { x: b.x - width * 0.12, y: b.y };
@@ -284,7 +314,7 @@ export function LearningRoadmap() {
         node.style.top = point.y + 'px';
       });
       const final = points[5];
-      const b = { x: width * (narrow ? 0.82 : 0.85), y: height * (narrow ? 0.86 : 0.87) };
+      const b = { x: width * (narrow ? 0.5 : 0.85), y: height * (narrow ? 0.84 : 0.87) };
       const back = points[2];
       if (!final || !back) return;
       branch.style.left = b.x + 'px';
@@ -321,6 +351,7 @@ export function LearningRoadmap() {
     const unsubscribe = subscribeMotion(motionChange);
     layout();
     return () => {
+      cancelAnimationFrame(contextFrame.current);
       cancelAnimationFrame(animation);
       observer.disconnect();
       map.removeEventListener('wheel', wheel);
@@ -368,7 +399,7 @@ export function LearningRoadmap() {
                   data-node={index}
                   aria-pressed={selected === index}
                   aria-controls="fd-roadmap-detail"
-                  onClick={(event) => controller.current.goToStage(index, event.detail !== 0)}
+                  onClick={(event) => chooseStage(index, event.detail !== 0)}
                 >
                   <span className="fd-node-number" aria-hidden="true">
                     0{index + 1}
@@ -386,7 +417,7 @@ export function LearningRoadmap() {
                 aria-controls="fd-roadmap-detail"
                 onClick={() => {
                   setDecision(extraPractice ? 'unreviewed' : 'practice');
-                  controller.current.goToStage(5, false);
+                  chooseStage(5, false);
                 }}
               >
                 <span className="fd-node-disc">
@@ -401,9 +432,7 @@ export function LearningRoadmap() {
                 className="fd-arrow"
                 aria-label="Mốc trước"
                 disabled={selected === 0}
-                onClick={(event) =>
-                  controller.current.goToStage(Math.max(0, selected - 1), event.detail !== 0)
-                }
+                onClick={(event) => chooseStage(Math.max(0, selected - 1), event.detail !== 0)}
               >
                 <IconArrowLeft aria-hidden="true" />
               </button>
@@ -423,9 +452,10 @@ export function LearningRoadmap() {
                   max="1000"
                   defaultValue="0"
                   aria-label="Vị trí trong các bước học"
-                  onInput={(event) =>
-                    controller.current.setProgress(Number(event.currentTarget.value) / 1000)
-                  }
+                  onInput={(event) => {
+                    controller.current.setProgress(Number(event.currentTarget.value) / 1000);
+                    showContext();
+                  }}
                 />
               </div>
               <button
@@ -433,15 +463,14 @@ export function LearningRoadmap() {
                 className="fd-arrow"
                 aria-label="Mốc tiếp"
                 disabled={selected === 5}
-                onClick={(event) =>
-                  controller.current.goToStage(Math.min(5, selected + 1), event.detail !== 0)
-                }
+                onClick={(event) => chooseStage(Math.min(5, selected + 1), event.detail !== 0)}
               >
                 <IconArrowRight aria-hidden="true" />
               </button>
             </div>
           </div>
           <div
+            ref={detailRef}
             id="fd-roadmap-detail"
             className="fd-detail"
             role="region"

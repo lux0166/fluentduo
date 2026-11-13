@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { IconPlayerPlay } from '@tabler/icons-react';
+import { IconAdjustmentsHorizontal } from '@tabler/icons-react';
 import { useMotion } from './motion';
 import type { MotionPreference } from './motion';
 
@@ -57,7 +57,7 @@ export function MotionSettings({ compact = false }: { compact?: boolean }) {
       }}
     >
       <summary aria-label="Cài đặt chuyển động" title="Cài đặt chuyển động">
-        <IconPlayerPlay size={20} aria-hidden="true" />
+        <IconAdjustmentsHorizontal size={20} aria-hidden="true" />
       </summary>
       <div className="motion-settings-panel">{control}</div>
     </details>

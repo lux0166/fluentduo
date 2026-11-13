@@ -110,7 +110,9 @@ test('landing controls remain usable at all requested widths', async ({ page }) 
     await page.locator('#cau-hoi').scrollIntoViewIfNeeded();
     const question = page.getByText('Hủy buổi học được tính như thế nào?', { exact: true });
     await question.click();
-    await expect(page.getByText(/Hủy trước giờ bắt đầu từ 12 giờ/)).toBeVisible();
+    await expect(
+      page.locator('#cau-hoi').getByText(/Hủy trước giờ bắt đầu từ 12 giờ/),
+    ).toBeVisible();
     await question.click();
     await page.goto('/');
     await page.locator('img').evaluateAll(async (images) => {

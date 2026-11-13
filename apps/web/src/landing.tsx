@@ -4,7 +4,6 @@ import {
   IconArrowDownRight,
   IconArrowRight,
   IconVideo,
-  IconCheck,
   IconChevronDown,
   IconClock,
   IconMenu2,
@@ -14,7 +13,10 @@ import { Brand } from './ui';
 import { LearningRoadmap } from './learning-roadmap';
 import { MotionSettings } from './motion-settings';
 import { useLandingMotion } from './landing-motion';
+import { LearningScene } from './learning-scene';
+import { CreditExplainer } from './credit-explainer';
 import './landing.css';
+import './landing-refresh.css';
 
 const mainAction = 'Đăng ký đánh giá đầu vào';
 const navItems = [
@@ -160,9 +162,9 @@ export function Landing() {
       </a>
       <LandingNavigation />
       <main id="landing-main" tabIndex={-1}>
-        <section className="lp-hero hero" data-enter aria-labelledby="landing-title">
+        <section className="lp-hero lp-hero-cinema hero" data-enter aria-labelledby="landing-title">
           <div className="lp-wrap wrap lp-hero-content">
-            <div className="lp-hero-grid">
+            <div className="lp-hero-composition">
               <div className="lp-hero-copy">
                 <p className="lp-eyebrow">Tiếng Anh trực tuyến · Học 1–1 cùng giáo viên</p>
                 <h1 id="landing-title">
@@ -188,13 +190,11 @@ export function Landing() {
               </div>
               <div className="lp-hero-visual">
                 <img
-                  src="/images/online-lesson.jpg"
-                  alt="Một người đeo tai nghe đang trò chuyện qua máy tính trong không gian tại nhà."
-                  width={1000}
-                  height={1500}
+                  src="/images/lesson-pair.jpg"
+                  alt="Hai người đang trao đổi qua cuộc gọi video trên máy tính, bên cạnh sổ ghi chép."
+                  width={1800}
+                  height={1200}
                   fetchPriority="high"
-                  data-source="stand-in"
-                  data-subject="online lesson"
                 />
                 <div className="lp-photo-ui">
                   <IconVideo size={24} aria-hidden="true" />
@@ -205,72 +205,13 @@ export function Landing() {
                 </div>
               </div>
             </div>
-            <div className="lp-hero-bottom">
-              <span>Giáo viên ghi nhận kết quả và theo dõi tiến bộ trong hồ sơ học.</span>
-              <a href="#cach-hoc" aria-label="Xem cách học">
-                <IconArrowDownRight size={22} />
-              </a>
-            </div>
           </div>
         </section>
 
         <div id="cach-hoc" className="lp-anchor" />
         <LearningRoadmap />
 
-        <section className="lp-section lp-teacher" aria-labelledby="teacher-title">
-          <div className="lp-wrap wrap">
-            <p className="lp-eyebrow">Giáo viên phụ trách</p>
-            <div className="lp-teacher-grid">
-              <div className="lp-teacher-photo" data-reveal>
-                <img
-                  src="/images/teacher-call.jpg"
-                  alt="Một người đang trao đổi qua tai nghe và máy tính."
-                  width={1200}
-                  height={1800}
-                  loading="lazy"
-                  data-source="stand-in"
-                  data-subject="online conversation"
-                />
-              </div>
-              <div>
-                <h2 id="teacher-title" data-reveal>
-                  Giáo viên theo dõi mục tiêu và bài làm
-                </h2>
-                <p className="lp-lead">
-                  Bạn biết ai phụ trách lộ trình của mình và tìm được nhận xét trong từng bài tập.
-                </p>
-                <ul className="lp-teacher-list">
-                  <li data-reveal>
-                    <span>01</span>
-                    <div>
-                      <h3>Lưu kết quả trong hồ sơ học</h3>
-                      <p>
-                        Mục tiêu, đánh giá năng lực và các phiên bản lộ trình được lưu cùng hồ sơ.
-                      </p>
-                    </div>
-                  </li>
-                  <li data-reveal>
-                    <span>02</span>
-                    <div>
-                      <h3>Nhận xét sau buổi học</h3>
-                      <p>Xem tổng kết buổi học và góp ý cho từng bài làm trong tài khoản.</p>
-                    </div>
-                  </li>
-                  <li data-reveal>
-                    <span>03</span>
-                    <div>
-                      <h3>Điều chỉnh phần chưa hoàn thành</h3>
-                      <p>
-                        Giáo viên theo dõi từng mục tiêu và cập nhật lộ trình khi cần thêm thời gian
-                        luyện tập.
-                      </p>
-                    </div>
-                  </li>
-                </ul>
-              </div>
-            </div>
-          </div>
-        </section>
+        <LearningScene />
 
         <section
           id="goi-hoc"
@@ -287,44 +228,11 @@ export function Landing() {
                 buổi còn lại, đang giữ chỗ và đã sử dụng.
               </p>
             </div>
-            <div className="lp-credit-grid">
-              <div className="lp-credit-explainer" data-reveal>
-                <h3>Số buổi được tính thế nào?</h3>
-                <dl>
-                  <div>
-                    <dt>Buổi còn lại</dt>
-                    <dd>Số buổi bạn có thể tiếp tục đặt lịch.</dd>
-                  </div>
-                  <div>
-                    <dt>Buổi đã giữ chỗ</dt>
-                    <dd>Số buổi đang giữ cho lịch đã đặt.</dd>
-                  </div>
-                  <div>
-                    <dt>Buổi đã sử dụng</dt>
-                    <dd>
-                      Buổi đã học, vắng mặt hoặc do bạn hủy khi còn dưới 12 giờ trước giờ học.
-                    </dd>
-                  </div>
-                </dl>
-                <p className="lp-plain-note">
-                  Đặt 1 buổi học: số còn lại giảm 1, số đã giữ chỗ tăng 1.
-                </p>
-              </div>
-              <article className="lp-credit-policy" data-reveal>
-                <IconCheck size={28} aria-hidden="true" />
-                <h3>Thanh toán được xác nhận trước khi cộng buổi</h3>
-                <p>
-                  Sau khi FluentDuo xác nhận giao dịch, số buổi được cập nhật trong hồ sơ để bạn đặt
-                  lịch.
-                </p>
-                <p>
-                  Bạn xem được giao dịch đã xác nhận và lịch sử sử dụng số buổi trong tài khoản.
-                </p>
-                <a className="lp-button lp-secondary" href="#cau-hoi">
-                  Đọc quy định đặt và hủy buổi
-                </a>
-              </article>
-            </div>
+            <CreditExplainer />
+            <p className="lp-credits-note">
+              Bạn xem giao dịch và lịch sử sử dụng số buổi trong tài khoản.{' '}
+              <a href="#cau-hoi">Đọc quy định đặt và hủy buổi</a>.
+            </p>
           </div>
         </section>
 
@@ -338,9 +246,7 @@ export function Landing() {
             <div>
               <p className="lp-eyebrow">Trước khi bắt đầu</p>
               <h2 id="faq-title" data-reveal>
-                Câu hỏi
-                <br />
-                thường gặp
+                Câu hỏi thường gặp
               </h2>
               <p className="lp-lead">Cách đặt lịch, hủy buổi và sử dụng tài khoản.</p>
             </div>
@@ -363,8 +269,12 @@ export function Landing() {
           <div className="lp-closing">
             <p className="lp-eyebrow">Đăng ký học</p>
             <h2 id="closing-title" data-reveal>
-              Trao đổi về mục tiêu học của bạn
+              Bắt đầu bằng đánh giá đầu vào.
             </h2>
+            <p>
+              Gửi mục tiêu và thông tin liên hệ. FluentDuo sẽ trao đổi với bạn qua email để sắp xếp
+              đánh giá đầu vào.
+            </p>
             <LoginLink />
           </div>
           <div className="lp-footer-main">

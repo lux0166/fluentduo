@@ -383,8 +383,12 @@
 }
 
 @media (max-width: 660px) {
+  .landing .lp-roadmap {
+    padding-block: 56px;
+    min-height: 0;
+  }
   .landing .lp-roadmap .fd-intro {
-    padding: 28px 20px 0;
+    padding: 0 0 18px;
     display: block;
   }
   .landing .lp-roadmap h2 {
@@ -395,16 +399,24 @@
   }
   .landing .lp-roadmap .fd-stage {
     grid-template-columns: 1fr;
-    padding: 0 15px 24px;
+    padding: 0;
   }
   .landing .lp-roadmap .fd-map {
-    height: 620px;
+    height: 330px;
+    margin-bottom: 12px;
   }
   .landing .lp-roadmap .fd-node {
-    width: 120px;
+    width: 96px;
+    transform: translate(-50%, -22px);
+    gap: 6px;
+  }
+  .landing .lp-roadmap .fd-node-disc {
+    width: 44px;
+    height: 44px;
   }
   .landing .lp-roadmap .fd-node-label {
-    font-size: 12px;
+    font-size: 11px;
+    padding-inline: 2px;
   }
   .landing .lp-roadmap .fd-map-controls {
     display: grid;
@@ -430,8 +442,24 @@
     grid-column: 3;
   }
   .landing .lp-roadmap .fd-detail {
-    margin: 24px 3px 0;
-    padding: 24px;
+    margin: 16px 0 0;
+    padding: 20px;
+  }
+  .landing .lp-roadmap .fd-detail h3 {
+    font-size: 22px;
+  }
+  .landing .lp-roadmap .fd-detail-kicker {
+    margin-bottom: 10px;
+  }
+  .landing .lp-roadmap .fd-detail-content {
+    margin-top: 12px;
+    padding-top: 12px;
+  }
+  .landing .lp-roadmap .fd-method-points {
+    line-height: 1.6;
+  }
+  .landing .lp-roadmap .fd-method-points li + li {
+    margin-top: 8px;
   }
   .landing .lp-roadmap .fd-detail-content {
     display: grid;
@@ -441,7 +469,7 @@
 }
 @media (max-width: 379px) {
   .landing .lp-roadmap .fd-node {
-    width: 94px;
+    width: 84px;
   }
   .landing .lp-roadmap .fd-node.fd-branch {
     width: 80px;

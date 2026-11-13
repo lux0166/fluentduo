@@ -1,0 +1,499 @@
+/* AIDA composition over the approved FluentDuo foundations. */
+.landing .lp-section {
+  min-height: 0;
+  padding-block: 104px;
+}
+.landing .lp-hero-cinema {
+  min-height: 0;
+  padding: 160px 0 24px;
+  background-size: 1600px 1200px;
+}
+.lp-hero-cinema .lp-hero-content {
+  display: block;
+}
+.lp-hero-cinema .lp-hero-copy {
+  max-width: 1120px;
+  margin-inline: auto;
+  text-align: center;
+}
+.lp-hero-cinema h1 {
+  font-size: clamp(42px, 5.6vw, 82px);
+  letter-spacing: -0.055em;
+}
+.lp-hero-cinema .lp-lead {
+  max-width: 60ch;
+  margin: 24px auto 0;
+}
+.lp-hero-cinema .lp-actions {
+  justify-content: center;
+  margin-top: 28px;
+}
+.landing .lp-button {
+  font-size: 14px;
+  min-height: 52px;
+  padding: 14px 24px;
+}
+.lp-hero-cinema .lp-hero-visual {
+  height: clamp(300px, 40vw, 510px);
+  min-height: 0;
+  border-radius: 30px;
+  margin-top: 48px;
+  overflow: hidden;
+}
+.lp-hero-cinema .lp-hero-visual > img {
+  object-fit: cover;
+  object-position: center 51%;
+  width: 100%;
+  height: 100%;
+}
+.lp-hero-cinema .lp-photo-ui {
+  left: 24px;
+  right: auto;
+  bottom: 24px;
+  width: auto;
+  max-width: calc(100% - 48px);
+  padding: 16px 20px;
+}
+.lp-hero-cinema .lp-photo-ui p {
+  font-size: 13px;
+}
+.lp-hero-cinema .lp-hero-fact {
+  justify-content: center;
+  font-size: 13px;
+  margin-top: 16px;
+}
+.landing .lp-roadmap {
+  padding-block: 88px;
+}
+.lp-scene-heading {
+  max-width: 970px;
+  margin-bottom: 48px;
+}
+.lp-scene-heading h2 {
+  margin-top: 16px;
+}
+.lp-inline-photo {
+  display: inline-block;
+  width: 90px;
+  height: 48px;
+  margin-left: 18px;
+  vertical-align: middle;
+  border-radius: var(--fd-radius-pill);
+  overflow: hidden;
+}
+.lp-inline-photo img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 30%;
+}
+.lp-scene-stage {
+  position: relative;
+  isolation: isolate;
+  border-radius: var(--fd-radius-hero);
+  background: var(--fd-color-ink);
+}
+.lp-scene-photo.lp-teacher-photo {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  border-radius: inherit;
+  overflow: hidden;
+}
+.lp-scene-photo::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent 30%, rgb(13 28 77 / 0.18));
+  pointer-events: none;
+}
+.lp-scene-image {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 38% center;
+  transform-origin: center;
+}
+.lp-scene-cards {
+  position: relative;
+  padding: 64px 40px 64px 59%;
+}
+.lp-scene-card {
+  position: sticky;
+  min-height: 218px;
+  padding: 28px;
+  margin-bottom: 74px;
+  background: var(--fd-color-surface);
+  color: var(--fd-color-ink);
+  border: 1px solid var(--fd-color-line);
+  border-radius: var(--fd-radius-panel);
+  box-shadow: var(--fd-shadow-panel);
+}
+.lp-scene-card:last-child {
+  margin-bottom: 0;
+}
+.lp-scene-card > svg {
+  color: var(--fd-color-accent-text);
+}
+.lp-scene-card h3 {
+  margin: 16px 0 10px;
+  font-size: 23px;
+}
+.lp-scene-card p {
+  color: var(--fd-color-muted);
+  font-size: 14px;
+}
+.lp-skills-band {
+  position: relative;
+  margin-top: 36px;
+  border-block: 1px solid var(--fd-color-line);
+  padding: 24px 56px 22px 0;
+}
+.lp-skills-viewport {
+  overflow: hidden;
+  mask-image: linear-gradient(90deg, transparent, #000 5%, #000 95%, transparent);
+}
+.lp-skills-track {
+  display: flex;
+  width: max-content;
+  animation: fd-skills 28s linear infinite;
+}
+.lp-skills-track > span {
+  display: flex;
+  gap: 32px;
+  align-items: center;
+  padding-right: 32px;
+  font-size: clamp(28px, 4.2vw, 58px);
+  font-weight: 500;
+  color: var(--brand-symbol-slate);
+  letter-spacing: -0.04em;
+}
+.lp-skills-track i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--brand-coral);
+}
+.lp-skills-band[data-paused='true'] .lp-skills-track {
+  animation-play-state: paused;
+}
+.lp-skills-caption {
+  margin-top: 12px;
+  color: var(--fd-color-muted);
+  font-size: 13px;
+}
+.lp-skills-toggle {
+  position: absolute;
+  right: 0;
+  top: 36px;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--fd-color-control-line);
+  border-radius: 50%;
+  background: var(--fd-color-surface);
+  color: var(--fd-color-ink);
+}
+@keyframes fd-skills {
+  to {
+    transform: translateX(-50%);
+  }
+}
+.landing .lp-credits {
+  padding-block: 80px;
+  background: var(--fd-color-paper);
+}
+.lp-credits .lp-section-head {
+  display: grid;
+  grid-template-columns: 1.1fr 1fr;
+  gap: 24px 80px;
+  align-items: end;
+}
+.lp-credits .lp-section-head .lp-eyebrow {
+  grid-column: 1 / -1;
+}
+.lp-credits .lp-section-head h2 {
+  font-size: clamp(32px, 3.4vw, 48px);
+  margin: 0;
+}
+.lp-credits .lp-section-head > p:last-child {
+  margin: 0;
+  font-size: 15px;
+}
+.lp-credit-accordion {
+  display: grid;
+  grid-auto-flow: dense;
+  grid-template-columns: 2fr 1fr 1fr;
+  gap: 12px;
+  transition: grid-template-columns 220ms var(--fd-ease-out);
+}
+.lp-credit-accordion[data-selected='1'] {
+  grid-template-columns: 1fr 2fr 1fr;
+}
+.lp-credit-accordion[data-selected='2'] {
+  grid-template-columns: 1fr 1fr 2fr;
+}
+.lp-credit-accordion:focus-within {
+  transition: none;
+}
+.lp-credit-slice {
+  min-width: 0;
+  min-height: 190px;
+  border: 1px solid var(--fd-color-line);
+  border-radius: var(--fd-radius-panel);
+  background: var(--fd-color-surface);
+  padding: 24px;
+}
+.lp-credit-slice[data-active='true'] {
+  background: var(--fd-color-sky);
+  border-color: var(--fd-color-control-line);
+}
+.lp-credit-slice button {
+  width: 100%;
+  min-height: 62px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--fd-color-ink);
+  font-size: 17px;
+  font-weight: 600;
+}
+.lp-credit-slice button > svg:last-child {
+  margin-left: auto;
+}
+.lp-credit-slice p {
+  margin-top: 22px;
+  font-size: 14px;
+  color: var(--fd-color-muted);
+}
+.lp-credits-note {
+  font-size: 14px;
+  margin-top: 24px;
+  color: var(--fd-color-muted);
+}
+.landing .lp-faq {
+  padding-block: 88px;
+}
+.lp-faq .lp-faq-grid {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 40px;
+  max-width: 980px;
+}
+.lp-faq #faq-title br {
+  display: none;
+}
+.lp-faq .lp-faq-list summary {
+  min-height: 64px;
+}
+.landing .lp-footer {
+  min-height: 0;
+  padding-block: 0 28px;
+}
+.lp-footer .lp-closing {
+  min-height: 0;
+  padding-block: 80px 64px;
+}
+.lp-footer .lp-closing h2 {
+  margin: 18px 0 20px;
+  max-width: 880px;
+}
+.lp-closing > p:not(.lp-eyebrow) {
+  max-width: 64ch;
+  margin-bottom: 28px;
+  color: var(--fd-color-muted);
+}
+.landing .lp-footer .lp-button {
+  font-size: 15px;
+  min-height: 54px;
+}
+@media (max-width: 900px) {
+  .lp-scene-cards {
+    padding: 46px 24px 46px 48%;
+  }
+  .lp-scene-card {
+    padding: 22px;
+  }
+  .lp-credits .lp-section-head {
+    grid-template-columns: 1fr;
+    gap: 16px;
+  }
+  .lp-credit-slice {
+    padding: 18px;
+  }
+  .lp-credit-slice button {
+    font-size: 15px;
+  }
+}
+@media (max-width: 660px) {
+  .landing .lp-section {
+    padding-block: 64px;
+  }
+  .landing .lp-roadmap {
+    padding-block: 56px;
+  }
+  .landing .lp-hero-cinema {
+    padding: 126px 0 12px;
+    margin: 8px;
+    border-radius: 30px;
+  }
+  .lp-hero-cinema .lp-wrap {
+    width: calc(100% - 24px);
+  }
+  .lp-hero-cinema h1 {
+    font-size: clamp(32px, 8.8vw, 46px);
+  }
+  .lp-hero-cinema .lp-lead {
+    font-size: 15px;
+    margin-top: 20px;
+  }
+  .lp-hero-cinema .lp-eyebrow {
+    font-size: 10px;
+    letter-spacing: 0.07em;
+  }
+  .lp-hero-cinema .lp-actions {
+    gap: 12px;
+  }
+  .landing .lp-button {
+    font-size: 14px;
+    min-height: 50px;
+  }
+  .lp-hero-cinema .lp-actions {
+    flex-direction: column;
+  }
+  .lp-hero-cinema .lp-actions > a {
+    width: 100%;
+  }
+  .lp-hero-cinema .lp-actions > .lp-secondary {
+    border-color: var(--fd-color-control-line);
+  }
+  .lp-hero-cinema .lp-hero-fact {
+    font-size: 12px;
+  }
+  .lp-hero-cinema .lp-hero-visual {
+    height: 310px;
+    margin-top: 30px;
+    border-radius: 24px;
+  }
+  .lp-hero-cinema .lp-hero-visual > img {
+    object-position: 44% center;
+  }
+  .lp-hero-cinema .lp-photo-ui {
+    left: 12px;
+    right: 12px;
+    bottom: 12px;
+    max-width: none;
+    padding: 12px;
+  }
+  .lp-hero-cinema .lp-photo-ui strong {
+    font-size: 16px;
+  }
+  .lp-hero-cinema .lp-photo-ui p {
+    font-size: 12px;
+  }
+  .lp-scene-heading {
+    margin-bottom: 30px;
+  }
+  .lp-inline-photo {
+    width: 66px;
+    height: 36px;
+    margin-left: 10px;
+  }
+  .lp-scene-photo.lp-teacher-photo {
+    position: sticky;
+    top: 94px;
+    height: 250px;
+    border-radius: 24px;
+  }
+  .lp-scene-stage {
+    background: transparent;
+    border-radius: 24px;
+  }
+  .lp-scene-cards {
+    margin-top: -18px;
+    padding: 0 12px 12px;
+  }
+  .lp-scene-card {
+    min-height: 210px;
+    margin-bottom: 36px;
+    padding: 24px;
+  }
+  .lp-scene-card h3 {
+    font-size: 21px;
+  }
+  .lp-skills-track > span {
+    gap: 20px;
+    padding-right: 20px;
+  }
+  .lp-skills-caption {
+    font-size: 12px;
+  }
+  .lp-skills-toggle {
+    top: 24px;
+  }
+  .lp-credit-accordion,
+  .lp-credit-accordion[data-selected] {
+    grid-template-columns: 1fr;
+    transition: none;
+  }
+  .lp-credit-slice {
+    min-height: 0;
+    padding: 18px;
+    border-radius: 18px;
+  }
+  .lp-credit-slice button {
+    min-height: 44px;
+    font-size: 16px;
+  }
+  .lp-credit-slice p {
+    margin-top: 12px;
+  }
+  .lp-faq .lp-faq-grid {
+    gap: 26px;
+  }
+  .lp-faq .lp-faq-list summary {
+    font-size: 15px;
+  }
+  .lp-footer .lp-closing {
+    padding-block: 64px 48px;
+  }
+}
+:root[data-motion='reduced'] .lp-scene-card {
+  position: relative;
+  top: auto !important;
+}
+:root[data-motion='reduced'] .lp-scene-photo {
+  position: absolute;
+}
+:root[data-motion='reduced'] .lp-skills-band {
+  padding-right: 0;
+}
+:root[data-motion='reduced'] .lp-skills-viewport {
+  mask-image: none;
+}
+:root[data-motion='reduced'] .lp-skills-track {
+  width: 100%;
+}
+:root[data-motion='reduced'] .lp-skills-track > span {
+  width: 100%;
+  justify-content: space-between;
+  padding: 0;
+  gap: 12px;
+}
+:root[data-motion='reduced'] .lp-skills-track > span + span,
+:root[data-motion='reduced'] .lp-skills-track i {
+  display: none;
+}
+@media (max-width: 660px) {
+  :root[data-motion='reduced'] .lp-scene-photo.lp-teacher-photo {
+    position: relative;
+    top: auto;
+  }
+}

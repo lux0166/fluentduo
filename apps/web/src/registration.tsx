@@ -82,43 +82,6 @@ export function Registration({ kind }: { kind: Kind }) {
               ? 'Gửi chuyên môn, kinh nghiệm và lịch có thể dạy. FluentDuo sẽ xem hồ sơ và liên hệ qua email bạn cung cấp.'
               : 'Ghi mục tiêu và giờ có thể học. FluentDuo sẽ liên hệ qua email để trao đổi về đánh giá đầu vào.'}
           </p>
-          <ol className="registration-steps" aria-label="Các bước tiếp theo">
-            {(tutor
-              ? [
-                  ['Gửi hồ sơ', 'Trình bày kinh nghiệm, chuyên môn và giờ có thể dạy.'],
-                  ['Xem xét hồ sơ', 'FluentDuo xem thông tin và liên hệ nếu cần trao đổi thêm.'],
-                  ['Nhận tài khoản', 'Bạn nhận tài khoản giáo viên sau khi hồ sơ được duyệt.'],
-                ]
-              : [
-                  ['Điền thông tin', 'Cho biết mục tiêu, email và giờ có thể học.'],
-                  [
-                    'Trao đổi nhu cầu',
-                    'FluentDuo liên hệ qua email để trao đổi về đánh giá đầu vào.',
-                  ],
-                  ['Nhận tài khoản', 'Bạn nhận tài khoản học viên khi đăng ký được duyệt.'],
-                ]
-            ).map(([heading, description], index) => (
-              <li key={heading}>
-                <span aria-hidden="true">0{index + 1}</span>
-                <div>
-                  <h2>{heading}</h2>
-                  <p>{description}</p>
-                </div>
-              </li>
-            ))}
-          </ol>
-          <div className="registration-aside-note">
-            {tutor ? (
-              <IconSchool size={23} aria-hidden="true" />
-            ) : (
-              <IconClipboardCheck size={23} aria-hidden="true" />
-            )}
-            <p>
-              {tutor
-                ? 'Hồ sơ cần được duyệt trước khi bạn nhận lớp.'
-                : 'Gửi đăng ký chưa phát sinh học phí. Giáo viên ghi nhận kết quả đánh giá trước khi lên lộ trình.'}
-            </p>
-          </div>
         </aside>
         <section className="registration-card" aria-labelledby="registration-title">
           {receipt ? (
@@ -355,6 +318,45 @@ export function Registration({ kind }: { kind: Kind }) {
             </>
           )}
         </section>
+        <aside className="registration-details" aria-label="Sau khi gửi đăng ký">
+          <ol className="registration-steps" aria-label="Các bước tiếp theo">
+            {(tutor
+              ? [
+                  ['Gửi hồ sơ', 'Trình bày kinh nghiệm, chuyên môn và giờ có thể dạy.'],
+                  ['Xem xét hồ sơ', 'FluentDuo xem thông tin và liên hệ nếu cần trao đổi thêm.'],
+                  ['Nhận tài khoản', 'Bạn nhận tài khoản giáo viên sau khi hồ sơ được duyệt.'],
+                ]
+              : [
+                  ['Điền thông tin', 'Cho biết mục tiêu, email và giờ có thể học.'],
+                  [
+                    'Trao đổi nhu cầu',
+                    'FluentDuo liên hệ qua email để trao đổi về đánh giá đầu vào.',
+                  ],
+                  ['Nhận tài khoản', 'Bạn nhận tài khoản học viên khi đăng ký được duyệt.'],
+                ]
+            ).map(([heading, description], index) => (
+              <li key={heading}>
+                <span aria-hidden="true">0{index + 1}</span>
+                <div>
+                  <h2>{heading}</h2>
+                  <p>{description}</p>
+                </div>
+              </li>
+            ))}
+          </ol>
+          <div className="registration-aside-note">
+            {tutor ? (
+              <IconSchool size={23} aria-hidden="true" />
+            ) : (
+              <IconClipboardCheck size={23} aria-hidden="true" />
+            )}
+            <p>
+              {tutor
+                ? 'Hồ sơ cần được duyệt trước khi bạn nhận lớp.'
+                : 'Gửi đăng ký chưa phát sinh học phí. Giáo viên ghi nhận kết quả đánh giá trước khi lên lộ trình.'}
+            </p>
+          </div>
+        </aside>
       </main>
       <footer className="registration-footer">
         © {new Date().getFullYear()} FluentDuo{' '}

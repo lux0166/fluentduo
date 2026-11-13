@@ -7,12 +7,16 @@
   padding-block: 160px 72px;
   display: grid;
   grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
-  gap: clamp(36px, 6vw, 100px);
+  grid-template-rows: max-content 1fr;
+  grid-template-areas: 'intro form' 'details form';
+  gap: 28px clamp(36px, 6vw, 100px);
   align-items: start;
 }
 .registration-intro {
-  position: sticky;
-  top: 130px;
+  grid-area: intro;
+}
+.registration-details {
+  grid-area: details;
 }
 .registration-intro > .lp-eyebrow {
   margin-top: 48px;
@@ -66,6 +70,7 @@
   font-size: 13px;
 }
 .registration-card {
+  grid-area: form;
   min-width: 0;
   padding: clamp(24px, 3vw, 40px);
   border-radius: var(--fd-radius-large);
@@ -229,6 +234,7 @@
   .registration-layout {
     width: calc(100% - 48px);
     grid-template-columns: 1fr;
+    grid-template-areas: 'intro' 'form' 'details';
     gap: 30px;
     padding-top: 128px;
   }
@@ -236,7 +242,7 @@
     position: static;
   }
   .registration-intro > .lp-eyebrow {
-    margin-top: 24px;
+    margin-top: 12px;
   }
   .registration-page .registration-intro h1 {
     max-width: 18ch;
@@ -267,22 +273,27 @@
   .registration-layout {
     width: calc(100% - 32px);
     padding-top: 112px;
+    gap: 24px;
   }
   .registration-page .registration-intro h1 {
-    font-size: 34px;
+    font-size: 30px;
+    margin-block: 12px;
   }
   .registration-intro > p:not(.lp-eyebrow) {
     font-size: 14px;
   }
   .registration-steps {
-    gap: 10px;
+    grid-template-columns: 1fr;
+    gap: 0;
+    margin-top: 8px;
+  }
+  .registration-steps li {
+    display: flex;
   }
   .registration-page .registration-steps h2 {
-    font-size: 12px;
+    font-size: 15px;
     line-height: 1.5;
-  }
-  .registration-steps p {
-    display: none;
+    margin-top: 0;
   }
   .registration-card {
     padding: 22px 18px;

@@ -8,7 +8,7 @@ import {
   IconClock,
   IconMap2,
 } from '@tabler/icons-react';
-import { collectPages, getSubmission, listPath, request, useAction, useLoad } from './api';
+import { collectPages, getSubmission, request, useAction, useLoad } from './api';
 import type { Assignment, Enrollment, Input, Lesson, Output, Plan, Slot } from './api';
 import { copy, errorCode, errorMessage } from './copy';
 import {
@@ -35,6 +35,7 @@ import { StageProgress } from './stage-progress';
 import { LearningProgress } from './learning-progress';
 import { LearningLinks } from './learning-links';
 import { LearningJournal } from './learning-journal';
+import { pendingAssignments, taskStatus } from './today-tasks';
 import './scheduling.css';
 import {
   Balance,
@@ -79,7 +80,7 @@ function withEnrollment(path: string, enrollment: Enrollment) {
 function Today({ enrollment }: { enrollment: Enrollment }) {
   const { result, reload } = useLoad(enrollment.id + ':today', async (signal) => {
     const now = new Date();
-    const [lessons, teachers, credits, plans, assignments] = await Promise.all([
+    const [lessons, teachers, credits, plans, assignments, progress] = await Promise.all([
       lessonList(
         signal,
         now.toISOString(),
@@ -89,8 +90,9 @@ function Today({ enrollment }: { enrollment: Enrollment }) {
       loadTeachers(signal),
       ledger(enrollment.id, signal),
       publishedPlan(enrollment.id, signal),
-      request<Output<'/api/v1/assignments'>>(
-        listPath('/assignments', { enrollment_id: enrollment.id }),
+      collectPages<Assignment>('/assignments', { enrollment_id: enrollment.id }, signal),
+      request<Output<'/api/v1/enrollments/{id}/progress'>>(
+        '/enrollments/' + enrollment.id + '/progress?rubric_version=internal-v1',
         { signal },
       ),
     ]);
@@ -100,23 +102,21 @@ function Today({ enrollment }: { enrollment: Enrollment }) {
           lesson.enrollment_id === enrollment.id && Date.parse(lesson.ends_at) > now.getTime(),
       )
       .sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at))[0];
-    const candidates = assignments.items
-      .filter((item) => Date.parse(item.due_at) > now.getTime())
-      .sort((a, b) => Date.parse(a.due_at) - Date.parse(b.due_at))
-      .slice(0, 5);
-    const queue = await Promise.all(
-      candidates.map(async (assignment) => ({
-        assignment,
-        submission: await getSubmission(assignment.id, signal),
-      })),
-    );
+    const allSubmitted =
+      progress.assignments.assigned === assignments.length &&
+      progress.assignments.submitted === assignments.length;
+    const tasks = allSubmitted
+      ? []
+      : await pendingAssignments(assignments, async (id) =>
+          Boolean(await getSubmission(id, signal)),
+        );
     return {
       next,
       teacher: teachers.find((teacher) => teacher.id === next?.teacher_id)?.display_name,
       credits: credits.totals,
       plan: plans[0],
-      tasks: queue.filter((item) => !item.submission).slice(0, 3),
-      hasAssignments: assignments.items.length > 0,
+      tasks,
+      hasAssignments: assignments.length > 0,
     };
   });
   const schedule = withEnrollment('/student/lich-hoc', enrollment) + '&dat=1';
@@ -211,7 +211,7 @@ function Today({ enrollment }: { enrollment: Enrollment }) {
                 <TextLink to={withEnrollment('/student/bai-tap', enrollment)}>Xem bài tập</TextLink>
               </div>
               {result.data.tasks.length ? (
-                result.data.tasks.map(({ assignment }) => (
+                result.data.tasks.map((assignment) => (
                   <Link
                     key={assignment.id}
                     className="list-row task-link"
@@ -224,14 +224,14 @@ function Today({ enrollment }: { enrollment: Enrollment }) {
                       <strong>{assignment.title}</strong>
                       <span>Hạn nộp {shortDay(assignment.due_at)}</span>
                     </span>
-                    <span className="pill pending">Chưa nộp</span>
+                    <span className="pill pending">{taskStatus(assignment.due_at)}</span>
                     <IconChevronRight size={18} aria-hidden="true" />
                   </Link>
                 ))
               ) : (
                 <Empty>
                   {result.data.hasAssignments
-                    ? 'Mở Bài tập để xem toàn bộ bài được giao, hạn nộp và nhận xét.'
+                    ? 'Bạn đã nộp tất cả bài tập được giao. Mở Bài tập để xem điểm và nhận xét khi giáo viên chấm xong.'
                     : copy.noAssignments}
                 </Empty>
               )}
