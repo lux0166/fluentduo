@@ -108,7 +108,14 @@ before(async () => {
   const pagination = new Pagination(config);
   const idem = new Idempotency(db);
   const assessmentsRepo = new AssessmentsRepository();
-  plans = new PlansService(db, clock, new PlansRepository(), idem, new StageProgressRepository());
+  plans = new PlansService(
+    db,
+    clock,
+    new PlansRepository(),
+    idem,
+    new StageProgressRepository(),
+    pagination,
+  );
   assessments = new AssessmentsService(db, clock, assessmentsRepo, idem, pagination);
   assignments = new AssignmentsService(db, clock, new AssignmentsRepository(), pagination);
   notes = new LessonNotesService(db, clock, new NotesRepository());
@@ -150,7 +157,7 @@ test('plan publication races serialize and student cannot obtain drafts', async 
     base_plan_id: null,
     base_version: 0,
   });
-  assert.deepEqual(await plans.list(student, enrollmentId), []);
+  assert.deepEqual((await plans.list(student, enrollmentId)).items, []);
   await assert.rejects(
     plans.list(student, enrollmentId, 'draft'),
     fail('INVALID_PLAN_STATUS_FILTER'),
@@ -180,9 +187,9 @@ test('plan publication races serialize and student cannot obtain drafts', async 
   await plans.publish(mentor, next.id, { version: 1 }, randomUUID());
   const published = await plans.list(student, enrollmentId);
   const history = await plans.list(student, enrollmentId, 'retired');
-  assert.equal(published.length, 1);
-  assert.equal(published[0]?.id, next.id);
-  assert.equal(history[0]?.id, draft.id);
+  assert.equal(published.items.length, 1);
+  assert.equal(published.items[0]?.id, next.id);
+  assert.equal(history.items[0]?.id, draft.id);
   await assert.rejects(
     plans.edit(mentor, draft.id, { goal: 'Overwrite', items, version: 3 }),
     fail('IMMUTABLE_PUBLISHED'),
@@ -431,10 +438,10 @@ test('learning read query counts stay constant as plan and published assessment 
       small.counts,
       'History growth must not add one database query per parent row',
     );
-    assert.equal(large.planRows.length, 10);
+    assert.equal(large.planRows.items.length, 10);
     assert.equal(large.assessmentPage.items.length, 10);
     assert.ok(
-      large.planRows.every(
+      large.planRows.items.every(
         (plan) => plan.items.length === 1 && plan.items[0]?.objective === items[0]?.objective,
       ),
     );

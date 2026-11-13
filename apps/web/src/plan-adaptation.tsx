@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { request, timeoutSignal, useAction } from './api';
+import { collectPages, request, timeoutSignal, useAction } from './api';
 import type { Input, Plan } from './api';
 import { errorCode } from './copy';
 import {
@@ -48,9 +48,11 @@ export function PlanAdaptation({
       request<StageReport>('/learning-plans/' + plan.id + '/stage-progress', {
         signal: timeoutSignal(),
       }),
-      request<Plan[]>('/enrollments/' + plan.enrollment_id + '/learning-plans', {
-        signal: timeoutSignal(),
-      }),
+      collectPages<Plan>(
+        '/enrollments/' + plan.enrollment_id + '/learning-plans',
+        {},
+        timeoutSignal(),
+      ),
     ]);
     setReport(progress);
     setLatest(plans[0]);

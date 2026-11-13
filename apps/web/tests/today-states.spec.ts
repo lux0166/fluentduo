@@ -58,7 +58,8 @@ test('Today separates unassigned, submitted, overdue and unreadable submission s
       await route.fulfill({
         json: { items: [], next_cursor: null, totals: { available: 10, reserved: 0, consumed: 0 } },
       });
-    else if (path.endsWith('/learning-plans')) await route.fulfill({ json: [] });
+    else if (path.endsWith('/learning-plans'))
+      await route.fulfill({ json: { items: [], next_cursor: null } });
     else if (path.endsWith('/progress'))
       await route.fulfill({
         json: {

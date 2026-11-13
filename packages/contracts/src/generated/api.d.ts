@@ -3201,6 +3201,8 @@ export interface operations {
     PlansController_list: {
         parameters: {
             query?: {
+                limit?: number;
+                cursor?: string;
                 status?: string;
             };
             header?: never;
@@ -3215,33 +3217,36 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        /** Format: uuid */
-                        id: string;
-                        /** Format: uuid */
-                        enrollment_id: string;
-                        /** Format: uuid */
-                        author_id: string;
-                        revision: number;
-                        goal: string;
-                        /** @enum {string} */
-                        status: "draft" | "published" | "retired";
-                        version: number;
-                        /** Format: date-time */
-                        published_at: string | null;
-                        /** Format: date-time */
-                        created_at: string;
                         items: {
                             /** Format: uuid */
                             id: string;
-                            sequence_no: number;
+                            /** Format: uuid */
+                            enrollment_id: string;
+                            /** Format: uuid */
+                            author_id: string;
+                            revision: number;
+                            goal: string;
                             /** @enum {string} */
-                            skill: "listening" | "speaking" | "reading" | "writing";
-                            objective: string;
-                            target_score: number | null;
-                            /** Format: date */
-                            target_date: string | null;
+                            status: "draft" | "published" | "retired";
+                            version: number;
+                            /** Format: date-time */
+                            published_at: string | null;
+                            /** Format: date-time */
+                            created_at: string;
+                            items: {
+                                /** Format: uuid */
+                                id: string;
+                                sequence_no: number;
+                                /** @enum {string} */
+                                skill: "listening" | "speaking" | "reading" | "writing";
+                                objective: string;
+                                target_score: number | null;
+                                /** Format: date */
+                                target_date: string | null;
+                            }[];
                         }[];
-                    }[];
+                        next_cursor: string | null;
+                    };
                 };
             };
             400: components["responses"]["Problem"];

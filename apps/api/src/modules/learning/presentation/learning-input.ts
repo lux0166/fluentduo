@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { httpsPublicUrl, id, instant, text, version } from '../../../bootstrap/input';
+import { httpsPublicUrl, id, instant, pageInput, text, version } from '../../../bootstrap/input';
 import { CURRENT_RUBRIC, SKILLS } from '../domain/learning-policy';
 
 const score = z.number().min(0).max(100).multipleOf(0.01);
@@ -78,7 +78,7 @@ export const enrollmentQuery = z
     cursor: z.string().max(1500).optional(),
   })
   .strict();
-export const planQuery = z.object({ status: z.string().max(30).optional() }).strict();
+export const planQuery = pageInput.extend({ status: z.string().max(30).optional() }).strict();
 export const progressQuery = z
   .object({ rubric_version: z.literal(CURRENT_RUBRIC).default(CURRENT_RUBRIC) })
   .strict();

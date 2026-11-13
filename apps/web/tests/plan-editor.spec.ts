@@ -24,7 +24,13 @@ test('a fresh enrollment gets its first editable draft without revealing it to t
   browser,
 }) => {
   await signIn(page, fixture.teacher);
-  expect(await (await page.request.get('/api/v1' + planPath())).json()).toEqual([]);
+  expect(
+    await (
+      await page.request.get('/api/v1' + planPath())
+    )
+      .json()
+      .then((page: { items: Plan[] }) => page.items),
+  ).toEqual([]);
   await page.goto(teacherPath());
   await page.getByRole('button', { name: 'Tạo lộ trình', exact: true }).click();
   await expect(
@@ -55,7 +61,13 @@ test('a fresh enrollment gets its first editable draft without revealing it to t
     await expect(
       learner.getByText('Giáo viên chưa công bố lộ trình của bạn.', { exact: true }),
     ).toBeVisible();
-    expect(await (await learner.request.get('/api/v1' + planPath())).json()).toEqual([]);
+    expect(
+      await (
+        await learner.request.get('/api/v1' + planPath())
+      )
+        .json()
+        .then((page: { items: Plan[] }) => page.items),
+    ).toEqual([]);
   } finally {
     await context.close();
   }
@@ -83,7 +95,11 @@ async function createPlan(
   return (await response.json()) as Plan;
 }
 async function plans(page: Page) {
-  return (await (await page.request.get('/api/v1' + planPath())).json()) as Plan[];
+  return (await (
+    await page.request.get('/api/v1' + planPath())
+  )
+    .json()
+    .then((page: { items: Plan[] }) => page.items)) as Plan[];
 }
 async function publishUI(page: Page) {
   await page.getByRole('button', { name: 'Công bố lộ trình', exact: true }).click();
@@ -116,7 +132,7 @@ test('items keep their values when reordered and nested API errors point to the 
   const moved = page.getByRole('group', { name: 'Nội dung 1', exact: true });
   await expect(moved.getByLabel('Kỹ năng', { exact: true })).toHaveValue('listening');
   await expect(moved.getByLabel('Kỹ năng', { exact: true })).toBeFocused();
-  await page.route('**/api/v1/enrollments/*/learning-plans', async (route) => {
+  await page.route('**/api/v1/enrollments/*/learning-plans*', async (route) => {
     if (route.request().method() !== 'POST') return route.continue();
     const body = route.request().postDataJSON() as { items: { target_score: number | null }[] };
     if (!body.items[0]) throw new Error('Missing first item');
@@ -131,7 +147,7 @@ test('items keep their values when reordered and nested API errors point to the 
   await expect(moved.getByLabel('Mục tiêu nội dung', { exact: true })).toHaveValue(
     'Nghe số liệu và ghi lại ý chính.',
   );
-  await page.unroute('**/api/v1/enrollments/*/learning-plans');
+  await page.unroute('**/api/v1/enrollments/*/learning-plans*');
   await page.getByRole('button', { name: 'Lưu bản nháp', exact: true }).click();
   await expect(
     page.getByRole('status').filter({ hasText: 'Đã lưu bản nháp lộ trình.' }),
@@ -380,7 +396,7 @@ test('lost create and edit responses reconcile without replaying either write', 
   await firstItem(page);
   let posts = 0,
     patches = 0;
-  await page.route('**/api/v1/enrollments/*/learning-plans', async (route) => {
+  await page.route('**/api/v1/enrollments/*/learning-plans*', async (route) => {
     if (route.request().method() !== 'POST') return route.continue();
     posts++;
     expect((await route.fetch()).status()).toBe(201);
@@ -418,7 +434,7 @@ test('an unsent creation preserves the form and the retry button performs only r
     .fill('Giữ mục tiêu này khi mất mạng.');
   await firstItem(page);
   let posts = 0;
-  await page.route('**/api/v1/enrollments/*/learning-plans', async (route) => {
+  await page.route('**/api/v1/enrollments/*/learning-plans*', async (route) => {
     if (route.request().method() !== 'POST') return route.continue();
     posts++;
     await route.abort('failed');
@@ -515,7 +531,7 @@ test('existing goals and assessments are available while drafting; failed reads 
       })
     ).status(),
   ).toBe(200);
-  await page.route('**/api/v1/enrollments/*/learning-plans', (route) =>
+  await page.route('**/api/v1/enrollments/*/learning-plans*', (route) =>
     route.fulfill({
       status: 503,
       contentType: 'application/problem+json',
@@ -524,7 +540,7 @@ test('existing goals and assessments are available while drafting; failed reads 
   );
   await page.goto(teacherPath());
   await expect(page.getByRole('alert')).toBeVisible();
-  await page.unroute('**/api/v1/enrollments/*/learning-plans');
+  await page.unroute('**/api/v1/enrollments/*/learning-plans*');
   await page.getByRole('button', { name: 'Thử lại', exact: true }).click();
   await page.getByRole('button', { name: 'Tạo lộ trình', exact: true }).click();
   await page.getByText('Xem kết quả đánh giá đã công bố', { exact: true }).click();

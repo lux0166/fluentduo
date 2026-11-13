@@ -70,7 +70,11 @@ function ledger(id: string, signal: AbortSignal) {
 }
 
 function publishedPlan(id: string, signal: AbortSignal) {
-  return request<Plan[]>('/enrollments/' + id + '/learning-plans?status=published', { signal });
+  return collectPages<Plan>(
+    '/enrollments/' + id + '/learning-plans',
+    { status: 'published' },
+    signal,
+  );
 }
 
 function withEnrollment(path: string, enrollment: Enrollment) {
@@ -737,9 +741,11 @@ function StudentPlan({ enrollment }: { enrollment: Enrollment }) {
   const { result, reload } = useLoad(enrollment.id, async (signal) => {
     const [current, previous] = await Promise.all([
       publishedPlan(enrollment.id, signal),
-      request<Plan[]>('/enrollments/' + enrollment.id + '/learning-plans?status=retired', {
+      collectPages<Plan>(
+        '/enrollments/' + enrollment.id + '/learning-plans',
+        { status: 'retired' },
         signal,
-      }),
+      ),
     ]);
     return [...current, ...previous]
       .filter((row) => row.published_at)

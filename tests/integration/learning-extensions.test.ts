@@ -210,7 +210,7 @@ test('plan stage progress is scoped, versioned and independent of immutable plan
       'Cannot overwrite a newer draft',
     );
     assert.equal(
-      z.array(z.unknown()).parse((await s.request('GET', plansPath)).body).length,
+      z.array(z.unknown()).parse(objectBody((await s.request('GET', plansPath)).body).items).length,
       1,
       'Unpublished adaptation stays hidden',
     );

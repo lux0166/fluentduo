@@ -1,6 +1,33 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ApiError, request } from '../src/api';
+import { ApiError, collectPages, request } from '../src/api';
+
+test('plan history follows bounded pages and preserves filters, order and cancellation signal', async (t) => {
+  const signal = new AbortController().signal;
+  const urls: URL[] = [];
+  t.mock.method(globalThis, 'fetch', async (input: string, options: RequestInit) => {
+    const url = new URL(input, 'https://test.example.invalid');
+    urls.push(url);
+    assert.equal(options.signal, signal);
+    assert.equal(url.searchParams.get('limit'), '20');
+    assert.equal(url.searchParams.get('status'), 'retired');
+    return new Response(
+      JSON.stringify(
+        url.searchParams.has('cursor')
+          ? { items: [{ revision: 1 }], next_cursor: null }
+          : { items: [{ revision: 2 }], next_cursor: 'signed.cursor' },
+      ),
+    );
+  });
+  const rows = await collectPages<{ revision: number }>(
+    '/enrollments/example/learning-plans',
+    { status: 'retired' },
+    signal,
+  );
+  assert.deepEqual(rows, [{ revision: 2 }, { revision: 1 }]);
+  assert.equal(urls.length, 2);
+  assert.equal(urls[1]?.searchParams.get('cursor'), 'signed.cursor');
+});
 
 test('API client preserves nested validation errors while retaining the existing error code and status', async (t) => {
   const errors = [{ path: ['scores', 0, 'score'], code: 'TOO_BIG' }];

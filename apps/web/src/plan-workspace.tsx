@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
-import { request, useAction, useLoad } from './api';
+import { collectPages, useAction, useLoad } from './api';
 import type { Enrollment, Output, Plan, User } from './api';
 import { latestAssessment, loadAssessments } from './assessment-data';
 import { AssessmentResult } from './competency-profile';
@@ -33,7 +33,7 @@ export function TeacherPlans({
   const action = useAction();
   const { result, reload } = useLoad(enrollment.id + ':plans', async (signal) => {
     const [plans, assessments] = await Promise.all([
-      request<Plan[]>('/enrollments/' + enrollment.id + '/learning-plans', { signal }),
+      collectPages<Plan>('/enrollments/' + enrollment.id + '/learning-plans', {}, signal),
       loadAssessments(enrollment.id, signal),
     ]);
     return {

@@ -47,11 +47,18 @@ export class PlansRepository {
       ).rows[0] ?? null
     );
   }
-  async list(sql: SqlClient, enrollmentId: string, status: string | null, publicOnly: boolean) {
+  async list(
+    sql: SqlClient,
+    enrollmentId: string,
+    status: string | null,
+    publicOnly: boolean,
+    limit: number,
+    beforeId?: string,
+  ) {
     return (
       await sql.query<LearningPlan>(
-        `SELECT ${COLUMNS} FROM learning_plans WHERE enrollment_id=$1 AND ($2::text IS NULL OR status=$2) AND (NOT $3 OR (status IN ('published','retired') AND published_at IS NOT NULL)) ORDER BY revision DESC`,
-        [enrollmentId, status, publicOnly],
+        `SELECT ${COLUMNS} FROM learning_plans WHERE enrollment_id=$1 AND ($2::text IS NULL OR status=$2) AND (NOT $3 OR (status IN ('published','retired') AND published_at IS NOT NULL)) AND ($4::uuid IS NULL OR revision < (SELECT revision FROM learning_plans WHERE id=$4 AND enrollment_id=$1)) ORDER BY revision DESC LIMIT $5`,
+        [enrollmentId, status, publicOnly, beforeId ?? null, limit],
       )
     ).rows;
   }

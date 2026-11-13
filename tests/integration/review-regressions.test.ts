@@ -243,8 +243,9 @@ test('publishing an older draft cannot retire a newer published learning plan', 
   assert.equal(stale.status, 409);
   assert.equal(objectBody(stale.body).code, 'VERSION_CONFLICT');
   const learner = await learnerClient.request('GET', route);
-  assert.ok(Array.isArray(learner.body));
-  assert.deepEqual(learner.body.map(valueId), [valueId(latest.body)]);
+  assert.deepEqual((objectBody(learner.body).items as unknown[]).map(valueId), [
+    valueId(latest.body),
+  ]);
 });
 
 test('a student whose teacher role was revoked cannot see drafts even if still listed as mentor', async () => {
@@ -290,7 +291,7 @@ test('a student whose teacher role was revoked cannot see drafts even if still l
     [listedPlans.status, listedAssessments.status, detail.status, stages.status],
     [200, 200, 404, 404],
   );
-  assert.deepEqual(listedPlans.body, []);
+  assert.deepEqual(objectBody(listedPlans.body).items, []);
   assert.deepEqual(objectBody(listedAssessments.body).items, []);
 });
 

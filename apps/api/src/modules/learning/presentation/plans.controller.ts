@@ -14,8 +14,7 @@ import {
 import { ApiCookieAuth, ApiHeader, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { ApiInput, ApiOutput, ApiQueryInput, id, parse } from '../../../bootstrap/input';
-import { z } from 'zod';
-import { planOutput } from '../../../bootstrap/output-schemas';
+import { pageOf, planOutput } from '../../../bootstrap/output-schemas';
 import { actorFrom } from '../../../shared/authorization/actor';
 import type { AuthRequest } from '../../../shared/authorization/actor';
 import { PlansService } from '../application/plans.service';
@@ -28,10 +27,17 @@ import { adaptationInput } from './stage-progress.contract';
 export class PlansController {
   constructor(@Inject(PlansService) private readonly plans: PlansService) {}
   @ApiQueryInput(planQuery)
-  @ApiOutput(z.array(planOutput))
+  @ApiOutput(pageOf(planOutput))
   @Get('enrollments/:id/learning-plans')
   list(@Req() req: AuthRequest, @Param('id') enrollmentId: string, @Query() query: unknown) {
-    return this.plans.list(actorFrom(req), parse(id, enrollmentId), parse(planQuery, query).status);
+    const input = parse(planQuery, query);
+    return this.plans.list(
+      actorFrom(req),
+      parse(id, enrollmentId),
+      input.status,
+      input.limit,
+      input.cursor,
+    );
   }
   @Post('enrollments/:id/learning-plans')
   @ApiInput(planInput)

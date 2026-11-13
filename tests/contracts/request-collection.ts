@@ -171,7 +171,10 @@ export async function runRequestCollection(
   const planPath = `/api/v1/enrollments/${main.id}/learning-plans`;
   const publicPlans = z
     .array(entity.extend({ status: z.string() }))
-    .parse(await student.call('GET', planPath, 200));
+    .parse(
+      z.object({ items: z.array(z.unknown()) }).parse(await student.call('GET', planPath, 200))
+        .items,
+    );
   assert.ok(publicPlans.every((plan) => plan.status !== 'draft'));
   assert.ok(!publicPlans.some((plan) => plan.id === manifest.draft_plan_id));
   await student.call('GET', `${planPath}?status=draft`, 422);
@@ -186,7 +189,10 @@ export async function runRequestCollection(
   );
   const planHistory = z
     .array(entity.extend({ revision: z.number() }))
-    .parse(await teacher.call('GET', planPath, 200));
+    .parse(
+      z.object({ items: z.array(z.unknown()) }).parse(await teacher.call('GET', planPath, 200))
+        .items,
+    );
   const latestPlan = planHistory[0];
   assert.ok(latestPlan, 'Teacher must see the latest plan base');
   const nextPlan: paths['/api/v1/enrollments/{id}/learning-plans']['post']['requestBody']['content']['application/json'] =

@@ -12,9 +12,11 @@ import { Empty, LoadState } from './ui';
 
 async function loadResource(enrollment: Enrollment, type: string, id: string, signal: AbortSignal) {
   if (type === 'learning_plan') {
-    const plans = await request<Plan[]>('/enrollments/' + enrollment.id + '/learning-plans', {
+    const plans = await collectPages<Plan>(
+      '/enrollments/' + enrollment.id + '/learning-plans',
+      {},
       signal,
-    });
+    );
     const plan = plans.find((row) => row.id === id);
     if (!plan) throw new ApiError('NOT_FOUND', 404);
     return { type: 'plan' as const, plan };

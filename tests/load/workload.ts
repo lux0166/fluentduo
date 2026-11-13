@@ -37,7 +37,7 @@ export async function preflight(users: LoadUser[]) {
     );
     const visible = z
       .array(z.object({ status: z.string(), revision: z.number(), items: z.array(z.unknown()) }))
-      .parse(plans.body);
+      .parse(z.object({ items: z.array(z.unknown()) }).parse(plans.body).items);
     assert.equal(visible.length, 1);
     assert.equal(visible[0]?.status, 'published');
     assert.equal(visible[0]?.revision, 2);

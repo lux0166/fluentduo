@@ -113,7 +113,7 @@ test('real HTTP learning journey preserves scoped drafts, published goals, lesso
   const planId = valueId(plan.body);
   const hidden = await s.request('GET', `/api/v1/enrollments/${enrollmentId}/learning-plans`);
   assert.equal(hidden.status, 200);
-  assert.deepEqual(hidden.body, []);
+  assert.deepEqual(objectBody(hidden.body).items, []);
   const draftFilter = await s.request(
     'GET',
     `/api/v1/enrollments/${enrollmentId}/learning-plans?status=draft`,
@@ -160,7 +160,10 @@ test('real HTTP learning journey preserves scoped drafts, published goals, lesso
     'GET',
     `/api/v1/enrollments/${enrollmentId}/learning-plans`,
   );
-  assert.equal(planList.parse(stillPublished.body)[0]?.goal, 'Published educational goal');
+  assert.equal(
+    planList.parse(objectBody(stillPublished.body).items)[0]?.goal,
+    'Published educational goal',
+  );
   const immutable = await m.request('PATCH', `/api/v1/learning-plans/${planId}`, {
     version: valueVersion(published.body),
     goal: 'Overwrite',
@@ -401,13 +404,16 @@ test('real HTTP learning journey preserves scoped drafts, published goals, lesso
     200,
   );
   const currentPlans = planList.parse(
-    (await s.request('GET', `/api/v1/enrollments/${enrollmentId}/learning-plans`)).body,
+    objectBody((await s.request('GET', `/api/v1/enrollments/${enrollmentId}/learning-plans`)).body)
+      .items,
   );
   assert.equal(currentPlans.length, 1);
   assert.equal(currentPlans[0]?.goal, 'Next published educational objective');
   const oldPlans = planList.parse(
-    (await s.request('GET', `/api/v1/enrollments/${enrollmentId}/learning-plans?status=retired`))
-      .body,
+    objectBody(
+      (await s.request('GET', `/api/v1/enrollments/${enrollmentId}/learning-plans?status=retired`))
+        .body,
+    ).items,
   );
   assert.equal(oldPlans.length, 1);
   assert.equal(oldPlans[0]?.id, planId);

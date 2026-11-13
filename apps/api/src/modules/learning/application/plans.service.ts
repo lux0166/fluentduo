@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Actor } from '../../../shared/authorization/actor';
 import { Database } from '../../../shared/database/database';
+import { Pagination } from '../../../shared/database/pagination';
 import type { SqlClient } from '../../../shared/database/database';
 import { Clock } from '../../../shared/clock/clock';
 import { AppError, checkVersion, required } from '../../../shared/errors/app-error';
@@ -22,22 +23,36 @@ export class PlansService {
     @Inject(PlansRepository) private readonly repo: PlansRepository,
     @Inject(Idempotency) private readonly idem: Idempotency,
     @Inject(StageProgressRepository) private readonly stages: StageProgressRepository,
+    @Inject(Pagination) private readonly pages: Pagination,
   ) {}
   private async projection(sql: SqlClient, id: string) {
     return { ...required(await this.repo.find(sql, id)), items: await this.repo.items(sql, id) };
   }
-  async list(actor: Actor, enrollmentId: string, status?: string) {
+  async list(actor: Actor, enrollmentId: string, status?: string, limit = 20, cursor?: string) {
     const enrollment = await enrollmentFor(this.db, actor, enrollmentId);
     const publicOnly = !canReadLearningDrafts(actor, enrollment.mentor_id);
     const selected = publicOnly ? planStatusForStudent(status) : (status ?? null);
     if (selected !== null && !['draft', 'published', 'retired'].includes(selected))
       throw new AppError(422, 'INVALID_PLAN_STATUS_FILTER');
-    const rows = await this.repo.list(this.db, enrollmentId, selected, publicOnly);
+    const scope = `plans:${actor.id}:${enrollmentId}:${selected ?? ''}:${publicOnly}`;
+    const after = this.pages.read(cursor, scope);
+    const rows = await this.repo.list(
+      this.db,
+      enrollmentId,
+      selected,
+      publicOnly,
+      limit + 1,
+      after?.id,
+    );
+    const page = this.pages.page(rows, limit, scope);
     const items = await this.repo.itemsFor(
       this.db,
-      rows.map((row) => row.id),
+      page.items.map((row) => row.id),
     );
-    return rows.map((row) => ({ ...row, items: items.get(row.id) ?? [] }));
+    return {
+      ...page,
+      items: page.items.map((row) => ({ ...row, items: items.get(row.id) ?? [] })),
+    };
   }
   async create(actor: Actor, enrollmentId: string, input: PlanInput) {
     return this.db.transaction(async (tx) => {
@@ -141,7 +156,7 @@ export class PlansService {
         const current = required(await this.repo.find(tx, id, true));
         checkVersion(current.version, input.version);
         if (current.status !== 'draft') throw new AppError(409, 'INVALID_STATE');
-        const [published] = await this.repo.list(tx, current.enrollment_id, 'published', false);
+        const [published] = await this.repo.list(tx, current.enrollment_id, 'published', false, 1);
         if (published && published.revision > current.revision)
           throw new AppError(409, 'VERSION_CONFLICT');
         const retired = await this.repo.publish(tx, id, current.enrollment_id, this.clock.now());

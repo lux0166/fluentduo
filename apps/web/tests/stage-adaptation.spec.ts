@@ -175,7 +175,9 @@ test('stage conflicts preserve input and only replace the server status after an
   expect(report.items[0]).toMatchObject({ status: 'completed', version: 2 });
   const plans = (await (
     await page.request.get('/api/v1/enrollments/' + fixture.enrollmentId + '/learning-plans')
-  ).json()) as Plan[];
+  )
+    .json()
+    .then((page: { items: Plan[] }) => page.items)) as Plan[];
   expect(plans[0]?.version).toBe(plan.version);
 });
 
@@ -383,7 +385,9 @@ test('adaptation validates days and reason then replays a lost response with one
   expect(bodies[1]).toEqual(bodies[0]);
   const plans = (await (
     await page.request.get('/api/v1/enrollments/' + fixture.enrollmentId + '/learning-plans')
-  ).json()) as Plan[];
+  )
+    .json()
+    .then((page: { items: Plan[] }) => page.items)) as Plan[];
   expect(plans).toHaveLength(2);
   expect(plans.filter((row) => row.status === 'draft')).toHaveLength(1);
   expect(plans.find((row) => row.id === plan.id)?.status).toBe('published');
@@ -514,7 +518,9 @@ test('the server rejects a concurrent new base between preview and POST without 
   );
   const plans = (await (
     await page.request.get('/api/v1/enrollments/' + fixture.enrollmentId + '/learning-plans')
-  ).json()) as Plan[];
+  )
+    .json()
+    .then((page: { items: Plan[] }) => page.items)) as Plan[];
   expect(plans).toHaveLength(2);
   expect(plans[0]?.goal).toBe('Bản nháp được tạo đồng thời.');
 });
@@ -558,7 +564,9 @@ test('all goals completed during the POST produce no draft and the current plan 
   expect(
     await (
       await page.request.get('/api/v1/enrollments/' + fixture.enrollmentId + '/learning-plans')
-    ).json(),
+    )
+      .json()
+      .then((page: { items: Plan[] }) => page.items),
   ).toHaveLength(1);
   await form.getByRole('button', { name: 'Về lộ trình', exact: true }).click();
   await expect(
@@ -716,7 +724,9 @@ test('adaptation previews only unfinished goals, creates a private draft and pub
   ).toBeVisible();
   const plans = (await (
     await page.request.get('/api/v1/enrollments/' + fixture.enrollmentId + '/learning-plans')
-  ).json()) as Plan[];
+  )
+    .json()
+    .then((page: { items: Plan[] }) => page.items)) as Plan[];
   const draft = plans[0];
   if (!draft) throw new Error('Missing draft');
   expect(draft.status).toBe('draft');
@@ -758,7 +768,9 @@ test('adaptation previews only unfinished goals, creates a private draft and pub
     ).toBeVisible();
     const history = (await (
       await page.request.get('/api/v1/enrollments/' + fixture.enrollmentId + '/learning-plans')
-    ).json()) as Plan[];
+    )
+      .json()
+      .then((page: { items: Plan[] }) => page.items)) as Plan[];
     expect(history.find((row) => row.id === plan.id)?.items).toEqual(plan.items);
   } finally {
     await context.close();
