@@ -1,4 +1,6 @@
 import { AppError, checkVersion } from '../../../shared/errors/app-error';
+import { isAdmin } from '../../../shared/authorization/actor';
+import type { Actor } from '../../../shared/authorization/actor';
 
 export const SKILLS = ['listening', 'speaking', 'reading', 'writing'] as const;
 export type Skill = (typeof SKILLS)[number];
@@ -36,6 +38,10 @@ export function planStatusForStudent(status: string | undefined): 'published' | 
   if (status === undefined || status === 'published') return 'published';
   if (status === 'retired') return 'retired';
   throw new AppError(422, 'INVALID_PLAN_STATUS_FILTER');
+}
+
+export function canReadLearningDrafts(actor: Actor, mentorId: string): boolean {
+  return isAdmin(actor) || (actor.roles.includes('teacher') && actor.id === mentorId);
 }
 
 export interface Measurement {

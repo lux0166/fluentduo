@@ -3,17 +3,11 @@ import { request, useLoad } from './api';
 import type { Enrollment, Output } from './api';
 import { assessmentSkills, latestAssessment, loadAssessments, skillNames } from './assessment-data';
 import type { Assessment } from './assessment-data';
-import { fullDay, timeLabel } from './dates';
+import { calendarDate, fullDay, timeLabel } from './dates';
 import { Empty, Field, Heading, LoadState } from './ui';
 import './assessments.css';
 import { LearningLinks } from './learning-links';
 
-const assessmentDay = new Intl.DateTimeFormat('vi-VN', {
-  timeZone: 'Asia/Ho_Chi_Minh',
-  day: '2-digit',
-  month: '2-digit',
-  year: 'numeric',
-});
 const scoreFormat = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 });
 
 export function AssessmentResult({
@@ -111,7 +105,7 @@ export function AssessmentPicker({
         )}
         {rows.map((row) => (
           <option key={row.id} value={row.id}>
-            {assessmentDay.format(new Date(row.assessed_at))} {timeLabel(row.assessed_at)} ·{' '}
+            {calendarDate(row.assessed_at)} {timeLabel(row.assessed_at)} ·{' '}
             {row.status === 'draft' ? 'Bản nháp' : 'Đã công bố'}
             {row.supersedes_id ? ' · Điều chỉnh' : ''}
             {rows.some((item) => item.status === 'published' && item.supersedes_id === row.id)

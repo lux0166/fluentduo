@@ -9,12 +9,16 @@ export const courseInput = z
     price_vnd: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
   })
   .strict();
-export const courseQuery = pageInput.extend({ status: z.enum(['active', 'inactive']).optional() });
+export const courseQuery = pageInput
+  .extend({ status: z.enum(['active', 'inactive']).optional() })
+  .strict();
 export const enrollmentInput = z.object({ student_id: id, mentor_id: id, course_id: id }).strict();
-export const enrollmentQuery = pageInput.extend({
-  student_id: id.optional(),
-  status: z.enum(['active', 'paused', 'closed']).optional(),
-});
+export const enrollmentQuery = pageInput
+  .extend({
+    student_id: id.optional(),
+    status: z.enum(['active', 'paused', 'closed']).optional(),
+  })
+  .strict();
 export const enrollmentPatch = z
   .object({
     status: z.enum(['active', 'paused', 'closed']).optional(),
@@ -26,7 +30,13 @@ export const enrollmentPatch = z
   .refine((v) => v.status !== undefined || v.mentor_id !== undefined);
 export const studentPatch = z
   .object({
-    contact: z.string().trim().max(300).nullable().optional(),
+    contact: z
+      .string()
+      .trim()
+      .max(300)
+      .transform((value) => (value === '' ? null : value))
+      .nullable()
+      .optional(),
     target_description: z.string().trim().max(2000).optional(),
     version,
   })

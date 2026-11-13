@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router';
-import { request, useAction, useLoad } from './api';
+import { request, timeoutSignal, useAction, useLoad } from './api';
 import type { Lesson, Output, User } from './api';
 import { fullDay, timeLabel, timeRange } from './dates';
 import { MeetingForm } from './lesson-meeting';
@@ -28,7 +28,7 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
   const refresh = useAction();
   function refreshLesson() {
     void refresh.run(async () => {
-      const row = await request<Lesson>('/lessons/' + id, { signal: AbortSignal.timeout(10_000) });
+      const row = await request<Lesson>('/lessons/' + id, { signal: timeoutSignal() });
       setUpdated(row);
       setNow(Date.now());
     });

@@ -8,11 +8,13 @@ export const availabilityPatch = z
   .strict();
 export const availabilityDelete = z.object({ version }).strict();
 export const slotQuery = z.object({ teacher_id: id, from: instant, to: instant }).strict();
-export const availabilityQuery = pageInput.extend({
-  teacher_id: id.optional(),
-  from: instant,
-  to: instant,
-});
+export const availabilityQuery = pageInput
+  .extend({
+    teacher_id: id.optional(),
+    from: instant,
+    to: instant,
+  })
+  .strict();
 export const bookingInput = z
   .object({ enrollment_id: id, availability_id: id, starts_at: instant })
   .strict();
@@ -23,8 +25,10 @@ export const completionInput = z
   .object({ attendance: z.enum(['attended', 'no_show']), summary: text(5000), version })
   .strict();
 export const meetingInput = z.object({ meeting_url: z.url().max(2048), version }).strict();
-export const lessonQuery = pageInput.extend({
-  from: instant,
-  to: instant,
-  status: z.enum(['scheduled', 'completed', 'no_show', 'cancelled']).optional(),
-});
+export const lessonQuery = pageInput
+  .extend({
+    from: instant,
+    to: instant,
+    status: z.enum(['scheduled', 'completed', 'no_show', 'cancelled']).optional(),
+  })
+  .strict();

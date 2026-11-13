@@ -12,6 +12,9 @@ import { collectPages, getSubmission, listPath, request, useAction, useLoad } fr
 import type { Assignment, Enrollment, Input, Lesson, Output, Plan, Slot } from './api';
 import { copy, errorCode, errorMessage } from './copy';
 import {
+  DAY_MS,
+  LATE_NOTICE_MS,
+  MAX_BOOKING_DAYS,
   dateKey,
   dayWithWeekday,
   fullDay,
@@ -45,9 +48,6 @@ import {
   TextLink,
   WeekControls,
 } from './ui';
-
-const maxBookingDays = 30;
-const lateNotice = 12 * 60 * 60 * 1000;
 
 function lessonList(signal: AbortSignal, from: string, to: string, status?: Lesson['status']) {
   return collectPages<Lesson>(
@@ -83,7 +83,7 @@ function Today({ enrollment }: { enrollment: Enrollment }) {
       lessonList(
         signal,
         now.toISOString(),
-        new Date(now.getTime() + maxBookingDays * 86_400_000).toISOString(),
+        new Date(now.getTime() + MAX_BOOKING_DAYS * DAY_MS).toISOString(),
         'scheduled',
       ),
       loadTeachers(signal),
@@ -275,7 +275,7 @@ function Booking({ enrollment }: { enrollment: Enrollment }) {
   const [confirmation, setConfirmation] = useState('');
   const action = useAction();
   const today = dateKey();
-  const limit = shiftDay(today, maxBookingDays);
+  const limit = shiftDay(today, MAX_BOOKING_DAYS);
   const teachers = useLoad(enrollment.id + ':booking-teachers', loadTeachers);
   const selectedTeacher =
     teachers.result.state === 'ready'
@@ -624,7 +624,7 @@ function LessonDetail({ user }: { user: User }) {
               className="button secondary"
               onClick={() => {
                 action.clearError();
-                setLate(remaining < lateNotice);
+                setLate(remaining < LATE_NOTICE_MS);
                 setReason('');
                 setCancel(true);
               }}

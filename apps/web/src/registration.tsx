@@ -9,12 +9,23 @@ import {
 } from '@tabler/icons-react';
 import { useAction } from './api';
 import type { Input, Output } from './api';
+import { errorMessage } from './copy';
+import { serverFields, validEmail } from './setup-forms';
 import { Field, Notice } from './ui';
 import { LandingNavigation } from './landing';
 import './registration.css';
 
 type Kind = 'student' | 'tutor';
 type Receipt = Output<'/api/v1/admissions', 'post', 201>;
+const fieldMessages: Record<string, string> = {
+  display_name: 'Nhập họ và tên từ 1 đến 120 ký tự.',
+  email: 'Nhập email đúng định dạng, tối đa 254 ký tự.',
+  specialties: 'Nhập chuyên môn giảng dạy từ 1 đến 500 ký tự.',
+  experience_years: 'Nhập số năm từ 0 đến 60. Chưa có kinh nghiệm, hãy nhập 0.',
+  motivation: 'Nhập nội dung tối đa 2.000 ký tự.',
+  availability: 'Nhập thời gian có thể sắp xếp, tối đa 500 ký tự.',
+  profile_url: 'Dùng đường dẫn HTTPS đầy đủ đến hồ sơ hoặc tài liệu của bạn.',
+};
 
 export function Registration({ kind }: { kind: Kind }) {
   const tutor = kind === 'tutor';
@@ -163,7 +174,7 @@ export function Registration({ kind }: { kind: Kind }) {
                   ]) {
                     if (name && !value(name)) found[name] = 'Hãy nhập ' + label + '.';
                   }
-                  if (value('email') && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value('email')))
+                  if (value('email') && !validEmail(value('email')))
                     found.email = 'Nhập email đúng định dạng, ví dụ ten@example.com.';
                   if (
                     tutor &&
@@ -207,10 +218,20 @@ export function Registration({ kind }: { kind: Kind }) {
                         ...(value('profile_url') && { profile_url: value('profile_url') }),
                       }
                     : { ...base, kind: 'student' };
-                  void action.run(async () =>
-                    setReceipt(
-                      await action.send<Receipt>('/admissions', { method: 'POST', body }, true),
-                    ),
+                  void action.run(
+                    async () =>
+                      setReceipt(
+                        await action.send<Receipt>('/admissions', { method: 'POST', body }, true),
+                      ),
+                    (caught) => {
+                      const fields = serverFields(caught, fieldMessages);
+                      if (Object.keys(fields).length) {
+                        setErrors(fields);
+                        form.querySelector<HTMLElement>('#' + Object.keys(fields)[0])?.focus();
+                        return '';
+                      }
+                      return errorMessage(caught);
+                    },
                   );
                 }}
               >

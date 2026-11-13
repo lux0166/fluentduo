@@ -8,6 +8,7 @@ import { appendAudit } from '../../audit/audit.public';
 import { PlansRepository } from '../infrastructure/plans.repository';
 import { StageProgressRepository } from '../infrastructure/stage-progress.repository';
 import { summarizeStages } from '../domain/stage-progress';
+import { canReadLearningDrafts } from '../domain/learning-policy';
 import type { StageProgressInput } from '../presentation/stage-progress.contract';
 @Injectable()
 export class StageProgressService {
@@ -21,9 +22,7 @@ export class StageProgressService {
     return this.db.transaction(async (tx) => {
       const plan = required(await this.plans.find(tx, planId));
       const enrollment = await enrollmentFor(tx, actor, plan.enrollment_id, 'read', true);
-      const staff =
-        actor.roles.includes('admin') ||
-        (actor.roles.includes('teacher') && actor.id === enrollment.mentor_id);
+      const staff = canReadLearningDrafts(actor, enrollment.mentor_id);
       if (!staff && (plan.status === 'draft' || plan.published_at === null))
         throw new AppError(404, 'NOT_FOUND');
       return {

@@ -1,4 +1,4 @@
-import { ApiError, collectPages } from './api';
+import { ApiError, collectPages, timeoutSignal } from './api';
 import type { Output, User } from './api';
 export type Account = Output<'/api/v1/users'>['items'][number];
 export type AccountsProps = {
@@ -14,7 +14,7 @@ export async function readAccount(id: string, signal: AbortSignal) {
   return row;
 }
 export async function accountByEmail(email: string) {
-  return (await collectPages<Account>('/users', {}, AbortSignal.timeout(10_000))).find(
+  return (await collectPages<Account>('/users', {}, timeoutSignal())).find(
     (row) => row.email === email,
   );
 }

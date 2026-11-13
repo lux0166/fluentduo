@@ -3,7 +3,7 @@ import { Link, Route, Routes, useSearchParams } from 'react-router';
 import { IconChevronRight, IconClipboardText } from '@tabler/icons-react';
 import { collectPages, request, useAction, useLoad } from './api';
 import type { Assignment, Enrollment, Input, Lesson, Output, User } from './api';
-import { midnight, shiftDay, shortDay, weekStart } from './dates';
+import { midnight, shiftDay, shortDay, vietnamDateTime, weekStart } from './dates';
 import { EnrollmentArea } from './enrollments';
 import { AssignmentDetail } from './learning';
 import { Assessments } from './assessments';
@@ -117,7 +117,7 @@ function AssignForm({
         onSubmit={(event) => {
           event.preventDefault();
           const fields = new FormData(event.currentTarget);
-          const due = Date.parse(String(fields.get('due')) + ':00+07:00');
+          const due = vietnamDateTime(String(fields.get('due')) + ':00');
           if (!Number.isFinite(due) || due <= Date.now()) {
             setDueError('Hãy chọn hạn nộp sau thời điểm hiện tại.');
             return;

@@ -23,6 +23,8 @@ export interface PatchUserInput {
   display_name?: string | undefined;
   version: number;
 }
+const ADMIN_STATUS_LOCK = 741902313;
+
 @Injectable()
 export class UserService {
   constructor(
@@ -60,10 +62,19 @@ export class UserService {
   async patch(actor: Actor, userId: string, input: PatchUserInput) {
     requireRole(actor, 'admin');
     return this.db.transaction(async (tx) => {
+      if (input.status === 'blocked')
+        await tx.query('SELECT pg_advisory_xact_lock($1)', [ADMIN_STATUS_LOCK]);
       const user = required(await this.users.lock(tx, userId));
       checkVersion(user.version, input.version);
       const status = input.status ?? user.status;
       const name = input.display_name ?? user.display_name;
+      if (
+        status === 'blocked' &&
+        user.status === 'active' &&
+        user.roles.includes('admin') &&
+        !(await this.users.hasOtherActiveAdmin(tx, userId))
+      )
+        throw new AppError(409, 'LAST_ACTIVE_ADMIN');
       await this.users.patch(tx, userId, status, name);
       if (status === 'blocked') await this.sessions.revokeForUser(tx, userId, this.clock.now());
       await appendAudit(tx, actor, 'user_updated', 'user', userId, { status });

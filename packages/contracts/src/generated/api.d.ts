@@ -710,6 +710,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** @description Admins can request custom ranges up to 90 days. Teachers can request their own UTC calendar month more than 30 days after it ends. Feedback statistics are hidden from teachers until the finalized month has feedback from at least three distinct students. */
         get: operations["QualityController_report"];
         put?: never;
         post?: never;
@@ -4210,7 +4211,7 @@ export interface operations {
                             pending_overdue: number;
                         };
                         completion_rate: number | null;
-                        feedback_count: number;
+                        feedback_count: number | null;
                         feedback_rate: number | null;
                         average_satisfaction: number | null;
                         average_content_fit: number | null;
@@ -4524,6 +4525,7 @@ export interface operations {
             content: {
                 "application/json": {
                     display_name: string;
+                    /** Format: email */
                     email: string;
                     motivation: string;
                     availability: string;
@@ -4533,6 +4535,7 @@ export interface operations {
                     kind: "student";
                 } | {
                     display_name: string;
+                    /** Format: email */
                     email: string;
                     motivation: string;
                     availability: string;

@@ -547,7 +547,7 @@ test('one newly registered learner completes the personalized learning workflow 
     );
     expect(lessons.items.filter((row) => row.enrollment_id === enrollment.id)).toHaveLength(1);
     const report = await get<Output<'/api/v1/reports/teaching-quality'>>(
-      teacher,
+      admin,
       '/reports/teaching-quality?teacher_id=' +
         manifest.accounts.teacher.id +
         '&from=' +
@@ -558,6 +558,18 @@ test('one newly registered learner completes the personalized learning workflow 
     expect(report.feedback_count).toBe(1);
     expect(report.insufficient_data).toBe(true);
     expect(report.average_satisfaction).toBeNull();
+    expect(
+      (
+        await teacher.request.get(
+          '/api/v1/reports/teaching-quality?teacher_id=' +
+            manifest.accounts.teacher.id +
+            '&from=' +
+            encodeURIComponent(midnight(day)) +
+            '&to=' +
+            encodeURIComponent(midnight(shiftDay(day, 1))),
+        )
+      ).status(),
+    ).toBe(422);
     expect(
       (
         await student.request.get('/api/v1/enrollments/' + enrollment.id + '/learning-history')

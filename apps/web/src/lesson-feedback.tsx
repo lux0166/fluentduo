@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { request, useAction, useLoad } from './api';
+import { request, timeoutSignal, useAction, useLoad } from './api';
 import type { Input, Lesson, Output } from './api';
 import { errorCode } from './copy';
 import { fullDay, timeLabel } from './dates';
@@ -141,7 +141,7 @@ function FeedbackForm({ lesson, saved }: { lesson: Lesson; saved: (feedback: Fee
   const locked = action.busy || Boolean(pending) || Boolean(closed) || Boolean(canonical);
   const deadline = new Date(Date.parse(lesson.ended_at!) + 30 * 86400000).toISOString();
   async function reconcile(body: Body, duplicate: boolean) {
-    const row = await readFeedback(lesson.id, AbortSignal.timeout(10_000));
+    const row = await readFeedback(lesson.id, timeoutSignal());
     if (row) {
       if (
         row.satisfaction === body.satisfaction &&

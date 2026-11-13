@@ -2,20 +2,14 @@ import { useState } from 'react';
 import { useParams } from 'react-router';
 import { getSubmission, request, useAction, useLoad } from './api';
 import type { Assignment, Input, Plan, Submission } from './api';
+import { skillNames } from './assessment-data';
 import { stageDate, stageNames } from './stage-data';
 import type { StageItem, StageReport } from './stage-data';
 import { errorCode, errorMessage } from './copy';
-import { fullDay, timeLabel } from './dates';
+import { calendarDate, fullDay, timeLabel } from './dates';
 import { Empty, Field, Heading, LoadState, Notice, TextLink } from './ui';
 
-const skills = { listening: 'Nghe', speaking: 'Nói', reading: 'Đọc', writing: 'Viết' };
 const targetScoreFormat = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 });
-const targetDateFormat = new Intl.DateTimeFormat('vi-VN', {
-  timeZone: 'Asia/Ho_Chi_Minh',
-  day: '2-digit',
-  month: '2-digit',
-  year: 'numeric',
-});
 
 export function PlanContent({
   plan,
@@ -80,7 +74,7 @@ export function PlanContent({
               <span className="tile-icon">{item.sequence_no}</span>
               <div className="row-copy">
                 <strong>{item.objective}</strong>
-                <span>{skills[item.skill]}</span>
+                <span>{skillNames[item.skill]}</span>
                 {state && (
                   <div className="stage-state">
                     <span className={'pill ' + (state.status === 'completed' ? 'positive' : '')}>
@@ -100,12 +94,7 @@ export function PlanContent({
                 {item.target_score !== null && (
                   <span>Điểm mục tiêu {targetScoreFormat.format(item.target_score)}/100</span>
                 )}
-                {item.target_date && (
-                  <span>
-                    Ngày dự kiến{' '}
-                    {targetDateFormat.format(new Date(item.target_date + 'T00:00:00+07:00'))}
-                  </span>
-                )}
+                {item.target_date && <span>Ngày dự kiến {calendarDate(item.target_date)}</span>}
                 {!item.target_date && <span>Chưa đặt ngày dự kiến</span>}
               </div>
               {state && updateStage && (

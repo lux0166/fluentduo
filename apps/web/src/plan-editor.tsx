@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { IconArrowDown, IconArrowUp, IconPlus, IconTrash } from '@tabler/icons-react';
-import { request, useAction } from './api';
+import { request, timeoutSignal, useAction } from './api';
 import type { Input, Plan } from './api';
 import { assessmentSkills, skillNames } from './assessment-data';
 import { errorCode } from './copy';
@@ -57,7 +57,7 @@ export function PlanEditor({
   }, [focusId]);
   async function loadPlans() {
     return request<Plan[]>('/enrollments/' + enrollmentId + '/learning-plans', {
-      signal: AbortSignal.timeout(10_000),
+      signal: timeoutSignal(),
     });
   }
   async function compareLatest() {

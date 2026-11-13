@@ -3,7 +3,12 @@ import { useSearchParams } from 'react-router';
 import { collectPages, request, useLoad } from './api';
 import type { Output, User } from './api';
 import { fullDay, timeLabel } from './dates';
-import { defaultHistoryRange, historyRange } from './history-data';
+import {
+  defaultHistoryRange,
+  defaultQualityMonth,
+  historyRange,
+  qualityMonthRange,
+} from './history-data';
 import { focusField } from './setup-forms';
 import {
   Empty,
@@ -22,12 +27,14 @@ const percent = new Intl.NumberFormat('vi-VN', { style: 'percent', maximumFracti
 export function TeachingQuality({ user }: { user: User }) {
   const [params, setParams] = useSearchParams();
   const [defaults] = useState(defaultHistoryRange);
+  const [defaultMonth] = useState(() => defaultQualityMonth());
   const admin = user.roles.includes('admin');
   const selected = params.get('giao-vien') ?? (admin ? '' : user.id);
   const from = params.get('tu') ?? defaults.from,
     to = params.get('den') ?? defaults.to;
-  const range = historyRange(from, to, 90);
-  const [values, setValues] = useState({ teacher: selected, from, to });
+  const month = params.get('thang') ?? defaultMonth;
+  const range = admin ? historyRange(from, to, 90) : qualityMonthRange(month);
+  const [values, setValues] = useState({ teacher: selected, from, to, month });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const visibility = useFormFocusVisibility();
   const target = useRef<HTMLHeadingElement>(null);
@@ -36,7 +43,7 @@ export function TeachingQuality({ user }: { user: User }) {
     admin ? collectPages<Teacher>('/users', { role: 'teacher' }, signal) : Promise.resolve([user]),
   );
   const { result, reload } = useLoad(
-    user.id + ':quality:' + selected + ':' + from + ':' + to,
+    user.id + ':quality:' + selected + ':' + (admin ? from + ':' + to : month),
     async (signal) => {
       if (!selected || range.error || !range.from || !range.to) return null;
       const query = new URLSearchParams({ teacher_id: selected, from: range.from, to: range.to });
@@ -44,8 +51,8 @@ export function TeachingQuality({ user }: { user: User }) {
     },
   );
   useEffect(() => {
-    setValues({ teacher: selected, from, to });
-  }, [selected, from, to]);
+    setValues({ teacher: selected, from, to, month });
+  }, [selected, from, to, month]);
   useEffect(() => {
     if (returnFocus.current && result.state !== 'loading') {
       target.current?.focus();
@@ -61,7 +68,11 @@ export function TeachingQuality({ user }: { user: User }) {
     <>
       <Heading
         title="Chất lượng giảng dạy"
-        description="Xem kết quả buổi học và phản hồi theo giáo viên, trong khoảng ngày bạn chọn."
+        description={
+          admin
+            ? 'Xem kết quả buổi học và phản hồi theo giáo viên, trong khoảng ngày bạn chọn.'
+            : 'Xem kết quả buổi học và phản hồi theo tháng dương lịch UTC đã chốt (sau khi kết thúc tháng hơn 30 ngày).'
+        }
       />
       <section className="panel" aria-label="Bộ lọc báo cáo">
         {teachers.result.state !== 'ready' ? (
@@ -77,62 +88,94 @@ export function TeachingQuality({ user }: { user: User }) {
             {...visibility}
             onSubmit={(event) => {
               event.preventDefault();
-              const checked = historyRange(values.from, values.to, 90);
               const invalid: Record<string, string> = {};
-              if (!values.teacher) invalid.teacher = 'Chọn giáo viên để xem báo cáo.';
-              if (!values.from) invalid.from = 'Chọn ngày bắt đầu.';
-              if (!values.to) invalid.to = 'Chọn ngày kết thúc.';
-              else if (checked.error && !invalid.from) invalid.to = checked.error;
+              if (admin) {
+                const checked = historyRange(values.from, values.to, 90);
+                if (!values.teacher) invalid.teacher = 'Chọn giáo viên để xem báo cáo.';
+                if (!values.from) invalid.from = 'Chọn ngày bắt đầu.';
+                if (!values.to) invalid.to = 'Chọn ngày kết thúc.';
+                else if (checked.error && !invalid.from) invalid.to = checked.error;
+              } else {
+                const checked = qualityMonthRange(values.month);
+                if (!values.month.trim()) invalid.month = 'Chọn tháng cần xem báo cáo.';
+                else if (checked.error) invalid.month = checked.error;
+              }
               setErrors(invalid);
               focusField('quality-', invalid);
               if (Object.keys(invalid).length) return;
               returnFocus.current = true;
-              const next = { 'giao-vien': values.teacher, tu: values.from, den: values.to };
-              if (values.teacher === selected && values.from === from && values.to === to) reload();
-              else setParams(next);
+              if (admin) {
+                const next = { 'giao-vien': values.teacher, tu: values.from, den: values.to };
+                if (values.teacher === selected && values.from === from && values.to === to)
+                  reload();
+                else setParams(next);
+              } else {
+                const next = { 'giao-vien': values.teacher || user.id, thang: values.month.trim() };
+                if (values.teacher === selected && values.month.trim() === month) reload();
+                else setParams(next);
+              }
             }}
           >
             <div className="quality-filters">
-              <Field id="quality-teacher" label="Giáo viên" error={errors.teacher}>
-                <select
-                  id="quality-teacher"
-                  value={values.teacher}
-                  onChange={(event) => setValues({ ...values, teacher: event.target.value })}
-                  aria-invalid={Boolean(errors.teacher)}
-                  aria-describedby={errors.teacher ? 'quality-teacher-error' : undefined}
-                >
-                  {admin && <option value="">Chọn giáo viên</option>}
-                  {values.teacher &&
-                    !teachers.result.data.some((row) => row.id === values.teacher) && (
-                      <option value={values.teacher}>Giáo viên trong đường dẫn</option>
-                    )}
-                  {teachers.result.data.map((row) => (
-                    <option key={row.id} value={row.id}>
-                      {row.display_name}
-                      {row.status === 'blocked' ? ' · Tài khoản đã khóa' : ''}
-                    </option>
-                  ))}
-                </select>
-              </Field>
-              {(['from', 'to'] as const).map((name) => (
-                <Field
-                  key={name}
-                  id={'quality-' + name}
-                  label={name === 'from' ? 'Từ ngày' : 'Đến ngày'}
-                  error={errors[name]}
-                >
-                  <input
+              {admin && (
+                <Field id="quality-teacher" label="Giáo viên" error={errors.teacher}>
+                  <select
+                    id="quality-teacher"
+                    value={values.teacher}
+                    onChange={(event) => setValues({ ...values, teacher: event.target.value })}
+                    aria-invalid={Boolean(errors.teacher)}
+                    aria-describedby={errors.teacher ? 'quality-teacher-error' : undefined}
+                  >
+                    <option value="">Chọn giáo viên</option>
+                    {values.teacher &&
+                      !teachers.result.data.some((row) => row.id === values.teacher) && (
+                        <option value={values.teacher}>Giáo viên trong đường dẫn</option>
+                      )}
+                    {teachers.result.data.map((row) => (
+                      <option key={row.id} value={row.id}>
+                        {row.display_name}
+                        {row.status === 'blocked' ? ' · Tài khoản đã khóa' : ''}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+              )}
+              {admin ? (
+                (['from', 'to'] as const).map((name) => (
+                  <Field
+                    key={name}
                     id={'quality-' + name}
-                    type="date"
-                    value={values[name]}
-                    onChange={(event) => setValues({ ...values, [name]: event.target.value })}
-                    aria-invalid={Boolean(errors[name])}
-                    aria-describedby={errors[name] ? 'quality-' + name + '-error' : undefined}
+                    label={name === 'from' ? 'Từ ngày' : 'Đến ngày'}
+                    error={errors[name]}
+                  >
+                    <input
+                      id={'quality-' + name}
+                      type="date"
+                      value={values[name]}
+                      onChange={(event) => setValues({ ...values, [name]: event.target.value })}
+                      aria-invalid={Boolean(errors[name])}
+                      aria-describedby={errors[name] ? 'quality-' + name + '-error' : undefined}
+                    />
+                  </Field>
+                ))
+              ) : (
+                <Field id="quality-month" label="Tháng (UTC)" error={errors.month}>
+                  <input
+                    id="quality-month"
+                    type="month"
+                    value={values.month}
+                    onChange={(event) => setValues({ ...values, month: event.target.value })}
+                    aria-invalid={Boolean(errors.month)}
+                    aria-describedby={errors.month ? 'quality-month-error' : undefined}
                   />
                 </Field>
-              ))}
+              )}
             </div>
-            <p className="muted">Tối đa 90 ngày, tính cả ngày bắt đầu và kết thúc. Giờ Việt Nam.</p>
+            <p className="muted">
+              {admin
+                ? 'Tối đa 90 ngày, tính cả ngày bắt đầu và kết thúc. Giờ Việt Nam.'
+                : 'Giáo viên xem từng tháng dương lịch UTC sau khi kết thúc tháng hơn 30 ngày. Số liệu phản hồi hiển thị khi có ít nhất 3 học viên khác nhau gửi phản hồi.'}
+            </p>
             <div className="form-actions">
               <button className="button primary" disabled={result.state === 'loading'}>
                 {result.state === 'loading' ? 'Đang tải…' : 'Xem báo cáo'}
@@ -166,13 +209,23 @@ export function TeachingQuality({ user }: { user: User }) {
             })}
           />
         ) : (
-          result.data && <ReportContent report={result.data} name={chosen?.display_name} />
+          result.data && (
+            <ReportContent report={result.data} name={chosen?.display_name} admin={admin} />
+          )
         )}
       </section>
     </>
   );
 }
-function ReportContent({ report, name }: { report: Report; name: string | undefined }) {
+function ReportContent({
+  report,
+  name,
+  admin,
+}: {
+  report: Report;
+  name: string | undefined;
+  admin: boolean;
+}) {
   const ended = Object.values(report.lessons).some((value) => value > 0);
   return (
     <>
@@ -219,7 +272,11 @@ function ReportContent({ report, name }: { report: Report; name: string | undefi
         </div>
         <div>
           <dt>Phản hồi đã nhận</dt>
-          <dd>{number.format(report.feedback_count)}</dd>
+          <dd>
+            {report.feedback_count === null
+              ? 'Ẩn (chưa đủ ' + report.minimum_feedback_count + ' học viên)'
+              : number.format(report.feedback_count)}
+          </dd>
         </div>
         <div>
           <dt>Tỷ lệ phản hồi</dt>
@@ -235,7 +292,9 @@ function ReportContent({ report, name }: { report: Report; name: string | undefi
       {report.insufficient_data ? (
         <p className="quality-info">
           Chưa đủ phản hồi để hiển thị điểm trung bình. Cần ít nhất {report.minimum_feedback_count}{' '}
-          phản hồi trong khoảng đã chọn.
+          {admin
+            ? 'phản hồi trong khoảng đã chọn.'
+            : 'học viên khác nhau gửi phản hồi trong tháng.'}
         </p>
       ) : (
         <dl className="quality-stats">

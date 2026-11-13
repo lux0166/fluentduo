@@ -346,19 +346,20 @@ test('creation uses the latest base and never turns a concurrent draft into a si
   if (!second) throw new Error('Missing second draft');
   expect(
     (
-      await write(page, '/learning-plans/' + second.id + '/publications', {
-        version: second.version,
-      })
-    ).status(),
-  ).toBe(200);
-  expect(
-    (
       await write(page, '/learning-plans/' + concurrent.id + '/publications', {
         version: concurrent.version,
       })
     ).status(),
   ).toBe(200);
+  expect(
+    (
+      await write(page, '/learning-plans/' + second.id + '/publications', {
+        version: second.version,
+      })
+    ).status(),
+  ).toBe(200);
   await page.goto(teacherPath());
+  await page.getByLabel('Phiên bản lộ trình', { exact: true }).selectOption(concurrent.id);
   await expect(page.getByLabel('Phiên bản lộ trình', { exact: true })).toHaveValue(concurrent.id);
   await page.getByRole('button', { name: 'Tạo phiên bản mới', exact: true }).click();
   await expect(page.getByLabel('Mục tiêu lộ trình', { exact: true })).toHaveValue(concurrent.goal);

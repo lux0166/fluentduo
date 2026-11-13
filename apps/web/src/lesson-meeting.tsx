@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { request, useAction } from './api';
+import { request, timeoutSignal, useAction } from './api';
 import type { Lesson } from './api';
 import { errorCode } from './copy';
 import { focusField, serverFields, uncertainWrite } from './setup-forms';
@@ -25,7 +25,7 @@ export function MeetingForm({
   const action = useAction();
   async function readLatest() {
     const row = await request<Lesson>('/lessons/' + lesson.id, {
-      signal: AbortSignal.timeout(10_000),
+      signal: timeoutSignal(),
     });
     setLatest(row);
     return row;

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ApiError, collectPages, request, useLoad } from './api';
+import { ApiError, collectPages, request, timeoutSignal, useLoad } from './api';
 import type { Enrollment, Input, Output } from './api';
 import { errorCode, errorMessage } from './copy';
 import { focusField, serverFields } from './setup-forms';
@@ -142,7 +142,7 @@ function EnrollmentEdit({
   const teachers = options.result.state === 'ready' ? options.result.data : [];
   const edit = useRecordEdit<Enrollment, Body>({
     read: async () => {
-      const row = await readEnrollment(enrollment, AbortSignal.timeout(10_000));
+      const row = await readEnrollment(enrollment, timeoutSignal());
       return row;
     },
     write: (body) =>

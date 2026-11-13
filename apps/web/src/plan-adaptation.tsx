@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { request, useAction } from './api';
+import { request, timeoutSignal, useAction } from './api';
 import type { Input, Plan } from './api';
 import { errorCode } from './copy';
 import {
@@ -46,10 +46,10 @@ export function PlanAdaptation({
   async function readCurrent() {
     const [progress, plans] = await Promise.all([
       request<StageReport>('/learning-plans/' + plan.id + '/stage-progress', {
-        signal: AbortSignal.timeout(10_000),
+        signal: timeoutSignal(),
       }),
       request<Plan[]>('/enrollments/' + plan.enrollment_id + '/learning-plans', {
-        signal: AbortSignal.timeout(10_000),
+        signal: timeoutSignal(),
       }),
     ]);
     setReport(progress);

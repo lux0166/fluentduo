@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { request, useAction } from './api';
+import { request, timeoutSignal, useAction } from './api';
 import type { Input } from './api';
 import { readAccount } from './accounts-data';
 import type { Account } from './accounts-data';
 import { AccountSummary } from './account-summary';
 import { errorCode, errorMessage } from './copy';
-import { focusField, serverFields, uncertainWrite } from './setup-forms';
+import { focusField, serverFields, uncertainWrite, validPassword } from './setup-forms';
 import { Field, Modal, Notice, useFormFocusVisibility } from './ui';
 const messages = {
   temporary_password: 'Nhập mật khẩu tạm từ 12 đến 128 ký tự.',
@@ -65,8 +65,7 @@ export function AccountReset({
           event.preventDefault();
           if (locked) return;
           const invalid: Record<string, string> = {};
-          if (password.length < 12 || password.length > 128)
-            invalid.temporary_password = messages.temporary_password;
+          if (!validPassword(password)) invalid.temporary_password = messages.temporary_password;
           if (!reason.trim() || reason.trim().length > 500) invalid.reason = messages.reason;
           setErrors(invalid);
           focusField('account-reset-', invalid);
@@ -208,7 +207,7 @@ export function AccountReset({
               disabled={action.busy}
               onClick={() =>
                 void action.run(async () => {
-                  const current = await readAccount(row.id, AbortSignal.timeout(10_000));
+                  const current = await readAccount(row.id, timeoutSignal());
                   if (mounted.current) setLatest(current);
                 })
               }

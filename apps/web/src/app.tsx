@@ -4,6 +4,7 @@ import { IconArrowRight, IconEye, IconEyeOff } from '@tabler/icons-react';
 import { ApiError, clearSessionToken, login, request, useAction, useLoad } from './api';
 import type { User } from './api';
 import { errorCode, errorMessage, roles } from './copy';
+import { validPassword } from './setup-forms';
 import { Brand, Empty, Field, Heading, LoadState, Notice, Shell } from './ui';
 import { WorkspaceArea } from './workspace-area';
 import { Landing } from './landing';
@@ -69,6 +70,11 @@ function AuthPage({
             const newPassword = String(values.get('new_password') ?? '');
             setCurrentError('');
             setNewError('');
+            if (change && !validPassword(newPassword)) {
+              setNewError('Nhập mật khẩu mới từ 12 đến 128 ký tự, không chỉ gồm khoảng trắng.');
+              event.currentTarget.querySelector<HTMLInputElement>('#new-password')?.focus();
+              return;
+            }
             void action.run(
               async () => {
                 if (change) {

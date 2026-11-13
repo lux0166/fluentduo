@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { request, useAction, useLoad } from './api';
+import { request, timeoutSignal, useAction, useLoad } from './api';
 import type { Input, Lesson, Output } from './api';
 import { errorCode, errorMessage } from './copy';
 import { fullDay, timeLabel } from './dates';
@@ -54,9 +54,7 @@ function CompletionFields({
     [latest, setLatest] = useState<Lesson>();
   const action = useAction();
   async function readLatest() {
-    setLatest(
-      await request<Lesson>('/lessons/' + lesson.id, { signal: AbortSignal.timeout(10_000) }),
-    );
+    setLatest(await request<Lesson>('/lessons/' + lesson.id, { signal: timeoutSignal() }));
   }
   return (
     <Modal

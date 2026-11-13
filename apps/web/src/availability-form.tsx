@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { collectPages, request, useAction } from './api';
+import { collectPages, request, timeoutSignal, useAction } from './api';
 import {
   availabilityFields,
   availabilityInput,
@@ -40,7 +40,7 @@ export function AvailabilityForm({
     try {
       setLatest(
         await request<Availability>('/teacher-availabilities/' + initial.id, {
-          signal: AbortSignal.timeout(10_000),
+          signal: timeoutSignal(),
         }),
       );
     } catch (error) {
@@ -52,13 +52,13 @@ export function AvailabilityForm({
     const rows = initial
       ? [
           await request<Availability>('/teacher-availabilities/' + initial.id, {
-            signal: AbortSignal.timeout(10_000),
+            signal: timeoutSignal(),
           }),
         ]
       : await collectPages<Availability>(
           '/teacher-availabilities',
           { teacher_id: teacherId, from: body.starts_at, to: body.ends_at },
-          AbortSignal.timeout(10_000),
+          timeoutSignal(),
         );
     const candidates = rows.filter(
       (row) =>

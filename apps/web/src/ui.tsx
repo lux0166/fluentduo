@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useId, useRef } from 'react';
 import type { FocusEvent, ReactNode } from 'react';
 import {
   IconArrowRight,
@@ -318,11 +318,12 @@ export function Modal({
       if (previousFocus?.isConnected) previousFocus.focus({ preventScroll: true });
     };
   }, [initialFocusId]);
+  const titleId = useId();
   return (
     <dialog
       ref={ref}
       className="modal"
-      aria-labelledby="modal-title"
+      aria-labelledby={titleId}
       onCancel={(event) => {
         event.preventDefault();
         if (!busy) close();
@@ -333,7 +334,7 @@ export function Modal({
     >
       <div className="modal-inner">
         <header>
-          <h2 id="modal-title">{title}</h2>
+          <h2 id={titleId}>{title}</h2>
           <button
             type="button"
             className="icon-button"

@@ -63,3 +63,29 @@ test('HTTP validation preserves numeric array positions and existing business er
   assert.equal(Object.hasOwn(objectBody(denied.body), 'errors'), false);
   problemOutput.parse(denied.body);
 });
+
+test('HTTP endpoints reject unknown query params, reject whitespace passwords and normalize padded emails', async () => {
+  const admin = await ctx.client(await ctx.actor('admin'));
+  const unknownQuery = await admin.request('GET', '/api/v1/courses?unknown=1');
+  assert.equal(unknownQuery.status, 422);
+  assert.equal(problemOutput.parse(unknownQuery.body).code, 'VALIDATION_FAILED');
+  const blankPassword = await admin.request('POST', '/api/v1/users', {
+    email: `valid-${randomUUID()}@example.invalid`,
+    display_name: 'Valid User',
+    roles: ['student'],
+    temporary_password: '            ',
+  });
+  assert.equal(blankPassword.status, 422);
+  assert.deepEqual(problemOutput.parse(blankPassword.body).errors, [
+    { path: ['temporary_password'], code: 'INVALID_INPUT' },
+  ]);
+  const rawEmail = `  Trim.Me-${randomUUID()}@Example.INVALID  `;
+  const created = await admin.request('POST', '/api/v1/users', {
+    email: rawEmail,
+    display_name: 'Trimmed Email User',
+    roles: ['student'],
+    temporary_password: 'valid-password-12345',
+  });
+  assert.equal(created.status, 201);
+  assert.equal(objectBody(created.body).email, rawEmail.trim().toLowerCase());
+});

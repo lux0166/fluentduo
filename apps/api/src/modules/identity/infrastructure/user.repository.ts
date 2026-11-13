@@ -83,6 +83,14 @@ export class UserRepository {
       displayName,
     ]);
   }
+  async hasOtherActiveAdmin(sql: SqlClient, userId: string): Promise<boolean> {
+    const other = await sql.query(
+      `SELECT 1 FROM user_roles r JOIN users u ON u.id=r.user_id
+       WHERE r.role='admin' AND u.status='active' AND u.id<>$1 LIMIT 1`,
+      [userId],
+    );
+    return other.rowCount === 1;
+  }
   async password(tx: SqlClient, userId: string, hash: string, mustChange: boolean): Promise<void> {
     await tx.query(
       'UPDATE users SET password_hash=$2,must_change_password=$3,version=version+1 WHERE id=$1',

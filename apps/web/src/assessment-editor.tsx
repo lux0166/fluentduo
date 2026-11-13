@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ApiError, request, useAction } from './api';
+import { ApiError, request, timeoutSignal, useAction } from './api';
 import type { Input } from './api';
 import { assessmentSkills, loadAssessments, skillNames } from './assessment-data';
 import type { Assessment, Skill } from './assessment-data';
@@ -65,7 +65,7 @@ export function AssessmentEditor({
   }
 
   async function reconcile(attempt: NonNullable<typeof pending>) {
-    const rows = await loadAssessments(enrollmentId, AbortSignal.timeout(10_000));
+    const rows = await loadAssessments(enrollmentId, timeoutSignal());
     setMatches(
       rows.filter((row) => {
         const candidate =
@@ -153,7 +153,7 @@ export function AssessmentEditor({
           void action.run(async () => {
             try {
               if (!initial || correction)
-                before = (await loadAssessments(enrollmentId, AbortSignal.timeout(10_000))).map(
+                before = (await loadAssessments(enrollmentId, timeoutSignal())).map(
                   (row) => row.id,
                 );
               sent = true;

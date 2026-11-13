@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
-import { collectPages, request, useAction, useLoad } from './api';
+import { collectPages, request, timeoutSignal, useAction, useLoad } from './api';
 import type { Enrollment, Input, Output } from './api';
 import type { Course } from './courses';
 import { loadTeachers } from './enrollments';
@@ -43,7 +43,7 @@ export function EnrollmentSetup() {
     const rows = await collectPages<Enrollment>(
       '/enrollments',
       { student_id: attempt.body.student_id },
-      AbortSignal.timeout(10_000),
+      timeoutSignal(),
     );
     setPending({
       ...attempt,
@@ -147,7 +147,7 @@ export function EnrollmentSetup() {
                         await collectPages<Enrollment>(
                           '/enrollments',
                           { student_id: body.student_id },
-                          AbortSignal.timeout(10_000),
+                          timeoutSignal(),
                         )
                       ).map((row) => row.id);
                       sent = true;

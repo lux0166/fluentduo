@@ -8,7 +8,7 @@ import { isAdmin } from '../../shared/authorization/actor';
 import { Pagination } from '../../shared/database/pagination';
 import { AppError, checkVersion, required } from '../../shared/errors/app-error';
 import { appendAudit } from '../audit/audit.public';
-import { ENROLLMENT_COLUMNS, enrollmentFor } from './academics.public';
+import { ENROLLMENT_COLUMNS } from './academics.public';
 import type { Enrollment } from './academics.public';
 import type {
   courseInput,
@@ -77,20 +77,24 @@ export class AcademicsRepository {
     ).rows;
     return this.pages.page(rows, input.limit, scope);
   }
+  async isActiveTeacher(sql: SqlClient, teacherId: string): Promise<boolean> {
+    const teacher = await sql.query(
+      `SELECT p.user_id FROM teacher_profiles p JOIN users u ON p.user_id=u.id WHERE p.user_id=$1 AND u.status='active'`,
+      [teacherId],
+    );
+    return teacher.rowCount === 1;
+  }
   async createEnrollment(
     tx: SqlClient,
     actor: Actor,
     input: z.infer<typeof enrollmentInput>,
   ): Promise<Enrollment> {
-    const eligible = await tx.query(
-      `SELECT p.user_id FROM teacher_profiles p JOIN users u ON u.id=p.user_id WHERE p.user_id=$1 AND u.status='active'`,
-      [input.mentor_id],
-    );
+    if (!(await this.isActiveTeacher(tx, input.mentor_id))) throw new AppError(404, 'NOT_FOUND');
     const student = await tx.query(
       `SELECT p.user_id FROM student_profiles p JOIN users u ON u.id=p.user_id WHERE p.user_id=$1 AND u.status='active'`,
       [input.student_id],
     );
-    if (!eligible.rowCount || !student.rowCount) throw new AppError(404, 'NOT_FOUND');
+    if (!student.rowCount) throw new AppError(404, 'NOT_FOUND');
     const course = required(
       (
         await tx.query<Course>(
@@ -139,48 +143,31 @@ export class AcademicsRepository {
     ).rows;
     return this.pages.page(rows, input.limit, scope);
   }
-  async patchEnrollment(
-    tx: SqlClient,
-    actor: Actor,
-    enrollmentId: string,
-    input: z.infer<typeof enrollmentPatch>,
-  ) {
-    const row = await enrollmentFor(tx, actor, enrollmentId, 'read', true);
-    checkVersion(row.version, input.version);
-    if (input.status === 'closed') {
-      const active = await tx.query(
-        `SELECT id FROM lessons WHERE enrollment_id=$1 AND status='scheduled' LIMIT 1`,
-        [row.id],
-      );
-      const credit = required(
-        (
-          await tx.query<{ reserved: number }>(
-            `SELECT COALESCE(SUM(reserved_delta),0)::int AS reserved FROM credit_entries WHERE enrollment_id=$1`,
-            [row.id],
-          )
-        ).rows[0],
-      );
-      if (active.rowCount || credit.reserved !== 0) throw new AppError(409, 'ACTIVE_LESSONS');
-    }
-    if (input.mentor_id) {
-      const mentor = await tx.query(
-        `SELECT p.user_id FROM teacher_profiles p JOIN users u ON p.user_id=u.id WHERE p.user_id=$1 AND u.status='active'`,
-        [input.mentor_id],
-      );
-      if (!mentor.rowCount) throw new AppError(404, 'NOT_FOUND');
-    }
-    const updated = required(
+  async hasOutstandingLessons(sql: SqlClient, enrollmentId: string): Promise<boolean> {
+    const row = required(
       (
-        await tx.query<Enrollment>(
-          `UPDATE enrollments SET status=COALESCE($2,status),mentor_id=COALESCE($3,mentor_id),version=version+1 WHERE id=$1 RETURNING ${ENROLLMENT_COLUMNS}`,
-          [row.id, input.status ?? null, input.mentor_id ?? null],
+        await sql.query<{ outstanding: boolean }>(
+          `SELECT EXISTS(SELECT 1 FROM lessons WHERE enrollment_id=$1 AND status='scheduled')
+           OR (SELECT COALESCE(SUM(reserved_delta),0) FROM credit_entries WHERE enrollment_id=$1) <> 0 AS outstanding`,
+          [enrollmentId],
         )
       ).rows[0],
     );
-    await appendAudit(tx, actor, 'enrollment.updated', 'enrollment', row.id, {
-      reason: input.reason,
-    });
-    return updated;
+    return row.outstanding;
+  }
+  async updateEnrollment(
+    tx: SqlClient,
+    enrollmentId: string,
+    input: z.infer<typeof enrollmentPatch>,
+  ) {
+    return required(
+      (
+        await tx.query<Enrollment>(
+          `UPDATE enrollments SET status=COALESCE($2,status),mentor_id=COALESCE($3,mentor_id),version=version+1 WHERE id=$1 RETURNING ${ENROLLMENT_COLUMNS}`,
+          [enrollmentId, input.status ?? null, input.mentor_id ?? null],
+        )
+      ).rows[0],
+    );
   }
   async student(sql: SqlClient, actor: Actor, studentId: string, lock = false): Promise<Profile> {
     const allowed =

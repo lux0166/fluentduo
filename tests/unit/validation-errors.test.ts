@@ -2,7 +2,8 @@ import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { z } from 'zod';
-import { parse } from '../../apps/api/src/bootstrap/input';
+import { emailInput, httpsPublicUrl, newPassword, parse } from '../../apps/api/src/bootstrap/input';
+import { studentPatch } from '../../apps/api/src/modules/academics/academics.dto';
 import { AppError } from '../../apps/api/src/shared/errors/app-error';
 
 test('validation reports stable codes and exact nested field paths without submitted values', () => {
@@ -77,4 +78,28 @@ test('validation bounds issue count while preserving the first failing array pos
       return true;
     },
   );
+});
+
+test('shared validators trim emails, reject whitespace passwords, strip credentialed URLs and clear blank contacts', () => {
+  assert.equal(parse(emailInput, '  User.Name@Example.COM  '), 'user.name@example.com');
+  assert.throws(
+    () => parse(newPassword, '            '),
+    (error: unknown) => {
+      assert.ok(error instanceof AppError);
+      assert.equal(error.code, 'VALIDATION_FAILED');
+      return true;
+    },
+  );
+  assert.equal(parse(newPassword, 'my passphrase 123'), 'my passphrase 123');
+  assert.throws(() => parse(httpsPublicUrl, 'http://example.com/cv'));
+  assert.throws(() => parse(httpsPublicUrl, 'https://user:pass@example.com/cv'));
+  assert.equal(parse(httpsPublicUrl, 'https://example.com/cv'), 'https://example.com/cv');
+  assert.deepEqual(parse(studentPatch, { version: 1, contact: '   ' }), {
+    version: 1,
+    contact: null,
+  });
+  assert.deepEqual(parse(studentPatch, { version: 1, contact: ' 0901234567 ' }), {
+    version: 1,
+    contact: '0901234567',
+  });
 });

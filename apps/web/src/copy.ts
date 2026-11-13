@@ -46,6 +46,7 @@ const errors: Record<string, string> = {
   ALREADY_SUPERSEDED: 'Đã có bản điều chỉnh cho kết quả này. Hãy kiểm tra danh sách đánh giá.',
   INVALID_REPORT_WINDOW:
     'Chọn khoảng không quá 90 ngày, với ngày kết thúc cùng hoặc sau ngày bắt đầu.',
+  REPORT_NOT_FINAL: 'Báo cáo tháng này chưa thể xem vì cần đợi hơn 30 ngày sau khi kết thúc tháng.',
 };
 
 export function errorCode(error: unknown) {

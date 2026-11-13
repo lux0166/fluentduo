@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { request, useAction, useLoad } from './api';
+import { request, timeoutSignal, useAction, useLoad } from './api';
 import type { Input, Plan } from './api';
 import { errorCode } from './copy';
 import { PlanContent } from './learning';
@@ -164,7 +164,7 @@ function StageForm({
     [choice, setChoice] = useState('');
   const action = useAction();
   async function compareLatest() {
-    const report = await loadStageReport(plan.id, AbortSignal.timeout(10_000));
+    const report = await loadStageReport(plan.id, timeoutSignal());
     const row = report.items.find((item) => item.item_id === initial.item_id);
     setLatest(row);
     return row;

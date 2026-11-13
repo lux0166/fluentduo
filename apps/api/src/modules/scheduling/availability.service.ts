@@ -7,7 +7,7 @@ import type { Actor } from '../../shared/authorization/actor';
 import { isAdmin, requireRole } from '../../shared/authorization/actor';
 import { AppError, checkVersion, required } from '../../shared/errors/app-error';
 import { AvailabilityRepository } from './availability.repository';
-import { MAX_ADVANCE_MS, MIN_ADVANCE_MS } from './scheduling.policy';
+import { LESSON_MS, MAX_ADVANCE_MS, MIN_ADVANCE_MS } from './scheduling.policy';
 import type {
   availabilityInput,
   availabilityPatch,
@@ -23,17 +23,17 @@ export class AvailabilityService {
     @Inject(AvailabilityRepository) private readonly repo: AvailabilityRepository,
     @Inject(Pagination) private readonly pages: Pagination,
   ) {}
-  private range(from: string, to: string): [Date, Date] {
+  private range(from: string, to: string, minMs = 1): [Date, Date] {
     const start = new Date(from),
       end = new Date(to);
-    if (end <= start || end.getTime() - start.getTime() > MAX_ADVANCE_MS)
-      throw new AppError(422, 'INVALID_TIME_RANGE');
+    const span = end.getTime() - start.getTime();
+    if (span < minMs || span > MAX_ADVANCE_MS) throw new AppError(422, 'INVALID_TIME_RANGE');
     return [start, end];
   }
-  create(actor: Actor, input: z.infer<typeof availabilityInput>) {
+  async create(actor: Actor, input: z.infer<typeof availabilityInput>) {
     requireRole(actor, 'admin', 'teacher');
     if (!isAdmin(actor) && actor.id !== input.teacher_id) throw new AppError(404, 'NOT_FOUND');
-    const [start, end] = this.range(input.starts_at, input.ends_at);
+    const [start, end] = this.range(input.starts_at, input.ends_at, LESSON_MS);
     return this.db.transaction((tx) => this.repo.create(tx, actor, input.teacher_id, start, end));
   }
   async get(actor: Actor, id: string) {
@@ -73,9 +73,9 @@ export class AvailabilityService {
       })),
     };
   }
-  patch(actor: Actor, id: string, input: z.infer<typeof availabilityPatch>) {
+  async patch(actor: Actor, id: string, input: z.infer<typeof availabilityPatch>) {
     requireRole(actor, 'admin', 'teacher');
-    const [start, end] = this.range(input.starts_at, input.ends_at);
+    const [start, end] = this.range(input.starts_at, input.ends_at, LESSON_MS);
     return this.db.transaction(async (tx) => {
       const row = await this.repo.lock(tx, id);
       this.repo.assertOwner(actor, row);
@@ -83,7 +83,7 @@ export class AvailabilityService {
       return this.repo.patch(tx, actor, row, start, end);
     });
   }
-  remove(actor: Actor, id: string, version: number) {
+  async remove(actor: Actor, id: string, version: number) {
     requireRole(actor, 'admin', 'teacher');
     return this.db.transaction(async (tx) => {
       const row = await this.repo.lock(tx, id);
@@ -92,7 +92,7 @@ export class AvailabilityService {
       await this.repo.remove(tx, actor, row);
     });
   }
-  slots(actor: Actor, input: z.infer<typeof slotQuery>) {
+  async slots(actor: Actor, input: z.infer<typeof slotQuery>) {
     const [start, end] = this.range(input.from, input.to);
     const now = this.clock.now();
     return this.repo.slots(

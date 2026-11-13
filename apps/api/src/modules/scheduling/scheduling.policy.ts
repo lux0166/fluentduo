@@ -9,6 +9,19 @@ export function checkBookingTime(start: Date, now: Date): void {
   if (delta < MIN_ADVANCE_MS || delta > MAX_ADVANCE_MS)
     throw new AppError(422, 'INVALID_BOOKING_TIME');
 }
+export function checkAvailabilitySlot(
+  start: Date,
+  end: Date,
+  windowStart: Date,
+  windowEnd: Date,
+): void {
+  if (
+    start < windowStart ||
+    end > windowEnd ||
+    (start.getTime() - windowStart.getTime()) % LESSON_MS !== 0
+  )
+    throw new AppError(422, 'OUTSIDE_AVAILABILITY');
+}
 export function cancellationKind(
   studentAction: boolean,
   start: Date,

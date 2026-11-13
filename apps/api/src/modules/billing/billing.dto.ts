@@ -10,4 +10,4 @@ export const paymentInput = z
   })
   .strict();
 export const paymentAction = z.object({ version, reason: text(1000) }).strict();
-export const paymentQuery = pageInput.extend({ enrollment_id: id.optional() });
+export const paymentQuery = pageInput.extend({ enrollment_id: id.optional() }).strict();

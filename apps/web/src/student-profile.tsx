@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { request, useLoad } from './api';
+import { request, timeoutSignal, useLoad } from './api';
 import type { Input, Output } from './api';
 import { errorMessage } from './copy';
 import { focusField, serverFields } from './setup-forms';
@@ -137,7 +137,7 @@ function ProfileEdit({
   const edit = useRecordEdit<StudentProfileRecord, Body>({
     read: async () => {
       const row = await request<StudentProfileRecord>('/students/' + profile.user_id, {
-        signal: AbortSignal.timeout(10_000),
+        signal: timeoutSignal(),
       });
       return row;
     },

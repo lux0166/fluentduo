@@ -5,6 +5,7 @@ import { collectPages, request, useAction, useLoad } from './api';
 import type { Input, Output } from './api';
 import { errorCode } from './copy';
 import { fullDay } from './dates';
+import { validPassword } from './setup-forms';
 import { Empty, Field, Heading, LoadState, Modal, Notice } from './ui';
 import './registration.css';
 
@@ -24,6 +25,7 @@ export function AdmissionsAdmin() {
     'needs_information',
   );
   const [note, setNote] = useState('');
+  const [passwordError, setPasswordError] = useState('');
   const [message, setMessage] = useState('');
   const [acceptedStudent, setAcceptedStudent] = useState<string>();
   const action = useAction();
@@ -171,6 +173,7 @@ export function AdmissionsAdmin() {
                   onClick={() => {
                     action.clearError();
                     setNote('');
+                    setPasswordError('');
                     setDecision('needs_information');
                     setSelected(item);
                   }}
@@ -200,13 +203,24 @@ export function AdmissionsAdmin() {
               onSubmit={(event) => {
                 event.preventDefault();
                 const fields = new FormData(event.currentTarget);
+                const temporaryPassword = String(fields.get('temporary_password') ?? '');
+                setPasswordError('');
+                if (decision === 'accepted' && !validPassword(temporaryPassword)) {
+                  setPasswordError(
+                    'Nhập mật khẩu tạm từ 12 đến 128 ký tự, không chỉ gồm khoảng trắng.',
+                  );
+                  event.currentTarget
+                    .querySelector<HTMLInputElement>('#temporary-password')
+                    ?.focus();
+                  return;
+                }
                 const body: Input<'/api/v1/admissions/{id}/decisions'> =
                   decision === 'accepted'
                     ? {
                         status: decision,
                         version: selected.version,
                         note: note.trim(),
-                        temporary_password: String(fields.get('temporary_password')),
+                        temporary_password: temporaryPassword,
                       }
                     : { status: decision, version: selected.version, note: note.trim() };
                 void action.run(async () => {
@@ -252,7 +266,10 @@ export function AdmissionsAdmin() {
                 <select
                   id="admission-decision"
                   value={decision}
-                  onChange={(event) => setDecision(event.target.value as typeof decision)}
+                  onChange={(event) => {
+                    setPasswordError('');
+                    setDecision(event.target.value as typeof decision);
+                  }}
                   disabled={
                     action.busy || selected.status === 'accepted' || selected.status === 'rejected'
                   }
@@ -292,7 +309,8 @@ export function AdmissionsAdmin() {
                   <Field
                     id="temporary-password"
                     label="Mật khẩu tạm"
-                    help="Dùng từ 12 đến 128 ký tự. Cung cấp riêng cho người đã được xác minh."
+                    help="Dùng từ 12 đến 128 ký tự."
+                    error={passwordError}
                   >
                     <input
                       id="temporary-password"
@@ -303,6 +321,11 @@ export function AdmissionsAdmin() {
                       maxLength={128}
                       required
                       disabled={action.busy}
+                      aria-invalid={Boolean(passwordError)}
+                      aria-describedby={
+                        passwordError ? 'temporary-password-error' : 'temporary-password-help'
+                      }
+                      onChange={() => setPasswordError('')}
                     />
                   </Field>
                 </>

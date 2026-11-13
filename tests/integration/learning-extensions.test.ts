@@ -446,7 +446,7 @@ test('post-lesson survey is student-only and single-submit; quality reports dist
         409,
       );
     const reportPath = `/api/v1/reports/teaching-quality?teacher_id=${mentor.id}&from=2026-10-24T00:00:00Z&to=2026-10-25T00:00:00Z`;
-    const sparse = await m.request('GET', reportPath);
+    const sparse = await a.request('GET', reportPath);
     assert.equal(sparse.status, 200, JSON.stringify(sparse.body));
     assert.deepEqual(objectBody(sparse.body).lessons, {
       completed: 3,
@@ -490,7 +490,7 @@ test('post-lesson survey is student-only and single-submit; quality reports dist
     assert.equal(zero.status, 200);
     assert.equal(objectBody(zero.body).completion_rate, null);
     assert.equal(objectBody(zero.body).feedback_rate, null);
-    ctx.clock.instant = new Date('2026-12-01T00:00:00Z');
+    ctx.clock.instant = new Date('2026-12-01T00:00:00.001Z');
     const renewed = await ctx.client(student);
     const more = await ctx.fixtures.query<{ id: string }>(
       'SELECT id FROM lessons WHERE enrollment_id=$1 AND status=$2 LIMIT 1',
@@ -504,6 +504,82 @@ test('post-lesson survey is student-only and single-submit; quality reports dist
     });
     assert.equal(expired.status, 409);
     assert.equal(objectBody(expired.body).code, 'FEEDBACK_WINDOW_CLOSED');
+    const teacher = await ctx.client(mentor);
+    const privateMonth = await teacher.request(
+      'GET',
+      `/api/v1/reports/teaching-quality?teacher_id=${mentor.id}&from=2026-10-01T00:00:00Z&to=2026-11-01T00:00:00Z`,
+    );
+    assert.equal(privateMonth.status, 200);
+    assert.equal(objectBody(privateMonth.body).insufficient_data, true);
+    assert.equal(objectBody(privateMonth.body).feedback_count, null);
+    assert.equal(objectBody(privateMonth.body).feedback_rate, null);
+    assert.equal(objectBody(privateMonth.body).average_satisfaction, null);
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('teachers can read only finalized calendar months and cannot difference overlapping reports', async (t) => {
+  const { ctx, mentor, m, enrollmentId } = await fixture();
+  try {
+    const path = `/api/v1/reports/teaching-quality?teacher_id=${mentor.id}`;
+    const october = `${path}&from=2026-10-01T00:00:00Z&to=2026-11-01T00:00:00Z`;
+    await t.test('an overlapping custom range is rejected', async () => {
+      const response = await m.request(
+        'GET',
+        `${path}&from=2026-10-01T00:00:00Z&to=2026-10-31T00:00:00Z`,
+      );
+      assert.equal(response.status, 422);
+      assert.equal(objectBody(response.body).code, 'INVALID_REPORT_WINDOW');
+    });
+    await t.test('the feedback collection period must finish first', async () => {
+      const response = await m.request('GET', october);
+      assert.equal(response.status, 409);
+      assert.equal(objectBody(response.body).code, 'REPORT_NOT_FINAL');
+    });
+    const slot = randomUUID();
+    await ctx.fixtures.query(
+      "INSERT INTO teacher_availabilities(id,teacher_id,starts_at,ends_at) VALUES($1,$2,'2026-10-24 00:00Z','2026-10-25 00:00Z')",
+      [slot, mentor.id],
+    );
+    const lateLesson = randomUUID();
+    for (const [index, score] of [2, 3, 4, 5].entries()) {
+      const student = await ctx.actor('student');
+      const id = randomUUID();
+      await ctx.fixtures.query(
+        `INSERT INTO enrollments(id,student_id,mentor_id,course_id,course_title_snapshot,package_units_snapshot,agreed_price_vnd)
+         SELECT $1,$2,mentor_id,course_id,course_title_snapshot,package_units_snapshot,agreed_price_vnd FROM enrollments WHERE id=$3`,
+        [id, student.id, enrollmentId],
+      );
+      const late = index === 3;
+      const lesson = late ? lateLesson : randomUUID();
+      const start = `2026-10-24T0${index + 2}:00:00Z`;
+      await ctx.fixtures.query(
+        "INSERT INTO lessons(id,enrollment_id,availability_id,starts_at,ended_at,status) VALUES($1,$2,$3,$4,$5,'completed')",
+        [lesson, id, slot, start, late ? '2026-12-02T00:00:00Z' : '2026-10-24T07:00:00Z'],
+      );
+      if (!late)
+        await ctx.fixtures.query(
+          "INSERT INTO lesson_feedback(lesson_id,satisfaction,content_fit,created_at) VALUES($1,$2,4,'2026-10-24 08:00Z')",
+          [lesson, score],
+        );
+    }
+    ctx.clock.instant = new Date('2026-12-02T00:00:00Z');
+    const teacher = await ctx.client(mentor);
+    const first = await teacher.request('GET', october);
+    assert.equal(first.status, 200);
+    assert.equal(objectBody(first.body).feedback_count, 3);
+    assert.equal(objectBody(first.body).average_satisfaction, 3);
+    await t.test('feedback entered after the cutoff does not change the cohort', async () => {
+      await ctx.fixtures.query(
+        "INSERT INTO lesson_feedback(lesson_id,satisfaction,content_fit,created_at) VALUES($1,5,5,'2026-12-02 00:00Z')",
+        [lateLesson],
+      );
+      const after = await teacher.request('GET', october);
+      assert.equal(after.status, 200);
+      assert.equal(objectBody(after.body).feedback_count, 3);
+      assert.equal(objectBody(after.body).average_satisfaction, 3);
+    });
   } finally {
     await ctx.close();
   }

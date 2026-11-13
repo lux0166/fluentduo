@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { request } from './api';
+import { request, timeoutSignal } from './api';
 import type { Input } from './api';
 import { accountStates, readAccount } from './accounts-data';
 import type { Account } from './accounts-data';
@@ -38,7 +38,7 @@ export function AccountEdit({
   const form = useRef<HTMLFormElement>(null),
     visibility = useFormFocusVisibility();
   const edit = useRecordEdit<Account, Body>({
-    read: () => readAccount(row.id, AbortSignal.timeout(10_000)),
+    read: () => readAccount(row.id, timeoutSignal()),
     write: (body) => request<Account>('/users/' + row.id, { method: 'PATCH', body }),
     matches: (latest, body) =>
       (body.display_name === undefined || latest.display_name === body.display_name) &&

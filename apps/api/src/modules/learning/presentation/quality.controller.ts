@@ -1,5 +1,5 @@
 import { Body, Controller, Get, Inject, Param, Post, Query, Req } from '@nestjs/common';
-import { ApiCookieAuth, ApiTags } from '@nestjs/swagger';
+import { ApiCookieAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { ApiInput, ApiOutput, ApiQueryInput, id, parse } from '../../../bootstrap/input';
 import { actorFrom } from '../../../shared/authorization/actor';
 import type { AuthRequest } from '../../../shared/authorization/actor';
@@ -22,6 +22,10 @@ export class QualityController {
     return this.quality.getFeedback(actorFrom(req), parse(id, lessonId));
   }
   @Get('reports/teaching-quality')
+  @ApiOperation({
+    description:
+      'Admins can request custom ranges up to 90 days. Teachers can request their own UTC calendar month more than 30 days after it ends. Feedback statistics are hidden from teachers until the finalized month has feedback from at least three distinct students.',
+  })
   @ApiQueryInput(qualityQuery)
   @ApiOutput(qualityOutput)
   report(@Req() req: AuthRequest, @Query() query: unknown) {

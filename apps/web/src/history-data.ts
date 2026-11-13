@@ -50,3 +50,31 @@ export function historyRange(from: string, to: string, maxDays: number) {
   if (to === '9999-12-31') return { error: 'Chọn ngày kết thúc trước 31/12/9999.' };
   return { from: midnight(from), to: midnight(shiftDay(to, 1)), error: '' };
 }
+export function defaultQualityMonth(now = new Date()) {
+  let year = now.getUTCFullYear();
+  let month = now.getUTCMonth() - 1;
+  if (month < 0) {
+    month += 12;
+    year--;
+  }
+  while (now.getTime() - Date.UTC(year, month + 1, 1) <= 30 * 86_400_000) {
+    month--;
+    if (month < 0) {
+      month += 12;
+      year--;
+    }
+  }
+  return `${String(year).padStart(4, '0')}-${String(month + 1).padStart(2, '0')}`;
+}
+export function qualityMonthRange(month: string) {
+  const match = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(month.trim());
+  if (!match) return { error: 'Chọn tháng hợp lệ theo định dạng YYYY-MM.' };
+  const year = Number(match[1]),
+    index = Number(match[2]) - 1;
+  if (year < 1 || year > 9998) return { error: 'Chọn tháng trong khoảng từ năm 0001 đến 9998.' };
+  return {
+    from: new Date(Date.UTC(year, index, 1)).toISOString(),
+    to: new Date(Date.UTC(year, index + 1, 1)).toISOString(),
+    error: '',
+  };
+}

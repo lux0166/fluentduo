@@ -1,24 +1,21 @@
 import { z } from 'zod';
-import { id, pageInput, text, version } from '../../bootstrap/input';
+import {
+  emailInput,
+  httpsPublicUrl,
+  id,
+  newPassword,
+  pageInput,
+  text,
+  version,
+} from '../../bootstrap/input';
 
 const common = {
   display_name: text(120),
-  email: z
-    .string()
-    .trim()
-    .pipe(z.email().max(254))
-    .transform((value) => value.toLowerCase()),
+  email: emailInput,
   motivation: text(2000),
   availability: text(500),
   consent: z.literal(true),
 };
-const profileUrl = z
-  .url()
-  .max(2000)
-  .refine((value) => {
-    const url = new URL(value);
-    return url.protocol === 'https:' && !url.username && !url.password;
-  });
 export const admissionInput = z.discriminatedUnion('kind', [
   z.object({ ...common, kind: z.literal('student') }).strict(),
   z
@@ -27,7 +24,7 @@ export const admissionInput = z.discriminatedUnion('kind', [
       kind: z.literal('tutor'),
       specialties: text(500),
       experience_years: z.number().int().min(0).max(60),
-      profile_url: profileUrl.optional(),
+      profile_url: httpsPublicUrl.optional(),
     })
     .strict(),
 ]);
@@ -44,7 +41,7 @@ export const decisionInput = z.discriminatedUnion('status', [
       status: z.literal('accepted'),
       version,
       note: text(2000),
-      temporary_password: z.string().min(12).max(128),
+      temporary_password: newPassword,
     })
     .strict(),
   z

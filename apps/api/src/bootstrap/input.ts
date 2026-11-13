@@ -9,6 +9,22 @@ export const id = z.uuid();
 export const version = z.number().int().min(1).max(2147483647);
 export const instant = z.iso.datetime({ offset: true });
 export const text = (max = 2000) => z.string().trim().min(1).max(max);
+export const emailInput = z.preprocess(
+  (value) => (typeof value === 'string' ? value.trim().toLowerCase() : value),
+  z.email().max(254),
+);
+export const newPassword = z
+  .string()
+  .min(12)
+  .max(128)
+  .refine((value) => value.trim().length > 0);
+export const httpsPublicUrl = z
+  .url({ protocol: /^https$/ })
+  .max(2000)
+  .refine((value) => {
+    const url = new URL(value);
+    return !url.username && !url.password;
+  });
 export const pageInput = z
   .object({
     limit: z.coerce.number().int().min(1).max(100).default(20),

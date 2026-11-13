@@ -4,7 +4,7 @@ import type { Input, Role } from './api';
 import { accountByEmail } from './accounts-data';
 import type { Account } from './accounts-data';
 import { errorCode, errorMessage, roles } from './copy';
-import { focusField, serverFields, uncertainWrite } from './setup-forms';
+import { focusField, serverFields, uncertainWrite, validEmail, validPassword } from './setup-forms';
 import { Field, Modal, Notice, useFormFocusVisibility } from './ui';
 import './record-edit.css';
 
@@ -65,11 +65,9 @@ export function AccountCreate({
           const email = values.email.trim().toLowerCase(),
             name = values.display_name.trim();
           if (!name || name.length > 120) invalid.display_name = messages.display_name;
-          if (!email || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
-            invalid.email = messages.email;
+          if (!validEmail(email)) invalid.email = messages.email;
           if (!values.roles.length) invalid.roles = messages.roles;
-          if (password.length < 12 || password.length > 128)
-            invalid.temporary_password = messages.temporary_password;
+          if (!validPassword(password)) invalid.temporary_password = messages.temporary_password;
           setErrors(invalid);
           focusField('account-create-', invalid);
           if (Object.keys(invalid).length) return;

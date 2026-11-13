@@ -42,6 +42,12 @@ export class ApiError extends Error {
   }
 }
 
+export const REQUEST_TIMEOUT_MS = 10_000;
+
+export function timeoutSignal() {
+  return AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+}
+
 let csrf: string | undefined;
 let pendingToken: Promise<string> | undefined;
 

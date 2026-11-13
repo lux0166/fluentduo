@@ -179,13 +179,23 @@ test('feedback reads retry accessibly and an expired session removes the form be
   ).toBeVisible();
 });
 function reportPath(
+  role: 'admin' | 'teacher' = 'admin',
   teacher = fixture.teacher.id,
   start = dateKey(new Date(now).toISOString()),
   end = dateKey(new Date(now + 24 * 3600000).toISOString()),
 ) {
   return (
-    '/teacher/chat-luong?' + new URLSearchParams({ 'giao-vien': teacher, tu: start, den: end })
+    '/' + role + '/chat-luong?' + new URLSearchParams({ 'giao-vien': teacher, tu: start, den: end })
   );
+}
+function utcMonth(time: number) {
+  const value = new Date(time);
+  return `${value.getUTCFullYear()}-${String(value.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+function nextUtcMonthStart(month: string) {
+  const [year, value] = month.split('-').map(Number);
+  if (year === undefined || value === undefined) throw new Error('Invalid month format');
+  return Date.UTC(year, value, 1);
 }
 function metric(page: Page, label: string) {
   return page
@@ -413,7 +423,13 @@ test('quality totals, null rates, feedback threshold and real averages match the
   await signIn(page, fixture.teacher);
   for (const lesson of lessons.slice(0, 3)) await complete(page, lesson);
   await complete(page, absent, 'no_show');
-  await page.goto(reportPath());
+  const month = utcMonth(now + 10 * 3600000);
+  await page.goto(
+    '/teacher/chat-luong?' + new URLSearchParams({ 'giao-vien': fixture.teacher.id, thang: month }),
+  );
+  await expect(page.getByRole('alert')).toHaveText(/cần đợi hơn 30 ngày/);
+  await signIn(page, fixture.admin);
+  await page.goto(reportPath('admin'));
   await expect(metric(page, 'Buổi đã học')).toHaveText('3');
   await expect(metric(page, 'Buổi vắng')).toHaveText('1');
   await expect(metric(page, 'Buổi đã hủy')).toHaveText('1');
@@ -435,18 +451,18 @@ test('quality totals, null rates, feedback threshold and real averages match the
     if (index === 0) {
       const context = await browser.newContext({ baseURL: required('APP_ORIGIN') });
       try {
-        const teacher = await context.newPage();
-        await signIn(teacher, fixture.teacher);
-        await teacher.goto(reportPath());
-        await expect(metric(teacher, 'Phản hồi đã nhận')).toHaveText('1');
-        await expect(teacher.getByText(/Chưa đủ phản hồi/)).toBeVisible();
+        const viewer = await context.newPage();
+        await signIn(viewer, fixture.admin);
+        await viewer.goto(reportPath('admin'));
+        await expect(metric(viewer, 'Phản hồi đã nhận')).toHaveText('1');
+        await expect(viewer.getByText(/Chưa đủ phản hồi/)).toBeVisible();
       } finally {
         await context.close();
       }
     }
   }
-  await signIn(page, fixture.teacher);
-  await page.goto(reportPath());
+  await signIn(page, fixture.admin);
+  await page.goto(reportPath('admin'));
   await expect(metric(page, 'Phản hồi đã nhận')).toHaveText('3');
   await expect(metric(page, 'Tỷ lệ phản hồi')).toHaveText('100%');
   await expect(metric(page, 'Mức độ hài lòng')).toHaveText('3 / 5');
@@ -478,7 +494,38 @@ test('quality totals, null rates, feedback threshold and real averages match the
   expect(report.average_content_fit).toBe(2);
   expect(report.insufficient_data).toBe(false);
   expect(report.feedback_rate).toBe(1);
-  await page.goto(reportPath(fixture.outsider.id));
+  await page.goto(reportPath('admin', fixture.outsider.id));
+  await expect(metric(page, 'Tỷ lệ buổi đã học')).toHaveText('Chưa có dữ liệu');
+  await expect(metric(page, 'Tỷ lệ phản hồi')).toHaveText('Chưa có dữ liệu');
+  const monthEnd = nextUtcMonthStart(month);
+  await clock(monthEnd + 30 * 86400000 + 3600000);
+  await signIn(page, fixture.teacher);
+  await page.goto(
+    '/teacher/chat-luong?' + new URLSearchParams({ 'giao-vien': fixture.teacher.id, thang: month }),
+  );
+  await expect(metric(page, 'Phản hồi đã nhận')).toHaveText('Ẩn (chưa đủ 3 học viên)');
+  await expect(page.getByText(/3 học viên khác nhau gửi phản hồi trong tháng/)).toBeVisible();
+  const monthUrl =
+    '/api/v1/reports/teaching-quality?' +
+    new URLSearchParams({
+      teacher_id: fixture.teacher.id,
+      from: new Date(
+        Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)) - 1, 1),
+      ).toISOString(),
+      to: new Date(monthEnd).toISOString(),
+    });
+  const teacherReport = (await (
+    await page.request.get(monthUrl)
+  ).json()) as Output<'/api/v1/reports/teaching-quality'>;
+  expect(teacherReport.feedback_count).toBeNull();
+  expect(teacherReport.feedback_rate).toBeNull();
+  expect(teacherReport.average_satisfaction).toBeNull();
+  expect(teacherReport.insufficient_data).toBe(true);
+  expect((await page.request.get(url)).status()).toBe(422);
+  await page.goto(
+    '/teacher/chat-luong?' +
+      new URLSearchParams({ 'giao-vien': fixture.outsider.id, thang: month }),
+  );
   await expect(page.getByRole('alert')).toBeVisible();
   await signIn(page, fixture.student);
   expect((await page.request.get(url)).status()).toBe(403);
@@ -486,12 +533,6 @@ test('quality totals, null rates, feedback threshold and real averages match the
   await expect(
     page.getByRole('heading', { name: 'Chất lượng giảng dạy', exact: true }),
   ).toHaveCount(0);
-  await signIn(page, fixture.admin);
-  await page.goto(reportPath().replace('/teacher/', '/admin/'));
-  await expect(metric(page, 'Phản hồi đã nhận')).toHaveText('3');
-  await page.goto(reportPath(fixture.outsider.id).replace('/teacher/', '/admin/'));
-  await expect(metric(page, 'Tỷ lệ buổi đã học')).toHaveText('Chưa có dữ liệu');
-  await expect(metric(page, 'Tỷ lệ phản hồi')).toHaveText('Chưa có dữ liệu');
 });
 
 test('quality filters keep dates, reject over ninety days locally, retry reads and include blocked teachers for admin', async ({
@@ -588,8 +629,8 @@ for (const width of [1440, 1024, 768, 390, 320])
     await expect(
       page.getByRole('heading', { name: 'Phản hồi buổi học', exact: true }),
     ).toBeFocused();
-    await signIn(page, fixture.teacher);
-    await page.goto(reportPath());
+    await signIn(page, fixture.admin);
+    await page.goto(reportPath('admin'));
     await expect(metric(page, 'Phản hồi đã nhận')).toHaveText('1');
     await expect
       .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
@@ -598,7 +639,6 @@ for (const width of [1440, 1024, 768, 390, 320])
       path: resolve(directory, 'quality-' + width + '.png'),
       fullPage: true,
     });
-    await signIn(page, fixture.admin);
     await page.goto(
       '/admin/lich-su?' +
         new URLSearchParams({

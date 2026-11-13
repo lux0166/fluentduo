@@ -16,6 +16,14 @@ test('availability input rejects empty, reversed and over-30-day ranges but acce
     availabilityInput({ starts_at: '2026-11-12T19:00', ends_at: '2026-11-12T18:00' }).errors
       .ends_at,
   );
+  assert.ok(
+    availabilityInput({ starts_at: '2026-11-12T19:00', ends_at: '2026-11-12T19:59' }).errors
+      .ends_at,
+  );
+  assert.deepEqual(
+    availabilityInput({ starts_at: '2026-11-12T19:00', ends_at: '2026-11-12T20:00' }).errors,
+    {},
+  );
   assert.deepEqual(
     availabilityInput({ starts_at: '2026-11-01T19:00', ends_at: '2026-12-01T19:00' }).errors,
     {},

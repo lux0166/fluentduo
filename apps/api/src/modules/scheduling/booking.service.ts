@@ -11,7 +11,7 @@ import { appendAudit } from '../audit/audit.public';
 import { scheduleLessonReminders } from '../notifications/notifications.public';
 import { AvailabilityRepository } from './availability.repository';
 import { LessonRepository } from './lesson.repository';
-import { checkBookingTime, LESSON_MS } from './scheduling.policy';
+import { checkAvailabilitySlot, checkBookingTime, LESSON_MS } from './scheduling.policy';
 import type { bookingInput } from './scheduling.dto';
 
 @Injectable()
@@ -39,8 +39,12 @@ export class BookingService {
           start = new Date(input.starts_at),
           end = new Date(start.getTime() + LESSON_MS);
         checkBookingTime(start, now);
-        if (start < new Date(availability.starts_at) || end > new Date(availability.ends_at))
-          throw new AppError(422, 'OUTSIDE_AVAILABILITY');
+        checkAvailabilitySlot(
+          start,
+          end,
+          new Date(availability.starts_at),
+          new Date(availability.ends_at),
+        );
         const lesson = await this.lessons.create(tx, enrollment.id, availability.id, start);
         const credits = await reserveCredit(tx, actor, enrollment.id, lesson.id);
         await scheduleLessonReminders(tx, lesson, now);

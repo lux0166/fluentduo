@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { id, instant, text, version } from '../../../bootstrap/input';
+import { httpsPublicUrl, id, instant, text, version } from '../../../bootstrap/input';
 import { CURRENT_RUBRIC, SKILLS } from '../domain/learning-policy';
 
 const score = z.number().min(0).max(100).multipleOf(0.01);
@@ -66,11 +66,7 @@ export const assignmentInput = z
 export const submissionInput = z
   .object({
     answer_text: text(20000),
-    answer_url: z
-      .url({ protocol: /^https$/ })
-      .max(2000)
-      .nullable()
-      .default(null),
+    answer_url: httpsPublicUrl.nullable().default(null),
     version: z.number().int().min(0).max(2147483647),
   })
   .strict();

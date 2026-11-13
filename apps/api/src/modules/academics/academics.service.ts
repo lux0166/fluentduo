@@ -3,6 +3,9 @@ import type { z } from 'zod';
 import type { Actor } from '../../shared/authorization/actor';
 import { isAdmin, requireRole } from '../../shared/authorization/actor';
 import { Database } from '../../shared/database/database';
+import { AppError, checkVersion } from '../../shared/errors/app-error';
+import { appendAudit } from '../audit/audit.public';
+import { enrollmentFor } from './academics.public';
 import { AcademicsRepository } from './academics.repository';
 import type {
   courseInput,
@@ -45,7 +48,19 @@ export class AcademicsService {
   }
   patchEnrollment(actor: Actor, id: string, input: z.infer<typeof enrollmentPatch>) {
     requireRole(actor, 'admin');
-    return this.db.transaction((tx) => this.repo.patchEnrollment(tx, actor, id, input));
+    return this.db.transaction(async (tx) => {
+      const row = await enrollmentFor(tx, actor, id, 'read', true);
+      checkVersion(row.version, input.version);
+      if (input.status === 'closed' && (await this.repo.hasOutstandingLessons(tx, id)))
+        throw new AppError(409, 'ACTIVE_LESSONS');
+      if (input.mentor_id && !(await this.repo.isActiveTeacher(tx, input.mentor_id)))
+        throw new AppError(404, 'NOT_FOUND');
+      const updated = await this.repo.updateEnrollment(tx, id, input);
+      await appendAudit(tx, actor, 'enrollment.updated', 'enrollment', id, {
+        reason: input.reason,
+      });
+      return updated;
+    });
   }
   student(actor: Actor, id: string) {
     return this.repo.student(this.db, actor, id);

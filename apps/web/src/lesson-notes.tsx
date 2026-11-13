@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { request, useAction, useLoad } from './api';
+import { request, timeoutSignal, useAction, useLoad } from './api';
 import type { Input, Output } from './api';
 import { errorCode } from './copy';
 import { fullDay, timeLabel } from './dates';
@@ -155,7 +155,7 @@ function NoteForm({
     if (firstInput.current) keepFocusedControlVisible(firstInput.current);
   }, []);
   async function readLatest() {
-    const row = await getLessonNote(lessonId, AbortSignal.timeout(10_000));
+    const row = await getLessonNote(lessonId, timeoutSignal());
     setLatest(row);
     return row;
   }

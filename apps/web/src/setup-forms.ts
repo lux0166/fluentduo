@@ -23,3 +23,10 @@ export function focusField(prefix: string, errors: Record<string, string>) {
 export function uncertainWrite(error: unknown) {
   return !(error instanceof ApiError) || error.status >= 500;
 }
+export function validEmail(value: string) {
+  const clean = value.trim();
+  return Boolean(clean && clean.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean));
+}
+export function validPassword(value: string) {
+  return value.length >= 12 && value.length <= 128 && value.trim().length > 0;
+}

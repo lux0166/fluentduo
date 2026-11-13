@@ -1,5 +1,13 @@
-const timezone = 'Asia/Ho_Chi_Minh';
-const dayMs = 86_400_000;
+export const VIETNAM_TIMEZONE = 'Asia/Ho_Chi_Minh';
+export const VIETNAM_OFFSET = '+07:00';
+export const DAY_MS = 86_400_000;
+export const HOUR_MS = 60 * 60 * 1000;
+export const LESSON_MS = HOUR_MS;
+export const MAX_BOOKING_DAYS = 30;
+export const LATE_NOTICE_MS = 12 * HOUR_MS;
+
+const timezone = VIETNAM_TIMEZONE;
+const dayMs = DAY_MS;
 const dateKeyFormat = new Intl.DateTimeFormat('en-CA', {
   timeZone: timezone,
   year: 'numeric',
@@ -30,7 +38,7 @@ export function shiftDay(day: string, offset: number) {
 }
 
 export function midnight(day: string) {
-  return new Date(day + 'T00:00:00+07:00').toISOString();
+  return new Date(day + 'T00:00:00' + VIETNAM_OFFSET).toISOString();
 }
 
 export function weekStart(day = dateKey()) {
@@ -55,6 +63,23 @@ export function fullDay(value: string | Date) {
 
 export function timeRange(start: string, end: string) {
   return timeFormat.format(new Date(start)) + '–' + timeFormat.format(new Date(end));
+}
+
+const calendarDayFormat = new Intl.DateTimeFormat('vi-VN', {
+  timeZone: timezone,
+  day: '2-digit',
+  month: '2-digit',
+  year: 'numeric',
+});
+
+export function calendarDate(value: string | Date) {
+  return calendarDayFormat.format(
+    new Date(value instanceof Date ? value : value.length === 10 ? midnight(value) : value),
+  );
+}
+
+export function vietnamDateTime(localIso: string) {
+  return Date.parse(localIso + VIETNAM_OFFSET);
 }
 
 export function timeLabel(value: string) {

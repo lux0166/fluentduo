@@ -46,6 +46,8 @@ test('an explicit motion choice overrides the device, survives navigation and ca
   await page.reload();
   await expect(page.locator('html')).toHaveAttribute('data-motion', 'full');
   await page.getByRole('link', { name: 'Đăng nhập', exact: true }).first().click();
+  await expect(page).toHaveURL(/\/dang-nhap$/);
+  await expect(page.getByRole('heading', { name: 'Đăng nhập', exact: true })).toBeVisible();
   await expect(page.getByLabel('Chuyển động giao diện')).toHaveValue('on');
   await page.getByLabel('Chuyển động giao diện').selectOption('off');
   await page.emulateMedia({ reducedMotion: 'no-preference' });
@@ -179,6 +181,8 @@ test('settings work without persistent storage or IntersectionObserver', async (
   await page.locator('#teacher-title').scrollIntoViewIfNeeded();
   await expect(page.locator('#teacher-title')).toBeVisible();
   await page.getByRole('link', { name: 'Đăng nhập', exact: true }).first().click();
+  await expect(page).toHaveURL(/\/dang-nhap$/);
+  await expect(page.getByRole('heading', { name: 'Đăng nhập', exact: true })).toBeVisible();
   await expect(page.getByLabel('Chuyển động giao diện')).toHaveValue('on');
 });
 

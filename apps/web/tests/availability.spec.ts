@@ -22,6 +22,11 @@ test('teacher creates, reloads, edits and deletes the same original availability
   await page.getByRole('button', { name: 'Thêm giờ rảnh', exact: true }).click();
   const form = page.getByRole('dialog', { name: 'Thêm giờ rảnh', exact: true });
   await form.getByLabel('Bắt đầu', { exact: true }).fill(starts());
+  await form.getByLabel('Kết thúc', { exact: true }).fill(day() + 'T19:45');
+  await form.getByRole('button', { name: 'Lưu giờ rảnh', exact: true }).click();
+  await expect(
+    form.getByText('Khoảng giờ rảnh phải dài ít nhất 60 phút.', { exact: true }),
+  ).toBeVisible();
   await form.getByLabel('Kết thúc', { exact: true }).fill(ends());
   await form.getByRole('button', { name: 'Lưu giờ rảnh', exact: true }).click();
   await expect(form).not.toBeVisible();
@@ -492,7 +497,7 @@ test('a learner books a non-mentor once and the booked interval remains protecte
         exact: true,
       }),
     ).toHaveCount(0);
-    await edit.getByLabel('Kết thúc', { exact: true }).fill(day() + 'T19:30');
+    await edit.getByLabel('Bắt đầu', { exact: true }).fill(day() + 'T20:00');
     await edit.getByRole('button', { name: 'Lưu giờ rảnh', exact: true }).click();
     await expect(
       edit.getByText('Thời gian mới phải bao trọn các buổi học đã có trong khung giờ này.', {

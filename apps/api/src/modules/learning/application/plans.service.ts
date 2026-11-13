@@ -8,7 +8,7 @@ import { Idempotency } from '../../../shared/idempotency/idempotency';
 import { enrollmentFor } from '../../academics/academics.public';
 import { appendAudit } from '../../audit/audit.public';
 import { PlansRepository } from '../infrastructure/plans.repository';
-import { planStatusForStudent } from '../domain/learning-policy';
+import { canReadLearningDrafts, planStatusForStudent } from '../domain/learning-policy';
 import type { PlanInput, PlanEdit } from '../presentation/learning-input';
 import type { AdaptationInput } from '../presentation/stage-progress.contract';
 import { StageProgressRepository } from '../infrastructure/stage-progress.repository';
@@ -28,7 +28,7 @@ export class PlansService {
   }
   async list(actor: Actor, enrollmentId: string, status?: string) {
     const enrollment = await enrollmentFor(this.db, actor, enrollmentId);
-    const publicOnly = !actor.roles.includes('admin') && actor.id !== enrollment.mentor_id;
+    const publicOnly = !canReadLearningDrafts(actor, enrollment.mentor_id);
     const selected = publicOnly ? planStatusForStudent(status) : (status ?? null);
     if (selected !== null && !['draft', 'published', 'retired'].includes(selected))
       throw new AppError(422, 'INVALID_PLAN_STATUS_FILTER');
@@ -141,6 +141,9 @@ export class PlansService {
         const current = required(await this.repo.find(tx, id, true));
         checkVersion(current.version, input.version);
         if (current.status !== 'draft') throw new AppError(409, 'INVALID_STATE');
+        const [published] = await this.repo.list(tx, current.enrollment_id, 'published', false);
+        if (published && published.revision > current.revision)
+          throw new AppError(409, 'VERSION_CONFLICT');
         const retired = await this.repo.publish(tx, id, current.enrollment_id, this.clock.now());
         for (const previous of retired)
           await appendAudit(tx, actor, 'learning_plan.retired', 'learning_plan', previous.id, {

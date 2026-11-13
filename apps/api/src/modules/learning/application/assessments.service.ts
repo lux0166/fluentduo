@@ -15,7 +15,7 @@ import type {
   AssessmentEdit,
   CorrectionInput,
 } from '../presentation/learning-input';
-import { validateScores } from '../domain/learning-policy';
+import { canReadLearningDrafts, validateScores } from '../domain/learning-policy';
 
 @Injectable()
 export class AssessmentsService {
@@ -37,17 +37,13 @@ export class AssessmentsService {
   async get(actor: Actor, id: string) {
     const row = required(await this.repo.find(this.db, id));
     const enrollment = await enrollmentFor(this.db, actor, row.enrollment_id);
-    if (
-      row.status === 'draft' &&
-      actor.id !== enrollment.mentor_id &&
-      !actor.roles.includes('admin')
-    )
+    if (row.status === 'draft' && !canReadLearningDrafts(actor, enrollment.mentor_id))
       throw new AppError(404, 'NOT_FOUND');
     return this.projection(this.db, id);
   }
   async list(actor: Actor, enrollmentId: string, limit: number, cursor?: string) {
     const enrollment = await enrollmentFor(this.db, actor, enrollmentId);
-    const drafts = actor.id === enrollment.mentor_id || actor.roles.includes('admin');
+    const drafts = canReadLearningDrafts(actor, enrollment.mentor_id);
     const scope = `assessments:${enrollmentId}:${drafts}`;
     const after = this.pagination.read(cursor, scope);
     const rows = await this.repo.list(

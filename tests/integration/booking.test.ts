@@ -610,3 +610,52 @@ test('enrollment closure rejects outstanding reservations and blocks future book
     fail('INVALID_STATE'),
   );
 });
+test('availability requires at least 60 minutes on write and bookings must align to hourly slots', async () => {
+  await assert.rejects(
+    availability.create(teacher, {
+      teacher_id: teacher.id,
+      starts_at: '2026-11-05T08:00:00Z',
+      ends_at: '2026-11-05T08:59:59Z',
+    }),
+    fail('INVALID_TIME_RANGE'),
+  );
+  const window = await availability.create(teacher, {
+    teacher_id: teacher.id,
+    starts_at: '2026-11-05T08:00:00Z',
+    ends_at: '2026-11-05T10:00:00Z',
+  });
+  await assert.rejects(
+    availability.patch(teacher, window.id, {
+      version: window.version,
+      starts_at: '2026-11-05T08:00:00Z',
+      ends_at: '2026-11-05T08:30:00Z',
+    }),
+    fail('INVALID_TIME_RANGE'),
+  );
+  await assert.rejects(
+    booking.book(
+      student,
+      {
+        enrollment_id: enrollmentId,
+        availability_id: window.id,
+        starts_at: '2026-11-05T08:30:00Z',
+      },
+      randomUUID(),
+    ),
+    fail('OUTSIDE_AVAILABILITY'),
+  );
+  const booked = await booking.book(
+    student,
+    {
+      enrollment_id: enrollmentId,
+      availability_id: window.id,
+      starts_at: '2026-11-05T09:00:00Z',
+    },
+    randomUUID(),
+  );
+  assert.equal(booked.status, 201);
+  assert.equal(
+    new Date((booked.body as { starts_at: string }).starts_at).toISOString(),
+    '2026-11-05T09:00:00.000Z',
+  );
+});

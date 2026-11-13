@@ -62,7 +62,7 @@ export class BillingRepository {
         )
       ).rows[0],
     );
-    await enrollmentFor(tx, actor, info.enrollment_id, 'billing', true);
+    const enrollment = await enrollmentFor(tx, actor, info.enrollment_id, 'billing', true);
     const payment = required(
       (
         await tx.query<Payment>(
@@ -72,7 +72,8 @@ export class BillingRepository {
       ).rows[0],
     );
     checkVersion(payment.version, input.version);
-    if (payment.status !== 'pending') throw new AppError(409, 'INVALID_STATE');
+    if (payment.status !== 'pending' || (action === 'confirm' && enrollment.status === 'closed'))
+      throw new AppError(409, 'INVALID_STATE');
     const updated = required(
       (
         await tx.query<Payment>(
