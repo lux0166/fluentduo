@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readdir, readFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { parseEnv } from 'node:util';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -14,6 +14,7 @@ test(
   { timeout: 90000 },
   async () => {
     const directory = resolve('.data/local-demo');
+    await mkdir(directory, { recursive: true });
     const existing = new Set(await readdir(directory));
     const execution = runBrowserSuite('capstone', process.env).then(
       () => null,
