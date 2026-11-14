@@ -2,7 +2,7 @@ import { mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import type { Plan } from '../src/api';
+import type { Output, Plan } from '../src/api';
 import { learningFixture, required, signIn, write } from './learning-fixture';
 
 let fixture: Awaited<ReturnType<typeof learningFixture>>;
@@ -272,8 +272,9 @@ test('a new revision keeps the published plan visible until the next publication
     expect(visible[0]?.revision).toBe(2);
     const retired = (await (
       await learner.request.get('/api/v1' + planPath() + '?status=retired')
-    ).json()) as Plan[];
-    expect(retired[0]?.id).toBe(draft.id);
+    ).json()) as Output<'/api/v1/enrollments/{id}/learning-plans'>;
+    expect(retired.next_cursor).toBeNull();
+    expect(retired.items[0]?.id).toBe(draft.id);
   } finally {
     await context.close();
   }
@@ -494,10 +495,12 @@ test('only the mentor can write; other roles cannot fetch draft or unrelated pla
       const response = await other.request.get('/api/v1' + planPath());
       if (account === fixture.admin) {
         expect(response.status()).toBe(200);
-        expect(((await response.json()) as Plan[])[0]?.id).toBe(draft.id);
+        const page = (await response.json()) as Output<'/api/v1/enrollments/{id}/learning-plans'>;
+        expect(page.next_cursor).toBeNull();
+        expect(page.items[0]?.id).toBe(draft.id);
       } else if (account === fixture.student) {
         expect(response.status()).toBe(200);
-        expect(await response.json()).toEqual([]);
+        expect(await response.json()).toEqual({ items: [], next_cursor: null });
         expect((await other.request.get('/api/v1' + planPath() + '?status=draft')).status()).toBe(
           422,
         );

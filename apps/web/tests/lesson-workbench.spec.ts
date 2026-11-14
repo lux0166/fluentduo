@@ -568,15 +568,17 @@ test('the browser and server both prevent early completion, and summary validati
   );
 });
 
-test('a mentor who is not teaching cannot read or write the lesson, and students cannot complete or edit notes', async ({
+test('a mentor reads the lesson without teaching controls, and students cannot complete or edit notes', async ({
   page,
   browser,
 }) => {
   const lesson = await booked(browser);
   await signIn(page, fixture.teacher);
   await page.goto(teacherPath(lesson.id));
-  await expect(page.getByRole('alert')).toContainText('Không tìm thấy');
-  expect((await page.request.get('/api/v1/lessons/' + lesson.id)).status()).toBe(404);
+  await expect(page.getByRole('heading', { name: 'Chi tiết buổi học', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Thêm liên kết học', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Viết nhận xét', exact: true })).toHaveCount(0);
+  expect((await page.request.get('/api/v1/lessons/' + lesson.id)).status()).toBe(200);
   expect(
     (
       await write(

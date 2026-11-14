@@ -720,6 +720,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/enrollments/{id}/teaching-context": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["TeachingContextController_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/notifications": {
         parameters: {
             query?: never;
@@ -4221,6 +4237,159 @@ export interface operations {
                         average_satisfaction: number | null;
                         average_content_fit: number | null;
                         insufficient_data: boolean;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    TeachingContextController_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        enrollment_id: string;
+                        student_name: string;
+                        target_description: string;
+                        /** Format: uuid */
+                        mentor_id: string;
+                        mentor_name: string;
+                        current_plan: {
+                            plan: {
+                                /** Format: uuid */
+                                id: string;
+                                /** Format: uuid */
+                                enrollment_id: string;
+                                /** Format: uuid */
+                                author_id: string;
+                                revision: number;
+                                goal: string;
+                                /** @enum {string} */
+                                status: "draft" | "published" | "retired";
+                                version: number;
+                                /** Format: date-time */
+                                published_at: string | null;
+                                /** Format: date-time */
+                                created_at: string;
+                                items: {
+                                    /** Format: uuid */
+                                    id: string;
+                                    sequence_no: number;
+                                    /** @enum {string} */
+                                    skill: "listening" | "speaking" | "reading" | "writing";
+                                    objective: string;
+                                    target_score: number | null;
+                                    /** Format: date */
+                                    target_date: string | null;
+                                }[];
+                            };
+                            progress: {
+                                /** Format: uuid */
+                                plan_id: string;
+                                /** Format: date */
+                                as_of_date: string;
+                                /** @enum {string} */
+                                timezone: "Asia/Ho_Chi_Minh";
+                                items: {
+                                    /** Format: uuid */
+                                    item_id: string;
+                                    /** @enum {string} */
+                                    status: "not_started" | "in_progress" | "completed";
+                                    reason: string;
+                                    /** Format: uuid */
+                                    updated_by: string | null;
+                                    /** Format: date-time */
+                                    updated_at: string | null;
+                                    version: number;
+                                    sequence_no: number;
+                                    objective: string;
+                                    /** Format: date */
+                                    target_date: string | null;
+                                    overdue: boolean;
+                                }[];
+                                summary: {
+                                    total: number;
+                                    completed: number;
+                                    in_progress: number;
+                                    not_started: number;
+                                    overdue: number;
+                                    completion_percent: number;
+                                };
+                                /** @enum {string} */
+                                recommendation: "review_pace" | "continue_plan" | "review_goals";
+                            };
+                        } | null;
+                        latest_assessment: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            enrollment_id: string;
+                            /** Format: uuid */
+                            lesson_id: string | null;
+                            /** Format: uuid */
+                            assessor_id: string;
+                            rubric_version: string;
+                            /** @enum {string} */
+                            status: "draft" | "published";
+                            /** Format: date-time */
+                            assessed_at: string;
+                            /** Format: date-time */
+                            published_at: string | null;
+                            /** Format: uuid */
+                            supersedes_id: string | null;
+                            correction_reason: string | null;
+                            comment: string;
+                            version: number;
+                            /** Format: date-time */
+                            created_at: string;
+                            scores: {
+                                /** @enum {string} */
+                                skill: "listening" | "speaking" | "reading" | "writing";
+                                score: number;
+                                rationale: string;
+                            }[];
+                        } | null;
+                        recent_lessons: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: date-time */
+                            starts_at: string;
+                            /** Format: date-time */
+                            ends_at: string;
+                            teacher_name: string;
+                            note: {
+                                /** Format: uuid */
+                                lesson_id: string;
+                                /** Format: uuid */
+                                teacher_id: string;
+                                summary: string;
+                                strengths: string;
+                                improvements: string;
+                                version: number;
+                                /** Format: date-time */
+                                updated_at: string;
+                            };
+                        }[];
                     };
                 };
             };

@@ -6,6 +6,7 @@ import { fullDay, timeLabel, timeRange } from './dates';
 import { MeetingForm } from './lesson-meeting';
 import { CompletionForm } from './lesson-completion';
 import { LessonNotes } from './lesson-notes';
+import { TeachingContext } from './teaching-context';
 import {
   Heading,
   keepFocusedControlVisible,
@@ -106,49 +107,52 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
           </div>
           <span className="pill">{lessonStatus[lesson.status]}</span>
         </div>
-        <div className="lesson-meeting-area">
-          <h3>Phòng học trực tuyến</h3>
-          {lesson.status === 'scheduled' ? (
-            <>
-              {lesson.meeting_url ? (
-                <a
-                  className="button primary"
-                  href={lesson.meeting_url}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  Mở liên kết buổi học
-                </a>
-              ) : (
-                <p className="muted">
-                  Chưa có liên kết phòng học. Thêm liên kết để học viên tham gia.
-                </p>
-              )}
-              {canTeach && (
-                <button
-                  id="lesson-meeting-edit"
-                  disabled={refresh.busy}
-                  className="button secondary"
-                  onClick={() => {
-                    setMessage('');
-                    setMeeting(true);
-                  }}
-                >
-                  {lesson.meeting_url ? 'Sửa liên kết học' : 'Thêm liên kết học'}
-                </button>
-              )}
-            </>
-          ) : (
-            <p className="muted">
-              {lesson.status === 'cancelled'
-                ? 'Buổi học đã bị hủy.'
-                : lesson.status === 'no_show'
-                  ? 'Buổi học được ghi nhận vắng mặt.'
-                  : 'Buổi học đã kết thúc.'}
-            </p>
-          )}
-        </div>
+        {canTeach && (
+          <div className="lesson-meeting-area">
+            <h3>Phòng học trực tuyến</h3>
+            {lesson.status === 'scheduled' ? (
+              <>
+                {lesson.meeting_url ? (
+                  <a
+                    className="button primary"
+                    href={lesson.meeting_url}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Mở liên kết buổi học
+                  </a>
+                ) : (
+                  <p className="muted">
+                    Chưa có liên kết phòng học. Thêm liên kết để học viên tham gia.
+                  </p>
+                )}
+                {canTeach && (
+                  <button
+                    id="lesson-meeting-edit"
+                    disabled={refresh.busy}
+                    className="button secondary"
+                    onClick={() => {
+                      setMessage('');
+                      setMeeting(true);
+                    }}
+                  >
+                    {lesson.meeting_url ? 'Sửa liên kết học' : 'Thêm liên kết học'}
+                  </button>
+                )}
+              </>
+            ) : (
+              <p className="muted">
+                {lesson.status === 'cancelled'
+                  ? 'Buổi học đã bị hủy.'
+                  : lesson.status === 'no_show'
+                    ? 'Buổi học được ghi nhận vắng mặt.'
+                    : 'Buổi học đã kết thúc.'}
+              </p>
+            )}
+          </div>
+        )}
       </section>
+      <TeachingContext enrollmentId={lesson.enrollment_id} revision={lesson.version} />
       {canTeach && lesson.status === 'scheduled' && (
         <section
           className="panel section-gap lesson-completion-panel"

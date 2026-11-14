@@ -170,16 +170,21 @@ export class AcademicsRepository {
     );
   }
   async student(sql: SqlClient, actor: Actor, studentId: string, lock = false): Promise<Profile> {
-    const allowed =
-      isAdmin(actor) ||
-      (actor.id === studentId && actor.roles.includes('student')) ||
-      (actor.roles.includes('teacher') &&
-        (
-          await sql.query(
-            `SELECT id FROM enrollments WHERE student_id=$1 AND mentor_id=$2 UNION ALL SELECT id FROM lesson_details WHERE student_id=$1 AND teacher_id=$2 LIMIT 1`,
-            [studentId, actor.id],
-          )
-        ).rowCount !== 0);
+    const owner = actor.id === studentId && actor.roles.includes('student');
+    let allowed = isAdmin(actor) || owner;
+    let mentor = false;
+    if (!allowed && actor.roles.includes('teacher')) {
+      const relationship = (
+        await sql.query<{ mentor: boolean }>(
+          `SELECT TRUE AS mentor FROM enrollments WHERE student_id=$1 AND mentor_id=$2
+         UNION ALL SELECT FALSE AS mentor FROM lesson_details WHERE student_id=$1 AND teacher_id=$2
+         ORDER BY mentor DESC LIMIT 1`,
+          [studentId, actor.id],
+        )
+      ).rows[0];
+      allowed = Boolean(relationship);
+      mentor = relationship?.mentor ?? false;
+    }
     if (!allowed) throw new AppError(404, 'NOT_FOUND');
     const row = required(
       (
@@ -189,8 +194,12 @@ export class AcademicsRepository {
         )
       ).rows[0],
     );
-    // Substitute teachers only receive the educational projection, never contact details.
-    if (!isAdmin(actor) && actor.id !== studentId) row.contact = null;
+    // Historical teachers still need identity for their own lessons. Learning targets
+    // are available to substitutes through the time-scoped teaching context only.
+    if (!isAdmin(actor) && !owner) {
+      row.contact = null;
+      if (!mentor) row.target_description = '';
+    }
     return row;
   }
   async patchStudent(

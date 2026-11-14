@@ -20,6 +20,9 @@ import { StageProgressRepository } from './infrastructure/stage-progress.reposit
 import { QualityController } from './presentation/quality.controller';
 import { QualityService } from './application/quality.service';
 import { QualityRepository } from './infrastructure/quality.repository';
+import { TeachingContextController } from './presentation/teaching-context.controller';
+import { TeachingContextService } from './application/teaching-context.service';
+import { TeachingContextRepository } from './infrastructure/teaching-context.repository';
 
 export const LEARNING_CONTROLLERS = [
   NotesController,
@@ -29,6 +32,7 @@ export const LEARNING_CONTROLLERS = [
   ProgressController,
   StageProgressController,
   QualityController,
+  TeachingContextController,
 ];
 export const LEARNING_PROVIDERS = [
   LessonNotesService,
@@ -45,6 +49,8 @@ export const LEARNING_PROVIDERS = [
   StageProgressRepository,
   QualityService,
   QualityRepository,
+  TeachingContextService,
+  TeachingContextRepository,
 ];
 @Module({
   controllers: LEARNING_CONTROLLERS,

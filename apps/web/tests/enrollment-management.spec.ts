@@ -173,7 +173,12 @@ test('handover preserves the booked teacher, ledger and course snapshot while mo
     await signIn(teacher, fixture.outsider);
     await teacher.goto('/teacher/hoc-vien?ho-so=' + fixture.enrollmentId);
     await expect(teacher.getByRole('button', { name: 'Tạo lộ trình', exact: true })).toBeVisible();
-    expect((await teacher.request.get('/api/v1/lessons/' + lesson.id)).status()).toBe(404);
+    const readLesson = await teacher.request.get('/api/v1/lessons/' + lesson.id);
+    expect(readLesson.status()).toBe(200);
+    expect(((await readLesson.json()) as Lesson).meeting_url).toBeNull();
+    expect((await teacher.request.get('/api/v1/lessons/' + lesson.id + '/notes')).status()).toBe(
+      200,
+    );
   } finally {
     await teaching.close();
   }
@@ -474,8 +479,8 @@ test('owner and admin update profile while teachers see only educational data an
     ).toBeVisible();
     const plans = (await (
       await learner.request.get('/api/v1/enrollments/' + fixture.enrollmentId + '/learning-plans')
-    ).json()) as Plan[];
-    expect(plans).toEqual([published]);
+    ).json()) as Output<'/api/v1/enrollments/{id}/learning-plans'>;
+    expect(plans).toEqual({ items: [published], next_cursor: null });
     await signIn(learner, fixture.stranger);
     expect(
       (

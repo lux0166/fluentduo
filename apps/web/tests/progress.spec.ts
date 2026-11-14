@@ -261,7 +261,7 @@ async function bookLesson(page: Page, teacherId = fixture.teacher.id) {
   return (await lesson.json()) as Lesson;
 }
 
-test('the learner reads actual lesson notes from history and the new mentor sees audit but cannot open another teacher lesson', async ({
+test('the learner and new mentor read actual lesson notes from history after handover', async ({
   page,
   browser,
 }) => {
@@ -354,10 +354,11 @@ test('the learner reads actual lesson notes from history and the new mentor sees
       .getByRole('button', { name: 'Xem nội dung', exact: true })
       .click();
     const modal = next.getByRole('dialog');
-    await expect(modal.getByRole('alert')).toBeVisible();
+    await expect(modal.getByRole('alert')).toHaveCount(0);
     await expect(
       modal.getByText('Nêu được ý kiến và đưa hai dẫn chứng.', { exact: true }),
-    ).toHaveCount(0);
+    ).toBeVisible();
+    await expect(modal.getByRole('button', { name: 'Sửa nhận xét', exact: true })).toHaveCount(0);
     await next.keyboard.press('Escape');
     await next
       .getByRole('listitem', { name: 'Công bố lộ trình', exact: true })

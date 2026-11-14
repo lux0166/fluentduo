@@ -56,12 +56,24 @@ export async function lessonFor(
   );
   const teacher = actor.roles.includes('teacher') && row.teacher_id === actor.id;
   const student = actor.roles.includes('student') && row.student_id === actor.id;
+  const mentor =
+    permission === 'read' &&
+    !teacher &&
+    !student &&
+    !isAdmin(actor) &&
+    actor.roles.includes('teacher') &&
+    (
+      await sql.query('SELECT id FROM enrollments WHERE id=$1 AND mentor_id=$2', [
+        row.enrollment_id,
+        actor.id,
+      ])
+    ).rowCount === 1;
   const allowed =
     permission === 'teach'
       ? teacher
       : permission === 'manage'
         ? teacher || isAdmin(actor)
-        : teacher || student || isAdmin(actor);
+        : teacher || student || isAdmin(actor) || mentor;
   if (!allowed) throw new AppError(404, 'NOT_FOUND');
-  return row;
+  return mentor && !teacher && !student && !isAdmin(actor) ? { ...row, meeting_url: null } : row;
 }

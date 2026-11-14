@@ -225,9 +225,12 @@ test('one newly registered learner completes the personalized learning workflow 
     await expect(
       student.getByRole('region', { name: 'Số buổi học' }).locator('.balance-main dd'),
     ).toHaveText('0');
-    expect(await get<Plan[]>(student, '/enrollments/' + enrollment.id + '/learning-plans')).toEqual(
-      [],
-    );
+    expect(
+      await get<Output<'/api/v1/enrollments/{id}/learning-plans'>>(
+        student,
+        '/enrollments/' + enrollment.id + '/learning-plans',
+      ),
+    ).toEqual({ items: [], next_cursor: null });
 
     await admin.goto('/admin/thanh-toan?ho-so=' + enrollment.id);
     await admin.getByRole('button', { name: 'Ghi nhận thanh toán', exact: true }).click();
@@ -301,7 +304,9 @@ test('one newly registered learner completes the personalized learning workflow 
     const plan = await save<Plan>(teacher, planPath, () =>
       teacher.getByRole('button', { name: 'Lưu bản nháp', exact: true }).click(),
     );
-    expect(await get<Plan[]>(student, planPath)).toEqual([]);
+    expect(await get<Output<'/api/v1/enrollments/{id}/learning-plans'>>(student, planPath)).toEqual(
+      { items: [], next_cursor: null },
+    );
     await teacher.getByRole('button', { name: 'Công bố lộ trình', exact: true }).click();
     await save(
       teacher,
@@ -432,7 +437,7 @@ test('one newly registered learner completes the personalized learning workflow 
       .getByLabel('Nhận xét', { exact: true })
       .fill('Ý kiến rõ. Câu hỏi xác nhận phù hợp với nội dung.');
     await teacher.getByRole('button', { name: 'Gửi nhận xét', exact: true }).click();
-    await expect(teacher.getByRole('status')).toContainText('Đã lưu điểm');
+    await expect(teacher.getByRole('status').filter({ hasText: 'Đã lưu điểm' })).toBeVisible();
     await student.reload();
     await expect(student.getByText('78/100', { exact: true })).toBeVisible();
     await student.goto('/student/lich-hoc/' + lesson.id);
@@ -500,8 +505,11 @@ test('one newly registered learner completes the personalized learning workflow 
       dialog.getByRole('button', { name: 'Thử lại tạo bản nháp', exact: true }).click(),
     );
     await adaptationReplay();
-    const beforePublish = await get<Plan[]>(student, planPath);
-    expect(beforePublish.some((row) => row.id === adapted.id)).toBe(false);
+    const beforePublish = await get<Output<'/api/v1/enrollments/{id}/learning-plans'>>(
+      student,
+      planPath,
+    );
+    expect(beforePublish.items.some((row) => row.id === adapted.id)).toBe(false);
     await teacher.getByRole('button', { name: 'Công bố lộ trình', exact: true }).click();
     await save(
       teacher,
@@ -516,9 +524,10 @@ test('one newly registered learner completes the personalized learning workflow 
     await student.goto('/student/lo-trinh?ho-so=' + enrollment.id);
     await expect(student.getByText(objectives[1], { exact: true })).toBeVisible();
     await expect(student.getByText(objectives[0], { exact: true })).toHaveCount(0);
-    const history = await get<Plan[]>(teacher, planPath);
-    expect(history).toHaveLength(2);
-    expect(history.find((row) => row.id === plan.id)?.items).toEqual(plan.items);
+    const history = await get<Output<'/api/v1/enrollments/{id}/learning-plans'>>(teacher, planPath);
+    expect(history.next_cursor).toBeNull();
+    expect(history.items).toHaveLength(2);
+    expect(history.items.find((row) => row.id === plan.id)?.items).toEqual(plan.items);
 
     const progressPath = '/enrollments/' + enrollment.id + '/progress';
     const progress = await get<Output<'/api/v1/enrollments/{id}/progress'>>(student, progressPath);

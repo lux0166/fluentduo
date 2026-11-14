@@ -42,6 +42,40 @@
   justify-content: space-between;
   gap: var(--fd-space-6);
 }
+.teaching-context > h2 {
+  margin-bottom: var(--fd-space-4);
+}
+.teaching-context > .panel + .panel {
+  margin-top: var(--fd-space-3);
+}
+.teaching-context-details > summary {
+  min-height: var(--fd-target-min);
+  padding-block: var(--fd-space-3);
+  font-weight: 600;
+  cursor: pointer;
+}
+.teaching-context-details > summary:focus-visible {
+  outline-offset: 4px;
+}
+.teaching-context-details[open] > summary {
+  margin-bottom: var(--fd-space-4);
+}
+.teaching-context-note + .teaching-context-note {
+  margin-top: var(--fd-space-6);
+  padding-top: var(--fd-space-6);
+  border-top: 1px solid var(--fd-color-line);
+}
+.teaching-context-note h4 {
+  margin-top: var(--fd-space-4);
+}
 .lesson-completion-panel > div {
   flex: 1 1 300px;
+}
+
+.teaching-context-details > .panel {
+  border: 0;
+  box-shadow: none;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
 }
