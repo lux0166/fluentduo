@@ -39,7 +39,11 @@
     "contracts:check": "node --env-file-if-exists=.env --import tsx scripts/export-contracts.ts --check",
     "test:load": "node --env-file-if-exists=.env --import tsx tests/load/api-mix.ts",
     "db:backup": "node --env-file-if-exists=.env --import tsx infra/backup/cli.ts backup",
-    "db:restore-check": "node --env-file-if-exists=.env --import tsx infra/backup/cli.ts restore-check"
+    "db:restore-check": "node --env-file-if-exists=.env --import tsx infra/backup/cli.ts restore-check",
+    "demo:qa": "node --import tsx scripts/run-local-demo.ts qa",
+    "demo:preview": "node --import tsx scripts/run-local-demo.ts preview",
+    "demo:stop": "node --import tsx scripts/run-local-demo.ts stop",
+    "test:demo": "node --import tsx --test --test-concurrency=1 tests/local-demo/*.test.ts"
   },
   "devDependencies": {
     "@apidevtools/swagger-parser": "13.1.0",
