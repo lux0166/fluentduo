@@ -6,7 +6,7 @@ import type { Manifest } from './manifest';
 
 const sign = (key: string, value: string) => createHmac('sha256', key).update(value).digest('hex');
 function equal(left: string, right: string) {
-  return left.length === right.length && timingSafeEqual(Buffer.from(left), Buffer.from(right));
+  return /^[a-f0-9]{64}$/.test(left) && timingSafeEqual(Buffer.from(left), Buffer.from(right));
 }
 export async function controlServer(manifest: Manifest, key: string, stop: () => void) {
   const identity = { runId: manifest.runId, startedAt: manifest.startedAt, pid: process.pid };

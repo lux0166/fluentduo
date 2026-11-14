@@ -20,6 +20,7 @@ async function main() {
   const { Clock } = requireSnapshot('./shared/clock/clock.js') as typeof ClockModule;
   const config = new AppConfig();
   if (
+    config.env.APP_HOST !== '127.0.0.1' ||
     config.env.APP_ORIGIN !== manifest.origin ||
     config.env.PORT !== manifest.apiPort ||
     process.env.LOCAL_DEMO_RUN_ID !== id ||

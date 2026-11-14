@@ -13,7 +13,7 @@ import {
   runTarget,
   safeFailure,
 } from '../../scripts/local-demo/config';
-import { manifestSchema, treeHash } from '../../scripts/local-demo/manifest';
+import { manifestSchema, readEnvironment, treeHash } from '../../scripts/local-demo/manifest';
 import type { Manifest } from '../../scripts/local-demo/manifest';
 import { controlServer, requestStop } from '../../scripts/local-demo/control';
 import { launch, stopOwned } from '../../scripts/local-demo/commands';
@@ -97,10 +97,34 @@ test('supervisor stop authenticates identity rather than killing a PID or a port
   try {
     await assert.rejects(requestStop(record, 'wrong-key'), /authenticate/);
     assert.equal(stopped, false);
+    const nonce = randomBytes(24).toString('hex');
+    const origin = 'http://127.0.0.1:' + control.port;
+    assert.equal((await fetch(origin + '/identity?nonce=' + nonce)).status, 200);
+    const malformed = await fetch(origin + '/stop?nonce=' + nonce, {
+      method: 'POST',
+      headers: { 'X-Demo-Signature': 'é'.repeat(64) },
+    });
+    assert.equal(malformed.status, 403);
+    assert.equal(stopped, false);
     await requestStop(record, key);
     assert.equal(stopped, true);
   } finally {
     await control.close();
+  }
+});
+test('a local demo environment refuses an API bind outside loopback before services start', async () => {
+  const record = { ...manifest(), ...runTarget('qa-' + Date.now()) };
+  const values = (host: string) =>
+    `DATABASE_URL=postgresql://postgres@127.0.0.1:5432/${record.database}\n` +
+    `MIGRATOR_DATABASE_URL=postgresql://postgres@127.0.0.1:5432/${record.database}\n` +
+    `APP_HOST=${host}\nAPP_ORIGIN=${record.origin}\nPORT=${record.apiPort}\nLOCAL_DEMO_CONTROL_KEY=unit-only-control-key\n`;
+  await writeFile(record.envFile, values('0.0.0.0'), { flag: 'wx', mode: 0o600 });
+  try {
+    await assert.rejects(readEnvironment(record), /configuration/);
+    await writeFile(record.envFile, values('127.0.0.1'));
+    assert.equal((await readEnvironment(record)).APP_HOST, '127.0.0.1');
+  } finally {
+    await rm(record.envFile);
   }
 });
 test('snapshot hashes detect changed content and process cleanup preserves other children', async () => {

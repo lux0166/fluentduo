@@ -132,6 +132,7 @@ export async function readEnvironment(manifest: Manifest) {
       throw new DemoFailure('Run environment and manifest database do not match.');
   }
   if (
+    values.APP_HOST !== '127.0.0.1' ||
     values.APP_ORIGIN !== manifest.origin ||
     values.PORT !== String(manifest.apiPort) ||
     !values.LOCAL_DEMO_CONTROL_KEY
