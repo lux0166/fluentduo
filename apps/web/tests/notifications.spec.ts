@@ -443,9 +443,11 @@ test('the shared header and notification states fit five widths with keyboard fo
             ),
         ).toBe(true);
         await expect(actor.getByRole('listitem')).toHaveCount(role === 'student' ? 2 : 1);
-        expect(await actor.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
-          true,
-        );
+        expect(
+          await actor.evaluate(
+            () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+          ),
+        ).toBe(true);
         const bell = actor.getByRole('link', { name: 'Thông báo', exact: true });
         await expect(bell).toHaveAttribute('aria-current', 'page');
         expect(

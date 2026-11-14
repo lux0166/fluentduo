@@ -796,7 +796,11 @@ for (const width of [1440, 1024, 768, 390, 320])
       form.getByRole('button', { name: 'Lưu thông tin học viên', exact: true }),
     ).toBeInViewport();
     await expect
-      .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+      .poll(() =>
+        page.evaluate(
+          () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+        ),
+      )
       .toBe(true);
     await page.screenshot({ path: resolve(directory, 'profile-' + width + '.png') });
     await form.getByRole('button', { name: 'Lưu thông tin học viên', exact: true }).click();

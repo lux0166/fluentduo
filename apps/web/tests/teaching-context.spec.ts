@@ -109,7 +109,11 @@ test('teaching context follows booking, handover and grading permissions across 
     await mkdir(output, { recursive: true });
     for (const width of [1440, 1024, 768, 390, 320]) {
       await t.setViewportSize({ width, height: 1024 });
-      expect(await t.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      expect(
+        await t.evaluate(
+          () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+        ),
+      ).toBe(true);
       await panel.screenshot({ path: resolve(output, `teaching-context-${width}.png`) });
     }
     await m.goto(

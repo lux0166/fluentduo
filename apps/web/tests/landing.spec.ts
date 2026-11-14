@@ -72,9 +72,11 @@ test('landing controls remain usable at all requested widths', async ({ page }) 
         hero.getAnimations({ subtree: true }).map((animation) => animation.finished),
       );
     });
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
-      true,
-    );
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+      ),
+    ).toBe(true);
     const shotDirectory = resolve(import.meta.dirname, '../../../.data/phase12-visual');
     await mkdir(shotDirectory, { recursive: true });
     if (shotDirectory) {

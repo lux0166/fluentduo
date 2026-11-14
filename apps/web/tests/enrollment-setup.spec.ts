@@ -440,9 +440,11 @@ test('new setup screens reflow, keep focus and respect reduced motion', async ({
           exact: true,
         }),
       ).toHaveAttribute('aria-current', 'page');
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
-        true,
-      );
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+        ),
+      ).toBe(true);
       const links = await page
         .getByRole('navigation', { name: 'Điều hướng chính' })
         .getByRole('link')

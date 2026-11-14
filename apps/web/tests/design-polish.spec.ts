@@ -42,9 +42,11 @@ test('landing varies section pacing and keeps readable calls to action', async (
     expect(
       await button.evaluate((el) => parseFloat(getComputedStyle(el).fontSize)),
     ).toBeGreaterThanOrEqual(14);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
-      true,
-    );
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+      ),
+    ).toBe(true);
     expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBeLessThan(4000);
     expect(
       await page.locator('#landing-title').evaluate((el) => {

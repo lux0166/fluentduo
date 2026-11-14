@@ -77,7 +77,11 @@ for (const width of [1440, 1024, 768, 390, 320])
         await actor.goto(destination);
         await expect(actor.getByRole('heading', { name: title, exact: true })).toBeVisible();
         await expect
-          .poll(() => actor.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+          .poll(() =>
+            actor.evaluate(
+              () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+            ),
+          )
           .toBe(true);
         for (const link of await actor.locator('.nav-dock a').all()) {
           const box = await link.boundingBox();

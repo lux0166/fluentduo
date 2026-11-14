@@ -545,7 +545,9 @@ test('teacher editor and student results reflow at five widths with keyboard and
       await expect(learner.locator('.assessment-point').first()).toHaveText('61,25/100');
       for (const target of [page, learner]) {
         expect(
-          await target.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+          await target.evaluate(
+            () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+          ),
         ).toBe(true);
         const links = target
           .getByRole('navigation', { name: 'Điều hướng chính', exact: true })

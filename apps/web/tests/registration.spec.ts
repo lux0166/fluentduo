@@ -157,9 +157,11 @@ test('supplied brand, forms and login reflow at every required width', async ({ 
     for (const width of [1440, 1024, 768, 390, 320]) {
       await page.setViewportSize({ width, height: width >= 768 ? 900 : 844 });
       await page.evaluate(() => scrollTo(0, 0));
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
-        true,
-      );
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+        ),
+      ).toBe(true);
       const logo = page.locator('.brand-logo').first();
       await expect(logo).toHaveAttribute('src', '/brand/fluentduo-logo.svg');
       await expect(logo).toBeVisible();

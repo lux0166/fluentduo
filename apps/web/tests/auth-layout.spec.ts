@@ -1,6 +1,43 @@
 import { expect, test } from '@playwright/test';
 import type { User } from '../src/api';
 
+// Windows headed Chrome exposes the classic scrollbar hidden by headless Chromium.
+test.use({ headless: process.platform !== 'win32' });
+
+test.describe('reserved vertical scrollbar', () => {
+  test('the 320px login fits the usable viewport when the page needs vertical scrolling', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 320, height: 400 });
+    await page.goto('/dang-nhap');
+    await expect(page.getByLabel('Email', { exact: true })).toBeVisible();
+    const viewport = await page.evaluate(() => ({
+      width: innerWidth,
+      usable: document.documentElement.clientWidth,
+      needsScroll: document.documentElement.scrollHeight > document.documentElement.clientHeight,
+    }));
+    expect(viewport.needsScroll).toBe(true);
+    if (process.platform === 'win32') expect(viewport.usable).toBeLessThan(viewport.width);
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+        ),
+      )
+      .toBe(true);
+    for (const control of [
+      page.getByLabel('Email', { exact: true }),
+      page.getByLabel('Mật khẩu', { exact: true }),
+      page.getByRole('button', { name: 'Đăng nhập', exact: true }),
+    ]) {
+      const box = await control.boundingBox();
+      if (!box) throw new Error('Login control must have visible bounds');
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(viewport.usable);
+    }
+  });
+});
+
 test('the centered login keeps fields, actions and settings usable at all five widths', async ({
   page,
 }) => {
@@ -20,8 +57,8 @@ test('the centered login keeps fields, actions and settings usable at all five w
       return {
         width: box.width,
         center: box.left + box.width / 2,
-        viewport: innerWidth,
-        overflow: document.documentElement.scrollWidth > innerWidth,
+        viewport: document.documentElement.clientWidth,
+        overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
       };
     });
     expect(layout.width).toBeLessThanOrEqual(460);

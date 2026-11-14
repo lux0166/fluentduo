@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { Assignment, Enrollment, User } from '../src/api';
 
-test('Today separates unassigned, submitted, overdue and unreadable submission states across pages', async ({
+test('Today separates unassigned, awaiting review, reviewed, mixed, overdue and unreadable states across pages', async ({
   page,
 }) => {
   const id = '00000000-0000-4000-8000-000000000001';
@@ -39,7 +39,7 @@ test('Today separates unassigned, submitted, overdue and unreadable submission s
     version: 1,
     created_at: user.created_at,
   }));
-  let state: 'none' | 'submitted' | 'pending' | 'failed' = 'none';
+  let state: 'none' | 'submitted' | 'reviewed' | 'mixed' | 'pending' | 'failed' = 'none';
   const writes: string[] = [],
     submissionReads: string[] = [];
   await page.route('**/api/v1/**', async (route) => {
@@ -77,7 +77,11 @@ test('Today separates unassigned, submitted, overdue and unreadable submission s
       const rows = assignments.map((row) => ({
         ...row,
         submission_state:
-          state === 'pending' && ['22', '24'].includes(row.id) ? 'not_submitted' : 'submitted',
+          state === 'reviewed' || (state === 'mixed' && row.id === '24')
+            ? 'reviewed'
+            : state === 'pending' && ['22', '24'].includes(row.id)
+              ? 'not_submitted'
+              : 'submitted',
       }));
       await route.fulfill({
         json: {
@@ -104,7 +108,26 @@ test('Today separates unassigned, submitted, overdue and unreadable submission s
   await expect(page.getByText('Bạn chưa có bài tập được giao.', { exact: true })).toBeVisible();
   state = 'submitted';
   await page.reload();
-  await expect(page.getByText(/Bạn đã nộp tất cả bài tập được giao/)).toBeVisible();
+  await expect(
+    page.getByText('Bạn đã nộp tất cả bài tập được giao. Các bài nộp đang chờ giáo viên chấm.', {
+      exact: true,
+    }),
+  ).toBeVisible();
+  state = 'reviewed';
+  await page.reload();
+  await expect(
+    page.getByText('Bạn đã nộp tất cả bài tập được giao. Xem điểm và nhận xét trong Bài tập.', {
+      exact: true,
+    }),
+  ).toBeVisible();
+  state = 'mixed';
+  await page.reload();
+  await expect(
+    page.getByText(
+      'Bạn đã nộp tất cả bài tập được giao. Một số bài đã có nhận xét; các bài còn lại đang chờ chấm.',
+      { exact: true },
+    ),
+  ).toBeVisible();
   expect(submissionReads).toEqual([]);
   state = 'pending';
   await page.reload();

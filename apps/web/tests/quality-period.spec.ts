@@ -80,9 +80,11 @@ for (const role of ['teacher', 'admin'] as const) {
     for (const width of [1440, 1024, 768, 390, 320]) {
       await page.setViewportSize({ width, height: 844 });
       await expect(page.getByText(expectedPeriod, { exact: true })).toBeVisible();
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
-        true,
-      );
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+        ),
+      ).toBe(true);
       const shots = process.env.FLUENTDUO_WEB_SHOTS;
       if (shots && (width === 1440 || width === 390)) {
         await mkdir(shots, { recursive: true });

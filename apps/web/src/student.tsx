@@ -112,6 +112,8 @@ function Today({ enrollment }: { enrollment: Enrollment }) {
       plan: plans[0],
       tasks,
       hasAssignments: assignments.length > 0,
+      hasSubmittedAssignments: assignments.some((row) => row.submission_state === 'submitted'),
+      hasReviewedAssignments: assignments.some((row) => row.submission_state === 'reviewed'),
     };
   });
   const schedule = withEnrollment('/student/lich-hoc', enrollment) + '&dat=1';
@@ -233,7 +235,11 @@ function Today({ enrollment }: { enrollment: Enrollment }) {
               ) : (
                 <Empty>
                   {result.data.hasAssignments
-                    ? 'Bạn đã nộp tất cả bài tập được giao. Mở Bài tập để xem điểm và nhận xét khi giáo viên chấm xong.'
+                    ? result.data.hasSubmittedAssignments
+                      ? result.data.hasReviewedAssignments
+                        ? 'Bạn đã nộp tất cả bài tập được giao. Một số bài đã có nhận xét; các bài còn lại đang chờ chấm.'
+                        : 'Bạn đã nộp tất cả bài tập được giao. Các bài nộp đang chờ giáo viên chấm.'
+                      : 'Bạn đã nộp tất cả bài tập được giao. Xem điểm và nhận xét trong Bài tập.'
                     : copy.noAssignments}
                 </Empty>
               )}

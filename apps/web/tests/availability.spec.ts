@@ -224,7 +224,9 @@ test('hours, booking and the date form remain usable at all five widths with red
       await expect(learner.getByRole('button', { name: '19:00', exact: true })).toBeVisible();
       for (const target of [page, learner]) {
         expect(
-          await target.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+          await target.evaluate(
+            () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+          ),
         ).toBe(true);
         for (const link of await target
           .getByRole('navigation', { name: 'Điều hướng chính', exact: true })

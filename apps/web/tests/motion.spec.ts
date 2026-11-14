@@ -208,9 +208,11 @@ test('motion settings fit desktop and the existing mobile menu', async ({ page }
       await page.keyboard.press('Escape');
       await expect(page.getByRole('button', { name: 'Mở menu', exact: true })).toBeFocused();
     }
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
-      true,
-    );
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+      ),
+    ).toBe(true);
   }
 });
 

@@ -127,7 +127,8 @@ test('roadmap stays readable and its controls do not collide at the requested wi
             problems.push('Overlapping controls: ' + control.text + ' / ' + other.text);
         }
       }
-      if (document.documentElement.scrollWidth > innerWidth) problems.push('Page overflows');
+      if (document.documentElement.scrollWidth > document.documentElement.clientWidth)
+        problems.push('Page overflows');
       return problems;
     });
     expect(issues, 'Roadmap layout at ' + width).toEqual([]);

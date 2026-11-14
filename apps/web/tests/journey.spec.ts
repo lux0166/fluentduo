@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { dateKey, weekStart } from '../src/dates';
 
 function required(name: string) {
   const value = process.env[name];
@@ -142,6 +143,8 @@ test('a fresh local demo connects admin, teacher and student', async ({ browser,
 
     await signIn(teacher, manifest.accounts.teacher.email, password);
     await expect(teacher.getByRole('heading', { name: 'Lịch dạy' })).toBeVisible();
+    if (weekStart(dateKey(manifest.future_from)) !== weekStart(dateKey()))
+      await teacher.getByRole('button', { name: 'Tuần sau', exact: true }).click();
     await expect(teacher.getByText(new RegExp(slotName + '–'))).toBeVisible();
     await teacher.goto('/teacher/hoc-vien?ho-so=' + enrollment.id);
     await teacher.getByRole('button', { name: 'Công bố lộ trình' }).click();
@@ -173,7 +176,7 @@ test('a fresh local demo connects admin, teacher and student', async ({ browser,
     for (const width of [1440, 1024, 768, 390, 320]) {
       await student.setViewportSize({ width, height: width >= 768 ? 1024 : 844 });
       const overflow = await student.evaluate(
-        () => document.documentElement.scrollWidth > window.innerWidth,
+        () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
       );
       expect(overflow, 'Horizontal overflow at ' + width).toBe(false);
       const targetSizes = await student

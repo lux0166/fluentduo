@@ -635,7 +635,11 @@ for (const width of [1440, 1024, 768, 390, 320])
       }
     }
     await expect
-      .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+      .poll(() =>
+        page.evaluate(
+          () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+        ),
+      )
       .toBe(true);
     const directory = resolve(import.meta.dirname, '../../../.data/phase11-visual');
     await mkdir(directory, { recursive: true });
@@ -659,7 +663,11 @@ for (const width of [1440, 1024, 768, 390, 320])
     await page.screenshot({ path: resolve(directory, 'reset-' + width + '.png') });
     await page.keyboard.press('Escape');
     await expect
-      .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+      .poll(() =>
+        page.evaluate(
+          () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+        ),
+      )
       .toBe(true);
   });
 test('admin creates a multi-role account and reloads its safe details', async ({

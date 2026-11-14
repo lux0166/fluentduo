@@ -200,9 +200,11 @@ test('teachers link goals, preserve uncertain writes, record once, and carry evi
     await student.emulateMedia({ reducedMotion: 'reduce' });
     for (const width of [1440, 1024, 768, 390, 320]) {
       await student.setViewportSize({ width, height: 844 });
-      expect(await student.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
-        true,
-      );
+      expect(
+        await student.evaluate(
+          () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+        ),
+      ).toBe(true);
       await student.screenshot({ path: resolve(output, 'evidence-' + width + '.png') });
     }
   } finally {

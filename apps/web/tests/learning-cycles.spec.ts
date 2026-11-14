@@ -180,7 +180,9 @@ test('revision and reassessment complete across three sessions, preserve retries
       await student.setViewportSize({ width, height: width < 768 ? 844 : 1024 });
       await comparison.scrollIntoViewIfNeeded();
       expect(
-        await student.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+        await student.evaluate(
+          () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+        ),
       ).toBe(true);
       await student.screenshot({ path: resolve(folder, 'comparison-' + width + '.png') });
       await teacher.setViewportSize({ width, height: width < 768 ? 844 : 1024 });
@@ -188,7 +190,9 @@ test('revision and reassessment complete across three sessions, preserve retries
       const modal = teacher.getByRole('dialog', { name: 'Đặt mốc tái đánh giá', exact: true });
       await expect(modal).toBeVisible();
       expect(
-        await teacher.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+        await teacher.evaluate(
+          () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+        ),
       ).toBe(true);
       await modal.getByRole('button', { name: 'Quay lại', exact: true }).click();
       await expect(

@@ -622,7 +622,9 @@ test('stage states and both dialogs reflow at all five widths with visible keybo
           target.getByRole('region', { name: 'Tiến độ lộ trình', exact: true }),
         ).toBeVisible();
         expect(
-          await target.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+          await target.evaluate(
+            () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+          ),
         ).toBe(true);
       }
       await page.screenshot({

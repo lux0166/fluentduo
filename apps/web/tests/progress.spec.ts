@@ -753,9 +753,11 @@ test('progress, history and related dialogs remain readable and keyboard accessi
           .getByRole('link', { name: 'Lộ trình', exact: true }),
       ).toHaveAttribute('aria-current', 'page');
       await expect(learner.getByText('Tăng 15 điểm', { exact: true })).toBeVisible();
-      expect(await learner.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
-        true,
-      );
+      expect(
+        await learner.evaluate(
+          () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+        ),
+      ).toBe(true);
       expect(
         await learner
           .locator('.learning-links a, .learning-measurements a')
@@ -774,9 +776,11 @@ test('progress, history and related dialogs remain readable and keyboard accessi
       await expect(
         mentor.getByRole('listitem', { name: 'Công bố lộ trình', exact: true }),
       ).toHaveCount(2);
-      expect(await mentor.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
-        true,
-      );
+      expect(
+        await mentor.evaluate(
+          () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+        ),
+      ).toBe(true);
       await mentor.screenshot({
         path: resolve(folder, 'teacher-history-' + width + '.png'),
         fullPage: true,
@@ -810,9 +814,11 @@ test('progress, history and related dialogs remain readable and keyboard accessi
         '/student/lich-su-hoc?ho-so=' + fixture.enrollmentId + '&tu=' + day + '&den=' + day,
       );
       await expect(learner.getByRole('link', { name: 'Xem buổi học', exact: true })).toBeVisible();
-      expect(await learner.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
-        true,
-      );
+      expect(
+        await learner.evaluate(
+          () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+        ),
+      ).toBe(true);
       await learner.screenshot({
         path: resolve(folder, 'student-journal-' + width + '.png'),
         fullPage: true,
@@ -848,9 +854,11 @@ test('progress, history and related dialogs remain readable and keyboard accessi
       );
       await expect(learner.getByLabel('Phiên bản lộ trình', { exact: true })).toHaveValue(plan.id);
       await expect(learner.locator('option[value="' + current.id + '"]')).toHaveCount(1);
-      expect(await learner.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
-        true,
-      );
+      expect(
+        await learner.evaluate(
+          () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+        ),
+      ).toBe(true);
       await learner.screenshot({
         path: resolve(folder, 'student-plan-history-' + width + '.png'),
         fullPage: true,

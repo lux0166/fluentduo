@@ -417,9 +417,11 @@ test('lesson details, notes, meeting and completion forms reflow and keep keyboa
         await page.getByRole('button', { name: 'Tuần sau', exact: true }).click();
       const lessonLink = page.getByRole('link', { name: 'Xem buổi học', exact: true });
       await expect(lessonLink).toBeVisible();
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
-        true,
-      );
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+        ),
+      ).toBe(true);
       const lessonLinkBox = await lessonLink.boundingBox();
       if (!lessonLinkBox) throw new Error('Missing lesson navigation bounds');
       expect(lessonLinkBox.height).toBeGreaterThanOrEqual(44);
@@ -440,7 +442,9 @@ test('lesson details, notes, meeting and completion forms reflow and keep keyboa
           target.getByRole('heading', { name: 'Chi tiết buổi học', exact: true }),
         ).toBeVisible();
         expect(
-          await target.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+          await target.evaluate(
+            () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+          ),
         ).toBe(true);
       }
       await page.screenshot({

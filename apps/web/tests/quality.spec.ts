@@ -472,7 +472,11 @@ test('quality totals, null rates, feedback threshold and real averages match the
   for (const width of [1440, 320]) {
     await page.setViewportSize({ width, height: width === 320 ? 844 : 1024 });
     await expect
-      .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+      .poll(() =>
+        page.evaluate(
+          () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+        ),
+      )
       .toBe(true);
     await page.screenshot({
       path: resolve(directory, 'quality-full-' + width + '.png'),
@@ -616,7 +620,11 @@ for (const width of [1440, 1024, 768, 390, 320])
       )
       .toBe(true);
     await expect
-      .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+      .poll(() =>
+        page.evaluate(
+          () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+        ),
+      )
       .toBe(true);
     const directory = resolve(import.meta.dirname, '../../../.data/phase9-visual');
     await mkdir(directory, { recursive: true });
@@ -633,7 +641,11 @@ for (const width of [1440, 1024, 768, 390, 320])
     await page.goto(reportPath('admin'));
     await expect(metric(page, 'Phản hồi đã nhận')).toHaveText('1');
     await expect
-      .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+      .poll(() =>
+        page.evaluate(
+          () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+        ),
+      )
       .toBe(true);
     await page.screenshot({
       path: resolve(directory, 'quality-' + width + '.png'),
@@ -653,7 +665,11 @@ for (const width of [1440, 1024, 768, 390, 320])
     ).toBeVisible();
     await expect(modal.getByRole('button', { name: 'Gửi phản hồi', exact: true })).toHaveCount(0);
     await expect
-      .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+      .poll(() =>
+        page.evaluate(
+          () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+        ),
+      )
       .toBe(true);
     await page.screenshot({
       path: resolve(directory, 'admin-feedback-' + width + '.png'),

@@ -620,7 +620,9 @@ test('plan forms and published content reflow at every required width and keep f
       await expect(learner.getByRole('heading', { name: draft.goal, exact: true })).toBeVisible();
       for (const target of [page, learner])
         expect(
-          await target.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+          await target.evaluate(
+            () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+          ),
         ).toBe(true);
       await page.screenshot({
         path: resolve(directory, `teacher-plan-${width}.png`),
