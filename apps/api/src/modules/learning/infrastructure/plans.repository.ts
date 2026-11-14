@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
+import { AppError, required } from '../../../shared/errors/app-error';
 import type { SqlClient } from '../../../shared/database/database';
 import type { Skill } from '../domain/learning-policy';
 
@@ -15,12 +16,14 @@ export interface LearningPlan {
   created_at: Date;
 }
 export interface PlanItem {
+  source_item_id?: string | null | undefined;
   skill: Skill;
   objective: string;
   target_score: number | null;
   target_date: string | null;
 }
 export interface StoredPlanItem extends PlanItem {
+  source_item_id: string | null;
   id: string;
   sequence_no: number;
 }
@@ -69,7 +72,7 @@ export class PlansRepository {
     const grouped = new Map<string, StoredPlanItem[]>();
     if (!ids.length) return grouped;
     const rows = await sql.query<StoredPlanItem & { plan_id: string }>(
-      `SELECT plan_id,id,sequence_no,skill,objective,target_score::float8 AS target_score,to_char(target_date,'YYYY-MM-DD') AS target_date FROM learning_plan_items WHERE plan_id=ANY($1::uuid[]) ORDER BY plan_id,sequence_no`,
+      `SELECT i.plan_id,i.id,i.sequence_no,i.skill,i.objective,i.target_score::float8 AS target_score,to_char(i.target_date,'YYYY-MM-DD') AS target_date,l.source_item_id FROM learning_plan_items i LEFT JOIN learning_item_lineage l ON l.item_id=i.id WHERE i.plan_id=ANY($1::uuid[]) ORDER BY i.plan_id,i.sequence_no`,
       [ids],
     );
     for (const { plan_id, ...item } of rows.rows) {
@@ -94,20 +97,44 @@ export class PlansRepository {
     return id;
   }
   async replaceItems(sql: SqlClient, id: string, items: readonly PlanItem[]) {
+    const plan = required(await this.find(sql, id));
+    const sourceIds = items.flatMap((item) => (item.source_item_id ? [item.source_item_id] : []));
+    const sources = (
+      await sql.query<{
+        id: string;
+        enrollment_id: string;
+        revision: number;
+        skill: Skill;
+        published_at: Date | null;
+      }>(
+        `SELECT i.id,p.enrollment_id,p.revision,i.skill,p.published_at FROM learning_plan_items i JOIN learning_plans p ON p.id=i.plan_id WHERE i.id=ANY($1::uuid[])`,
+        [sourceIds],
+      )
+    ).rows;
+    for (const item of items)
+      if (item.source_item_id) {
+        const source = required(sources.find((row) => row.id === item.source_item_id));
+        if (
+          source.enrollment_id !== plan.enrollment_id ||
+          !source.published_at ||
+          source.revision >= plan.revision ||
+          source.skill !== item.skill
+        )
+          throw new AppError(422, 'INVALID_GOAL_SOURCE');
+      }
     await sql.query('DELETE FROM learning_plan_items WHERE plan_id=$1', [id]);
-    for (const [index, item] of items.entries())
+    for (const [index, item] of items.entries()) {
+      const itemId = randomUUID();
       await sql.query(
         'INSERT INTO learning_plan_items (id,plan_id,sequence_no,skill,objective,target_score,target_date) VALUES ($1,$2,$3,$4,$5,$6,$7)',
-        [
-          randomUUID(),
-          id,
-          index + 1,
-          item.skill,
-          item.objective,
-          item.target_score,
-          item.target_date,
-        ],
+        [itemId, id, index + 1, item.skill, item.objective, item.target_score, item.target_date],
       );
+      if (item.source_item_id)
+        await sql.query('INSERT INTO learning_item_lineage(item_id,source_item_id) VALUES($1,$2)', [
+          itemId,
+          item.source_item_id,
+        ]);
+    }
   }
   async edit(sql: SqlClient, id: string, goal: string) {
     await sql.query('UPDATE learning_plans SET goal=$2,version=version+1 WHERE id=$1', [id, goal]);

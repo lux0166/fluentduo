@@ -223,6 +223,22 @@ export function PlanEditor({
                   Xóa
                 </button>
               </div>
+              {item.source_item_id && (
+                <div className="stage-notice">
+                  <p>
+                    Tiếp nối mục tiêu từ phiên bản trước. Bằng chứng đã ghi sẽ được giữ trong lịch
+                    sử mục tiêu.
+                  </p>
+                  <button
+                    type="button"
+                    className="button secondary"
+                    disabled={locked}
+                    onClick={() => changeItem(item.key, { source_item_id: null })}
+                  >
+                    Tạo mục tiêu độc lập
+                  </button>
+                </div>
+              )}
               <Field
                 id={'plan-' + prefix + 'skill'}
                 label="Kỹ năng"
@@ -233,7 +249,10 @@ export function PlanEditor({
                   value={item.skill}
                   {...fieldProps('skill')}
                   onChange={(event) =>
-                    changeItem(item.key, { skill: event.target.value as PlanItemValues['skill'] })
+                    changeItem(item.key, {
+                      skill: event.target.value as PlanItemValues['skill'],
+                      source_item_id: null,
+                    })
                   }
                 >
                   <option value="">Chọn kỹ năng</option>

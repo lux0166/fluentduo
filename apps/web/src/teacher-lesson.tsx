@@ -6,6 +6,7 @@ import { fullDay, timeLabel, timeRange } from './dates';
 import { MeetingForm } from './lesson-meeting';
 import { CompletionForm } from './lesson-completion';
 import { LessonNotes } from './lesson-notes';
+import { ActivityGoals } from './activity-goals';
 import { TeachingContext } from './teaching-context';
 import {
   Heading,
@@ -152,6 +153,12 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
           </div>
         )}
       </section>
+      <ActivityGoals
+        kind="lesson"
+        id={lesson.id}
+        revision={lesson.version}
+        onChanged={refreshLesson}
+      />
       <TeachingContext enrollmentId={lesson.enrollment_id} revision={lesson.version} />
       {canTeach && lesson.status === 'scheduled' && (
         <section

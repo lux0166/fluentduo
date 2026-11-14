@@ -159,6 +159,7 @@ export const planItemOutput = z
     sequence_no: z.number().int().positive(),
     skill,
     objective: z.string(),
+    source_item_id: id.nullable(),
     target_score: score.nullable(),
     target_date: z.iso.date().nullable(),
   })

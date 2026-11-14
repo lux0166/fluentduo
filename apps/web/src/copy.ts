@@ -18,6 +18,14 @@ export const copy = {
 } as const;
 
 const errors: Record<string, string> = {
+  INVALID_GOAL_SOURCE:
+    'Mục tiêu nguồn cần cùng hồ sơ và kỹ năng, thuộc phiên bản đã công bố trước đó.',
+  GOAL_NOT_CURRENT: 'Lộ trình đã được thay thế. Chọn lại mục tiêu trong lộ trình hiện tại.',
+  GOAL_HAS_EVIDENCE: 'Mục tiêu này đã có bằng chứng. Giữ liên kết để bảo toàn kết quả học tập.',
+  EVIDENCE_SOURCE_NOT_READY:
+    'Nguồn chưa sẵn sàng. Buổi học cần hoàn thành, bài nộp cần được chấm hoặc đánh giá cần được công bố.',
+  EVIDENCE_ALREADY_RECORDED:
+    'Nguồn này đã có bằng chứng cho mục tiêu đã chọn. Tải lại để xem kết quả.',
   EMAIL_EXISTS: 'Email đã có tài khoản. Hãy kiểm tra tài khoản hiện có trước khi cấp mới.',
   ADMISSION_CLOSED: 'Hồ sơ đã được xử lý. Hãy tải lại danh sách để xem kết quả.',
   IDEMPOTENCY_KEY_REUSED: 'Nội dung gửi lại đã thay đổi. Hãy kiểm tra thông tin rồi gửi lại.',

@@ -10,7 +10,9 @@ export function PlanContent({
   plan,
   progress,
   updateStage,
+  viewEvidence,
 }: {
+  viewEvidence?: ((itemId: string) => void) | undefined;
   plan: Plan;
   progress?: StageReport | undefined;
   updateStage?: ((item: StageItem) => void) | undefined;
@@ -92,15 +94,26 @@ export function PlanContent({
                 {item.target_date && <span>Ngày dự kiến {calendarDate(item.target_date)}</span>}
                 {!item.target_date && <span>Chưa đặt ngày dự kiến</span>}
               </div>
-              {state && updateStage && (
-                <button
-                  id={'stage-edit-' + state.item_id}
-                  className="button secondary stage-edit"
-                  onClick={() => updateStage(state)}
-                >
-                  Cập nhật trạng thái
-                </button>
-              )}
+              <div className="plan-goal-actions">
+                {viewEvidence && (
+                  <button
+                    className="button secondary"
+                    aria-label={'Xem bằng chứng · ' + item.objective}
+                    onClick={() => viewEvidence(item.id)}
+                  >
+                    Xem bằng chứng
+                  </button>
+                )}
+                {state && updateStage && (
+                  <button
+                    id={'stage-edit-' + state.item_id}
+                    className="button secondary stage-edit"
+                    onClick={() => updateStage(state)}
+                  >
+                    Cập nhật trạng thái
+                  </button>
+                )}
+              </div>
             </li>
           );
         })}

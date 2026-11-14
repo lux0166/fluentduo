@@ -10,6 +10,8 @@ export const historyTypes = {
   submission: 'Bài nộp',
 } as const;
 export const historyActions: Record<HistoryEvent['action'], string> = {
+  'learning_goal.links_updated': 'Cập nhật mục tiêu học tập',
+  'learning_goal.evidence_recorded': 'Ghi bằng chứng học tập',
   'learning_plan.created': 'Tạo lộ trình nháp',
   'learning_plan.updated': 'Sửa lộ trình nháp',
   'learning_plan.published': 'Công bố lộ trình',

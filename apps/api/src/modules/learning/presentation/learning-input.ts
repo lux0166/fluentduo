@@ -38,6 +38,7 @@ const planItem = z
   .object({
     skill: z.enum(SKILLS),
     objective: text(2000),
+    source_item_id: id.nullable().optional(),
     target_score: score.nullable().default(null),
     target_date: z.iso.date().nullable().default(null),
   })

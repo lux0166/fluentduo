@@ -4,6 +4,7 @@ import type { Skill } from './assessment-data';
 
 export type PlanItemValues = {
   key: string;
+  source_item_id?: string | null;
   skill: Skill | '';
   objective: string;
   target_score: string;
@@ -28,6 +29,7 @@ export function planValues(plan?: Plan | null): PlanValues {
     goal: plan?.goal ?? '',
     items: plan?.items.map((item) => ({
       key: crypto.randomUUID(),
+      source_item_id: plan?.status === 'draft' ? item.source_item_id : item.id,
       skill: item.skill,
       objective: item.objective,
       target_score: item.target_score?.toString() ?? '',
@@ -67,6 +69,7 @@ export function validatePlan(values: PlanValues) {
       errors[key + 'target_date'] = itemMessages.target_date;
     if (item.skill)
       data.items.push({
+        ...(item.source_item_id && { source_item_id: item.source_item_id }),
         skill: item.skill,
         objective,
         target_score: score,
@@ -103,6 +106,7 @@ export function samePlanContent(plan: Plan, data: PlanContentInput) {
       const expected = data.items[index];
       return (
         expected &&
+        (item.source_item_id ?? null) === (expected.source_item_id ?? null) &&
         item.skill === expected.skill &&
         item.objective === expected.objective &&
         item.target_score === expected.target_score &&

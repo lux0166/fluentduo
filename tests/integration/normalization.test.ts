@@ -279,6 +279,7 @@ test('v5 to 3NF upgrade is lossless, rolls back bad legacy data and enforces nor
       '0008_admissions.sql',
       '0009_guard_credit_settlement.sql',
       '0010_idempotency_retention.sql',
+      '0011_goal_evidence.sql',
     ]);
     assert.deepEqual(
       await snapshot(db, true),

@@ -115,6 +115,7 @@ export class PlansService {
         const items = (await this.repo.items(tx, id))
           .filter((item) => !completed.has(item.id))
           .map((item) => ({
+            source_item_id: item.id,
             skill: item.skill,
             objective: item.objective,
             target_score: item.target_score,

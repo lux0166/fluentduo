@@ -3,6 +3,8 @@ import { id, instant, pageInput, version } from '../../bootstrap/input';
 import { pageOf } from '../../bootstrap/output-schemas';
 
 export const LEARNING_HISTORY_ACTIONS = [
+  'learning_goal.links_updated',
+  'learning_goal.evidence_recorded',
   'learning_plan.created',
   'learning_plan.updated',
   'learning_plan.published',

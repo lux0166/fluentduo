@@ -1,3 +1,6 @@
+import { GoalEvidenceController } from './presentation/goal-evidence.controller';
+import { GoalEvidenceService } from './application/goal-evidence.service';
+import { GoalEvidenceRepository } from './infrastructure/goal-evidence.repository';
 import { Module } from '@nestjs/common';
 import { LessonNotesService } from './application/lesson-notes.service';
 import { AssessmentsService } from './application/assessments.service';
@@ -25,6 +28,7 @@ import { TeachingContextService } from './application/teaching-context.service';
 import { TeachingContextRepository } from './infrastructure/teaching-context.repository';
 
 export const LEARNING_CONTROLLERS = [
+  GoalEvidenceController,
   NotesController,
   AssessmentsController,
   PlansController,
@@ -35,6 +39,8 @@ export const LEARNING_CONTROLLERS = [
   TeachingContextController,
 ];
 export const LEARNING_PROVIDERS = [
+  GoalEvidenceService,
+  GoalEvidenceRepository,
   LessonNotesService,
   AssessmentsService,
   PlansService,

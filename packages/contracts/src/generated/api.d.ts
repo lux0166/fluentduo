@@ -431,6 +431,54 @@ export interface paths {
         patch: operations["SchedulingController_meeting"];
         trace?: never;
     };
+    "/api/v1/lessons/{id}/learning-goals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GoalEvidenceController_lessonGoals"];
+        put: operations["GoalEvidenceController_putLesson"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/assignments/{id}/learning-goals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GoalEvidenceController_assignmentGoals"];
+        put: operations["GoalEvidenceController_putAssignment"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/learning-plan-items/{itemId}/evidence": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GoalEvidenceController_evidence"];
+        put?: never;
+        post: operations["GoalEvidenceController_record"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/lessons/{id}/notes": {
         parameters: {
             query?: never;
@@ -2701,6 +2749,555 @@ export interface operations {
             503: components["responses"]["Problem"];
         };
     };
+    GoalEvidenceController_lessonGoals: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        version: number;
+                        can_edit: boolean;
+                        source: {
+                            /** @enum {string} */
+                            source_kind: "lesson" | "submission" | "assessment";
+                            /** Format: uuid */
+                            source_id: string;
+                            source_version: number;
+                            title: string;
+                            source_excerpt: string;
+                            source_score: number | null;
+                        } | null;
+                        items: {
+                            /** Format: uuid */
+                            id: string;
+                            sequence_no: number;
+                            /** @enum {string} */
+                            skill: "listening" | "speaking" | "reading" | "writing";
+                            objective: string;
+                            /** Format: uuid */
+                            source_item_id: string | null;
+                            target_score: number | null;
+                            /** Format: date */
+                            target_date: string | null;
+                            /** Format: uuid */
+                            plan_id: string;
+                            plan_revision: number;
+                            evidence: {
+                                /** Format: uuid */
+                                id: string;
+                                /** Format: uuid */
+                                item_id: string;
+                                /** @enum {string} */
+                                source_kind: "lesson" | "submission" | "assessment";
+                                /** Format: uuid */
+                                source_id: string;
+                                /** Format: uuid */
+                                activity_id: string;
+                                source_version: number;
+                                source_excerpt: string;
+                                source_score: number | null;
+                                /** @enum {string} */
+                                attainment: "needs_practice" | "with_support" | "independent";
+                                comment: string;
+                                /** Format: uuid */
+                                recorded_by: string;
+                                recorded_by_name: string;
+                                /** Format: date-time */
+                                created_at: string;
+                            } | null;
+                        }[];
+                        available_items: {
+                            /** Format: uuid */
+                            id: string;
+                            sequence_no: number;
+                            /** @enum {string} */
+                            skill: "listening" | "speaking" | "reading" | "writing";
+                            objective: string;
+                            /** Format: uuid */
+                            source_item_id: string | null;
+                            target_score: number | null;
+                            /** Format: date */
+                            target_date: string | null;
+                            /** Format: uuid */
+                            plan_id: string;
+                            plan_revision: number;
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    GoalEvidenceController_putLesson: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    version: number;
+                    item_ids: string[];
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        version: number;
+                        can_edit: boolean;
+                        source: {
+                            /** @enum {string} */
+                            source_kind: "lesson" | "submission" | "assessment";
+                            /** Format: uuid */
+                            source_id: string;
+                            source_version: number;
+                            title: string;
+                            source_excerpt: string;
+                            source_score: number | null;
+                        } | null;
+                        items: {
+                            /** Format: uuid */
+                            id: string;
+                            sequence_no: number;
+                            /** @enum {string} */
+                            skill: "listening" | "speaking" | "reading" | "writing";
+                            objective: string;
+                            /** Format: uuid */
+                            source_item_id: string | null;
+                            target_score: number | null;
+                            /** Format: date */
+                            target_date: string | null;
+                            /** Format: uuid */
+                            plan_id: string;
+                            plan_revision: number;
+                            evidence: {
+                                /** Format: uuid */
+                                id: string;
+                                /** Format: uuid */
+                                item_id: string;
+                                /** @enum {string} */
+                                source_kind: "lesson" | "submission" | "assessment";
+                                /** Format: uuid */
+                                source_id: string;
+                                /** Format: uuid */
+                                activity_id: string;
+                                source_version: number;
+                                source_excerpt: string;
+                                source_score: number | null;
+                                /** @enum {string} */
+                                attainment: "needs_practice" | "with_support" | "independent";
+                                comment: string;
+                                /** Format: uuid */
+                                recorded_by: string;
+                                recorded_by_name: string;
+                                /** Format: date-time */
+                                created_at: string;
+                            } | null;
+                        }[];
+                        available_items: {
+                            /** Format: uuid */
+                            id: string;
+                            sequence_no: number;
+                            /** @enum {string} */
+                            skill: "listening" | "speaking" | "reading" | "writing";
+                            objective: string;
+                            /** Format: uuid */
+                            source_item_id: string | null;
+                            target_score: number | null;
+                            /** Format: date */
+                            target_date: string | null;
+                            /** Format: uuid */
+                            plan_id: string;
+                            plan_revision: number;
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    GoalEvidenceController_assignmentGoals: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        version: number;
+                        can_edit: boolean;
+                        source: {
+                            /** @enum {string} */
+                            source_kind: "lesson" | "submission" | "assessment";
+                            /** Format: uuid */
+                            source_id: string;
+                            source_version: number;
+                            title: string;
+                            source_excerpt: string;
+                            source_score: number | null;
+                        } | null;
+                        items: {
+                            /** Format: uuid */
+                            id: string;
+                            sequence_no: number;
+                            /** @enum {string} */
+                            skill: "listening" | "speaking" | "reading" | "writing";
+                            objective: string;
+                            /** Format: uuid */
+                            source_item_id: string | null;
+                            target_score: number | null;
+                            /** Format: date */
+                            target_date: string | null;
+                            /** Format: uuid */
+                            plan_id: string;
+                            plan_revision: number;
+                            evidence: {
+                                /** Format: uuid */
+                                id: string;
+                                /** Format: uuid */
+                                item_id: string;
+                                /** @enum {string} */
+                                source_kind: "lesson" | "submission" | "assessment";
+                                /** Format: uuid */
+                                source_id: string;
+                                /** Format: uuid */
+                                activity_id: string;
+                                source_version: number;
+                                source_excerpt: string;
+                                source_score: number | null;
+                                /** @enum {string} */
+                                attainment: "needs_practice" | "with_support" | "independent";
+                                comment: string;
+                                /** Format: uuid */
+                                recorded_by: string;
+                                recorded_by_name: string;
+                                /** Format: date-time */
+                                created_at: string;
+                            } | null;
+                        }[];
+                        available_items: {
+                            /** Format: uuid */
+                            id: string;
+                            sequence_no: number;
+                            /** @enum {string} */
+                            skill: "listening" | "speaking" | "reading" | "writing";
+                            objective: string;
+                            /** Format: uuid */
+                            source_item_id: string | null;
+                            target_score: number | null;
+                            /** Format: date */
+                            target_date: string | null;
+                            /** Format: uuid */
+                            plan_id: string;
+                            plan_revision: number;
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    GoalEvidenceController_putAssignment: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    version: number;
+                    item_ids: string[];
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        version: number;
+                        can_edit: boolean;
+                        source: {
+                            /** @enum {string} */
+                            source_kind: "lesson" | "submission" | "assessment";
+                            /** Format: uuid */
+                            source_id: string;
+                            source_version: number;
+                            title: string;
+                            source_excerpt: string;
+                            source_score: number | null;
+                        } | null;
+                        items: {
+                            /** Format: uuid */
+                            id: string;
+                            sequence_no: number;
+                            /** @enum {string} */
+                            skill: "listening" | "speaking" | "reading" | "writing";
+                            objective: string;
+                            /** Format: uuid */
+                            source_item_id: string | null;
+                            target_score: number | null;
+                            /** Format: date */
+                            target_date: string | null;
+                            /** Format: uuid */
+                            plan_id: string;
+                            plan_revision: number;
+                            evidence: {
+                                /** Format: uuid */
+                                id: string;
+                                /** Format: uuid */
+                                item_id: string;
+                                /** @enum {string} */
+                                source_kind: "lesson" | "submission" | "assessment";
+                                /** Format: uuid */
+                                source_id: string;
+                                /** Format: uuid */
+                                activity_id: string;
+                                source_version: number;
+                                source_excerpt: string;
+                                source_score: number | null;
+                                /** @enum {string} */
+                                attainment: "needs_practice" | "with_support" | "independent";
+                                comment: string;
+                                /** Format: uuid */
+                                recorded_by: string;
+                                recorded_by_name: string;
+                                /** Format: date-time */
+                                created_at: string;
+                            } | null;
+                        }[];
+                        available_items: {
+                            /** Format: uuid */
+                            id: string;
+                            sequence_no: number;
+                            /** @enum {string} */
+                            skill: "listening" | "speaking" | "reading" | "writing";
+                            objective: string;
+                            /** Format: uuid */
+                            source_item_id: string | null;
+                            target_score: number | null;
+                            /** Format: date */
+                            target_date: string | null;
+                            /** Format: uuid */
+                            plan_id: string;
+                            plan_revision: number;
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    GoalEvidenceController_evidence: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            item_id: string;
+                            /** @enum {string} */
+                            source_kind: "lesson" | "submission" | "assessment";
+                            /** Format: uuid */
+                            source_id: string;
+                            /** Format: uuid */
+                            activity_id: string;
+                            source_version: number;
+                            source_excerpt: string;
+                            source_score: number | null;
+                            /** @enum {string} */
+                            attainment: "needs_practice" | "with_support" | "independent";
+                            comment: string;
+                            /** Format: uuid */
+                            recorded_by: string;
+                            recorded_by_name: string;
+                            /** Format: date-time */
+                            created_at: string;
+                        }[];
+                        next_cursor: string | null;
+                        lineage: {
+                            /** Format: uuid */
+                            item_id: string;
+                            /** Format: uuid */
+                            plan_id: string;
+                            revision: number;
+                            objective: string;
+                        }[];
+                        lineage_truncated: boolean;
+                        source_options: {
+                            /** @enum {string} */
+                            source_kind: "lesson" | "submission" | "assessment";
+                            /** Format: uuid */
+                            source_id: string;
+                            source_version: number;
+                            title: string;
+                            source_excerpt: string;
+                            source_score: number | null;
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    GoalEvidenceController_record: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    source_kind: "lesson" | "submission" | "assessment";
+                    /** Format: uuid */
+                    source_id: string;
+                    source_version: number;
+                    /** @enum {string} */
+                    attainment: "needs_practice" | "with_support" | "independent";
+                    comment: string;
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        item_id: string;
+                        /** @enum {string} */
+                        source_kind: "lesson" | "submission" | "assessment";
+                        /** Format: uuid */
+                        source_id: string;
+                        /** Format: uuid */
+                        activity_id: string;
+                        source_version: number;
+                        source_excerpt: string;
+                        source_score: number | null;
+                        /** @enum {string} */
+                        attainment: "needs_practice" | "with_support" | "independent";
+                        comment: string;
+                        /** Format: uuid */
+                        recorded_by: string;
+                        recorded_by_name: string;
+                        /** Format: date-time */
+                        created_at: string;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
     NotesController_get: {
         parameters: {
             query?: never;
@@ -3256,6 +3853,8 @@ export interface operations {
                                 /** @enum {string} */
                                 skill: "listening" | "speaking" | "reading" | "writing";
                                 objective: string;
+                                /** Format: uuid */
+                                source_item_id: string | null;
                                 target_score: number | null;
                                 /** Format: date */
                                 target_date: string | null;
@@ -3294,6 +3893,8 @@ export interface operations {
                         /** @enum {string} */
                         skill: "listening" | "speaking" | "reading" | "writing";
                         objective: string;
+                        /** Format: uuid */
+                        source_item_id?: string | null;
                         /** @default null */
                         target_score?: number | null;
                         /**
@@ -3337,6 +3938,8 @@ export interface operations {
                             /** @enum {string} */
                             skill: "listening" | "speaking" | "reading" | "writing";
                             objective: string;
+                            /** Format: uuid */
+                            source_item_id: string | null;
                             target_score: number | null;
                             /** Format: date */
                             target_date: string | null;
@@ -3373,6 +3976,8 @@ export interface operations {
                         /** @enum {string} */
                         skill: "listening" | "speaking" | "reading" | "writing";
                         objective: string;
+                        /** Format: uuid */
+                        source_item_id?: string | null;
                         /** @default null */
                         target_score?: number | null;
                         /**
@@ -3414,6 +4019,8 @@ export interface operations {
                             /** @enum {string} */
                             skill: "listening" | "speaking" | "reading" | "writing";
                             objective: string;
+                            /** Format: uuid */
+                            source_item_id: string | null;
                             target_score: number | null;
                             /** Format: date */
                             target_date: string | null;
@@ -3479,6 +4086,8 @@ export interface operations {
                             /** @enum {string} */
                             skill: "listening" | "speaking" | "reading" | "writing";
                             objective: string;
+                            /** Format: uuid */
+                            source_item_id: string | null;
                             target_score: number | null;
                             /** Format: date */
                             target_date: string | null;
@@ -3548,6 +4157,8 @@ export interface operations {
                             /** @enum {string} */
                             skill: "listening" | "speaking" | "reading" | "writing";
                             objective: string;
+                            /** Format: uuid */
+                            source_item_id: string | null;
                             target_score: number | null;
                             /** Format: date */
                             target_date: string | null;
@@ -4298,6 +4909,8 @@ export interface operations {
                                     /** @enum {string} */
                                     skill: "listening" | "speaking" | "reading" | "writing";
                                     objective: string;
+                                    /** Format: uuid */
+                                    source_item_id: string | null;
                                     target_score: number | null;
                                     /** Format: date */
                                     target_date: string | null;
@@ -4578,7 +5191,7 @@ export interface operations {
                             actor_id: string | null;
                             actor_display_name: string | null;
                             /** @enum {string} */
-                            action: "learning_plan.created" | "learning_plan.updated" | "learning_plan.published" | "learning_plan.retired" | "learning_plan.stage_progress_updated" | "learning_plan.adapted" | "assessment.created" | "assessment.updated" | "assessment.published" | "assessment.correction_created" | "assignment.created" | "submission.updated" | "submission.reviewed" | "lesson.booked" | "lesson.cancelled" | "lesson.completed" | "lesson.meeting_updated" | "lesson_note.updated" | "lesson_note.completed";
+                            action: "learning_goal.links_updated" | "learning_goal.evidence_recorded" | "learning_plan.created" | "learning_plan.updated" | "learning_plan.published" | "learning_plan.retired" | "learning_plan.stage_progress_updated" | "learning_plan.adapted" | "assessment.created" | "assessment.updated" | "assessment.published" | "assessment.correction_created" | "assignment.created" | "submission.updated" | "submission.reviewed" | "lesson.booked" | "lesson.cancelled" | "lesson.completed" | "lesson.meeting_updated" | "lesson_note.updated" | "lesson_note.completed";
                             /** @enum {string} */
                             entity_type: "lesson" | "learning_plan" | "assessment" | "assignment" | "submission";
                             /** Format: uuid */

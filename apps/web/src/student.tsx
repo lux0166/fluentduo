@@ -28,6 +28,7 @@ import {
 import { EnrollmentArea, loadTeachers } from './enrollments';
 import { AssignmentDetail } from './learning';
 import { CompetencyProfile } from './competency-profile';
+import { ActivityGoals } from './activity-goals';
 import { LessonNotes } from './lesson-notes';
 import { LessonFeedback } from './lesson-feedback';
 import type { User } from './api';
@@ -638,6 +639,7 @@ function LessonDetail({ user }: { user: User }) {
           )}
         </div>
       </section>
+      <ActivityGoals kind="lesson" id={lesson.id} revision={lesson.version} />
       <LessonNotes key={id} lessonId={id} canEdit={false} revision={lesson.version} />
       {(user.id === lesson.student_id || user.roles.includes('admin')) && (
         <LessonFeedback

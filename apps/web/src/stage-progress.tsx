@@ -3,6 +3,7 @@ import { request, timeoutSignal, useAction, useLoad } from './api';
 import type { Input, Plan } from './api';
 import { errorCode } from './copy';
 import { PlanContent } from './learning';
+import { GoalEvidence } from './goal-evidence';
 import { PlanAdaptation } from './plan-adaptation';
 import { focusField, serverFields, uncertainWrite } from './setup-forms';
 import { stageNames } from './stage-data';
@@ -31,6 +32,8 @@ export function StageProgress({
   const { result, reload } = useLoad(plan.id + ':' + plan.version, (signal) =>
     loadStageReport(plan.id, signal),
   );
+  const [evidenceBusy, setEvidenceBusy] = useState(false);
+  const [evidenceItem, setEvidenceItem] = useState<string>();
   const [editing, setEditing] = useState<StageItem>();
   const [adapting, setAdapting] = useState(false);
   const [message, setMessage] = useState('');
@@ -50,6 +53,7 @@ export function StageProgress({
       {message && <Notice>{message}</Notice>}
       <PlanContent
         plan={plan}
+        viewEvidence={setEvidenceItem}
         progress={result.state === 'ready' ? result.data : undefined}
         updateStage={
           editable && plan.status === 'published' && result.state === 'ready'
@@ -102,6 +106,18 @@ export function StageProgress({
               </p>
             )}
         </div>
+      )}
+      {evidenceItem && (
+        <Modal
+          title="Bằng chứng học tập"
+          busy={evidenceBusy}
+          close={() => {
+            setEvidenceBusy(false);
+            setEvidenceItem(undefined);
+          }}
+        >
+          <GoalEvidence itemId={evidenceItem} editable={editable} busyChanged={setEvidenceBusy} />
+        </Modal>
       )}
       {editing && (
         <StageForm
@@ -185,6 +201,10 @@ function StageForm({
       initialFocusId="stage-status"
     >
       <p className="stage-objective">{initial.objective}</p>
+      <details className="stage-evidence" open>
+        <summary>Bằng chứng học tập</summary>
+        <GoalEvidence itemId={initial.item_id} />
+      </details>
       <p className="muted">Học viên xem được trạng thái và lý do ngay sau khi lưu.</p>
       <form
         noValidate

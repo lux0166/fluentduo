@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useParams } from 'react-router';
 import { getSubmission, request, useAction, useLoad } from './api';
 import type { Assignment, Input, Submission } from './api';
+import { ActivityGoals } from './activity-goals';
 import { TeachingContext } from './teaching-context';
 import { errorCode, errorMessage } from './copy';
 import { fullDay, timeLabel } from './dates';
@@ -158,6 +159,7 @@ function SubmissionForm({
           </form>
         )}
       </section>
+      <ActivityGoals kind="assignment" id={assignment.id} revision={submission?.version ?? 0} />
       {!student && (
         <TeachingContext
           enrollmentId={assignment.enrollment_id}
