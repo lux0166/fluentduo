@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
@@ -22,7 +22,7 @@ import {
 test('one enrollment preserves handover, revision snapshots, evidence and reassessment across four sessions', async ({
   browser,
   baseURL,
-}) => {
+}, testInfo) => {
   test.setTimeout(300_000);
   const database = new URL(required('DATABASE_URL')),
     origin = new URL(baseURL ?? '');
@@ -60,6 +60,32 @@ test('one enrollment preserves handover, revision snapshots, evidence and reasse
   if (!admin || !teacher || !student || !successor)
     throw new Error('Four browser sessions required');
   const errors: string[] = [];
+  const mutations: {
+    actor: string;
+    method: string;
+    path: string;
+    status: number;
+    traceId: string | null;
+  }[] = [];
+  pages.forEach((page, index) =>
+    page.on('response', (response) => {
+      const path = new URL(response.url()).pathname,
+        method = response.request().method();
+      if (
+        path.startsWith('/api/v1/') &&
+        !path.startsWith('/api/v1/auth/') &&
+        !['GET', 'HEAD'].includes(method)
+      ) {
+        mutations.push({
+          actor: ['admin', 'teacherA', 'student', 'teacherB'][index] ?? 'unknown',
+          method,
+          path,
+          status: response.status(),
+          traceId: response.headers()['x-trace-id'] ?? null,
+        });
+      }
+    }),
+  );
   pages.forEach((page) => page.on('pageerror', (error) => errors.push(error.message)));
   const suffix = crypto.randomUUID().slice(0, 8),
     email = 'personalized-' + suffix + '@example.invalid',
@@ -536,6 +562,28 @@ test('one enrollment preserves handover, revision snapshots, evidence and reasse
       ).status(),
     ).toBe(403);
     expect(errors).toEqual([]);
+    expect(mutations.every((row) => row.traceId !== null)).toBe(true);
+    await writeFile(
+      testInfo.outputPath('capstone-evidence.json'),
+      JSON.stringify(
+        {
+          enrollmentId: enrollment.id,
+          baselineAssessment: baseline.id,
+          followupAssessment: followup.id,
+          ledger: ledger.totals,
+          ability: progress.skills,
+          attempts: attempts.items.map((row) => ({
+            id: row.id,
+            version: row.source_version,
+            reviewCount: row.review_count,
+          })),
+          plans: [plan.id, next.id],
+          mutations,
+        },
+        null,
+        2,
+      ),
+    );
   } finally {
     await Promise.all(contexts.map((context) => context.close()));
   }

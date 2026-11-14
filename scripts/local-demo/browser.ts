@@ -62,6 +62,12 @@ export function browserEvidence(value: unknown) {
   for (const suite of report.suites) visit(suite, []);
   return { cases, errors: report.errors.length };
 }
+export function browserFileFilter(file: string) {
+  if (!/^[a-z0-9-]+\.spec\.ts$/.test(file)) throw new DemoFailure('Invalid browser spec name.');
+  // Playwright CLI arguments are regular expressions against absolute paths.
+  // An unanchored journey.spec.ts also selects personalized-journey.spec.ts.
+  return '(?:^|[/\\\\])' + file.replaceAll('.', '\\.') + '$';
+}
 async function sanitizeArtifacts(directory: string, env: NodeJS.ProcessEnv) {
   for (const entry of await readdir(directory, { withFileTypes: true })) {
     const path = resolve(directory, entry.name);
@@ -92,7 +98,7 @@ export async function runBrowserGroup(
   };
   const args = [
     'test',
-    ...specs,
+    ...specs.map(browserFileFilter),
     '--reporter=json',
     '--output',
     resolve(browserDirectory, 'artifacts'),
@@ -108,7 +114,14 @@ export async function runBrowserGroup(
   const listed = browserEvidence(
     JSON.parse(await readFile(env.PLAYWRIGHT_JSON_OUTPUT_FILE, 'utf8')),
   );
-  if (listed.errors || !listed.cases.length)
+  if (
+    listed.errors ||
+    !listed.cases.length ||
+    listed.cases.some(
+      (row) => !specs.includes(row.file.replaceAll('\\', '/').split('/').at(-1) ?? ''),
+    ) ||
+    new Set(listed.cases.map((row) => row.id)).size !== listed.cases.length
+  )
     throw new DemoFailure('Browser test discovery failed or returned no cases.');
   const resultFile = resolve(browserDirectory, 'results.json');
   let failure: unknown;
@@ -174,28 +187,42 @@ export async function runBrowserSuite(suite: 'capstone' | 'all', env: NodeJS.Pro
     failures: string[] = [];
   let buildSource: Manifest | undefined;
   let failureCode = 1;
-  for (const spec of specs) {
-    let started: Awaited<ReturnType<typeof startRun>> | undefined;
-    try {
-      const run = await prepareRun('qa', env, buildSource);
-      buildSource ??= run;
-      started = await startRun(run, env);
-      console.log(JSON.stringify({ operation: 'browser_group_started', spec, run_id: run.runId }));
-      summaries.push(await runBrowserGroup(started, [spec]));
-    } catch (error) {
-      if (error instanceof DemoFailure) failureCode = error.exitCode;
-      failures.push(spec);
-      console.error(
-        JSON.stringify({
-          operation: 'browser_group_failed',
-          spec,
-          run_id: started?.run.runId ?? buildSource?.runId ?? null,
-        }),
-      );
-    } finally {
-      await started?.stop();
+  let interrupted = false;
+  const interrupt = () => {
+    interrupted = true;
+  };
+  process.on('SIGINT', interrupt);
+  process.on('SIGTERM', interrupt);
+  try {
+    for (const spec of specs) {
+      let started: Awaited<ReturnType<typeof startRun>> | undefined;
+      try {
+        const run = await prepareRun('qa', env, buildSource);
+        buildSource ??= run;
+        if (interrupted) throw new DemoFailure('The browser suite was cancelled.', 130);
+        started = await startRun(run, env);
+        console.log(
+          JSON.stringify({ operation: 'browser_group_started', spec, run_id: run.runId }),
+        );
+        summaries.push(await runBrowserGroup(started, [spec]));
+      } catch (error) {
+        if (error instanceof DemoFailure) failureCode = error.exitCode;
+        failures.push(spec);
+        console.error(
+          JSON.stringify({
+            operation: 'browser_group_failed',
+            spec,
+            run_id: started?.run.runId ?? buildSource?.runId ?? null,
+          }),
+        );
+      } finally {
+        await started?.stop();
+      }
+      if (interrupted || started?.signal.aborted || !buildSource) break;
     }
-    if (started?.signal.aborted || !buildSource) break;
+  } finally {
+    process.off('SIGINT', interrupt);
+    process.off('SIGTERM', interrupt);
   }
   const completed = new Set(summaries.flatMap((row) => row.specs));
   const report = {
@@ -207,6 +234,7 @@ export async function runBrowserSuite(suite: 'capstone' | 'all', env: NodeJS.Pro
     failedSpecs: failures,
     requestedSpecs: specs,
     notPassedSpecs: specs.filter((file) => !completed.has(file)),
+    interrupted,
     passed: summaries.reduce((sum, row) => sum + row.passed, 0),
   };
   const reportFile = resolve('.data/local-demo', `suite-${Date.now()}.json`);
@@ -220,10 +248,10 @@ export async function runBrowserSuite(suite: 'capstone' | 'all', env: NodeJS.Pro
       failed_groups: failures.length,
     }),
   );
-  if (failures.length)
+  if (failures.length || interrupted || report.notPassedSpecs.length)
     throw new DemoFailure(
       'The browser suite has failed groups. The report records every requested spec; no automatic retry was performed.',
-      failureCode,
+      interrupted ? 130 : failureCode,
     );
   return report;
 }

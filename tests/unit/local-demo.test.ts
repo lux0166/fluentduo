@@ -17,6 +17,16 @@ import { manifestSchema, treeHash } from '../../scripts/local-demo/manifest';
 import type { Manifest } from '../../scripts/local-demo/manifest';
 import { controlServer, requestStop } from '../../scripts/local-demo/control';
 import { launch, stopOwned } from '../../scripts/local-demo/commands';
+import { browserFileFilter } from '../../scripts/local-demo/browser';
+
+test('browser file selection isolates similarly named journeys on Windows and POSIX paths', () => {
+  const filter = new RegExp(browserFileFilter('journey.spec.ts'));
+  assert.equal(filter.test('C:\\repo\\tests\\journey.spec.ts'), true);
+  assert.equal(filter.test('/repo/tests/journey.spec.ts'), true);
+  assert.equal(filter.test('/repo/tests/personalized-journey.spec.ts'), false);
+  assert.equal(filter.test('/repo/tests/journeyXspecYts'), false);
+  assert.throws(() => browserFileFilter('../journey.spec.ts'));
+});
 
 test('local demo command separates preview, QA and stop targets', () => {
   assert.deepEqual(parseCommand(['qa', '--suite', 'all']), { mode: 'qa', suite: 'all', run: null });
