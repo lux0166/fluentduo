@@ -8,6 +8,7 @@ import { Client } from 'pg';
 import { provisionLocal } from '../../database/provision-local';
 import { migrate } from '../../database/migration-runner';
 import { seedDemo } from '../../database/seeds/demo';
+import { seedPersonalizedDemo } from '../../database/seeds/personalized-demo';
 import { DemoFailure, preflight, runTarget } from './config';
 import { command, launch, stopOwned } from './commands';
 import type { OwnedProcess } from './commands';
@@ -90,7 +91,8 @@ export async function prepareRun(
       childEnv,
       resolve(directory, 'bootstrap.log'),
     );
-    await seedDemo(childEnv);
+    if (mode === 'preview') await seedPersonalizedDemo(childEnv);
+    else await seedDemo(childEnv);
     if (buildSource) {
       if (
         buildSource.source.fingerprint !== run.source.fingerprint ||

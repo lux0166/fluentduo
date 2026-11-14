@@ -15,8 +15,8 @@ import {
   secureGet,
 } from '../../scripts/local-demo/runtime';
 
-test('a fresh HTTPS QA run preserves state on restart, refuses altered snapshots and cleans its own failed services', async () => {
-  const run = await prepareRun('qa', process.env),
+test('a real-clock HTTPS preview preserves state on restart, refuses altered snapshots and cleans its own failed services', async () => {
+  const run = await prepareRun('preview', process.env),
     target = runTarget(run.runId),
     env = await readEnvironment(run);
   const privateHash = () =>
@@ -28,8 +28,10 @@ test('a fresh HTTPS QA run preserves state on restart, refuses altered snapshots
   let active: Awaited<ReturnType<typeof startRun>> | undefined;
   try {
     assert.equal(run.migrations.length, 12);
+    assert.equal(run.clockFile, null);
     assert.equal(run.state, 'prepared');
     active = await startRun(run, process.env);
+    assert.equal(active.environment.FLUENTDUO_QA_CLOCK, undefined);
     assert.equal(
       (await secureGet(run.origin, '/health/ready', await readFile(active.caFile))).status,
       200,
