@@ -167,7 +167,7 @@ async function snapshot(db: Client, normalized: boolean) {
   for (const [oldName, view, key] of pairs)
     result[oldName] = (
       await db.query(
-        `SELECT to_jsonb(t) AS row FROM ${normalized ? view : oldName} t ORDER BY ${key}`,
+        `SELECT to_jsonb(t)${normalized && oldName === 'submissions' ? " - 'attempt_no' - 'revision_request_id' - 'revision_instructions' - 'revision_due_at'" : ''} AS row FROM ${normalized ? view : oldName} t ORDER BY ${key}`,
       )
     ).rows;
   return result;
@@ -280,12 +280,33 @@ test('v5 to 3NF upgrade is lossless, rolls back bad legacy data and enforces nor
       '0009_guard_credit_settlement.sql',
       '0010_idempotency_retention.sql',
       '0011_goal_evidence.sql',
+      '0012_learning_cycles.sql',
     ]);
     assert.deepEqual(
       await snapshot(db, true),
       before,
       'All legacy event IDs, timestamps, notes, grades and API read shapes must survive',
     );
+    const imported = await db.query<{
+      answer_text: string;
+      attempt_no: number;
+      imported: boolean;
+      score: string;
+      feedback: string;
+      review_imported: boolean;
+    }>(
+      `SELECT a.answer_text,a.attempt_no,a.imported,r.score,r.feedback,r.imported AS review_imported FROM submission_attempts a JOIN submission_attempt_reviews r ON r.attempt_id=a.id`,
+    );
+    assert.deepEqual(imported.rows, [
+      {
+        answer_text: 'Historical answer',
+        attempt_no: 1,
+        imported: true,
+        score: '70.00',
+        feedback: 'Historical review',
+        review_imported: true,
+      },
+    ]);
     assert.deepEqual(
       (
         await db.query<{ tablename: string }>(

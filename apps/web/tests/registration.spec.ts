@@ -161,10 +161,7 @@ test('supplied brand, forms and login reflow at every required width', async ({ 
         true,
       );
       const logo = page.locator('.brand-logo').first();
-      await expect(logo).toHaveAttribute(
-        'src',
-        route === '/dang-nhap' ? '/brand/fluentduo-logo-dark.svg' : '/brand/fluentduo-logo.svg',
-      );
+      await expect(logo).toHaveAttribute('src', '/brand/fluentduo-logo.svg');
       await expect(logo).toBeVisible();
       if (route === '/dang-ky' || route === '/tro-thanh-giao-vien') {
         const stepSize = await page

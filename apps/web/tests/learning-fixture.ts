@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { readFile, writeFile } from 'node:fs/promises';
+import { basename, dirname, resolve } from 'node:path';
 import { hash } from 'argon2';
 import { Client } from 'pg';
 import { expect } from '@playwright/test';
@@ -6,6 +8,19 @@ import type { Browser, Page } from '@playwright/test';
 
 export type Account = { id: string; email: string };
 const sessionTokens = new WeakMap<Page, string>();
+export async function advanceQaClock(milliseconds: number) {
+  if (!process.env.FLUENTDUO_QA_CLOCK) return;
+  const path = resolve(process.env.FLUENTDUO_QA_CLOCK);
+  if (
+    dirname(path) !== resolve(import.meta.dirname, '../../../.data') ||
+    !/^phase5-clock-\d+\.txt$/.test(basename(path))
+  )
+    throw new Error('Dedicated QA clock required');
+  const previous = Date.parse((await readFile(path, 'utf8')).trim());
+  if (!Number.isFinite(previous) || milliseconds <= 0)
+    throw new Error('Valid forward clock movement required');
+  await writeFile(path, new Date(previous + milliseconds).toISOString());
+}
 export function required(name: string) {
   const value = process.env[name];
   if (!value) throw new Error('Missing test environment variable ' + name);

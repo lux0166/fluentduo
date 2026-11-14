@@ -33,6 +33,8 @@ test('Today separates unassigned, submitted, overdue and unreadable submission s
     lesson_id: null,
     title: 'Bài tập ' + index,
     instructions: 'Viết câu trả lời.',
+    submission_state: 'submitted',
+    action_due_at: new Date(Date.now() + (index === 24 ? 1 : -1) * 86400000).toISOString(),
     due_at: new Date(Date.now() + (index === 24 ? 1 : -1) * 86400000).toISOString(),
     version: 1,
     created_at: user.created_at,
@@ -70,18 +72,26 @@ test('Today separates unassigned, submitted, overdue and unreadable submission s
           },
         },
       });
-    else if (path === '/api/v1/assignments')
+    else if (path === '/api/v1/assignments') {
+      if (state === 'failed') return route.abort();
+      const rows = assignments.map((row) => ({
+        ...row,
+        submission_state:
+          state === 'pending' && ['22', '24'].includes(row.id) ? 'not_submitted' : 'submitted',
+      }));
       await route.fulfill({
         json: {
           items:
             state === 'none'
               ? []
               : url.searchParams.has('cursor')
-                ? assignments.slice(20)
-                : assignments.slice(0, 20),
+                ? rows.slice(20)
+                : rows.slice(0, 20),
           next_cursor: state !== 'none' && !url.searchParams.has('cursor') ? 'next' : null,
         },
       });
+    } else if (path === '/api/v1/reassessment-checkpoints')
+      await route.fulfill({ json: { items: [], next_cursor: null } });
     else if (path.endsWith('/submission')) {
       submissionReads.push(path);
       if (state === 'failed') await route.abort();

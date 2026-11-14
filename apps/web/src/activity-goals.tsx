@@ -75,23 +75,20 @@ export function ActivityGoals({
                 <li key={item.id}>
                   <h3>{item.objective}</h3>
                   <p className="muted">Lộ trình · phiên bản {item.plan_revision}</p>
-                  {item.evidence ? (
-                    <EvidenceContent evidence={item.evidence} />
-                  ) : (
-                    result.data.source && (
-                      <button
-                        id={titleId + item.id}
-                        aria-label={'Ghi bằng chứng · ' + item.objective}
-                        className="button secondary"
-                        onClick={(event) => {
-                          returnFocus.current = event.currentTarget.id;
-                          setMessage('');
-                          setRecording(item);
-                        }}
-                      >
-                        Ghi bằng chứng
-                      </button>
-                    )
+                  {item.evidence && <EvidenceContent evidence={item.evidence} />}
+                  {item.can_record && result.data.source && (
+                    <button
+                      id={titleId + item.id}
+                      aria-label={'Ghi bằng chứng · ' + item.objective}
+                      className="button secondary"
+                      onClick={(event) => {
+                        returnFocus.current = event.currentTarget.id;
+                        setMessage('');
+                        setRecording(item);
+                      }}
+                    >
+                      Ghi bằng chứng
+                    </button>
                   )}
                 </li>
               ))}

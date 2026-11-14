@@ -431,6 +431,134 @@ export interface paths {
         patch: operations["SchedulingController_meeting"];
         trace?: never;
     };
+    "/api/v1/assignments/{id}/submission-attempts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["LearningCyclesController_attempts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/submission-attempts/{id}/reviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["LearningCyclesController_reviews"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/submissions/{id}/revision-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["LearningCyclesController_revisions"];
+        put?: never;
+        post: operations["LearningCyclesController_request"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/submission-revision-requests/{id}/cancellations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["LearningCyclesController_cancelRevision"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/enrollments/{id}/reassessment-checkpoints": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["LearningCyclesController_listCheckpoints"];
+        put?: never;
+        post: operations["LearningCyclesController_createCheckpoint"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reassessment-checkpoints": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["LearningCyclesController_due"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reassessment-checkpoints/{id}/completions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["LearningCyclesController_complete"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reassessment-checkpoints/{id}/cancellations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["LearningCyclesController_cancelCheckpoint"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/lessons/{id}/learning-goals": {
         parameters: {
             query?: never;
@@ -2749,6 +2877,892 @@ export interface operations {
             503: components["responses"]["Problem"];
         };
     };
+    LearningCyclesController_attempts: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            submission_id: string;
+                            attempt_no: number;
+                            source_version: number;
+                            answer_text: string;
+                            /** Format: uri */
+                            answer_url: string | null;
+                            /** Format: date-time */
+                            created_at: string;
+                            imported: boolean;
+                            review_count: number;
+                            latest_review: {
+                                /** Format: uuid */
+                                id: string;
+                                /** Format: uuid */
+                                attempt_id: string;
+                                source_version: number;
+                                /** Format: uuid */
+                                reviewer_id: string;
+                                reviewer_name: string;
+                                score: number;
+                                feedback: string;
+                                /** Format: date-time */
+                                created_at: string;
+                                imported: boolean;
+                            } | null;
+                            latest_revision: {
+                                /** Format: uuid */
+                                id: string;
+                                /** Format: uuid */
+                                submission_id: string;
+                                /** Format: uuid */
+                                attempt_id: string;
+                                attempt_no: number;
+                                /** Format: uuid */
+                                review_id: string;
+                                request_no: number;
+                                /** Format: uuid */
+                                requested_by: string;
+                                requested_by_name: string;
+                                instructions: string;
+                                /** Format: date-time */
+                                due_at: string;
+                                /** Format: date-time */
+                                created_at: string;
+                                /** @enum {string} */
+                                status: "open" | "expired" | "fulfilled" | "cancelled";
+                                /** Format: uuid */
+                                fulfilled_attempt_id: string | null;
+                                cancellation_reason: string | null;
+                            } | null;
+                        }[];
+                        next_cursor: string | null;
+                        can_review: boolean;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    LearningCyclesController_reviews: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            attempt_id: string;
+                            source_version: number;
+                            /** Format: uuid */
+                            reviewer_id: string;
+                            reviewer_name: string;
+                            score: number;
+                            feedback: string;
+                            /** Format: date-time */
+                            created_at: string;
+                            imported: boolean;
+                        }[];
+                        next_cursor: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    LearningCyclesController_revisions: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            submission_id: string;
+                            /** Format: uuid */
+                            attempt_id: string;
+                            attempt_no: number;
+                            /** Format: uuid */
+                            review_id: string;
+                            request_no: number;
+                            /** Format: uuid */
+                            requested_by: string;
+                            requested_by_name: string;
+                            instructions: string;
+                            /** Format: date-time */
+                            due_at: string;
+                            /** Format: date-time */
+                            created_at: string;
+                            /** @enum {string} */
+                            status: "open" | "expired" | "fulfilled" | "cancelled";
+                            /** Format: uuid */
+                            fulfilled_attempt_id: string | null;
+                            cancellation_reason: string | null;
+                        }[];
+                        next_cursor: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    LearningCyclesController_request: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    version: number;
+                    instructions: string;
+                    /** Format: date-time */
+                    due_at: string;
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        submission_id: string;
+                        /** Format: uuid */
+                        attempt_id: string;
+                        attempt_no: number;
+                        /** Format: uuid */
+                        review_id: string;
+                        request_no: number;
+                        /** Format: uuid */
+                        requested_by: string;
+                        requested_by_name: string;
+                        instructions: string;
+                        /** Format: date-time */
+                        due_at: string;
+                        /** Format: date-time */
+                        created_at: string;
+                        /** @enum {string} */
+                        status: "open" | "expired" | "fulfilled" | "cancelled";
+                        /** Format: uuid */
+                        fulfilled_attempt_id: string | null;
+                        cancellation_reason: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    LearningCyclesController_cancelRevision: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    reason: string;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        submission_id: string;
+                        /** Format: uuid */
+                        attempt_id: string;
+                        attempt_no: number;
+                        /** Format: uuid */
+                        review_id: string;
+                        request_no: number;
+                        /** Format: uuid */
+                        requested_by: string;
+                        requested_by_name: string;
+                        instructions: string;
+                        /** Format: date-time */
+                        due_at: string;
+                        /** Format: date-time */
+                        created_at: string;
+                        /** @enum {string} */
+                        status: "open" | "expired" | "fulfilled" | "cancelled";
+                        /** Format: uuid */
+                        fulfilled_attempt_id: string | null;
+                        cancellation_reason: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    LearningCyclesController_listCheckpoints: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            enrollment_id: string;
+                            student_name: string;
+                            course_title: string;
+                            /** Format: uuid */
+                            baseline_assessment_id: string;
+                            /** Format: date-time */
+                            baseline_assessed_at: string;
+                            rubric_version: string;
+                            /** Format: uuid */
+                            plan_id: string | null;
+                            /** @enum {string} */
+                            trigger_kind: "date" | "completed_lessons";
+                            /** Format: date */
+                            due_date: string | null;
+                            completed_lessons: number | null;
+                            baseline_completed_count: number;
+                            completed_since: number;
+                            remaining_lessons: number | null;
+                            reason: string;
+                            /** Format: date-time */
+                            created_at: string;
+                            /** @enum {string} */
+                            status: "upcoming" | "due" | "completed" | "cancelled";
+                            /** Format: uuid */
+                            completed_assessment_id: string | null;
+                            cancellation_reason: string | null;
+                            plan_progress: {
+                                /** Format: uuid */
+                                plan_id: string;
+                                revision: number;
+                                goal: string;
+                                total: number;
+                                completed: number;
+                            } | null;
+                            comparison: {
+                                baseline: {
+                                    /** Format: uuid */
+                                    id: string;
+                                    /** Format: date-time */
+                                    assessed_at: string;
+                                    scores: {
+                                        /** @enum {string} */
+                                        skill: "listening" | "speaking" | "reading" | "writing";
+                                        score: number;
+                                        rationale: string;
+                                    }[];
+                                } | null;
+                                latest: {
+                                    /** Format: uuid */
+                                    id: string;
+                                    /** Format: date-time */
+                                    assessed_at: string;
+                                    scores: {
+                                        /** @enum {string} */
+                                        skill: "listening" | "speaking" | "reading" | "writing";
+                                        score: number;
+                                        rationale: string;
+                                    }[];
+                                } | null;
+                                comparison_available: boolean;
+                                skills: {
+                                    /** @enum {string} */
+                                    skill: "listening" | "speaking" | "reading" | "writing";
+                                    baseline: number | null;
+                                    latest: number | null;
+                                    delta: number | null;
+                                }[];
+                            } | null;
+                        }[];
+                        next_cursor: string | null;
+                        measurement_options: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: date-time */
+                            assessed_at: string;
+                            rubric_version: string;
+                        }[];
+                        can_manage: boolean;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    LearningCyclesController_createCheckpoint: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    baseline_assessment_id: string;
+                    /** @enum {string} */
+                    trigger_kind: "date" | "completed_lessons";
+                    /** Format: date */
+                    due_date: string | null;
+                    completed_lessons: number | null;
+                    reason: string;
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        enrollment_id: string;
+                        student_name: string;
+                        course_title: string;
+                        /** Format: uuid */
+                        baseline_assessment_id: string;
+                        /** Format: date-time */
+                        baseline_assessed_at: string;
+                        rubric_version: string;
+                        /** Format: uuid */
+                        plan_id: string | null;
+                        /** @enum {string} */
+                        trigger_kind: "date" | "completed_lessons";
+                        /** Format: date */
+                        due_date: string | null;
+                        completed_lessons: number | null;
+                        baseline_completed_count: number;
+                        completed_since: number;
+                        remaining_lessons: number | null;
+                        reason: string;
+                        /** Format: date-time */
+                        created_at: string;
+                        /** @enum {string} */
+                        status: "upcoming" | "due" | "completed" | "cancelled";
+                        /** Format: uuid */
+                        completed_assessment_id: string | null;
+                        cancellation_reason: string | null;
+                        plan_progress: {
+                            /** Format: uuid */
+                            plan_id: string;
+                            revision: number;
+                            goal: string;
+                            total: number;
+                            completed: number;
+                        } | null;
+                        comparison: {
+                            baseline: {
+                                /** Format: uuid */
+                                id: string;
+                                /** Format: date-time */
+                                assessed_at: string;
+                                scores: {
+                                    /** @enum {string} */
+                                    skill: "listening" | "speaking" | "reading" | "writing";
+                                    score: number;
+                                    rationale: string;
+                                }[];
+                            } | null;
+                            latest: {
+                                /** Format: uuid */
+                                id: string;
+                                /** Format: date-time */
+                                assessed_at: string;
+                                scores: {
+                                    /** @enum {string} */
+                                    skill: "listening" | "speaking" | "reading" | "writing";
+                                    score: number;
+                                    rationale: string;
+                                }[];
+                            } | null;
+                            comparison_available: boolean;
+                            skills: {
+                                /** @enum {string} */
+                                skill: "listening" | "speaking" | "reading" | "writing";
+                                baseline: number | null;
+                                latest: number | null;
+                                delta: number | null;
+                            }[];
+                        } | null;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    LearningCyclesController_due: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string;
+                role?: "student" | "teacher" | "admin";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            enrollment_id: string;
+                            student_name: string;
+                            course_title: string;
+                            /** Format: uuid */
+                            baseline_assessment_id: string;
+                            /** Format: date-time */
+                            baseline_assessed_at: string;
+                            rubric_version: string;
+                            /** Format: uuid */
+                            plan_id: string | null;
+                            /** @enum {string} */
+                            trigger_kind: "date" | "completed_lessons";
+                            /** Format: date */
+                            due_date: string | null;
+                            completed_lessons: number | null;
+                            baseline_completed_count: number;
+                            completed_since: number;
+                            remaining_lessons: number | null;
+                            reason: string;
+                            /** Format: date-time */
+                            created_at: string;
+                            /** @enum {string} */
+                            status: "upcoming" | "due" | "completed" | "cancelled";
+                            /** Format: uuid */
+                            completed_assessment_id: string | null;
+                            cancellation_reason: string | null;
+                            plan_progress: {
+                                /** Format: uuid */
+                                plan_id: string;
+                                revision: number;
+                                goal: string;
+                                total: number;
+                                completed: number;
+                            } | null;
+                            comparison: {
+                                baseline: {
+                                    /** Format: uuid */
+                                    id: string;
+                                    /** Format: date-time */
+                                    assessed_at: string;
+                                    scores: {
+                                        /** @enum {string} */
+                                        skill: "listening" | "speaking" | "reading" | "writing";
+                                        score: number;
+                                        rationale: string;
+                                    }[];
+                                } | null;
+                                latest: {
+                                    /** Format: uuid */
+                                    id: string;
+                                    /** Format: date-time */
+                                    assessed_at: string;
+                                    scores: {
+                                        /** @enum {string} */
+                                        skill: "listening" | "speaking" | "reading" | "writing";
+                                        score: number;
+                                        rationale: string;
+                                    }[];
+                                } | null;
+                                comparison_available: boolean;
+                                skills: {
+                                    /** @enum {string} */
+                                    skill: "listening" | "speaking" | "reading" | "writing";
+                                    baseline: number | null;
+                                    latest: number | null;
+                                    delta: number | null;
+                                }[];
+                            } | null;
+                        }[];
+                        next_cursor: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    LearningCyclesController_complete: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    assessment_id: string;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        enrollment_id: string;
+                        student_name: string;
+                        course_title: string;
+                        /** Format: uuid */
+                        baseline_assessment_id: string;
+                        /** Format: date-time */
+                        baseline_assessed_at: string;
+                        rubric_version: string;
+                        /** Format: uuid */
+                        plan_id: string | null;
+                        /** @enum {string} */
+                        trigger_kind: "date" | "completed_lessons";
+                        /** Format: date */
+                        due_date: string | null;
+                        completed_lessons: number | null;
+                        baseline_completed_count: number;
+                        completed_since: number;
+                        remaining_lessons: number | null;
+                        reason: string;
+                        /** Format: date-time */
+                        created_at: string;
+                        /** @enum {string} */
+                        status: "upcoming" | "due" | "completed" | "cancelled";
+                        /** Format: uuid */
+                        completed_assessment_id: string | null;
+                        cancellation_reason: string | null;
+                        plan_progress: {
+                            /** Format: uuid */
+                            plan_id: string;
+                            revision: number;
+                            goal: string;
+                            total: number;
+                            completed: number;
+                        } | null;
+                        comparison: {
+                            baseline: {
+                                /** Format: uuid */
+                                id: string;
+                                /** Format: date-time */
+                                assessed_at: string;
+                                scores: {
+                                    /** @enum {string} */
+                                    skill: "listening" | "speaking" | "reading" | "writing";
+                                    score: number;
+                                    rationale: string;
+                                }[];
+                            } | null;
+                            latest: {
+                                /** Format: uuid */
+                                id: string;
+                                /** Format: date-time */
+                                assessed_at: string;
+                                scores: {
+                                    /** @enum {string} */
+                                    skill: "listening" | "speaking" | "reading" | "writing";
+                                    score: number;
+                                    rationale: string;
+                                }[];
+                            } | null;
+                            comparison_available: boolean;
+                            skills: {
+                                /** @enum {string} */
+                                skill: "listening" | "speaking" | "reading" | "writing";
+                                baseline: number | null;
+                                latest: number | null;
+                                delta: number | null;
+                            }[];
+                        } | null;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    LearningCyclesController_cancelCheckpoint: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    reason: string;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        enrollment_id: string;
+                        student_name: string;
+                        course_title: string;
+                        /** Format: uuid */
+                        baseline_assessment_id: string;
+                        /** Format: date-time */
+                        baseline_assessed_at: string;
+                        rubric_version: string;
+                        /** Format: uuid */
+                        plan_id: string | null;
+                        /** @enum {string} */
+                        trigger_kind: "date" | "completed_lessons";
+                        /** Format: date */
+                        due_date: string | null;
+                        completed_lessons: number | null;
+                        baseline_completed_count: number;
+                        completed_since: number;
+                        remaining_lessons: number | null;
+                        reason: string;
+                        /** Format: date-time */
+                        created_at: string;
+                        /** @enum {string} */
+                        status: "upcoming" | "due" | "completed" | "cancelled";
+                        /** Format: uuid */
+                        completed_assessment_id: string | null;
+                        cancellation_reason: string | null;
+                        plan_progress: {
+                            /** Format: uuid */
+                            plan_id: string;
+                            revision: number;
+                            goal: string;
+                            total: number;
+                            completed: number;
+                        } | null;
+                        comparison: {
+                            baseline: {
+                                /** Format: uuid */
+                                id: string;
+                                /** Format: date-time */
+                                assessed_at: string;
+                                scores: {
+                                    /** @enum {string} */
+                                    skill: "listening" | "speaking" | "reading" | "writing";
+                                    score: number;
+                                    rationale: string;
+                                }[];
+                            } | null;
+                            latest: {
+                                /** Format: uuid */
+                                id: string;
+                                /** Format: date-time */
+                                assessed_at: string;
+                                scores: {
+                                    /** @enum {string} */
+                                    skill: "listening" | "speaking" | "reading" | "writing";
+                                    score: number;
+                                    rationale: string;
+                                }[];
+                            } | null;
+                            comparison_available: boolean;
+                            skills: {
+                                /** @enum {string} */
+                                skill: "listening" | "speaking" | "reading" | "writing";
+                                baseline: number | null;
+                                latest: number | null;
+                                delta: number | null;
+                            }[];
+                        } | null;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
     GoalEvidenceController_lessonGoals: {
         parameters: {
             query?: never;
@@ -2773,6 +3787,7 @@ export interface operations {
                             source_id: string;
                             source_version: number;
                             title: string;
+                            submission_attempt_no: number | null;
                             source_excerpt: string;
                             source_score: number | null;
                         } | null;
@@ -2803,6 +3818,7 @@ export interface operations {
                                 /** Format: uuid */
                                 activity_id: string;
                                 source_version: number;
+                                submission_attempt_no: number | null;
                                 source_excerpt: string;
                                 source_score: number | null;
                                 /** @enum {string} */
@@ -2814,6 +3830,7 @@ export interface operations {
                                 /** Format: date-time */
                                 created_at: string;
                             } | null;
+                            can_record: boolean;
                         }[];
                         available_items: {
                             /** Format: uuid */
@@ -2879,6 +3896,7 @@ export interface operations {
                             source_id: string;
                             source_version: number;
                             title: string;
+                            submission_attempt_no: number | null;
                             source_excerpt: string;
                             source_score: number | null;
                         } | null;
@@ -2909,6 +3927,7 @@ export interface operations {
                                 /** Format: uuid */
                                 activity_id: string;
                                 source_version: number;
+                                submission_attempt_no: number | null;
                                 source_excerpt: string;
                                 source_score: number | null;
                                 /** @enum {string} */
@@ -2920,6 +3939,7 @@ export interface operations {
                                 /** Format: date-time */
                                 created_at: string;
                             } | null;
+                            can_record: boolean;
                         }[];
                         available_items: {
                             /** Format: uuid */
@@ -2976,6 +3996,7 @@ export interface operations {
                             source_id: string;
                             source_version: number;
                             title: string;
+                            submission_attempt_no: number | null;
                             source_excerpt: string;
                             source_score: number | null;
                         } | null;
@@ -3006,6 +4027,7 @@ export interface operations {
                                 /** Format: uuid */
                                 activity_id: string;
                                 source_version: number;
+                                submission_attempt_no: number | null;
                                 source_excerpt: string;
                                 source_score: number | null;
                                 /** @enum {string} */
@@ -3017,6 +4039,7 @@ export interface operations {
                                 /** Format: date-time */
                                 created_at: string;
                             } | null;
+                            can_record: boolean;
                         }[];
                         available_items: {
                             /** Format: uuid */
@@ -3082,6 +4105,7 @@ export interface operations {
                             source_id: string;
                             source_version: number;
                             title: string;
+                            submission_attempt_no: number | null;
                             source_excerpt: string;
                             source_score: number | null;
                         } | null;
@@ -3112,6 +4136,7 @@ export interface operations {
                                 /** Format: uuid */
                                 activity_id: string;
                                 source_version: number;
+                                submission_attempt_no: number | null;
                                 source_excerpt: string;
                                 source_score: number | null;
                                 /** @enum {string} */
@@ -3123,6 +4148,7 @@ export interface operations {
                                 /** Format: date-time */
                                 created_at: string;
                             } | null;
+                            can_record: boolean;
                         }[];
                         available_items: {
                             /** Format: uuid */
@@ -3185,6 +4211,7 @@ export interface operations {
                             /** Format: uuid */
                             activity_id: string;
                             source_version: number;
+                            submission_attempt_no: number | null;
                             source_excerpt: string;
                             source_score: number | null;
                             /** @enum {string} */
@@ -3213,6 +4240,7 @@ export interface operations {
                             source_id: string;
                             source_version: number;
                             title: string;
+                            submission_attempt_no: number | null;
                             source_excerpt: string;
                             source_score: number | null;
                         }[];
@@ -3273,6 +4301,7 @@ export interface operations {
                         /** Format: uuid */
                         activity_id: string;
                         source_version: number;
+                        submission_attempt_no: number | null;
                         source_excerpt: string;
                         source_score: number | null;
                         /** @enum {string} */
@@ -4198,6 +5227,10 @@ export interface operations {
                 content: {
                     "application/json": {
                         items: {
+                            /** @enum {string} */
+                            submission_state: "not_submitted" | "submitted" | "reviewed" | "revision_requested" | "revision_expired";
+                            /** Format: date-time */
+                            action_due_at: string;
                             /** Format: uuid */
                             id: string;
                             /** Format: uuid */
@@ -4260,6 +5293,10 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
+                        /** @enum {string} */
+                        submission_state: "not_submitted" | "submitted" | "reviewed" | "revision_requested" | "revision_expired";
+                        /** Format: date-time */
+                        action_due_at: string;
                         /** Format: uuid */
                         id: string;
                         /** Format: uuid */
@@ -4305,6 +5342,10 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
+                        /** @enum {string} */
+                        submission_state: "not_submitted" | "submitted" | "reviewed" | "revision_requested" | "revision_expired";
+                        /** Format: date-time */
+                        action_due_at: string;
                         /** Format: uuid */
                         id: string;
                         /** Format: uuid */
@@ -4361,6 +5402,12 @@ export interface operations {
                         answer_url: string | null;
                         /** Format: date-time */
                         submitted_at: string;
+                        attempt_no: number;
+                        /** Format: uuid */
+                        revision_request_id: string | null;
+                        revision_instructions: string | null;
+                        /** Format: date-time */
+                        revision_due_at: string | null;
                         /** Format: uuid */
                         reviewer_id: string | null;
                         /** Format: date-time */
@@ -4423,6 +5470,12 @@ export interface operations {
                         answer_url: string | null;
                         /** Format: date-time */
                         submitted_at: string;
+                        attempt_no: number;
+                        /** Format: uuid */
+                        revision_request_id: string | null;
+                        revision_instructions: string | null;
+                        /** Format: date-time */
+                        revision_due_at: string | null;
                         /** Format: uuid */
                         reviewer_id: string | null;
                         /** Format: date-time */
@@ -4450,6 +5503,12 @@ export interface operations {
                         answer_url: string | null;
                         /** Format: date-time */
                         submitted_at: string;
+                        attempt_no: number;
+                        /** Format: uuid */
+                        revision_request_id: string | null;
+                        revision_instructions: string | null;
+                        /** Format: date-time */
+                        revision_due_at: string | null;
                         /** Format: uuid */
                         reviewer_id: string | null;
                         /** Format: date-time */
@@ -4508,6 +5567,12 @@ export interface operations {
                         answer_url: string | null;
                         /** Format: date-time */
                         submitted_at: string;
+                        attempt_no: number;
+                        /** Format: uuid */
+                        revision_request_id: string | null;
+                        revision_instructions: string | null;
+                        /** Format: date-time */
+                        revision_due_at: string | null;
                         /** Format: uuid */
                         reviewer_id: string | null;
                         /** Format: date-time */
@@ -5191,7 +6256,7 @@ export interface operations {
                             actor_id: string | null;
                             actor_display_name: string | null;
                             /** @enum {string} */
-                            action: "learning_goal.links_updated" | "learning_goal.evidence_recorded" | "learning_plan.created" | "learning_plan.updated" | "learning_plan.published" | "learning_plan.retired" | "learning_plan.stage_progress_updated" | "learning_plan.adapted" | "assessment.created" | "assessment.updated" | "assessment.published" | "assessment.correction_created" | "assignment.created" | "submission.updated" | "submission.reviewed" | "lesson.booked" | "lesson.cancelled" | "lesson.completed" | "lesson.meeting_updated" | "lesson_note.updated" | "lesson_note.completed";
+                            action: "learning_goal.links_updated" | "learning_goal.evidence_recorded" | "learning_plan.created" | "learning_plan.updated" | "learning_plan.published" | "learning_plan.retired" | "learning_plan.stage_progress_updated" | "learning_plan.adapted" | "assessment.created" | "assessment.updated" | "assessment.published" | "assessment.correction_created" | "assignment.created" | "submission.updated" | "submission.reviewed" | "submission.revision_requested" | "submission.revision_cancelled" | "reassessment.created" | "reassessment.completed" | "reassessment.cancelled" | "lesson.booked" | "lesson.cancelled" | "lesson.completed" | "lesson.meeting_updated" | "lesson_note.updated" | "lesson_note.completed";
                             /** @enum {string} */
                             entity_type: "lesson" | "learning_plan" | "assessment" | "assignment" | "submission";
                             /** Format: uuid */

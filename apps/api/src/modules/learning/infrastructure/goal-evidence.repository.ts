@@ -22,6 +22,7 @@ export interface EvidenceSource {
   excerpt: string;
   score: number | null;
   title: string;
+  attempt_no?: number | null;
 }
 export interface Evidence {
   id: string;
@@ -30,6 +31,7 @@ export interface Evidence {
   source_id: string;
   activity_id: string;
   source_version: number;
+  submission_attempt_no: number | null;
   source_excerpt: string;
   source_score: number | null;
   attainment: 'needs_practice' | 'with_support' | 'independent';
@@ -42,6 +44,7 @@ const references = `i.id,i.sequence_no,i.skill,i.objective,i.target_score::float
  to_char(i.target_date,'YYYY-MM-DD') AS target_date,l.source_item_id,p.id AS plan_id,p.revision AS plan_revision`;
 const evidenceColumns = `e.id,e.item_id,CASE WHEN e.lesson_id IS NOT NULL THEN 'lesson' WHEN e.submission_id IS NOT NULL THEN 'submission' ELSE 'assessment' END AS source_kind,
  COALESCE(e.lesson_id,e.submission_id,e.assessment_id) AS source_id,COALESCE(e.lesson_id,s.assignment_id,e.assessment_id) AS activity_id,
+ (SELECT CASE WHEN a.imported THEN NULL ELSE a.attempt_no END FROM submission_attempt_reviews r JOIN submission_attempts a ON a.id=r.attempt_id WHERE a.submission_id=e.submission_id AND r.source_version=e.source_version LIMIT 1) AS submission_attempt_no,
  e.source_version,e.source_excerpt,e.source_score::float8 AS source_score,e.attainment,e.comment,e.recorded_by,u.display_name AS recorded_by_name,
  to_char(e.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at`;
 const ancestry = `WITH RECURSIVE ancestry AS (
@@ -108,7 +111,7 @@ export class GoalEvidenceRepository {
     const predicate = kind === 'lesson' ? 'e.lesson_id=$1' : 's.assignment_id=$1';
     return (
       await sql.query<Evidence>(
-        `SELECT ${evidenceColumns} FROM learning_goal_evidence e JOIN users u ON u.id=e.recorded_by LEFT JOIN submissions s ON s.id=e.submission_id WHERE ${predicate}`,
+        `SELECT ${evidenceColumns} FROM learning_goal_evidence e JOIN users u ON u.id=e.recorded_by LEFT JOIN submissions s ON s.id=e.submission_id WHERE ${predicate} ORDER BY e.source_version DESC,e.created_at DESC,e.id DESC`,
         [id],
       )
     ).rows;
@@ -144,7 +147,7 @@ export class GoalEvidenceRepository {
         (
           await sql.query<EvidenceSource>(
             `SELECT s.id,a.enrollment_id,a.teacher_id AS owner_id,s.version,(s.reviewed_at IS NOT NULL) AS ready,
-        left(s.answer_text,3000)||E'\n'||left(COALESCE(s.feedback,''),1900) AS excerpt,s.score::float8 AS score,a.title
+        left(s.answer_text,3000)||E'\n'||left(COALESCE(s.feedback,''),1900) AS excerpt,s.score::float8 AS score,a.title,(SELECT CASE WHEN a.imported THEN NULL ELSE a.attempt_no END FROM submission_attempts a WHERE a.submission_id=s.id ORDER BY a.attempt_no DESC LIMIT 1) AS attempt_no
         FROM submissions s JOIN assignments a ON a.id=s.assignment_id WHERE s.id=$1`,
             [id],
           )
@@ -250,16 +253,17 @@ export class GoalEvidenceRepository {
         title: string;
         source_excerpt: string;
         source_score: number | null;
+        submission_attempt_no: number | null;
       }>(
-        `SELECT source_kind,source_id,source_version,title,source_excerpt,source_score FROM (
-      SELECT 'lesson'::text AS source_kind,l.id AS source_id,n.version AS source_version,n.summary AS title,l.ended_at AS occurred_at,n.summary AS source_excerpt,NULL::float8 AS source_score
+        `SELECT source_kind,source_id,source_version,title,source_excerpt,source_score,submission_attempt_no FROM (
+      SELECT 'lesson'::text AS source_kind,l.id AS source_id,n.version AS source_version,n.summary AS title,l.ended_at AS occurred_at,n.summary AS source_excerpt,NULL::float8 AS source_score,NULL::int AS submission_attempt_no
        FROM lesson_learning_goals g JOIN lesson_details l ON l.id=g.lesson_id JOIN lesson_notes n ON n.lesson_id=l.id
        WHERE g.item_id=$1 AND l.status='completed' AND ($4 OR l.teacher_id=$3)
        AND NOT EXISTS(SELECT 1 FROM learning_goal_evidence e WHERE e.item_id=$1 AND e.lesson_id=l.id)
-      UNION ALL SELECT 'submission',s.id,s.version,a.title,s.reviewed_at,left(s.answer_text,3000)||E'\n'||left(COALESCE(s.feedback,''),1900),s.score::float8 FROM assignment_learning_goals g JOIN assignments a ON a.id=g.assignment_id JOIN submissions s ON s.assignment_id=a.id
+      UNION ALL SELECT 'submission',s.id,s.version,a.title,s.reviewed_at,left(s.answer_text,3000)||E'\n'||left(COALESCE(s.feedback,''),1900),s.score::float8,(SELECT CASE WHEN a.imported THEN NULL ELSE a.attempt_no END FROM submission_attempts a WHERE a.submission_id=s.id ORDER BY a.attempt_no DESC LIMIT 1) FROM assignment_learning_goals g JOIN assignments a ON a.id=g.assignment_id JOIN submissions s ON s.assignment_id=a.id
        WHERE g.item_id=$1 AND s.reviewed_at IS NOT NULL AND ($4 OR a.teacher_id=$3)
-       AND NOT EXISTS(SELECT 1 FROM learning_goal_evidence e WHERE e.item_id=$1 AND e.submission_id=s.id)
-      UNION ALL SELECT 'assessment',a.id,a.version,a.comment,a.assessed_at,left(a.comment,3000)||E'\n'||left(COALESCE(v.rationale,''),1900),v.score::float8 FROM assessments a JOIN assessment_scores v ON v.assessment_id=a.id AND v.skill=$5
+       AND NOT EXISTS(SELECT 1 FROM learning_goal_evidence e WHERE e.item_id=$1 AND e.submission_id=s.id AND e.source_version=s.version)
+      UNION ALL SELECT 'assessment',a.id,a.version,a.comment,a.assessed_at,left(a.comment,3000)||E'\n'||left(COALESCE(v.rationale,''),1900),v.score::float8,NULL::int FROM assessments a JOIN assessment_scores v ON v.assessment_id=a.id AND v.skill=$5
        WHERE $4 AND a.enrollment_id=$2 AND a.status='published' AND NOT EXISTS(SELECT 1 FROM assessment_details r WHERE r.supersedes_id=a.id AND r.status='published')
        AND NOT EXISTS(SELECT 1 FROM learning_goal_evidence e WHERE e.item_id=$1 AND e.assessment_id=a.id)
       ) sources ORDER BY occurred_at DESC,source_kind,source_id LIMIT 30`,

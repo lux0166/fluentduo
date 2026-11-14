@@ -3,6 +3,9 @@ import { Injectable } from '@nestjs/common';
 import type { SqlClient } from '../../../shared/database/database';
 
 export interface Assignment {
+  submission_state:
+    'not_submitted' | 'submitted' | 'reviewed' | 'revision_requested' | 'revision_expired';
+  action_due_at: Date;
   id: string;
   enrollment_id: string;
   lesson_id: string | null;
@@ -25,17 +28,31 @@ export interface Submission {
   score: number | null;
   feedback: string | null;
   version: number;
+  attempt_no: number;
+  revision_request_id: string | null;
+  revision_instructions: string | null;
+  revision_due_at: Date | null;
 }
-const COLUMNS = `id,enrollment_id,lesson_id,teacher_id,title,instructions,due_at,version,to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at`;
+const columns = (
+  now: string,
+) => `a.id,a.enrollment_id,a.lesson_id,a.teacher_id,a.title,a.instructions,a.due_at,a.version,to_char(a.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at,
+  CASE WHEN s.id IS NULL THEN 'not_submitted' WHEN s.revision_request_id IS NOT NULL THEN CASE WHEN s.revision_due_at>COALESCE(${now}::timestamptz,CURRENT_TIMESTAMP) THEN 'revision_requested' ELSE 'revision_expired' END WHEN s.reviewed_at IS NOT NULL THEN 'reviewed' ELSE 'submitted' END AS submission_state,
+  COALESCE(s.revision_due_at,a.due_at) AS action_due_at`;
+const assignmentFrom =
+  'FROM assignment_details a LEFT JOIN submission_details s ON s.assignment_id=a.id';
 const SUB_COLUMNS =
-  'id,assignment_id,student_id,answer_text,answer_url,submitted_at,reviewer_id,reviewed_at,score::float8 AS score,feedback,version';
+  'id,assignment_id,student_id,answer_text,answer_url,submitted_at,reviewer_id,reviewed_at,score::float8 AS score,feedback,version,attempt_no,revision_request_id,revision_instructions,revision_due_at';
 @Injectable()
 export class AssignmentsRepository {
-  async find(sql: SqlClient, id: string, lock = false) {
+  async find(sql: SqlClient, id: string, lock = false, now?: Date) {
     if (lock) await sql.query('SELECT id FROM assignments WHERE id=$1 FOR UPDATE', [id]);
     return (
-      (await sql.query<Assignment>(`SELECT ${COLUMNS} FROM assignment_details WHERE id=$1`, [id]))
-        .rows[0] ?? null
+      (
+        await sql.query<Assignment>(`SELECT ${columns('$2')} ${assignmentFrom} WHERE a.id=$1`, [
+          id,
+          now ?? null,
+        ])
+      ).rows[0] ?? null
     );
   }
   async list(
@@ -45,11 +62,12 @@ export class AssignmentsRepository {
     before: string | null,
     beforeId: string | null,
     teacherId: string | null = null,
+    now?: Date,
   ) {
     return (
       await sql.query<Assignment>(
-        `SELECT ${COLUMNS} FROM assignment_details WHERE enrollment_id=$1 AND ($2::timestamptz IS NULL OR (created_at,id)<($2,$3::uuid)) AND ($5::uuid IS NULL OR teacher_id=$5) ORDER BY created_at DESC,id DESC LIMIT $4`,
-        [enrollmentId, before, beforeId, limit, teacherId],
+        `SELECT ${columns('$6')} ${assignmentFrom} WHERE a.enrollment_id=$1 AND ($2::timestamptz IS NULL OR (a.created_at,a.id)<($2,$3::uuid)) AND ($5::uuid IS NULL OR a.teacher_id=$5) ORDER BY a.created_at DESC,a.id DESC LIMIT $4`,
+        [enrollmentId, before, beforeId, limit, teacherId, now ?? null],
       )
     ).rows;
   }
@@ -117,10 +135,11 @@ export class AssignmentsRepository {
     url: string | null,
     now: Date,
     existing: Submission | null,
+    revision = false,
   ) {
     if (existing)
       await sql.query(
-        'UPDATE submissions SET answer_text=$2,answer_url=$3,submitted_at=$4,version=version+1 WHERE id=$1',
+        `UPDATE submissions SET answer_text=$2,answer_url=$3,submitted_at=$4,version=version+1${revision ? ',reviewer_id=NULL,reviewed_at=NULL,score=NULL,feedback=NULL' : ''} WHERE id=$1`,
         [existing.id, answer, url, now],
       );
     else

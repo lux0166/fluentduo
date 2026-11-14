@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { useParams } from 'react-router';
-import { getSubmission, request, useAction, useLoad } from './api';
+import { getSubmission, request, timeoutSignal, useAction, useLoad } from './api';
 import type { Assignment, Input, Submission } from './api';
 import { ActivityGoals } from './activity-goals';
 import { TeachingContext } from './teaching-context';
+import { RevisionControls, SubmissionHistory } from './submission-history';
 import { errorCode, errorMessage } from './copy';
 import { fullDay, timeLabel } from './dates';
 import { Empty, Field, Heading, LoadState, Notice, TextLink } from './ui';
@@ -24,10 +25,34 @@ function SubmissionForm({
   const [score, setScore] = useState(initial?.score?.toString() ?? '');
   const [feedback, setFeedback] = useState(initial?.feedback ?? '');
   const [confirmation, setConfirmation] = useState('');
-  const [pastDue, setPastDue] = useState(Date.parse(assignment.due_at) <= Date.now());
+  const [deadlinePassed, setDeadlinePassed] = useState(false);
+  const [canReview, setCanReview] = useState(false);
   const action = useAction();
   const reviewed = Boolean(submission?.reviewed_at);
   const student = role === 'student';
+  const revisionRequested = Boolean(submission?.revision_request_id);
+  const pastDue =
+    deadlinePassed || Date.parse(submission?.revision_due_at ?? assignment.due_at) <= Date.now();
+  const editable = student && !pastDue && (!reviewed || revisionRequested);
+  const historyRevision =
+    String(submission?.version ?? 0) + ':' + (submission?.revision_request_id ?? '');
+  function refreshSubmission() {
+    void getSubmission(assignment.id, timeoutSignal()).then(
+      (latest) => {
+        setScore((previous) =>
+          previous === (submission?.score?.toString() ?? '')
+            ? (latest?.score?.toString() ?? '')
+            : previous,
+        );
+        setFeedback((previous) =>
+          previous === (submission?.feedback ?? '') ? (latest?.feedback ?? '') : previous,
+        );
+        setSubmission(latest);
+        setDeadlinePassed(false);
+      },
+      () => undefined,
+    );
+  }
 
   return (
     <>
@@ -35,22 +60,43 @@ function SubmissionForm({
         <h2>{student ? 'Bài làm của bạn' : 'Bài nộp'}</h2>
         {confirmation && <Notice>{confirmation}</Notice>}
         {action.error && <Notice error>{action.error}</Notice>}
-        {student && (pastDue || reviewed) && (
+        {revisionRequested && (
+          <div className="revision-summary">
+            <h3>{pastDue ? 'Đã quá hạn sửa bài' : 'Yêu cầu sửa bài'}</h3>
+            <p className="prose">{submission?.revision_instructions}</p>
+            <p className="muted">
+              Hạn sửa {fullDay(submission?.revision_due_at ?? '')} ·{' '}
+              {timeLabel(submission?.revision_due_at ?? '')}
+            </p>
+          </div>
+        )}
+        {student && !editable && (
           <>
             {pastDue && !reviewed && <p className="muted">Bài tập đã quá hạn nộp.</p>}
-            {answer ? <p className="prose">{answer}</p> : <Empty>Bạn chưa nộp bài tập này.</Empty>}
+            {submission ? (
+              <p className="prose">{submission.answer_text}</p>
+            ) : (
+              <Empty>Bạn chưa nộp bài tập này.</Empty>
+            )}
+            {answer.trim() !== (submission?.answer_text ?? '') && answer.trim() && (
+              <div className="cycle-comparison">
+                <h3>Nội dung chưa gửi</h3>
+                <p className="prose">{answer}</p>
+                <p className="muted">Phần này chưa được lưu vào bài nộp.</p>
+              </div>
+            )}
           </>
         )}
         {student && reviewed && (
           <div className="review-box">
-            <h3>Điểm và nhận xét</h3>
+            <h3>{revisionRequested ? 'Điểm và nhận xét trước khi sửa' : 'Điểm và nhận xét'}</h3>
             <strong>{submission?.score}/100</strong>
             <p className="prose">{submission?.feedback}</p>
           </div>
         )}
         {!student && !submission && <Empty>Học viên chưa nộp bài.</Empty>}
         {!student && submission && <p className="prose">{submission.answer_text}</p>}
-        {((student && !pastDue && !reviewed) || (!student && submission)) && (
+        {(editable || (!student && submission && canReview)) && (
           <form
             onSubmit={(event) => {
               event.preventDefault();
@@ -91,12 +137,10 @@ function SubmissionForm({
                 },
                 (caught) => {
                   const code = errorCode(caught);
-                  if (code === 'DEADLINE_PASSED') setPastDue(true);
+                  if (code === 'DEADLINE_PASSED' || code === 'REVISION_DEADLINE_PASSED')
+                    setDeadlinePassed(true);
                   if (code === 'VERSION_CONFLICT' || code === 'SUBMISSION_ALREADY_REVIEWED') {
-                    void getSubmission(assignment.id, new AbortController().signal).then(
-                      setSubmission,
-                      () => undefined,
-                    );
+                    refreshSubmission();
                   }
                   return errorMessage(caught);
                 },
@@ -151,14 +195,40 @@ function SubmissionForm({
                   ? 'Đang gửi…'
                   : student
                     ? submission
-                      ? 'Cập nhật bài nộp'
+                      ? revisionRequested
+                        ? 'Nộp bản sửa'
+                        : 'Cập nhật bài nộp'
                       : 'Nộp bài'
                     : 'Gửi nhận xét'}
               </button>
             </div>
           </form>
         )}
+        {!student && reviewed && canReview && submission && (
+          <RevisionControls
+            submission={submission}
+            assignmentId={assignment.id}
+            changed={(row) => {
+              setSubmission({
+                ...submission,
+                revision_request_id: row.status === 'cancelled' ? null : row.id,
+                revision_instructions: row.status === 'cancelled' ? null : row.instructions,
+                revision_due_at: row.status === 'cancelled' ? null : row.due_at,
+              });
+              setDeadlinePassed(false);
+            }}
+            refresh={refreshSubmission}
+          />
+        )}
       </section>
+      {submission && (
+        <SubmissionHistory
+          key={historyRevision}
+          assignmentId={assignment.id}
+          revision={historyRevision}
+          permissions={setCanReview}
+        />
+      )}
       <ActivityGoals kind="assignment" id={assignment.id} revision={submission?.version ?? 0} />
       {!student && (
         <TeachingContext

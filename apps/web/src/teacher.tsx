@@ -3,7 +3,7 @@ import { Link, Route, Routes, useSearchParams } from 'react-router';
 import { IconChevronRight, IconClipboardText } from '@tabler/icons-react';
 import { collectPages, request, useAction, useLoad } from './api';
 import type { Assignment, Enrollment, Input, Lesson, Output, User } from './api';
-import { midnight, shiftDay, shortDay, vietnamDateTime, weekStart } from './dates';
+import { midnight, shiftDay, vietnamDateTime, weekStart } from './dates';
 import { EnrollmentArea } from './enrollments';
 import { AssignmentDetail } from './learning';
 import { Assessments } from './assessments';
@@ -11,6 +11,8 @@ import { TeacherPlans } from './plan-workspace';
 import { TeacherAvailability } from './teacher-availability';
 import { TeacherLesson } from './teacher-lesson';
 import { LearningProgress } from './learning-progress';
+import { ReassessmentReminder } from './reassessment';
+import { AssignmentState, assignmentDeadline } from './assignment-state';
 import { LearningLinks } from './learning-links';
 import { LearningHistory } from './learning-history';
 import { StudentProfileDetails } from './student-profile';
@@ -71,6 +73,7 @@ function TeachingSchedule() {
           </div>
           <WeekControls start={start} change={setStart} />
         </div>
+        <ReassessmentReminder role="teacher" />
         {result.state !== 'ready' ? (
           <LoadState
             {...(result.state === 'error' && { message: result.message, retry: reload })}
@@ -236,8 +239,9 @@ function StudentFile({ enrollment, user }: { enrollment: Enrollment; user: User 
                     </span>
                     <span className="row-copy">
                       <strong>{task.title}</strong>
-                      <span>Hạn nộp {shortDay(task.due_at)}</span>
+                      <span>{assignmentDeadline(task)}</span>
                     </span>
+                    <AssignmentState assignment={task} />
                     <IconChevronRight size={19} aria-hidden="true" />
                   </Link>
                 ))

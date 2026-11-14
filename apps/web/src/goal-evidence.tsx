@@ -38,7 +38,12 @@ export function EvidenceContent({ evidence }: { evidence: Observation }) {
         {timeLabel(evidence.created_at)}
       </p>
       <details>
-        <summary>{evidenceNames[evidence.source_kind]}</summary>
+        <summary>
+          {evidenceNames[evidence.source_kind]}
+          {evidence.submission_attempt_no !== null
+            ? ' · Bản nộp ' + evidence.submission_attempt_no
+            : ''}
+        </summary>
         <p className="prose">{evidence.source_excerpt}</p>
         <p className="muted">Trích nội dung nguồn tại thời điểm ghi bằng chứng.</p>
       </details>

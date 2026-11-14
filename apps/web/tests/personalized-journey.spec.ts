@@ -430,7 +430,9 @@ test('one newly registered learner completes the personalized learning workflow 
       .getByLabel('Nội dung bài làm', { exact: true })
       .fill('I suggest starting with customer feedback. Could you confirm the next step?');
     await student.getByRole('button', { name: 'Nộp bài', exact: true }).click();
-    await expect(student.getByRole('status')).toContainText('Đã nộp bài.');
+    await expect(student.getByRole('status').filter({ hasText: 'Đã nộp bài.' })).toContainText(
+      'Đã nộp bài.',
+    );
     await teacher.goto('/teacher/hoc-vien/bai-tap/' + assignment.id + '?ho-so=' + enrollment.id);
     await teacher.getByLabel('Điểm (0–100)', { exact: true }).fill('78');
     await teacher
@@ -439,7 +441,7 @@ test('one newly registered learner completes the personalized learning workflow 
     await teacher.getByRole('button', { name: 'Gửi nhận xét', exact: true }).click();
     await expect(teacher.getByRole('status').filter({ hasText: 'Đã lưu điểm' })).toBeVisible();
     await student.reload();
-    await expect(student.getByText('78/100', { exact: true })).toBeVisible();
+    await expect(student.locator('.review-box').getByText('78/100', { exact: true })).toBeVisible();
     await student.goto('/student/lich-hoc/' + lesson.id);
     await student.getByRole('radio', { name: '5 · Rất hài lòng', exact: true }).check();
     await student.getByRole('radio', { name: '4 · Phù hợp', exact: true }).check();

@@ -18,6 +18,18 @@ export const copy = {
 } as const;
 
 const errors: Record<string, string> = {
+  REVISION_REQUIRES_REVIEW: 'Chấm bài trước khi gửi yêu cầu sửa bài.',
+  REVISION_ALREADY_OPEN: 'Bài nộp đã có yêu cầu sửa. Tải lại để xem hướng dẫn và hạn sửa.',
+  INVALID_REVISION_DEADLINE: 'Chọn hạn sửa sau thời điểm hiện tại.',
+  REVISION_DEADLINE_PASSED: 'Đã quá hạn sửa bài. Hãy liên hệ giáo viên nếu bạn cần nộp lại.',
+  REVISION_ALREADY_ENDED: 'Yêu cầu sửa đã kết thúc. Tải lại để xem bản nộp hiện tại.',
+  INVALID_REASSESSMENT_BASELINE: 'Chọn một lần đánh giá đã công bố làm mốc so sánh.',
+  INVALID_CHECKPOINT_DATE: 'Chọn ngày đánh giá lại từ hôm nay trở đi.',
+  INVALID_REASSESSMENT_RESULT:
+    'Chọn kết quả mới đã công bố, cùng thang đánh giá và được đánh giá sau khi đặt mốc.',
+  CHECKPOINT_ALREADY_ENDED: 'Mốc này đã hoàn tất hoặc đã hủy. Tải lại để xem kết quả.',
+  ASSESSMENT_ALREADY_LINKED:
+    'Kết quả này đã được dùng cho một mốc tái đánh giá. Chọn kết quả khác.',
   INVALID_GOAL_SOURCE:
     'Mục tiêu nguồn cần cùng hồ sơ và kỹ năng, thuộc phiên bản đã công bố trước đó.',
   GOAL_NOT_CURRENT: 'Lộ trình đã được thay thế. Chọn lại mục tiêu trong lộ trình hiện tại.',

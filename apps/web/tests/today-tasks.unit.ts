@@ -1,53 +1,47 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import type { Assignment } from '../src/api';
 import { pendingAssignments, taskStatus } from '../src/today-tasks';
 
 const tasks = Array.from({ length: 25 }, (_, i) => ({
   id: String(i).padStart(2, '0'),
-  due_at: new Date(Date.UTC(2026, 0, i + 1)).toISOString(),
+  action_due_at: new Date(Date.UTC(2026, 0, i + 1)).toISOString(),
+  submission_state: (i < 21 ? 'submitted' : 'not_submitted') as Assignment['submission_state'],
 }));
-
-test('dashboard finds overdue work beyond the first page and excludes submitted work', async () => {
-  const submitted = new Set(tasks.slice(0, 21).map((task) => task.id));
-  const result = await pendingAssignments([...tasks].reverse(), async (id) => submitted.has(id));
+test('dashboard finds overdue work beyond the first page and excludes submitted work', () => {
+  const reversed = [...tasks].reverse();
   assert.deepEqual(
-    result.map((task) => task.id),
+    pendingAssignments(reversed).map((row) => row.id),
     ['21', '22', '23'],
   );
-  const first = result[0];
-  assert.ok(first);
-  assert.equal(taskStatus(first.due_at, Date.UTC(2026, 10, 13)), 'Quá hạn');
-  assert.equal(taskStatus(first.due_at, Date.UTC(2025, 10, 13)), 'Chưa nộp');
-});
-
-test('queue distinguishes completed and unassigned work without listing submissions as pending', async () => {
-  assert.deepEqual(await pendingAssignments(tasks, async () => true), []);
   assert.deepEqual(
-    await pendingAssignments([], async () => {
-      throw new Error('Unexpected read');
-    }),
+    reversed.map((row) => row.id),
+    [...tasks].reverse().map((row) => row.id),
+    'Do not mutate cached assignments',
+  );
+});
+test('new revision deadlines determine order and expired revisions stay visible', () => {
+  const deadline = '2026-01-01T00:00:00Z';
+  const rows = [
+    { id: 'd', action_due_at: deadline, submission_state: 'reviewed' },
+    { id: 'b', action_due_at: deadline, submission_state: 'revision_requested' },
+    { id: 'a', action_due_at: deadline, submission_state: 'revision_expired' },
+    ...tasks,
+  ] satisfies Pick<Assignment, 'id' | 'action_due_at' | 'submission_state'>[];
+  assert.deepEqual(
+    pendingAssignments(rows).map((row) => row.id),
+    ['a', 'b', '21'],
+  );
+  assert.deepEqual(
+    pendingAssignments(tasks.map((row) => ({ ...row, submission_state: 'reviewed' as const }))),
     [],
   );
+  assert.deepEqual(pendingAssignments([]), []);
 });
-
-test('submission reads stay bounded and failures do not become false pending work', async () => {
-  let running = 0,
-    peak = 0,
-    reads = 0;
-  const result = await pendingAssignments(tasks, async () => {
-    reads++;
-    peak = Math.max(peak, ++running);
-    await new Promise<void>((resolve) => setImmediate(resolve));
-    running--;
-    return false;
-  });
-  assert.equal(result.length, 3);
-  assert.equal(reads, 4);
-  assert.equal(peak, 4);
-  await assert.rejects(
-    pendingAssignments(tasks, async () => {
-      throw new Error('Network failed');
-    }),
-    /Network failed/,
-  );
+test('the deadline boundary matches server expiry', () => {
+  const due = '2026-10-24T08:00:00Z',
+    time = Date.parse(due);
+  assert.equal(taskStatus(due, time - 1), 'Chưa nộp');
+  assert.equal(taskStatus(due, time), 'Quá hạn');
+  assert.equal(taskStatus(due, time + 1), 'Quá hạn');
 });

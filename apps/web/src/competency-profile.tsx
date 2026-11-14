@@ -7,6 +7,7 @@ import { calendarDate, fullDay, timeLabel } from './dates';
 import { Empty, Field, Heading, LoadState } from './ui';
 import './assessments.css';
 import { LearningLinks } from './learning-links';
+import { ReassessmentCheckpoints } from './reassessment';
 
 const scoreFormat = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 });
 
@@ -183,6 +184,9 @@ export function CompetencyProfile({ enrollment }: { enrollment: Enrollment }) {
             </Empty>
           )}
         </>
+      )}
+      {result.state === 'ready' && (
+        <ReassessmentCheckpoints enrollmentId={enrollment.id} role="student" />
       )}
     </>
   );

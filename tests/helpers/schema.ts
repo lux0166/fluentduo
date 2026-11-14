@@ -1,9 +1,17 @@
-// Expected public tables after migration 0011. Views such as credit_entries are excluded.
+// Expected public tables after migration 0012. Views such as credit_entries are excluded.
 export const expectedPublicTables = [
   'learning_item_lineage',
   'lesson_learning_goals',
   'assignment_learning_goals',
   'learning_goal_evidence',
+  'submission_attempts',
+  'submission_attempt_reviews',
+  'submission_revision_requests',
+  'submission_revision_fulfillments',
+  'submission_revision_cancellations',
+  'reassessment_checkpoints',
+  'reassessment_checkpoint_outcomes',
+  'reassessment_checkpoint_cancellations',
   'admission_requests',
   'assessment_corrections',
   'assessment_lessons',

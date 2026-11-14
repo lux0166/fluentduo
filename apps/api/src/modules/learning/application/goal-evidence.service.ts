@@ -103,6 +103,7 @@ export class GoalEvidenceService {
               source_kind: sourceKind,
               source_id: source.id,
               source_version: source.version,
+              submission_attempt_no: source.attempt_no ?? null,
               title: source.title,
               source_excerpt: source.excerpt,
               source_score: source.score,
@@ -111,6 +112,15 @@ export class GoalEvidenceService {
       items: links.map((item) => ({
         ...item,
         evidence: evidence.find((row) => row.item_id === item.id) ?? null,
+        can_record: Boolean(
+          activity.can_edit &&
+          source?.ready &&
+          (!evidence.some((row) => row.item_id === item.id) ||
+            (sourceKind === 'submission' &&
+              !evidence.some(
+                (row) => row.item_id === item.id && row.source_version === source.version,
+              ))),
+        ),
       })),
       available_items: (await this.canReadContext(sql, actor, activity.enrollment_id))
         ? await this.repo.currentGoals(sql, activity.enrollment_id)

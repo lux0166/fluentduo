@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import type { Assessment } from '../src/assessment-data';
-import { learningFixture, required, signIn, write } from './learning-fixture';
+import { advanceQaClock, learningFixture, required, signIn, write } from './learning-fixture';
 import type { Account } from './learning-fixture';
 
 let teacher: Account, student: Account, outsider: Account, stranger: Account;
@@ -473,6 +473,7 @@ test('correcting an earlier measurement does not change which result is shown as
       })
     ).status(),
   ).toBe(200);
+  await advanceQaClock(1000);
   const later = await createAssessment(page, 70, 'Lần đánh giá mới nhất.');
   expect(
     (

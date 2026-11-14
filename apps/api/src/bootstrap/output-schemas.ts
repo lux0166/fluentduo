@@ -180,6 +180,14 @@ export const planOutput = z
   .strict();
 export const assignmentOutput = z
   .object({
+    submission_state: z.enum([
+      'not_submitted',
+      'submitted',
+      'reviewed',
+      'revision_requested',
+      'revision_expired',
+    ]),
+    action_due_at: instant,
     id,
     enrollment_id: id,
     lesson_id: id.nullable(),
@@ -199,6 +207,10 @@ export const submissionOutput = z
     answer_text: z.string(),
     answer_url: z.url().nullable(),
     submitted_at: instant,
+    attempt_no: version,
+    revision_request_id: id.nullable(),
+    revision_instructions: z.string().nullable(),
+    revision_due_at: instant.nullable(),
     reviewer_id: id.nullable(),
     reviewed_at: instant.nullable(),
     score: score.nullable(),

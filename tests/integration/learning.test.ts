@@ -16,6 +16,7 @@ import { StageProgressRepository } from '../../apps/api/src/modules/learning/inf
 import { AssessmentsService } from '../../apps/api/src/modules/learning/application/assessments.service';
 import { AssessmentsRepository } from '../../apps/api/src/modules/learning/infrastructure/assessments.repository';
 import { AssignmentsService } from '../../apps/api/src/modules/learning/application/assignments.service';
+import { SubmissionCyclesRepository } from '../../apps/api/src/modules/learning/infrastructure/submission-cycles.repository';
 import { AssignmentsRepository } from '../../apps/api/src/modules/learning/infrastructure/assignments.repository';
 import { LessonNotesService } from '../../apps/api/src/modules/learning/application/lesson-notes.service';
 import { NotesRepository } from '../../apps/api/src/modules/learning/infrastructure/notes.repository';
@@ -117,7 +118,13 @@ before(async () => {
     pagination,
   );
   assessments = new AssessmentsService(db, clock, assessmentsRepo, idem, pagination);
-  assignments = new AssignmentsService(db, clock, new AssignmentsRepository(), pagination);
+  assignments = new AssignmentsService(
+    db,
+    clock,
+    new AssignmentsRepository(),
+    pagination,
+    new SubmissionCyclesRepository(),
+  );
   notes = new LessonNotesService(db, clock, new NotesRepository());
   progress = new ProgressService(db, assessmentsRepo, new ProgressRepository());
   mentor = await createActor('teacher');

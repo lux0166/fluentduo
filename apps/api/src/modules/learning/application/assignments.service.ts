@@ -11,6 +11,7 @@ import { lessonFor, lessonInEnrollment } from '../../scheduling/scheduling.publi
 import { appendAudit } from '../../audit/audit.public';
 import { AssignmentsRepository } from '../infrastructure/assignments.repository';
 import type { Assignment } from '../infrastructure/assignments.repository';
+import { SubmissionCyclesRepository } from '../infrastructure/submission-cycles.repository';
 import { assertSubmissionEditable } from '../domain/learning-policy';
 import type { AssignmentInput, SubmissionInput, ReviewInput } from '../presentation/learning-input';
 
@@ -21,6 +22,7 @@ export class AssignmentsService {
     @Inject(Clock) private readonly clock: Clock,
     @Inject(AssignmentsRepository) private readonly repo: AssignmentsRepository,
     @Inject(Pagination) private readonly pagination: Pagination,
+    @Inject(SubmissionCyclesRepository) private readonly cycles: SubmissionCyclesRepository,
   ) {}
   private async authorizeRead(sql: SqlClient, actor: Actor, assignment: Assignment) {
     if (assignment.teacher_id === actor.id && actor.roles.includes('teacher')) return;
@@ -50,7 +52,7 @@ export class AssignmentsService {
         throw new AppError(422, 'INVALID_DEADLINE');
       const id = await this.repo.create(tx, input, actor.id, now);
       await appendAudit(tx, actor, 'assignment.created', 'assignment', id, { version: 1 });
-      return required(await this.repo.find(tx, id));
+      return required(await this.repo.find(tx, id, false, this.clock.now()));
     });
   }
   async list(actor: Actor, enrollmentId: string, limit: number, cursor?: string) {
@@ -77,13 +79,14 @@ export class AssignmentsService {
         after?.created_at ?? null,
         after?.id ?? null,
         teacherId,
+        this.clock.now(),
       ),
       limit,
       scope,
     );
   }
   async get(actor: Actor, id: string) {
-    const row = required(await this.repo.find(this.db, id));
+    const row = required(await this.repo.find(this.db, id, false, this.clock.now()));
     await this.authorizeRead(this.db, actor, row);
     return row;
   }
@@ -99,11 +102,16 @@ export class AssignmentsService {
       const enrollment = await enrollmentFor(tx, actor, assignment.enrollment_id);
       if (enrollment.student_id !== actor.id) throw new AppError(404, 'NOT_FOUND');
       const current = await this.repo.submission(tx, id, true);
+      const revision = Boolean(current?.reviewed_at && current.revision_request_id);
+      if (revision && current?.revision_due_at && current.revision_due_at <= this.clock.now()) {
+        checkVersion(current.version, input.version);
+        throw new AppError(409, 'REVISION_DEADLINE_PASSED');
+      }
       assertSubmissionEditable(
         current?.version ?? null,
         input.version,
-        current?.reviewed_at ?? null,
-        assignment.due_at,
+        revision ? null : (current?.reviewed_at ?? null),
+        revision ? required(current?.revision_due_at) : assignment.due_at,
         this.clock.now(),
       );
       await this.repo.submit(
@@ -113,8 +121,13 @@ export class AssignmentsService {
         input.answer_url,
         this.clock.now(),
         current,
+        revision,
       );
       const result = required(await this.repo.submission(tx, id));
+      if (revision && current?.revision_request_id) {
+        const attempt = required(await this.cycles.latestAttempt(tx, result.id));
+        await this.cycles.fulfill(tx, current.revision_request_id, attempt.id);
+      }
       await appendAudit(tx, actor, 'submission.updated', 'submission', result.id, {
         previous_version: current?.version ?? 0,
         version: result.version,

@@ -8,7 +8,7 @@ import {
   IconClock,
   IconMap2,
 } from '@tabler/icons-react';
-import { collectPages, getSubmission, request, useAction, useLoad } from './api';
+import { collectPages, request, useAction, useLoad } from './api';
 import type { Assignment, Enrollment, Input, Lesson, Output, Plan, Slot } from './api';
 import { copy, errorCode, errorMessage } from './copy';
 import {
@@ -20,7 +20,6 @@ import {
   fullDay,
   midnight,
   shiftDay,
-  shortDay,
   timeLabel,
   timeRange,
   weekStart,
@@ -37,6 +36,8 @@ import { LearningProgress } from './learning-progress';
 import { LearningLinks } from './learning-links';
 import { LearningJournal } from './learning-journal';
 import { pendingAssignments, taskStatus } from './today-tasks';
+import { ReassessmentReminder } from './reassessment';
+import { AssignmentState, assignmentDeadline } from './assignment-state';
 import './scheduling.css';
 import {
   Balance,
@@ -85,7 +86,7 @@ function withEnrollment(path: string, enrollment: Enrollment) {
 function Today({ enrollment }: { enrollment: Enrollment }) {
   const { result, reload } = useLoad(enrollment.id + ':today', async (signal) => {
     const now = new Date();
-    const [lessons, teachers, credits, plans, assignments, progress] = await Promise.all([
+    const [lessons, teachers, credits, plans, assignments] = await Promise.all([
       lessonList(
         signal,
         now.toISOString(),
@@ -96,10 +97,6 @@ function Today({ enrollment }: { enrollment: Enrollment }) {
       ledger(enrollment.id, signal),
       publishedPlan(enrollment.id, signal),
       collectPages<Assignment>('/assignments', { enrollment_id: enrollment.id }, signal),
-      request<Output<'/api/v1/enrollments/{id}/progress'>>(
-        '/enrollments/' + enrollment.id + '/progress?rubric_version=internal-v1',
-        { signal },
-      ),
     ]);
     const next = lessons
       .filter(
@@ -107,14 +104,7 @@ function Today({ enrollment }: { enrollment: Enrollment }) {
           lesson.enrollment_id === enrollment.id && Date.parse(lesson.ends_at) > now.getTime(),
       )
       .sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at))[0];
-    const allSubmitted =
-      progress.assignments.assigned === assignments.length &&
-      progress.assignments.submitted === assignments.length;
-    const tasks = allSubmitted
-      ? []
-      : await pendingAssignments(assignments, async (id) =>
-          Boolean(await getSubmission(id, signal)),
-        );
+    const tasks = pendingAssignments(assignments);
     return {
       next,
       teacher: teachers.find((teacher) => teacher.id === next?.teacher_id)?.display_name,
@@ -138,6 +128,7 @@ function Today({ enrollment }: { enrollment: Enrollment }) {
           </span>
         }
       />
+      <ReassessmentReminder role="student" />
       {result.state !== 'ready' ? (
         <LoadState {...(result.state === 'error' && { message: result.message, retry: reload })} />
       ) : (
@@ -227,9 +218,15 @@ function Today({ enrollment }: { enrollment: Enrollment }) {
                     </span>
                     <span className="row-copy">
                       <strong>{assignment.title}</strong>
-                      <span>Hạn nộp {shortDay(assignment.due_at)}</span>
+                      <span>{assignmentDeadline(assignment)}</span>
                     </span>
-                    <span className="pill pending">{taskStatus(assignment.due_at)}</span>
+                    <span className="pill pending">
+                      {assignment.submission_state === 'revision_requested'
+                        ? 'Cần sửa bài'
+                        : assignment.submission_state === 'revision_expired'
+                          ? 'Quá hạn sửa'
+                          : taskStatus(assignment.action_due_at)}
+                    </span>
                     <IconChevronRight size={18} aria-hidden="true" />
                   </Link>
                 ))
@@ -834,8 +831,9 @@ function StudentAssignments({ enrollment }: { enrollment: Enrollment }) {
                 </span>
                 <span className="row-copy">
                   <strong>{assignment.title}</strong>
-                  <span>Hạn nộp {shortDay(assignment.due_at)}</span>
+                  <span>{assignmentDeadline(assignment)}</span>
                 </span>
+                <AssignmentState assignment={assignment} />
                 <IconChevronRight size={19} aria-hidden="true" />
               </Link>
             ))

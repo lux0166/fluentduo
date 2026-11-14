@@ -9,6 +9,7 @@ import { AssessmentPicker, AssessmentResult } from './competency-profile';
 import { errorCode, errorMessage } from './copy';
 import { Empty, Heading, LoadState, Modal, Notice } from './ui';
 import { LearningLinks } from './learning-links';
+import { ReassessmentCheckpoints } from './reassessment';
 
 export function Assessments({ enrollment, user }: { enrollment: Enrollment; user: User }) {
   const [params, setParams] = useSearchParams();
@@ -176,6 +177,14 @@ export function Assessments({ enrollment, user }: { enrollment: Enrollment; user
             </Empty>
           )}
         </>
+      )}
+      {!editing && result.state === 'ready' && (
+        <ReassessmentCheckpoints
+          enrollmentId={enrollment.id}
+          role="teacher"
+          revision={result.data.rows.map((row) => row.id + row.version).join()}
+          onAssess={writable ? () => setEditing({}) : undefined}
+        />
       )}
       {publishing && (
         <Modal title="Công bố đánh giá" close={() => setPublishing(undefined)} busy={action.busy}>

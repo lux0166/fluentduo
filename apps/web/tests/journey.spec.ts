@@ -197,17 +197,23 @@ test('a fresh local demo connects admin, teacher and student', async ({ browser,
       .getByLabel('Nội dung bài làm')
       .fill('I like reading. I am learning to speak confidently.');
     await student.getByRole('button', { name: 'Nộp bài', exact: true }).click();
-    await expect(student.getByRole('status')).toContainText('Đã nộp bài.');
+    await expect(student.getByRole('status').filter({ hasText: 'Đã nộp bài.' })).toContainText(
+      'Đã nộp bài.',
+    );
     await teacher.getByRole('link', { name: new RegExp(title) }).click();
     await teacher.getByLabel('Điểm (0–100)').fill('84');
     await teacher
       .getByLabel('Nhận xét', { exact: true })
       .fill('Bài viết rõ ý. Hãy bổ sung một ví dụ cụ thể.');
     await teacher.getByRole('button', { name: 'Gửi nhận xét' }).click();
-    await expect(teacher.getByRole('status')).toContainText('Đã lưu điểm');
+    await expect(teacher.getByRole('status').filter({ hasText: 'Đã lưu điểm' })).toContainText(
+      'Đã lưu điểm',
+    );
     await student.reload();
-    await expect(student.getByText('84/100')).toBeVisible();
-    await expect(student.getByText('Bài viết rõ ý. Hãy bổ sung một ví dụ cụ thể.')).toBeVisible();
+    await expect(student.locator('.review-box').getByText('84/100')).toBeVisible();
+    await expect(
+      student.locator('.review-box').getByText('Bài viết rõ ý. Hãy bổ sung một ví dụ cụ thể.'),
+    ).toBeVisible();
     await student.goto('/student/lo-trinh');
     await expect(
       student

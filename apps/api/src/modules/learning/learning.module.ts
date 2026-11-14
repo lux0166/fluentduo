@@ -1,3 +1,8 @@
+import { LearningCyclesController } from './presentation/learning-cycles.controller';
+import { SubmissionCyclesService } from './application/submission-cycles.service';
+import { SubmissionCyclesRepository } from './infrastructure/submission-cycles.repository';
+import { ReassessmentService } from './application/reassessment.service';
+import { ReassessmentRepository } from './infrastructure/reassessment.repository';
 import { GoalEvidenceController } from './presentation/goal-evidence.controller';
 import { GoalEvidenceService } from './application/goal-evidence.service';
 import { GoalEvidenceRepository } from './infrastructure/goal-evidence.repository';
@@ -28,6 +33,7 @@ import { TeachingContextService } from './application/teaching-context.service';
 import { TeachingContextRepository } from './infrastructure/teaching-context.repository';
 
 export const LEARNING_CONTROLLERS = [
+  LearningCyclesController,
   GoalEvidenceController,
   NotesController,
   AssessmentsController,
@@ -39,6 +45,10 @@ export const LEARNING_CONTROLLERS = [
   TeachingContextController,
 ];
 export const LEARNING_PROVIDERS = [
+  SubmissionCyclesService,
+  SubmissionCyclesRepository,
+  ReassessmentService,
+  ReassessmentRepository,
   GoalEvidenceService,
   GoalEvidenceRepository,
   LessonNotesService,

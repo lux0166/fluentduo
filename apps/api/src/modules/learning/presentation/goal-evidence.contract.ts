@@ -21,6 +21,7 @@ export const evidenceOutput = z
     source_id: id,
     activity_id: id,
     source_version: version,
+    submission_attempt_no: z.number().int().positive().nullable(),
     source_excerpt: z.string(),
     source_score: z.number().min(0).max(100).nullable(),
     attainment,
@@ -39,6 +40,7 @@ export const sourceOption = z
     source_id: id,
     source_version: version,
     title: z.string(),
+    submission_attempt_no: z.number().int().positive().nullable(),
     source_excerpt: z.string(),
     source_score: z.number().min(0).max(100).nullable(),
   })
@@ -70,7 +72,13 @@ export const goalLinksOutput = z
     version,
     can_edit: z.boolean(),
     source: sourceOption.nullable(),
-    items: z.array(goalReference.extend({ evidence: evidenceOutput.nullable() }).strict()).max(100),
+    items: z
+      .array(
+        goalReference
+          .extend({ evidence: evidenceOutput.nullable(), can_record: z.boolean() })
+          .strict(),
+      )
+      .max(100),
     available_items: z.array(goalReference).max(100),
   })
   .strict();
