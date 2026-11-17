@@ -1,5 +1,10 @@
 import { z } from 'zod';
 import { SKILLS } from '../modules/learning/learning.public';
+import {
+  criterionScoreOutput,
+  goalRequirementOutput,
+  rubricMetadataOutput,
+} from '../modules/learning/presentation/rubric.contract';
 import { id, instant, version } from './input';
 import { VALIDATION_CODES } from '../shared/errors/app-error';
 
@@ -125,7 +130,15 @@ export const ledgerEntryOutput = z
     id,
     lesson_id: id.nullable(),
     payment_id: id.nullable(),
-    kind: z.enum(['grant', 'reserve', 'release', 'consume']),
+    kind: z.enum([
+      'grant',
+      'reserve',
+      'release',
+      'consume',
+      'refund_hold',
+      'refund_release',
+      'refund_paid',
+    ]),
     available_delta: z.number().int(),
     reserved_delta: z.number().int(),
     consumed_delta: z.number().int(),
@@ -151,6 +164,8 @@ export const assessmentOutput = z
     version,
     created_at: instant,
     scores: z.array(skillScoreOutput),
+    criterion_scores: z.array(criterionScoreOutput).optional(),
+    rubric: rubricMetadataOutput.optional(),
   })
   .strict();
 export const planItemOutput = z
@@ -162,6 +177,7 @@ export const planItemOutput = z
     source_item_id: id.nullable(),
     target_score: score.nullable(),
     target_date: z.iso.date().nullable(),
+    goal_requirement: goalRequirementOutput.nullable().optional(),
   })
   .strict();
 export const planOutput = z
@@ -236,6 +252,7 @@ export const progressOutput = z
   .object({
     enrollment_id: id,
     rubric_version: z.string(),
+    rubric: rubricMetadataOutput.optional(),
     baseline: measurementOutput.nullable(),
     latest: measurementOutput.nullable(),
     comparison_available: z.boolean(),

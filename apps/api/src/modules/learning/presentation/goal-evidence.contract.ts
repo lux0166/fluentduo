@@ -24,6 +24,8 @@ export const evidenceOutput = z
     submission_attempt_no: z.number().int().positive().nullable(),
     source_excerpt: z.string(),
     source_score: z.number().min(0).max(100).nullable(),
+    source_rubric_version: z.string().nullable().optional(),
+    source_unit_label: z.string().nullable().optional(),
     attainment,
     comment: z.string(),
     recorded_by: id,
@@ -43,6 +45,8 @@ export const sourceOption = z
     submission_attempt_no: z.number().int().positive().nullable(),
     source_excerpt: z.string(),
     source_score: z.number().min(0).max(100).nullable(),
+    source_rubric_version: z.string().nullable().optional(),
+    source_unit_label: z.string().nullable().optional(),
   })
   .strict();
 export const evidencePage = pageOf(evidenceOutput)

@@ -10,6 +10,7 @@ import { enrollmentFor } from '../../academics/academics.public';
 import { appendAudit } from '../../audit/audit.public';
 import { PlansRepository } from '../infrastructure/plans.repository';
 import { canReadLearningDrafts, planStatusForStudent } from '../domain/learning-policy';
+import { validateTargetScore } from '../domain/rubrics';
 import type { PlanInput, PlanEdit } from '../presentation/learning-input';
 import type { AdaptationInput } from '../presentation/stage-progress.contract';
 import { StageProgressRepository } from '../infrastructure/stage-progress.repository';
@@ -55,6 +56,7 @@ export class PlansService {
     };
   }
   async create(actor: Actor, enrollmentId: string, input: PlanInput) {
+    for (const item of input.items) validateTargetScore(item.target_score);
     return this.db.transaction(async (tx) => {
       await enrollmentFor(tx, actor, enrollmentId, 'mentor', true);
       const current = await this.repo.latest(tx, enrollmentId);
@@ -76,6 +78,7 @@ export class PlansService {
     });
   }
   async edit(actor: Actor, id: string, input: PlanEdit) {
+    for (const item of input.items) validateTargetScore(item.target_score);
     return this.db.transaction(async (tx) => {
       const prior = required(await this.repo.find(tx, id));
       await enrollmentFor(tx, actor, prior.enrollment_id, 'mentor', true);
@@ -120,6 +123,7 @@ export class PlansService {
             objective: item.objective,
             target_score: item.target_score,
             target_date: shiftTargetDate(item.target_date, input.shift_days),
+            goal_requirement: item.goal_requirement,
           }));
         if (!items.length) throw new AppError(409, 'ALL_STAGES_COMPLETED');
         const draftId = await this.repo.create(

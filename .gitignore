@@ -49,3 +49,6 @@ BaoCao/
 *.[pP][dD][fF]
 *.[pP][pP][tT][xX]
 .gitkeep
+
+# Local worktrees
+.worktrees/

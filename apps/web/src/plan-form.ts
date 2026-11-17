@@ -1,6 +1,7 @@
 import { ApiError } from './api';
 import type { Input, Plan } from './api';
 import type { Skill } from './assessment-data';
+import type { GoalRequirement, PlanWithRequirement, RequiredAttainment } from './rubric-catalog';
 
 export type PlanItemValues = {
   key: string;
@@ -9,31 +10,49 @@ export type PlanItemValues = {
   objective: string;
   target_score: string;
   target_date: string;
+  min_evidence_count?: string;
+  required_attainment?: RequiredAttainment;
 };
 export type PlanValues = { goal: string; items: PlanItemValues[] };
-export type PlanContentInput = Pick<
-  Input<'/api/v1/enrollments/{id}/learning-plans'>,
-  'goal' | 'items'
->;
+export type PlanItemInput = Input<'/api/v1/enrollments/{id}/learning-plans'>['items'][number] & {
+  goal_requirement?: GoalRequirement | null;
+};
+export type PlanContentInput = {
+  goal: string;
+  items: PlanItemInput[];
+};
 export const itemMessages = {
   skill: 'Chọn kỹ năng cho nội dung này.',
   objective: 'Nhập mục tiêu nội dung, tối đa 2.000 ký tự.',
   target_score: 'Nhập điểm từ 0 đến 100, tối đa hai chữ số thập phân, hoặc để trống.',
   target_date: 'Chọn ngày hợp lệ hoặc để trống.',
+  min_evidence_count: 'Nhập số nguyên từ 1 đến 100 hoặc để trống.',
+  goal_requirement: 'Nhập số bằng chứng tối thiểu từ 1 đến 100.',
 };
 export function newPlanItem(): PlanItemValues {
-  return { key: crypto.randomUUID(), skill: '', objective: '', target_score: '', target_date: '' };
+  return {
+    key: crypto.randomUUID(),
+    skill: '',
+    objective: '',
+    target_score: '',
+    target_date: '',
+    min_evidence_count: '',
+    required_attainment: 'independent',
+  };
 }
 export function planValues(plan?: Plan | null): PlanValues {
+  const typed = plan as PlanWithRequirement | null | undefined;
   return {
-    goal: plan?.goal ?? '',
-    items: plan?.items.map((item) => ({
+    goal: typed?.goal ?? '',
+    items: typed?.items.map((item) => ({
       key: crypto.randomUUID(),
-      source_item_id: plan?.status === 'draft' ? item.source_item_id : item.id,
+      source_item_id: typed.status === 'draft' ? item.source_item_id : item.id,
       skill: item.skill,
       objective: item.objective,
       target_score: item.target_score?.toString() ?? '',
       target_date: item.target_date ?? '',
+      min_evidence_count: item.goal_requirement?.min_evidence_count.toString() ?? '',
+      required_attainment: item.goal_requirement?.required_attainment ?? 'independent',
     })) ?? [newPlanItem()],
   };
 }
@@ -48,7 +67,8 @@ export function validatePlan(values: PlanValues) {
     const key = 'item-' + item.key + '-';
     const objective = item.objective.trim(),
       scoreText = item.target_score.trim(),
-      date = item.target_date.trim();
+      date = item.target_date.trim(),
+      evidenceText = (item.min_evidence_count ?? '').trim();
     const score = scoreText ? Number(scoreText.replace(',', '.')) : null;
     if (!item.skill) errors[key + 'skill'] = itemMessages.skill;
     if (!objective || objective.length > 2000) errors[key + 'objective'] = itemMessages.objective;
@@ -67,6 +87,18 @@ export function validatePlan(values: PlanValues) {
         new Date(date + 'T00:00:00Z').toISOString().slice(0, 10) !== date)
     )
       errors[key + 'target_date'] = itemMessages.target_date;
+    let requirement: GoalRequirement | undefined;
+    if (evidenceText) {
+      const count = Number(evidenceText);
+      if (!/^\d+$/.test(evidenceText) || !Number.isInteger(count) || count < 1 || count > 100) {
+        errors[key + 'min_evidence_count'] = itemMessages.min_evidence_count;
+      } else {
+        requirement = {
+          min_evidence_count: count,
+          required_attainment: item.required_attainment ?? 'independent',
+        };
+      }
+    }
     if (item.skill)
       data.items.push({
         ...(item.source_item_id && { source_item_id: item.source_item_id }),
@@ -74,6 +106,7 @@ export function validatePlan(values: PlanValues) {
         objective,
         target_score: score,
         target_date: date || null,
+        ...(requirement ? { goal_requirement: requirement } : {}),
       });
   }
   return { data, errors };
@@ -91,26 +124,34 @@ export function planFieldErrors(error: unknown, values: PlanValues) {
         Object.hasOwn(itemMessages, property)
       ) {
         const item = values.items[index];
-        if (item)
-          errors['item-' + item.key + '-' + property] =
+        if (item) {
+          const targetField = property === 'goal_requirement' ? 'min_evidence_count' : property;
+          errors['item-' + item.key + '-' + targetField] =
             itemMessages[property as keyof typeof itemMessages];
+        }
       } else if (name === 'items') errors.items = 'Lộ trình cần từ 1 đến 100 nội dung.';
     }
   return errors;
 }
 export function samePlanContent(plan: Plan, data: PlanContentInput) {
+  const typed = plan as PlanWithRequirement;
   return (
-    plan.goal === data.goal &&
-    plan.items.length === data.items.length &&
-    plan.items.every((item, index) => {
+    typed.goal === data.goal &&
+    typed.items.length === data.items.length &&
+    typed.items.every((item, index) => {
       const expected = data.items[index];
+      const itemReq = item.goal_requirement ?? null;
+      const expectedReq = expected?.goal_requirement ?? null;
       return (
         expected &&
         (item.source_item_id ?? null) === (expected.source_item_id ?? null) &&
         item.skill === expected.skill &&
         item.objective === expected.objective &&
         item.target_score === expected.target_score &&
-        item.target_date === expected.target_date
+        item.target_date === expected.target_date &&
+        (itemReq?.min_evidence_count ?? null) === (expectedReq?.min_evidence_count ?? null) &&
+        (itemReq?.required_attainment ?? 'independent') ===
+          (expectedReq?.required_attainment ?? 'independent')
       );
     })
   );

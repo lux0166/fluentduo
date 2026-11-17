@@ -19,9 +19,8 @@ import { UserRepository } from './modules/identity/infrastructure/user.repositor
 import { AcademicsController } from './modules/academics/academics.controller';
 import { AcademicsService } from './modules/academics/academics.service';
 import { AcademicsRepository } from './modules/academics/academics.repository';
-import { BillingController } from './modules/billing/billing.controller';
-import { BillingService } from './modules/billing/billing.service';
-import { BillingRepository } from './modules/billing/billing.repository';
+import { BILLING_CONTROLLERS, BILLING_PROVIDERS } from './modules/billing/billing.module';
+import { AI_CONTROLLERS, AI_PROVIDERS } from './modules/ai/ai.module';
 import { SchedulingController } from './modules/scheduling/scheduling.controller';
 import { AvailabilityService } from './modules/scheduling/availability.service';
 import { AvailabilityRepository } from './modules/scheduling/availability.repository';
@@ -52,9 +51,10 @@ export class AppModule {
         AuthController,
         UserController,
         AcademicsController,
-        BillingController,
+        ...BILLING_CONTROLLERS,
         SchedulingController,
         ...LEARNING_CONTROLLERS,
+        ...AI_CONTROLLERS,
         NotificationsController,
         AuditController,
         LearningHistoryController,
@@ -74,8 +74,7 @@ export class AppModule {
         UserService,
         AcademicsService,
         AcademicsRepository,
-        BillingService,
-        BillingRepository,
+        ...BILLING_PROVIDERS,
         AvailabilityService,
         AvailabilityRepository,
         LessonRepository,
@@ -83,6 +82,7 @@ export class AppModule {
         LessonStateService,
         LessonQueryService,
         ...LEARNING_PROVIDERS,
+        ...AI_PROVIDERS,
         NotificationsService,
         NotificationsRepository,
         AuditService,

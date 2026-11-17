@@ -16,6 +16,7 @@ import { AssignmentState, assignmentDeadline } from './assignment-state';
 import { LearningLinks } from './learning-links';
 import { LearningHistory } from './learning-history';
 import { StudentProfileDetails } from './student-profile';
+import { AiAssignmentSuggestionPanel } from './ai-assistant';
 import {
   Empty,
   Field,
@@ -251,6 +252,16 @@ function StudentFile({ enrollment, user }: { enrollment: Enrollment; user: User 
             </section>
           )}
         </>
+      )}
+      {!editingPlan && user.roles.includes('teacher') && user.id === enrollment.mentor_id && (
+        <div className="section-gap">
+          <AiAssignmentSuggestionPanel
+            enrollmentId={enrollment.id}
+            onCreated={() => {
+              reload();
+            }}
+          />
+        </div>
       )}
       {assign && (
         <AssignForm

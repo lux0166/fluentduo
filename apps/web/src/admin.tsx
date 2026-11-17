@@ -17,6 +17,8 @@ import { LearningLinks } from './learning-links';
 import { LearningHistory } from './learning-history';
 import { AccountsEntry } from './accounts-entry';
 import type { AccountsProps } from './accounts-data';
+import { WebhookInboxPanel } from './billing-inbox';
+import { RefundsPanel } from './billing-refunds';
 
 const formatMoney = new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' });
 const paymentStatus: Record<Payment['status'], string> = {
@@ -203,6 +205,8 @@ function Payments({ enrollment }: { enrollment: Enrollment }) {
   const [confirm, setConfirm] = useState<Payment>();
   const [reason, setReason] = useState('');
   const [message, setMessage] = useState('');
+  const [inboxSync, setInboxSync] = useState(0);
+  const [refundSync, setRefundSync] = useState(0);
   const action = useAction();
   const { result, reload } = useLoad(enrollment.id, async (signal) => {
     const [payments, credits, student] = await Promise.all([
@@ -295,6 +299,27 @@ function Payments({ enrollment }: { enrollment: Enrollment }) {
           <Balance credits={result.data.credits} />
         </div>
       )}
+      <div className="section-gap">
+        <WebhookInboxPanel
+          key={enrollment.id + ':' + inboxSync}
+          enrollment={enrollment}
+          onChanged={() => {
+            reload();
+            setRefundSync((n) => n + 1);
+          }}
+        />
+      </div>
+      <div className="section-gap">
+        <RefundsPanel
+          key={enrollment.id + ':' + refundSync}
+          enrollment={enrollment}
+          role="admin"
+          onChanged={() => {
+            reload();
+            setInboxSync((n) => n + 1);
+          }}
+        />
+      </div>
       {record && (
         <PaymentForm
           enrollment={enrollment}
@@ -303,6 +328,7 @@ function Payments({ enrollment }: { enrollment: Enrollment }) {
             setRecord(false);
             setMessage('Đã ghi nhận thanh toán. Giao dịch đang chờ xác nhận.');
             reload();
+            setRefundSync((n) => n + 1);
           }}
         />
       )}
@@ -329,6 +355,7 @@ function Payments({ enrollment }: { enrollment: Enrollment }) {
                   setConfirm(undefined);
                   setMessage(copy.paymentConfirmed);
                   reload();
+                  setRefundSync((n) => n + 1);
                 },
                 (caught) => {
                   if (['VERSION_CONFLICT', 'INVALID_STATE'].includes(errorCode(caught))) {

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { id, instant, text, version } from '../../../bootstrap/input';
+import { goalRequirementOutput } from './rubric.contract';
 export const stageStatus = z.enum(['not_started', 'in_progress', 'completed']);
 export const stageProgressInput = z
   .object({
@@ -30,6 +31,8 @@ export const stageSummaryOutput = z
           objective: z.string(),
           target_date: z.iso.date().nullable(),
           overdue: z.boolean(),
+          goal_requirement: goalRequirementOutput.nullable(),
+          qualifying_evidence_count: z.number().int().nonnegative(),
         })
         .strict(),
     ),

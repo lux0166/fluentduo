@@ -1,0 +1,119 @@
+.rubric-selector-card {
+  display: grid;
+  gap: var(--fd-space-3);
+  padding: var(--fd-space-4);
+  margin-bottom: var(--fd-space-4);
+  background: var(--fd-color-surface-subtle);
+  border: 1px solid var(--fd-color-line);
+  border-radius: var(--fd-radius-control);
+}
+
+.rubric-criteria-grid {
+  display: grid;
+  gap: var(--fd-space-3);
+  margin-top: var(--fd-space-3);
+  padding-top: var(--fd-space-3);
+  border-top: 1px solid var(--fd-color-line);
+}
+
+.rubric-criterion-row {
+  display: grid;
+  grid-template-columns: minmax(120px, 160px) minmax(0, 1fr);
+  gap: var(--fd-space-3);
+  padding: var(--fd-space-3);
+  background: var(--fd-color-surface-subtle);
+  border: 1px solid var(--fd-color-line);
+  border-radius: var(--fd-radius-control);
+}
+
+.rubric-computed-score {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--fd-space-2);
+  padding: var(--fd-space-3) var(--fd-space-4);
+  background: var(--fd-color-sky);
+  border-radius: var(--fd-radius-control);
+  font-weight: 600;
+}
+
+.rubric-breakdown {
+  margin-top: var(--fd-space-6);
+  padding-top: var(--fd-space-4);
+  border-top: 1px solid var(--fd-color-line);
+  display: grid;
+  gap: var(--fd-space-4);
+}
+
+.rubric-breakdown-skill {
+  border: 1px solid var(--fd-color-line);
+  border-radius: var(--fd-radius-control);
+  padding: var(--fd-space-4);
+  display: grid;
+  gap: var(--fd-space-3);
+}
+
+.rubric-breakdown-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--fd-space-2);
+  align-items: baseline;
+}
+
+.rubric-breakdown-list {
+  display: grid;
+  gap: var(--fd-space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rubric-breakdown-item {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--fd-space-2);
+  padding-top: var(--fd-space-2);
+  border-top: 1px solid var(--fd-color-line);
+}
+
+.rubric-breakdown-item:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.rubric-progress-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  justify-content: space-between;
+  gap: var(--fd-space-4);
+  margin-bottom: var(--fd-space-4);
+}
+
+.rubric-progress-toolbar .field {
+  min-width: min(100%, 280px);
+}
+
+.plan-requirement-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--fd-space-4);
+}
+
+.goal-readiness {
+  margin-top: var(--fd-space-2);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--fd-space-2);
+}
+
+@media (max-width: 600px) {
+  .rubric-criterion-row,
+  .plan-requirement-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

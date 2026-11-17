@@ -8,6 +8,7 @@ import { copy, errorCode, errorMessage } from './copy';
 import { PlanContent } from './learning';
 import { PlanEditor } from './plan-editor';
 import { StageProgress } from './stage-progress';
+import { AiPlanSuggestionPanel } from './ai-assistant';
 import { Empty, Field, keepFocusedControlVisible, LoadState, Modal, Notice } from './ui';
 
 export function TeacherPlans({
@@ -212,6 +213,20 @@ export function TeacherPlans({
             </Empty>
           )}
         </>
+      )}
+      {!editing && writable && (
+        <div className="section-gap">
+          <AiPlanSuggestionPanel
+            enrollmentId={enrollment.id}
+            planId={current?.status === 'published' ? current.id : undefined}
+            onDraftCreated={(row, msg) => {
+              choose(row.id);
+              setMessage(msg ?? 'Đã tạo bản nháp lộ trình từ gợi ý AI.');
+              returnFocus.current = true;
+              reload();
+            }}
+          />
+        </div>
       )}
       {publishing && (
         <Modal title="Công bố lộ trình" close={() => setPublishing(undefined)} busy={action.busy}>

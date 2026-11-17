@@ -28,6 +28,8 @@ function report(date: string | null = '2024-02-28'): StageReport {
         updated_at: null,
         updated_by: null,
         overdue: false,
+        goal_requirement: null,
+        qualifying_evidence_count: 0,
       },
     ],
   };

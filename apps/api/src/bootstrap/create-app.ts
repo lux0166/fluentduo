@@ -22,6 +22,7 @@ export async function createApplication(
   const app = await NestFactory.create<NestExpressApplication>(AppModule.register(config, clock), {
     logger: ['error', 'warn'],
     abortOnError: false,
+    rawBody: true,
   });
   app.disable('x-powered-by');
   app.setGlobalPrefix('api/v1', { exclude: ['health/live', 'health/ready'] });
@@ -66,9 +67,17 @@ export function openApiDocument(app: NestExpressApplication) {
       for (const parameter of params)
         if ('in' in parameter && parameter.in === 'path') {
           parameter.required = true;
-          parameter.schema = { type: 'string', format: 'uuid' };
+          if (parameter.name === 'provider') {
+            parameter.schema = { type: 'string', enum: ['vietqr_sepay', 'vietqr_sandbox'] };
+          } else if (!parameter.schema || ['id', 'itemId'].includes(parameter.name)) {
+            parameter.schema = { type: 'string', format: 'uuid' };
+          }
         }
-      if (['post', 'patch', 'put', 'delete'].includes(method) && path.startsWith('/api/v1/'))
+      if (
+        ['post', 'patch', 'put', 'delete'].includes(method) &&
+        path.startsWith('/api/v1/') &&
+        !path.startsWith('/api/v1/billing/webhooks/')
+      )
         params.push({
           in: 'header',
           name: 'X-CSRF-Token',
@@ -79,7 +88,13 @@ export function openApiDocument(app: NestExpressApplication) {
         method === 'post' &&
         (path === '/api/v1/lessons' ||
           path === '/api/v1/payment-records' ||
-          /\/(?:cancellations|completions|confirmations|publications)$/.test(path))
+          path === '/api/v1/payment-orders' ||
+          path === '/api/v1/refund-requests' ||
+          path === '/api/v1/ai-jobs' ||
+          (path.startsWith('/api/v1/ai-jobs/') && path.endsWith('/decisions')) ||
+          /\/(?:cancellations|completions|confirmations|publications|resolutions|approvals|rejections|settlements)$/.test(
+            path,
+          ))
       ) {
         if (!params.some((p) => 'name' in p && p.name === 'Idempotency-Key'))
           params.push({

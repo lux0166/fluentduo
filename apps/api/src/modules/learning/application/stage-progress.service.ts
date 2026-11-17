@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { DatabaseError } from 'pg';
 import type { Actor } from '../../../shared/authorization/actor';
 import { Database } from '../../../shared/database/database';
 import { Clock } from '../../../shared/clock/clock';
@@ -41,9 +42,27 @@ export class StageProgressService {
         (await this.stages.list(tx, planId)).find((item) => item.item_id === itemId),
       );
       checkVersion(row.version, input.version);
-      const updated = required(
-        await this.stages.put(tx, itemId, input.status, input.reason, actor.id, this.clock.now()),
-      );
+      let updatedRow;
+      try {
+        updatedRow = await this.stages.put(
+          tx,
+          itemId,
+          input.status,
+          input.reason,
+          actor.id,
+          this.clock.now(),
+        );
+      } catch (error) {
+        if (
+          error instanceof DatabaseError &&
+          error.code === '23514' &&
+          error.message.includes('Goal completion requires')
+        ) {
+          throw new AppError(409, 'GOAL_EVIDENCE_REQUIRED');
+        }
+        throw error;
+      }
+      const updated = required(updatedRow);
       await appendAudit(
         tx,
         actor,

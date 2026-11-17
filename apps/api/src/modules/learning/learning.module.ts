@@ -31,6 +31,9 @@ import { QualityRepository } from './infrastructure/quality.repository';
 import { TeachingContextController } from './presentation/teaching-context.controller';
 import { TeachingContextService } from './application/teaching-context.service';
 import { TeachingContextRepository } from './infrastructure/teaching-context.repository';
+import { RubricsController } from './presentation/rubrics.controller';
+import { RubricsService } from './application/rubrics.service';
+import { RubricsRepository } from './infrastructure/rubrics.repository';
 
 export const LEARNING_CONTROLLERS = [
   LearningCyclesController,
@@ -43,6 +46,7 @@ export const LEARNING_CONTROLLERS = [
   StageProgressController,
   QualityController,
   TeachingContextController,
+  RubricsController,
 ];
 export const LEARNING_PROVIDERS = [
   SubmissionCyclesService,
@@ -67,10 +71,12 @@ export const LEARNING_PROVIDERS = [
   QualityRepository,
   TeachingContextService,
   TeachingContextRepository,
+  RubricsService,
+  RubricsRepository,
 ];
 @Module({
   controllers: LEARNING_CONTROLLERS,
   providers: LEARNING_PROVIDERS,
-  exports: [LessonNotesService],
+  exports: [LessonNotesService, RubricsService],
 })
 export class LearningModule {}

@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 
-const paths = execFileSync('git', ['ls-files', '-z'], { encoding: 'utf8' })
+const maxBuffer = 16 * 1024 * 1024;
+const paths = execFileSync('git', ['ls-files', '-z'], { encoding: 'utf8', maxBuffer })
   .split('\0')
   .filter(Boolean);
 const forbidden =
@@ -10,7 +11,7 @@ const secret =
 const violations = paths.filter(
   (path) =>
     forbidden.test(path) ||
-    secret.test(execFileSync('git', ['show', `:${path}`], { encoding: 'utf8' })),
+    secret.test(execFileSync('git', ['show', `:${path}`], { encoding: 'utf8', maxBuffer })),
 );
 if (violations.length) {
   console.error('Blocked files in Git index:', violations.join(', '));

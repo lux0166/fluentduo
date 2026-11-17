@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { request, timeoutSignal, useAction, useLoad } from './api';
 import type { Input, Plan } from './api';
-import { errorCode } from './copy';
+import { errorCode, errorMessage } from './copy';
 import { PlanContent } from './learning';
 import { GoalEvidence } from './goal-evidence';
 import { PlanAdaptation } from './plan-adaptation';
+import { attainmentRequirementLabel } from './rubric-catalog';
+import type { StageItemWithRequirement } from './rubric-catalog';
 import { focusField, serverFields, uncertainWrite } from './setup-forms';
 import { stageNames } from './stage-data';
 import type { StageItem, StageReport } from './stage-data';
@@ -193,6 +195,8 @@ function StageForm({
       ),
     );
   }
+  const requirement = (initial as StageItemWithRequirement).goal_requirement ?? null;
+  const qualifyingCount = (initial as StageItemWithRequirement).qualifying_evidence_count ?? 0;
   return (
     <Modal
       title="Cập nhật trạng thái mục tiêu"
@@ -201,6 +205,27 @@ function StageForm({
       initialFocusId="stage-status"
     >
       <p className="stage-objective">{initial.objective}</p>
+      {requirement && (
+        <Notice>
+          {qualifyingCount >= requirement.min_evidence_count
+            ? 'Đã đủ ' +
+              qualifyingCount +
+              '/' +
+              requirement.min_evidence_count +
+              ' bằng chứng mức "' +
+              attainmentRequirementLabel(requirement.required_attainment) +
+              '" để hoàn thành mục tiêu.'
+            : 'Mục tiêu yêu cầu tối thiểu ' +
+              requirement.min_evidence_count +
+              ' bằng chứng mức "' +
+              attainmentRequirementLabel(requirement.required_attainment) +
+              '" (hiện có ' +
+              qualifyingCount +
+              '/' +
+              requirement.min_evidence_count +
+              ').'}
+        </Notice>
+      )}
       <details className="stage-evidence" open>
         <summary>Bằng chứng học tập</summary>
         <GoalEvidence itemId={initial.item_id} />
@@ -220,37 +245,43 @@ function StageForm({
           focusField('stage-', invalid);
           if (Object.keys(invalid).length) return;
           const body: StageBody = { status, reason: reason.trim(), version };
-          void action.run(async () => {
-            try {
-              await request('/learning-plans/' + plan.id + '/stage-progress/' + initial.item_id, {
-                method: 'PUT',
-                body,
-              });
-              saved('Đã cập nhật trạng thái mục tiêu.');
-            } catch (error) {
-              if (uncertainWrite(error)) {
-                setPending(body);
-                await reconcile(body);
-                return;
+          void action.run(
+            async () => {
+              try {
+                await request('/learning-plans/' + plan.id + '/stage-progress/' + initial.item_id, {
+                  method: 'PUT',
+                  body,
+                });
+                saved('Đã cập nhật trạng thái mục tiêu.');
+              } catch (error) {
+                if (uncertainWrite(error)) {
+                  setPending(body);
+                  await reconcile(body);
+                  return;
+                }
+                if (errorCode(error) === 'VERSION_CONFLICT') {
+                  setConflict(true);
+                  await compareLatest();
+                  return;
+                }
+                if (errorCode(error) === 'PLAN_NOT_CURRENT') {
+                  setObsolete(true);
+                  return;
+                }
+                const fields = serverFields(error, {
+                  reason: 'Nhập lý do cập nhật từ 1 đến 2.000 ký tự.',
+                  status: 'Chọn một trạng thái trong danh sách.',
+                });
+                setErrors(fields);
+                focusField('stage-', fields);
+                if (!Object.keys(fields).length) throw error;
               }
-              if (errorCode(error) === 'VERSION_CONFLICT') {
-                setConflict(true);
-                await compareLatest();
-                return;
-              }
-              if (errorCode(error) === 'PLAN_NOT_CURRENT') {
-                setObsolete(true);
-                return;
-              }
-              const fields = serverFields(error, {
-                reason: 'Nhập lý do cập nhật từ 1 đến 2.000 ký tự.',
-                status: 'Chọn một trạng thái trong danh sách.',
-              });
-              setErrors(fields);
-              focusField('stage-', fields);
-              if (!Object.keys(fields).length) throw error;
-            }
-          });
+            },
+            (error) =>
+              errorCode(error) === 'GOAL_EVIDENCE_REQUIRED'
+                ? 'Chưa đủ bằng chứng đạt yêu cầu để hoàn thành mục tiêu này. Hãy ghi thêm bằng chứng đạt mức yêu cầu trước khi đánh dấu Đã hoàn thành.'
+                : errorMessage(error),
+          );
         }}
       >
         <Field id="stage-status" label="Trạng thái" error={errors.status}>
