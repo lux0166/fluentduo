@@ -8,7 +8,7 @@ import {
   IconClock,
   IconMap2,
 } from '@tabler/icons-react';
-import { collectPages, request, useAction, useLoad } from './api';
+import { collectPages, request, timeoutSignal, useAction, useLoad } from './api';
 import type { Assignment, Enrollment, Input, Lesson, Output, Plan, Slot } from './api';
 import { copy, errorCode, errorMessage } from './copy';
 import {
@@ -131,6 +131,42 @@ function Today({ enrollment }: { enrollment: Enrollment }) {
         }
       />
       <ReassessmentReminder role="student" />
+      {enrollment.onboarding_policy_snapshot === 'diagnostic_required' &&
+        enrollment.onboarding_status !== 'ready' && (
+          <section className="panel section-gap" aria-label="Tiến trình đầu vào">
+            <div className="panel-heading">
+              <div>
+                <p className="eyebrow">Đầu vào bắt buộc</p>
+                <h2>
+                  {enrollment.onboarding_status === 'awaiting_diagnostic'
+                    ? 'Đặt buổi đánh giá đầu vào với giáo viên phụ trách'
+                    : 'Đang chờ hoàn tất đánh giá và lộ trình học'}
+                </h2>
+              </div>
+              <span className="pill pending">
+                {enrollment.onboarding_status === 'awaiting_diagnostic'
+                  ? 'Bước 1: Đánh giá đầu vào'
+                  : 'Bước 2: Chờ lộ trình'}
+              </span>
+            </div>
+            <p className="muted">
+              {enrollment.onboarding_status === 'awaiting_diagnostic'
+                ? 'Hồ sơ này yêu cầu 1 buổi đánh giá đầu vào với giáo viên phụ trách trước khi đặt lịch học tự do.'
+                : 'Bạn đã đặt hoặc hoàn thành buổi đánh giá đầu vào. Hãy chờ giáo viên công bố đánh giá năng lực và lộ trình học trước khi đặt buổi tiếp theo.'}
+            </p>
+            {enrollment.onboarding_status === 'awaiting_diagnostic' && (
+              <div className="form-actions">
+                <Link
+                  className="button primary"
+                  to={schedule + '&giao-vien=' + enrollment.mentor_id}
+                >
+                  Đặt buổi đánh giá đầu vào
+                  <IconArrowRight size={18} aria-hidden="true" />
+                </Link>
+              </div>
+            )}
+          </section>
+        )}
       {result.state !== 'ready' ? (
         <LoadState {...(result.state === 'error' && { message: result.message, retry: reload })} />
       ) : (
@@ -274,7 +310,13 @@ function Today({ enrollment }: { enrollment: Enrollment }) {
   );
 }
 
-function Booking({ enrollment }: { enrollment: Enrollment }) {
+function Booking({
+  enrollment,
+  onEnrollmentUpdated,
+}: {
+  enrollment: Enrollment;
+  onEnrollmentUpdated: (row: Enrollment) => void;
+}) {
   const [params, setParams] = useSearchParams();
   const teacherId = params.get('giao-vien') ?? enrollment.mentor_id;
   const [start, setStart] = useState(weekStart);
@@ -317,6 +359,16 @@ function Booking({ enrollment }: { enrollment: Enrollment }) {
   function moveWeek(next: string) {
     setStart(next);
     setDay(next < today ? today : next);
+  }
+
+  async function refreshEnrollment() {
+    const rows = await collectPages<Enrollment>(
+      '/enrollments',
+      { student_id: enrollment.student_id },
+      timeoutSignal(),
+    );
+    const fresh = rows.find((row) => row.id === enrollment.id);
+    if (fresh) onEnrollmentUpdated(fresh);
   }
 
   return (
@@ -362,8 +414,11 @@ function Booking({ enrollment }: { enrollment: Enrollment }) {
             </select>
           </Field>
           <p>
-            Giáo viên phụ trách theo dõi hồ sơ và lộ trình. Bạn có thể đặt buổi với giáo viên khác
-            còn giờ trống.
+            {enrollment.onboarding_status === 'awaiting_diagnostic'
+              ? 'Buổi học đầu tiên là buổi đánh giá đầu vào và cần đặt với giáo viên phụ trách lộ trình.'
+              : enrollment.onboarding_status === 'awaiting_plan'
+                ? 'Hồ sơ đang chờ hoàn tất đánh giá năng lực và công bố lộ trình học trước khi đặt thêm buổi mới.'
+                : 'Giáo viên phụ trách theo dõi hồ sơ và lộ trình. Bạn có thể đặt buổi với giáo viên khác còn giờ trống.'}
           </p>
         </section>
       )}
@@ -421,6 +476,32 @@ function Booking({ enrollment }: { enrollment: Enrollment }) {
                 Hồ sơ đang tạm dừng hoặc đã kết thúc. Liên hệ quản trị nếu bạn muốn đặt thêm buổi
                 học.
               </Empty>
+            ) : enrollment.onboarding_status === 'awaiting_plan' ? (
+              <Empty>
+                Bạn đã có buổi đánh giá đầu vào. Chờ giáo viên hoàn tất đánh giá năng lực và công bố
+                lộ trình học trước khi đặt thêm buổi mới.
+              </Empty>
+            ) : enrollment.onboarding_status === 'awaiting_diagnostic' &&
+              teacherId !== enrollment.mentor_id ? (
+              <Empty
+                action={
+                  <button
+                    type="button"
+                    className="button secondary"
+                    onClick={() => {
+                      setSlot(undefined);
+                      action.clearError();
+                      const next = new URLSearchParams(params);
+                      next.set('giao-vien', enrollment.mentor_id);
+                      setParams(next, { replace: true });
+                    }}
+                  >
+                    Chọn giáo viên phụ trách
+                  </button>
+                }
+              >
+                Buổi đánh giá đầu vào cần đặt với giáo viên phụ trách lộ trình.
+              </Empty>
             ) : slots.result.data.credits.available < 1 ? (
               <Empty>
                 Bạn đã hết số buổi có thể đặt. Hãy liên hệ quản trị để kiểm tra gói học.
@@ -464,6 +545,9 @@ function Booking({ enrollment }: { enrollment: Enrollment }) {
           <p>
             {fullDay(slot.starts_at)} · {timeRange(slot.starts_at, slot.ends_at)} (giờ Việt Nam)
           </p>
+          {enrollment.onboarding_status === 'awaiting_diagnostic' && (
+            <p className="muted">Đây là buổi đánh giá đầu vào với giáo viên phụ trách lộ trình.</p>
+          )}
           <p className="muted">FluentDuo sẽ giữ chỗ 1 buổi trong số buổi còn lại của bạn.</p>
           {action.error && <Notice error>{action.error}</Notice>}
           <div className="form-actions">
@@ -490,6 +574,7 @@ function Booking({ enrollment }: { enrollment: Enrollment }) {
                     await action.send('/lessons', { method: 'POST', body }, true);
                     setSlot(undefined);
                     setConfirmation('Đã đặt buổi học. Bạn có thể xem buổi này trong lịch học.');
+                    await refreshEnrollment().catch(() => undefined);
                     slots.reload();
                   },
                   (caught) => {
@@ -500,10 +585,13 @@ function Booking({ enrollment }: { enrollment: Enrollment }) {
                         'INVALID_BOOKING_TIME',
                         'INSUFFICIENT_CREDITS',
                         'TEACHER_UNAVAILABLE',
+                        'DIAGNOSTIC_REQUIRES_MENTOR',
+                        'ONBOARDING_INCOMPLETE',
                         'NOT_FOUND',
                       ].includes(errorCode(caught))
                     ) {
                       setSlot(undefined);
+                      void refreshEnrollment().catch(() => undefined);
                       slots.reload();
                       if (['TEACHER_UNAVAILABLE', 'NOT_FOUND'].includes(errorCode(caught)))
                         teachers.reload();
@@ -524,10 +612,16 @@ function Booking({ enrollment }: { enrollment: Enrollment }) {
   );
 }
 
-function Schedule({ enrollment }: { enrollment: Enrollment }) {
+function Schedule({
+  enrollment,
+  onEnrollmentUpdated,
+}: {
+  enrollment: Enrollment;
+  onEnrollmentUpdated: (row: Enrollment) => void;
+}) {
   const [params] = useSearchParams();
   return params.has('dat') ? (
-    <Booking enrollment={enrollment} />
+    <Booking enrollment={enrollment} onEnrollmentUpdated={onEnrollmentUpdated} />
   ) : (
     <ScheduleList enrollment={enrollment} />
   );
@@ -568,6 +662,9 @@ function ScheduleList({ enrollment }: { enrollment: Enrollment }) {
         ) : result.data.length ? (
           result.data.map((lesson) => (
             <LessonRow key={lesson.id} lesson={lesson} name="Tiếng Anh 1–1">
+              {lesson.lesson_kind === 'diagnostic' && (
+                <span className="pill">Đánh giá đầu vào</span>
+              )}
               <TextLink to={withEnrollment('/student/lich-hoc/' + lesson.id, enrollment)}>
                 Xem buổi học
               </TextLink>
@@ -612,7 +709,9 @@ function LessonDetail({ user }: { user: User }) {
       />
       {confirmation && <Notice>{confirmation}</Notice>}
       <section className="panel">
-        <LessonRow lesson={lesson} name="Tiếng Anh 1–1" />
+        <LessonRow lesson={lesson} name="Tiếng Anh 1–1">
+          {lesson.lesson_kind === 'diagnostic' && <span className="pill">Đánh giá đầu vào</span>}
+        </LessonRow>
         <div className="form-actions">
           {lesson.meeting_url && lesson.status === 'scheduled' && (
             <a
@@ -884,7 +983,9 @@ export function StudentArea({ user }: { user: User }) {
         path="lich-hoc"
         element={
           <EnrollmentArea scope="student:schedule">
-            {(enrollment) => <Schedule enrollment={enrollment} />}
+            {(enrollment, updated) => (
+              <Schedule enrollment={enrollment} onEnrollmentUpdated={updated} />
+            )}
           </EnrollmentArea>
         }
       />

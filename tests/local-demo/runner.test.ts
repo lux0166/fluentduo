@@ -27,7 +27,7 @@ test('a real-clock HTTPS preview preserves state on restart, refuses altered sna
   await db.connect();
   let active: Awaited<ReturnType<typeof startRun>> | undefined;
   try {
-    assert.equal(run.migrations.length, 12);
+    assert.equal(run.migrations.length, 13);
     assert.equal(run.clockFile, null);
     assert.equal(run.state, 'prepared');
     active = await startRun(run, process.env);

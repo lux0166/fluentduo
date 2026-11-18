@@ -1260,6 +1260,14 @@
                     "type": "integer",
                     "minimum": 0,
                     "maximum": 9007199254740991
+                  },
+                  "onboarding_policy": {
+                    "default": "flexible",
+                    "type": "string",
+                    "enum": [
+                      "flexible",
+                      "diagnostic_required"
+                    ]
                   }
                 },
                 "required": [
@@ -1302,6 +1310,13 @@
                       "minimum": 0,
                       "maximum": 9007199254740991
                     },
+                    "onboarding_policy": {
+                      "type": "string",
+                      "enum": [
+                        "flexible",
+                        "diagnostic_required"
+                      ]
+                    },
                     "active": {
                       "type": "boolean"
                     },
@@ -1322,6 +1337,7 @@
                     "title",
                     "package_units",
                     "price_vnd",
+                    "onboarding_policy",
                     "active",
                     "version",
                     "created_at"
@@ -1441,6 +1457,13 @@
                             "minimum": 0,
                             "maximum": 9007199254740991
                           },
+                          "onboarding_policy": {
+                            "type": "string",
+                            "enum": [
+                              "flexible",
+                              "diagnostic_required"
+                            ]
+                          },
                           "active": {
                             "type": "boolean"
                           },
@@ -1461,6 +1484,7 @@
                           "title",
                           "package_units",
                           "price_vnd",
+                          "onboarding_policy",
                           "active",
                           "version",
                           "created_at"
@@ -1476,6 +1500,165 @@
                   "required": [
                     "items",
                     "next_cursor"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "429": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "Academics"
+        ]
+      }
+    },
+    "/api/v1/courses/{id}": {
+      "patch": {
+        "operationId": "AcademicsController_patchCourse",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 64,
+              "maxLength": 64
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "onboarding_policy": {
+                    "type": "string",
+                    "enum": [
+                      "flexible",
+                      "diagnostic_required"
+                    ]
+                  },
+                  "active": {
+                    "type": "boolean"
+                  },
+                  "version": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 2147483647
+                  },
+                  "reason": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1000
+                  }
+                },
+                "required": [
+                  "version",
+                  "reason"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "package_units": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "price_vnd": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "onboarding_policy": {
+                      "type": "string",
+                      "enum": [
+                        "flexible",
+                        "diagnostic_required"
+                      ]
+                    },
+                    "active": {
+                      "type": "boolean"
+                    },
+                    "version": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 2147483647
+                    },
+                    "created_at": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "code",
+                    "title",
+                    "package_units",
+                    "price_vnd",
+                    "onboarding_policy",
+                    "active",
+                    "version",
+                    "created_at"
                   ],
                   "additionalProperties": false
                 }
@@ -1559,6 +1742,13 @@
                     "type": "string",
                     "format": "uuid",
                     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "onboarding_policy": {
+                    "type": "string",
+                    "enum": [
+                      "flexible",
+                      "diagnostic_required"
+                    ]
                   }
                 },
                 "required": [
@@ -1612,6 +1802,22 @@
                       "minimum": 0,
                       "maximum": 9007199254740991
                     },
+                    "onboarding_policy_snapshot": {
+                      "type": "string",
+                      "enum": [
+                        "flexible",
+                        "diagnostic_required"
+                      ]
+                    },
+                    "onboarding_status": {
+                      "type": "string",
+                      "enum": [
+                        "not_applicable",
+                        "awaiting_diagnostic",
+                        "awaiting_plan",
+                        "ready"
+                      ]
+                    },
                     "status": {
                       "type": "string",
                       "enum": [
@@ -1639,6 +1845,8 @@
                     "course_title_snapshot",
                     "package_units_snapshot",
                     "agreed_price_vnd",
+                    "onboarding_policy_snapshot",
+                    "onboarding_status",
                     "status",
                     "version",
                     "created_at"
@@ -1781,6 +1989,22 @@
                             "minimum": 0,
                             "maximum": 9007199254740991
                           },
+                          "onboarding_policy_snapshot": {
+                            "type": "string",
+                            "enum": [
+                              "flexible",
+                              "diagnostic_required"
+                            ]
+                          },
+                          "onboarding_status": {
+                            "type": "string",
+                            "enum": [
+                              "not_applicable",
+                              "awaiting_diagnostic",
+                              "awaiting_plan",
+                              "ready"
+                            ]
+                          },
                           "status": {
                             "type": "string",
                             "enum": [
@@ -1807,6 +2031,8 @@
                           "course_id",
                           "course_title_snapshot",
                           "package_units_snapshot",
+                          "onboarding_policy_snapshot",
+                          "onboarding_status",
                           "status",
                           "version",
                           "created_at"
@@ -1904,6 +2130,13 @@
                     "format": "uuid",
                     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                   },
+                  "onboarding_policy": {
+                    "type": "string",
+                    "enum": [
+                      "flexible",
+                      "diagnostic_required"
+                    ]
+                  },
                   "version": {
                     "type": "integer",
                     "minimum": 1,
@@ -1965,6 +2198,22 @@
                       "minimum": 0,
                       "maximum": 9007199254740991
                     },
+                    "onboarding_policy_snapshot": {
+                      "type": "string",
+                      "enum": [
+                        "flexible",
+                        "diagnostic_required"
+                      ]
+                    },
+                    "onboarding_status": {
+                      "type": "string",
+                      "enum": [
+                        "not_applicable",
+                        "awaiting_diagnostic",
+                        "awaiting_plan",
+                        "ready"
+                      ]
+                    },
                     "status": {
                       "type": "string",
                       "enum": [
@@ -1992,6 +2241,8 @@
                     "course_title_snapshot",
                     "package_units_snapshot",
                     "agreed_price_vnd",
+                    "onboarding_policy_snapshot",
+                    "onboarding_status",
                     "status",
                     "version",
                     "created_at"
@@ -4167,6 +4418,13 @@
                         "cancelled"
                       ]
                     },
+                    "lesson_kind": {
+                      "type": "string",
+                      "enum": [
+                        "diagnostic",
+                        "regular"
+                      ]
+                    },
                     "meeting_url": {
                       "nullable": true,
                       "type": "string",
@@ -4242,6 +4500,7 @@
                     "starts_at",
                     "ends_at",
                     "status",
+                    "lesson_kind",
                     "meeting_url",
                     "cancellation_policy",
                     "cancellation_reason",
@@ -4411,6 +4670,13 @@
                               "cancelled"
                             ]
                           },
+                          "lesson_kind": {
+                            "type": "string",
+                            "enum": [
+                              "diagnostic",
+                              "regular"
+                            ]
+                          },
                           "meeting_url": {
                             "nullable": true,
                             "type": "string",
@@ -4460,6 +4726,7 @@
                           "starts_at",
                           "ends_at",
                           "status",
+                          "lesson_kind",
                           "meeting_url",
                           "cancellation_policy",
                           "cancellation_reason",
@@ -4582,6 +4849,13 @@
                         "cancelled"
                       ]
                     },
+                    "lesson_kind": {
+                      "type": "string",
+                      "enum": [
+                        "diagnostic",
+                        "regular"
+                      ]
+                    },
                     "meeting_url": {
                       "nullable": true,
                       "type": "string",
@@ -4631,6 +4905,7 @@
                     "starts_at",
                     "ends_at",
                     "status",
+                    "lesson_kind",
                     "meeting_url",
                     "cancellation_policy",
                     "cancellation_reason",
@@ -4792,6 +5067,13 @@
                         "cancelled"
                       ]
                     },
+                    "lesson_kind": {
+                      "type": "string",
+                      "enum": [
+                        "diagnostic",
+                        "regular"
+                      ]
+                    },
                     "meeting_url": {
                       "nullable": true,
                       "type": "string",
@@ -4867,6 +5149,7 @@
                     "starts_at",
                     "ends_at",
                     "status",
+                    "lesson_kind",
                     "meeting_url",
                     "cancellation_policy",
                     "cancellation_reason",
@@ -5033,6 +5316,13 @@
                         "cancelled"
                       ]
                     },
+                    "lesson_kind": {
+                      "type": "string",
+                      "enum": [
+                        "diagnostic",
+                        "regular"
+                      ]
+                    },
                     "meeting_url": {
                       "nullable": true,
                       "type": "string",
@@ -5108,6 +5398,7 @@
                     "starts_at",
                     "ends_at",
                     "status",
+                    "lesson_kind",
                     "meeting_url",
                     "cancellation_policy",
                     "cancellation_reason",
@@ -5257,6 +5548,13 @@
                         "cancelled"
                       ]
                     },
+                    "lesson_kind": {
+                      "type": "string",
+                      "enum": [
+                        "diagnostic",
+                        "regular"
+                      ]
+                    },
                     "meeting_url": {
                       "nullable": true,
                       "type": "string",
@@ -5306,6 +5604,7 @@
                     "starts_at",
                     "ends_at",
                     "status",
+                    "lesson_kind",
                     "meeting_url",
                     "cancellation_policy",
                     "cancellation_reason",

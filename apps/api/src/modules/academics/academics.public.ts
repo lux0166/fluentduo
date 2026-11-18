@@ -2,6 +2,10 @@ import type { SqlClient } from '../../shared/database/database';
 import type { Actor, Role } from '../../shared/authorization/actor';
 import { isAdmin } from '../../shared/authorization/actor';
 import { AppError, required } from '../../shared/errors/app-error';
+import type { OnboardingPolicy, OnboardingStatus } from './onboarding.policy';
+
+export type { LessonKind, OnboardingPolicy, OnboardingStatus } from './onboarding.policy';
+export { checkOnboardingBooking, deriveOnboardingStatus } from './onboarding.policy';
 
 export interface Enrollment {
   id: string;
@@ -11,12 +15,30 @@ export interface Enrollment {
   course_title_snapshot: string;
   package_units_snapshot: number;
   agreed_price_vnd: number;
+  onboarding_policy_snapshot: OnboardingPolicy;
+  onboarding_status: OnboardingStatus;
   status: 'active' | 'paused' | 'closed';
   version: number;
   created_at: Date;
 }
 export const ENROLLMENT_COLUMNS =
-  'id,student_id,mentor_id,course_id,course_title_snapshot,package_units_snapshot,agreed_price_vnd,status,version,created_at';
+  'e.id,e.student_id,e.mentor_id,e.course_id,e.course_title_snapshot,e.package_units_snapshot,e.agreed_price_vnd,e.onboarding_policy_snapshot,e.status,e.version,e.created_at';
+export const ONBOARDING_STATUS_SQL = `CASE
+  WHEN e.onboarding_policy_snapshot='flexible' THEN 'not_applicable'
+  WHEN EXISTS(
+    SELECT 1 FROM assessment_details a
+    WHERE a.enrollment_id=e.id AND a.status='published'
+      AND NOT EXISTS(SELECT 1 FROM assessment_details r WHERE r.supersedes_id=a.id AND r.status='published')
+  ) AND EXISTS(
+    SELECT 1 FROM learning_plans p
+    WHERE p.enrollment_id=e.id AND p.status='published'
+  ) THEN 'ready'
+  WHEN EXISTS(
+    SELECT 1 FROM lessons l
+    WHERE l.enrollment_id=e.id AND l.status IN ('scheduled','completed')
+  ) THEN 'awaiting_plan'
+  ELSE 'awaiting_diagnostic'
+END`;
 
 export async function enrollmentFor(
   sql: SqlClient,
@@ -25,10 +47,21 @@ export async function enrollmentFor(
   permission: 'read' | 'mentor' | 'billing' | 'book' = 'read',
   lock = false,
 ): Promise<Enrollment> {
+  // Acquire the enrollment row lock before reading onboarding facts so READ COMMITTED sees
+  // any lessons, assessments, or plans committed by a concurrent writer before releasing the lock.
+  if (lock) {
+    required(
+      (
+        await sql.query<{ id: string }>('SELECT id FROM enrollments WHERE id=$1 FOR UPDATE', [
+          enrollmentId,
+        ])
+      ).rows[0],
+    );
+  }
   const enrollment = required(
     (
       await sql.query<Enrollment>(
-        `SELECT ${ENROLLMENT_COLUMNS} FROM enrollments WHERE id=$1${lock ? ' FOR UPDATE' : ''}`,
+        `SELECT ${ENROLLMENT_COLUMNS}, (${ONBOARDING_STATUS_SQL}) AS onboarding_status FROM enrollments e WHERE e.id=$1`,
         [enrollmentId],
       )
     ).rows[0],

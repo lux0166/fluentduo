@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ApiError, collectPages, request, timeoutSignal, useLoad } from './api';
 import type { Enrollment, Input, Output } from './api';
-import { errorCode, errorMessage } from './copy';
+import { errorCode, errorMessage, onboardingPolicies, onboardingStatuses } from './copy';
 import { focusField, serverFields } from './setup-forms';
 import { RecordComparison, useRecordEdit } from './record-edit';
 import {
@@ -20,11 +20,18 @@ export const enrollmentStatuses: Record<Enrollment['status'], string> = {
 };
 type Body = Input<'/api/v1/enrollments/{id}', 'patch'>;
 type Teacher = Output<'/api/v1/users'>['items'][number];
-type Operation = 'mentor' | 'status';
+type Operation = 'mentor' | 'status' | 'onboarding_policy';
 const messages = {
   mentor_id: 'Chọn giáo viên đang hoạt động để phụ trách hồ sơ.',
   status: 'Chọn trạng thái hồ sơ.',
+  onboarding_policy: 'Chọn chính sách đầu vào khác với chính sách hiện tại.',
   reason: 'Nhập lý do thay đổi từ 1 đến 1.000 ký tự.',
+};
+const policyConsequences: Record<Enrollment['onboarding_policy_snapshot'], string> = {
+  flexible:
+    'Học viên có thể đặt buổi học ngay với bất kỳ giáo viên đang nhận lịch mà không cần chờ buổi đánh giá đầu vào.',
+  diagnostic_required:
+    'Nếu hồ sơ chưa có cả đánh giá năng lực hiệu lực và lộ trình đã công bố, học viên chỉ được đặt 1 buổi đánh giá đầu vào với giáo viên phụ trách.',
 };
 const consequences = {
   active:
@@ -67,6 +74,16 @@ export function EnrollmentManagement({
           {enrollmentStatuses[enrollment.status]}
         </span>
       </div>
+      <dl className="detail-list">
+        <div>
+          <dt>Chính sách đầu vào</dt>
+          <dd>{onboardingPolicies[enrollment.onboarding_policy_snapshot]}</dd>
+        </div>
+        <div>
+          <dt>Trạng thái đầu vào</dt>
+          <dd>{onboardingStatuses[enrollment.onboarding_status]}</dd>
+        </div>
+      </dl>
       {message && <Notice>{message}</Notice>}
       <div className="form-actions">
         <button
@@ -87,6 +104,15 @@ export function EnrollmentManagement({
         >
           Cập nhật trạng thái hồ sơ
         </button>
+        <button
+          className="button secondary"
+          onClick={() => {
+            setMessage('');
+            setOperation('onboarding_policy');
+          }}
+        >
+          Cập nhật chính sách đầu vào
+        </button>
       </div>
       {operation && (
         <EnrollmentEdit
@@ -100,7 +126,11 @@ export function EnrollmentManagement({
             setMessage(
               operation === 'mentor'
                 ? 'Đã đổi giáo viên phụ trách. Các buổi đã đặt giữ nguyên giáo viên.'
-                : 'Đã cập nhật trạng thái hồ sơ: ' +
+                : operation === 'onboarding_policy'
+                  ? 'Đã cập nhật chính sách đầu vào: ' +
+                    onboardingPolicies[row.onboarding_policy_snapshot].toLowerCase() +
+                    '.'
+                  : 'Đã cập nhật trạng thái hồ sơ: ' +
                     enrollmentStatuses[row.status].toLowerCase() +
                     '.',
             );
@@ -127,6 +157,7 @@ function EnrollmentEdit({
   const [values, setValues] = useState({
     mentor_id: enrollment.mentor_id,
     status: enrollment.status,
+    onboarding_policy: enrollment.onboarding_policy_snapshot,
     reason: '',
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -149,11 +180,20 @@ function EnrollmentEdit({
       request<Enrollment>('/enrollments/' + enrollment.id, { method: 'PATCH', body }),
     matches: (row, body) =>
       (body.mentor_id === undefined || row.mentor_id === body.mentor_id) &&
-      (body.status === undefined || row.status === body.status),
+      (body.status === undefined || row.status === body.status) &&
+      (body.onboarding_policy === undefined ||
+        row.onboarding_policy_snapshot === body.onboarding_policy),
     saved,
     current,
   });
-  const field = operation === 'mentor' ? 'mentor_id' : 'status';
+  const field =
+    operation === 'mentor' ? 'mentor_id' : operation === 'status' ? 'status' : 'onboarding_policy';
+  const baselineValue =
+    operation === 'mentor'
+      ? baseline.mentor_id
+      : operation === 'status'
+        ? baseline.status
+        : baseline.onboarding_policy_snapshot;
   const locked = edit.busy || edit.mode !== 'ready';
   useEffect(() => {
     if (!edit.busy && Object.keys(errors).length) focusField('manage-', errors);
@@ -171,7 +211,12 @@ function EnrollmentEdit({
     if (!edit.latest || !edit.canChoose) return;
     setBaseline(edit.latest);
     if (load)
-      setValues({ ...values, mentor_id: edit.latest.mentor_id, status: edit.latest.status });
+      setValues({
+        ...values,
+        mentor_id: edit.latest.mentor_id,
+        status: edit.latest.status,
+        onboarding_policy: edit.latest.onboarding_policy_snapshot,
+      });
     setChoice(
       load
         ? 'Đang dùng thông tin đã lưu. Lý do đang nhập vẫn được giữ.'
@@ -187,7 +232,13 @@ function EnrollmentEdit({
   }
   return (
     <Modal
-      title={operation === 'mentor' ? 'Đổi giáo viên phụ trách' : 'Cập nhật trạng thái hồ sơ'}
+      title={
+        operation === 'mentor'
+          ? 'Đổi giáo viên phụ trách'
+          : operation === 'status'
+            ? 'Cập nhật trạng thái hồ sơ'
+            : 'Cập nhật chính sách đầu vào'
+      }
       busy={edit.busy}
       close={close}
     >
@@ -208,11 +259,13 @@ function EnrollmentEdit({
             event.preventDefault();
             if (locked) return;
             const invalid: Record<string, string> = {};
-            if (values[field] === baseline[field])
+            if (values[field] === baselineValue)
               invalid[field] =
                 operation === 'mentor'
                   ? 'Chọn giáo viên khác với người đang phụ trách.'
-                  : 'Chọn trạng thái khác với trạng thái hiện tại.';
+                  : operation === 'status'
+                    ? 'Chọn trạng thái khác với trạng thái hiện tại.'
+                    : 'Chọn chính sách đầu vào khác với chính sách hiện tại.';
             if (
               operation === 'mentor' &&
               !teachers.some((row) => row.id === values.mentor_id && row.status === 'active')
@@ -229,7 +282,9 @@ function EnrollmentEdit({
               reason: values.reason.trim(),
               ...(operation === 'mentor'
                 ? { mentor_id: values.mentor_id }
-                : { status: values.status }),
+                : operation === 'status'
+                  ? { status: values.status }
+                  : { onboarding_policy: values.onboarding_policy }),
             };
             void edit.submit(body, (error) => {
               const invalid = serverFields(error, messages);
@@ -272,7 +327,7 @@ function EnrollmentEdit({
                   ))}
               </select>
             </Field>
-          ) : (
+          ) : operation === 'status' ? (
             <Field id="manage-status" label="Trạng thái mới" error={errors.status}>
               <select
                 id="manage-status"
@@ -291,13 +346,44 @@ function EnrollmentEdit({
                 ))}
               </select>
             </Field>
+          ) : (
+            <Field
+              id="manage-onboarding_policy"
+              label="Chính sách đầu vào mới"
+              error={errors.onboarding_policy}
+            >
+              <select
+                id="manage-onboarding_policy"
+                disabled={locked}
+                value={values.onboarding_policy}
+                aria-invalid={Boolean(errors.onboarding_policy)}
+                aria-describedby={
+                  errors.onboarding_policy ? 'manage-onboarding_policy-error' : undefined
+                }
+                onChange={(event) =>
+                  setValues({
+                    ...values,
+                    onboarding_policy: event.target
+                      .value as Enrollment['onboarding_policy_snapshot'],
+                  })
+                }
+              >
+                {Object.entries(onboardingPolicies).map(([value, name]) => (
+                  <option key={value} value={value}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </Field>
           )}
           <div className="record-consequence">
             <h3>Khi lưu thay đổi</h3>
             <p>
               {operation === 'mentor'
                 ? 'Giáo viên mới sẽ phụ trách hồ sơ và lộ trình. Các buổi đã đặt vẫn do giáo viên của từng buổi giảng dạy; lịch và số buổi không thay đổi.'
-                : consequences[values.status]}
+                : operation === 'status'
+                  ? consequences[values.status]
+                  : policyConsequences[values.onboarding_policy]}
             </p>
           </div>
           <Field
@@ -336,6 +422,12 @@ function EnrollmentEdit({
                   <dt>Trạng thái</dt>
                   <dd>{enrollmentStatuses[edit.latest.status]}</dd>
                 </div>
+                {operation === 'onboarding_policy' && (
+                  <div>
+                    <dt>Chính sách đầu vào</dt>
+                    <dd>{onboardingPolicies[edit.latest.onboarding_policy_snapshot]}</dd>
+                  </div>
+                )}
                 {operation === 'mentor' && (
                   <div>
                     <dt>Giáo viên phụ trách</dt>
@@ -357,7 +449,9 @@ function EnrollmentEdit({
                 ? 'Đang lưu…'
                 : operation === 'mentor'
                   ? 'Lưu giáo viên phụ trách'
-                  : 'Lưu trạng thái hồ sơ'}
+                  : operation === 'onboarding_policy'
+                    ? 'Lưu chính sách đầu vào'
+                    : 'Lưu trạng thái hồ sơ'}
             </button>
           </div>
         </form>

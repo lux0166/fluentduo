@@ -9,6 +9,7 @@ import { enrollmentFor } from './academics.public';
 import { AcademicsRepository } from './academics.repository';
 import type {
   courseInput,
+  coursePatch,
   courseQuery,
   enrollmentInput,
   enrollmentPatch,
@@ -22,9 +23,22 @@ export class AcademicsService {
     @Inject(Database) private readonly db: Database,
     @Inject(AcademicsRepository) private readonly repo: AcademicsRepository,
   ) {}
-  createCourse(actor: Actor, input: z.infer<typeof courseInput>) {
+  createCourse(actor: Actor, input: z.input<typeof courseInput>) {
     requireRole(actor, 'admin');
     return this.db.transaction((tx) => this.repo.createCourse(tx, actor, input));
+  }
+  patchCourse(actor: Actor, id: string, input: z.infer<typeof coursePatch>) {
+    requireRole(actor, 'admin');
+    return this.db.transaction(async (tx) => {
+      const row = await this.repo.course(tx, id, true);
+      checkVersion(row.version, input.version);
+      const updated = await this.repo.updateCourse(tx, id, input);
+      await appendAudit(tx, actor, 'course.updated', 'course', id, {
+        reason: input.reason,
+        version: updated.version,
+      });
+      return updated;
+    });
   }
   courses(input: z.infer<typeof courseQuery>) {
     return this.repo.courses(input);

@@ -22,6 +22,8 @@ test('Today separates unassigned, awaiting review, reviewed, mixed, overdue and 
     course_id: id,
     course_title_snapshot: 'Tiếng Anh giao tiếp',
     package_units_snapshot: 10,
+    onboarding_policy_snapshot: 'flexible',
+    onboarding_status: 'not_applicable',
     status: 'active',
     version: 1,
     created_at: user.created_at,

@@ -5,7 +5,7 @@ import { requireRole } from '../../shared/authorization/actor';
 import { Clock } from '../../shared/clock/clock';
 import { Idempotency } from '../../shared/idempotency/idempotency';
 import { AppError } from '../../shared/errors/app-error';
-import { enrollmentFor } from '../academics/academics.public';
+import { checkOnboardingBooking, enrollmentFor } from '../academics/academics.public';
 import { reserveCredit } from '../billing/billing.public';
 import { appendAudit } from '../audit/audit.public';
 import { scheduleLessonReminders } from '../notifications/notifications.public';
@@ -47,7 +47,18 @@ export class BookingService {
           new Date(availability.starts_at),
           new Date(availability.ends_at),
         );
-        const lesson = await this.lessons.create(tx, enrollment.id, availability.id, start);
+        const lessonKind = checkOnboardingBooking({
+          onboardingStatus: enrollment.onboarding_status,
+          mentorId: enrollment.mentor_id,
+          teacherId: availability.teacher_id,
+        });
+        const lesson = await this.lessons.create(
+          tx,
+          enrollment.id,
+          availability.id,
+          start,
+          lessonKind,
+        );
         const credits = await reserveCredit(tx, actor, enrollment.id, lesson.id);
         await scheduleLessonReminders(tx, lesson, now);
         await appendAudit(tx, actor, 'lesson.booked', 'lesson', lesson.id, {

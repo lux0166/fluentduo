@@ -4,7 +4,7 @@ import { collectPages, request, timeoutSignal, useAction, useLoad } from './api'
 import type { Enrollment, Input, Output } from './api';
 import type { Course } from './courses';
 import { loadTeachers } from './enrollments';
-import { errorCode, errorMessage } from './copy';
+import { errorCode, errorMessage, onboardingPolicies } from './copy';
 import { focusField, serverFields, uncertainWrite, vnd } from './setup-forms';
 import { Empty, Field, Heading, LoadState } from './ui';
 import './setup.css';
@@ -26,6 +26,7 @@ export function EnrollmentSetup() {
     course_id: '',
     mentor_id: '',
   });
+  const [policyOverride, setPolicyOverride] = useState<EnrollmentInput['onboarding_policy']>();
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [pending, setPending] = useState<Pending>();
   const [stale, setStale] = useState(false);
@@ -68,6 +69,7 @@ export function EnrollmentSetup() {
     options.result.state === 'ready'
       ? options.result.data.teachers.find((row) => row.id === values.mentor_id)
       : undefined;
+  const effectivePolicy = policyOverride ?? course?.onboarding_policy ?? 'flexible';
   const fieldErrors = { ...errors };
   const match = pending?.matches.length === 1 ? pending.matches[0] : undefined;
   if (stale && options.result.state === 'ready') {
@@ -137,7 +139,7 @@ export function EnrollmentSetup() {
                 setErrors(invalid);
                 focusField('setup-', invalid);
                 if (Object.keys(invalid).length) return;
-                const body = { ...values };
+                const body: EnrollmentInput = { ...values, onboarding_policy: effectivePolicy };
                 let sent = false;
                 let before: string[] = [];
                 void action.run(
@@ -211,7 +213,10 @@ export function EnrollmentSetup() {
                 <select
                   id="setup-course_id"
                   value={values.course_id}
-                  onChange={(event) => setValues({ ...values, course_id: event.target.value })}
+                  onChange={(event) => {
+                    setPolicyOverride(undefined);
+                    setValues({ ...values, course_id: event.target.value });
+                  }}
                   disabled={action.busy || Boolean(pending)}
                   aria-invalid={Boolean(fieldErrors.course_id)}
                   aria-describedby={fieldErrors.course_id ? 'setup-course_id-error' : undefined}
@@ -256,6 +261,26 @@ export function EnrollmentSetup() {
                       {row.display_name}
                     </option>
                   ))}
+                </select>
+              </Field>
+              <Field
+                id="setup-onboarding_policy"
+                label="Chính sách đầu vào"
+                help="Mặc định lấy theo khóa học; có thể điều chỉnh riêng cho hồ sơ này."
+              >
+                <select
+                  id="setup-onboarding_policy"
+                  value={effectivePolicy}
+                  onChange={(event) =>
+                    setPolicyOverride(event.target.value as Course['onboarding_policy'])
+                  }
+                  disabled={action.busy || Boolean(pending)}
+                  aria-describedby="setup-onboarding_policy-help"
+                >
+                  <option value="flexible">{onboardingPolicies.flexible}</option>
+                  <option value="diagnostic_required">
+                    {onboardingPolicies.diagnostic_required}
+                  </option>
                 </select>
               </Field>
               {action.error && (
@@ -327,6 +352,10 @@ export function EnrollmentSetup() {
               <div>
                 <dt>Giáo viên phụ trách lộ trình</dt>
                 <dd>{teacher?.display_name ?? 'Chưa chọn giáo viên'}</dd>
+              </div>
+              <div>
+                <dt>Chính sách đầu vào</dt>
+                <dd>{course ? onboardingPolicies[effectivePolicy] : 'Chưa có thông tin'}</dd>
               </div>
             </dl>
             <p>

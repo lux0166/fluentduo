@@ -175,6 +175,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/courses/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["AcademicsController_patchCourse"];
+        trace?: never;
+    };
     "/api/v1/enrollments": {
         parameters: {
             query?: never;
@@ -1522,6 +1538,8 @@ export interface operations {
                             title: string;
                             package_units: number;
                             price_vnd: number;
+                            /** @enum {string} */
+                            onboarding_policy: "flexible" | "diagnostic_required";
                             active: boolean;
                             version: number;
                             /** Format: date-time */
@@ -1559,6 +1577,11 @@ export interface operations {
                     title: string;
                     package_units: number;
                     price_vnd: number;
+                    /**
+                     * @default flexible
+                     * @enum {string}
+                     */
+                    onboarding_policy?: "flexible" | "diagnostic_required";
                 };
             };
         };
@@ -1575,6 +1598,62 @@ export interface operations {
                         title: string;
                         package_units: number;
                         price_vnd: number;
+                        /** @enum {string} */
+                        onboarding_policy: "flexible" | "diagnostic_required";
+                        active: boolean;
+                        version: number;
+                        /** Format: date-time */
+                        created_at: string;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    AcademicsController_patchCourse: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    onboarding_policy?: "flexible" | "diagnostic_required";
+                    active?: boolean;
+                    version: number;
+                    reason: string;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        code: string;
+                        title: string;
+                        package_units: number;
+                        price_vnd: number;
+                        /** @enum {string} */
+                        onboarding_policy: "flexible" | "diagnostic_required";
                         active: boolean;
                         version: number;
                         /** Format: date-time */
@@ -1627,6 +1706,10 @@ export interface operations {
                             package_units_snapshot: number;
                             agreed_price_vnd?: number;
                             /** @enum {string} */
+                            onboarding_policy_snapshot: "flexible" | "diagnostic_required";
+                            /** @enum {string} */
+                            onboarding_status: "not_applicable" | "awaiting_diagnostic" | "awaiting_plan" | "ready";
+                            /** @enum {string} */
                             status: "active" | "paused" | "closed";
                             version: number;
                             /** Format: date-time */
@@ -1666,6 +1749,8 @@ export interface operations {
                     mentor_id: string;
                     /** Format: uuid */
                     course_id: string;
+                    /** @enum {string} */
+                    onboarding_policy?: "flexible" | "diagnostic_required";
                 };
             };
         };
@@ -1687,6 +1772,10 @@ export interface operations {
                         course_title_snapshot: string;
                         package_units_snapshot: number;
                         agreed_price_vnd: number;
+                        /** @enum {string} */
+                        onboarding_policy_snapshot: "flexible" | "diagnostic_required";
+                        /** @enum {string} */
+                        onboarding_status: "not_applicable" | "awaiting_diagnostic" | "awaiting_plan" | "ready";
                         /** @enum {string} */
                         status: "active" | "paused" | "closed";
                         version: number;
@@ -1723,6 +1812,8 @@ export interface operations {
                     status?: "active" | "paused" | "closed";
                     /** Format: uuid */
                     mentor_id?: string;
+                    /** @enum {string} */
+                    onboarding_policy?: "flexible" | "diagnostic_required";
                     version: number;
                     reason: string;
                 };
@@ -1746,6 +1837,10 @@ export interface operations {
                         course_title_snapshot: string;
                         package_units_snapshot: number;
                         agreed_price_vnd: number;
+                        /** @enum {string} */
+                        onboarding_policy_snapshot: "flexible" | "diagnostic_required";
+                        /** @enum {string} */
+                        onboarding_status: "not_applicable" | "awaiting_diagnostic" | "awaiting_plan" | "ready";
                         /** @enum {string} */
                         status: "active" | "paused" | "closed";
                         version: number;
@@ -2495,6 +2590,8 @@ export interface operations {
                             ends_at: string;
                             /** @enum {string} */
                             status: "scheduled" | "completed" | "no_show" | "cancelled";
+                            /** @enum {string} */
+                            lesson_kind: "diagnostic" | "regular";
                             /** Format: uri */
                             meeting_url: string | null;
                             /** @enum {string|null} */
@@ -2569,6 +2666,8 @@ export interface operations {
                         ends_at: string;
                         /** @enum {string} */
                         status: "scheduled" | "completed" | "no_show" | "cancelled";
+                        /** @enum {string} */
+                        lesson_kind: "diagnostic" | "regular";
                         /** Format: uri */
                         meeting_url: string | null;
                         /** @enum {string|null} */
@@ -2632,6 +2731,8 @@ export interface operations {
                         ends_at: string;
                         /** @enum {string} */
                         status: "scheduled" | "completed" | "no_show" | "cancelled";
+                        /** @enum {string} */
+                        lesson_kind: "diagnostic" | "regular";
                         /** Format: uri */
                         meeting_url: string | null;
                         /** @enum {string|null} */
@@ -2702,6 +2803,8 @@ export interface operations {
                         ends_at: string;
                         /** @enum {string} */
                         status: "scheduled" | "completed" | "no_show" | "cancelled";
+                        /** @enum {string} */
+                        lesson_kind: "diagnostic" | "regular";
                         /** Format: uri */
                         meeting_url: string | null;
                         /** @enum {string|null} */
@@ -2777,6 +2880,8 @@ export interface operations {
                         ends_at: string;
                         /** @enum {string} */
                         status: "scheduled" | "completed" | "no_show" | "cancelled";
+                        /** @enum {string} */
+                        lesson_kind: "diagnostic" | "regular";
                         /** Format: uri */
                         meeting_url: string | null;
                         /** @enum {string|null} */
@@ -2850,6 +2955,8 @@ export interface operations {
                         ends_at: string;
                         /** @enum {string} */
                         status: "scheduled" | "completed" | "no_show" | "cancelled";
+                        /** @enum {string} */
+                        lesson_kind: "diagnostic" | "regular";
                         /** Format: uri */
                         meeting_url: string | null;
                         /** @enum {string|null} */

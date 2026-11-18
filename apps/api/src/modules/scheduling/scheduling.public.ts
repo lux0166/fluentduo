@@ -2,6 +2,7 @@ import type { SqlClient } from '../../shared/database/database';
 import type { Actor } from '../../shared/authorization/actor';
 import { isAdmin } from '../../shared/authorization/actor';
 import { AppError, required } from '../../shared/errors/app-error';
+import type { LessonKind } from '../academics/academics.public';
 
 export interface Lesson {
   id: string;
@@ -12,6 +13,7 @@ export interface Lesson {
   starts_at: Date;
   ends_at: Date;
   status: 'scheduled' | 'completed' | 'no_show' | 'cancelled';
+  lesson_kind: LessonKind;
   meeting_url: string | null;
   cancellation_policy: 'refundable' | 'late' | null;
   cancellation_reason: string | null;
@@ -21,7 +23,7 @@ export interface Lesson {
   created_at: Date;
 }
 export const LESSON_COLUMNS =
-  'id,enrollment_id,student_id,teacher_id,availability_id,starts_at,ends_at,status,meeting_url,cancellation_policy,cancellation_reason,cancelled_at,ended_at,version,created_at';
+  'id,enrollment_id,student_id,teacher_id,availability_id,starts_at,ends_at,status,lesson_kind,meeting_url,cancellation_policy,cancellation_reason,cancelled_at,ended_at,version,created_at';
 // Caller must authorize the enrollment first. This checks association without granting meeting-link access.
 export async function lessonInEnrollment(
   sql: SqlClient,

@@ -17,7 +17,23 @@ export const copy = {
   consumed: 'Buổi đã sử dụng',
 } as const;
 
+export const onboardingPolicies = {
+  flexible: 'Linh hoạt (đặt buổi ngay)',
+  diagnostic_required: 'Cần buổi đánh giá đầu vào',
+} as const;
+
+export const onboardingStatuses = {
+  not_applicable: 'Không bắt buộc đầu vào',
+  awaiting_diagnostic: 'Chờ đặt buổi đánh giá đầu vào',
+  awaiting_plan: 'Chờ hoàn tất đánh giá và lộ trình',
+  ready: 'Sẵn sàng học theo lộ trình',
+} as const;
+
 const errors: Record<string, string> = {
+  DIAGNOSTIC_REQUIRES_MENTOR:
+    'Khóa học này yêu cầu buổi đầu tiên (đánh giá đầu vào) phải đặt với giáo viên phụ trách lộ trình.',
+  ONBOARDING_INCOMPLETE:
+    'Hồ sơ cần hoàn thành đánh giá đầu vào và công bố lộ trình học trước khi đặt thêm buổi học mới.',
   REVISION_REQUIRES_REVIEW: 'Chấm bài trước khi gửi yêu cầu sửa bài.',
   REVISION_ALREADY_OPEN: 'Bài nộp đã có yêu cầu sửa. Tải lại để xem hướng dẫn và hạn sửa.',
   INVALID_REVISION_DEADLINE: 'Chọn hạn sửa sau thời điểm hiện tại.',

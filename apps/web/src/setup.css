@@ -7,7 +7,8 @@
 }
 .course-row {
   display: grid;
-  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) auto;
+  align-items: center;
   gap: var(--fd-space-6);
   padding-block: var(--fd-space-6);
   border-top: 1px solid var(--fd-color-line);
@@ -17,9 +18,9 @@
 }
 .course-facts {
   display: grid;
-  grid-template-columns: 0.65fr 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--fd-space-4);
-  align-items: center;
+  align-items: start;
 }
 .course-facts dt,
 .setup-summary dt {
@@ -145,9 +146,6 @@
   .course-facts {
     grid-template-columns: 1fr 1fr;
     gap: var(--fd-space-4);
-  }
-  .course-facts > div:last-child {
-    grid-column: 1 / -1;
   }
   .setup-layout .form-actions > * {
     width: 100%;

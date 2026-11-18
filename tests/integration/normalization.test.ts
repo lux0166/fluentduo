@@ -167,7 +167,13 @@ async function snapshot(db: Client, normalized: boolean) {
   for (const [oldName, view, key] of pairs)
     result[oldName] = (
       await db.query(
-        `SELECT to_jsonb(t)${normalized && oldName === 'submissions' ? " - 'attempt_no' - 'revision_request_id' - 'revision_instructions' - 'revision_due_at'" : ''} AS row FROM ${normalized ? view : oldName} t ORDER BY ${key}`,
+        `SELECT to_jsonb(t)${
+          normalized && oldName === 'submissions'
+            ? " - 'attempt_no' - 'revision_request_id' - 'revision_instructions' - 'revision_due_at'"
+            : normalized && oldName === 'lessons'
+              ? " - 'lesson_kind'"
+              : ''
+        } AS row FROM ${normalized ? view : oldName} t ORDER BY ${key}`,
       )
     ).rows;
   return result;
@@ -281,6 +287,7 @@ test('v5 to 3NF upgrade is lossless, rolls back bad legacy data and enforces nor
       '0010_idempotency_retention.sql',
       '0011_goal_evidence.sql',
       '0012_learning_cycles.sql',
+      '0013_onboarding_gate.sql',
     ]);
     assert.deepEqual(
       await snapshot(db, true),

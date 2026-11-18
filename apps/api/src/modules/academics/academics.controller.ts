@@ -14,6 +14,7 @@ import {
 import { AcademicsService } from './academics.service';
 import {
   courseInput,
+  coursePatch,
   courseQuery,
   enrollmentInput,
   enrollmentPatch,
@@ -31,6 +32,13 @@ export class AcademicsController {
     @Body() body: unknown,
   ) {
     return this.service.createCourse(actorFrom(r), parse(courseInput, body));
+  }
+  @Patch('courses/:id') @ApiInput(coursePatch) @ApiOutput(courseOutput) patchCourse(
+    @Req() r: AuthRequest,
+    @Param('id') raw: string,
+    @Body() body: unknown,
+  ) {
+    return this.service.patchCourse(actorFrom(r), parse(id, raw), parse(coursePatch, body));
   }
   @Get('courses') @ApiQueryInput(courseQuery) @ApiOutput(pageOf(courseOutput)) courses(
     @Query() q: unknown,
