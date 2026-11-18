@@ -13,7 +13,7 @@ import {
   Req,
   Res,
 } from '@nestjs/common';
-import { ApiCookieAuth, ApiTags } from '@nestjs/swagger';
+import { ApiCookieAuth, ApiHeader, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { ApiInput, ApiOutput, ApiQueryInput, id, parse } from '../../bootstrap/input';
 import { actorFrom } from '../../shared/authorization/actor';
@@ -25,13 +25,17 @@ import {
   slotOutput,
   lessonOutput,
   lessonWithCreditsOutput,
+  seriesPreviewOutput,
+  seriesOutput,
 } from '../../bootstrap/output-schemas';
 import { Clock } from '../../shared/clock/clock';
 import { RequestThrottle } from '../../shared/authorization/request-throttle';
 import { AvailabilityService } from './availability.service';
 import { BookingService } from './booking.service';
+import { LessonSeriesService } from './lesson-series.service';
 import { LessonStateService } from './lesson-state.service';
 import { LessonQueryService } from './lesson-query.service';
+import { RescheduleService } from './reschedule.service';
 import {
   availabilityDelete,
   availabilityQuery,
@@ -43,6 +47,9 @@ import {
   completionInput,
   meetingInput,
   lessonQuery,
+  rescheduleInput,
+  seriesPreviewInput,
+  seriesBookInput,
 } from './scheduling.dto';
 
 @ApiTags('Scheduling')
@@ -54,6 +61,8 @@ export class SchedulingController {
     @Inject(Clock) private readonly clock: Clock,
     @Inject(AvailabilityService) private readonly availabilities: AvailabilityService,
     @Inject(BookingService) private readonly booking: BookingService,
+    @Inject(RescheduleService) private readonly reschedules: RescheduleService,
+    @Inject(LessonSeriesService) private readonly series: LessonSeriesService,
     @Inject(LessonStateService) private readonly state: LessonStateService,
     @Inject(LessonQueryService) private readonly lessons: LessonQueryService,
   ) {}
@@ -155,5 +164,62 @@ export class SchedulingController {
     @Body() b: unknown,
   ) {
     return this.state.meeting(actorFrom(r), parse(id, raw), parse(meetingInput, b));
+  }
+  @Post('lessons/:id/reschedules')
+  @ApiHeader({
+    name: 'Idempotency-Key',
+    required: true,
+    schema: { type: 'string', format: 'uuid' },
+  })
+  @ApiInput(rescheduleInput)
+  @ApiOutput(lessonWithCreditsOutput, 201)
+  async reschedule(
+    @Req() r: AuthRequest,
+    @Param('id') raw: string,
+    @Body() b: unknown,
+    @Headers('idempotency-key') key: unknown,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const actor = actorFrom(r);
+    const now = this.clock.now().getTime();
+    this.bookingRequests.check(actor.id, now);
+    this.bookingRequests.record(actor.id, now);
+    const out = await this.reschedules.reschedule(
+      actor,
+      parse(id, raw),
+      parse(rescheduleInput, b),
+      key,
+    );
+    res.status(out.status);
+    return out.body;
+  }
+  @Post('lesson-series/preview')
+  @HttpCode(200)
+  @ApiInput(seriesPreviewInput)
+  @ApiOutput(seriesPreviewOutput)
+  previewSeries(@Req() r: AuthRequest, @Body() b: unknown) {
+    return this.series.preview(actorFrom(r), parse(seriesPreviewInput, b));
+  }
+  @Post('lesson-series')
+  @ApiHeader({
+    name: 'Idempotency-Key',
+    required: true,
+    schema: { type: 'string', format: 'uuid' },
+  })
+  @ApiInput(seriesBookInput)
+  @ApiOutput(seriesOutput, 201)
+  async bookSeries(
+    @Req() r: AuthRequest,
+    @Body() b: unknown,
+    @Headers('idempotency-key') key: unknown,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const actor = actorFrom(r);
+    const now = this.clock.now().getTime();
+    this.bookingRequests.check(actor.id, now);
+    this.bookingRequests.record(actor.id, now);
+    const out = await this.series.book(actor, parse(seriesBookInput, b), key);
+    res.status(out.status);
+    return out.body;
   }
 }

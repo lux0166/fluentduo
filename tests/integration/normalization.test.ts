@@ -171,7 +171,7 @@ async function snapshot(db: Client, normalized: boolean) {
           normalized && oldName === 'submissions'
             ? " - 'attempt_no' - 'revision_request_id' - 'revision_instructions' - 'revision_due_at'"
             : normalized && oldName === 'lessons'
-              ? " - 'lesson_kind'"
+              ? " - 'lesson_kind' - 'rescheduled_from_id' - 'reschedule_count' - 'series_id'"
               : normalized && oldName === 'assignments'
                 ? " - 'focus_skill'"
                 : ''
@@ -292,6 +292,7 @@ test('v5 to 3NF upgrade is lossless, rolls back bad legacy data and enforces nor
       '0013_onboarding_gate.sql',
       '0014_lesson_mastery_loop.sql',
       '0015_adaptive_mastery_plans.sql',
+      '0016_reschedule_and_cadence.sql',
     ]);
     assert.deepEqual(
       await snapshot(db, true),

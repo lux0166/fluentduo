@@ -86,10 +86,13 @@ export class LessonAgendaService {
         throw new AppError(409, 'AGENDA_WINDOW_CLOSED');
       const current = await this.agendas.find(tx, lessonId, true);
       checkVersion(current?.version ?? 0, input.version);
+      const defaultFocus = current
+        ? current.focus_prompt
+        : ((await this.agendas.firstIncompleteObjective(tx, lesson.enrollment_id)) ?? '');
       const saved = await this.agendas.put(
         tx,
         lessonId,
-        input.focus_prompt !== undefined ? input.focus_prompt : (current?.focus_prompt ?? ''),
+        input.focus_prompt !== undefined ? input.focus_prompt : defaultFocus,
         input.warmup_tasks !== undefined ? input.warmup_tasks : (current?.warmup_tasks ?? ''),
         input.student_questions !== undefined
           ? input.student_questions

@@ -21,9 +21,12 @@ export interface Lesson {
   ended_at: Date | null;
   version: number;
   created_at: Date;
+  rescheduled_from_id: string | null;
+  reschedule_count: number;
+  series_id: string | null;
 }
 export const LESSON_COLUMNS =
-  'id,enrollment_id,student_id,teacher_id,availability_id,starts_at,ends_at,status,lesson_kind,meeting_url,cancellation_policy,cancellation_reason,cancelled_at,ended_at,version,created_at';
+  'id,enrollment_id,student_id,teacher_id,availability_id,starts_at,ends_at,status,lesson_kind,meeting_url,cancellation_policy,cancellation_reason,cancelled_at,ended_at,version,created_at,rescheduled_from_id,reschedule_count,series_id';
 // Caller must authorize the enrollment first. This checks association without granting meeting-link access.
 export async function lessonInEnrollment(
   sql: SqlClient,

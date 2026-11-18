@@ -15,6 +15,9 @@ export class LessonRepository {
         .rows[0],
     );
   }
+  find(tx: SqlClient, id: string): Promise<Lesson> {
+    return this.projection(tx, id);
+  }
   async create(
     tx: SqlClient,
     enrollmentId: string,
@@ -75,8 +78,14 @@ export class LessonRepository {
     return required(
       (
         await tx.query<{ enrollment_id: string; availability_id: string }>(
-          `SELECT enrollment_id,availability_id FROM lesson_details WHERE id=$1 AND ($2 OR teacher_id=$3 OR student_id=$3)`,
-          [id, actor.roles.includes('admin'), actor.id],
+          `SELECT enrollment_id,availability_id FROM lesson_details WHERE id=$1 AND ($2 OR ($3 AND teacher_id=$5) OR ($4 AND student_id=$5))`,
+          [
+            id,
+            actor.roles.includes('admin'),
+            actor.roles.includes('teacher'),
+            actor.roles.includes('student'),
+            actor.id,
+          ],
         )
       ).rows[0],
     );

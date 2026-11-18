@@ -40,25 +40,20 @@ export const ONBOARDING_STATUS_SQL = `CASE
   ELSE 'awaiting_diagnostic'
 END`;
 
-export async function enrollmentFor(
+export async function lockEnrollmentWithoutRoleCheck(
   sql: SqlClient,
-  actor: Actor,
   enrollmentId: string,
-  permission: 'read' | 'mentor' | 'billing' | 'book' = 'read',
-  lock = false,
 ): Promise<Enrollment> {
   // Acquire the enrollment row lock before reading onboarding facts so READ COMMITTED sees
   // any lessons, assessments, or plans committed by a concurrent writer before releasing the lock.
-  if (lock) {
-    required(
-      (
-        await sql.query<{ id: string }>('SELECT id FROM enrollments WHERE id=$1 FOR UPDATE', [
-          enrollmentId,
-        ])
-      ).rows[0],
-    );
-  }
-  const enrollment = required(
+  required(
+    (
+      await sql.query<{ id: string }>('SELECT id FROM enrollments WHERE id=$1 FOR UPDATE', [
+        enrollmentId,
+      ])
+    ).rows[0],
+  );
+  return required(
     (
       await sql.query<Enrollment>(
         `SELECT ${ENROLLMENT_COLUMNS}, (${ONBOARDING_STATUS_SQL}) AS onboarding_status FROM enrollments e WHERE e.id=$1`,
@@ -66,6 +61,25 @@ export async function enrollmentFor(
       )
     ).rows[0],
   );
+}
+
+export async function enrollmentFor(
+  sql: SqlClient,
+  actor: Actor,
+  enrollmentId: string,
+  permission: 'read' | 'mentor' | 'billing' | 'book' = 'read',
+  lock = false,
+): Promise<Enrollment> {
+  const enrollment = lock
+    ? await lockEnrollmentWithoutRoleCheck(sql, enrollmentId)
+    : required(
+        (
+          await sql.query<Enrollment>(
+            `SELECT ${ENROLLMENT_COLUMNS}, (${ONBOARDING_STATUS_SQL}) AS onboarding_status FROM enrollments e WHERE e.id=$1`,
+            [enrollmentId],
+          )
+        ).rows[0],
+      );
   const student = actor.roles.includes('student') && actor.id === enrollment.student_id;
   const mentor = actor.roles.includes('teacher') && actor.id === enrollment.mentor_id;
   const allowed =

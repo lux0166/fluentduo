@@ -157,6 +157,15 @@ test('agenda synthesizes default focus from first incomplete stage and enforces 
   });
   assert.equal(studentSaved.status, 200);
   assert.equal(valueVersion(studentSaved.body), 1);
+  assert.equal(
+    objectBody(studentSaved.body).focus_prompt,
+    'Stage 2: Clarify questions',
+    'Student question at version 0 must preserve synthesized default focus_prompt',
+  );
+  assert.equal(
+    objectBody((await f.t.request('GET', agendaPath)).body).focus_prompt,
+    'Stage 2: Clarify questions',
+  );
 
   const mentorSaved = await f.m.request('PUT', agendaPath, {
     focus_prompt: 'Practice clarifying questions with real phrases',
@@ -332,8 +341,15 @@ test('error_items and takeaways persist, appear in teaching context, and drive +
     200,
   );
 
+  const drainDue = async () => {
+    for (let i = 0; i < 20; i++) {
+      const batch = await notifications.deliverDue();
+      if (batch.delivered + batch.cancelled === 0) break;
+    }
+  };
+
   ctx.clock.instant = new Date('2026-10-27T06:00:00Z');
-  await notifications.deliverDue();
+  await drainDue();
   f.s = await ctx.client(f.student);
   const studentNotifs = objectBody((await f.s.request('GET', '/api/v1/notifications')).body);
   assert.ok(
@@ -356,7 +372,7 @@ test('error_items and takeaways persist, appear in teaching context, and drive +
   );
 
   ctx.clock.instant = new Date('2026-10-27T07:00:00Z');
-  await notifications.deliverDue();
+  await drainDue();
   const cancelledRow = (
     await ctx.fixtures.query<{ status: string }>(
       `SELECT status FROM notifications WHERE dedupe_key=$1`,

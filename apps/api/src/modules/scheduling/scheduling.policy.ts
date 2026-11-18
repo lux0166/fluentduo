@@ -4,6 +4,12 @@ export const LESSON_MS = HOUR_MS;
 export const MIN_ADVANCE_MS = 2 * HOUR_MS;
 export const MAX_ADVANCE_MS = 30 * 24 * HOUR_MS;
 export const REFUND_NOTICE_MS = 12 * HOUR_MS;
+export const RESCHEDULE_NOTICE_MS = REFUND_NOTICE_MS;
+export const MAX_STUDENT_RESCHEDULES = 2;
+export const SERIES_MIN_WEEKS = 2;
+export const SERIES_MAX_WEEKS = 4;
+export const WEEK_MS = 7 * 24 * HOUR_MS;
+const VIETNAM_OFFSET_MS = 7 * HOUR_MS;
 export function checkBookingTime(start: Date, now: Date): void {
   const delta = start.getTime() - now.getTime();
   if (delta < MIN_ADVANCE_MS || delta > MAX_ADVANCE_MS)
@@ -34,4 +40,63 @@ export function cancellationKind(
   if (delta >= REFUND_NOTICE_MS) return 'release';
   if (!acceptLate) throw new AppError(409, 'POLICY_CONFIRMATION_REQUIRED');
   return 'consume';
+}
+export function checkRescheduleAllowed(input: {
+  isStaff: boolean;
+  oldStartsAt: Date;
+  now: Date;
+  rescheduleCount: number;
+}): void {
+  if (input.isStaff) return;
+  if (input.rescheduleCount >= MAX_STUDENT_RESCHEDULES)
+    throw new AppError(409, 'RESCHEDULE_LIMIT_REACHED');
+  if (input.oldStartsAt.getTime() - input.now.getTime() < RESCHEDULE_NOTICE_MS)
+    throw new AppError(409, 'RESCHEDULE_WINDOW_CLOSED');
+}
+export function vietnamDateTimeParts(date: Date): { weekday: number; localTime: string } {
+  const vn = new Date(date.getTime() + VIETNAM_OFFSET_MS);
+  const hour = String(vn.getUTCHours()).padStart(2, '0');
+  const minute = String(vn.getUTCMinutes()).padStart(2, '0');
+  return { weekday: vn.getUTCDay(), localTime: `${hour}:${minute}` };
+}
+export function buildWeeklySeriesDates(
+  anchorStart: Date,
+  weeks: number,
+): { weekIndex: number; startsAt: Date; endsAt: Date }[] {
+  if (!Number.isInteger(weeks) || weeks < SERIES_MIN_WEEKS || weeks > SERIES_MAX_WEEKS)
+    throw new AppError(422, 'INVALID_SERIES_CADENCE');
+  return Array.from({ length: weeks }, (_, index) => {
+    const startsAt = new Date(anchorStart.getTime() + index * WEEK_MS);
+    return { weekIndex: index + 1, startsAt, endsAt: new Date(startsAt.getTime() + LESSON_MS) };
+  });
+}
+export function validateWeeklySeriesItems(
+  anchorStart: Date,
+  weeksRequested: number,
+  items: readonly { week_index: number; starts_at: string }[],
+  now: Date,
+): void {
+  if (
+    !Number.isInteger(weeksRequested) ||
+    weeksRequested < SERIES_MIN_WEEKS ||
+    weeksRequested > SERIES_MAX_WEEKS ||
+    items.length < SERIES_MIN_WEEKS ||
+    items.length > weeksRequested
+  )
+    throw new AppError(422, 'INVALID_SERIES_CADENCE');
+  const seen = new Set<number>();
+  for (const item of items) {
+    if (
+      !Number.isInteger(item.week_index) ||
+      item.week_index < 1 ||
+      item.week_index > weeksRequested ||
+      seen.has(item.week_index)
+    )
+      throw new AppError(422, 'INVALID_SERIES_CADENCE');
+    seen.add(item.week_index);
+    const start = new Date(item.starts_at);
+    const expected = anchorStart.getTime() + (item.week_index - 1) * WEEK_MS;
+    if (start.getTime() !== expected) throw new AppError(422, 'INVALID_SERIES_CADENCE');
+    checkBookingTime(start, now);
+  }
 }

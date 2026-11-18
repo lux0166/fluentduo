@@ -114,9 +114,49 @@ export const lessonOutput = z
     ended_at: instant.nullable(),
     version,
     created_at: instant,
+    rescheduled_from_id: id.nullable(),
+    reschedule_count: count,
+    series_id: id.nullable(),
   })
   .strict();
 export const lessonWithCreditsOutput = lessonOutput.extend({ credits: creditsOutput }).strict();
+export const seriesSlotPreviewOutput = z
+  .object({
+    week_index: z.number().int().min(1).max(4),
+    starts_at: instant,
+    ends_at: instant,
+    availability_id: id.nullable(),
+    status: z.enum(['available', 'conflict', 'outside_availability', 'outside_window']),
+    conflict_reason: z.string().nullable(),
+  })
+  .strict();
+export const seriesPreviewOutput = z
+  .object({
+    enrollment_id: id,
+    teacher_id: id,
+    anchor_starts_at: instant,
+    weekday: z.number().int().min(0).max(6),
+    local_time: z.string().regex(/^([01][0-9]|2[0-3]):[0-5][0-9]$/),
+    weeks_requested: z.number().int().min(2).max(4),
+    credits_available: count,
+    onboarding_status: onboardingStatus,
+    onboarding_blocked: z.boolean(),
+    slots: z.array(seriesSlotPreviewOutput),
+  })
+  .strict();
+export const seriesOutput = z
+  .object({
+    id,
+    enrollment_id: id,
+    teacher_id: id,
+    weekday: z.number().int().min(0).max(6),
+    local_time: z.string().regex(/^([01][0-9]|2[0-3]):[0-5][0-9]$/),
+    weeks_requested: z.number().int().min(2).max(4),
+    created_at: instant,
+    lessons: z.array(lessonOutput),
+    credits: creditsOutput,
+  })
+  .strict();
 export const paymentOutput = z
   .object({
     id,
