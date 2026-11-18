@@ -5412,11 +5412,32 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
+                    /**
+                     * @default pace_delay
+                     * @enum {string}
+                     */
+                    mode?: "pace_delay" | "skill_gap" | "accelerated";
                     /** Format: uuid */
                     base_plan_id: string;
                     base_version: number;
-                    shift_days: number;
                     reason: string;
+                    shift_days?: number;
+                    /** Format: date */
+                    anchor_missing_dates_from?: string | null;
+                    /** Format: uuid */
+                    split_item_id?: string;
+                    remedial_steps?: {
+                        objective: string;
+                        /** @default null */
+                        target_score?: number | null;
+                        /**
+                         * Format: date
+                         * @default null
+                         */
+                        target_date?: string | null;
+                    }[];
+                    advance_days?: number;
+                    target_score_boost?: number;
                 };
             };
         };
@@ -5992,6 +6013,9 @@ export interface operations {
                         };
                         /** @enum {string} */
                         recommendation: "review_pace" | "continue_plan" | "review_goals";
+                        prior_completed_count: number;
+                        /** @enum {string|null} */
+                        suggested_mode: "pace_delay" | "skill_gap" | "accelerated" | null;
                     };
                 };
             };
@@ -6286,6 +6310,9 @@ export interface operations {
                                 };
                                 /** @enum {string} */
                                 recommendation: "review_pace" | "continue_plan" | "review_goals";
+                                prior_completed_count: number;
+                                /** @enum {string|null} */
+                                suggested_mode: "pace_delay" | "skill_gap" | "accelerated" | null;
                             };
                         } | null;
                         latest_assessment: {
@@ -6566,7 +6593,11 @@ export interface operations {
                                 item_id?: string;
                                 /** Format: uuid */
                                 source_plan_id?: string;
+                                /** @enum {string} */
+                                mode?: "pace_delay" | "skill_gap" | "accelerated";
                                 shift_days?: number;
+                                /** @enum {string} */
+                                focus_skill?: "listening" | "speaking" | "reading" | "writing";
                                 /** @enum {string} */
                                 status?: "not_started" | "in_progress" | "completed";
                                 /** @enum {string} */

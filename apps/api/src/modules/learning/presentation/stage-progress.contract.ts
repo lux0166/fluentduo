@@ -1,6 +1,17 @@
 import { z } from 'zod';
 import { id, instant, text, version } from '../../../bootstrap/input';
+import { ADAPTATION_MODES } from '../domain/adaptive-plan-policy';
 export const stageStatus = z.enum(['not_started', 'in_progress', 'completed']);
+export const adaptationMode = z.enum(ADAPTATION_MODES);
+const score = z.number().min(0).max(100).multipleOf(0.01);
+const boost = z.number().min(0).max(20).multipleOf(0.01);
+const remedialStepInput = z
+  .object({
+    objective: text(2000),
+    target_score: score.nullable().default(null),
+    target_date: z.iso.date().nullable().default(null),
+  })
+  .strict();
 export const stageProgressInput = z
   .object({
     status: stageStatus,
@@ -44,15 +55,94 @@ export const stageSummaryOutput = z
       })
       .strict(),
     recommendation: z.enum(['review_pace', 'continue_plan', 'review_goals']),
+    prior_completed_count: z.number().int().nonnegative(),
+    suggested_mode: adaptationMode.nullable(),
   })
   .strict();
 export const adaptationInput = z
   .object({
+    mode: adaptationMode.default('pace_delay'),
     base_plan_id: id,
     base_version: version,
-    shift_days: z.number().int().min(1).max(365),
     reason: text(2000),
+    shift_days: z.number().int().min(0).max(365).optional(),
+    anchor_missing_dates_from: z.iso.date().nullable().optional(),
+    split_item_id: id.optional(),
+    remedial_steps: z.array(remedialStepInput).min(2).max(3).optional(),
+    advance_days: z.number().int().min(1).max(180).optional(),
+    target_score_boost: boost.optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((value, ctx) => {
+    if (value.mode === 'pace_delay') {
+      if (value.shift_days === undefined || value.shift_days < 1 || value.shift_days > 365)
+        ctx.addIssue({
+          code: 'custom',
+          message: 'shift_days must be between 1 and 365',
+          path: ['shift_days'],
+        });
+      for (const forbidden of [
+        'split_item_id',
+        'remedial_steps',
+        'advance_days',
+        'target_score_boost',
+      ] as const)
+        if (value[forbidden] !== undefined)
+          ctx.addIssue({
+            code: 'custom',
+            message: 'Unsupported field for pace_delay',
+            path: [forbidden],
+          });
+    } else if (value.mode === 'skill_gap') {
+      if (value.split_item_id === undefined)
+        ctx.addIssue({
+          code: 'custom',
+          message: 'split_item_id is required',
+          path: ['split_item_id'],
+        });
+      if (value.remedial_steps === undefined)
+        ctx.addIssue({
+          code: 'custom',
+          message: 'remedial_steps is required',
+          path: ['remedial_steps'],
+        });
+      if (value.shift_days !== undefined && value.shift_days > 180)
+        ctx.addIssue({
+          code: 'custom',
+          message: 'shift_days must be between 0 and 180',
+          path: ['shift_days'],
+        });
+      for (const forbidden of [
+        'anchor_missing_dates_from',
+        'advance_days',
+        'target_score_boost',
+      ] as const)
+        if (value[forbidden] !== undefined)
+          ctx.addIssue({
+            code: 'custom',
+            message: 'Unsupported field for skill_gap',
+            path: [forbidden],
+          });
+    } else {
+      if (value.advance_days === undefined)
+        ctx.addIssue({
+          code: 'custom',
+          message: 'advance_days is required',
+          path: ['advance_days'],
+        });
+      for (const forbidden of [
+        'shift_days',
+        'anchor_missing_dates_from',
+        'split_item_id',
+        'remedial_steps',
+      ] as const)
+        if (value[forbidden] !== undefined)
+          ctx.addIssue({
+            code: 'custom',
+            message: 'Unsupported field for accelerated',
+            path: [forbidden],
+          });
+    }
+  });
 export type StageProgressInput = z.infer<typeof stageProgressInput>;
 export type AdaptationInput = z.infer<typeof adaptationInput>;

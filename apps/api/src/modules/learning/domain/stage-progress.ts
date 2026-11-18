@@ -1,8 +1,17 @@
 import type { StageRow } from './stage-model';
-import { AppError } from '../../../shared/errors/app-error';
+import { shiftCalendarDate, suggestedAdaptationMode, vietnamDate } from './adaptive-plan-policy';
 
-export function summarizeStages(rows: readonly StageRow[], now: Date) {
-  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' }).format(now);
+export interface StageSummaryContext {
+  priorCompletedCount?: number;
+  hasSkillGap?: boolean;
+}
+
+export function summarizeStages(
+  rows: readonly StageRow[],
+  now: Date,
+  context: StageSummaryContext = {},
+) {
+  const today = vietnamDate(now);
   const items = rows.map((row) => ({
     ...row,
     overdue: row.status !== 'completed' && row.target_date !== null && row.target_date < today,
@@ -28,12 +37,16 @@ export function summarizeStages(rows: readonly StageRow[], now: Date) {
         : overdue
           ? ('review_pace' as const)
           : ('continue_plan' as const),
+    prior_completed_count: context.priorCompletedCount ?? 0,
+    suggested_mode: suggestedAdaptationMode({
+      total: items.length,
+      completed,
+      overdue,
+      hasSkillGap: context.hasSkillGap ?? false,
+    }),
   };
 }
 export function shiftTargetDate(date: string | null, days: number): string | null {
   if (date === null) return null;
-  const shifted = new Date(`${date}T00:00:00Z`);
-  shifted.setUTCDate(shifted.getUTCDate() + days);
-  if (shifted.getUTCFullYear() > 9999) throw new AppError(422, 'TARGET_DATE_OUT_OF_RANGE');
-  return shifted.toISOString().slice(0, 10);
+  return shiftCalendarDate(date, days);
 }

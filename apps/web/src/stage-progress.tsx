@@ -7,7 +7,7 @@ import { GoalEvidence } from './goal-evidence';
 import { PlanAdaptation } from './plan-adaptation';
 import { focusField, serverFields, uncertainWrite } from './setup-forms';
 import { stageNames } from './stage-data';
-import type { StageItem, StageReport } from './stage-data';
+import type { AdaptationMode, StageItem, StageReport } from './stage-data';
 import { Field, keepFocusedControlVisible, LoadState, Modal, Notice } from './ui';
 import './stage-progress.css';
 
@@ -35,11 +35,11 @@ export function StageProgress({
   const [evidenceBusy, setEvidenceBusy] = useState(false);
   const [evidenceItem, setEvidenceItem] = useState<string>();
   const [editing, setEditing] = useState<StageItem>();
-  const [adapting, setAdapting] = useState(false);
+  const [adaptState, setAdaptState] = useState<{ mode: AdaptationMode; triggerId: string }>();
   const [message, setMessage] = useState('');
   const returnFocus = useRef<string | undefined>(undefined);
   useEffect(() => {
-    if (!editing && !adapting && result.state === 'ready' && returnFocus.current) {
+    if (!editing && !adaptState && result.state === 'ready' && returnFocus.current) {
       const target =
         document.getElementById(returnFocus.current) ??
         document.getElementById('plan-section-title');
@@ -47,7 +47,7 @@ export function StageProgress({
       if (target) keepFocusedControlVisible(target);
       returnFocus.current = undefined;
     }
-  }, [editing, adapting, result.state]);
+  }, [editing, adaptState, result.state]);
   return (
     <>
       {message && <Notice>{message}</Notice>}
@@ -83,20 +83,42 @@ export function StageProgress({
             Tải lại tiến độ
           </button>
           {allowAdapt && onDraftCreated && (
-            <button
-              id={'plan-adapt-' + plan.id}
-              className="button secondary"
-              disabled={
-                result.data.summary.total > 0 &&
-                result.data.summary.completed === result.data.summary.total
-              }
-              onClick={() => {
-                setMessage('');
-                setAdapting(true);
-              }}
-            >
-              Gia hạn phần chưa hoàn thành
-            </button>
+            <>
+              <button
+                id={'plan-adapt-' + plan.id}
+                className="button secondary"
+                disabled={
+                  result.data.summary.total > 0 &&
+                  result.data.summary.completed === result.data.summary.total
+                }
+                onClick={() => {
+                  setMessage('');
+                  setAdaptState({
+                    mode: 'pace_delay',
+                    triggerId: 'plan-adapt-' + plan.id,
+                  });
+                }}
+              >
+                Gia hạn phần chưa hoàn thành
+              </button>
+              <button
+                id={'plan-adapt-multi-' + plan.id}
+                className="button secondary"
+                disabled={
+                  result.data.summary.total > 0 &&
+                  result.data.summary.completed === result.data.summary.total
+                }
+                onClick={() => {
+                  setMessage('');
+                  setAdaptState({
+                    mode: result.data.suggested_mode ?? 'skill_gap',
+                    triggerId: 'plan-adapt-multi-' + plan.id,
+                  });
+                }}
+              >
+                Điều chỉnh đa chế độ
+              </button>
+            </>
           )}
           {allowAdapt &&
             result.data.summary.total > 0 &&
@@ -137,18 +159,19 @@ export function StageProgress({
           }}
         />
       )}
-      {adapting && result.state === 'ready' && onDraftCreated && (
+      {adaptState && result.state === 'ready' && onDraftCreated && (
         <PlanAdaptation
           plan={plan}
           initial={result.data}
+          initialMode={adaptState.mode}
           close={() => {
-            returnFocus.current = 'plan-adapt-' + plan.id;
-            setAdapting(false);
+            returnFocus.current = adaptState.triggerId;
+            setAdaptState(undefined);
             reload();
             onPlanChanged?.();
           }}
           created={(row, confirmation) => {
-            setAdapting(false);
+            setAdaptState(undefined);
             onDraftCreated(row, confirmation);
           }}
         />

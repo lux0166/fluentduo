@@ -31,4 +31,41 @@ export class StageProgressRepository {
       )
     ).rows[0];
   }
+  async summaryContext(sql: SqlClient, enrollmentId: string, planId: string, revision: number) {
+    const row = (
+      await sql.query<{ prior_completed_count: number; has_skill_gap: boolean }>(
+        `SELECT
+          (
+            SELECT COUNT(*)::int
+            FROM learning_stage_progress sp
+            JOIN learning_plan_items i ON i.id = sp.item_id
+            JOIN learning_plans p ON p.id = i.plan_id
+            WHERE p.enrollment_id = $1
+              AND p.revision < $2
+              AND p.published_at IS NOT NULL
+              AND sp.status = 'completed'
+          ) AS prior_completed_count,
+          EXISTS (
+            SELECT 1
+            FROM learning_plan_items i
+            LEFT JOIN learning_stage_progress sp ON sp.item_id = i.id
+            JOIN LATERAL (
+              SELECT e.attainment
+              FROM learning_goal_evidence e
+              WHERE e.item_id = i.id
+              ORDER BY e.created_at DESC, e.id DESC
+              LIMIT 1
+            ) latest_ev ON true
+            WHERE i.plan_id = $3
+              AND COALESCE(sp.status, 'not_started') <> 'completed'
+              AND latest_ev.attainment IN ('needs_practice', 'with_support')
+          ) AS has_skill_gap`,
+        [enrollmentId, revision, planId],
+      )
+    ).rows[0];
+    return {
+      priorCompletedCount: row?.prior_completed_count ?? 0,
+      hasSkillGap: Boolean(row?.has_skill_gap),
+    };
+  }
 }

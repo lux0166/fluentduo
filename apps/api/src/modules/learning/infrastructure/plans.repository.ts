@@ -3,6 +3,7 @@ import { Injectable } from '@nestjs/common';
 import { AppError, required } from '../../../shared/errors/app-error';
 import type { SqlClient } from '../../../shared/database/database';
 import type { Skill } from '../domain/learning-policy';
+import type { AdaptationMode } from '../domain/adaptive-plan-policy';
 
 export interface LearningPlan {
   id: string;
@@ -149,5 +150,32 @@ export class PlansRepository {
       [id, now],
     );
     return retired.rows;
+  }
+  async recordAdaptation(
+    sql: SqlClient,
+    input: {
+      planId: string;
+      sourcePlanId: string;
+      mode: AdaptationMode;
+      shiftDays: number;
+      focusSkill: Skill | null;
+      reason: string;
+      createdBy: string;
+      createdAt: Date;
+    },
+  ) {
+    await sql.query(
+      'INSERT INTO learning_plan_adaptations (plan_id,source_plan_id,mode,shift_days,focus_skill,reason,created_by,created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)',
+      [
+        input.planId,
+        input.sourcePlanId,
+        input.mode,
+        input.shiftDays,
+        input.focusSkill,
+        input.reason,
+        input.createdBy,
+        input.createdAt,
+      ],
+    );
   }
 }

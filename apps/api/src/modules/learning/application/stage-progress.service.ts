@@ -25,9 +25,16 @@ export class StageProgressService {
       const staff = canReadLearningDrafts(actor, enrollment.mentor_id);
       if (!staff && (plan.status === 'draft' || plan.published_at === null))
         throw new AppError(404, 'NOT_FOUND');
+      const rows = await this.stages.list(tx, planId);
+      const context = await this.stages.summaryContext(
+        tx,
+        plan.enrollment_id,
+        planId,
+        plan.revision,
+      );
       return {
         plan_id: planId,
-        ...summarizeStages(await this.stages.list(tx, planId), this.clock.now()),
+        ...summarizeStages(rows, this.clock.now(), context),
       };
     });
   }
