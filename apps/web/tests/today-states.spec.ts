@@ -33,6 +33,7 @@ test('Today separates unassigned, awaiting review, reviewed, mixed, overdue and 
     enrollment_id: id,
     teacher_id: id,
     lesson_id: null,
+    focus_skill: null,
     title: 'Bài tập ' + index,
     instructions: 'Viết câu trả lời.',
     submission_state: 'submitted',

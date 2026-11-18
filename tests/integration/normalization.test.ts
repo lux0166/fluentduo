@@ -172,7 +172,9 @@ async function snapshot(db: Client, normalized: boolean) {
             ? " - 'attempt_no' - 'revision_request_id' - 'revision_instructions' - 'revision_due_at'"
             : normalized && oldName === 'lessons'
               ? " - 'lesson_kind'"
-              : ''
+              : normalized && oldName === 'assignments'
+                ? " - 'focus_skill'"
+                : ''
         } AS row FROM ${normalized ? view : oldName} t ORDER BY ${key}`,
       )
     ).rows;
@@ -288,6 +290,7 @@ test('v5 to 3NF upgrade is lossless, rolls back bad legacy data and enforces nor
       '0011_goal_evidence.sql',
       '0012_learning_cycles.sql',
       '0013_onboarding_gate.sql',
+      '0014_lesson_mastery_loop.sql',
     ]);
     assert.deepEqual(
       await snapshot(db, true),

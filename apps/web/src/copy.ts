@@ -85,6 +85,11 @@ const errors: Record<string, string> = {
   INVALID_REPORT_WINDOW:
     'Chọn khoảng không quá 90 ngày, với ngày kết thúc cùng hoặc sau ngày bắt đầu.',
   REPORT_NOT_FINAL: 'Báo cáo tháng này chưa thể xem vì cần đợi hơn 30 ngày sau khi kết thúc tháng.',
+  AGENDA_WINDOW_CLOSED: 'Đã quá thời hạn cập nhật chuẩn bị trước buổi học.',
+  INVALID_SKILL_GAP_SPLIT: 'Hãy chọn mục tiêu chưa hoàn thành trong lộ trình hiện tại để chia nhỏ.',
+  SPLIT_TARGET_COMPLETED: 'Mục tiêu này đã hoàn thành nên không thể chia nhỏ.',
+  PLAN_TOO_LARGE: 'Tổng số mục tiêu sau khi chia nhỏ vượt quá giới hạn 100 mục tiêu.',
+  TARGET_DATE_OUT_OF_RANGE: 'Ngày dự kiến sau khi điều chỉnh vượt quá phạm vi cho phép.',
 };
 
 export function errorCode(error: unknown) {

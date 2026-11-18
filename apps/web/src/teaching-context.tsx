@@ -4,6 +4,7 @@ import { request, useLoad } from './api';
 import type { Output } from './api';
 import { errorCode } from './copy';
 import { AssessmentResult } from './competency-profile';
+import { StructuredNoteDetails } from './lesson-notes';
 import { PlanContent } from './plan-content';
 import { fullDay, timeRange } from './dates';
 import { Empty, LoadState } from './ui';
@@ -96,6 +97,7 @@ function ContextContent({ context }: { context: Context }) {
                   <p className="prose">{lesson.note.improvements}</p>
                 </>
               )}
+              <StructuredNoteDetails note={lesson.note} />
             </article>
           ))
         ) : (

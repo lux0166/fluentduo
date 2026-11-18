@@ -34,6 +34,7 @@ export const historyActions: Record<HistoryEvent['action'], string> = {
   'lesson.cancelled': 'Hủy buổi học',
   'lesson.completed': 'Ghi nhận kết quả buổi học',
   'lesson.meeting_updated': 'Cập nhật liên kết học',
+  'lesson_agenda.updated': 'Cập nhật chuẩn bị trước buổi học',
   'lesson_note.updated': 'Lưu nhận xét buổi học',
   'lesson_note.completed': 'Lưu tổng kết buổi học',
 };

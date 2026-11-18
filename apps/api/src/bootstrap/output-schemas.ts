@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { SKILLS } from '../modules/learning/learning.public';
+import { ERROR_CATEGORIES, SKILLS } from '../modules/learning/learning.public';
 import {
   LESSON_KINDS,
   ONBOARDING_POLICIES,
@@ -16,6 +16,7 @@ const skill = z.enum(SKILLS);
 const onboardingPolicy = z.enum(ONBOARDING_POLICIES);
 const onboardingStatus = z.enum(ONBOARDING_STATUSES);
 const lessonKind = z.enum(LESSON_KINDS);
+const errorCategory = z.enum(ERROR_CATEGORIES);
 export const pageOf = <T extends z.ZodType>(item: T) =>
   z.object({ items: z.array(item), next_cursor: z.string().nullable() }).strict();
 
@@ -204,6 +205,7 @@ export const assignmentOutput = z
     enrollment_id: id,
     lesson_id: id.nullable(),
     teacher_id: id,
+    focus_skill: skill.nullable(),
     title: z.string(),
     instructions: z.string(),
     due_at: instant,
@@ -230,6 +232,36 @@ export const submissionOutput = z
     version,
   })
   .strict();
+export const agendaOutput = z
+  .object({
+    lesson_id: id,
+    focus_prompt: z.string(),
+    warmup_tasks: z.string(),
+    student_questions: z.string(),
+    can_edit_focus: z.boolean(),
+    can_edit_questions: z.boolean(),
+    version: z.number().int().min(0),
+    updated_at: instant.nullable(),
+  })
+  .strict();
+export const errorItemOutput = z
+  .object({
+    id,
+    sequence_no: z.number().int().positive(),
+    category: errorCategory,
+    learner_expression: z.string(),
+    corrected_expression: z.string(),
+    explanation: z.string(),
+  })
+  .strict();
+export const takeawayOutput = z
+  .object({
+    id,
+    sequence_no: z.number().int().positive(),
+    phrase: z.string(),
+    usage_note: z.string(),
+  })
+  .strict();
 export const noteOutput = z
   .object({
     lesson_id: id,
@@ -237,6 +269,8 @@ export const noteOutput = z
     summary: z.string(),
     strengths: z.string(),
     improvements: z.string(),
+    error_items: z.array(errorItemOutput).max(20),
+    takeaways: z.array(takeawayOutput).max(20),
     version,
     updated_at: instant,
   })

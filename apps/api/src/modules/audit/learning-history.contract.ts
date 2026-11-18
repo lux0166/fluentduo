@@ -27,6 +27,7 @@ export const LEARNING_HISTORY_ACTIONS = [
   'lesson.cancelled',
   'lesson.completed',
   'lesson.meeting_updated',
+  'lesson_agenda.updated',
   'lesson_note.updated',
   'lesson_note.completed',
 ] as const;

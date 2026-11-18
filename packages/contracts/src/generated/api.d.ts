@@ -623,6 +623,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/lessons/{id}/agenda": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["AgendaController_get"];
+        put: operations["AgendaController_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/lessons/{id}/notes": {
         parameters: {
             query?: never;
@@ -4434,6 +4450,97 @@ export interface operations {
             503: components["responses"]["Problem"];
         };
     };
+    AgendaController_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        lesson_id: string;
+                        focus_prompt: string;
+                        warmup_tasks: string;
+                        student_questions: string;
+                        can_edit_focus: boolean;
+                        can_edit_questions: boolean;
+                        version: number;
+                        /** Format: date-time */
+                        updated_at: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    AgendaController_put: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    focus_prompt?: string;
+                    warmup_tasks?: string;
+                    student_questions?: string;
+                    version: number;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        lesson_id: string;
+                        focus_prompt: string;
+                        warmup_tasks: string;
+                        student_questions: string;
+                        can_edit_focus: boolean;
+                        can_edit_questions: boolean;
+                        version: number;
+                        /** Format: date-time */
+                        updated_at: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
     NotesController_get: {
         parameters: {
             query?: never;
@@ -4456,6 +4563,23 @@ export interface operations {
                         summary: string;
                         strengths: string;
                         improvements: string;
+                        error_items: {
+                            /** Format: uuid */
+                            id: string;
+                            sequence_no: number;
+                            /** @enum {string} */
+                            category: "pronunciation" | "grammar" | "vocabulary" | "fluency";
+                            learner_expression: string;
+                            corrected_expression: string;
+                            explanation: string;
+                        }[];
+                        takeaways: {
+                            /** Format: uuid */
+                            id: string;
+                            sequence_no: number;
+                            phrase: string;
+                            usage_note: string;
+                        }[];
                         version: number;
                         /** Format: date-time */
                         updated_at: string;
@@ -4491,6 +4615,21 @@ export interface operations {
                     strengths?: string;
                     /** @default  */
                     improvements?: string;
+                    /** @default [] */
+                    error_items?: {
+                        /** @enum {string} */
+                        category: "pronunciation" | "grammar" | "vocabulary" | "fluency";
+                        learner_expression: string;
+                        corrected_expression: string;
+                        /** @default  */
+                        explanation?: string;
+                    }[];
+                    /** @default [] */
+                    takeaways?: {
+                        phrase: string;
+                        /** @default  */
+                        usage_note?: string;
+                    }[];
                     version: number;
                 };
             };
@@ -4509,6 +4648,23 @@ export interface operations {
                         summary: string;
                         strengths: string;
                         improvements: string;
+                        error_items: {
+                            /** Format: uuid */
+                            id: string;
+                            sequence_no: number;
+                            /** @enum {string} */
+                            category: "pronunciation" | "grammar" | "vocabulary" | "fluency";
+                            learner_expression: string;
+                            corrected_expression: string;
+                            explanation: string;
+                        }[];
+                        takeaways: {
+                            /** Format: uuid */
+                            id: string;
+                            sequence_no: number;
+                            phrase: string;
+                            usage_note: string;
+                        }[];
                         version: number;
                         /** Format: date-time */
                         updated_at: string;
@@ -5346,6 +5502,8 @@ export interface operations {
                             lesson_id: string | null;
                             /** Format: uuid */
                             teacher_id: string;
+                            /** @enum {string|null} */
+                            focus_skill: "listening" | "speaking" | "reading" | "writing" | null;
                             title: string;
                             instructions: string;
                             /** Format: date-time */
@@ -5386,6 +5544,8 @@ export interface operations {
                     enrollment_id: string;
                     /** Format: uuid */
                     lesson_id?: string;
+                    /** @enum {string|null} */
+                    focus_skill?: "listening" | "speaking" | "reading" | "writing" | null;
                     title: string;
                     instructions: string;
                     /** Format: date-time */
@@ -5412,6 +5572,8 @@ export interface operations {
                         lesson_id: string | null;
                         /** Format: uuid */
                         teacher_id: string;
+                        /** @enum {string|null} */
+                        focus_skill: "listening" | "speaking" | "reading" | "writing" | null;
                         title: string;
                         instructions: string;
                         /** Format: date-time */
@@ -5461,6 +5623,8 @@ export interface operations {
                         lesson_id: string | null;
                         /** Format: uuid */
                         teacher_id: string;
+                        /** @enum {string|null} */
+                        focus_skill: "listening" | "speaking" | "reading" | "writing" | null;
                         title: string;
                         instructions: string;
                         /** Format: date-time */
@@ -6170,6 +6334,23 @@ export interface operations {
                                 summary: string;
                                 strengths: string;
                                 improvements: string;
+                                error_items: {
+                                    /** Format: uuid */
+                                    id: string;
+                                    sequence_no: number;
+                                    /** @enum {string} */
+                                    category: "pronunciation" | "grammar" | "vocabulary" | "fluency";
+                                    learner_expression: string;
+                                    corrected_expression: string;
+                                    explanation: string;
+                                }[];
+                                takeaways: {
+                                    /** Format: uuid */
+                                    id: string;
+                                    sequence_no: number;
+                                    phrase: string;
+                                    usage_note: string;
+                                }[];
                                 version: number;
                                 /** Format: date-time */
                                 updated_at: string;
@@ -6363,7 +6544,7 @@ export interface operations {
                             actor_id: string | null;
                             actor_display_name: string | null;
                             /** @enum {string} */
-                            action: "learning_goal.links_updated" | "learning_goal.evidence_recorded" | "learning_plan.created" | "learning_plan.updated" | "learning_plan.published" | "learning_plan.retired" | "learning_plan.stage_progress_updated" | "learning_plan.adapted" | "assessment.created" | "assessment.updated" | "assessment.published" | "assessment.correction_created" | "assignment.created" | "submission.updated" | "submission.reviewed" | "submission.revision_requested" | "submission.revision_cancelled" | "reassessment.created" | "reassessment.completed" | "reassessment.cancelled" | "lesson.booked" | "lesson.cancelled" | "lesson.completed" | "lesson.meeting_updated" | "lesson_note.updated" | "lesson_note.completed";
+                            action: "learning_goal.links_updated" | "learning_goal.evidence_recorded" | "learning_plan.created" | "learning_plan.updated" | "learning_plan.published" | "learning_plan.retired" | "learning_plan.stage_progress_updated" | "learning_plan.adapted" | "assessment.created" | "assessment.updated" | "assessment.published" | "assessment.correction_created" | "assignment.created" | "submission.updated" | "submission.reviewed" | "submission.revision_requested" | "submission.revision_cancelled" | "reassessment.created" | "reassessment.completed" | "reassessment.cancelled" | "lesson.booked" | "lesson.cancelled" | "lesson.completed" | "lesson.meeting_updated" | "lesson_agenda.updated" | "lesson_note.updated" | "lesson_note.completed";
                             /** @enum {string} */
                             entity_type: "lesson" | "learning_plan" | "assessment" | "assignment" | "submission";
                             /** Format: uuid */

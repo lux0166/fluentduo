@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { SqlClient } from '../../../shared/database/database';
+import { loadNoteAttachments } from './notes.repository';
 import type { LessonNote } from './notes.repository';
 
 interface TeachingProfile {
@@ -9,7 +10,7 @@ interface TeachingProfile {
   mentor_id: string;
   mentor_name: string;
 }
-interface RecentLesson extends LessonNote {
+interface RecentLesson extends Omit<LessonNote, 'error_items' | 'takeaways'> {
   id: string;
   starts_at: Date;
   ends_at: Date;
@@ -57,12 +58,20 @@ export class TeachingContextRepository {
         [enrollmentId],
       )
     ).rows;
+    const { errors, takeaways } = await loadNoteAttachments(
+      sql,
+      rows.map((row) => row.id),
+    );
     return rows.map(({ id, starts_at, ends_at, teacher_name, ...note }) => ({
       id,
       starts_at,
       ends_at,
       teacher_name,
-      note,
+      note: {
+        ...note,
+        error_items: errors.get(id) ?? [],
+        takeaways: takeaways.get(id) ?? [],
+      },
     }));
   }
 }

@@ -26,8 +26,10 @@ import {
 } from './dates';
 import { EnrollmentArea, loadTeachers } from './enrollments';
 import { AssignmentDetail } from './learning';
+import { skillNames } from './assessment-data';
 import { CompetencyProfile } from './competency-profile';
 import { ActivityGoals } from './activity-goals';
+import { LessonAgendaPanel } from './lesson-agenda';
 import { LessonNotes } from './lesson-notes';
 import { LessonFeedback } from './lesson-feedback';
 import type { User } from './api';
@@ -741,6 +743,7 @@ function LessonDetail({ user }: { user: User }) {
           )}
         </div>
       </section>
+      <LessonAgendaPanel lesson={lesson} revision={lesson.version} />
       <ActivityGoals kind="lesson" id={lesson.id} revision={lesson.version} />
       <LessonNotes key={id} lessonId={id} canEdit={false} revision={lesson.version} />
       {(user.id === lesson.student_id || user.roles.includes('admin')) && (
@@ -936,7 +939,10 @@ function StudentAssignments({ enrollment }: { enrollment: Enrollment }) {
                 </span>
                 <span className="row-copy">
                   <strong>{assignment.title}</strong>
-                  <span>{assignmentDeadline(assignment)}</span>
+                  <span>
+                    {assignmentDeadline(assignment)}
+                    {assignment.focus_skill ? ' · ' + skillNames[assignment.focus_skill] : ''}
+                  </span>
                 </span>
                 <AssignmentState assignment={assignment} />
                 <IconChevronRight size={19} aria-hidden="true" />

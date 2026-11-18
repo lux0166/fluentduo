@@ -10922,6 +10922,248 @@
         ]
       }
     },
+    "/api/v1/lessons/{id}/agenda": {
+      "get": {
+        "operationId": "AgendaController_get",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "lesson_id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "focus_prompt": {
+                      "type": "string"
+                    },
+                    "warmup_tasks": {
+                      "type": "string"
+                    },
+                    "student_questions": {
+                      "type": "string"
+                    },
+                    "can_edit_focus": {
+                      "type": "boolean"
+                    },
+                    "can_edit_questions": {
+                      "type": "boolean"
+                    },
+                    "version": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "updated_at": {
+                      "nullable": true,
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                    }
+                  },
+                  "required": [
+                    "lesson_id",
+                    "focus_prompt",
+                    "warmup_tasks",
+                    "student_questions",
+                    "can_edit_focus",
+                    "can_edit_questions",
+                    "version",
+                    "updated_at"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "429": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "Learning agendas"
+        ]
+      },
+      "put": {
+        "operationId": "AgendaController_put",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 64,
+              "maxLength": 64
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "focus_prompt": {
+                    "type": "string",
+                    "maxLength": 2000
+                  },
+                  "warmup_tasks": {
+                    "type": "string",
+                    "maxLength": 2000
+                  },
+                  "student_questions": {
+                    "type": "string",
+                    "maxLength": 2000
+                  },
+                  "version": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 2147483647
+                  }
+                },
+                "required": [
+                  "version"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "lesson_id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "focus_prompt": {
+                      "type": "string"
+                    },
+                    "warmup_tasks": {
+                      "type": "string"
+                    },
+                    "student_questions": {
+                      "type": "string"
+                    },
+                    "can_edit_focus": {
+                      "type": "boolean"
+                    },
+                    "can_edit_questions": {
+                      "type": "boolean"
+                    },
+                    "version": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "updated_at": {
+                      "nullable": true,
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                    }
+                  },
+                  "required": [
+                    "lesson_id",
+                    "focus_prompt",
+                    "warmup_tasks",
+                    "student_questions",
+                    "can_edit_focus",
+                    "can_edit_questions",
+                    "version",
+                    "updated_at"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "429": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "Learning agendas"
+        ]
+      }
+    },
     "/api/v1/lessons/{id}/notes": {
       "get": {
         "operationId": "NotesController_get",
@@ -10953,6 +11195,86 @@
                     "improvements": {
                       "type": "string"
                     },
+                    "error_items": {
+                      "maxItems": 20,
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "sequence_no": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "exclusiveMinimum": true,
+                            "maximum": 9007199254740991
+                          },
+                          "category": {
+                            "type": "string",
+                            "enum": [
+                              "pronunciation",
+                              "grammar",
+                              "vocabulary",
+                              "fluency"
+                            ]
+                          },
+                          "learner_expression": {
+                            "type": "string"
+                          },
+                          "corrected_expression": {
+                            "type": "string"
+                          },
+                          "explanation": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "sequence_no",
+                          "category",
+                          "learner_expression",
+                          "corrected_expression",
+                          "explanation"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "takeaways": {
+                      "maxItems": 20,
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "sequence_no": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "exclusiveMinimum": true,
+                            "maximum": 9007199254740991
+                          },
+                          "phrase": {
+                            "type": "string"
+                          },
+                          "usage_note": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "sequence_no",
+                          "phrase",
+                          "usage_note"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
                     "version": {
                       "type": "integer",
                       "minimum": 1,
@@ -10970,6 +11292,8 @@
                     "summary",
                     "strengths",
                     "improvements",
+                    "error_items",
+                    "takeaways",
                     "version",
                     "updated_at"
                   ],
@@ -11054,6 +11378,70 @@
                     "type": "string",
                     "maxLength": 5000
                   },
+                  "error_items": {
+                    "default": [],
+                    "maxItems": 20,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "category": {
+                          "type": "string",
+                          "enum": [
+                            "pronunciation",
+                            "grammar",
+                            "vocabulary",
+                            "fluency"
+                          ]
+                        },
+                        "learner_expression": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 1000
+                        },
+                        "corrected_expression": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 1000
+                        },
+                        "explanation": {
+                          "default": "",
+                          "type": "string",
+                          "maxLength": 2000
+                        }
+                      },
+                      "required": [
+                        "category",
+                        "learner_expression",
+                        "corrected_expression"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "takeaways": {
+                    "default": [],
+                    "maxItems": 20,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "phrase": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 1000
+                        },
+                        "usage_note": {
+                          "default": "",
+                          "type": "string",
+                          "maxLength": 2000
+                        }
+                      },
+                      "required": [
+                        "phrase"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
                   "version": {
                     "type": "integer",
                     "minimum": 0,
@@ -11096,6 +11484,86 @@
                     "improvements": {
                       "type": "string"
                     },
+                    "error_items": {
+                      "maxItems": 20,
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "sequence_no": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "exclusiveMinimum": true,
+                            "maximum": 9007199254740991
+                          },
+                          "category": {
+                            "type": "string",
+                            "enum": [
+                              "pronunciation",
+                              "grammar",
+                              "vocabulary",
+                              "fluency"
+                            ]
+                          },
+                          "learner_expression": {
+                            "type": "string"
+                          },
+                          "corrected_expression": {
+                            "type": "string"
+                          },
+                          "explanation": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "sequence_no",
+                          "category",
+                          "learner_expression",
+                          "corrected_expression",
+                          "explanation"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "takeaways": {
+                      "maxItems": 20,
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "sequence_no": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "exclusiveMinimum": true,
+                            "maximum": 9007199254740991
+                          },
+                          "phrase": {
+                            "type": "string"
+                          },
+                          "usage_note": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "sequence_no",
+                          "phrase",
+                          "usage_note"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
                     "version": {
                       "type": "integer",
                       "minimum": 1,
@@ -11113,6 +11581,8 @@
                     "summary",
                     "strengths",
                     "improvements",
+                    "error_items",
+                    "takeaways",
                     "version",
                     "updated_at"
                   ],
@@ -13750,6 +14220,16 @@
                     "format": "uuid",
                     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                   },
+                  "focus_skill": {
+                    "nullable": true,
+                    "type": "string",
+                    "enum": [
+                      "listening",
+                      "speaking",
+                      "reading",
+                      "writing"
+                    ]
+                  },
                   "title": {
                     "type": "string",
                     "minLength": 1,
@@ -13821,6 +14301,16 @@
                       "format": "uuid",
                       "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                     },
+                    "focus_skill": {
+                      "nullable": true,
+                      "type": "string",
+                      "enum": [
+                        "listening",
+                        "speaking",
+                        "reading",
+                        "writing"
+                      ]
+                    },
                     "title": {
                       "type": "string"
                     },
@@ -13850,6 +14340,7 @@
                     "enrollment_id",
                     "lesson_id",
                     "teacher_id",
+                    "focus_skill",
                     "title",
                     "instructions",
                     "due_at",
@@ -13984,6 +14475,16 @@
                             "format": "uuid",
                             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                           },
+                          "focus_skill": {
+                            "nullable": true,
+                            "type": "string",
+                            "enum": [
+                              "listening",
+                              "speaking",
+                              "reading",
+                              "writing"
+                            ]
+                          },
                           "title": {
                             "type": "string"
                           },
@@ -14013,6 +14514,7 @@
                           "enrollment_id",
                           "lesson_id",
                           "teacher_id",
+                          "focus_skill",
                           "title",
                           "instructions",
                           "due_at",
@@ -14125,6 +14627,16 @@
                       "format": "uuid",
                       "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                     },
+                    "focus_skill": {
+                      "nullable": true,
+                      "type": "string",
+                      "enum": [
+                        "listening",
+                        "speaking",
+                        "reading",
+                        "writing"
+                      ]
+                    },
                     "title": {
                       "type": "string"
                     },
@@ -14154,6 +14666,7 @@
                     "enrollment_id",
                     "lesson_id",
                     "teacher_id",
+                    "focus_skill",
                     "title",
                     "instructions",
                     "due_at",
@@ -16411,6 +16924,86 @@
                               "improvements": {
                                 "type": "string"
                               },
+                              "error_items": {
+                                "maxItems": 20,
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "id": {
+                                      "type": "string",
+                                      "format": "uuid",
+                                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                    },
+                                    "sequence_no": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "exclusiveMinimum": true,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "category": {
+                                      "type": "string",
+                                      "enum": [
+                                        "pronunciation",
+                                        "grammar",
+                                        "vocabulary",
+                                        "fluency"
+                                      ]
+                                    },
+                                    "learner_expression": {
+                                      "type": "string"
+                                    },
+                                    "corrected_expression": {
+                                      "type": "string"
+                                    },
+                                    "explanation": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "id",
+                                    "sequence_no",
+                                    "category",
+                                    "learner_expression",
+                                    "corrected_expression",
+                                    "explanation"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              },
+                              "takeaways": {
+                                "maxItems": 20,
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "id": {
+                                      "type": "string",
+                                      "format": "uuid",
+                                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                    },
+                                    "sequence_no": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "exclusiveMinimum": true,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "phrase": {
+                                      "type": "string"
+                                    },
+                                    "usage_note": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "id",
+                                    "sequence_no",
+                                    "phrase",
+                                    "usage_note"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              },
                               "version": {
                                 "type": "integer",
                                 "minimum": 1,
@@ -16428,6 +17021,8 @@
                               "summary",
                               "strengths",
                               "improvements",
+                              "error_items",
+                              "takeaways",
                               "version",
                               "updated_at"
                             ],
@@ -17056,6 +17651,7 @@
                               "lesson.cancelled",
                               "lesson.completed",
                               "lesson.meeting_updated",
+                              "lesson_agenda.updated",
                               "lesson_note.updated",
                               "lesson_note.completed"
                             ]
