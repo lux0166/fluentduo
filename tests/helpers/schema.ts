@@ -1,4 +1,19 @@
-// Expected public tables after migration 0016. Views such as credit_entries are excluded.
+import { readdirSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+const migrationsDirectory = resolve('database/migrations');
+
+export const expectedMigrationFiles = readdirSync(migrationsDirectory)
+  .filter((name) => /^\d{4}_[a-z0-9_]+\.sql$/.test(name))
+  .sort();
+
+export const expectedMigrationCount = expectedMigrationFiles.length;
+
+export const expectedPostV5MigrationFiles = expectedMigrationFiles.filter(
+  (name) => !/^000[1-5]_/.test(name),
+);
+
+// Expected public tables across all current database migrations. Views such as credit_entries are excluded.
 export const expectedPublicTables = [
   'learning_item_lineage',
   'learning_plan_adaptations',

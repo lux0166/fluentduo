@@ -6,7 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { test } from 'node:test';
 import { Client, DatabaseError } from 'pg';
 import { migrate } from '../../database/migration-runner';
-import { expectedPublicTables } from '../helpers/schema';
+import { expectedPostV5MigrationFiles, expectedPublicTables } from '../helpers/schema';
 
 const sqlCode = (code: string) => (error: unknown) =>
   error instanceof DatabaseError && error.code === code;
@@ -281,19 +281,7 @@ test('v5 to 3NF upgrade is lossless, rolls back bad legacy data and enforces nor
       5,
     );
     await db.query('UPDATE credit_entries SET available_delta=5 WHERE id=$1', [ids.grant]);
-    assert.deepEqual(await migrate(target.href), [
-      '0006_normalize_business_facts.sql',
-      '0007_learning_extensions.sql',
-      '0008_admissions.sql',
-      '0009_guard_credit_settlement.sql',
-      '0010_idempotency_retention.sql',
-      '0011_goal_evidence.sql',
-      '0012_learning_cycles.sql',
-      '0013_onboarding_gate.sql',
-      '0014_lesson_mastery_loop.sql',
-      '0015_adaptive_mastery_plans.sql',
-      '0016_reschedule_and_cadence.sql',
-    ]);
+    assert.deepEqual(await migrate(target.href), expectedPostV5MigrationFiles);
     assert.deepEqual(
       await snapshot(db, true),
       before,

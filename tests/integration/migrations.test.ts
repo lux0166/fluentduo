@@ -5,6 +5,7 @@ import { resolve } from 'node:path';
 import { test } from 'node:test';
 import { Client } from 'pg';
 import { migrate } from '../../database/migration-runner';
+import { expectedMigrationCount } from '../helpers/schema';
 
 test('concurrent migration runners apply once; failed migration rolls back and applied checksum is immutable', async () => {
   const adminUrl = process.env.RESTORE_ADMIN_DATABASE_URL ?? process.env.TEST_ADMIN_DATABASE_URL;
@@ -26,7 +27,7 @@ test('concurrent migration runners apply once; failed migration rolls back and a
     const applied = await Promise.all([migrate(target.href), migrate(target.href)]);
     assert.deepEqual(
       applied.map((a) => a.length).sort((a, b) => a - b),
-      [0, 16],
+      [0, expectedMigrationCount],
     );
     assert.deepEqual(await migrate(target.href), []);
     await mkdir(directory, { recursive: true });
@@ -49,7 +50,7 @@ test('concurrent migration runners apply once; failed migration rolls back and a
       assert.equal(
         (await check.query<{ n: number }>('SELECT COUNT(*)::int AS n FROM schema_migrations'))
           .rows[0]?.n,
-        16,
+        expectedMigrationCount,
       );
     } finally {
       await check.end();

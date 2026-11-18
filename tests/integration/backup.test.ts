@@ -5,7 +5,7 @@ import { resolve } from 'node:path';
 import { test } from 'node:test';
 import { Client } from 'pg';
 import { createBackup, restoreBackup } from '../../infra/backup/backup';
-import { expectedPublicTables } from '../helpers/schema';
+import { expectedMigrationCount, expectedPublicTables } from '../helpers/schema';
 
 test('encrypted PostgreSQL backup authenticates before restore and restores counts, migrations and ledger', async () => {
   const source = process.env.TEST_MIGRATOR_DATABASE_URL;
@@ -45,7 +45,7 @@ test('encrypted PostgreSQL backup authenticates before restore and restores coun
     const backup = await createBackup({ connectionString: source, destination: file, key, pgBin });
     assert.ok(backup.bytes > 36);
     assert.deepEqual(Object.keys(backup.verification.tables).sort(), expectedPublicTables);
-    assert.equal(backup.verification.migrations.length, 16);
+    assert.equal(backup.verification.migrations.length, expectedMigrationCount);
     const encrypted = await readFile(file);
     assert.notEqual(encrypted.subarray(0, 5).toString(), 'PGDMP');
     const invalid = new URL(target);

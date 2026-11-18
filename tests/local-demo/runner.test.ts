@@ -14,6 +14,7 @@ import {
   verifyRun,
   secureGet,
 } from '../../scripts/local-demo/runtime';
+import { expectedMigrationCount } from '../helpers/schema';
 
 test('a real-clock HTTPS preview preserves state on restart, refuses altered snapshots and cleans its own failed services', async () => {
   const run = await prepareRun('preview', process.env),
@@ -27,7 +28,7 @@ test('a real-clock HTTPS preview preserves state on restart, refuses altered sna
   await db.connect();
   let active: Awaited<ReturnType<typeof startRun>> | undefined;
   try {
-    assert.equal(run.migrations.length, 16);
+    assert.equal(run.migrations.length, expectedMigrationCount);
     assert.equal(run.clockFile, null);
     assert.equal(run.state, 'prepared');
     active = await startRun(run, process.env);

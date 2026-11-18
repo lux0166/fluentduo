@@ -23,6 +23,10 @@ import {
   DAY_MS,
   LATE_NOTICE_MS,
   MAX_BOOKING_DAYS,
+  MAX_STUDENT_RESCHEDULES,
+  SERIES_MAX_WEEKS,
+  SERIES_MIN_WEEKS,
+  SERIES_WEEK_OPTIONS,
   dateKey,
   dayWithWeekday,
   fullDay,
@@ -377,7 +381,7 @@ function Booking({
   const [params, setParams] = useSearchParams();
   const teacherId = params.get('giao-vien') ?? enrollment.mentor_id;
   const [mode, setMode] = useState<'single' | 'weekly'>('single');
-  const [seriesWeeks, setSeriesWeeks] = useState<number>(4);
+  const [seriesWeeks, setSeriesWeeks] = useState<number>(SERIES_MAX_WEEKS);
   const [start, setStart] = useState(weekStart);
   const [day, setDay] = useState(dateKey);
   const [slot, setSlot] = useState<Slot>();
@@ -503,7 +507,7 @@ function Booking({
                   setMode('weekly');
                 }}
               >
-                Lặp hàng tuần (2–4 tuần)
+                Lặp hàng tuần ({SERIES_MIN_WEEKS}–{SERIES_MAX_WEEKS} tuần)
               </button>
             </div>
             {mode === 'weekly' && (
@@ -517,9 +521,11 @@ function Booking({
                       setSeriesWeeks(Number(event.target.value));
                     }}
                   >
-                    <option value="2">2 tuần</option>
-                    <option value="3">3 tuần</option>
-                    <option value="4">4 tuần</option>
+                    {SERIES_WEEK_OPTIONS.map((weeks) => (
+                      <option key={weeks} value={String(weeks)}>
+                        {weeks} tuần
+                      </option>
+                    ))}
                   </select>
                 </Field>
               </div>
@@ -630,10 +636,10 @@ function Booking({
               >
                 Buổi đánh giá đầu vào cần đặt với giáo viên phụ trách lộ trình.
               </Empty>
-            ) : slots.result.data.credits.available < (mode === 'weekly' ? 2 : 1) ? (
+            ) : slots.result.data.credits.available < (mode === 'weekly' ? SERIES_MIN_WEEKS : 1) ? (
               <Empty>
                 {mode === 'weekly'
-                  ? 'Cần ít nhất 2 buổi còn lại để đặt lịch lặp hàng tuần.'
+                  ? `Cần ít nhất ${SERIES_MIN_WEEKS} buổi còn lại để đặt lịch lặp hàng tuần.`
                   : 'Bạn đã hết số buổi có thể đặt. Hãy liên hệ quản trị để kiểm tra gói học.'}
               </Empty>
             ) : slots.result.data.times.length === 0 ? (
@@ -789,10 +795,12 @@ function Booking({
               );
             })}
           </div>
-          {selectedSeriesItems.length < 2 && (
-            <Notice error>Chọn ít nhất 2 tuần còn trống để tạo chuỗi lịch hàng tuần.</Notice>
+          {selectedSeriesItems.length < SERIES_MIN_WEEKS && (
+            <Notice error>
+              Chọn ít nhất {SERIES_MIN_WEEKS} tuần còn trống để tạo chuỗi lịch hàng tuần.
+            </Notice>
           )}
-          {selectedSeriesItems.length >= 2 &&
+          {selectedSeriesItems.length >= SERIES_MIN_WEEKS &&
             seriesPreview.credits_available < selectedSeriesItems.length && (
               <Notice error>Số buổi còn lại không đủ cho số tuần đã chọn.</Notice>
             )}
@@ -811,7 +819,7 @@ function Booking({
               className="button primary"
               disabled={
                 action.busy ||
-                selectedSeriesItems.length < 2 ||
+                selectedSeriesItems.length < SERIES_MIN_WEEKS ||
                 seriesPreview.credits_available < selectedSeriesItems.length
               }
               onClick={() =>
@@ -1149,7 +1157,7 @@ function LessonDetail({ user }: { user: User }) {
   const canReschedule =
     remaining > 0 &&
     lesson.status === 'scheduled' &&
-    (isStaff || (remaining >= LATE_NOTICE_MS && lesson.reschedule_count < 2));
+    (isStaff || (remaining >= LATE_NOTICE_MS && lesson.reschedule_count < MAX_STUDENT_RESCHEDULES));
   return (
     <>
       <TextLink to={'/student/lich-hoc?' + params.toString()}>Về lịch học</TextLink>
@@ -1168,7 +1176,9 @@ function LessonDetail({ user }: { user: User }) {
         <LessonRow lesson={lesson} name="Tiếng Anh 1–1">
           {lesson.lesson_kind === 'diagnostic' && <span className="pill">Đánh giá đầu vào</span>}
           {lesson.reschedule_count > 0 && (
-            <span className="pill">Đã đổi lịch ({lesson.reschedule_count}/2)</span>
+            <span className="pill">
+              Đã đổi lịch ({lesson.reschedule_count}/{MAX_STUDENT_RESCHEDULES})
+            </span>
           )}
           {lesson.series_id && <span className="pill">Lịch hàng tuần</span>}
         </LessonRow>
@@ -1230,13 +1240,15 @@ function LessonDetail({ user }: { user: User }) {
         {lesson.status === 'scheduled' &&
           remaining > 0 &&
           !isStaff &&
-          lesson.reschedule_count >= 2 && (
-            <p className="muted">Đã đạt giới hạn đổi giờ tối đa (2 lần) cho chuỗi buổi học này.</p>
+          lesson.reschedule_count >= MAX_STUDENT_RESCHEDULES && (
+            <p className="muted">
+              Đã đạt giới hạn đổi giờ tối đa ({MAX_STUDENT_RESCHEDULES} lần) cho chuỗi buổi học này.
+            </p>
           )}
         {lesson.status === 'scheduled' &&
           remaining > 0 &&
           !isStaff &&
-          lesson.reschedule_count < 2 &&
+          lesson.reschedule_count < MAX_STUDENT_RESCHEDULES &&
           remaining < LATE_NOTICE_MS && (
             <p className="muted">
               Cần đổi giờ trước giờ bắt đầu ít nhất 12 giờ. Bạn vẫn có thể hủy buổi học nếu cần.
