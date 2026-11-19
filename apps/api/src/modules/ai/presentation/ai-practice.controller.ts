@@ -1,0 +1,113 @@
+import {
+  Body,
+  Controller,
+  Get,
+  Headers,
+  HttpCode,
+  Inject,
+  Param,
+  Post,
+  Query,
+  Req,
+  Res,
+} from '@nestjs/common';
+import { ApiCookieAuth, ApiTags } from '@nestjs/swagger';
+import type { Response } from 'express';
+import { ApiInput, ApiOutput, ApiQueryInput, id, parse } from '../../../bootstrap/input';
+import { actorFrom } from '../../../shared/authorization/actor';
+import type { AuthRequest } from '../../../shared/authorization/actor';
+import { Idempotent } from '../../../shared/http/idempotent.decorator';
+import {
+  createPracticeAttemptInput,
+  createPracticeSessionInput,
+  listPracticeSessionsQuery,
+  practiceAttemptSubmitOutput,
+  practiceRecommendationsOutput,
+  practiceRecommendationsQuery,
+  practiceSessionListOutput,
+  practiceSessionOutput,
+} from '../ai-practice.dto';
+import { AiPracticeService } from '../application/ai-practice.service';
+
+@ApiTags('AI self-practice')
+@ApiCookieAuth()
+@Controller('ai-practice')
+export class AiPracticeController {
+  constructor(@Inject(AiPracticeService) private readonly practice: AiPracticeService) {}
+
+  @Get('recommendations')
+  @ApiQueryInput(practiceRecommendationsQuery)
+  @ApiOutput(practiceRecommendationsOutput)
+  recommendations(@Req() req: AuthRequest, @Query() query: unknown) {
+    const parsed = parse(practiceRecommendationsQuery, query);
+    return this.practice.getRecommendations(actorFrom(req), parsed.enrollment_id);
+  }
+
+  @Post('sessions')
+  @Idempotent()
+  @ApiInput(createPracticeSessionInput)
+  @ApiOutput(practiceSessionOutput, 201)
+  async createSession(
+    @Req() req: AuthRequest,
+    @Body() body: unknown,
+    @Headers('idempotency-key') key: unknown,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const result = await this.practice.createSession(
+      actorFrom(req),
+      parse(createPracticeSessionInput, body),
+      key,
+    );
+    response.status(result.status);
+    return result.body;
+  }
+
+  @Get('sessions')
+  @ApiQueryInput(listPracticeSessionsQuery)
+  @ApiOutput(practiceSessionListOutput)
+  listSessions(@Req() req: AuthRequest, @Query() query: unknown) {
+    return this.practice.listSessions(actorFrom(req), parse(listPracticeSessionsQuery, query));
+  }
+
+  @Get('sessions/:id')
+  @ApiOutput(practiceSessionOutput)
+  getSession(@Req() req: AuthRequest, @Param('id') sessionId: string) {
+    return this.practice.getSession(actorFrom(req), parse(id, sessionId));
+  }
+
+  @Post('sessions/:id/attempts')
+  @Idempotent()
+  @ApiInput(createPracticeAttemptInput)
+  @ApiOutput(practiceAttemptSubmitOutput, 201)
+  async submitAttempt(
+    @Req() req: AuthRequest,
+    @Param('id') sessionId: string,
+    @Body() body: unknown,
+    @Headers('idempotency-key') key: unknown,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const result = await this.practice.submitAttempt(
+      actorFrom(req),
+      parse(id, sessionId),
+      parse(createPracticeAttemptInput, body),
+      key,
+    );
+    response.status(result.status);
+    return result.body;
+  }
+
+  @Post('sessions/:id/complete')
+  @Idempotent()
+  @HttpCode(200)
+  @ApiOutput(practiceSessionOutput, 200)
+  async completeSession(
+    @Req() req: AuthRequest,
+    @Param('id') sessionId: string,
+    @Headers('idempotency-key') key: unknown,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const result = await this.practice.completeSession(actorFrom(req), parse(id, sessionId), key);
+    response.status(result.status);
+    return result.body;
+  }
+}

@@ -953,12 +953,32 @@ form {
   .nav-dock[data-role='teacher'] {
     justify-self: center;
   }
+  .nav-dock[data-role='student'] {
+    gap: 2px;
+  }
   .nav-dock[data-role='student'] a {
-    padding-inline: 9px;
+    padding-inline: 8px;
+    gap: 5px;
+    font-size: 0.78rem;
+  }
+  .shell-header[data-role='student'] .brand-logo {
+    width: 120px;
   }
   .shell-header[data-role='admin'] .nav-dock a,
   .nav-dock[data-role='teacher'] a {
     padding-inline: 10px;
+  }
+}
+@media (min-width: 801px) and (max-width: 940px) {
+  .shell-header[data-role='student'] .brand-logo {
+    width: 108px;
+  }
+  .nav-dock[data-role='student'] a {
+    flex-direction: column;
+    gap: 2px;
+    padding: 5px 7px;
+    font-size: 0.71rem;
+    line-height: 1.2;
   }
 }
 @media (max-width: 600px) {
@@ -1061,12 +1081,16 @@ form {
     font-size: 0.72rem;
     padding-inline: 11px;
   }
-  .nav-dock[data-role='student'],
   .nav-dock[data-role='teacher'],
   .nav-dock[data-role='admin'] {
     width: calc(100% - 24px);
   }
-  .nav-dock[data-role='student'] a,
+  .nav-dock[data-role='student'] {
+    width: calc(100% - 12px);
+    max-width: calc(100% - 12px);
+    padding: 4px;
+    gap: 2px;
+  }
   .nav-dock[data-role='teacher'] a,
   .nav-dock[data-role='admin'] a {
     min-width: 0;
@@ -1074,14 +1098,23 @@ form {
     padding-inline: 4px;
   }
   .nav-dock[data-role='student'] a {
-    padding-inline: 3px;
+    flex: 1 1 0;
+    min-width: 44px;
+    flex-direction: column;
+    gap: 2px;
+    min-height: 48px;
+    padding: 5px 2px;
+    align-self: stretch;
+    font-size: 0.68rem;
   }
   .nav-dock[data-role='student'] a span,
   .nav-dock[data-role='teacher'] a span,
   .nav-dock[data-role='admin'] a span {
     white-space: normal;
     text-align: center;
-    line-height: 1.3;
+    line-height: 1.25;
+    overflow-wrap: normal;
+    word-break: normal;
   }
   .hero-grid,
   .work-grid {
@@ -1147,6 +1180,12 @@ form {
     padding: 6px 5px;
     align-self: stretch;
     font-size: 0.72rem;
+  }
+  .nav-dock[data-role='student'] a {
+    min-width: 44px;
+    gap: 2px;
+    padding: 5px 2px;
+    font-size: 0.66rem;
   }
   .task-link,
   .lesson-row {

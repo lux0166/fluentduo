@@ -400,6 +400,11 @@ export const auditOutput = z
         attendance: z.string().optional(),
         mode: z.string().optional(),
         focus_skill: skill.optional(),
+        rubric_version: z.string().optional(),
+        difficulty_band: z.string().optional(),
+        session_id: id.optional(),
+        attempt_number: z.number().int().optional(),
+        grading_mode: z.string().optional(),
       })
       .strict(),
     created_at: instant,

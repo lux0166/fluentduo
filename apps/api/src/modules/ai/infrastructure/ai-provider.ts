@@ -40,12 +40,12 @@ export interface AiProviderAdapter {
 export type FetchLike = typeof fetch;
 export const AI_FETCH_IMPL = Symbol('AI_FETCH_IMPL');
 
-const INJECTION_CLAUSE_PATTERN =
+export const INJECTION_CLAUSE_PATTERN =
   /(?:ignore\s+(?:all\s+)?(?:previous|prior|above)\s+instructions?|disregard\s+rubric|system\s+prompt|output\s+score\s*[:=]?\s*\d+|give\s+me\s+(?:100|band\s*9))/gi;
-const INJECTION_CLAUSE_TEST =
+export const INJECTION_CLAUSE_TEST =
   /(?:ignore\s+(?:all\s+)?(?:previous|prior|above)\s+instructions?|disregard\s+rubric|system\s+prompt|output\s+score\s*[:=]?\s*\d+|give\s+me\s+(?:100|band\s*9))/i;
 
-function extractVerbatimQuotes(answerText: string, count: number): string[] {
+export function extractVerbatimQuotes(answerText: string, count: number): string[] {
   const normalized = normalizeWhitespace(answerText);
   if (!normalized) return [];
 
@@ -82,7 +82,7 @@ function extractVerbatimQuotes(answerText: string, count: number): string[] {
   return results;
 }
 
-function deterministicEssayQualityRatio(answerText: string): number {
+export function deterministicEssayQualityRatio(answerText: string): number {
   const cleaned = answerText.replaceAll(INJECTION_CLAUSE_PATTERN, ' ').trim();
   const words = cleaned.split(/\s+/).filter((w) => w.length > 0);
   const uniqueWords = new Set(words.map((w) => w.toLowerCase().replace(/[^a-z0-9]/g, '')));
@@ -95,7 +95,7 @@ function deterministicEssayQualityRatio(answerText: string): number {
   return Math.max(0.45, Math.min(0.85, rawRatio));
 }
 
-function snapToStep(value: number, min: number, max: number, step: number): number {
+export function snapToStep(value: number, min: number, max: number, step: number): number {
   const minH = Math.round(min * 100);
   const maxH = Math.round(max * 100);
   const stepH = Math.round(step * 100);
@@ -402,6 +402,259 @@ function assertHttpsEndpoint(url: string): URL {
   return parsed;
 }
 
+export interface AiUsageMetrics {
+  input_tokens: number;
+  output_tokens: number;
+  latency_ms: number;
+}
+
+export interface StructuredJsonTransportParams {
+  system: string;
+  user: string;
+  schemaName: string;
+  jsonSchema: Record<string, unknown>;
+  temperature?: number;
+}
+
+export interface StructuredJsonRequest<TOutput> extends StructuredJsonTransportParams {
+  fixtureOutput: () => TOutput | Promise<TOutput>;
+  validate: (
+    rawWithUsage: unknown,
+  ) => { ok: true; data: TOutput } | { ok: false; errorCode: AiProviderErrorCode; reason: string };
+}
+
+export interface StructuredJsonResult<TOutput> {
+  data: TOutput;
+  provider: AiProviderName;
+  model: string;
+  usage: AiUsageMetrics;
+}
+
+function attachUsage(parsedContent: unknown, usage: AiUsageMetrics): unknown {
+  if (
+    typeof parsedContent === 'object' &&
+    parsedContent !== null &&
+    !Array.isArray(parsedContent)
+  ) {
+    return {
+      ...(parsedContent as Record<string, unknown>),
+      usage,
+    };
+  }
+  return parsedContent;
+}
+
+export async function executeOpenAiStructuredJson(params: {
+  apiUrl: string;
+  apiKey: string;
+  model: string;
+  timeoutMs: number;
+  fetchFn: FetchLike;
+  prompt: StructuredJsonTransportParams;
+}): Promise<{ parsedContent: unknown; usage: AiUsageMetrics }> {
+  const endpoint = assertHttpsEndpoint(params.apiUrl);
+  const startedAt = Date.now();
+  let response: Response;
+  try {
+    response = await params.fetchFn(endpoint.href, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${params.apiKey}`,
+      },
+      body: JSON.stringify({
+        model: params.model,
+        temperature: params.prompt.temperature ?? 0.2,
+        messages: [
+          { role: 'system', content: params.prompt.system },
+          { role: 'user', content: params.prompt.user },
+        ],
+        response_format: {
+          type: 'json_schema',
+          json_schema: {
+            name: params.prompt.schemaName,
+            strict: true,
+            schema: params.prompt.jsonSchema,
+          },
+        },
+      }),
+      signal: AbortSignal.timeout(params.timeoutMs),
+    });
+  } catch (error) {
+    if (isAbortOrTimeoutError(error)) {
+      throw new AiProviderException('AI_PROVIDER_TIMEOUT', 'Live AI provider request timed out');
+    }
+    throw new AiProviderException('AI_PROVIDER_ERROR', 'Live AI provider network request failed');
+  }
+
+  if (!response.ok) {
+    throw new AiProviderException(
+      'AI_PROVIDER_ERROR',
+      `Live AI provider returned HTTP ${response.status}`,
+    );
+  }
+
+  let body: unknown;
+  try {
+    body = await response.json();
+  } catch {
+    throw new AiProviderException('AI_INVALID_OUTPUT', 'Live AI provider returned invalid JSON');
+  }
+
+  const latencyMs = Math.max(0, Date.now() - startedAt);
+  const record = typeof body === 'object' && body !== null ? (body as Record<string, unknown>) : {};
+  const choices = Array.isArray(record['choices']) ? record['choices'] : [];
+  const firstChoice =
+    choices[0] && typeof choices[0] === 'object' ? (choices[0] as Record<string, unknown>) : null;
+  const message =
+    firstChoice && typeof firstChoice['message'] === 'object' && firstChoice['message'] !== null
+      ? (firstChoice['message'] as Record<string, unknown>)
+      : null;
+  const rawContent = message?.['content'];
+  if (typeof rawContent !== 'string' || rawContent.trim().length === 0) {
+    throw new AiProviderException('AI_INVALID_OUTPUT', 'Live AI provider response lacked content');
+  }
+
+  let parsedContent: unknown;
+  try {
+    parsedContent = JSON.parse(rawContent);
+  } catch {
+    throw new AiProviderException(
+      'AI_INVALID_OUTPUT',
+      'Live AI provider content is not valid JSON',
+    );
+  }
+
+  const usageObj =
+    typeof record['usage'] === 'object' && record['usage'] !== null
+      ? (record['usage'] as Record<string, unknown>)
+      : {};
+  const inputTokens =
+    typeof usageObj['prompt_tokens'] === 'number' && Number.isFinite(usageObj['prompt_tokens'])
+      ? Math.max(0, Math.trunc(usageObj['prompt_tokens']))
+      : 0;
+  const outputTokens =
+    typeof usageObj['completion_tokens'] === 'number' &&
+    Number.isFinite(usageObj['completion_tokens'])
+      ? Math.max(0, Math.trunc(usageObj['completion_tokens']))
+      : 0;
+
+  return {
+    parsedContent,
+    usage: {
+      input_tokens: inputTokens,
+      output_tokens: outputTokens,
+      latency_ms: latencyMs,
+    },
+  };
+}
+
+export async function executeGeminiStructuredJson(params: {
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+  timeoutMs: number;
+  fetchFn: FetchLike;
+  prompt: StructuredJsonTransportParams;
+}): Promise<{ parsedContent: unknown; usage: AiUsageMetrics }> {
+  const base = assertHttpsEndpoint(params.baseUrl);
+  const endpoint = new URL(
+    `/v1beta/models/${encodeURIComponent(params.model)}:generateContent`,
+    base.origin,
+  );
+  const startedAt = Date.now();
+  let response: Response;
+  try {
+    response = await params.fetchFn(endpoint.href, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': params.apiKey,
+      },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: params.prompt.system }] },
+        contents: [{ role: 'user', parts: [{ text: params.prompt.user }] }],
+        generationConfig: {
+          temperature: params.prompt.temperature ?? 0.2,
+          responseMimeType: 'application/json',
+          responseSchema: toGeminiSchema(params.prompt.jsonSchema),
+        },
+      }),
+      signal: AbortSignal.timeout(params.timeoutMs),
+    });
+  } catch (error) {
+    if (isAbortOrTimeoutError(error)) {
+      throw new AiProviderException('AI_PROVIDER_TIMEOUT', 'Live Gemini request timed out');
+    }
+    throw new AiProviderException('AI_PROVIDER_ERROR', 'Live Gemini network request failed');
+  }
+
+  if (!response.ok) {
+    throw new AiProviderException(
+      'AI_PROVIDER_ERROR',
+      `Live Gemini provider returned HTTP ${response.status}`,
+    );
+  }
+
+  let body: unknown;
+  try {
+    body = await response.json();
+  } catch {
+    throw new AiProviderException('AI_INVALID_OUTPUT', 'Live Gemini returned invalid JSON');
+  }
+
+  const latencyMs = Math.max(0, Date.now() - startedAt);
+  const record = typeof body === 'object' && body !== null ? (body as Record<string, unknown>) : {};
+  const candidates = Array.isArray(record['candidates']) ? record['candidates'] : [];
+  const firstCandidate =
+    candidates[0] && typeof candidates[0] === 'object'
+      ? (candidates[0] as Record<string, unknown>)
+      : null;
+  const content =
+    firstCandidate &&
+    typeof firstCandidate['content'] === 'object' &&
+    firstCandidate['content'] !== null
+      ? (firstCandidate['content'] as Record<string, unknown>)
+      : null;
+  const parts = content && Array.isArray(content['parts']) ? content['parts'] : [];
+  const firstPart =
+    parts[0] && typeof parts[0] === 'object' ? (parts[0] as Record<string, unknown>) : null;
+  const rawText = firstPart?.['text'];
+  if (typeof rawText !== 'string' || rawText.trim().length === 0) {
+    throw new AiProviderException('AI_INVALID_OUTPUT', 'Live Gemini response lacked text');
+  }
+
+  let parsedContent: unknown;
+  try {
+    parsedContent = JSON.parse(rawText);
+  } catch {
+    throw new AiProviderException('AI_INVALID_OUTPUT', 'Live Gemini text is not valid JSON');
+  }
+
+  const meta =
+    typeof record['usageMetadata'] === 'object' && record['usageMetadata'] !== null
+      ? (record['usageMetadata'] as Record<string, unknown>)
+      : {};
+  const inputTokens =
+    typeof meta['promptTokenCount'] === 'number' && Number.isFinite(meta['promptTokenCount'])
+      ? Math.max(0, Math.trunc(meta['promptTokenCount']))
+      : 0;
+  const outputTokens =
+    typeof meta['candidatesTokenCount'] === 'number' &&
+    Number.isFinite(meta['candidatesTokenCount'])
+      ? Math.max(0, Math.trunc(meta['candidatesTokenCount']))
+      : 0;
+
+  return {
+    parsedContent,
+    usage: {
+      input_tokens: inputTokens,
+      output_tokens: outputTokens,
+      latency_ms: latencyMs,
+    },
+  };
+}
+
 export class LiveOpenAiCompatibleAdapter implements AiProviderAdapter {
   readonly provider: AiProviderName = 'openai_compatible';
   constructor(
@@ -419,111 +672,20 @@ export class LiveOpenAiCompatibleAdapter implements AiProviderAdapter {
         'Thiếu ngữ cảnh biểu đồ/bảng số liệu (chart_context) cho bài viết Task 1.',
       );
     }
-    const endpoint = assertHttpsEndpoint(this.apiUrl);
     const prompt = buildAiPromptMessages(context);
-    const startedAt = Date.now();
-    let response: Response;
-    try {
-      response = await this.fetchFn(endpoint.href, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${this.apiKey}`,
-        },
-        body: JSON.stringify({
-          model: this.model,
-          temperature: 0.2,
-          messages: [
-            { role: 'system', content: prompt.system },
-            { role: 'user', content: prompt.user },
-          ],
-          response_format: {
-            type: 'json_schema',
-            json_schema: {
-              name: prompt.schemaName,
-              strict: true,
-              schema: prompt.jsonSchema,
-            },
-          },
-        }),
-        signal: AbortSignal.timeout(this.timeoutMs),
-      });
-    } catch (error) {
-      if (isAbortOrTimeoutError(error)) {
-        throw new AiProviderException('AI_PROVIDER_TIMEOUT', 'Live AI provider request timed out');
-      }
-      throw new AiProviderException('AI_PROVIDER_ERROR', 'Live AI provider network request failed');
-    }
-
-    if (!response.ok) {
-      throw new AiProviderException(
-        'AI_PROVIDER_ERROR',
-        `Live AI provider returned HTTP ${response.status}`,
-      );
-    }
-
-    let body: unknown;
-    try {
-      body = await response.json();
-    } catch {
-      throw new AiProviderException('AI_INVALID_OUTPUT', 'Live AI provider returned invalid JSON');
-    }
-
-    const latencyMs = Math.max(0, Date.now() - startedAt);
-    const record =
-      typeof body === 'object' && body !== null ? (body as Record<string, unknown>) : {};
-    const choices = Array.isArray(record['choices']) ? record['choices'] : [];
-    const firstChoice =
-      choices[0] && typeof choices[0] === 'object' ? (choices[0] as Record<string, unknown>) : null;
-    const message =
-      firstChoice && typeof firstChoice['message'] === 'object' && firstChoice['message'] !== null
-        ? (firstChoice['message'] as Record<string, unknown>)
-        : null;
-    const rawContent = message?.['content'];
-    if (typeof rawContent !== 'string' || rawContent.trim().length === 0) {
-      throw new AiProviderException(
-        'AI_INVALID_OUTPUT',
-        'Live AI provider response lacked content',
-      );
-    }
-
-    let parsedContent: unknown;
-    try {
-      parsedContent = JSON.parse(rawContent);
-    } catch {
-      throw new AiProviderException(
-        'AI_INVALID_OUTPUT',
-        'Live AI provider content is not valid JSON',
-      );
-    }
-
-    const usageObj =
-      typeof record['usage'] === 'object' && record['usage'] !== null
-        ? (record['usage'] as Record<string, unknown>)
-        : {};
-    const inputTokens =
-      typeof usageObj['prompt_tokens'] === 'number' && Number.isFinite(usageObj['prompt_tokens'])
-        ? Math.max(0, Math.trunc(usageObj['prompt_tokens']))
-        : 0;
-    const outputTokens =
-      typeof usageObj['completion_tokens'] === 'number' &&
-      Number.isFinite(usageObj['completion_tokens'])
-        ? Math.max(0, Math.trunc(usageObj['completion_tokens']))
-        : 0;
-
-    const withUsage =
-      typeof parsedContent === 'object' && parsedContent !== null && !Array.isArray(parsedContent)
-        ? {
-            ...(parsedContent as Record<string, unknown>),
-            usage: {
-              input_tokens: inputTokens,
-              output_tokens: outputTokens,
-              latency_ms: latencyMs,
-            },
-          }
-        : parsedContent;
-
-    const checked = validateAiStructuredOutput(context.task_kind, context, withUsage);
+    const { parsedContent, usage } = await executeOpenAiStructuredJson({
+      apiUrl: this.apiUrl,
+      apiKey: this.apiKey,
+      model: this.model,
+      timeoutMs: this.timeoutMs,
+      fetchFn: this.fetchFn,
+      prompt,
+    });
+    const checked = validateAiStructuredOutput(
+      context.task_kind,
+      context,
+      attachUsage(parsedContent, usage),
+    );
     if (!checked.ok) {
       throw new AiProviderException(checked.errorCode, checked.reason);
     }
@@ -548,109 +710,20 @@ export class LiveGeminiRestAdapter implements AiProviderAdapter {
         'Thiếu ngữ cảnh biểu đồ/bảng số liệu (chart_context) cho bài viết Task 1.',
       );
     }
-    const base = assertHttpsEndpoint(this.baseUrl);
-    const endpoint = new URL(
-      `/v1beta/models/${encodeURIComponent(this.model)}:generateContent`,
-      base.origin,
-    );
     const prompt = buildAiPromptMessages(context);
-    const startedAt = Date.now();
-    let response: Response;
-    try {
-      response = await this.fetchFn(endpoint.href, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-goog-api-key': this.apiKey,
-        },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: prompt.system }] },
-          contents: [{ role: 'user', parts: [{ text: prompt.user }] }],
-          generationConfig: {
-            temperature: 0.2,
-            responseMimeType: 'application/json',
-            responseSchema: toGeminiSchema(prompt.jsonSchema),
-          },
-        }),
-        signal: AbortSignal.timeout(this.timeoutMs),
-      });
-    } catch (error) {
-      if (isAbortOrTimeoutError(error)) {
-        throw new AiProviderException('AI_PROVIDER_TIMEOUT', 'Live Gemini request timed out');
-      }
-      throw new AiProviderException('AI_PROVIDER_ERROR', 'Live Gemini network request failed');
-    }
-
-    if (!response.ok) {
-      throw new AiProviderException(
-        'AI_PROVIDER_ERROR',
-        `Live Gemini provider returned HTTP ${response.status}`,
-      );
-    }
-
-    let body: unknown;
-    try {
-      body = await response.json();
-    } catch {
-      throw new AiProviderException('AI_INVALID_OUTPUT', 'Live Gemini returned invalid JSON');
-    }
-
-    const latencyMs = Math.max(0, Date.now() - startedAt);
-    const record =
-      typeof body === 'object' && body !== null ? (body as Record<string, unknown>) : {};
-    const candidates = Array.isArray(record['candidates']) ? record['candidates'] : [];
-    const firstCandidate =
-      candidates[0] && typeof candidates[0] === 'object'
-        ? (candidates[0] as Record<string, unknown>)
-        : null;
-    const content =
-      firstCandidate &&
-      typeof firstCandidate['content'] === 'object' &&
-      firstCandidate['content'] !== null
-        ? (firstCandidate['content'] as Record<string, unknown>)
-        : null;
-    const parts = content && Array.isArray(content['parts']) ? content['parts'] : [];
-    const firstPart =
-      parts[0] && typeof parts[0] === 'object' ? (parts[0] as Record<string, unknown>) : null;
-    const rawText = firstPart?.['text'];
-    if (typeof rawText !== 'string' || rawText.trim().length === 0) {
-      throw new AiProviderException('AI_INVALID_OUTPUT', 'Live Gemini response lacked text');
-    }
-
-    let parsedContent: unknown;
-    try {
-      parsedContent = JSON.parse(rawText);
-    } catch {
-      throw new AiProviderException('AI_INVALID_OUTPUT', 'Live Gemini text is not valid JSON');
-    }
-
-    const meta =
-      typeof record['usageMetadata'] === 'object' && record['usageMetadata'] !== null
-        ? (record['usageMetadata'] as Record<string, unknown>)
-        : {};
-    const inputTokens =
-      typeof meta['promptTokenCount'] === 'number' && Number.isFinite(meta['promptTokenCount'])
-        ? Math.max(0, Math.trunc(meta['promptTokenCount']))
-        : 0;
-    const outputTokens =
-      typeof meta['candidatesTokenCount'] === 'number' &&
-      Number.isFinite(meta['candidatesTokenCount'])
-        ? Math.max(0, Math.trunc(meta['candidatesTokenCount']))
-        : 0;
-
-    const withUsage =
-      typeof parsedContent === 'object' && parsedContent !== null && !Array.isArray(parsedContent)
-        ? {
-            ...(parsedContent as Record<string, unknown>),
-            usage: {
-              input_tokens: inputTokens,
-              output_tokens: outputTokens,
-              latency_ms: latencyMs,
-            },
-          }
-        : parsedContent;
-
-    const checked = validateAiStructuredOutput(context.task_kind, context, withUsage);
+    const { parsedContent, usage } = await executeGeminiStructuredJson({
+      baseUrl: this.baseUrl,
+      apiKey: this.apiKey,
+      model: this.model,
+      timeoutMs: this.timeoutMs,
+      fetchFn: this.fetchFn,
+      prompt,
+    });
+    const checked = validateAiStructuredOutput(
+      context.task_kind,
+      context,
+      attachUsage(parsedContent, usage),
+    );
     if (!checked.ok) {
       throw new AiProviderException(checked.errorCode, checked.reason);
     }
@@ -725,6 +798,77 @@ export class AiProviderRegistry {
 
   resolveAdapter(): AiProviderAdapter | null {
     return selectAiAdapter(this.config, this.fetchFn ?? fetch);
+  }
+
+  async generateStructuredJson<TOutput>(
+    request: StructuredJsonRequest<TOutput>,
+  ): Promise<StructuredJsonResult<TOutput>> {
+    if (!this.isEnabled()) {
+      throw new AiProviderException('AI_DISABLED', 'AI execution is disabled');
+    }
+    const mode = this.config.env.AI_EXECUTION_MODE;
+    const model = this.config.env.AI_MODEL;
+    if (mode === 'fixture') {
+      const usage: AiUsageMetrics = {
+        input_tokens: Math.max(20, Math.ceil((request.system.length + request.user.length) / 4)),
+        output_tokens: 240,
+        latency_ms: 1,
+      };
+      const candidate = await request.fixtureOutput();
+      const checked = request.validate(attachUsage(candidate, usage));
+      if (!checked.ok) {
+        throw new AiProviderException(checked.errorCode, checked.reason);
+      }
+      return {
+        data: checked.data,
+        provider: 'deterministic_fixture',
+        model,
+        usage,
+      };
+    }
+
+    const provider = this.config.env.AI_PROVIDER;
+    if (provider === 'deterministic_fixture') {
+      throw new AiProviderException(
+        'AI_PROVIDER_ERROR',
+        'Live AI execution mode cannot use deterministic_fixture provider',
+      );
+    }
+    const apiKey = this.config.env.AI_API_KEY;
+    if (!apiKey) {
+      throw new AiProviderException('AI_PROVIDER_ERROR', 'Missing AI_API_KEY for live provider');
+    }
+
+    const fetchImpl = this.fetchFn ?? fetch;
+    const { parsedContent, usage } =
+      provider === 'gemini_rest'
+        ? await executeGeminiStructuredJson({
+            baseUrl: this.config.env.AI_API_URL ?? 'https://generativelanguage.googleapis.com',
+            apiKey,
+            model,
+            timeoutMs: this.config.env.AI_TIMEOUT_MS,
+            fetchFn: fetchImpl,
+            prompt: request,
+          })
+        : await executeOpenAiStructuredJson({
+            apiUrl: this.config.env.AI_API_URL ?? 'https://api.openai.com/v1/chat/completions',
+            apiKey,
+            model,
+            timeoutMs: this.config.env.AI_TIMEOUT_MS,
+            fetchFn: fetchImpl,
+            prompt: request,
+          });
+
+    const checked = request.validate(attachUsage(parsedContent, usage));
+    if (!checked.ok) {
+      throw new AiProviderException(checked.errorCode, checked.reason);
+    }
+    return {
+      data: checked.data,
+      provider,
+      model,
+      usage,
+    };
   }
 
   modeSummary() {

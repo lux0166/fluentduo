@@ -15,6 +15,7 @@ import {
   IconClipboardText,
   IconClock,
   IconMap2,
+  IconSparkles,
 } from '@tabler/icons-react';
 import { collectPages, request, timeoutSignal, useAction, useLoad } from './api';
 import type { Assignment, Enrollment, Input, Lesson, Output, Plan, Slot } from './api';
@@ -54,6 +55,7 @@ import { RefundsPanel } from './billing-refunds';
 import { pendingAssignments, taskStatus } from './today-tasks';
 import { ReassessmentReminder } from './reassessment';
 import { AssignmentState, assignmentDeadline } from './assignment-state';
+import { AiPracticeWorkspace } from './ai-practice';
 import './scheduling.css';
 import {
   Balance,
@@ -328,6 +330,21 @@ function Today({ enrollment }: { enrollment: Enrollment }) {
               )}
             </section>
           </div>
+          <section className="panel" aria-label="Tự luyện AI giữa buổi học">
+            <div className="panel-heading">
+              <div>
+                <p className="eyebrow">Luyện tập Đọc &amp; Viết</p>
+                <h2>Tự luyện AI giữa buổi học</h2>
+              </div>
+              <Link
+                className="button secondary"
+                to={withEnrollment('/student/tu-luyen', enrollment)}
+              >
+                <IconSparkles size={18} aria-hidden="true" />
+                <span>Tự luyện AI</span>
+              </Link>
+            </div>
+          </section>
         </>
       )}
     </>
@@ -1412,7 +1429,16 @@ function StudentPlan({ enrollment }: { enrollment: Enrollment }) {
       : undefined;
   return (
     <>
-      <Heading title="Lộ trình học" description="Xem các mục tiêu đã được giáo viên công bố." />
+      <Heading
+        title="Lộ trình học"
+        description="Xem các mục tiêu đã được giáo viên công bố."
+        aside={
+          <Link className="button secondary" to={withEnrollment('/student/tu-luyen', enrollment)}>
+            <IconSparkles size={18} aria-hidden="true" />
+            <span>Tự luyện AI</span>
+          </Link>
+        }
+      />
       <LearningLinks role="student" enrollment={enrollment} />
       {result.state !== 'ready' ? (
         <LoadState {...(result.state === 'error' && { message: result.message, retry: reload })} />
@@ -1446,7 +1472,20 @@ function StudentPlan({ enrollment }: { enrollment: Enrollment }) {
             </Field>
           </div>
           {current ? (
-            <StageProgress key={current.id} plan={current} />
+            <StageProgress
+              key={current.id}
+              plan={current}
+              practiceHref={(item) =>
+                (item.skill === 'reading' || item.skill === 'writing') &&
+                current.status === 'published'
+                  ? withEnrollment('/student/tu-luyen', enrollment) +
+                    '&muc-tieu=' +
+                    encodeURIComponent(item.id) +
+                    '&ky-nang=' +
+                    item.skill
+                  : undefined
+              }
+            />
           ) : (
             <Empty>
               Phiên bản này không có trong các lộ trình bạn được xem. Chọn một phiên bản ở phía
@@ -1467,7 +1506,16 @@ function StudentAssignments({ enrollment }: { enrollment: Enrollment }) {
   );
   return (
     <>
-      <Heading title="Bài tập" description="Xem yêu cầu, nộp bài và đọc nhận xét từ giáo viên." />
+      <Heading
+        title="Bài tập"
+        description="Xem yêu cầu, nộp bài và đọc nhận xét từ giáo viên."
+        aside={
+          <Link className="button secondary" to={withEnrollment('/student/tu-luyen', enrollment)}>
+            <IconSparkles size={18} aria-hidden="true" />
+            <span>Tự luyện AI</span>
+          </Link>
+        }
+      />
       {result.state !== 'ready' ? (
         <LoadState {...(result.state === 'error' && { message: result.message, retry: reload })} />
       ) : (
@@ -1692,6 +1740,21 @@ export function StudentArea({ user }: { user: User }) {
       <Route
         path="bai-tap/:id"
         element={<AssignmentDetail role="student" back={'/student/bai-tap?' + params.toString()} />}
+      />
+      <Route
+        path="tu-luyen"
+        element={
+          <EnrollmentArea
+            scope="student:practice"
+            heading={{
+              title: 'Tự luyện AI',
+              description:
+                'Luyện tập Đọc và Viết có phản hồi theo thang đánh giá giữa các buổi học.',
+            }}
+          >
+            {(enrollment) => <AiPracticeWorkspace enrollment={enrollment} />}
+          </EnrollmentArea>
+        }
       />
       <Route
         path="*"

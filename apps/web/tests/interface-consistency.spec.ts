@@ -32,7 +32,7 @@ async function textContrast(target: Locator, property: 'color' | 'borderTopColor
   }, property);
 }
 
-for (const width of [1440, 1024, 768, 390, 320])
+for (const width of [1440, 1024, 768, 390, 360, 320])
   test(`shared forms, shell and role menus remain readable at ${width}px`, async ({
     page,
     browser,
@@ -147,7 +147,7 @@ test('keyboard opens a dialog immediately, navigates fields and restores its tri
   ).toBe(0);
   const folder = resolve(import.meta.dirname, '../../../.data/phase12-visual');
   await mkdir(folder, { recursive: true });
-  for (const width of [1440, 1024, 768, 390, 320]) {
+  for (const width of [1440, 1024, 768, 390, 360, 320]) {
     await page.setViewportSize({ width, height: width >= 768 ? 1024 : 844 });
     const submit = dialog.getByRole('button', { name: 'Tạo khóa học', exact: true });
     await submit.focus();

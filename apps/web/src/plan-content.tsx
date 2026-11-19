@@ -1,3 +1,4 @@
+import { Link } from 'react-router';
 import type { Plan } from './api';
 import { skillNames } from './assessment-data';
 import { stageDate, stageNames, adaptationModeNames } from './stage-data';
@@ -14,11 +15,13 @@ export function PlanContent({
   progress,
   updateStage,
   viewEvidence,
+  practiceHref,
 }: {
   viewEvidence?: ((itemId: string) => void) | undefined;
   plan: Plan;
   progress?: StageReport | undefined;
   updateStage?: ((item: StageItem) => void) | undefined;
+  practiceHref?: ((item: Plan['items'][number]) => string | undefined) | undefined;
 }) {
   const typedPlan = plan as PlanWithRequirement;
   return (
@@ -150,6 +153,15 @@ export function PlanContent({
                   >
                     Xem bằng chứng
                   </button>
+                )}
+                {practiceHref?.(item) && (
+                  <Link
+                    className="button secondary"
+                    aria-label={'Tự luyện AI · ' + item.objective}
+                    to={practiceHref(item) ?? '/student/tu-luyen'}
+                  >
+                    Tự luyện AI
+                  </Link>
                 )}
                 {state && updateStage && (
                   <button

@@ -27,6 +27,11 @@ const METADATA_KEYS = new Set([
   'attendance',
   'mode',
   'focus_skill',
+  'rubric_version',
+  'difficulty_band',
+  'session_id',
+  'attempt_number',
+  'grading_mode',
 ]);
 function redactedMetadata(input: unknown): Record<string, string | number | boolean | null> {
   const output: Record<string, string | number | boolean | null> = {};

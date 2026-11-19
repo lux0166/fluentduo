@@ -27,6 +27,7 @@ import {
   IconChartBar,
   IconCalendarTime,
   IconBell,
+  IconSparkles,
   IconUsers,
 } from '@tabler/icons-react';
 import { Link, NavLink, useLocation } from 'react-router';
@@ -43,6 +44,7 @@ const navigation = {
     ['/student/lo-trinh', 'Lộ trình', IconMap2],
     ['/student/bai-tap', 'Bài tập', IconClipboardText],
     ['/student/nang-luc', 'Năng lực', IconChartBar],
+    ['/student/tu-luyen', 'Tự luyện AI', IconSparkles],
   ],
   teacher: [
     ['/teacher', 'Lịch dạy', IconCalendar],

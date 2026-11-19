@@ -145,6 +145,12 @@ const errors: Record<string, string> = {
   SUBMISSION_REQUIRED: 'Học viên chưa nộp bài nên chưa thể tạo gợi ý chấm bài.',
   SUBMISSION_ASSIGNMENT_MISMATCH: 'Bài nộp không thuộc bài tập đã chọn.',
   PLAN_NOT_CURRENT: 'Cần có lộ trình đang áp dụng để thực hiện thao tác này.',
+  ONBOARDING_REQUIRED:
+    'Hồ sơ cần hoàn tất buổi đánh giá đầu vào và công bố lộ trình trước khi mở chế độ tự luyện cá nhân hóa. Bạn có thể dùng chế độ Khởi động chẩn đoán.',
+  MAX_ATTEMPTS_REACHED:
+    'Phiên luyện tập này đã đạt tối đa 3 lần thử. Hãy tạo phiên luyện tập mới để tiếp tục.',
+  RATE_LIMITED:
+    'Bạn đã đạt giới hạn lượt tự luyện AI trong ngày hôm nay. Vui lòng quay lại vào ngày mai.',
 };
 
 export function errorCode(error: unknown) {

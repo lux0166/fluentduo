@@ -8,7 +8,7 @@ export interface AiPromptMessages {
 }
 
 const BREAKOUT_TAG_PATTERN =
-  /<(\/?(?:student_submission_data|goal_evidence_data|system_prompt|system|instruction)\b[^>]*)>/gi;
+  /<(\/?(?:student_submission_data|goal_evidence_data|practice_context_data|learner_input_data|learner_essay_data|system_prompt|system|instruction)\b[^>]*)>/gi;
 
 export function escapePromptDelimiters(value: string): string {
   return value.replaceAll(BREAKOUT_TAG_PATTERN, '[escaped:$1]');
