@@ -77,6 +77,7 @@ export interface PracticeAttemptRow {
   provider_name: string | null;
   model_name: string | null;
   error_code: string | null;
+  retry_count: number;
   created_at: string;
   completed_at: string | null;
 }
@@ -126,7 +127,7 @@ const TS = (column: string, alias: string) =>
 
 const SESSION_COLUMNS = `s.id,s.enrollment_id,s.student_id,s.skill,s.mode,s.rubric_version,s.topic_title,s.focus_goal_id,s.source_lesson_error_id,s.source_takeaway_id,s.difficulty_band,s.prompt_payload,s.status,s.provider_name,s.model_name,s.prompt_version,s.source_context_hash,s.error_code,s.version,${TS('s.created_at', 'created_at')},${TS('s.expires_at', 'expires_at')}`;
 
-const ATTEMPT_COLUMNS = `a.id,a.session_id,a.attempt_number,a.submission_payload,a.transcript_text,a.ai_feedback_payload,a.rubric_version,a.criteria_evaluated,a.criteria_omitted,a.overall_band_estimate::float8 AS overall_band_estimate,a.grading_mode,a.status,a.provider_name,a.model_name,a.error_code,${TS('a.created_at', 'created_at')},${TS('a.completed_at', 'completed_at')}`;
+const ATTEMPT_COLUMNS = `a.id,a.session_id,a.attempt_number,a.submission_payload,a.transcript_text,a.ai_feedback_payload,a.rubric_version,a.criteria_evaluated,a.criteria_omitted,a.overall_band_estimate::float8 AS overall_band_estimate,a.grading_mode,a.status,a.provider_name,a.model_name,a.error_code,a.retry_count,${TS('a.created_at', 'created_at')},${TS('a.completed_at', 'completed_at')}`;
 
 const REVIEW_CARD_COLUMNS = `c.id,c.enrollment_id,c.student_id,c.source_type,c.source_id,c.skill,c.category,c.prompt_front,c.answer_back,c.example_sentence,c.leitner_box,${TS('c.due_at', 'due_at')},${TS('c.last_reviewed_at', 'last_reviewed_at')},c.repetitions,c.lapses,c.status,${TS('c.created_at', 'created_at')},${TS('c.updated_at', 'updated_at')}`;
 
@@ -165,6 +166,22 @@ export class AiPracticeRepository {
       )
     ).rows[0];
     return row ?? null;
+  }
+
+  async findAiConsent(
+    sql: SqlClient,
+    enrollmentId: string,
+    lockMode: 'none' | 'share' | 'update' = 'none',
+  ): Promise<{ allowed: boolean; version: number } | null> {
+    const lock = lockMode === 'update' ? ' FOR UPDATE' : lockMode === 'share' ? ' FOR SHARE' : '';
+    return (
+      (
+        await sql.query<{ allowed: boolean; version: number }>(
+          `SELECT allowed,version FROM ai_consents WHERE enrollment_id=$1${lock}`,
+          [enrollmentId],
+        )
+      ).rows[0] ?? null
+    );
   }
 
   async lockStudentQuotaScope(sql: SqlClient, studentId: string): Promise<void> {
@@ -1081,18 +1098,46 @@ export class AiPracticeRepository {
     );
   }
 
-  async claimQueuedAttempt(sql: SqlClient, attemptId: string): Promise<PracticeAttemptRow | null> {
+  async claimQueuedAttempt(
+    sql: SqlClient,
+    attemptId: string,
+    leaseSeconds = 60,
+  ): Promise<{ attempt: PracticeAttemptRow; leaseToken: string } | null> {
+    const leaseToken = randomUUID();
     const claimed = (
       await sql.query<{ id: string }>(
         `UPDATE ai_practice_attempts
-         SET status='running'
-         WHERE id=$1 AND status='queued'
+         SET status='running',retry_count=retry_count+1,
+             lease_token=$2,lease_until=CURRENT_TIMESTAMP + ($3 || ' seconds')::interval
+         WHERE id=$1
+           AND retry_count < 2
+           AND (status='queued' OR (status='running' AND lease_until IS NOT NULL AND lease_until <= CURRENT_TIMESTAMP))
          RETURNING id`,
-        [attemptId],
+        [attemptId, leaseToken, String(leaseSeconds)],
       )
     ).rows[0];
     if (!claimed) return null;
-    return this.findAttemptById(sql, claimed.id);
+    const attempt = await this.findAttemptById(sql, claimed.id);
+    if (!attempt) return null;
+    return { attempt, leaseToken };
+  }
+
+  async requeueAttemptForRetry(
+    sql: SqlClient,
+    attemptId: string,
+    leaseToken: string,
+    errorCode: string,
+  ): Promise<boolean> {
+    return (
+      (
+        await sql.query(
+          `UPDATE ai_practice_attempts
+           SET status='queued',error_code=$3,lease_token=NULL,lease_until=NULL
+           WHERE id=$1 AND status='running' AND lease_token=$2 AND retry_count < 2`,
+          [attemptId, leaseToken, errorCode],
+        )
+      ).rowCount === 1
+    );
   }
 
   async markAttemptSucceeded(
@@ -1108,6 +1153,7 @@ export class AiPracticeRepository {
       model_name: string;
       completed_at: Date;
       transcript_text?: string | null;
+      lease_token?: string;
     },
   ): Promise<boolean> {
     return (
@@ -1116,8 +1162,9 @@ export class AiPracticeRepository {
           `UPDATE ai_practice_attempts
            SET status='succeeded',ai_feedback_payload=$2::jsonb,criteria_evaluated=$3,criteria_omitted=$4,
                overall_band_estimate=$5,grading_mode=$6,provider_name=$7,model_name=$8,
-               error_code=NULL,completed_at=$9,transcript_text=COALESCE($10, transcript_text)
-           WHERE id=$1 AND status='running'`,
+               error_code=NULL,lease_token=NULL,lease_until=NULL,
+               completed_at=$9,transcript_text=COALESCE($10, transcript_text)
+           WHERE id=$1 AND status='running' AND ($11::uuid IS NULL OR lease_token=$11)`,
           [
             attemptId,
             JSON.stringify(data.ai_feedback_payload),
@@ -1129,6 +1176,7 @@ export class AiPracticeRepository {
             data.model_name,
             data.completed_at,
             data.transcript_text ?? null,
+            data.lease_token ?? null,
           ],
         )
       ).rowCount === 1
@@ -1220,14 +1268,16 @@ export class AiPracticeRepository {
     attemptId: string,
     errorCode: string,
     completedAt: Date,
+    leaseToken?: string,
   ): Promise<boolean> {
     return (
       (
         await sql.query(
           `UPDATE ai_practice_attempts
-           SET status='failed',grading_mode='failed',error_code=$2,completed_at=$3
-           WHERE id=$1 AND status IN ('queued','running')`,
-          [attemptId, errorCode, completedAt],
+           SET status='failed',grading_mode='failed',error_code=$2,
+               lease_token=NULL,lease_until=NULL,completed_at=$3
+           WHERE id=$1 AND status IN ('queued','running') AND ($4::uuid IS NULL OR lease_token=$4)`,
+          [attemptId, errorCode, completedAt, leaseToken ?? null],
         )
       ).rowCount === 1
     );
@@ -1256,8 +1306,14 @@ export class AiPracticeRepository {
   }> {
     await sql.query(
       `UPDATE ai_practice_attempts
-       SET status='queued'
-       WHERE status='running'`,
+       SET status='failed',grading_mode='failed',error_code='AI_PROVIDER_ERROR',
+           lease_token=NULL,lease_until=NULL,completed_at=CURRENT_TIMESTAMP
+       WHERE status='running' AND retry_count>=2 AND (lease_until IS NULL OR lease_until<=CURRENT_TIMESTAMP)`,
+    );
+    await sql.query(
+      `UPDATE ai_practice_attempts
+       SET status='queued',lease_token=NULL,lease_until=NULL
+       WHERE status='running' AND retry_count<2 AND (lease_until IS NULL OR lease_until<=CURRENT_TIMESTAMP)`,
     );
     const sessionRows = (
       await sql.query<{ id: string }>(

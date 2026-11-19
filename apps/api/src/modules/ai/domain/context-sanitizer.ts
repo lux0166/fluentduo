@@ -80,6 +80,7 @@ export interface RawAiContextInput {
   submission: RawSubmissionInput | null;
   focus_skill: Skill | null;
   teacher_guidance: string | null;
+  consent_version?: number;
 }
 
 const EMAIL_PATTERN = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
@@ -248,6 +249,7 @@ export function buildSanitizedAiContext(
       submission_id: raw.submission?.id ?? null,
       submission_version: raw.submission?.version ?? null,
       submission_reviewed: raw.submission ? raw.submission.reviewed_at !== null : null,
+      ...(raw.consent_version !== undefined && { consent_version: raw.consent_version }),
     },
   };
 }

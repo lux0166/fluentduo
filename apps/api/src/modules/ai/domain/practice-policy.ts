@@ -390,6 +390,7 @@ export function computeWeakestSkills(input: WeakestSkillInput): PracticeWeakestS
 
 export function buildRecommendationsList(input: {
   aiEnabled: boolean;
+  aiConsentAllowed?: boolean;
   practiceAccess: PracticeAccess;
   rubricVersion: 'general-comm-v1' | 'ielts-academic-v1';
   weakestSkills: readonly PracticeWeakestSkill[];
@@ -401,8 +402,13 @@ export function buildRecommendationsList(input: {
     return [];
   }
 
-  const availabilityStatus = input.aiEnabled ? 'ready' : 'ai_disabled';
-  const runnable = input.aiEnabled;
+  const consentAllowed = input.aiConsentAllowed ?? true;
+  const availabilityStatus = !input.aiEnabled
+    ? 'ai_disabled'
+    : !consentAllowed
+      ? 'consent_required'
+      : 'ready';
+  const runnable = input.aiEnabled && consentAllowed;
   const defaultWritingType: WritingTaskType =
     input.rubricVersion === 'ielts-academic-v1' ? 'ielts_writing_task2' : 'general_writing';
   const defaultSpeakingPart: SpeakingPartKind =

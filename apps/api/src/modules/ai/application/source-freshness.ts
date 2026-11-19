@@ -3,13 +3,15 @@ import type { SanitizedAiContext } from '../ai.dto';
 import type { AiRepository, EnrollmentAiRow } from '../infrastructure/ai.repository';
 
 export type FreshnessCheckResult =
-  { fresh: true; enrollment: EnrollmentAiRow } | { fresh: false; reason: string };
+  | { fresh: true; enrollment: EnrollmentAiRow }
+  | { fresh: false; reason: string; code?: 'STALE_AI_SOURCE' | 'AI_CONSENT_REQUIRED' };
 
 export async function verifySourceFreshness(
   sql: SqlClient,
   repo: AiRepository,
   context: SanitizedAiContext,
   lockMode: 'share' | 'update',
+  consentDefault: 'allowed' | 'required' = 'allowed',
 ): Promise<FreshnessCheckResult> {
   const enrollment = await repo.findEnrollment(sql, context.enrollment_id, lockMode);
   if (!enrollment) {
@@ -20,6 +22,27 @@ export async function verifySourceFreshness(
   }
   if (enrollment.mentor_id !== context.source_snapshot.mentor_id) {
     return { fresh: false, reason: 'Giáo viên hướng dẫn của hồ sơ đã thay đổi.' };
+  }
+
+  const consentRow = await repo.findAiConsent(sql, context.enrollment_id, lockMode);
+  const consentAllowed = consentRow ? consentRow.allowed : consentDefault === 'allowed';
+  const currentConsentVersion = consentRow ? consentRow.version : 0;
+  if (!consentAllowed) {
+    return {
+      fresh: false,
+      code: 'AI_CONSENT_REQUIRED',
+      reason: 'Học viên chưa cấp hoặc đã tắt quyền đồng thuận sử dụng AI cho hồ sơ này.',
+    };
+  }
+  if (
+    context.source_snapshot.consent_version !== undefined &&
+    currentConsentVersion !== context.source_snapshot.consent_version
+  ) {
+    return {
+      fresh: false,
+      code: 'STALE_AI_SOURCE',
+      reason: 'Trạng thái đồng thuận AI của hồ sơ đã thay đổi kể từ khi tạo gợi ý.',
+    };
   }
 
   if (context.source_snapshot.plan_id !== null) {

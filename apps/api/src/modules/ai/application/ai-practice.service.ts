@@ -146,6 +146,18 @@ export class AiPracticeService {
     @Inject(AiPracticeWorkerService) private readonly worker: AiPracticeWorkerService,
   ) {}
 
+  private async assertEnrollmentAiConsent(
+    sql: SqlClient,
+    enrollmentId: string,
+    lockMode: 'none' | 'share' = 'share',
+  ): Promise<void> {
+    const consent = await this.repo.findAiConsent(sql, enrollmentId, lockMode);
+    const allowed = consent ? consent.allowed : this.config.env.AI_CONSENT_DEFAULT === 'allowed';
+    if (!allowed) {
+      throw new AppError(409, 'AI_CONSENT_REQUIRED');
+    }
+  }
+
   private toSessionView(
     row: PracticeSessionRow,
     attempts: readonly PracticeAttemptRow[],
@@ -248,9 +260,15 @@ export class AiPracticeService {
         startOfVnDayIso(now),
       );
       const aiEnabled = this.providers.isEnabled();
+      const consent = await this.repo.findAiConsent(tx, enrollmentId);
+      const aiConsentAllowed = consent
+        ? consent.allowed
+        : this.config.env.AI_CONSENT_DEFAULT === 'allowed';
+      const aiConsentVersion = consent ? consent.version : 0;
 
       const recommendations = buildRecommendationsList({
         aiEnabled,
+        aiConsentAllowed,
         practiceAccess,
         rubricVersion,
         weakestSkills,
@@ -262,6 +280,8 @@ export class AiPracticeService {
       return {
         enrollment_id: enrollment.id,
         ai_enabled: aiEnabled,
+        ai_consent_allowed: aiConsentAllowed,
+        ai_consent_version: aiConsentVersion,
         execution_mode: aiEnabled ? this.config.env.AI_EXECUTION_MODE : 'disabled',
         audio_mode: this.config.env.AI_AUDIO_MODE,
         onboarding_status: enrollment.onboarding_status,
@@ -304,6 +324,7 @@ export class AiPracticeService {
         if (enrollment.status !== 'active') {
           throw new AppError(409, 'INVALID_STATE');
         }
+        await this.assertEnrollmentAiConsent(tx, enrollment.id, 'share');
 
         if (
           (enrollment.onboarding_status === 'awaiting_diagnostic' ||
@@ -907,6 +928,7 @@ export class AiPracticeService {
           if (!this.providers.isEnabled()) {
             throw new AppError(503, 'AI_DISABLED');
           }
+          await this.assertEnrollmentAiConsent(tx, enrollment.id, 'share');
 
           const sanitized = sanitizeEssayText(
             input.transcript_text,
@@ -980,6 +1002,7 @@ export class AiPracticeService {
         if (!this.providers.isEnabled()) {
           throw new AppError(503, 'AI_DISABLED');
         }
+        await this.assertEnrollmentAiConsent(tx, enrollment.id, 'share');
 
         const sanitized = sanitizeEssayText(input.essay_text, this.config.env.AI_MAX_INPUT_CHARS);
         if (!sanitized.text) {
@@ -1293,6 +1316,7 @@ export class AiPracticeService {
       if (enrollment.status !== 'active' || session.skill !== 'speaking') {
         throw new AppError(409, 'INVALID_STATE');
       }
+      await this.assertEnrollmentAiConsent(tx, enrollment.id, 'none');
     });
   }
 
@@ -1358,6 +1382,7 @@ export class AiPracticeService {
         if (enrollment.status !== 'active' || session.skill !== 'speaking') {
           throw new AppError(409, 'INVALID_STATE');
         }
+        await this.assertEnrollmentAiConsent(tx, enrollment.id, 'share');
 
         const now = this.clock.now();
         if (['queued', 'failed', 'expired', 'completed'].includes(session.status)) {
@@ -1481,6 +1506,7 @@ export class AiPracticeService {
       if (!enrollment || enrollment.student_id !== actor.id) {
         throw new AppError(404, 'NOT_FOUND');
       }
+      await this.assertEnrollmentAiConsent(tx, enrollment.id, 'none');
       if (
         session.skill !== 'listening' ||
         !['ready', 'in_progress', 'completed'].includes(session.status)

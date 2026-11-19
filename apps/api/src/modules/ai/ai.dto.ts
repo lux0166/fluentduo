@@ -363,6 +363,7 @@ export const sanitizedAiContextSchema = z
         submission_id: id.nullable(),
         submission_version: z.number().int().positive().nullable(),
         submission_reviewed: z.boolean().nullable(),
+        consent_version: z.number().int().nonnegative().optional(),
       })
       .strict(),
   })
@@ -537,3 +538,24 @@ export const aiDecisionResultOutput = z
   })
   .strict();
 export type AiDecisionResultView = z.infer<typeof aiDecisionResultOutput>;
+
+export const aiConsentInput = z
+  .object({
+    allowed: z.boolean(),
+    version: z.number().int().min(0).max(2147483647),
+  })
+  .strict();
+export type AiConsentInput = z.infer<typeof aiConsentInput>;
+
+export const aiConsentOutput = z
+  .object({
+    enrollment_id: id,
+    allowed: z.boolean(),
+    explicitly_set: z.boolean(),
+    version: z.number().int().nonnegative(),
+    default_policy: z.enum(['allowed', 'required']),
+    ai_enabled: z.boolean(),
+    updated_at: instant.nullable(),
+  })
+  .strict();
+export type AiConsentView = z.infer<typeof aiConsentOutput>;

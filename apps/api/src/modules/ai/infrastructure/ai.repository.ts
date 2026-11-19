@@ -31,6 +31,15 @@ export interface EnrollmentAiRow {
   target_description: string;
 }
 
+export interface AiConsentRow {
+  enrollment_id: string;
+  student_id: string;
+  allowed: boolean;
+  version: number;
+  updated_by: string;
+  updated_at: string;
+}
+
 export interface AssignmentAiRow extends RawAssignmentInput {
   enrollment_id: string;
   teacher_id: string;
@@ -610,30 +619,130 @@ export class AiRepository {
     return rows.map(mapJobRow);
   }
 
-  async claimQueuedJob(sql: SqlClient, jobId: string): Promise<AiJobView | null> {
+  async findAiConsent(
+    sql: SqlClient,
+    enrollmentId: string,
+    lockMode: 'none' | 'share' | 'update' = 'none',
+  ): Promise<AiConsentRow | null> {
+    const lock = lockMode === 'update' ? ' FOR UPDATE' : lockMode === 'share' ? ' FOR SHARE' : '';
+    return (
+      (
+        await sql.query<AiConsentRow>(
+          `SELECT enrollment_id,student_id,allowed,version,updated_by,${TS('updated_at', 'updated_at')}
+           FROM ai_consents
+           WHERE enrollment_id=$1${lock}`,
+          [enrollmentId],
+        )
+      ).rows[0] ?? null
+    );
+  }
+
+  async upsertAiConsent(
+    sql: SqlClient,
+    data: {
+      enrollment_id: string;
+      student_id: string;
+      allowed: boolean;
+      updated_by: string;
+      updated_at: Date;
+    },
+  ): Promise<AiConsentRow> {
+    const row = (
+      await sql.query<AiConsentRow>(
+        `INSERT INTO ai_consents (enrollment_id,student_id,allowed,version,updated_by,updated_at)
+         VALUES ($1,$2,$3,1,$4,$5)
+         ON CONFLICT (enrollment_id) DO UPDATE
+           SET allowed=EXCLUDED.allowed,
+               version=ai_consents.version+1,
+               updated_by=EXCLUDED.updated_by,
+               updated_at=EXCLUDED.updated_at
+         RETURNING enrollment_id,student_id,allowed,version,updated_by,${TS('updated_at', 'updated_at')}`,
+        [data.enrollment_id, data.student_id, data.allowed, data.updated_by, data.updated_at],
+      )
+    ).rows[0];
+    if (!row) throw new Error('Upserted ai_consents row missing');
+    return row;
+  }
+
+  async markUndecidedJobsStaleForEnrollment(
+    sql: SqlClient,
+    enrollmentId: string,
+    errorMessage: string,
+  ): Promise<number> {
+    const res = await sql.query(
+      `UPDATE ai_jobs j
+       SET status='stale',error_code='AI_CONSENT_REQUIRED',error_message=$2,
+           lease_token=NULL,lease_until=NULL,
+           finished_at=COALESCE(j.finished_at,CURRENT_TIMESTAMP),
+           updated_at=CURRENT_TIMESTAMP,version=j.version+1
+       WHERE j.enrollment_id=$1
+         AND j.status IN ('queued','running','succeeded')
+         AND NOT EXISTS (SELECT 1 FROM ai_proposal_decisions d WHERE d.job_id=j.id)`,
+      [enrollmentId, errorMessage],
+    );
+    return res.rowCount ?? 0;
+  }
+
+  async claimQueuedJob(
+    sql: SqlClient,
+    jobId: string,
+    leaseSeconds = 60,
+  ): Promise<{ job: AiJobView; leaseToken: string } | null> {
+    const leaseToken = randomUUID();
     const claimed = (
       await sql.query<{ id: string }>(
         `UPDATE ai_jobs
-         SET status='running',attempt_count=attempt_count+1,started_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP,version=version+1
-         WHERE id=$1 AND status='queued'
+         SET status='running',attempt_count=attempt_count+1,
+             lease_token=$2,lease_until=CURRENT_TIMESTAMP + ($3 || ' seconds')::interval,
+             started_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP,version=version+1
+         WHERE id=$1
+           AND attempt_count < 2
+           AND (status='queued' OR (status='running' AND lease_until IS NOT NULL AND lease_until <= CURRENT_TIMESTAMP))
          RETURNING id`,
-        [jobId],
+        [jobId, leaseToken, String(leaseSeconds)],
       )
     ).rows[0];
     if (!claimed) return null;
-    return this.findJob(sql, claimed.id);
+    const job = await this.findJob(sql, claimed.id);
+    if (!job) return null;
+    return { job, leaseToken };
+  }
+
+  async requeueJobForRetry(
+    sql: SqlClient,
+    jobId: string,
+    leaseToken: string,
+    errorCode: string,
+    errorMessage: string,
+  ): Promise<boolean> {
+    return (
+      (
+        await sql.query(
+          `UPDATE ai_jobs
+           SET status='queued',error_code=$3,error_message=$4,
+               lease_token=NULL,lease_until=NULL,started_at=NULL,
+               updated_at=CURRENT_TIMESTAMP,version=version+1
+           WHERE id=$1 AND status='running' AND lease_token=$2 AND attempt_count < 2`,
+          [jobId, leaseToken, errorCode, errorMessage.slice(0, 500)],
+        )
+      ).rowCount === 1
+    );
   }
 
   async recoverInterruptedJobs(sql: SqlClient): Promise<string[]> {
     await sql.query(
       `UPDATE ai_jobs
-       SET status='failed',error_code='AI_PROVIDER_ERROR',error_message='Job exceeded maximum attempts after interruption.',finished_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP,version=version+1
-       WHERE status='running' AND attempt_count>=3`,
+       SET status='failed',error_code='AI_PROVIDER_ERROR',
+           error_message='Job exceeded maximum attempts after interruption.',
+           lease_token=NULL,lease_until=NULL,
+           finished_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP,version=version+1
+       WHERE status='running' AND attempt_count>=2 AND (lease_until IS NULL OR lease_until<=CURRENT_TIMESTAMP)`,
     );
     await sql.query(
       `UPDATE ai_jobs
-       SET status='queued',started_at=NULL,updated_at=CURRENT_TIMESTAMP,version=version+1
-       WHERE status='running' AND attempt_count<3`,
+       SET status='queued',lease_token=NULL,lease_until=NULL,started_at=NULL,
+           updated_at=CURRENT_TIMESTAMP,version=version+1
+       WHERE status='running' AND attempt_count<2 AND (lease_until IS NULL OR lease_until<=CURRENT_TIMESTAMP)`,
     );
     return (
       await sql.query<{ id: string }>(
@@ -648,14 +757,17 @@ export class AiRepository {
     provider: string,
     model: string,
     outputPayload: AiJobOutputPayload,
+    leaseToken?: string,
   ): Promise<boolean> {
     return (
       (
         await sql.query(
           `UPDATE ai_jobs
-           SET status='succeeded',provider=$2,model=$3,output_payload=$4::jsonb,error_code=NULL,error_message=NULL,finished_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP,version=version+1
-           WHERE id=$1 AND status='running'`,
-          [jobId, provider, model, JSON.stringify(outputPayload)],
+           SET status='succeeded',provider=$2,model=$3,output_payload=$4::jsonb,
+               error_code=NULL,error_message=NULL,lease_token=NULL,lease_until=NULL,
+               finished_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP,version=version+1
+           WHERE id=$1 AND status='running' AND ($5::uuid IS NULL OR lease_token=$5)`,
+          [jobId, provider, model, JSON.stringify(outputPayload), leaseToken ?? null],
         )
       ).rowCount === 1
     );
@@ -667,14 +779,17 @@ export class AiRepository {
     errorCode: string,
     errorMessage: string,
     fromStatuses: readonly AiJobStatus[] = ['running', 'queued'],
+    leaseToken?: string,
   ): Promise<boolean> {
     return (
       (
         await sql.query(
           `UPDATE ai_jobs
-           SET status='failed',error_code=$2,error_message=$3,finished_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP,version=version+1
-           WHERE id=$1 AND status=ANY($4::text[])`,
-          [jobId, errorCode, errorMessage.slice(0, 500), fromStatuses],
+           SET status='failed',error_code=$2,error_message=$3,
+               lease_token=NULL,lease_until=NULL,
+               finished_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP,version=version+1
+           WHERE id=$1 AND status=ANY($4::text[]) AND ($5::uuid IS NULL OR lease_token=$5)`,
+          [jobId, errorCode, errorMessage.slice(0, 500), fromStatuses, leaseToken ?? null],
         )
       ).rowCount === 1
     );
@@ -685,14 +800,18 @@ export class AiRepository {
     jobId: string,
     fromStatuses: readonly AiJobStatus[],
     errorMessage = 'Nguồn dữ liệu đã thay đổi nên gợi ý AI này không còn khớp.',
+    leaseToken?: string,
+    errorCode = 'STALE_AI_SOURCE',
   ): Promise<boolean> {
     return (
       (
         await sql.query(
           `UPDATE ai_jobs
-           SET status='stale',error_code='STALE_AI_SOURCE',error_message=$2,finished_at=COALESCE(finished_at,CURRENT_TIMESTAMP),updated_at=CURRENT_TIMESTAMP,version=version+1
-           WHERE id=$1 AND status=ANY($3::text[])`,
-          [jobId, errorMessage, fromStatuses],
+           SET status='stale',error_code=$5,error_message=$2,
+               lease_token=NULL,lease_until=NULL,
+               finished_at=COALESCE(finished_at,CURRENT_TIMESTAMP),updated_at=CURRENT_TIMESTAMP,version=version+1
+           WHERE id=$1 AND status=ANY($3::text[]) AND ($4::uuid IS NULL OR lease_token=$4)`,
+          [jobId, errorMessage, fromStatuses, leaseToken ?? null, errorCode],
         )
       ).rowCount === 1
     );

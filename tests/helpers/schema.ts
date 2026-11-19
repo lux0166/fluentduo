@@ -15,6 +15,7 @@ export const expectedPostV5MigrationFiles = expectedMigrationFiles.filter(
 
 // Expected public tables across all current database migrations. Views such as credit_entries and credit_ledger_details are excluded.
 export const expectedPublicTables = [
+  'ai_consents',
   'ai_jobs',
   'ai_practice_attempt_audio',
   'ai_practice_attempts',
