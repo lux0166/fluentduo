@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { request, timeoutSignal } from './api';
+import { clearStudentProfileCache, request, timeoutSignal } from './api';
 import type { Input } from './api';
 import { accountStates, readAccount } from './accounts-data';
 import type { Account } from './accounts-data';
@@ -39,7 +39,11 @@ export function AccountEdit({
     visibility = useFormFocusVisibility();
   const edit = useRecordEdit<Account, Body>({
     read: () => readAccount(row.id, timeoutSignal()),
-    write: (body) => request<Account>('/users/' + row.id, { method: 'PATCH', body }),
+    write: async (body) => {
+      const updated = await request<Account>('/users/' + row.id, { method: 'PATCH', body });
+      clearStudentProfileCache();
+      return updated;
+    },
     matches: (latest, body) =>
       (body.display_name === undefined || latest.display_name === body.display_name) &&
       (body.status === undefined || latest.status === body.status),

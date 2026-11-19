@@ -46,19 +46,6 @@ export function Registration({ kind }: { kind: Kind }) {
     return {
       id: name,
       name,
-      'aria-invalid': Boolean(errors[name]),
-      'aria-describedby': errors[name]
-        ? name + '-error'
-        : [
-              'email',
-              'specialties',
-              'experience_years',
-              'motivation',
-              'availability',
-              'profile_url',
-            ].includes(name)
-          ? name + '-help'
-          : undefined,
       onChange: () => setErrors((previous) => ({ ...previous, [name]: '' })),
     };
   }
@@ -284,19 +271,30 @@ export function Registration({ kind }: { kind: Kind }) {
                         <input {...input('profile_url')} type="url" maxLength={2000} />
                       </Field>
                     )}
-                    <Field
-                      id="consent"
-                      label="Đồng ý sử dụng thông tin *"
-                      error={errors.consent ?? ''}
+                    <fieldset
+                      aria-describedby={errors.consent ? 'consent-error' : undefined}
+                      className="field"
                     >
+                      <legend>Đồng ý sử dụng thông tin *</legend>
                       <div className="registration-consent">
-                        <input {...input('consent')} type="checkbox" required />
+                        <input
+                          {...input('consent')}
+                          type="checkbox"
+                          required
+                          aria-invalid={Boolean(errors.consent)}
+                          aria-describedby={errors.consent ? 'consent-error' : undefined}
+                        />
                         <label htmlFor="consent">
                           Tôi đồng ý để FluentDuo lưu thông tin đã cung cấp và liên hệ về{' '}
                           {tutor ? 'hồ sơ ứng tuyển' : 'đăng ký đánh giá đầu vào'}.
                         </label>
                       </div>
-                    </Field>
+                      {errors.consent && (
+                        <small className="field-error" id="consent-error" role="alert">
+                          {errors.consent}
+                        </small>
+                      )}
+                    </fieldset>
                   </div>
                   {action.error && (
                     <Notice error>

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ApiError, collectPages, request, timeoutSignal, useLoad } from './api';
+import { ApiError, collectPages, listPath, request, timeoutSignal, useLoad } from './api';
 import type { Enrollment, Input, Output } from './api';
 import { errorCode, errorMessage } from './copy';
 import { focusField, serverFields } from './setup-forms';
@@ -35,14 +35,21 @@ const consequences = {
     'Chỉ có thể kết thúc hồ sơ khi không còn buổi đã đặt hoặc buổi đang giữ chỗ. Số buổi hiện có và lịch sử học được giữ nguyên; thao tác này không hoàn học phí.',
 };
 export async function readEnrollment(enrollment: Enrollment, signal: AbortSignal) {
-  const rows = await collectPages<Enrollment>(
-    '/enrollments',
-    { student_id: enrollment.student_id },
-    signal,
-  );
-  const row = rows.find((row) => row.id === enrollment.id);
-  if (!row) throw new ApiError('NOT_FOUND', 404);
-  return row;
+  let cursor: string | undefined;
+  do {
+    const page: Output<'/api/v1/enrollments'> = await request(
+      listPath('/enrollments', {
+        student_id: enrollment.student_id,
+        limit: '50',
+        ...(cursor && { cursor }),
+      }),
+      { signal },
+    );
+    const row = page.items.find((row) => row.id === enrollment.id);
+    if (row) return row;
+    cursor = page.next_cursor ?? undefined;
+  } while (cursor);
+  throw new ApiError('NOT_FOUND', 404);
 }
 export function EnrollmentManagement({
   enrollment,

@@ -19,6 +19,7 @@ export function canonicalJson(value: unknown): string {
   }
   if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
   return `{${Object.keys(value)
+    .filter((key) => Reflect.get(value, key) !== undefined)
     .sort()
     .map((key) => `${JSON.stringify(key)}:${canonicalJson(Reflect.get(value, key))}`)
     .join(',')}}`;

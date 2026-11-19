@@ -23,11 +23,16 @@ async function fixture() {
       price_vnd: 1200000,
     });
     assert.equal(course.status, 201);
-    const enrollment = await a.request('POST', '/api/v1/enrollments', {
-      student_id: student.id,
-      mentor_id: mentor.id,
-      course_id: valueId(course.body),
-    });
+    const enrollment = await a.request(
+      'POST',
+      '/api/v1/enrollments',
+      {
+        student_id: student.id,
+        mentor_id: mentor.id,
+        course_id: valueId(course.body),
+      },
+      { 'Idempotency-Key': randomUUID() },
+    );
     assert.equal(enrollment.status, 201);
     return {
       ctx,

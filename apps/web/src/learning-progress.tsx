@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { Link } from 'react-router';
-import { request, useLoad } from './api';
+import { readStudentProfile, request, useLoad } from './api';
 import type { Enrollment, Output, Role } from './api';
 import { assessmentSkills, skillNames } from './assessment-data';
 import { fullDay, timeLabel } from './dates';
@@ -59,7 +59,7 @@ export function LearningProgress({ enrollment, role }: { enrollment: Enrollment;
       request<Progress>('/enrollments/' + enrollment.id + '/progress?rubric_version=internal-v1', {
         signal,
       }),
-      request<Output<'/api/v1/students/{id}'>>('/students/' + enrollment.student_id, { signal }),
+      readStudentProfile(enrollment.student_id, signal),
     ]);
     return { ...progress, studentName: profile.display_name };
   });
@@ -101,7 +101,7 @@ export function LearningProgress({ enrollment, role }: { enrollment: Enrollment;
         />
       ) : (
         <>
-          <section className="panel learning-comparison" aria-label="So sánh năng lực">
+          <section className="panel" aria-label="So sánh năng lực">
             <div className="panel-heading">
               <div>
                 <h2>Điểm theo kỹ năng</h2>

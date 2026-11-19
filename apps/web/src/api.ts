@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import type { paths, components } from '@fluentduo/contracts';
 import { errorMessage } from './copy';
+import { clearAllCursorHistory } from './cursor-history';
 
 type Route = keyof paths;
 export type Output<
@@ -54,6 +55,8 @@ let pendingToken: Promise<string> | undefined;
 export function clearSessionToken() {
   csrf = undefined;
   pendingToken = undefined;
+  clearStudentProfileCache();
+  clearAllCursorHistory();
 }
 
 type Options = {
@@ -69,24 +72,26 @@ export async function request<T>(path: string, options: Options = {}): Promise<T
   if (options.body) headers.set('Content-Type', 'application/json');
   if (options.key) headers.set('Idempotency-Key', options.key);
 
+  const signal = options.signal ?? timeoutSignal();
   const response = await fetch('/api/v1' + path, {
     headers,
     credentials: 'same-origin',
     ...(options.method && { method: options.method }),
     ...(options.body && { body: JSON.stringify(options.body) }),
-    ...(options.signal && { signal: options.signal }),
+    signal,
   });
   if (!response.ok) {
     const problem: Partial<Problem> | null = await response.json().catch(() => null);
     const code =
       problem?.code ?? (response.status >= 500 ? 'SERVICE_UNAVAILABLE' : 'REQUEST_FAILED');
     if (code === 'CSRF_FAILED') clearSessionToken();
-    if (code === 'UNAUTHENTICATED' && path !== '/auth/me' && !options.signal?.aborted) {
+    if (code === 'UNAUTHENTICATED' && path !== '/auth/me' && !signal.aborted) {
       clearSessionToken();
       window.dispatchEvent(new Event('fluentduo:expired'));
     }
     throw new ApiError(code, response.status, problem?.errors ?? []);
   }
+  if (options.method && path === '/auth/password-changes') clearSessionToken();
   return response.status === 204 ? (undefined as T) : ((await response.json()) as T);
 }
 
@@ -121,20 +126,28 @@ export function listPath(path: string, params: Record<string, string | undefined
   return path + '?' + query;
 }
 
+export const MAX_COLLECT_PAGES = 50;
+
 export async function collectPages<T>(
   path: string,
   params: Record<string, string>,
   signal: AbortSignal,
+  maxPages = MAX_COLLECT_PAGES,
 ) {
   const items: T[] = [];
   let cursor: string | undefined;
+  let pages = 0;
   do {
+    if (pages >= maxPages) break;
     const page: { items: T[]; next_cursor: string | null } = await request(
       listPath(path, { ...params, cursor }),
       { signal },
     );
+    pages += 1;
     items.push(...page.items);
-    cursor = page.next_cursor ?? undefined;
+    const nextCursor = page.next_cursor ?? undefined;
+    if (!nextCursor || nextCursor === cursor || pages >= maxPages) break;
+    cursor = nextCursor;
   } while (cursor);
   return items;
 }
@@ -148,8 +161,139 @@ export async function getSubmission(id: string, signal: AbortSignal) {
   }
 }
 
-type Result<T> =
+export type StudentProfile = Output<'/api/v1/students/{id}'>;
+const STUDENT_CACHE_TTL_MS = 60_000;
+const MAX_STUDENT_CACHE = 200;
+const studentCache = new Map<string, { value: StudentProfile; cachedAt: number }>();
+const studentInFlight = new Map<
+  string,
+  {
+    promise: Promise<StudentProfile>;
+    controller: AbortController;
+    callers: number;
+    generation: number;
+  }
+>();
+let studentCacheGeneration = 0;
+
+export function clearStudentProfileCache() {
+  studentCacheGeneration += 1;
+  studentCache.clear();
+  for (const entry of studentInFlight.values()) entry.controller.abort();
+  studentInFlight.clear();
+}
+
+export function cacheStudentProfile(profile: StudentProfile) {
+  studentCache.delete(profile.user_id);
+  studentCache.set(profile.user_id, { value: profile, cachedAt: Date.now() });
+  if (studentCache.size > MAX_STUDENT_CACHE) {
+    const oldest = studentCache.keys().next().value;
+    if (oldest) studentCache.delete(oldest);
+  }
+}
+
+function abortError() {
+  return new DOMException('Aborted', 'AbortError');
+}
+
+export function readStudentProfile(id: string, signal?: AbortSignal): Promise<StudentProfile> {
+  if (signal?.aborted) return Promise.reject(abortError());
+  const cached = studentCache.get(id);
+  if (cached && Date.now() - cached.cachedAt < STUDENT_CACHE_TTL_MS) {
+    studentCache.delete(id);
+    studentCache.set(id, cached);
+    return Promise.resolve(cached.value);
+  }
+  let entry = studentInFlight.get(id);
+  if (!entry) {
+    const generation = studentCacheGeneration;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+    const created = {
+      controller,
+      callers: 0,
+      generation,
+      promise: Promise.resolve(undefined as unknown as StudentProfile),
+    };
+    created.promise = request<StudentProfile>('/students/' + id, { signal: controller.signal })
+      .then((profile) => {
+        if (studentCacheGeneration === generation) cacheStudentProfile(profile);
+        return profile;
+      })
+      .finally(() => {
+        clearTimeout(timer);
+        if (studentInFlight.get(id) === created) studentInFlight.delete(id);
+      });
+    entry = created;
+    studentInFlight.set(id, entry);
+  }
+  entry.callers += 1;
+  if (!signal) return entry.promise;
+  return new Promise<StudentProfile>((resolve, reject) => {
+    let settled = false;
+    const onAbort = () => {
+      if (settled) return;
+      settled = true;
+      entry.callers = Math.max(0, entry.callers - 1);
+      if (entry.callers === 0) {
+        entry.controller.abort();
+        if (studentInFlight.get(id) === entry) studentInFlight.delete(id);
+      }
+      reject(abortError());
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    entry.promise.then(
+      (profile) => {
+        if (settled) return;
+        settled = true;
+        signal.removeEventListener('abort', onAbort);
+        resolve(profile);
+      },
+      (error) => {
+        if (settled) return;
+        settled = true;
+        signal.removeEventListener('abort', onAbort);
+        reject(error);
+      },
+    );
+  });
+}
+
+export async function mapConcurrent<T, R>(
+  items: readonly T[],
+  limit: number,
+  mapper: (item: T) => Promise<R>,
+): Promise<R[]> {
+  if (!items.length) return [];
+  const results = new Array<R>(items.length);
+  let nextIndex = 0;
+  const workers = Array.from({ length: Math.min(Math.max(1, limit), items.length) }, async () => {
+    while (nextIndex < items.length) {
+      const index = nextIndex++;
+      results[index] = await mapper(items[index] as T);
+    }
+  });
+  await Promise.all(workers);
+  return results;
+}
+
+export type LoadResult<T> =
   { state: 'loading' } | { state: 'ready'; data: T } | { state: 'error'; message: string };
+
+type Result<T> = LoadResult<T>;
+
+export function sessionGateState(
+  session: User | null | undefined,
+  loaded: LoadResult<User | null>,
+):
+  | { state: 'loading' }
+  | { state: 'error'; message: string }
+  | { state: 'ready'; user: User | null } {
+  if (session !== undefined) return { state: 'ready', user: session };
+  if (loaded.state === 'error') return { state: 'error', message: loaded.message };
+  if (loaded.state === 'ready') return { state: 'ready', user: loaded.data };
+  return { state: 'loading' };
+}
 
 export function useLoad<T>(key: string, loader: (signal: AbortSignal) => Promise<T>) {
   const run = useEffectEvent(loader);

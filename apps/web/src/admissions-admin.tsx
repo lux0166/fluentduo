@@ -1,12 +1,12 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { IconArrowRight } from '@tabler/icons-react';
 import { Link } from 'react-router';
-import { collectPages, request, useAction, useLoad } from './api';
+import { collectPages, request, timeoutSignal, useAction, useLoad } from './api';
 import type { Input, Output } from './api';
 import { errorCode } from './copy';
 import { fullDay } from './dates';
 import { validPassword } from './setup-forms';
-import { Empty, Field, Heading, LoadState, Modal, Notice } from './ui';
+import { Empty, Field, Heading, LoadState, Modal, Notice, PasswordInput } from './ui';
 import './registration.css';
 
 type Admission = Output<'/api/v1/admissions'>['items'][number];
@@ -28,6 +28,8 @@ export function AdmissionsAdmin() {
   const [passwordError, setPasswordError] = useState('');
   const [message, setMessage] = useState('');
   const [acceptedStudent, setAcceptedStudent] = useState<string>();
+  const reloadController = useRef<AbortController | null>(null);
+  useEffect(() => () => reloadController.current?.abort(), []);
   const action = useAction();
   const params = { ...(kind && { kind }), ...(status && { status }) };
   const { result, reload } = useLoad('admissions:' + kind + ':' + status, (signal) =>
@@ -248,10 +250,13 @@ export function AdmissionsAdmin() {
                     reload();
                   } catch (error) {
                     if (errorCode(error) === 'VERSION_CONFLICT') {
+                      reloadController.current?.abort();
+                      const controller = new AbortController();
+                      reloadController.current = controller;
                       const items = await collectPages<Admission>(
                         '/admissions',
                         {},
-                        new AbortController().signal,
+                        AbortSignal.any([controller.signal, timeoutSignal()]),
                       );
                       const fresh = items.find((item) => item.id === selected.id);
                       if (fresh) setSelected(fresh);
@@ -312,19 +317,14 @@ export function AdmissionsAdmin() {
                     help="Dùng từ 12 đến 128 ký tự."
                     error={passwordError}
                   >
-                    <input
+                    <PasswordInput
                       id="temporary-password"
                       name="temporary_password"
-                      type="password"
                       autoComplete="new-password"
                       minLength={12}
                       maxLength={128}
                       required
                       disabled={action.busy}
-                      aria-invalid={Boolean(passwordError)}
-                      aria-describedby={
-                        passwordError ? 'temporary-password-error' : 'temporary-password-help'
-                      }
                       onChange={() => setPasswordError('')}
                     />
                   </Field>

@@ -3,7 +3,7 @@ import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { collectPages, useLoad } from './api';
 import type { Enrollment, Output } from './api';
-import { Empty, Field, LoadState } from './ui';
+import { Empty, Field, Heading, LoadState } from './ui';
 
 export type Teacher = Output<'/api/v1/teachers'>['items'][number];
 
@@ -13,9 +13,11 @@ export function loadTeachers(signal: AbortSignal) {
 
 export function EnrollmentArea({
   scope,
+  heading,
   children,
 }: {
   scope: string;
+  heading?: { title: string; description: string };
   children: (enrollment: Enrollment, updated: (row: Enrollment) => void) => ReactNode;
 }) {
   const [params, setParams] = useSearchParams();
@@ -23,9 +25,20 @@ export function EnrollmentArea({
   const enrollments = useLoad(scope, (signal) =>
     collectPages<Enrollment>('/enrollments', {}, signal),
   );
-  if (enrollments.result.state === 'loading') return <LoadState />;
+  if (enrollments.result.state === 'loading')
+    return (
+      <>
+        {heading && <Heading title={heading.title} description={heading.description} />}
+        <LoadState />
+      </>
+    );
   if (enrollments.result.state === 'error')
-    return <LoadState message={enrollments.result.message} retry={enrollments.reload} />;
+    return (
+      <>
+        {heading && <Heading title={heading.title} description={heading.description} />}
+        <LoadState message={enrollments.result.message} retry={enrollments.reload} />
+      </>
+    );
 
   const items = enrollments.result.data.map((row) => {
     const saved = updates?.scope === scope ? updates.rows[row.id] : undefined;
@@ -37,16 +50,20 @@ export function EnrollmentArea({
     (selected ? undefined : (items.find(({ status }) => status === 'active') ?? items[0]));
   if (!items.length)
     return (
-      <Empty>
-        {scope.startsWith('student:')
-          ? 'Bạn chưa có hồ sơ học. Liên hệ quản trị để xác nhận gói học và giáo viên phụ trách.'
-          : scope.startsWith('teacher:')
-            ? 'Bạn chưa được phân công học viên. Liên hệ quản trị để kiểm tra danh sách phụ trách.'
-            : 'Chưa có hồ sơ học. Các đăng ký mới nằm trong mục Hồ sơ đăng ký.'}
-      </Empty>
+      <>
+        {heading && <Heading title={heading.title} description={heading.description} />}
+        <Empty>
+          {scope.startsWith('student:')
+            ? 'Bạn chưa có hồ sơ học. Liên hệ quản trị để xác nhận gói học và giáo viên phụ trách.'
+            : scope.startsWith('teacher:')
+              ? 'Bạn chưa được phân công học viên. Liên hệ quản trị để kiểm tra danh sách phụ trách.'
+              : 'Chưa có hồ sơ học. Các đăng ký mới nằm trong mục Hồ sơ đăng ký.'}
+        </Empty>
+      </>
     );
   return (
     <>
+      {!current && heading && <Heading title={heading.title} description={heading.description} />}
       {(items.length > 1 || !current) && (
         <div className="enrollment-switch">
           <Field id="enrollment" label="Hồ sơ học">

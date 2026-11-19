@@ -3,7 +3,7 @@
   gap: 8px;
   min-width: 0;
   color: var(--fd-color-ink);
-  font-size: 13px;
+  font-size: 0.8125rem;
   line-height: 1.6;
 }
 .motion-control label {
@@ -22,7 +22,7 @@
   margin: 0;
   max-width: 34ch;
   color: var(--fd-color-muted);
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 .motion-settings {
   position: relative;

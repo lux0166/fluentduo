@@ -11,12 +11,13 @@ import {
   Req,
   Res,
 } from '@nestjs/common';
-import { ApiCookieAuth, ApiHeader, ApiTags } from '@nestjs/swagger';
+import { ApiCookieAuth, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { ApiInput, ApiOutput, ApiQueryInput, id, parse } from '../../../bootstrap/input';
 import { assessmentOutput, pageOf } from '../../../bootstrap/output-schemas';
 import { actorFrom } from '../../../shared/authorization/actor';
 import type { AuthRequest } from '../../../shared/authorization/actor';
+import { Idempotent } from '../../../shared/http/idempotent.decorator';
 import { AssessmentsService } from '../application/assessments.service';
 import {
   assessmentEdit,
@@ -61,7 +62,7 @@ export class AssessmentsController {
   }
   @Post(':id/publications')
   @ApiInput(publicationInput)
-  @ApiHeader({ name: 'Idempotency-Key', required: true })
+  @Idempotent()
   @ApiOutput(assessmentOutput)
   async publish(
     @Req() req: AuthRequest,

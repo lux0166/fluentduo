@@ -6,7 +6,7 @@ import type { Account } from './accounts-data';
 import { AccountSummary } from './account-summary';
 import { errorCode, errorMessage } from './copy';
 import { focusField, serverFields, uncertainWrite, validPassword } from './setup-forms';
-import { Field, Modal, Notice, useFormFocusVisibility } from './ui';
+import { Field, Modal, Notice, PasswordInput, useFormFocusVisibility } from './ui';
 const messages = {
   temporary_password: 'Nhập mật khẩu tạm từ 12 đến 128 ký tự.',
   reason: 'Nhập lý do từ 1 đến 500 ký tự.',
@@ -120,29 +120,17 @@ export function AccountReset({
           help="Từ 12 đến 128 ký tự. FluentDuo không tự gửi mật khẩu tạm."
           error={errors.temporary_password}
         >
-          <input
+          <PasswordInput
             id="account-reset-temporary_password"
-            type={show ? 'text' : 'password'}
+            show={show}
+            onToggle={setShow}
             autoComplete="new-password"
             maxLength={128}
             disabled={locked}
             value={password}
             onChange={(event) => setPassword(event.target.value)}
-            aria-invalid={Boolean(errors.temporary_password)}
-            aria-describedby={
-              'account-reset-temporary_password-help' +
-              (errors.temporary_password ? ' account-reset-temporary_password-error' : '')
-            }
           />
         </Field>
-        <button
-          type="button"
-          className="text-link"
-          disabled={locked}
-          onClick={() => setShow(!show)}
-        >
-          {show ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
-        </button>
         <Field
           id="account-reset-reason"
           label="Lý do đặt lại mật khẩu"

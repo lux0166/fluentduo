@@ -3,7 +3,7 @@ import type { Actor } from '../../../shared/authorization/actor';
 import { Database } from '../../../shared/database/database';
 import type { Transaction } from '../../../shared/database/database';
 import { Clock } from '../../../shared/clock/clock';
-import { checkVersion, required } from '../../../shared/errors/app-error';
+import { AppError, checkVersion, required } from '../../../shared/errors/app-error';
 import { lessonFor } from '../../scheduling/scheduling.public';
 import { appendAudit } from '../../audit/audit.public';
 import { NotesRepository } from '../infrastructure/notes.repository';
@@ -22,7 +22,18 @@ export class LessonNotesService {
   }
   async put(actor: Actor, lessonId: string, input: NoteInput) {
     return this.db.transaction(async (tx) => {
-      await lessonFor(tx, actor, lessonId, 'teach', true);
+      const prior = await lessonFor(tx, actor, lessonId, 'teach');
+      const enrollment = required(
+        (
+          await tx.query<{ status: string }>(
+            'SELECT status FROM enrollments WHERE id=$1 FOR UPDATE',
+            [prior.enrollment_id],
+          )
+        ).rows[0],
+      );
+      const lesson = await lessonFor(tx, actor, lessonId, 'teach', true);
+      if (enrollment.status === 'closed' || lesson.status === 'cancelled')
+        throw new AppError(409, 'INVALID_STATE');
       const current = await this.notes.find(tx, lessonId, true);
       checkVersion(current?.version ?? 0, input.version);
       const note = await this.notes.put(

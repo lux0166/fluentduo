@@ -1,9 +1,10 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { z } from 'zod';
+import { z } from 'zod';
 import { Database } from '../../shared/database/database';
 import { Pagination } from '../../shared/database/pagination';
 import type { Actor } from '../../shared/authorization/actor';
 import { isAdmin, requireRole } from '../../shared/authorization/actor';
+import { AppError } from '../../shared/errors/app-error';
 import { Idempotency } from '../../shared/idempotency/idempotency';
 import { enrollmentFor } from '../academics/academics.public';
 import { creditBalance } from './billing.public';
@@ -41,19 +42,19 @@ export class BillingService {
     key: unknown,
   ) {
     requireRole(actor, 'admin');
-    if (kind === 'confirm')
-      return this.idem.execute(
-        actor,
-        `POST /payment-records/${id}/confirmations`,
-        key,
-        input,
-        async (tx) => ({ status: 200, body: await this.repo.action(tx, actor, id, input, kind) }),
-        () => requireRole(actor, 'admin'),
-      );
-    return this.db.transaction(async (tx) => ({
-      status: 200,
-      body: await this.repo.action(tx, actor, id, input, kind),
-    }));
+    if (!z.uuid().safeParse(id).success) throw new AppError(422, 'VALIDATION_FAILED');
+    const operation =
+      kind === 'confirm'
+        ? `POST /payment-records/${id}/confirmations`
+        : `POST /payment-records/${id}/voids`;
+    return this.idem.execute(
+      actor,
+      operation,
+      key,
+      input,
+      async (tx) => ({ status: 200, body: await this.repo.action(tx, actor, id, input, kind) }),
+      () => requireRole(actor, 'admin'),
+    );
   }
   async list(actor: Actor, input: z.infer<typeof paymentQuery>) {
     requireRole(actor, 'admin', 'student');
@@ -88,27 +89,30 @@ export class BillingService {
     enrollmentId: string,
     input: { limit: number; cursor?: string | undefined },
   ) {
-    await enrollmentFor(this.db, actor, enrollmentId, 'billing');
-    const scope = `ledger:${actor.id}:${enrollmentId}`;
-    const c = this.pages.read(input.cursor, scope);
-    const rows = (
-      await this.db.query<{
-        id: string;
-        created_at: Date;
-        kind: string;
-        lesson_id: string | null;
-        payment_id: string | null;
-        available_delta: number;
-        reserved_delta: number;
-        consumed_delta: number;
-      }>(
-        `SELECT id,lesson_id,payment_id,kind,available_delta,reserved_delta,consumed_delta,to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at FROM credit_entries WHERE enrollment_id=$1 AND ($2::timestamptz IS NULL OR (created_at,id)<($2::timestamptz,$3::uuid)) ORDER BY created_at DESC,id DESC LIMIT $4`,
-        [enrollmentId, c?.created_at ?? null, c?.id ?? null, input.limit + 1],
-      )
-    ).rows;
-    return {
-      ...this.pages.page(rows, input.limit, scope),
-      totals: await creditBalance(this.db, enrollmentId),
-    };
+    return this.db.transaction(async (tx) => {
+      await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+      await enrollmentFor(tx, actor, enrollmentId, 'billing');
+      const scope = `ledger:${actor.id}:${enrollmentId}`;
+      const c = this.pages.read(input.cursor, scope);
+      const rows = (
+        await tx.query<{
+          id: string;
+          created_at: Date;
+          kind: string;
+          lesson_id: string | null;
+          payment_id: string | null;
+          available_delta: number;
+          reserved_delta: number;
+          consumed_delta: number;
+        }>(
+          `SELECT id,lesson_id,payment_id,kind,available_delta,reserved_delta,consumed_delta,to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at FROM credit_entries WHERE enrollment_id=$1 AND ($2::timestamptz IS NULL OR (created_at,id)<($2::timestamptz,$3::uuid)) ORDER BY created_at DESC,id DESC LIMIT $4`,
+          [enrollmentId, c?.created_at ?? null, c?.id ?? null, input.limit + 1],
+        )
+      ).rows;
+      return {
+        ...this.pages.page(rows, input.limit, scope),
+        totals: await creditBalance(tx, enrollmentId),
+      };
+    });
   }
 }

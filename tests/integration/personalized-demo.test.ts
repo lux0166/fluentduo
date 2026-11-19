@@ -10,6 +10,7 @@ import { sqlIdentifier } from '../../database/local-guards';
 import { seedPersonalizedDemo } from '../../database/seeds/personalized-demo';
 import { migrate } from '../../database/migration-runner';
 import { PasswordHasher } from '../../apps/api/src/modules/identity/application/password-hasher';
+import { expectedMigrationCount } from '../helpers/schema';
 
 test('personalized preview seeds faithful snapshots and credit balances atomically without reseeding', async () => {
   const adminUrl = process.env.RESTORE_ADMIN_DATABASE_URL ?? process.env.TEST_ADMIN_DATABASE_URL;
@@ -43,7 +44,7 @@ test('personalized preview seeds faithful snapshots and credit balances atomical
     configuration = parseEnv(await readFile(envFile, 'utf8'));
     const migratorUrl = configuration.MIGRATOR_DATABASE_URL;
     assert.ok(migratorUrl);
-    assert.equal((await migrate(migratorUrl)).length, 12);
+    assert.equal((await migrate(migratorUrl)).length, expectedMigrationCount);
     const db = new Client({ connectionString: migratorUrl });
     await db.connect();
     try {

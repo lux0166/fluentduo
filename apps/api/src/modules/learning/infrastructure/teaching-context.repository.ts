@@ -26,10 +26,10 @@ export class TeachingContextRepository {
         e.mentor_id,m.display_name AS mentor_name
        FROM enrollments e JOIN users s ON s.id=e.student_id
        JOIN student_profiles p ON p.user_id=e.student_id JOIN users m ON m.id=e.mentor_id
-       WHERE e.id=$1 AND ($3 OR e.mentor_id=$2
+       WHERE e.id=$1 AND ($3 OR (e.student_id<>$2 AND (e.mentor_id=$2
          OR EXISTS(SELECT 1 FROM lesson_details l WHERE l.enrollment_id=e.id AND l.teacher_id=$2 AND l.status='scheduled')
          OR EXISTS(SELECT 1 FROM assignments a JOIN submissions b ON b.assignment_id=a.id
-           WHERE a.enrollment_id=e.id AND a.teacher_id=$2 AND b.reviewed_at IS NULL))`,
+           WHERE a.enrollment_id=e.id AND a.teacher_id=$2 AND b.reviewed_at IS NULL))))`,
           [enrollmentId, actorId, admin],
         )
       ).rows[0] ?? null

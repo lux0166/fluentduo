@@ -102,7 +102,10 @@ export class ReassessmentService {
         ...page,
         items: await this.project(tx, page.items),
         measurement_options: await this.repo.options(tx, enrollmentId),
-        can_manage: actor.roles.includes('teacher') && actor.id === enrollment.mentor_id,
+        can_manage:
+          actor.roles.includes('teacher') &&
+          actor.id === enrollment.mentor_id &&
+          actor.id !== enrollment.student_id,
       };
     });
   }
@@ -135,7 +138,8 @@ export class ReassessmentService {
       key,
       input,
       async (tx) => {
-        await enrollmentFor(tx, actor, enrollmentId, 'mentor', true);
+        const enrollment = await enrollmentFor(tx, actor, enrollmentId, 'mentor', true);
+        if (enrollment.status === 'closed') throw new AppError(409, 'INVALID_STATE');
         const base = required(await this.assessments.find(tx, input.baseline_assessment_id));
         if (base.enrollment_id !== enrollmentId) throw new AppError(404, 'NOT_FOUND');
         if (base.status !== 'published' || base.supersedes_id)
@@ -161,7 +165,8 @@ export class ReassessmentService {
       { assessment_id: assessmentId },
       async (tx) => {
         const prior = required(await this.repo.get(tx, id, this.today()));
-        await enrollmentFor(tx, actor, prior.enrollment_id, 'mentor', true);
+        const enrollment = await enrollmentFor(tx, actor, prior.enrollment_id, 'mentor', true);
+        if (enrollment.status === 'closed') throw new AppError(409, 'INVALID_STATE');
         const checkpoint = required(await this.repo.get(tx, id, this.today()));
         if (!['upcoming', 'due'].includes(checkpoint.status))
           throw new AppError(409, 'CHECKPOINT_ALREADY_ENDED');
@@ -197,7 +202,8 @@ export class ReassessmentService {
       { reason },
       async (tx) => {
         const prior = required(await this.repo.get(tx, id, this.today()));
-        await enrollmentFor(tx, actor, prior.enrollment_id, 'mentor', true);
+        const enrollment = await enrollmentFor(tx, actor, prior.enrollment_id, 'mentor', true);
+        if (enrollment.status === 'closed') throw new AppError(409, 'INVALID_STATE');
         const row = required(await this.repo.get(tx, id, this.today()));
         if (!['upcoming', 'due'].includes(row.status))
           throw new AppError(409, 'CHECKPOINT_ALREADY_ENDED');

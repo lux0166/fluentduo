@@ -56,7 +56,8 @@ export class PlansService {
   }
   async create(actor: Actor, enrollmentId: string, input: PlanInput) {
     return this.db.transaction(async (tx) => {
-      await enrollmentFor(tx, actor, enrollmentId, 'mentor', true);
+      const enrollment = await enrollmentFor(tx, actor, enrollmentId, 'mentor', true);
+      if (enrollment.status === 'closed') throw new AppError(409, 'INVALID_STATE');
       const current = await this.repo.latest(tx, enrollmentId);
       if ((current?.id ?? null) !== input.base_plan_id) throw new AppError(409, 'VERSION_CONFLICT');
       checkVersion(current?.version ?? 0, input.base_version);
@@ -78,12 +79,13 @@ export class PlansService {
   async edit(actor: Actor, id: string, input: PlanEdit) {
     return this.db.transaction(async (tx) => {
       const prior = required(await this.repo.find(tx, id));
-      await enrollmentFor(tx, actor, prior.enrollment_id, 'mentor', true);
+      const enrollment = await enrollmentFor(tx, actor, prior.enrollment_id, 'mentor', true);
+      if (enrollment.status === 'closed') throw new AppError(409, 'INVALID_STATE');
       const current = required(await this.repo.find(tx, id, true));
       checkVersion(current.version, input.version);
       if (current.status !== 'draft') throw new AppError(409, 'IMMUTABLE_PUBLISHED');
       await this.repo.replaceItems(tx, id, input.items);
-      await this.repo.edit(tx, id, input.goal);
+      await this.repo.edit(tx, id, actor.id, input.goal);
       await appendAudit(tx, actor, 'learning_plan.updated', 'learning_plan', id, {
         previous_version: current.version,
         version: current.version + 1,
@@ -100,7 +102,8 @@ export class PlansService {
       input,
       async (tx) => {
         const prior = required(await this.repo.find(tx, id));
-        await enrollmentFor(tx, actor, prior.enrollment_id, 'mentor', true);
+        const enrollment = await enrollmentFor(tx, actor, prior.enrollment_id, 'mentor', true);
+        if (enrollment.status === 'closed') throw new AppError(409, 'INVALID_STATE');
         const current = required(await this.repo.find(tx, id, true));
         const latest = required(await this.repo.latest(tx, current.enrollment_id));
         if (input.base_plan_id !== id || latest.id !== id)
@@ -153,14 +156,21 @@ export class PlansService {
       input,
       async (tx) => {
         const prior = required(await this.repo.find(tx, id));
-        await enrollmentFor(tx, actor, prior.enrollment_id, 'mentor', true);
+        const enrollment = await enrollmentFor(tx, actor, prior.enrollment_id, 'mentor', true);
+        if (enrollment.status === 'closed') throw new AppError(409, 'INVALID_STATE');
         const current = required(await this.repo.find(tx, id, true));
         checkVersion(current.version, input.version);
         if (current.status !== 'draft') throw new AppError(409, 'INVALID_STATE');
         const [published] = await this.repo.list(tx, current.enrollment_id, 'published', false, 1);
         if (published && published.revision > current.revision)
           throw new AppError(409, 'VERSION_CONFLICT');
-        const retired = await this.repo.publish(tx, id, current.enrollment_id, this.clock.now());
+        const retired = await this.repo.publish(
+          tx,
+          id,
+          current.enrollment_id,
+          actor.id,
+          this.clock.now(),
+        );
         for (const previous of retired)
           await appendAudit(tx, actor, 'learning_plan.retired', 'learning_plan', previous.id, {
             previous_version: previous.version - 1,

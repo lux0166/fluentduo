@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
-import { listPath, request, useLoad } from './api';
-import type { Enrollment, Output } from './api';
+import { listPath, readStudentProfile, request, useLoad } from './api';
+import type { Enrollment } from './api';
+import { useCursorHistory } from './cursor-history';
 import { fullDay, timeLabel } from './dates';
 import { defaultHistoryRange, historyActions, historyRange, historyTypes } from './history-data';
 import type { HistoryPage } from './history-data';
@@ -31,7 +32,10 @@ export function LearningHistory({
     (type && !Object.hasOwn(historyTypes, type) ? 'Chọn một loại nội dung trong bộ lọc.' : '');
   const selectedType = params.get('loai'),
     selectedId = params.get('noi-dung');
-  const [previous, setPrevious] = useState<string[]>([]);
+  const { previous, pushCursor, popCursor, clearHistory } = useCursorHistory(
+    `history:${enrollment.id}:${from}:${to}:${type}`,
+    cursor,
+  );
   const focusTarget = useRef('');
   const returnTarget = useRef('history-results-title');
   const key = JSON.stringify([enrollment.id, from, to, type, cursor]);
@@ -48,9 +52,7 @@ export function LearningHistory({
             }),
             { signal },
           ),
-          request<Output<'/api/v1/students/{id}'>>('/students/' + enrollment.student_id, {
-            signal,
-          }),
+          readStudentProfile(enrollment.student_id, signal),
         ]).then(([page, profile]) => ({ ...page, studentName: profile.display_name })),
   );
   useEffect(() => {
@@ -63,8 +65,9 @@ export function LearningHistory({
       focusTarget.current = '';
     }
   }, [result.state, selectedId]);
-  function page(next: string, back = false) {
-    if (!back) setPrevious((old) => [...old, cursor]);
+  function page(next: string, direction: 'next' | 'prev' | 'reset' = 'next') {
+    if (direction === 'next') pushCursor(next);
+    else if (direction === 'reset') clearHistory();
     const query = new URLSearchParams(params);
     query.set('ho-so', enrollment.id);
     query.set('tu', from);
@@ -103,7 +106,7 @@ export function LearningHistory({
           apply={(start, end, kind) => {
             const query = new URLSearchParams({ 'ho-so': enrollment.id, tu: start, den: end });
             if (kind) query.set('nhom', kind);
-            setPrevious([]);
+            clearHistory();
             focusTarget.current = 'history-results-title';
             setParams(query);
             reload();
@@ -220,9 +223,8 @@ export function LearningHistory({
                   <button
                     className="button secondary"
                     onClick={() => {
-                      const next = previous.at(-1) ?? '';
-                      setPrevious((old) => old.slice(0, -1));
-                      page(next, true);
+                      const next = popCursor();
+                      page(next, 'prev');
                     }}
                   >
                     {previous.length ? 'Trang trước' : 'Về trang đầu'}

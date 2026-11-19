@@ -11,11 +11,12 @@ import {
   Req,
   Res,
 } from '@nestjs/common';
-import { ApiCookieAuth, ApiHeader, ApiTags } from '@nestjs/swagger';
+import { ApiCookieAuth, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { ApiInput, ApiOutput, ApiQueryInput, id, pageInput, parse } from '../../../bootstrap/input';
 import { actorFrom } from '../../../shared/authorization/actor';
 import type { AuthRequest } from '../../../shared/authorization/actor';
+import { Idempotent } from '../../../shared/http/idempotent.decorator';
 import { GoalEvidenceService } from '../application/goal-evidence.service';
 import {
   evidenceInput,
@@ -72,7 +73,7 @@ export class GoalEvidenceController {
   @Post('learning-plan-items/:itemId/evidence')
   @ApiInput(evidenceInput)
   @ApiOutput(evidenceOutput, 201)
-  @ApiHeader({ name: 'Idempotency-Key', required: true })
+  @Idempotent()
   async record(
     @Req() req: AuthRequest,
     @Param('itemId') itemId: string,

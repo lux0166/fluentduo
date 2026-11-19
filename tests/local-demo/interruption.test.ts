@@ -63,7 +63,6 @@ test(
             (await db.query("SELECT 1 FROM user_roles WHERE role='admin'")).rowCount === 1;
           if (bootstrapped) break;
           await db.query('SELECT pg_advisory_unlock($1)', [741902312]);
-          await delay(100);
           await db.query('SELECT pg_advisory_lock($1)', [741902312]);
           waiting = false;
         }

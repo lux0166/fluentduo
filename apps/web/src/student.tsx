@@ -619,7 +619,7 @@ function LessonDetail({ user }: { user: User }) {
               className="button primary"
               href={lesson.meeting_url}
               target="_blank"
-              rel="noreferrer"
+              rel="noopener noreferrer"
             >
               Mở liên kết buổi học
             </a>
@@ -859,7 +859,13 @@ export function StudentArea({ user }: { user: User }) {
       <Route
         path="lich-su-hoc"
         element={
-          <EnrollmentArea scope="student:journal">
+          <EnrollmentArea
+            scope="student:journal"
+            heading={{
+              title: 'Buổi học đã kết thúc',
+              description: 'Xem lại lịch sử các buổi học theo khoảng thời gian.',
+            }}
+          >
             {(enrollment) => <LearningJournal enrollment={enrollment} />}
           </EnrollmentArea>
         }
@@ -867,7 +873,13 @@ export function StudentArea({ user }: { user: User }) {
       <Route
         path="tien-bo"
         element={
-          <EnrollmentArea scope="student:progress">
+          <EnrollmentArea
+            scope="student:progress"
+            heading={{
+              title: 'Tiến bộ học tập',
+              description: 'Theo dõi kết quả đánh giá và thay đổi qua từng giai đoạn.',
+            }}
+          >
             {(enrollment) => <LearningProgress enrollment={enrollment} role="student" />}
           </EnrollmentArea>
         }
@@ -875,7 +887,13 @@ export function StudentArea({ user }: { user: User }) {
       <Route
         index
         element={
-          <EnrollmentArea scope="student:today">
+          <EnrollmentArea
+            scope="student:today"
+            heading={{
+              title: 'Hôm nay',
+              description: 'Buổi học sắp tới, bài tập cần nộp và số buổi còn lại.',
+            }}
+          >
             {(enrollment) => <Today enrollment={enrollment} />}
           </EnrollmentArea>
         }
@@ -883,7 +901,13 @@ export function StudentArea({ user }: { user: User }) {
       <Route
         path="lich-hoc"
         element={
-          <EnrollmentArea scope="student:schedule">
+          <EnrollmentArea
+            scope="student:schedule"
+            heading={{
+              title: 'Lịch học',
+              description: 'Xem các buổi đã đặt và tìm khung giờ học tiếp theo.',
+            }}
+          >
             {(enrollment) => <Schedule enrollment={enrollment} />}
           </EnrollmentArea>
         }
@@ -892,7 +916,13 @@ export function StudentArea({ user }: { user: User }) {
       <Route
         path="nang-luc"
         element={
-          <EnrollmentArea scope="student:competency">
+          <EnrollmentArea
+            scope="student:competency"
+            heading={{
+              title: 'Hồ sơ năng lực',
+              description: 'Xem điểm và nhận xét giáo viên đã công bố.',
+            }}
+          >
             {(enrollment) => <CompetencyProfile enrollment={enrollment} />}
           </EnrollmentArea>
         }
@@ -900,7 +930,13 @@ export function StudentArea({ user }: { user: User }) {
       <Route
         path="lo-trinh"
         element={
-          <EnrollmentArea scope="student:plan">
+          <EnrollmentArea
+            scope="student:plan"
+            heading={{
+              title: 'Lộ trình học',
+              description: 'Xem các mục tiêu đã được giáo viên công bố.',
+            }}
+          >
             {(enrollment) => <StudentPlan enrollment={enrollment} />}
           </EnrollmentArea>
         }
@@ -908,7 +944,13 @@ export function StudentArea({ user }: { user: User }) {
       <Route
         path="bai-tap"
         element={
-          <EnrollmentArea scope="student:assignments">
+          <EnrollmentArea
+            scope="student:assignments"
+            heading={{
+              title: 'Bài tập',
+              description: 'Xem yêu cầu, nộp bài và đọc nhận xét từ giáo viên.',
+            }}
+          >
             {(enrollment) => <StudentAssignments enrollment={enrollment} />}
           </EnrollmentArea>
         }

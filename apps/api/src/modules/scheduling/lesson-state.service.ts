@@ -35,7 +35,7 @@ export class LessonStateService {
     id: string,
     permission: 'read' | 'teach' | 'manage' = 'read',
   ) {
-    const ref = await this.lessons.reference(tx, actor, id);
+    const ref = await this.lessons.reference(tx, actor, id, permission);
     // The enrollment is locked before availability and lesson for every settlement.
     await tx.query('SELECT id FROM enrollments WHERE id=$1 FOR UPDATE', [ref.enrollment_id]);
     await this.availabilities.lock(tx, ref.availability_id);
@@ -53,7 +53,10 @@ export class LessonStateService {
         checkVersion(row.version, input.version);
         if (row.status !== 'scheduled') throw new AppError(409, 'INVALID_STATE');
         const center =
-          isAdmin(actor) || (actor.roles.includes('teacher') && row.teacher_id === actor.id);
+          isAdmin(actor) ||
+          (actor.roles.includes('teacher') &&
+            row.teacher_id === actor.id &&
+            row.student_id !== actor.id);
         const now = this.clock.now();
         const kind = cancellationKind(
           !center,

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
-import { request, useAction, useLoad } from './api';
-import type { Enrollment, Output, User } from './api';
+import { readStudentProfile, useAction, useLoad } from './api';
+import type { Enrollment, User } from './api';
 import { completeAssessment, latestAssessment, loadAssessments } from './assessment-data';
 import type { Assessment } from './assessment-data';
 import { AssessmentEditor } from './assessment-editor';
@@ -21,7 +21,7 @@ export function Assessments({ enrollment, user }: { enrollment: Enrollment; user
   const { result, reload } = useLoad(enrollment.id, async (signal) => {
     const [rows, profile] = await Promise.all([
       loadAssessments(enrollment.id, signal),
-      request<Output<'/api/v1/students/{id}'>>('/students/' + enrollment.student_id, { signal }),
+      readStudentProfile(enrollment.student_id, signal),
     ]);
     return { rows, profile };
   });

@@ -1,189 +1,70 @@
-import { useEffect, useState } from 'react';
+import { Component, lazy, Suspense, useEffect, useState } from 'react';
+import type { ComponentType, ReactNode } from 'react';
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router';
-import { IconArrowRight, IconEye, IconEyeOff } from '@tabler/icons-react';
-import { ApiError, clearSessionToken, login, request, useAction, useLoad } from './api';
+import { ApiError, clearSessionToken, request, sessionGateState, useAction, useLoad } from './api';
 import type { User } from './api';
-import { errorCode, errorMessage, roles } from './copy';
-import { validPassword } from './setup-forms';
-import { Brand, Empty, Field, Heading, LoadState, Notice, Shell } from './ui';
+import { roles } from './copy';
+import { Brand, Empty, Heading, LoadState, Notice, Shell } from './ui';
 import { WorkspaceArea } from './workspace-area';
-import { Landing } from './landing';
-import { Registration } from './registration';
-import { Notifications } from './notifications';
-import { TeachingQuality } from './teaching-quality';
-import { StudentProfile } from './student-profile';
-import { MotionSettings } from './motion-settings';
 
-function AuthPage({
-  user,
-  finished,
-  expired,
-  logout,
-  notice,
-}: {
-  user: User | null;
-  finished: (user: User) => void;
-  expired: boolean;
-  logout: () => Promise<void>;
-  notice: string;
-}) {
-  const change = Boolean(user?.must_change_password);
-  const action = useAction();
-  const [show, setShow] = useState(false);
-  const [currentError, setCurrentError] = useState('');
-  const [newError, setNewError] = useState('');
-  const passwordName = change ? 'Mật khẩu hiện tại' : 'Mật khẩu';
-  const errorId = currentError ? 'password-error' : undefined;
-  useEffect(() => {
-    document.title = (change ? 'Đổi mật khẩu' : 'Đăng nhập') + ' · FluentDuo';
-  }, [change]);
-  return (
-    <main className="auth-wrap">
-      <header className="auth-topbar">
-        <Link to="/" aria-label="FluentDuo, trang giới thiệu">
-          <Brand />
-        </Link>
-        <MotionSettings compact />
-      </header>
-      <section className="auth-form" aria-labelledby="auth-title">
-        <h1 id="auth-title">{change ? 'Đổi mật khẩu' : 'Đăng nhập'}</h1>
-        <p className="muted">
-          {change
-            ? 'Hãy tạo mật khẩu mới để tiếp tục vào FluentDuo.'
-            : 'Dùng email và mật khẩu FluentDuo đã cung cấp.'}
-        </p>
-        {expired && (
-          <Notice error>Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại để tiếp tục.</Notice>
-        )}
-        {notice && <Notice>{notice}</Notice>}
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            const values = new FormData(event.currentTarget);
-            const password = String(values.get('password'));
-            const newPassword = String(values.get('new_password') ?? '');
-            setCurrentError('');
-            setNewError('');
-            if (change && !validPassword(newPassword)) {
-              setNewError('Nhập mật khẩu mới từ 12 đến 128 ký tự, không chỉ gồm khoảng trắng.');
-              event.currentTarget.querySelector<HTMLInputElement>('#new-password')?.focus();
-              return;
-            }
-            void action.run(
-              async () => {
-                if (change) {
-                  await request<void>('/auth/password-changes', {
-                    method: 'POST',
-                    body: { old_password: password, new_password: newPassword },
-                  });
-                  finished(await request<User>('/auth/me'));
-                } else {
-                  finished(await login({ email: String(values.get('email')).trim(), password }));
-                }
-              },
-              (caught) => {
-                if (errorCode(caught) === 'INVALID_CREDENTIALS') {
-                  setCurrentError(
-                    change
-                      ? 'Mật khẩu hiện tại chưa đúng. Hãy kiểm tra và thử lại.'
-                      : errorMessage(caught),
-                  );
-                  return '';
-                }
-                if (errorCode(caught) === 'PASSWORD_UNCHANGED') {
-                  setNewError(errorMessage(caught));
-                  return '';
-                }
-                return errorMessage(caught);
-              },
-            );
-          }}
-        >
-          {!change && (
-            <Field id="email" label="Email">
-              <input
-                id="email"
-                name="email"
-                type="email"
-                autoComplete="username"
-                maxLength={254}
-                required
-              />
-            </Field>
-          )}
-          <Field id="password" label={passwordName} error={currentError}>
-            <div className="input-with-icon">
-              <input
-                id="password"
-                name="password"
-                type={show ? 'text' : 'password'}
-                autoComplete="current-password"
-                maxLength={128}
-                required
-                aria-invalid={Boolean(currentError)}
-                aria-describedby={errorId}
-                onChange={() => setCurrentError('')}
-              />
-              <button
-                type="button"
-                className="icon-button"
-                onClick={() => setShow((value) => !value)}
-                aria-label={show ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
-              >
-                {show ? <IconEyeOff size={20} /> : <IconEye size={20} />}
-              </button>
-            </div>
-          </Field>
-          {change && (
-            <Field
-              id="new-password"
-              label="Mật khẩu mới"
-              help="Dùng từ 12 đến 128 ký tự."
-              error={newError}
-            >
-              <input
-                id="new-password"
-                name="new_password"
-                type="password"
-                autoComplete="new-password"
-                minLength={12}
-                maxLength={128}
-                required
-                aria-invalid={Boolean(newError)}
-                aria-describedby={newError ? 'new-password-error' : 'new-password-help'}
-                onChange={() => setNewError('')}
-              />
-            </Field>
-          )}
-          {action.error && <Notice error>{action.error}</Notice>}
-          <button className="button primary" disabled={action.busy}>
-            {action.busy ? 'Đang xử lý…' : change ? 'Lưu mật khẩu' : 'Đăng nhập'}
-            <IconArrowRight size={18} aria-hidden="true" />
+let LoadedLanding: ComponentType | undefined;
+const LazyLanding = lazy(() =>
+  import('./landing').then((module) => {
+    LoadedLanding = module.Landing;
+    return { default: module.Landing };
+  }),
+);
+export function preloadLanding() {
+  return LoadedLanding
+    ? Promise.resolve()
+    : import('./landing').then((module) => {
+        LoadedLanding = module.Landing;
+      });
+}
+const Registration = lazy(() =>
+  import('./registration').then((module) => ({ default: module.Registration })),
+);
+const AuthPage = lazy(() => import('./auth-page').then((module) => ({ default: module.AuthPage })));
+const Notifications = lazy(() =>
+  import('./notifications').then((module) => ({ default: module.Notifications })),
+);
+const TeachingQuality = lazy(() =>
+  import('./teaching-quality').then((module) => ({ default: module.TeachingQuality })),
+);
+const StudentProfile = lazy(() =>
+  import('./student-profile').then((module) => ({ default: module.StudentProfile })),
+);
+
+class ChunkErrorBoundary extends Component<
+  { children: ReactNode; standalone?: boolean },
+  { failed: boolean }
+> {
+  override state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  override render() {
+    if (!this.state.failed) return this.props.children;
+    const content = (
+      <Empty
+        action={
+          <button className="button secondary" onClick={() => location.reload()}>
+            Tải lại trang
           </button>
-          {change && (
-            <button
-              className="button secondary"
-              type="button"
-              onClick={() => void action.run(logout)}
-            >
-              Đăng xuất
-            </button>
-          )}
-        </form>
-        {!change && (
-          <p className="auth-register">
-            Chưa đăng ký học?{' '}
-            <Link className="text-link" to="/dang-ky">
-              Đăng ký đánh giá đầu vào
-            </Link>
-          </p>
-        )}
-      </section>
-      <Link className="text-link auth-back" to="/">
-        Về trang giới thiệu
-      </Link>
-    </main>
-  );
+        }
+      >
+        Chưa tải được nội dung. Hãy tải lại trang để tiếp tục.
+      </Empty>
+    );
+    return this.props.standalone ? (
+      <main className="standalone">
+        <Brand />
+        {content}
+      </main>
+    ) : (
+      content
+    );
+  }
 }
 
 function Workspace({
@@ -273,40 +154,49 @@ function Workspace({
         </>
       }
     >
-      <Routes>
-        {role === 'student' && (
-          <Route
-            path="/student/ho-so"
-            element={
-              <>
-                <Heading
-                  title="Thông tin cá nhân"
-                  description="Cập nhật cách liên hệ và mục tiêu học của bạn."
-                />
-                <StudentProfile key={user.id} studentId={user.id} />
-              </>
-            }
-          />
-        )}
-        {role !== 'student' && (
-          <Route
-            path={'/' + role + '/chat-luong'}
-            element={<TeachingQuality key={role} user={user} />}
-          />
-        )}
-        <Route
-          path={'/' + role + '/thong-bao'}
-          element={<Notifications key={role} user={user} role={role} />}
-        />
-        <Route
-          path={'/' + role + '/*'}
-          element={
-            <div key={role}>
-              <WorkspaceArea role={role} user={user} ownUpdated={ownUpdated} revoked={revoked} />
-            </div>
-          }
-        />
-      </Routes>
+      <ChunkErrorBoundary>
+        <Suspense fallback={<LoadState />}>
+          <Routes>
+            {role === 'student' && (
+              <Route
+                path="/student/ho-so"
+                element={
+                  <>
+                    <Heading
+                      title="Thông tin cá nhân"
+                      description="Cập nhật cách liên hệ và mục tiêu học của bạn."
+                    />
+                    <StudentProfile key={user.id} studentId={user.id} />
+                  </>
+                }
+              />
+            )}
+            {role !== 'student' && (
+              <Route
+                path={'/' + role + '/chat-luong'}
+                element={<TeachingQuality key={role} user={user} />}
+              />
+            )}
+            <Route
+              path={'/' + role + '/thong-bao'}
+              element={<Notifications key={role} user={user} role={role} />}
+            />
+            <Route
+              path={'/' + role + '/*'}
+              element={
+                <div key={role}>
+                  <WorkspaceArea
+                    role={role}
+                    user={user}
+                    ownUpdated={ownUpdated}
+                    revoked={revoked}
+                  />
+                </div>
+              }
+            />
+          </Routes>
+        </Suspense>
+      </ChunkErrorBoundary>
     </Shell>
   );
 }
@@ -341,25 +231,41 @@ export function App() {
     return () => window.removeEventListener('fluentduo:expired', expire);
   }, [navigate]);
 
-  if (isLanding) return <Landing />;
+  const routeFallback = (
+    <main className="standalone">
+      <Brand />
+      <LoadState />
+    </main>
+  );
+
+  if (isLanding)
+    return LoadedLanding ? (
+      <LoadedLanding />
+    ) : (
+      <ChunkErrorBoundary standalone>
+        <Suspense fallback={routeFallback}>
+          <LazyLanding />
+        </Suspense>
+      </ChunkErrorBoundary>
+    );
   if (registration)
-    return <Registration key={pathname} kind={pathname === '/dang-ky' ? 'student' : 'tutor'} />;
-  if (session === undefined && loaded.result.state !== 'ready')
+    return (
+      <ChunkErrorBoundary standalone>
+        <Suspense fallback={routeFallback}>
+          <Registration key={pathname} kind={pathname === '/dang-ky' ? 'student' : 'tutor'} />
+        </Suspense>
+      </ChunkErrorBoundary>
+    );
+  const gate = sessionGateState(session, loaded.result);
+  if (gate.state === 'loading') return routeFallback;
+  if (gate.state === 'error')
     return (
       <main className="standalone">
         <Brand />
-        <LoadState
-          {...(loaded.result.state === 'error' && {
-            message: loaded.result.message,
-            retry: loaded.reload,
-          })}
-        />
+        <LoadState message={gate.message} retry={loaded.reload} />
       </main>
     );
-  const user =
-    session === undefined && loaded.result.state === 'ready'
-      ? loaded.result.data
-      : (session ?? null);
+  const user = gate.user;
 
   async function logout() {
     await request<void>('/auth/sessions/current', { method: 'DELETE' });
@@ -372,22 +278,26 @@ export function App() {
   if (!user && pathname !== '/dang-nhap') return <Navigate to="/dang-nhap" replace />;
   if (!user || user.must_change_password)
     return (
-      <AuthPage
-        key={user?.id ?? 'login'}
-        user={user}
-        expired={expired}
-        notice={authNotice}
-        logout={logout}
-        finished={(next) => {
-          setSession(next);
-          setExpired(false);
-          setAuthNotice('');
-          navigate(
-            next.must_change_password ? '/doi-mat-khau' : '/' + (next.roles[0] ?? 'student'),
-            { replace: true },
-          );
-        }}
-      />
+      <ChunkErrorBoundary standalone>
+        <Suspense fallback={routeFallback}>
+          <AuthPage
+            key={user?.id ?? 'login'}
+            user={user}
+            expired={expired}
+            notice={authNotice}
+            logout={logout}
+            finished={(next) => {
+              setSession(next);
+              setExpired(false);
+              setAuthNotice('');
+              navigate(
+                next.must_change_password ? '/doi-mat-khau' : '/' + (next.roles[0] ?? 'student'),
+                { replace: true },
+              );
+            }}
+          />
+        </Suspense>
+      </ChunkErrorBoundary>
     );
   return (
     <Workspace

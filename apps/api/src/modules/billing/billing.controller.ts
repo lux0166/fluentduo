@@ -16,6 +16,7 @@ import type { Response } from 'express';
 import { ApiInput, ApiOutput, ApiQueryInput, id, pageInput, parse } from '../../bootstrap/input';
 import { actorFrom } from '../../shared/authorization/actor';
 import type { AuthRequest } from '../../shared/authorization/actor';
+import { Idempotent } from '../../shared/http/idempotent.decorator';
 import {
   pageOf,
   paymentOutput,
@@ -30,7 +31,11 @@ import { paymentAction, paymentInput, paymentQuery } from './billing.dto';
 @Controller()
 export class BillingController {
   constructor(@Inject(BillingService) private readonly service: BillingService) {}
-  @Post('payment-records') @ApiInput(paymentInput) @ApiOutput(paymentOutput, 201) async create(
+  @Post('payment-records')
+  @Idempotent()
+  @ApiInput(paymentInput)
+  @ApiOutput(paymentOutput, 201)
+  async create(
     @Req() r: AuthRequest,
     @Body() b: unknown,
     @Headers('idempotency-key') key: unknown,
@@ -41,6 +46,7 @@ export class BillingController {
     return out.body;
   }
   @Post('payment-records/:id/confirmations')
+  @Idempotent()
   @HttpCode(200)
   @ApiInput(paymentAction)
   @ApiOutput(paymentWithCreditsOutput)
@@ -61,18 +67,18 @@ export class BillingController {
     ).body;
   }
   @Post('payment-records/:id/voids')
+  @Idempotent()
   @HttpCode(200)
   @ApiInput(paymentAction)
   @ApiOutput(paymentWithCreditsOutput)
-  async void(@Req() r: AuthRequest, @Param('id') raw: string, @Body() b: unknown) {
+  async void(
+    @Req() r: AuthRequest,
+    @Param('id') raw: string,
+    @Body() b: unknown,
+    @Headers('idempotency-key') key: unknown,
+  ) {
     return (
-      await this.service.action(
-        actorFrom(r),
-        parse(id, raw),
-        parse(paymentAction, b),
-        'void',
-        undefined,
-      )
+      await this.service.action(actorFrom(r), parse(id, raw), parse(paymentAction, b), 'void', key)
     ).body;
   }
   @Get('payment-records') @ApiQueryInput(paymentQuery) @ApiOutput(pageOf(paymentOutput)) list(

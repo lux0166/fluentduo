@@ -1,7 +1,14 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, Route, Routes, useLocation } from 'react-router';
 import { IconArrowRight, IconReceipt, IconUser } from '@tabler/icons-react';
-import { collectPages, request, useAction, useLoad } from './api';
+import {
+  collectPages,
+  readStudentProfile,
+  request,
+  timeoutSignal,
+  useAction,
+  useLoad,
+} from './api';
 import type { Enrollment, Input, Output, Payment } from './api';
 import { copy, errorCode, errorMessage } from './copy';
 import { fullDay } from './dates';
@@ -39,7 +46,7 @@ function AdminFile({
 }) {
   const { result, reload } = useLoad(enrollment.id + ':' + enrollment.version, async (signal) => {
     const [student, teachers, credits] = await Promise.all([
-      request<Output<'/api/v1/students/{id}'>>('/students/' + enrollment.student_id, { signal }),
+      readStudentProfile(enrollment.student_id, signal),
       collectPages<Output<'/api/v1/users'>['items'][number]>('/users', { role: 'teacher' }, signal),
       request<Output<'/api/v1/enrollments/{id}/credit-ledger'>>(
         '/enrollments/' + enrollment.id + '/credit-ledger?limit=1',
@@ -179,8 +186,6 @@ function PaymentForm({
             name="reference"
             maxLength={200}
             required
-            aria-invalid={Boolean(referenceError)}
-            aria-describedby={referenceError ? 'payment-reference-error' : undefined}
             onChange={() => setReferenceError('')}
           />
         </Field>
@@ -204,6 +209,8 @@ function Payments({ enrollment }: { enrollment: Enrollment }) {
   const [reason, setReason] = useState('');
   const [message, setMessage] = useState('');
   const action = useAction();
+  const conflictController = useRef<AbortController | null>(null);
+  useEffect(() => () => conflictController.current?.abort(), []);
   const { result, reload } = useLoad(enrollment.id, async (signal) => {
     const [payments, credits, student] = await Promise.all([
       collectPages<Payment>('/payment-records', { enrollment_id: enrollment.id }, signal),
@@ -211,7 +218,7 @@ function Payments({ enrollment }: { enrollment: Enrollment }) {
         '/enrollments/' + enrollment.id + '/credit-ledger?limit=1',
         { signal },
       ),
-      request<Output<'/api/v1/students/{id}'>>('/students/' + enrollment.student_id, { signal }),
+      readStudentProfile(enrollment.student_id, signal),
     ]);
     return { payments, credits: credits.totals, student };
   });
@@ -332,10 +339,13 @@ function Payments({ enrollment }: { enrollment: Enrollment }) {
                 },
                 (caught) => {
                   if (['VERSION_CONFLICT', 'INVALID_STATE'].includes(errorCode(caught))) {
+                    conflictController.current?.abort();
+                    const controller = new AbortController();
+                    conflictController.current = controller;
                     void collectPages<Payment>(
                       '/payment-records',
                       { enrollment_id: enrollment.id },
-                      new AbortController().signal,
+                      AbortSignal.any([controller.signal, timeoutSignal()]),
                     ).then(
                       (payments) => setConfirm(payments.find(({ id }) => id === confirm.id)),
                       () => undefined,
@@ -419,7 +429,13 @@ export function AdminArea(props: AccountsProps) {
       <Route
         path="lich-su"
         element={
-          <EnrollmentArea scope="admin:history">
+          <EnrollmentArea
+            scope="admin:history"
+            heading={{
+              title: 'Nhật ký thay đổi',
+              description: 'Theo dõi lịch sử lộ trình, đánh giá và bài tập.',
+            }}
+          >
             {(enrollment) => <LearningHistory enrollment={enrollment} role="admin" />}
           </EnrollmentArea>
         }
@@ -427,7 +443,13 @@ export function AdminArea(props: AccountsProps) {
       <Route
         path="tien-bo"
         element={
-          <EnrollmentArea scope="admin:progress">
+          <EnrollmentArea
+            scope="admin:progress"
+            heading={{
+              title: 'Tiến bộ học tập',
+              description: 'Theo dõi kết quả đánh giá và thay đổi qua từng giai đoạn.',
+            }}
+          >
             {(enrollment) => <LearningProgress enrollment={enrollment} role="admin" />}
           </EnrollmentArea>
         }
@@ -439,7 +461,13 @@ export function AdminArea(props: AccountsProps) {
       <Route
         path="thanh-toan"
         element={
-          <EnrollmentArea scope="admin:payments">
+          <EnrollmentArea
+            scope="admin:payments"
+            heading={{
+              title: 'Thanh toán',
+              description: 'Ghi nhận giao dịch và theo dõi số buổi của học viên.',
+            }}
+          >
             {(enrollment) => <Payments enrollment={enrollment} />}
           </EnrollmentArea>
         }

@@ -10,11 +10,12 @@ import {
   Req,
   Res,
 } from '@nestjs/common';
-import { ApiCookieAuth, ApiHeader, ApiTags } from '@nestjs/swagger';
+import { ApiCookieAuth, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { ApiInput, ApiOutput, ApiQueryInput, id, pageInput, parse } from '../../../bootstrap/input';
 import { actorFrom } from '../../../shared/authorization/actor';
 import type { AuthRequest } from '../../../shared/authorization/actor';
+import { Idempotent } from '../../../shared/http/idempotent.decorator';
 import { SubmissionCyclesService } from '../application/submission-cycles.service';
 import { ReassessmentService } from '../application/reassessment.service';
 import {
@@ -64,7 +65,7 @@ export class LearningCyclesController {
   @Post('submissions/:id/revision-requests')
   @ApiInput(revisionInput)
   @ApiOutput(revisionOutput, 201)
-  @ApiHeader({ name: 'Idempotency-Key', required: true })
+  @Idempotent()
   async request(
     @Req() req: AuthRequest,
     @Param('id') submissionId: string,
@@ -84,7 +85,7 @@ export class LearningCyclesController {
   @Post('submission-revision-requests/:id/cancellations')
   @ApiInput(cycleCancellation)
   @ApiOutput(revisionOutput)
-  @ApiHeader({ name: 'Idempotency-Key', required: true })
+  @Idempotent()
   async cancelRevision(
     @Req() req: AuthRequest,
     @Param('id') requestId: string,
@@ -115,7 +116,7 @@ export class LearningCyclesController {
   @Post('enrollments/:id/reassessment-checkpoints')
   @ApiInput(checkpointInput)
   @ApiOutput(checkpointOutput, 201)
-  @ApiHeader({ name: 'Idempotency-Key', required: true })
+  @Idempotent()
   async createCheckpoint(
     @Req() req: AuthRequest,
     @Param('id') enrollmentId: string,
@@ -142,7 +143,7 @@ export class LearningCyclesController {
   @Post('reassessment-checkpoints/:id/completions')
   @ApiInput(checkpointCompletion)
   @ApiOutput(checkpointOutput)
-  @ApiHeader({ name: 'Idempotency-Key', required: true })
+  @Idempotent()
   async complete(
     @Req() req: AuthRequest,
     @Param('id') checkpointId: string,
@@ -162,7 +163,7 @@ export class LearningCyclesController {
   @Post('reassessment-checkpoints/:id/cancellations')
   @ApiInput(cycleCancellation)
   @ApiOutput(checkpointOutput)
-  @ApiHeader({ name: 'Idempotency-Key', required: true })
+  @Idempotent()
   async cancelCheckpoint(
     @Req() req: AuthRequest,
     @Param('id') checkpointId: string,

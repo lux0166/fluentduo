@@ -1,7 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import type { SqlClient } from '../../shared/database/database';
-import type { Actor } from '../../shared/authorization/actor';
+import { isAdmin } from '../../shared/authorization/actor';
+import type { Actor, Role } from '../../shared/authorization/actor';
 import { required } from '../../shared/errors/app-error';
 import { LESSON_COLUMNS } from './scheduling.public';
 import type { Lesson } from './scheduling.public';
@@ -60,21 +61,39 @@ export class LessonRepository {
     ]);
     return this.projection(tx, row.id);
   }
-  async activeTeacher(tx: SqlClient, id: string): Promise<boolean> {
+  async activeUserWithRole(tx: SqlClient, id: string, role: Role): Promise<boolean> {
     return (
-      (await tx.query(`SELECT id FROM users WHERE id=$1 AND status='active'`, [id])).rowCount === 1
+      (
+        await tx.query(
+          `SELECT u.id FROM users u JOIN user_roles r ON r.user_id=u.id WHERE u.id=$1 AND u.status='active' AND r.role=$2`,
+          [id, role],
+        )
+      ).rowCount === 1
     );
   }
   async reference(
     tx: SqlClient,
     actor: Actor,
     id: string,
+    permission: 'read' | 'teach' | 'manage' = 'read',
   ): Promise<{ enrollment_id: string; availability_id: string }> {
     return required(
       (
         await tx.query<{ enrollment_id: string; availability_id: string }>(
-          `SELECT enrollment_id,availability_id FROM lesson_details WHERE id=$1 AND ($2 OR teacher_id=$3 OR student_id=$3)`,
-          [id, actor.roles.includes('admin'), actor.id],
+          `SELECT enrollment_id,availability_id FROM lesson_details
+           WHERE id=$1 AND (
+             ($2 AND $6<>'teach')
+             OR ($4 AND teacher_id=$3 AND student_id<>$3)
+             OR ($5 AND student_id=$3)
+           )`,
+          [
+            id,
+            isAdmin(actor),
+            actor.id,
+            actor.roles.includes('teacher'),
+            permission === 'read' && actor.roles.includes('student'),
+            permission,
+          ],
         )
       ).rows[0],
     );

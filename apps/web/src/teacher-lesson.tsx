@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router';
-import { request, timeoutSignal, useAction, useLoad } from './api';
-import type { Lesson, Output, User } from './api';
+import { readStudentProfile, request, timeoutSignal, useAction, useLoad } from './api';
+import type { Lesson, User } from './api';
 import { fullDay, timeLabel, timeRange } from './dates';
 import { MeetingForm } from './lesson-meeting';
 import { CompletionForm } from './lesson-completion';
@@ -39,10 +39,7 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
   const [now, setNow] = useState(Date.now);
   const { result, reload } = useLoad(id, async (signal) => {
     const lesson = await request<Lesson>('/lessons/' + id, { signal });
-    const student = await request<Output<'/api/v1/students/{id}'>>(
-      '/students/' + lesson.student_id,
-      { signal },
-    );
+    const student = await readStudentProfile(lesson.student_id, signal);
     return { lesson, student };
   });
   const current = result.state === 'ready' ? result.data.lesson : undefined;
@@ -118,7 +115,7 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
                     className="button primary"
                     href={lesson.meeting_url}
                     target="_blank"
-                    rel="noreferrer"
+                    rel="noopener noreferrer"
                   >
                     Mở liên kết buổi học
                   </a>

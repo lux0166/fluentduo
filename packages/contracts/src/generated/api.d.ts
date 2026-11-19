@@ -1652,6 +1652,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
+                "Idempotency-Key": string;
                 "X-CSRF-Token": string;
             };
             path?: never;
@@ -1952,8 +1953,8 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                "X-CSRF-Token": string;
                 "Idempotency-Key": string;
+                "X-CSRF-Token": string;
             };
             path?: never;
             cookie?: never;
@@ -2015,8 +2016,8 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                "X-CSRF-Token": string;
                 "Idempotency-Key": string;
+                "X-CSRF-Token": string;
             };
             path?: never;
             cookie?: never;
@@ -2078,6 +2079,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
+                "Idempotency-Key": string;
                 "X-CSRF-Token": string;
             };
             path?: never;
@@ -2528,8 +2530,8 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                "X-CSRF-Token": string;
                 "Idempotency-Key": string;
+                "X-CSRF-Token": string;
             };
             path?: never;
             cookie?: never;
@@ -2663,8 +2665,8 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                "X-CSRF-Token": string;
                 "Idempotency-Key": string;
+                "X-CSRF-Token": string;
             };
             path?: never;
             cookie?: never;
@@ -2738,8 +2740,8 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                "X-CSRF-Token": string;
                 "Idempotency-Key": string;
+                "X-CSRF-Token": string;
             };
             path?: never;
             cookie?: never;
@@ -6202,6 +6204,18 @@ export interface operations {
                                 status?: string;
                                 roles?: string;
                                 version?: number;
+                                previous_version?: number;
+                                previous_status?: string;
+                                policy?: string;
+                                revision?: number;
+                                /** Format: uuid */
+                                source_plan_id?: string;
+                                shift_days?: number;
+                                /** Format: uuid */
+                                item_id?: string;
+                                /** Format: uuid */
+                                source_id?: string;
+                                source_kind?: string;
                                 /** Format: uuid */
                                 supersedes_id?: string;
                                 previous_score?: number | null;
@@ -6412,7 +6426,7 @@ export interface operations {
                         /** Format: uuid */
                         receipt_code: string;
                         /** @enum {string} */
-                        status: "pending";
+                        status: "pending" | "needs_information" | "accepted" | "rejected";
                     };
                 };
             };

@@ -460,3 +460,135 @@ test('learning read query counts stay constant as plan and published assessment 
     clock.instant = originalTime;
   }
 });
+
+test('lesson notes updates reject cancelled lessons and closed enrollments, and allow completed active lessons', async () => {
+  const courseId = randomUUID();
+  const activeEnrollmentId = randomUUID();
+  const closedEnrollmentId = randomUUID();
+  const availabilityId = randomUUID();
+  const cancelledLessonId = randomUUID();
+  const closedLessonId = randomUUID();
+  const completedActiveLessonId = randomUUID();
+
+  await fixtures.query(
+    'INSERT INTO courses(id,code,title,package_units,price_vnd) VALUES($1,$2,$3,12,1200000)',
+    [courseId, `LN-${courseId}`, 'Lesson notes state fixture'],
+  );
+  for (const id of [activeEnrollmentId, closedEnrollmentId]) {
+    await fixtures.query(
+      'INSERT INTO enrollments(id,student_id,mentor_id,course_id,course_title_snapshot,package_units_snapshot,agreed_price_vnd) VALUES($1,$2,$3,$4,$5,12,1200000)',
+      [id, student.id, mentor.id, courseId, 'Lesson notes state fixture'],
+    );
+  }
+  await fixtures.query(
+    'INSERT INTO teacher_availabilities(id,teacher_id,starts_at,ends_at) VALUES($1,$2,$3,$4)',
+    [availabilityId, mentor.id, '2026-10-23T10:00:00Z', '2026-10-23T14:00:00Z'],
+  );
+  await fixtures.query(
+    `INSERT INTO lessons(id,enrollment_id,availability_id,starts_at,status,cancellation_policy,cancellation_reason,cancelled_at)
+     VALUES($1,$2,$3,'2026-10-23T10:00:00Z','cancelled','refundable','Cancelled fixture','2026-10-23T00:00:00Z')`,
+    [cancelledLessonId, activeEnrollmentId, availabilityId],
+  );
+  await fixtures.query(
+    `INSERT INTO lessons(id,enrollment_id,availability_id,starts_at,status,ended_at)
+     VALUES($1,$2,$3,'2026-10-23T11:00:00Z','completed','2026-10-23T12:00:00Z')`,
+    [closedLessonId, closedEnrollmentId, availabilityId],
+  );
+  await fixtures.query(`UPDATE enrollments SET status='closed' WHERE id=$1`, [closedEnrollmentId]);
+  await fixtures.query(
+    `INSERT INTO lessons(id,enrollment_id,availability_id,starts_at,status,ended_at)
+     VALUES($1,$2,$3,'2026-10-23T12:00:00Z','completed','2026-10-23T13:00:00Z')`,
+    [completedActiveLessonId, activeEnrollmentId, availabilityId],
+  );
+
+  await assert.rejects(
+    notes.put(mentor, cancelledLessonId, {
+      summary: 'Should fail on cancelled lesson',
+      strengths: '',
+      improvements: '',
+      version: 0,
+    }),
+    fail('INVALID_STATE'),
+  );
+  await assert.rejects(
+    notes.put(mentor, closedLessonId, {
+      summary: 'Should fail on closed enrollment',
+      strengths: '',
+      improvements: '',
+      version: 0,
+    }),
+    fail('INVALID_STATE'),
+  );
+  const created = await notes.put(mentor, completedActiveLessonId, {
+    summary: 'Post-lesson summary',
+    strengths: 'Clear structure',
+    improvements: 'Pronunciation of endings',
+    version: 0,
+  });
+  assert.equal(created.summary, 'Post-lesson summary');
+  assert.equal(created.version, 1);
+
+  const updated = await notes.put(mentor, completedActiveLessonId, {
+    summary: 'Updated post-lesson summary',
+    strengths: 'Clear structure',
+    improvements: 'Pacing',
+    version: 1,
+  });
+  assert.equal(updated.summary, 'Updated post-lesson summary');
+  assert.equal(updated.version, 2);
+});
+
+test('assessment and assignment pagination cursors are bound to the requesting actor', async () => {
+  const courseId = randomUUID();
+  const scopedEnrollmentId = randomUUID();
+  await fixtures.query(
+    'INSERT INTO courses(id,code,title,package_units,price_vnd) VALUES($1,$2,$3,12,1200000)',
+    [courseId, `SC-${courseId}`, 'Cursor scope fixture'],
+  );
+  await fixtures.query(
+    'INSERT INTO enrollments(id,student_id,mentor_id,course_id,course_title_snapshot,package_units_snapshot,agreed_price_vnd) VALUES($1,$2,$3,$4,$5,12,1200000)',
+    [scopedEnrollmentId, student.id, mentor.id, courseId, 'Cursor scope fixture'],
+  );
+
+  const a1 = await assessments.create(mentor, {
+    enrollment_id: scopedEnrollmentId,
+    rubric_version: 'internal-v1',
+    scores: scores(55),
+    comment: 'First',
+  });
+  await assessments.publish(mentor, a1.id, { version: 1 }, randomUUID());
+  const a2 = await assessments.create(mentor, {
+    enrollment_id: scopedEnrollmentId,
+    rubric_version: 'internal-v1',
+    scores: scores(65),
+    comment: 'Second',
+  });
+  await assessments.publish(mentor, a2.id, { version: 1 }, randomUUID());
+
+  const assessPage = await assessments.list(mentor, scopedEnrollmentId, 1);
+  assert.ok(assessPage.next_cursor);
+  await assert.rejects(
+    assessments.list(student, scopedEnrollmentId, 1, assessPage.next_cursor),
+    fail('INVALID_CURSOR'),
+  );
+
+  await assignments.create(mentor, {
+    enrollment_id: scopedEnrollmentId,
+    title: 'Scoped assignment 1',
+    instructions: 'Task 1',
+    due_at: '2026-11-01T00:00:00Z',
+  });
+  await assignments.create(mentor, {
+    enrollment_id: scopedEnrollmentId,
+    title: 'Scoped assignment 2',
+    instructions: 'Task 2',
+    due_at: '2026-11-02T00:00:00Z',
+  });
+
+  const assignPage = await assignments.list(mentor, scopedEnrollmentId, 1);
+  assert.ok(assignPage.next_cursor);
+  await assert.rejects(
+    assignments.list(student, scopedEnrollmentId, 1, assignPage.next_cursor),
+    fail('INVALID_CURSOR'),
+  );
+});

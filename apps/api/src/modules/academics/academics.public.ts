@@ -34,7 +34,10 @@ export async function enrollmentFor(
     ).rows[0],
   );
   const student = actor.roles.includes('student') && actor.id === enrollment.student_id;
-  const mentor = actor.roles.includes('teacher') && actor.id === enrollment.mentor_id;
+  const mentor =
+    actor.roles.includes('teacher') &&
+    actor.id === enrollment.mentor_id &&
+    actor.id !== enrollment.student_id;
   const allowed =
     permission === 'mentor'
       ? mentor

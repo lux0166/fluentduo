@@ -3,6 +3,9 @@ on:
   push:
     branches: [main]
   pull_request:
+concurrency:
+  group: backend-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
@@ -26,13 +29,16 @@ jobs:
       APP_ORIGIN: https://localhost:8443
       CSRF_SECRET: ephemeral-ci-fixture-signing-key-do-not-use-in-production
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af # v4
         with:
           node-version-file: .node-version
           cache: npm
       - run: npm ci
       - run: npm run repo:check
+      - run: npm run secrets:check
       - run: node --import tsx scripts/setup-test-database.ts
       - name: PostgreSQL backup client
         run: |
@@ -53,5 +59,47 @@ jobs:
       - run: npm test
       - run: npm run test:web:unit
       - run: npm run test:integration
-      - run: npm audit --omit=dev --audit-level=high
+      - run: npm audit --omit=dev --audit-level=moderate
       - run: npm run contracts:check
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17.11
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci-fixture-only
+          POSTGRES_DB: fluentduo_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres -d fluentduo_test"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
+      - name: Build API runtime image
+        run: docker build -f apps/api/Dockerfile -t fluentduo-api .
+      - name: Verify web workspace omitted from production image
+        run: docker run --rm fluentduo-api sh -c 'test ! -e node_modules/react && test ! -e node_modules/react-dom'
+      - name: Smoke test API container health
+        run: |
+          trap 'docker logs api-smoke || true; docker rm -f api-smoke || true' EXIT
+          docker run -d --name api-smoke --init --network host \
+            -e NODE_ENV=production \
+            -e TRUST_PROXY_HOPS=0 \
+            -e PORT=3000 \
+            -e APP_HOST=0.0.0.0 \
+            -e APP_ORIGIN=https://localhost:8443 \
+            -e DATABASE_URL=postgresql://postgres:ci-fixture-only@127.0.0.1:5432/fluentduo_test \
+            -e CSRF_SECRET=ephemeral-ci-fixture-signing-key-do-not-use-in-production \
+            fluentduo-api
+          for i in $(seq 1 30); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/health/live || true)
+            if [ "$code" = "200" ]; then
+              echo "Health check passed on attempt $i"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "API container failed to become healthy within 30s"
+          exit 1

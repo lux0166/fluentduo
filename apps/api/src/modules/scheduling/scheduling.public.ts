@@ -54,7 +54,10 @@ export async function lessonFor(
       ])
     ).rows[0],
   );
-  const teacher = actor.roles.includes('teacher') && row.teacher_id === actor.id;
+  const teacher =
+    actor.roles.includes('teacher') &&
+    row.teacher_id === actor.id &&
+    (permission === 'read' || row.student_id !== actor.id);
   const student = actor.roles.includes('student') && row.student_id === actor.id;
   const mentor =
     permission === 'read' &&
@@ -62,11 +65,12 @@ export async function lessonFor(
     !student &&
     !isAdmin(actor) &&
     actor.roles.includes('teacher') &&
+    row.student_id !== actor.id &&
     (
-      await sql.query('SELECT id FROM enrollments WHERE id=$1 AND mentor_id=$2', [
-        row.enrollment_id,
-        actor.id,
-      ])
+      await sql.query(
+        'SELECT id FROM enrollments WHERE id=$1 AND mentor_id=$2 AND student_id<>$2',
+        [row.enrollment_id, actor.id],
+      )
     ).rowCount === 1;
   const allowed =
     permission === 'teach'

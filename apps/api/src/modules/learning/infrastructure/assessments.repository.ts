@@ -90,16 +90,16 @@ export class AssessmentsRepository {
       );
     return assessmentId;
   }
-  async edit(sql: SqlClient, id: string, comment: string) {
-    await sql.query('UPDATE assessments SET comment=$2,version=version+1 WHERE id=$1', [
-      id,
-      comment,
-    ]);
-  }
-  async publish(sql: SqlClient, id: string, now: Date) {
+  async edit(sql: SqlClient, id: string, assessorId: string, comment: string) {
     await sql.query(
-      "UPDATE assessments SET status='published',published_at=$2,version=version+1 WHERE id=$1",
-      [id, now],
+      'UPDATE assessments SET assessor_id=$2,comment=$3,version=version+1 WHERE id=$1',
+      [id, assessorId, comment],
+    );
+  }
+  async publish(sql: SqlClient, id: string, assessorId: string, now: Date) {
+    await sql.query(
+      "UPDATE assessments SET assessor_id=$2,status='published',published_at=$3,version=version+1 WHERE id=$1",
+      [id, assessorId, now],
     );
   }
   async hasSuccessor(sql: SqlClient, id: string, publishedOnly = false) {

@@ -25,12 +25,25 @@ export class SubmissionCyclesService {
   ) {}
   private async assignment(sql: SqlClient, actor: Actor, id: string, write = false) {
     const prior = required(await this.assignments.find(sql, id));
+    let enrollmentStatus: string | undefined;
+    let studentId: string | undefined;
     if (write) {
       requireRole(actor, 'teacher');
-      await sql.query('SELECT id FROM enrollments WHERE id=$1 FOR UPDATE', [prior.enrollment_id]);
+      const enr = required(
+        (
+          await sql.query<{ status: string; student_id: string }>(
+            'SELECT status,student_id FROM enrollments WHERE id=$1 FOR UPDATE',
+            [prior.enrollment_id],
+          )
+        ).rows[0],
+      );
+      enrollmentStatus = enr.status;
+      studentId = enr.student_id;
     }
-    if (!(actor.roles.includes('teacher') && prior.teacher_id === actor.id))
+    const owns = actor.roles.includes('teacher') && prior.teacher_id === actor.id;
+    if (!owns || studentId === actor.id)
       await enrollmentFor(sql, actor, prior.enrollment_id, write ? 'mentor' : 'read');
+    if (write && enrollmentStatus === 'closed') throw new AppError(409, 'INVALID_STATE');
     return write ? required(await this.assignments.find(sql, id, true)) : prior;
   }
   async attempts(actor: Actor, assignmentId: string, limit: number, cursor?: string) {
@@ -39,12 +52,18 @@ export class SubmissionCyclesService {
       const assignment = await this.assignment(tx, actor, assignmentId);
       const can_review =
         actor.roles.includes('teacher') &&
-        (assignment.teacher_id === actor.id ||
+        ((assignment.teacher_id === actor.id &&
           (
-            await tx.query('SELECT id FROM enrollments WHERE id=$1 AND mentor_id=$2', [
+            await tx.query('SELECT id FROM enrollments WHERE id=$1 AND student_id<>$2', [
               assignment.enrollment_id,
               actor.id,
             ])
+          ).rowCount === 1) ||
+          (
+            await tx.query(
+              'SELECT id FROM enrollments WHERE id=$1 AND mentor_id=$2 AND student_id<>$2',
+              [assignment.enrollment_id, actor.id],
+            )
           ).rowCount === 1);
       const submission = await this.assignments.submission(tx, assignmentId);
       const scope = `attempts:${actor.id}:${assignmentId}`,

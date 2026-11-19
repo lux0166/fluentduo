@@ -92,7 +92,7 @@ export function ReassessmentCheckpoints({
   }
   const canManage = result.state === 'ready' && result.data.can_manage;
   return (
-    <section className="panel section-gap reassessment-checkpoints" aria-label="Mốc tái đánh giá">
+    <section className="panel section-gap" aria-label="Mốc tái đánh giá">
       <div className="panel-heading">
         <h2>Mốc tái đánh giá</h2>
         {canManage && (

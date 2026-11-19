@@ -45,7 +45,7 @@ async function readFeedback(id: string, signal?: AbortSignal) {
 }
 function Content({ feedback }: { feedback: Feedback }) {
   return (
-    <div className="feedback-content">
+    <div>
       <dl className="feedback-scores">
         <div>
           <dt>Mức độ hài lòng</dt>

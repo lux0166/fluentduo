@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { request, timeoutSignal, useAction, useLoad } from './api';
 import type { Input, Lesson, Output } from './api';
 import { errorCode, errorMessage } from './copy';
@@ -19,19 +19,21 @@ export function CompletionForm({
   saved: (row: Completed) => void;
 }) {
   const { result, reload } = useLoad(lesson.id, (signal) => getLessonNote(lesson.id, signal));
-  if (result.state !== 'ready')
-    return (
-      <Modal title="Xác nhận kết thúc buổi học" close={close}>
-        <LoadState {...(result.state === 'error' && { message: result.message, retry: reload })} />
-      </Modal>
-    );
+  const [busy, setBusy] = useState(false);
   return (
-    <CompletionFields
-      lesson={lesson}
-      summary={result.data?.summary ?? ''}
-      close={close}
-      saved={saved}
-    />
+    <Modal title="Xác nhận kết thúc buổi học" close={close} busy={busy}>
+      {result.state !== 'ready' ? (
+        <LoadState {...(result.state === 'error' && { message: result.message, retry: reload })} />
+      ) : (
+        <CompletionFields
+          lesson={lesson}
+          summary={result.data?.summary ?? ''}
+          close={close}
+          saved={saved}
+          onBusy={setBusy}
+        />
+      )}
+    </Modal>
   );
 }
 function CompletionFields({
@@ -39,11 +41,13 @@ function CompletionFields({
   summary: initialSummary,
   close,
   saved,
+  onBusy,
 }: {
   lesson: Lesson;
   summary: string;
   close: () => void;
   saved: (row: Completed) => void;
+  onBusy: (busy: boolean) => void;
 }) {
   const [attendance, setAttendance] = useState<Body['attendance']>('attended');
   const [summary, setSummary] = useState(initialSummary),
@@ -53,16 +57,17 @@ function CompletionFields({
     [conflict, setConflict] = useState(false),
     [latest, setLatest] = useState<Lesson>();
   const action = useAction();
+  useEffect(() => {
+    onBusy(action.busy);
+  }, [action.busy, onBusy]);
+  useEffect(() => {
+    document.getElementById('completion-attendance')?.focus();
+  }, []);
   async function readLatest() {
     setLatest(await request<Lesson>('/lessons/' + lesson.id, { signal: timeoutSignal() }));
   }
   return (
-    <Modal
-      title="Xác nhận kết thúc buổi học"
-      close={close}
-      busy={action.busy}
-      initialFocusId="completion-attendance"
-    >
+    <>
       <p>Cả hai lựa chọn đều tính 1 buổi đã sử dụng.</p>
       <form
         noValidate
@@ -200,6 +205,6 @@ function CompletionFields({
           </button>
         </div>
       </form>
-    </Modal>
+    </>
   );
 }

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
-import { collectPages, request, timeoutSignal, useAction, useLoad } from './api';
+import { collectPages, timeoutSignal, useAction, useLoad } from './api';
 import type { Enrollment, Input, Output } from './api';
 import type { Course } from './courses';
 import { loadTeachers } from './enrollments';
@@ -151,10 +151,9 @@ export function EnrollmentSetup() {
                         )
                       ).map((row) => row.id);
                       sent = true;
-                      const enrollment = await request<Output<'/api/v1/enrollments', 'post', 201>>(
-                        '/enrollments',
-                        { method: 'POST', body },
-                      );
+                      const enrollment = await action.send<
+                        Output<'/api/v1/enrollments', 'post', 201>
+                      >('/enrollments', { method: 'POST', body }, true);
                       navigate('/admin?ho-so=' + enrollment.id, {
                         state: { createdEnrollmentId: enrollment.id },
                       });

@@ -99,22 +99,25 @@ export class PlansRepository {
   async replaceItems(sql: SqlClient, id: string, items: readonly PlanItem[]) {
     const plan = required(await this.find(sql, id));
     const sourceIds = items.flatMap((item) => (item.source_item_id ? [item.source_item_id] : []));
-    const sources = (
-      await sql.query<{
-        id: string;
-        enrollment_id: string;
-        revision: number;
-        skill: Skill;
-        published_at: Date | null;
-      }>(
-        `SELECT i.id,p.enrollment_id,p.revision,i.skill,p.published_at FROM learning_plan_items i JOIN learning_plans p ON p.id=i.plan_id WHERE i.id=ANY($1::uuid[])`,
-        [sourceIds],
-      )
-    ).rows;
+    const sources = sourceIds.length
+      ? (
+          await sql.query<{
+            id: string;
+            enrollment_id: string;
+            revision: number;
+            skill: Skill;
+            published_at: Date | null;
+          }>(
+            `SELECT i.id,p.enrollment_id,p.revision,i.skill,p.published_at FROM learning_plan_items i JOIN learning_plans p ON p.id=i.plan_id WHERE i.id=ANY($1::uuid[]) AND p.enrollment_id=$2`,
+            [sourceIds, plan.enrollment_id],
+          )
+        ).rows
+      : [];
     for (const item of items)
       if (item.source_item_id) {
-        const source = required(sources.find((row) => row.id === item.source_item_id));
+        const source = sources.find((row) => row.id === item.source_item_id);
         if (
+          !source ||
           source.enrollment_id !== plan.enrollment_id ||
           !source.published_at ||
           source.revision >= plan.revision ||
@@ -136,17 +139,20 @@ export class PlansRepository {
         ]);
     }
   }
-  async edit(sql: SqlClient, id: string, goal: string) {
-    await sql.query('UPDATE learning_plans SET goal=$2,version=version+1 WHERE id=$1', [id, goal]);
+  async edit(sql: SqlClient, id: string, authorId: string, goal: string) {
+    await sql.query(
+      'UPDATE learning_plans SET author_id=$2,goal=$3,version=version+1 WHERE id=$1',
+      [id, authorId, goal],
+    );
   }
-  async publish(sql: SqlClient, id: string, enrollmentId: string, now: Date) {
+  async publish(sql: SqlClient, id: string, enrollmentId: string, authorId: string, now: Date) {
     const retired = await sql.query<{ id: string; version: number; revision: number }>(
       "UPDATE learning_plans SET status='retired',version=version+1 WHERE enrollment_id=$1 AND status='published' RETURNING id,version,revision",
       [enrollmentId],
     );
     await sql.query(
-      "UPDATE learning_plans SET status='published',published_at=$2,version=version+1 WHERE id=$1",
-      [id, now],
+      "UPDATE learning_plans SET author_id=$2,status='published',published_at=$3,version=version+1 WHERE id=$1",
+      [id, authorId, now],
     );
     return retired.rows;
   }

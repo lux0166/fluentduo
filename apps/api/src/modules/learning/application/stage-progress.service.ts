@@ -20,8 +20,9 @@ export class StageProgressService {
   ) {}
   async get(actor: Actor, planId: string) {
     return this.db.transaction(async (tx) => {
+      await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
       const plan = required(await this.plans.find(tx, planId));
-      const enrollment = await enrollmentFor(tx, actor, plan.enrollment_id, 'read', true);
+      const enrollment = await enrollmentFor(tx, actor, plan.enrollment_id, 'read', false);
       const staff = canReadLearningDrafts(actor, enrollment.mentor_id);
       if (!staff && (plan.status === 'draft' || plan.published_at === null))
         throw new AppError(404, 'NOT_FOUND');
@@ -34,7 +35,8 @@ export class StageProgressService {
   async put(actor: Actor, planId: string, itemId: string, input: StageProgressInput) {
     return this.db.transaction(async (tx) => {
       const prior = required(await this.plans.find(tx, planId));
-      await enrollmentFor(tx, actor, prior.enrollment_id, 'mentor', true);
+      const enrollment = await enrollmentFor(tx, actor, prior.enrollment_id, 'mentor', true);
+      if (enrollment.status === 'closed') throw new AppError(409, 'INVALID_STATE');
       const plan = required(await this.plans.find(tx, planId, true));
       if (plan.status !== 'published') throw new AppError(409, 'PLAN_NOT_CURRENT');
       const row = required(

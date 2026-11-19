@@ -23,7 +23,8 @@ export class QualityService {
   async getFeedback(actor: Actor, lessonId: string) {
     requireRole(actor, 'admin', 'student');
     return this.db.transaction(async (tx) => {
-      const lesson = await lessonFor(tx, actor, lessonId, 'read', true);
+      await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+      const lesson = await lessonFor(tx, actor, lessonId, 'read', false);
       if (!isAdmin(actor) && actor.id !== lesson.student_id) throw new AppError(404, 'NOT_FOUND');
       return required(await this.repo.feedback(tx, lessonId));
     });

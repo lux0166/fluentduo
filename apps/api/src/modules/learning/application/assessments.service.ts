@@ -31,7 +31,8 @@ export class AssessmentsService {
   }
   private async writable(tx: Transaction, actor: Actor, id: string) {
     const existing = required(await this.repo.find(tx, id));
-    await enrollmentFor(tx, actor, existing.enrollment_id, 'mentor', true);
+    const enrollment = await enrollmentFor(tx, actor, existing.enrollment_id, 'mentor', true);
+    if (enrollment.status === 'closed') throw new AppError(409, 'INVALID_STATE');
     return required(await this.repo.find(tx, id, true));
   }
   async get(actor: Actor, id: string) {
@@ -44,7 +45,7 @@ export class AssessmentsService {
   async list(actor: Actor, enrollmentId: string, limit: number, cursor?: string) {
     const enrollment = await enrollmentFor(this.db, actor, enrollmentId);
     const drafts = canReadLearningDrafts(actor, enrollment.mentor_id);
-    const scope = `assessments:${enrollmentId}:${drafts}`;
+    const scope = `assessments:${actor.id}:${enrollmentId}:${drafts}`;
     const after = this.pagination.read(cursor, scope);
     const rows = await this.repo.list(
       this.db,
@@ -67,7 +68,8 @@ export class AssessmentsService {
   async create(actor: Actor, input: AssessmentInput) {
     validateScores(input.scores);
     return this.db.transaction(async (tx) => {
-      await enrollmentFor(tx, actor, input.enrollment_id, 'mentor', true);
+      const enrollment = await enrollmentFor(tx, actor, input.enrollment_id, 'mentor', true);
+      if (enrollment.status === 'closed') throw new AppError(409, 'INVALID_STATE');
       if (input.lesson_id) {
         await lessonInEnrollment(tx, input.enrollment_id, input.lesson_id);
       }
@@ -89,7 +91,7 @@ export class AssessmentsService {
       checkVersion(current.version, input.version);
       if (current.status !== 'draft') throw new AppError(409, 'IMMUTABLE_PUBLISHED');
       await this.repo.replaceScores(tx, id, input.scores);
-      await this.repo.edit(tx, id, input.comment);
+      await this.repo.edit(tx, id, actor.id, input.comment);
       await appendAudit(tx, actor, 'assessment.updated', 'assessment', id, {
         previous_version: current.version,
         version: current.version + 1,
@@ -113,7 +115,7 @@ export class AssessmentsService {
           if (parent.status !== 'published' || (await this.repo.hasSuccessor(tx, parent.id, true)))
             throw new AppError(409, 'ALREADY_SUPERSEDED');
         }
-        await this.repo.publish(tx, id, this.clock.now());
+        await this.repo.publish(tx, id, actor.id, this.clock.now());
         await appendAudit(tx, actor, 'assessment.published', 'assessment', id, {
           previous_version: current.version,
           version: current.version + 1,

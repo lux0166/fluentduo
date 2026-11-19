@@ -5,7 +5,7 @@ import { accountByEmail } from './accounts-data';
 import type { Account } from './accounts-data';
 import { errorCode, errorMessage, roles } from './copy';
 import { focusField, serverFields, uncertainWrite, validEmail, validPassword } from './setup-forms';
-import { Field, Modal, Notice, useFormFocusVisibility } from './ui';
+import { Field, Modal, Notice, PasswordInput, useFormFocusVisibility } from './ui';
 import './record-edit.css';
 
 const messages = {
@@ -172,29 +172,17 @@ export function AccountCreate({
           help="Từ 12 đến 128 ký tự. Người dùng phải đổi mật khẩu khi đăng nhập."
           error={errors.temporary_password}
         >
-          <input
+          <PasswordInput
             id="account-create-temporary_password"
-            type={show ? 'text' : 'password'}
+            show={show}
+            onToggle={setShow}
             autoComplete="new-password"
             maxLength={128}
             disabled={locked}
             value={password}
             onChange={(event) => setPassword(event.target.value)}
-            aria-invalid={Boolean(errors.temporary_password)}
-            aria-describedby={
-              'account-create-temporary_password-help' +
-              (errors.temporary_password ? ' account-create-temporary_password-error' : '')
-            }
           />
         </Field>
-        <button
-          type="button"
-          className="text-link"
-          disabled={locked}
-          onClick={() => setShow(!show)}
-        >
-          {show ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
-        </button>
         <p className="muted">
           Gửi email đăng nhập và mật khẩu tạm cho người dùng qua kênh riêng. FluentDuo không tự gửi
           thông tin này.

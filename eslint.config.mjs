@@ -21,4 +21,20 @@ export default tseslint.config(
       '@typescript-eslint/consistent-type-imports': ['error', { prefer: 'type-imports' }],
     },
   },
+  {
+    files: ['apps/api/src/shared/**/*.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['**/modules/**', '../modules/**', '../../modules/**', '../../../modules/**'],
+              message: 'Shared code must not import module internals.',
+            },
+          ],
+        },
+      ],
+    },
+  },
 );

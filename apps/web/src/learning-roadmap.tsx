@@ -356,7 +356,7 @@ export function LearningRoadmap() {
       aria-labelledby="plan-title"
       tabIndex={-1}
     >
-      <div className="lp-wrap wrap">
+      <div className="lp-wrap">
         <div className="fd-intro" data-reveal>
           <div>
             <h2 id="plan-title">Cách học tại FluentDuo</h2>

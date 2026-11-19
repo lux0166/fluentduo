@@ -201,7 +201,12 @@ export function SubmissionHistory({
                   <summary>Nội dung bài nộp</summary>
                   <p className="prose">{row.answer_text}</p>
                   {row.answer_url && (
-                    <a className="text-link" href={row.answer_url} target="_blank" rel="noreferrer">
+                    <a
+                      className="text-link"
+                      href={row.answer_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
                       Mở liên kết bài làm
                     </a>
                   )}

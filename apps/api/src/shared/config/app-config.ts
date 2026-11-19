@@ -30,6 +30,12 @@ export class AppConfig {
     if (new URL(result.data.APP_ORIGIN).origin !== result.data.APP_ORIGIN) {
       throw new Error('APP_ORIGIN must be an origin without path/trailing slash');
     }
+    if (
+      result.data.NODE_ENV === 'production' &&
+      (input.TRUST_PROXY_HOPS === undefined || input.TRUST_PROXY_HOPS.trim() === '')
+    ) {
+      throw new Error('TRUST_PROXY_HOPS must be set explicitly in production');
+    }
     this.env = result.data;
   }
 }

@@ -32,10 +32,12 @@ export class BookingService {
       async (tx) => {
         const enrollment = await enrollmentFor(tx, actor, input.enrollment_id, 'book', true);
         if (enrollment.status !== 'active') throw new AppError(409, 'INVALID_STATE');
+        if (!(await this.lessons.activeUserWithRole(tx, enrollment.student_id, 'student')))
+          throw new AppError(409, 'INVALID_STATE');
         const availability = await this.availabilities.lock(tx, input.availability_id);
         if (enrollment.student_id === availability.teacher_id)
           throw new AppError(422, 'SELF_BOOKING_NOT_ALLOWED');
-        if (!(await this.lessons.activeTeacher(tx, availability.teacher_id)))
+        if (!(await this.lessons.activeUserWithRole(tx, availability.teacher_id, 'teacher')))
           throw new AppError(409, 'TEACHER_UNAVAILABLE');
         const now = this.clock.now(),
           start = new Date(input.starts_at),

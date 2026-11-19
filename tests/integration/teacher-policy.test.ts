@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { after, before, test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { testApp, objectBody, valueId } from '../helpers/test-app';
 import { AcademicsService } from '../../apps/api/src/modules/academics/academics.service';
 import { AvailabilityService } from '../../apps/api/src/modules/scheduling/availability.service';
@@ -275,4 +276,322 @@ test('mentor handover preserves booked teacher and credits; only the actual teac
   );
   assert.equal(completed.status, 200);
   assert.equal(objectBody(completed.body).status, 'completed');
+});
+
+test('revoking teacher role excludes user from directory, enrollments, handover, availabilities, slots, and bookings', async () => {
+  const savedNow = ctx.clock.instant;
+  try {
+    const f = await fixture();
+    const extraTeacher = await ctx.actor('teacher');
+    const adminClient = await ctx.client(f.admin);
+    const studentClient = await ctx.client(f.student);
+    const course = await ctx.app.get(AcademicsService).createCourse(f.admin, {
+      code: randomUUID(),
+      title: 'Role integrity course',
+      package_units: 2,
+      price_vnd: 200000,
+    });
+    const extraAvailability = await ctx.app.get(AvailabilityService).create(extraTeacher, {
+      teacher_id: extraTeacher.id,
+      starts_at: '2026-10-25T08:00:00Z',
+      ends_at: '2026-10-25T10:00:00Z',
+    });
+
+    async function listAllTeacherIds(): Promise<string[]> {
+      const ids: string[] = [];
+      let cursor: string | null = null;
+      for (let pageIndex = 0; pageIndex < 20; pageIndex++) {
+        const query = cursor ? `?limit=100&cursor=${encodeURIComponent(cursor)}` : '?limit=100';
+        const res = await adminClient.request('GET', `/api/v1/teachers${query}`);
+        assert.equal(res.status, 200);
+        const body = objectBody(res.body);
+        for (const item of body.items as Array<{ id: string }>) ids.push(item.id);
+        cursor = typeof body.next_cursor === 'string' ? body.next_cursor : null;
+        if (!cursor) break;
+      }
+      return ids;
+    }
+
+    assert.equal((await listAllTeacherIds()).includes(extraTeacher.id), true);
+    const slotsBefore = await studentClient.request(
+      'GET',
+      `/api/v1/lesson-slots?teacher_id=${extraTeacher.id}&from=2026-10-25T08:00:00Z&to=2026-10-25T10:00:00Z`,
+    );
+    assert.equal(slotsBefore.status, 200);
+    assert.ok(Array.isArray(slotsBefore.body) && slotsBefore.body.length > 0);
+
+    await ctx.fixtures.query("DELETE FROM user_roles WHERE user_id=$1 AND role='teacher'", [
+      extraTeacher.id,
+    ]);
+
+    assert.equal((await listAllTeacherIds()).includes(extraTeacher.id), false);
+
+    const newEnrollment = await adminClient.request(
+      'POST',
+      '/api/v1/enrollments',
+      { student_id: f.student.id, mentor_id: extraTeacher.id, course_id: course.id },
+      { 'Idempotency-Key': randomUUID() },
+    );
+    assert.equal(newEnrollment.status, 404);
+
+    const handover = await adminClient.request('PATCH', `/api/v1/enrollments/${f.enrollment.id}`, {
+      mentor_id: extraTeacher.id,
+      version: 1,
+      reason: 'Handover to revoked teacher',
+    });
+    assert.equal(handover.status, 404);
+
+    const createAvailability = await adminClient.request('POST', '/api/v1/teacher-availabilities', {
+      teacher_id: extraTeacher.id,
+      starts_at: '2026-10-26T08:00:00Z',
+      ends_at: '2026-10-26T10:00:00Z',
+    });
+    assert.equal(createAvailability.status, 404);
+
+    const slotsAfter = await studentClient.request(
+      'GET',
+      `/api/v1/lesson-slots?teacher_id=${extraTeacher.id}&from=2026-10-25T08:00:00Z&to=2026-10-25T10:00:00Z`,
+    );
+    assert.equal(slotsAfter.status, 200);
+    assert.deepEqual(slotsAfter.body, []);
+
+    const bookRevoked = await studentClient.request(
+      'POST',
+      '/api/v1/lessons',
+      {
+        enrollment_id: f.enrollment.id,
+        availability_id: extraAvailability.id,
+        starts_at: '2026-10-25T08:00:00Z',
+      },
+      { 'Idempotency-Key': randomUUID() },
+    );
+    assert.equal(bookRevoked.status, 409);
+    assert.equal(objectBody(bookRevoked.body).code, 'TEACHER_UNAVAILABLE');
+  } finally {
+    ctx.clock.instant = savedNow;
+  }
+});
+
+test('revoking student role rejects new enrollments with 404 and admin bookings on existing enrollments with INVALID_STATE', async () => {
+  const savedNow = ctx.clock.instant;
+  try {
+    const f = await fixture();
+    const revokedStudent = await ctx.actor('student');
+    const adminClient = await ctx.client(f.admin);
+    const course = await ctx.app.get(AcademicsService).createCourse(f.admin, {
+      code: randomUUID(),
+      title: 'Student role integrity course',
+      package_units: 2,
+      price_vnd: 200000,
+    });
+
+    await ctx.fixtures.query("DELETE FROM user_roles WHERE user_id=$1 AND role='student'", [
+      revokedStudent.id,
+    ]);
+    const rejectedEnrollment = await adminClient.request(
+      'POST',
+      '/api/v1/enrollments',
+      { student_id: revokedStudent.id, mentor_id: f.mentor.id, course_id: course.id },
+      { 'Idempotency-Key': randomUUID() },
+    );
+    assert.equal(rejectedEnrollment.status, 404);
+
+    await ctx.fixtures.query("DELETE FROM user_roles WHERE user_id=$1 AND role='student'", [
+      f.student.id,
+    ]);
+    const rejectedBooking = await adminClient.request(
+      'POST',
+      '/api/v1/lessons',
+      {
+        enrollment_id: f.enrollment.id,
+        availability_id: f.availability.id,
+        starts_at: '2026-10-25T08:00:00Z',
+      },
+      { 'Idempotency-Key': randomUUID() },
+    );
+    assert.equal(rejectedBooking.status, 409);
+    assert.equal(objectBody(rejectedBooking.body).code, 'INVALID_STATE');
+  } finally {
+    ctx.clock.instant = savedNow;
+  }
+});
+
+test('historical self-taught lesson cancelled within 12 hours enforces late student cancellation policy', async () => {
+  const savedNow = ctx.clock.instant;
+  try {
+    const f = await fixture();
+    await ctx.fixtures.query("INSERT INTO user_roles(user_id,role) VALUES($1,'teacher')", [
+      f.student.id,
+    ]);
+    await ctx.fixtures.query('INSERT INTO teacher_profiles(user_id) VALUES($1)', [f.student.id]);
+    const availability = await ctx.app.get(AvailabilityService).create(f.admin, {
+      teacher_id: f.student.id,
+      starts_at: '2026-10-25T08:00:00Z',
+      ends_at: '2026-10-25T12:00:00Z',
+    });
+    const lessonId = randomUUID();
+    await ctx.fixtures.query(
+      `INSERT INTO lessons(id,enrollment_id,availability_id,starts_at) VALUES($1,$2,$3,'2026-10-25T08:00:00Z')`,
+      [lessonId, f.enrollment.id, availability.id],
+    );
+    await ctx.fixtures.query(
+      'INSERT INTO credit_movements(id,lesson_id,actor_id) VALUES($1,$2,$3)',
+      [randomUUID(), lessonId, f.student.id],
+    );
+
+    ctx.clock.instant = new Date('2026-10-25T00:00:00Z');
+    const studentClient = await ctx.client(f.student);
+
+    const unconfirmed = await studentClient.request(
+      'POST',
+      `/api/v1/lessons/${lessonId}/cancellations`,
+      { version: 1, reason: 'Late self-taught cancel', accept_late_charge: false },
+      { 'Idempotency-Key': randomUUID() },
+    );
+    assert.equal(unconfirmed.status, 409);
+    assert.equal(objectBody(unconfirmed.body).code, 'POLICY_CONFIRMATION_REQUIRED');
+
+    const confirmed = await studentClient.request(
+      'POST',
+      `/api/v1/lessons/${lessonId}/cancellations`,
+      { version: 1, reason: 'Confirmed late self-taught cancel', accept_late_charge: true },
+      { 'Idempotency-Key': randomUUID() },
+    );
+    assert.equal(confirmed.status, 200);
+    assert.equal(objectBody(confirmed.body).cancellation_policy, 'late');
+  } finally {
+    ctx.clock.instant = savedNow;
+  }
+});
+
+test('revoked teacher and unauthorized callers fail immediately without waiting on enrollment FOR UPDATE lock', async () => {
+  const savedNow = ctx.clock.instant;
+  try {
+    const f = await fixture();
+    const studentClient = await ctx.client(f.student);
+    const booked = await studentClient.request(
+      'POST',
+      '/api/v1/lessons',
+      {
+        enrollment_id: f.enrollment.id,
+        availability_id: f.availability.id,
+        starts_at: '2026-10-25T08:00:00Z',
+      },
+      { 'Idempotency-Key': randomUUID() },
+    );
+    assert.equal(booked.status, 201);
+    const lessonId = valueId(booked.body);
+
+    // Keep student role on f.teacher so cancel reaches reference() instead of stopping at requireRole(),
+    // and add teacher role to f.student so complete/meeting reach reference().
+    await ctx.fixtures.query("INSERT INTO user_roles(user_id,role) VALUES($1,'student')", [
+      f.teacher.id,
+    ]);
+    await ctx.fixtures.query('INSERT INTO student_profiles(user_id) VALUES($1)', [f.teacher.id]);
+    await ctx.fixtures.query("INSERT INTO user_roles(user_id,role) VALUES($1,'teacher')", [
+      f.student.id,
+    ]);
+    await ctx.fixtures.query('INSERT INTO teacher_profiles(user_id) VALUES($1)', [f.student.id]);
+
+    ctx.clock.instant = new Date('2026-10-25T10:00:00Z');
+    const teacherClient = await ctx.client(f.teacher);
+    const mentorClient = await ctx.client(f.mentor);
+    const dualStudentClient = await ctx.client(f.student);
+
+    await ctx.fixtures.query("DELETE FROM user_roles WHERE user_id=$1 AND role='teacher'", [
+      f.teacher.id,
+    ]);
+
+    const guard = <T>(promise: Promise<T>) =>
+      Promise.race([
+        promise,
+        delay(1500).then(() => {
+          throw new Error('Request blocked waiting on enrollment FOR UPDATE lock');
+        }),
+      ]);
+
+    const blocker = await ctx.fixtures.connect();
+    await blocker.query('BEGIN');
+    await blocker.query('SELECT id FROM enrollments WHERE id=$1 FOR UPDATE', [f.enrollment.id]);
+    try {
+      const revokedCancel = await guard(
+        teacherClient.request(
+          'POST',
+          `/api/v1/lessons/${lessonId}/cancellations`,
+          { version: 1, reason: 'Revoked cancel', accept_late_charge: false },
+          { 'Idempotency-Key': randomUUID() },
+        ),
+      );
+      assert.equal(revokedCancel.status, 404);
+
+      const revokedComplete = await guard(
+        teacherClient.request(
+          'POST',
+          `/api/v1/lessons/${lessonId}/completions`,
+          { version: 1, attendance: 'attended', summary: 'Revoked complete' },
+          { 'Idempotency-Key': randomUUID() },
+        ),
+      );
+      assert.equal(revokedComplete.status, 403);
+
+      const revokedMeeting = await guard(
+        teacherClient.request('PATCH', `/api/v1/lessons/${lessonId}/meeting-link`, {
+          version: 1,
+          meeting_url: 'https://meet.google.com/abc-defg-hij',
+        }),
+      );
+      assert.equal(revokedMeeting.status, 403);
+
+      const nonTeachingCancel = await guard(
+        mentorClient.request(
+          'POST',
+          `/api/v1/lessons/${lessonId}/cancellations`,
+          { version: 1, reason: 'Non-teaching mentor cancel', accept_late_charge: false },
+          { 'Idempotency-Key': randomUUID() },
+        ),
+      );
+      assert.equal(nonTeachingCancel.status, 404);
+
+      const nonTeachingComplete = await guard(
+        mentorClient.request(
+          'POST',
+          `/api/v1/lessons/${lessonId}/completions`,
+          { version: 1, attendance: 'attended', summary: 'Non-teaching mentor complete' },
+          { 'Idempotency-Key': randomUUID() },
+        ),
+      );
+      assert.equal(nonTeachingComplete.status, 404);
+
+      const nonTeachingMeeting = await guard(
+        mentorClient.request('PATCH', `/api/v1/lessons/${lessonId}/meeting-link`, {
+          version: 1,
+          meeting_url: 'https://meet.google.com/abc-defg-hij',
+        }),
+      );
+      assert.equal(nonTeachingMeeting.status, 404);
+
+      const studentComplete = await guard(
+        dualStudentClient.request(
+          'POST',
+          `/api/v1/lessons/${lessonId}/completions`,
+          { version: 1, attendance: 'attended', summary: 'Student complete' },
+          { 'Idempotency-Key': randomUUID() },
+        ),
+      );
+      assert.equal(studentComplete.status, 404);
+
+      const studentMeeting = await guard(
+        dualStudentClient.request('PATCH', `/api/v1/lessons/${lessonId}/meeting-link`, {
+          version: 1,
+          meeting_url: 'https://meet.google.com/abc-defg-hij',
+        }),
+      );
+      assert.equal(studentMeeting.status, 404);
+    } finally {
+      await blocker.query('COMMIT');
+      blocker.release();
+    }
+  } finally {
+    ctx.clock.instant = savedNow;
+  }
 });

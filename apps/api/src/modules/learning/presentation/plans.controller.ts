@@ -11,12 +11,13 @@ import {
   Req,
   Res,
 } from '@nestjs/common';
-import { ApiCookieAuth, ApiHeader, ApiTags } from '@nestjs/swagger';
+import { ApiCookieAuth, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { ApiInput, ApiOutput, ApiQueryInput, id, parse } from '../../../bootstrap/input';
 import { pageOf, planOutput } from '../../../bootstrap/output-schemas';
 import { actorFrom } from '../../../shared/authorization/actor';
 import type { AuthRequest } from '../../../shared/authorization/actor';
+import { Idempotent } from '../../../shared/http/idempotent.decorator';
 import { PlansService } from '../application/plans.service';
 import { planEdit, planInput, planQuery, publicationInput } from './learning-input';
 import { adaptationInput } from './stage-progress.contract';
@@ -53,7 +54,7 @@ export class PlansController {
   }
   @Post('learning-plans/:id/publications')
   @ApiInput(publicationInput)
-  @ApiHeader({ name: 'Idempotency-Key', required: true })
+  @Idempotent()
   @ApiOutput(planOutput)
   async publish(
     @Req() req: AuthRequest,
@@ -73,7 +74,7 @@ export class PlansController {
   }
   @Post('learning-plans/:id/adaptations')
   @ApiInput(adaptationInput)
-  @ApiHeader({ name: 'Idempotency-Key', required: true })
+  @Idempotent()
   @ApiOutput(planOutput, 201)
   async adapt(
     @Req() req: AuthRequest,

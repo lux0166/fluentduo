@@ -17,8 +17,9 @@ import type {
 } from './admissions.schemas';
 
 const columns = `id,kind,display_name,email,motivation,availability,specialties,experience_years,
-  profile_url,status,review_note,user_id,version,created_at::text AS created_at,
-  reviewed_at::text AS reviewed_at`;
+  profile_url,status,review_note,user_id,version,
+  to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at,
+  to_char(reviewed_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS reviewed_at`;
 function serialize(row: Admission): Admission {
   return {
     ...row,
@@ -58,14 +59,14 @@ export class AdmissionsService {
       );
       const row = required(
         (
-          await tx.query<{ id: string; request_hash: string }>(
-            'SELECT id,request_hash FROM admission_requests WHERE request_key=$1',
+          await tx.query<{ id: string; status: Admission['status']; request_hash: string }>(
+            'SELECT id,status,request_hash FROM admission_requests WHERE request_key=$1 FOR UPDATE',
             [key],
           )
         ).rows[0],
       );
       if (row.request_hash !== hash) throw new AppError(409, 'IDEMPOTENCY_KEY_REUSED');
-      return { receipt_code: row.id, status: 'pending' as const };
+      return { receipt_code: row.id, status: row.status };
     });
   }
 
@@ -92,6 +93,17 @@ export class AdmissionsService {
 
   async decide(actor: Actor, admissionId: string, input: DecisionInput) {
     requireRole(actor, 'admin');
+    const precheck = required(
+      (
+        await this.db.query<{ status: Admission['status']; version: number }>(
+          'SELECT status,version FROM admission_requests WHERE id=$1',
+          [admissionId],
+        )
+      ).rows[0],
+    );
+    checkVersion(precheck.version, input.version);
+    if (precheck.status === 'accepted' || precheck.status === 'rejected')
+      throw new AppError(409, 'ADMISSION_CLOSED');
     const hash =
       input.status === 'accepted' ? await this.passwords.hash(input.temporary_password) : null;
     try {

@@ -1,6 +1,17 @@
 import assert from 'node:assert/strict';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import path from 'node:path';
 import { test } from 'node:test';
-import { ApiError, collectPages, request } from '../src/api';
+import {
+  ApiError,
+  clearSessionToken,
+  collectPages,
+  MAX_COLLECT_PAGES,
+  readStudentProfile,
+  request,
+  sessionGateState,
+} from '../src/api';
+import type { User } from '../src/api';
 
 test('plan history follows bounded pages and preserves filters, order and cancellation signal', async (t) => {
   const signal = new AbortController().signal;
@@ -72,4 +83,214 @@ test('API client accepts existing business problems and non-JSON service failure
     assert.deepEqual(Reflect.get(error, 'errors'), []);
     return true;
   });
+});
+
+test('request defaults to an AbortSignal and clears cached CSRF state after password changes', async (t) => {
+  clearSessionToken();
+  const seenSignals: Array<AbortSignal | null | undefined> = [];
+  let csrfCalls = 0;
+  t.mock.method(globalThis, 'fetch', async (input: string, options: RequestInit) => {
+    seenSignals.push(options.signal);
+    const url = new URL(input, 'https://test.example.invalid');
+    if (url.pathname === '/api/v1/auth/csrf') {
+      csrfCalls += 1;
+      return new Response(JSON.stringify({ csrf_token: `csrf-${csrfCalls}` }), { status: 200 });
+    }
+    if (url.pathname === '/api/v1/auth/password-changes') {
+      return new Response(null, { status: 204 });
+    }
+    return new Response(JSON.stringify({ items: [], next_cursor: null }), { status: 200 });
+  });
+
+  await request('/courses');
+  assert.ok(seenSignals[0] instanceof AbortSignal);
+
+  await request('/auth/password-changes', {
+    method: 'POST',
+    body: { old_password: 'old-password-123', new_password: 'new-password-123' },
+  });
+  await request('/enrollments', { method: 'POST', body: {} });
+  assert.equal(csrfCalls, 2);
+  clearSessionToken();
+});
+
+test('readStudentProfile deduplicates concurrent reads and clears cache on session reset', async (t) => {
+  clearSessionToken();
+  let calls = 0;
+  t.mock.method(globalThis, 'fetch', async () => {
+    calls += 1;
+    await Promise.resolve();
+    return new Response(
+      JSON.stringify({
+        user_id: 'student-1',
+        display_name: `Student ${calls}`,
+        contact: null,
+        target_description: 'B2',
+        version: 1,
+      }),
+      { status: 200 },
+    );
+  });
+
+  const [first, second] = await Promise.all([
+    readStudentProfile('student-1'),
+    readStudentProfile('student-1'),
+  ]);
+  assert.equal(calls, 1);
+  assert.equal(first.display_name, 'Student 1');
+  assert.equal(second.display_name, 'Student 1');
+
+  const cached = await readStudentProfile('student-1');
+  assert.equal(calls, 1);
+  assert.equal(cached.display_name, 'Student 1');
+
+  clearSessionToken();
+  const refreshed = await readStudentProfile('student-1');
+  assert.equal(calls, 2);
+  assert.equal(refreshed.display_name, 'Student 2');
+  clearSessionToken();
+});
+
+test('sessionGateState surfaces bootstrap errors instead of spinning while respecting explicit sessions', () => {
+  const user: User = {
+    id: '00000000-0000-4000-8000-000000000001',
+    email: 'learner@example.invalid',
+    display_name: 'Học viên',
+    status: 'active',
+    roles: ['student'],
+    must_change_password: false,
+    version: 1,
+    created_at: '2026-01-01T00:00:00Z',
+  };
+
+  assert.deepEqual(sessionGateState(undefined, { state: 'error', message: 'Service down' }), {
+    state: 'error',
+    message: 'Service down',
+  });
+  assert.deepEqual(sessionGateState(undefined, { state: 'loading' }), { state: 'loading' });
+  assert.deepEqual(sessionGateState(undefined, { state: 'ready', data: user }), {
+    state: 'ready',
+    user,
+  });
+  assert.deepEqual(sessionGateState(undefined, { state: 'ready', data: null }), {
+    state: 'ready',
+    user: null,
+  });
+  assert.deepEqual(sessionGateState(user, { state: 'error', message: 'Ignored' }), {
+    state: 'ready',
+    user,
+  });
+  assert.deepEqual(sessionGateState(null, { state: 'loading' }), {
+    state: 'ready',
+    user: null,
+  });
+});
+
+test('collectPages caps pagination at maxPages even when fresh next_cursor values continue', async (t) => {
+  assert.equal(MAX_COLLECT_PAGES, 50);
+  const signal = new AbortController().signal;
+  let calls = 0;
+  t.mock.method(globalThis, 'fetch', async () => {
+    calls += 1;
+    return new Response(
+      JSON.stringify({ items: [{ page: calls }], next_cursor: `cursor-${calls}` }),
+      { status: 200 },
+    );
+  });
+
+  const rows = await collectPages<{ page: number }>('/enrollments', {}, signal, 3);
+  assert.equal(calls, 3);
+  assert.deepEqual(rows, [{ page: 1 }, { page: 2 }, { page: 3 }]);
+});
+
+test('collectPages stops cleanly when the server returns a duplicate next_cursor', async (t) => {
+  const signal = new AbortController().signal;
+  let calls = 0;
+  t.mock.method(globalThis, 'fetch', async () => {
+    calls += 1;
+    if (calls > 2) throw new Error('Duplicate cursor loop was not stopped');
+    return new Response(JSON.stringify({ items: [{ page: calls }], next_cursor: 'same-cursor' }), {
+      status: 200,
+    });
+  });
+
+  const rows = await collectPages<{ page: number }>('/enrollments', {}, signal);
+  assert.equal(calls, 2);
+  assert.deepEqual(rows, [{ page: 1 }, { page: 2 }]);
+});
+
+test('clearSessionToken removes all cursor-stack sessionStorage keys while preserving unrelated keys', () => {
+  const backing = new Map<string, string>([
+    ['fluentduo:cursor-stack:a', '{"c1":[]}'],
+    ['fluentduo:cursor-stack:b', '{"c2":["c1"]}'],
+    ['other:key', 'keep-me'],
+  ]);
+  const sessionStorageMock: Storage = {
+    get length() {
+      return backing.size;
+    },
+    clear() {
+      backing.clear();
+    },
+    getItem(key: string) {
+      return backing.get(key) ?? null;
+    },
+    key(index: number) {
+      return Array.from(backing.keys())[index] ?? null;
+    },
+    removeItem(key: string) {
+      backing.delete(key);
+    },
+    setItem(key: string, value: string) {
+      backing.set(key, value);
+    },
+  };
+  const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    writable: true,
+    value: { sessionStorage: sessionStorageMock },
+  });
+  try {
+    clearSessionToken();
+    assert.equal(backing.has('fluentduo:cursor-stack:a'), false);
+    assert.equal(backing.has('fluentduo:cursor-stack:b'), false);
+    assert.equal(backing.get('other:key'), 'keep-me');
+    assert.equal(backing.size, 1);
+  } finally {
+    if (originalWindow) {
+      Object.defineProperty(globalThis, 'window', originalWindow);
+    } else {
+      Reflect.deleteProperty(globalThis, 'window');
+    }
+  }
+});
+
+test('every target="_blank" anchor across apps/web/src/*.tsx includes rel="noopener noreferrer"', () => {
+  const candidate = path.join(process.cwd(), 'apps', 'web', 'src');
+  const srcDir = existsSync(candidate) ? candidate : path.join(process.cwd(), 'src');
+  const tsxFiles = readdirSync(srcDir).filter((file) => file.endsWith('.tsx'));
+  assert.ok(tsxFiles.length > 0, 'Expected .tsx files in web src directory');
+
+  const anchorTagPattern = /<a(?=\s)(?:[^>"'{}]|"[^"]*"|'[^']*'|{(?:[^{}]|{[^{}]*})*})*>/g;
+  let blankTargetCount = 0;
+
+  for (const file of tsxFiles) {
+    const content = readFileSync(path.join(srcDir, file), 'utf8');
+    for (const match of content.matchAll(anchorTagPattern)) {
+      const tag = match[0];
+      if (!/\btarget\s*=\s*["']_blank["']/.test(tag)) continue;
+      blankTargetCount += 1;
+      assert.match(
+        tag,
+        /\brel\s*=\s*["']noopener noreferrer["']/,
+        `${file} has target="_blank" without rel="noopener noreferrer": ${tag}`,
+      );
+    }
+  }
+
+  assert.ok(
+    blankTargetCount >= 5,
+    `Expected at least 5 target="_blank" anchors, saw ${blankTargetCount}`,
+  );
 });

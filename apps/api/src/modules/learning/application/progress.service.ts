@@ -14,22 +14,25 @@ export class ProgressService {
     @Inject(ProgressRepository) private readonly progress: ProgressRepository,
   ) {}
   async get(actor: Actor, enrollmentId: string, rubric: string) {
-    await enrollmentFor(this.db, actor, enrollmentId);
-    const effective = await this.assessments.effective(this.db, enrollmentId, rubric);
-    const scores = await this.assessments.scoresFor(
-      this.db,
-      effective.map((row) => row.id),
-    );
-    const measurements = effective.map((row) => ({
-      id: row.id,
-      assessed_at: row.assessed_at,
-      scores: scores.get(row.id) ?? [],
-    }));
-    return {
-      enrollment_id: enrollmentId,
-      rubric_version: rubric,
-      ...compareMeasurements(measurements),
-      ...(await this.progress.totals(this.db, enrollmentId)),
-    };
+    return this.db.transaction(async (tx) => {
+      await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+      await enrollmentFor(tx, actor, enrollmentId);
+      const effective = await this.assessments.effective(tx, enrollmentId, rubric);
+      const scores = await this.assessments.scoresFor(
+        tx,
+        effective.map((row) => row.id),
+      );
+      const measurements = effective.map((row) => ({
+        id: row.id,
+        assessed_at: row.assessed_at,
+        scores: scores.get(row.id) ?? [],
+      }));
+      return {
+        enrollment_id: enrollmentId,
+        rubric_version: rubric,
+        ...compareMeasurements(measurements),
+        ...(await this.progress.totals(tx, enrollmentId)),
+      };
+    });
   }
 }

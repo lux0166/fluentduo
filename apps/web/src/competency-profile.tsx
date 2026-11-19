@@ -1,6 +1,6 @@
 import { Link, useSearchParams } from 'react-router';
-import { request, useLoad } from './api';
-import type { Enrollment, Output } from './api';
+import { readStudentProfile, useLoad } from './api';
+import type { Enrollment } from './api';
 import { assessmentSkills, latestAssessment, loadAssessments, skillNames } from './assessment-data';
 import type { Assessment } from './assessment-data';
 import { calendarDate, fullDay, timeLabel } from './dates';
@@ -124,7 +124,7 @@ export function CompetencyProfile({ enrollment }: { enrollment: Enrollment }) {
   const { result, reload } = useLoad(enrollment.id, async (signal) => {
     const [rows, profile] = await Promise.all([
       loadAssessments(enrollment.id, signal),
-      request<Output<'/api/v1/students/{id}'>>('/students/' + enrollment.student_id, { signal }),
+      readStudentProfile(enrollment.student_id, signal),
     ]);
     return { rows: rows.filter((row) => row.status === 'published'), profile };
   });

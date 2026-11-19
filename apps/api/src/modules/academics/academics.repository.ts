@@ -79,7 +79,7 @@ export class AcademicsRepository {
   }
   async isActiveTeacher(sql: SqlClient, teacherId: string): Promise<boolean> {
     const teacher = await sql.query(
-      `SELECT p.user_id FROM teacher_profiles p JOIN users u ON p.user_id=u.id WHERE p.user_id=$1 AND u.status='active'`,
+      `SELECT p.user_id FROM teacher_profiles p JOIN users u ON p.user_id=u.id WHERE p.user_id=$1 AND u.status='active' AND EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role='teacher')`,
       [teacherId],
     );
     return teacher.rowCount === 1;
@@ -89,9 +89,10 @@ export class AcademicsRepository {
     actor: Actor,
     input: z.infer<typeof enrollmentInput>,
   ): Promise<Enrollment> {
+    if (input.student_id === input.mentor_id) throw new AppError(422, 'SELF_MENTORING_NOT_ALLOWED');
     if (!(await this.isActiveTeacher(tx, input.mentor_id))) throw new AppError(404, 'NOT_FOUND');
     const student = await tx.query(
-      `SELECT p.user_id FROM student_profiles p JOIN users u ON u.id=p.user_id WHERE p.user_id=$1 AND u.status='active'`,
+      `SELECT p.user_id FROM student_profiles p JOIN users u ON u.id=p.user_id WHERE p.user_id=$1 AND u.status='active' AND EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role='student')`,
       [input.student_id],
     );
     if (!student.rowCount) throw new AppError(404, 'NOT_FOUND');
@@ -127,7 +128,7 @@ export class AcademicsRepository {
     const c = this.pages.read(input.cursor, scope);
     const rows = (
       await this.db.query<Enrollment>(
-        `SELECT ${ENROLLMENT_COLUMNS.replace('created_at', `to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at`)} FROM enrollments WHERE ($1 OR (student_id=$2 AND $3) OR (mentor_id=$2 AND $4)) AND ($5::uuid IS NULL OR student_id=$5) AND ($6::text IS NULL OR status=$6) AND ($7::timestamptz IS NULL OR (created_at,id)<($7::timestamptz,$8::uuid)) ORDER BY created_at DESC,id DESC LIMIT $9`,
+        `SELECT ${ENROLLMENT_COLUMNS.replace('created_at', `to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at`)} FROM enrollments WHERE ($1 OR (student_id=$2 AND $3) OR (mentor_id=$2 AND student_id<>$2 AND $4)) AND ($5::uuid IS NULL OR student_id=$5) AND ($6::text IS NULL OR status=$6) AND ($7::timestamptz IS NULL OR (created_at,id)<($7::timestamptz,$8::uuid)) ORDER BY created_at DESC,id DESC LIMIT $9`,
         [
           isAdmin(actor),
           actor.id,
@@ -235,7 +236,7 @@ export class AcademicsRepository {
         timezone: string;
         created_at: Date;
       }>(
-        `SELECT u.id,u.display_name,p.bio,p.timezone,to_char(u.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at FROM teacher_profiles p JOIN users u ON p.user_id=u.id WHERE u.status='active' AND ($1::timestamptz IS NULL OR (u.created_at,u.id)<($1::timestamptz,$2::uuid)) ORDER BY u.created_at DESC,u.id DESC LIMIT $3`,
+        `SELECT u.id,u.display_name,p.bio,p.timezone,to_char(u.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at FROM teacher_profiles p JOIN users u ON p.user_id=u.id WHERE u.status='active' AND EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role='teacher') AND ($1::timestamptz IS NULL OR (u.created_at,u.id)<($1::timestamptz,$2::uuid)) ORDER BY u.created_at DESC,u.id DESC LIMIT $3`,
         [c?.created_at ?? null, c?.id ?? null, input.limit + 1],
       )
     ).rows;

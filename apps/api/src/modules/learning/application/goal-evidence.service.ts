@@ -32,10 +32,10 @@ export class GoalEvidenceService {
     return (
       actor.roles.includes('teacher') &&
       (
-        await sql.query('SELECT id FROM enrollments WHERE id=$1 AND mentor_id=$2', [
-          enrollmentId,
-          actor.id,
-        ])
+        await sql.query(
+          'SELECT id FROM enrollments WHERE id=$1 AND mentor_id=$2 AND student_id<>$2',
+          [enrollmentId, actor.id],
+        )
       ).rowCount === 1
     );
   }
@@ -61,25 +61,52 @@ export class GoalEvidenceService {
     if (write) requireRole(actor, 'teacher');
     if (kind === 'lesson') {
       const prior = await lessonFor(sql, actor, id);
-      if (write)
-        await sql.query('SELECT id FROM enrollments WHERE id=$1 FOR UPDATE', [prior.enrollment_id]);
-      const lesson = write ? await lessonFor(sql, actor, id, 'teach', true) : prior;
-      if (write && lesson.status === 'cancelled') throw new AppError(409, 'INVALID_STATE');
+      if (write) {
+        const enr = required(
+          (
+            await sql.query<{ status: string }>(
+              'SELECT status FROM enrollments WHERE id=$1 FOR UPDATE',
+              [prior.enrollment_id],
+            )
+          ).rows[0],
+        );
+        const lesson = await lessonFor(sql, actor, id, 'teach', true);
+        if (enr.status === 'closed' || lesson.status === 'cancelled')
+          throw new AppError(409, 'INVALID_STATE');
+        return {
+          ...lesson,
+          can_edit:
+            actor.roles.includes('teacher') &&
+            lesson.teacher_id === actor.id &&
+            lesson.student_id !== actor.id,
+        };
+      }
       return {
-        ...lesson,
+        ...prior,
         can_edit:
           actor.roles.includes('teacher') &&
-          lesson.teacher_id === actor.id &&
-          lesson.status !== 'cancelled',
+          prior.teacher_id === actor.id &&
+          prior.student_id !== actor.id &&
+          prior.status !== 'cancelled',
       };
     }
     const prior = required(await this.assignments.find(sql, id));
     const owns = actor.roles.includes('teacher') && prior.teacher_id === actor.id;
     if (!owns) await enrollmentFor(sql, actor, prior.enrollment_id, write ? 'mentor' : 'read');
-    if (write)
-      await sql.query('SELECT id FROM enrollments WHERE id=$1 FOR UPDATE', [prior.enrollment_id]);
-    // Recheck mentor authority after taking the handover lock.
-    if (write && !owns) await enrollmentFor(sql, actor, prior.enrollment_id, 'mentor');
+    if (write) {
+      const enr = required(
+        (
+          await sql.query<{ status: string; student_id: string }>(
+            'SELECT status,student_id FROM enrollments WHERE id=$1 FOR UPDATE',
+            [prior.enrollment_id],
+          )
+        ).rows[0],
+      );
+      if (owns && enr.student_id === actor.id) throw new AppError(404, 'NOT_FOUND');
+      // Recheck mentor authority after taking the handover lock.
+      if (!owns) await enrollmentFor(sql, actor, prior.enrollment_id, 'mentor');
+      if (enr.status === 'closed') throw new AppError(409, 'INVALID_STATE');
+    }
     const assignment = write ? required(await this.assignments.find(sql, id, true)) : prior;
     return {
       ...assignment,
@@ -122,9 +149,10 @@ export class GoalEvidenceService {
               ))),
         ),
       })),
-      available_items: (await this.canReadContext(sql, actor, activity.enrollment_id))
-        ? await this.repo.currentGoals(sql, activity.enrollment_id)
-        : [],
+      available_items:
+        activity.can_edit || (await this.canReadContext(sql, actor, activity.enrollment_id))
+          ? await this.repo.currentGoals(sql, activity.enrollment_id)
+          : [],
     };
   }
   getLinks(actor: Actor, kind: ActivityKind, id: string) {
@@ -138,9 +166,7 @@ export class GoalEvidenceService {
       const activity = await this.activity(tx, actor, kind, id, true);
       checkVersion(activity.version, input.version);
       const linked = await this.repo.linked(tx, kind, id);
-      const current = (await this.canReadContext(tx, actor, activity.enrollment_id))
-        ? await this.repo.currentGoals(tx, activity.enrollment_id)
-        : [];
+      const current = await this.repo.currentGoals(tx, activity.enrollment_id);
       const allowed = new Set([...linked, ...current].map((item) => item.id));
       for (const itemId of input.item_ids)
         if (!allowed.has(itemId)) {
@@ -187,10 +213,21 @@ export class GoalEvidenceService {
     );
     if (!goal.published_at || prior.enrollment_id !== goal.enrollment_id)
       throw new AppError(404, 'NOT_FOUND');
-    await sql.query('SELECT id FROM enrollments WHERE id=$1 FOR UPDATE', [goal.enrollment_id]);
+    const enr = required(
+      (
+        await sql.query<{ status: string; student_id: string }>(
+          'SELECT status,student_id FROM enrollments WHERE id=$1 FOR UPDATE',
+          [goal.enrollment_id],
+        )
+      ).rows[0],
+    );
     const mentor = await this.mentor(sql, actor, goal.enrollment_id);
-    if (!mentor && (input.source_kind === 'assessment' || prior.owner_id !== actor.id))
+    if (
+      enr.student_id === actor.id ||
+      (!mentor && (input.source_kind === 'assessment' || prior.owner_id !== actor.id))
+    )
       throw new AppError(404, 'NOT_FOUND');
+    if (enr.status === 'closed') throw new AppError(409, 'INVALID_STATE');
     const source = required(
       await this.repo.source(sql, input.source_kind, input.source_id, goal.skill, true),
     );
