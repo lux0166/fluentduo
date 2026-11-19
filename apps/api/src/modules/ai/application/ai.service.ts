@@ -132,6 +132,15 @@ export class AiService {
               'Học viên đã tắt quyền đồng thuận sử dụng AI cho hồ sơ này.',
             );
 
+        if (!input.allowed) {
+          await this.repo.failPendingPracticeWorkForEnrollment(
+            tx,
+            enrollment.id,
+            'AI_CONSENT_REQUIRED',
+            now,
+          );
+        }
+
         await appendAudit(tx, actor, 'ai.consent.updated', 'enrollment', enrollment.id, {
           allowed: saved.allowed,
           previous_version: currentVersion,
@@ -577,10 +586,14 @@ export class AiService {
         idempotencyKey,
         input,
         async (tx) => {
-          const job = required(await this.repo.findJob(tx, jobId, true));
+          // Lock enrollments -> ai_consents -> ai_jobs in canonical parent-to-child order
+          // so concurrent consent revocation cannot AB-BA deadlock with proposal decisions.
+          const jobRef = required(await this.repo.findJob(tx, jobId, false));
           const enrollment = required(
-            await this.repo.findEnrollment(tx, job.enrollment_id, 'update'),
+            await this.repo.findEnrollment(tx, jobRef.enrollment_id, 'update'),
           );
+          await this.repo.findAiConsent(tx, enrollment.id, 'update');
+          const job = required(await this.repo.findJob(tx, jobId, true));
 
           const isMentor = enrollment.mentor_id === actor.id && enrollment.student_id !== actor.id;
           if (job.task_kind === 'writing_review') {

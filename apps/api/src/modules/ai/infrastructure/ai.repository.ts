@@ -683,6 +683,42 @@ export class AiRepository {
     return res.rowCount ?? 0;
   }
 
+  async failPendingPracticeWorkForEnrollment(
+    sql: SqlClient,
+    enrollmentId: string,
+    errorCode: string,
+    now: Date,
+  ): Promise<{ failedSessions: number; failedAttempts: number }> {
+    const sessionsRes = await sql.query(
+      `UPDATE ai_practice_sessions
+       SET status='failed',error_code=$2,version=version+1
+       WHERE enrollment_id=$1 AND status='queued'`,
+      [enrollmentId, errorCode],
+    );
+    const attemptsRes = await sql.query<{ count: number }>(
+      `WITH failed_attempts AS (
+         UPDATE ai_practice_attempts a
+         SET status='failed',grading_mode='failed',error_code=$2,
+             lease_token=NULL,lease_until=NULL,completed_at=$3
+         FROM ai_practice_sessions s
+         WHERE a.session_id=s.id
+           AND s.enrollment_id=$1
+           AND a.status IN ('queued','running')
+         RETURNING a.id
+       ),
+       deleted_audio AS (
+         DELETE FROM ai_practice_attempt_audio
+         WHERE attempt_id IN (SELECT id FROM failed_attempts)
+       )
+       SELECT COUNT(*)::int AS count FROM failed_attempts`,
+      [enrollmentId, errorCode, now],
+    );
+    return {
+      failedSessions: sessionsRes.rowCount ?? 0,
+      failedAttempts: attemptsRes.rows[0]?.count ?? 0,
+    };
+  }
+
   async claimQueuedJob(
     sql: SqlClient,
     jobId: string,
