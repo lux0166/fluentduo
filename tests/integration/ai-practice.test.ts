@@ -754,3 +754,232 @@ test('enforces daily learner rate limit (429), AI_ENABLED=false (503), and live 
     await liveFailHarness.close();
   }
 });
+
+test('Listening audio_script masking/reveal, Speaking Tier 1 3/4 partial rubric grading, and Leitner review deck lifecycle (including AI_ENABLED=false)', async () => {
+  const mentor = await harness.createActor('teacher', 'Teacher Minh');
+  const student = await harness.createActor('student', 'Student Hà');
+  const outsider = await harness.createActor('student', 'Outsider Nam');
+
+  const enrollmentId = await harness.seedEnrollment({
+    mentorId: mentor.id,
+    studentId: student.id,
+    courseTitle: 'IELTS Academic 4-Skill Mastery',
+    onboardingPolicy: 'flexible',
+  });
+
+  const lessonErrorId = await harness.seedLessonError({
+    enrollmentId,
+    teacherId: mentor.id,
+    category: 'fluency',
+    learnerExpression: 'Uh I think that city traffic very bad',
+    correctedExpression: 'I believe urban traffic congestion has worsened significantly',
+    explanation: 'Use complete clause structure and academic verb phrase.',
+  });
+
+  // 1. Listening Tier 1: audio_script and answer key hidden pre-submit, revealed after deterministic grading
+  const listenCreated = await harness.practiceService.createSession(
+    student,
+    {
+      enrollment_id: enrollmentId,
+      skill: 'listening',
+      mode: 'skill_practice',
+      difficulty_band: 'core',
+    },
+    randomUUID(),
+  );
+  const readyListening = await harness.waitForSessionReady(student, listenCreated.body.id);
+  assert.equal(readyListening.status, 'ready');
+  assert.equal(readyListening.prompt_payload?.skill, 'listening');
+  if (readyListening.prompt_payload?.skill === 'listening') {
+    assert.equal(readyListening.prompt_payload.audio_script, undefined);
+    assert.ok(readyListening.prompt_payload.segments.length >= 4);
+    for (const q of readyListening.prompt_payload.questions) {
+      assert.equal(q.correct_option, undefined);
+      assert.equal(q.explanation, undefined);
+    }
+  }
+
+  const listenQuestions =
+    readyListening.prompt_payload?.skill === 'listening'
+      ? readyListening.prompt_payload.questions
+      : [];
+  const listenAttempt1 = await harness.practiceService.submitAttempt(
+    student,
+    readyListening.id,
+    {
+      answers: listenQuestions.map((q) => ({ question_id: q.question_id, selected_option: 'B' })),
+    },
+    randomUUID(),
+  );
+  assert.equal(listenAttempt1.status, 201);
+  assert.equal(listenAttempt1.body.attempt.grading_mode, 'deterministic');
+  assert.equal(listenAttempt1.body.attempt.status, 'succeeded');
+  assert.equal(listenAttempt1.body.attempt.ai_feedback_payload?.kind, 'listening_feedback');
+  if (listenAttempt1.body.attempt.ai_feedback_payload?.kind === 'listening_feedback') {
+    assert.ok(listenAttempt1.body.attempt.ai_feedback_payload.audio_script.length > 40);
+  }
+  if (listenAttempt1.body.session.prompt_payload?.skill === 'listening') {
+    assert.ok((listenAttempt1.body.session.prompt_payload.audio_script ?? '').length > 40);
+  }
+
+  // 2. Speaking Tier 1: ai_partial_rubric evaluates 3/4 criteria and omits pronunciation
+  const speakCreated = await harness.practiceService.createSession(
+    student,
+    {
+      enrollment_id: enrollmentId,
+      skill: 'speaking',
+      mode: 'error_drill',
+      difficulty_band: 'core',
+      speaking_part_kind: 'part2_cue_card',
+      source_lesson_error_id: lessonErrorId,
+    },
+    randomUUID(),
+  );
+  const readySpeaking = await harness.waitForSessionReady(student, speakCreated.body.id);
+  assert.equal(readySpeaking.status, 'ready');
+  assert.equal(readySpeaking.prompt_payload?.skill, 'speaking');
+  assert.equal(readySpeaking.rubric_version, 'ielts-academic-v1');
+
+  const transcript1 = 'i think time management is good. I use calendar every day.';
+  const speakSub1 = await harness.practiceService.submitAttempt(
+    student,
+    readySpeaking.id,
+    {
+      transcript_text: transcript1,
+      input_modality: 'typed_fallback',
+      duration_seconds: 75,
+    },
+    randomUUID(),
+  );
+  assert.equal(speakSub1.status, 201);
+  const speakGraded1 = await harness.waitForAttemptTerminal(student, readySpeaking.id, 1);
+  assert.equal(speakGraded1.attempt.status, 'succeeded');
+  assert.equal(speakGraded1.attempt.grading_mode, 'ai_partial_rubric');
+  assert.equal(speakGraded1.attempt.criteria_evaluated?.length, 3);
+  assert.deepEqual(speakGraded1.attempt.criteria_omitted, ['pronunciation']);
+  assert.equal(speakGraded1.attempt.ai_feedback_payload?.kind, 'speaking_feedback');
+  if (speakGraded1.attempt.ai_feedback_payload?.kind === 'speaking_feedback') {
+    assert.equal(speakGraded1.attempt.ai_feedback_payload.pronunciation_evaluated, false);
+    assert.ok(
+      (speakGraded1.attempt.ai_feedback_payload.pronunciation_disclaimer ?? '').includes('Phát âm'),
+    );
+    assert.equal(speakGraded1.attempt.ai_feedback_payload.criterion_scores.length, 3);
+  }
+
+  // 2nd Speaking attempt computes delta_from_previous
+  const transcript2 =
+    'A practical skill I developed at university is structured time-blocking for complex projects. ' +
+    'For instance, I divide each morning into two focused intervals and silence all chat alerts. ' +
+    'As a result, I can complete analytical reports accurately while maintaining a balanced schedule.';
+  await harness.practiceService.submitAttempt(
+    student,
+    readySpeaking.id,
+    {
+      transcript_text: transcript2,
+      input_modality: 'speech_recognition',
+      duration_seconds: 110,
+    },
+    randomUUID(),
+  );
+  const speakGraded2 = await harness.waitForAttemptTerminal(student, readySpeaking.id, 2);
+  assert.equal(speakGraded2.attempt.status, 'succeeded');
+  if (speakGraded2.attempt.ai_feedback_payload?.kind === 'speaking_feedback') {
+    assert.equal(
+      speakGraded2.attempt.ai_feedback_payload.previous_score,
+      speakGraded1.attempt.overall_band_estimate,
+    );
+    assert.notEqual(speakGraded2.attempt.ai_feedback_payload.delta_from_previous, null);
+  }
+
+  // 3. Leitner Review Deck syncs lesson_error + ai_practice_error and supports Box 1..5 transitions
+  const cardsPage = await harness.practiceService.listReviewCards(student, {
+    enrollment_id: enrollmentId,
+    limit: 20,
+  });
+  assert.ok(cardsPage.items.length >= 2);
+  assert.ok(cardsPage.items.some((c) => c.source_type === 'lesson_error'));
+  assert.ok(cardsPage.items.some((c) => c.source_type === 'ai_practice_error'));
+  assert.ok(cardsPage.summary.due_count >= 2);
+
+  // Outsider cannot list or review student's cards
+  await assert.rejects(
+    harness.practiceService.listReviewCards(outsider, {
+      enrollment_id: enrollmentId,
+      limit: 10,
+    }),
+    errCode('NOT_FOUND'),
+  );
+
+  const targetCard = cardsPage.items[0];
+  assert.ok(targetCard);
+  await assert.rejects(
+    harness.practiceService.reviewCard(outsider, targetCard.id, { rating: 'good' }, randomUUID()),
+    errCode('NOT_FOUND'),
+  );
+
+  // Review Box 1 -> good -> Box 2 -> again -> Box 1 -> good (2) -> good (3) -> good (4) -> good (5) -> good (mastered)
+  const r1 = await harness.practiceService.reviewCard(
+    student,
+    targetCard.id,
+    { rating: 'good' },
+    randomUUID(),
+  );
+  assert.equal(r1.body.previous_box, 1);
+  assert.equal(r1.body.next_box, 2);
+  assert.equal(r1.body.interval_days, 1);
+
+  const rLapse = await harness.practiceService.reviewCard(
+    student,
+    targetCard.id,
+    { rating: 'again' },
+    randomUUID(),
+  );
+  assert.equal(rLapse.body.next_box, 1);
+  assert.equal(rLapse.body.card.lapses, 1);
+
+  for (const expectedBox of [2, 3, 4, 5]) {
+    const step = await harness.practiceService.reviewCard(
+      student,
+      targetCard.id,
+      { rating: 'good' },
+      randomUUID(),
+    );
+    assert.equal(step.body.next_box, expectedBox);
+    assert.equal(step.body.card.status, 'active');
+  }
+
+  const masteredStep = await harness.practiceService.reviewCard(
+    student,
+    targetCard.id,
+    { rating: 'good' },
+    randomUUID(),
+  );
+  assert.equal(masteredStep.body.next_box, 5);
+  assert.equal(masteredStep.body.card.status, 'mastered');
+  assert.ok(masteredStep.body.summary.mastered_count >= 1);
+
+  // 4. Verify Leitner review deck still works offline when AI_ENABLED=false
+  const offlineHarness = createHarness({
+    AI_ENABLED: 'false',
+    AI_EXECUTION_MODE: 'disabled',
+  });
+  try {
+    const offlineList = await offlineHarness.practiceService.listReviewCards(student, {
+      enrollment_id: enrollmentId,
+      limit: 20,
+    });
+    assert.ok(offlineList.items.length >= 2);
+    const secondCard = offlineList.items.find((c) => c.id !== targetCard.id);
+    assert.ok(secondCard);
+    const offlineReviewed = await offlineHarness.practiceService.reviewCard(
+      student,
+      secondCard.id,
+      { rating: 'hard' },
+      randomUUID(),
+    );
+    assert.equal(offlineReviewed.body.next_box, 1);
+    assert.equal(offlineReviewed.body.interval_days, 1);
+  } finally {
+    await offlineHarness.close();
+  }
+});

@@ -390,3 +390,49 @@
   border-color: var(--fd-color-ink);
   background: var(--fd-color-sky);
 }
+
+.practice-audio-card {
+  display: grid;
+  gap: var(--fd-space-3);
+  padding: var(--fd-space-4);
+  border-radius: var(--fd-radius-control);
+  background: var(--fd-color-paper);
+  border: 1px solid var(--fd-color-line-on-paper);
+  min-width: 0;
+}
+
+.practice-audio-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--fd-space-2);
+}
+
+.practice-speed-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--fd-space-2);
+}
+
+.practice-speed-group .button.active-speed {
+  border-color: var(--fd-color-ink);
+  background: var(--fd-color-sky);
+}
+
+.practice-audio-live-status {
+  display: flex;
+  align-items: center;
+  gap: var(--fd-space-2);
+  padding: var(--fd-space-2) var(--fd-space-3);
+  border-radius: var(--fd-radius-control);
+  background: var(--fd-color-sky);
+  border: 1px solid var(--fd-color-line);
+  font-size: var(--fd-text-sm);
+  font-weight: 600;
+}
+
+.practice-leitner-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--fd-space-2);
+}

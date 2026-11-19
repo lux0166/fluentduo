@@ -1376,6 +1376,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/ai-practice/review-cards": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["AiPracticeController_listReviewCards"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai-practice/review-cards/{id}/reviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["AiPracticeController_reviewCard"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/notifications": {
         parameters: {
             query?: never;
@@ -10497,7 +10529,7 @@ export interface operations {
                         recommendations: {
                             recommendation_id: string;
                             /** @enum {string} */
-                            skill: "reading" | "writing";
+                            skill: "listening" | "speaking" | "reading" | "writing";
                             /** @enum {string} */
                             mode: "diagnostic_warmup" | "error_drill" | "skill_practice" | "goal_rehearsal";
                             /** @enum {string} */
@@ -10512,6 +10544,8 @@ export interface operations {
                             source_takeaway_id: string | null;
                             /** @enum {string|null} */
                             writing_task_type: "general_writing" | "ielts_writing_task1" | "ielts_writing_task2" | null;
+                            /** @enum {string|null} */
+                            speaking_part_kind?: "part1_interview" | "part2_cue_card" | "part3_discussion" | "roleplay_scenario" | null;
                             runnable: boolean;
                             /** @enum {string} */
                             availability_status: "ready" | "ai_disabled" | "enrollment_closed";
@@ -10602,6 +10636,47 @@ export interface operations {
                             difficulty_band: "foundation" | "core" | "stretch";
                             prompt_payload: ({
                                 /** @enum {string} */
+                                skill: "listening";
+                                topic_title: string;
+                                /** @enum {string} */
+                                difficulty_band: "foundation" | "core" | "stretch";
+                                instructions: string;
+                                scenario_title: string;
+                                context_preview: string;
+                                segments: {
+                                    speaker_label: string;
+                                    text: string;
+                                }[];
+                                audio_script?: string;
+                                questions: {
+                                    question_id: string;
+                                    prompt: string;
+                                    options: {
+                                        /** @enum {string} */
+                                        key: "A" | "B" | "C" | "D";
+                                        text: string;
+                                    }[];
+                                    /** @enum {string} */
+                                    correct_option?: "A" | "B" | "C" | "D";
+                                    explanation?: string;
+                                }[];
+                            } | {
+                                /** @enum {string} */
+                                skill: "speaking";
+                                topic_title: string;
+                                /** @enum {string} */
+                                difficulty_band: "foundation" | "core" | "stretch";
+                                /** @enum {string} */
+                                part_kind: "part1_interview" | "part2_cue_card" | "part3_discussion" | "roleplay_scenario";
+                                prompt_title: string;
+                                prompt_text: string;
+                                cue_points: string[];
+                                follow_up_questions: string[];
+                                prep_seconds: number;
+                                speaking_seconds: number;
+                                model_outline: string[];
+                            } | {
+                                /** @enum {string} */
                                 skill: "reading";
                                 topic_title: string;
                                 /** @enum {string} */
@@ -10667,9 +10742,83 @@ export interface operations {
                                     essay_text: string;
                                     original_char_count: number;
                                     truncated: boolean;
+                                } | {
+                                    transcript_text: string;
+                                    /** @enum {string} */
+                                    input_modality: "speech_recognition" | "typed_fallback" | "audio_upload";
+                                    duration_seconds: number | null;
+                                    audio_mime_type?: string | null;
+                                    audio_byte_length?: number | null;
+                                    original_char_count: number;
+                                    truncated: boolean;
                                 };
                                 transcript_text: string | null;
                                 ai_feedback_payload: ({
+                                    /** @enum {string} */
+                                    kind: "listening_feedback";
+                                    correct_count: number;
+                                    total_questions: number;
+                                    score_percent: number;
+                                    rubric_score: number;
+                                    unit_label: string;
+                                    scale_min: number;
+                                    scale_max: number;
+                                    audio_script: string;
+                                    question_results: {
+                                        question_id: string;
+                                        /** @enum {string} */
+                                        selected_option: "A" | "B" | "C" | "D";
+                                        is_correct: boolean;
+                                        explanation: string;
+                                        /** @enum {string|null} */
+                                        correct_option: "A" | "B" | "C" | "D" | null;
+                                    }[];
+                                    summary: string;
+                                    delta_from_previous: number | null;
+                                } | {
+                                    /** @enum {string} */
+                                    kind: "speaking_feedback";
+                                    rubric_version: string;
+                                    /** @enum {string} */
+                                    part_kind: "part1_interview" | "part2_cue_card" | "part3_discussion" | "roleplay_scenario";
+                                    /** @enum {string} */
+                                    grading_mode: "ai_partial_rubric" | "ai_rubric";
+                                    /** @enum {string} */
+                                    input_modality: "speech_recognition" | "typed_fallback" | "audio_upload";
+                                    pronunciation_evaluated: boolean;
+                                    pronunciation_disclaimer: string | null;
+                                    criteria_evaluated: string[];
+                                    criteria_omitted: string[];
+                                    overall_score: number;
+                                    score_percent: number;
+                                    unit_label: string;
+                                    scale_min: number;
+                                    scale_max: number;
+                                    criterion_scores: {
+                                        criterion_code: string;
+                                        title: string;
+                                        score: number;
+                                        rationale: string;
+                                        evidence_quote: string;
+                                    }[];
+                                    strengths: string[];
+                                    errors: {
+                                        /** @enum {string} */
+                                        category: "pronunciation" | "grammar" | "vocabulary" | "fluency" | "comprehension" | "coherence";
+                                        quote: string;
+                                        correction: string;
+                                        explanation: string;
+                                    }[];
+                                    next_steps: string[];
+                                    overall_comment: string;
+                                    previous_score: number | null;
+                                    delta_from_previous: number | null;
+                                    usage: {
+                                        input_tokens: number;
+                                        output_tokens: number;
+                                        latency_ms: number;
+                                    };
+                                } | {
                                     /** @enum {string} */
                                     kind: "reading_feedback";
                                     correct_count: number;
@@ -10775,13 +10924,15 @@ export interface operations {
                     /** Format: uuid */
                     enrollment_id: string;
                     /** @enum {string} */
-                    skill: "reading" | "writing";
+                    skill: "listening" | "speaking" | "reading" | "writing";
                     /** @enum {string} */
                     mode: "diagnostic_warmup" | "error_drill" | "skill_practice" | "goal_rehearsal";
                     /** @enum {string} */
                     difficulty_band?: "foundation" | "core" | "stretch";
                     /** @enum {string} */
                     writing_task_type?: "general_writing" | "ielts_writing_task1" | "ielts_writing_task2";
+                    /** @enum {string} */
+                    speaking_part_kind?: "part1_interview" | "part2_cue_card" | "part3_discussion" | "roleplay_scenario";
                     /** Format: uuid */
                     focus_goal_id?: string;
                     /** Format: uuid */
@@ -10848,6 +10999,47 @@ export interface operations {
                         difficulty_band: "foundation" | "core" | "stretch";
                         prompt_payload: ({
                             /** @enum {string} */
+                            skill: "listening";
+                            topic_title: string;
+                            /** @enum {string} */
+                            difficulty_band: "foundation" | "core" | "stretch";
+                            instructions: string;
+                            scenario_title: string;
+                            context_preview: string;
+                            segments: {
+                                speaker_label: string;
+                                text: string;
+                            }[];
+                            audio_script?: string;
+                            questions: {
+                                question_id: string;
+                                prompt: string;
+                                options: {
+                                    /** @enum {string} */
+                                    key: "A" | "B" | "C" | "D";
+                                    text: string;
+                                }[];
+                                /** @enum {string} */
+                                correct_option?: "A" | "B" | "C" | "D";
+                                explanation?: string;
+                            }[];
+                        } | {
+                            /** @enum {string} */
+                            skill: "speaking";
+                            topic_title: string;
+                            /** @enum {string} */
+                            difficulty_band: "foundation" | "core" | "stretch";
+                            /** @enum {string} */
+                            part_kind: "part1_interview" | "part2_cue_card" | "part3_discussion" | "roleplay_scenario";
+                            prompt_title: string;
+                            prompt_text: string;
+                            cue_points: string[];
+                            follow_up_questions: string[];
+                            prep_seconds: number;
+                            speaking_seconds: number;
+                            model_outline: string[];
+                        } | {
+                            /** @enum {string} */
                             skill: "reading";
                             topic_title: string;
                             /** @enum {string} */
@@ -10913,9 +11105,83 @@ export interface operations {
                                 essay_text: string;
                                 original_char_count: number;
                                 truncated: boolean;
+                            } | {
+                                transcript_text: string;
+                                /** @enum {string} */
+                                input_modality: "speech_recognition" | "typed_fallback" | "audio_upload";
+                                duration_seconds: number | null;
+                                audio_mime_type?: string | null;
+                                audio_byte_length?: number | null;
+                                original_char_count: number;
+                                truncated: boolean;
                             };
                             transcript_text: string | null;
                             ai_feedback_payload: ({
+                                /** @enum {string} */
+                                kind: "listening_feedback";
+                                correct_count: number;
+                                total_questions: number;
+                                score_percent: number;
+                                rubric_score: number;
+                                unit_label: string;
+                                scale_min: number;
+                                scale_max: number;
+                                audio_script: string;
+                                question_results: {
+                                    question_id: string;
+                                    /** @enum {string} */
+                                    selected_option: "A" | "B" | "C" | "D";
+                                    is_correct: boolean;
+                                    explanation: string;
+                                    /** @enum {string|null} */
+                                    correct_option: "A" | "B" | "C" | "D" | null;
+                                }[];
+                                summary: string;
+                                delta_from_previous: number | null;
+                            } | {
+                                /** @enum {string} */
+                                kind: "speaking_feedback";
+                                rubric_version: string;
+                                /** @enum {string} */
+                                part_kind: "part1_interview" | "part2_cue_card" | "part3_discussion" | "roleplay_scenario";
+                                /** @enum {string} */
+                                grading_mode: "ai_partial_rubric" | "ai_rubric";
+                                /** @enum {string} */
+                                input_modality: "speech_recognition" | "typed_fallback" | "audio_upload";
+                                pronunciation_evaluated: boolean;
+                                pronunciation_disclaimer: string | null;
+                                criteria_evaluated: string[];
+                                criteria_omitted: string[];
+                                overall_score: number;
+                                score_percent: number;
+                                unit_label: string;
+                                scale_min: number;
+                                scale_max: number;
+                                criterion_scores: {
+                                    criterion_code: string;
+                                    title: string;
+                                    score: number;
+                                    rationale: string;
+                                    evidence_quote: string;
+                                }[];
+                                strengths: string[];
+                                errors: {
+                                    /** @enum {string} */
+                                    category: "pronunciation" | "grammar" | "vocabulary" | "fluency" | "comprehension" | "coherence";
+                                    quote: string;
+                                    correction: string;
+                                    explanation: string;
+                                }[];
+                                next_steps: string[];
+                                overall_comment: string;
+                                previous_score: number | null;
+                                delta_from_previous: number | null;
+                                usage: {
+                                    input_tokens: number;
+                                    output_tokens: number;
+                                    latency_ms: number;
+                                };
+                            } | {
                                 /** @enum {string} */
                                 kind: "reading_feedback";
                                 correct_count: number;
@@ -11067,6 +11333,47 @@ export interface operations {
                         difficulty_band: "foundation" | "core" | "stretch";
                         prompt_payload: ({
                             /** @enum {string} */
+                            skill: "listening";
+                            topic_title: string;
+                            /** @enum {string} */
+                            difficulty_band: "foundation" | "core" | "stretch";
+                            instructions: string;
+                            scenario_title: string;
+                            context_preview: string;
+                            segments: {
+                                speaker_label: string;
+                                text: string;
+                            }[];
+                            audio_script?: string;
+                            questions: {
+                                question_id: string;
+                                prompt: string;
+                                options: {
+                                    /** @enum {string} */
+                                    key: "A" | "B" | "C" | "D";
+                                    text: string;
+                                }[];
+                                /** @enum {string} */
+                                correct_option?: "A" | "B" | "C" | "D";
+                                explanation?: string;
+                            }[];
+                        } | {
+                            /** @enum {string} */
+                            skill: "speaking";
+                            topic_title: string;
+                            /** @enum {string} */
+                            difficulty_band: "foundation" | "core" | "stretch";
+                            /** @enum {string} */
+                            part_kind: "part1_interview" | "part2_cue_card" | "part3_discussion" | "roleplay_scenario";
+                            prompt_title: string;
+                            prompt_text: string;
+                            cue_points: string[];
+                            follow_up_questions: string[];
+                            prep_seconds: number;
+                            speaking_seconds: number;
+                            model_outline: string[];
+                        } | {
+                            /** @enum {string} */
                             skill: "reading";
                             topic_title: string;
                             /** @enum {string} */
@@ -11132,9 +11439,83 @@ export interface operations {
                                 essay_text: string;
                                 original_char_count: number;
                                 truncated: boolean;
+                            } | {
+                                transcript_text: string;
+                                /** @enum {string} */
+                                input_modality: "speech_recognition" | "typed_fallback" | "audio_upload";
+                                duration_seconds: number | null;
+                                audio_mime_type?: string | null;
+                                audio_byte_length?: number | null;
+                                original_char_count: number;
+                                truncated: boolean;
                             };
                             transcript_text: string | null;
                             ai_feedback_payload: ({
+                                /** @enum {string} */
+                                kind: "listening_feedback";
+                                correct_count: number;
+                                total_questions: number;
+                                score_percent: number;
+                                rubric_score: number;
+                                unit_label: string;
+                                scale_min: number;
+                                scale_max: number;
+                                audio_script: string;
+                                question_results: {
+                                    question_id: string;
+                                    /** @enum {string} */
+                                    selected_option: "A" | "B" | "C" | "D";
+                                    is_correct: boolean;
+                                    explanation: string;
+                                    /** @enum {string|null} */
+                                    correct_option: "A" | "B" | "C" | "D" | null;
+                                }[];
+                                summary: string;
+                                delta_from_previous: number | null;
+                            } | {
+                                /** @enum {string} */
+                                kind: "speaking_feedback";
+                                rubric_version: string;
+                                /** @enum {string} */
+                                part_kind: "part1_interview" | "part2_cue_card" | "part3_discussion" | "roleplay_scenario";
+                                /** @enum {string} */
+                                grading_mode: "ai_partial_rubric" | "ai_rubric";
+                                /** @enum {string} */
+                                input_modality: "speech_recognition" | "typed_fallback" | "audio_upload";
+                                pronunciation_evaluated: boolean;
+                                pronunciation_disclaimer: string | null;
+                                criteria_evaluated: string[];
+                                criteria_omitted: string[];
+                                overall_score: number;
+                                score_percent: number;
+                                unit_label: string;
+                                scale_min: number;
+                                scale_max: number;
+                                criterion_scores: {
+                                    criterion_code: string;
+                                    title: string;
+                                    score: number;
+                                    rationale: string;
+                                    evidence_quote: string;
+                                }[];
+                                strengths: string[];
+                                errors: {
+                                    /** @enum {string} */
+                                    category: "pronunciation" | "grammar" | "vocabulary" | "fluency" | "comprehension" | "coherence";
+                                    quote: string;
+                                    correction: string;
+                                    explanation: string;
+                                }[];
+                                next_steps: string[];
+                                overall_comment: string;
+                                previous_score: number | null;
+                                delta_from_previous: number | null;
+                                usage: {
+                                    input_tokens: number;
+                                    output_tokens: number;
+                                    latency_ms: number;
+                                };
+                            } | {
                                 /** @enum {string} */
                                 kind: "reading_feedback";
                                 correct_count: number;
@@ -11241,6 +11622,10 @@ export interface operations {
                         selected_option: "A" | "B" | "C" | "D";
                     }[];
                     essay_text?: string;
+                    transcript_text?: string;
+                    /** @enum {string} */
+                    input_modality?: "speech_recognition" | "typed_fallback";
+                    duration_seconds?: number;
                 };
             };
         };
@@ -11300,6 +11685,47 @@ export interface operations {
                             /** @enum {string} */
                             difficulty_band: "foundation" | "core" | "stretch";
                             prompt_payload: ({
+                                /** @enum {string} */
+                                skill: "listening";
+                                topic_title: string;
+                                /** @enum {string} */
+                                difficulty_band: "foundation" | "core" | "stretch";
+                                instructions: string;
+                                scenario_title: string;
+                                context_preview: string;
+                                segments: {
+                                    speaker_label: string;
+                                    text: string;
+                                }[];
+                                audio_script?: string;
+                                questions: {
+                                    question_id: string;
+                                    prompt: string;
+                                    options: {
+                                        /** @enum {string} */
+                                        key: "A" | "B" | "C" | "D";
+                                        text: string;
+                                    }[];
+                                    /** @enum {string} */
+                                    correct_option?: "A" | "B" | "C" | "D";
+                                    explanation?: string;
+                                }[];
+                            } | {
+                                /** @enum {string} */
+                                skill: "speaking";
+                                topic_title: string;
+                                /** @enum {string} */
+                                difficulty_band: "foundation" | "core" | "stretch";
+                                /** @enum {string} */
+                                part_kind: "part1_interview" | "part2_cue_card" | "part3_discussion" | "roleplay_scenario";
+                                prompt_title: string;
+                                prompt_text: string;
+                                cue_points: string[];
+                                follow_up_questions: string[];
+                                prep_seconds: number;
+                                speaking_seconds: number;
+                                model_outline: string[];
+                            } | {
                                 /** @enum {string} */
                                 skill: "reading";
                                 topic_title: string;
@@ -11366,9 +11792,83 @@ export interface operations {
                                     essay_text: string;
                                     original_char_count: number;
                                     truncated: boolean;
+                                } | {
+                                    transcript_text: string;
+                                    /** @enum {string} */
+                                    input_modality: "speech_recognition" | "typed_fallback" | "audio_upload";
+                                    duration_seconds: number | null;
+                                    audio_mime_type?: string | null;
+                                    audio_byte_length?: number | null;
+                                    original_char_count: number;
+                                    truncated: boolean;
                                 };
                                 transcript_text: string | null;
                                 ai_feedback_payload: ({
+                                    /** @enum {string} */
+                                    kind: "listening_feedback";
+                                    correct_count: number;
+                                    total_questions: number;
+                                    score_percent: number;
+                                    rubric_score: number;
+                                    unit_label: string;
+                                    scale_min: number;
+                                    scale_max: number;
+                                    audio_script: string;
+                                    question_results: {
+                                        question_id: string;
+                                        /** @enum {string} */
+                                        selected_option: "A" | "B" | "C" | "D";
+                                        is_correct: boolean;
+                                        explanation: string;
+                                        /** @enum {string|null} */
+                                        correct_option: "A" | "B" | "C" | "D" | null;
+                                    }[];
+                                    summary: string;
+                                    delta_from_previous: number | null;
+                                } | {
+                                    /** @enum {string} */
+                                    kind: "speaking_feedback";
+                                    rubric_version: string;
+                                    /** @enum {string} */
+                                    part_kind: "part1_interview" | "part2_cue_card" | "part3_discussion" | "roleplay_scenario";
+                                    /** @enum {string} */
+                                    grading_mode: "ai_partial_rubric" | "ai_rubric";
+                                    /** @enum {string} */
+                                    input_modality: "speech_recognition" | "typed_fallback" | "audio_upload";
+                                    pronunciation_evaluated: boolean;
+                                    pronunciation_disclaimer: string | null;
+                                    criteria_evaluated: string[];
+                                    criteria_omitted: string[];
+                                    overall_score: number;
+                                    score_percent: number;
+                                    unit_label: string;
+                                    scale_min: number;
+                                    scale_max: number;
+                                    criterion_scores: {
+                                        criterion_code: string;
+                                        title: string;
+                                        score: number;
+                                        rationale: string;
+                                        evidence_quote: string;
+                                    }[];
+                                    strengths: string[];
+                                    errors: {
+                                        /** @enum {string} */
+                                        category: "pronunciation" | "grammar" | "vocabulary" | "fluency" | "comprehension" | "coherence";
+                                        quote: string;
+                                        correction: string;
+                                        explanation: string;
+                                    }[];
+                                    next_steps: string[];
+                                    overall_comment: string;
+                                    previous_score: number | null;
+                                    delta_from_previous: number | null;
+                                    usage: {
+                                        input_tokens: number;
+                                        output_tokens: number;
+                                        latency_ms: number;
+                                    };
+                                } | {
                                     /** @enum {string} */
                                     kind: "reading_feedback";
                                     correct_count: number;
@@ -11458,9 +11958,83 @@ export interface operations {
                                 essay_text: string;
                                 original_char_count: number;
                                 truncated: boolean;
+                            } | {
+                                transcript_text: string;
+                                /** @enum {string} */
+                                input_modality: "speech_recognition" | "typed_fallback" | "audio_upload";
+                                duration_seconds: number | null;
+                                audio_mime_type?: string | null;
+                                audio_byte_length?: number | null;
+                                original_char_count: number;
+                                truncated: boolean;
                             };
                             transcript_text: string | null;
                             ai_feedback_payload: ({
+                                /** @enum {string} */
+                                kind: "listening_feedback";
+                                correct_count: number;
+                                total_questions: number;
+                                score_percent: number;
+                                rubric_score: number;
+                                unit_label: string;
+                                scale_min: number;
+                                scale_max: number;
+                                audio_script: string;
+                                question_results: {
+                                    question_id: string;
+                                    /** @enum {string} */
+                                    selected_option: "A" | "B" | "C" | "D";
+                                    is_correct: boolean;
+                                    explanation: string;
+                                    /** @enum {string|null} */
+                                    correct_option: "A" | "B" | "C" | "D" | null;
+                                }[];
+                                summary: string;
+                                delta_from_previous: number | null;
+                            } | {
+                                /** @enum {string} */
+                                kind: "speaking_feedback";
+                                rubric_version: string;
+                                /** @enum {string} */
+                                part_kind: "part1_interview" | "part2_cue_card" | "part3_discussion" | "roleplay_scenario";
+                                /** @enum {string} */
+                                grading_mode: "ai_partial_rubric" | "ai_rubric";
+                                /** @enum {string} */
+                                input_modality: "speech_recognition" | "typed_fallback" | "audio_upload";
+                                pronunciation_evaluated: boolean;
+                                pronunciation_disclaimer: string | null;
+                                criteria_evaluated: string[];
+                                criteria_omitted: string[];
+                                overall_score: number;
+                                score_percent: number;
+                                unit_label: string;
+                                scale_min: number;
+                                scale_max: number;
+                                criterion_scores: {
+                                    criterion_code: string;
+                                    title: string;
+                                    score: number;
+                                    rationale: string;
+                                    evidence_quote: string;
+                                }[];
+                                strengths: string[];
+                                errors: {
+                                    /** @enum {string} */
+                                    category: "pronunciation" | "grammar" | "vocabulary" | "fluency" | "comprehension" | "coherence";
+                                    quote: string;
+                                    correction: string;
+                                    explanation: string;
+                                }[];
+                                next_steps: string[];
+                                overall_comment: string;
+                                previous_score: number | null;
+                                delta_from_previous: number | null;
+                                usage: {
+                                    input_tokens: number;
+                                    output_tokens: number;
+                                    latency_ms: number;
+                                };
+                            } | {
                                 /** @enum {string} */
                                 kind: "reading_feedback";
                                 correct_count: number;
@@ -11615,6 +12189,47 @@ export interface operations {
                         difficulty_band: "foundation" | "core" | "stretch";
                         prompt_payload: ({
                             /** @enum {string} */
+                            skill: "listening";
+                            topic_title: string;
+                            /** @enum {string} */
+                            difficulty_band: "foundation" | "core" | "stretch";
+                            instructions: string;
+                            scenario_title: string;
+                            context_preview: string;
+                            segments: {
+                                speaker_label: string;
+                                text: string;
+                            }[];
+                            audio_script?: string;
+                            questions: {
+                                question_id: string;
+                                prompt: string;
+                                options: {
+                                    /** @enum {string} */
+                                    key: "A" | "B" | "C" | "D";
+                                    text: string;
+                                }[];
+                                /** @enum {string} */
+                                correct_option?: "A" | "B" | "C" | "D";
+                                explanation?: string;
+                            }[];
+                        } | {
+                            /** @enum {string} */
+                            skill: "speaking";
+                            topic_title: string;
+                            /** @enum {string} */
+                            difficulty_band: "foundation" | "core" | "stretch";
+                            /** @enum {string} */
+                            part_kind: "part1_interview" | "part2_cue_card" | "part3_discussion" | "roleplay_scenario";
+                            prompt_title: string;
+                            prompt_text: string;
+                            cue_points: string[];
+                            follow_up_questions: string[];
+                            prep_seconds: number;
+                            speaking_seconds: number;
+                            model_outline: string[];
+                        } | {
+                            /** @enum {string} */
                             skill: "reading";
                             topic_title: string;
                             /** @enum {string} */
@@ -11680,9 +12295,83 @@ export interface operations {
                                 essay_text: string;
                                 original_char_count: number;
                                 truncated: boolean;
+                            } | {
+                                transcript_text: string;
+                                /** @enum {string} */
+                                input_modality: "speech_recognition" | "typed_fallback" | "audio_upload";
+                                duration_seconds: number | null;
+                                audio_mime_type?: string | null;
+                                audio_byte_length?: number | null;
+                                original_char_count: number;
+                                truncated: boolean;
                             };
                             transcript_text: string | null;
                             ai_feedback_payload: ({
+                                /** @enum {string} */
+                                kind: "listening_feedback";
+                                correct_count: number;
+                                total_questions: number;
+                                score_percent: number;
+                                rubric_score: number;
+                                unit_label: string;
+                                scale_min: number;
+                                scale_max: number;
+                                audio_script: string;
+                                question_results: {
+                                    question_id: string;
+                                    /** @enum {string} */
+                                    selected_option: "A" | "B" | "C" | "D";
+                                    is_correct: boolean;
+                                    explanation: string;
+                                    /** @enum {string|null} */
+                                    correct_option: "A" | "B" | "C" | "D" | null;
+                                }[];
+                                summary: string;
+                                delta_from_previous: number | null;
+                            } | {
+                                /** @enum {string} */
+                                kind: "speaking_feedback";
+                                rubric_version: string;
+                                /** @enum {string} */
+                                part_kind: "part1_interview" | "part2_cue_card" | "part3_discussion" | "roleplay_scenario";
+                                /** @enum {string} */
+                                grading_mode: "ai_partial_rubric" | "ai_rubric";
+                                /** @enum {string} */
+                                input_modality: "speech_recognition" | "typed_fallback" | "audio_upload";
+                                pronunciation_evaluated: boolean;
+                                pronunciation_disclaimer: string | null;
+                                criteria_evaluated: string[];
+                                criteria_omitted: string[];
+                                overall_score: number;
+                                score_percent: number;
+                                unit_label: string;
+                                scale_min: number;
+                                scale_max: number;
+                                criterion_scores: {
+                                    criterion_code: string;
+                                    title: string;
+                                    score: number;
+                                    rationale: string;
+                                    evidence_quote: string;
+                                }[];
+                                strengths: string[];
+                                errors: {
+                                    /** @enum {string} */
+                                    category: "pronunciation" | "grammar" | "vocabulary" | "fluency" | "comprehension" | "coherence";
+                                    quote: string;
+                                    correction: string;
+                                    explanation: string;
+                                }[];
+                                next_steps: string[];
+                                overall_comment: string;
+                                previous_score: number | null;
+                                delta_from_previous: number | null;
+                                usage: {
+                                    input_tokens: number;
+                                    output_tokens: number;
+                                    latency_ms: number;
+                                };
+                            } | {
                                 /** @enum {string} */
                                 kind: "reading_feedback";
                                 correct_count: number;
@@ -11755,6 +12444,179 @@ export interface operations {
                             /** Format: date-time */
                             completed_at: string | null;
                         }[];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    AiPracticeController_listReviewCards: {
+        parameters: {
+            query: {
+                limit?: number;
+                cursor?: string;
+                enrollment_id: string;
+                status?: "active" | "mastered" | "archived";
+                skill?: "listening" | "speaking" | "reading" | "writing";
+                due_only?: "true" | "false";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            enrollment_id: string;
+                            /** Format: uuid */
+                            student_id: string;
+                            /** @enum {string} */
+                            source_type: "lesson_error" | "lesson_takeaway" | "ai_practice_error";
+                            /** Format: uuid */
+                            source_id: string;
+                            /** @enum {string} */
+                            skill: "listening" | "speaking" | "reading" | "writing";
+                            /** @enum {string} */
+                            category: "pronunciation" | "grammar" | "vocabulary" | "fluency" | "comprehension" | "coherence";
+                            prompt_front: string;
+                            answer_back: string;
+                            example_sentence: string | null;
+                            leitner_box: number;
+                            /** Format: date-time */
+                            due_at: string;
+                            /** Format: date-time */
+                            last_reviewed_at: string | null;
+                            repetitions: number;
+                            lapses: number;
+                            /** @enum {string} */
+                            status: "active" | "mastered" | "archived";
+                            is_due: boolean;
+                            /** Format: date-time */
+                            created_at: string;
+                            /** Format: date-time */
+                            updated_at: string;
+                        }[];
+                        next_cursor: string | null;
+                        summary: {
+                            due_count: number;
+                            active_count: number;
+                            mastered_count: number;
+                            archived_count: number;
+                            box_counts: {
+                                box_1: number;
+                                box_2: number;
+                                box_3: number;
+                                box_4: number;
+                                box_5: number;
+                            };
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    AiPracticeController_reviewCard: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    rating: "again" | "hard" | "good" | "easy";
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        card: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            enrollment_id: string;
+                            /** Format: uuid */
+                            student_id: string;
+                            /** @enum {string} */
+                            source_type: "lesson_error" | "lesson_takeaway" | "ai_practice_error";
+                            /** Format: uuid */
+                            source_id: string;
+                            /** @enum {string} */
+                            skill: "listening" | "speaking" | "reading" | "writing";
+                            /** @enum {string} */
+                            category: "pronunciation" | "grammar" | "vocabulary" | "fluency" | "comprehension" | "coherence";
+                            prompt_front: string;
+                            answer_back: string;
+                            example_sentence: string | null;
+                            leitner_box: number;
+                            /** Format: date-time */
+                            due_at: string;
+                            /** Format: date-time */
+                            last_reviewed_at: string | null;
+                            repetitions: number;
+                            lapses: number;
+                            /** @enum {string} */
+                            status: "active" | "mastered" | "archived";
+                            is_due: boolean;
+                            /** Format: date-time */
+                            created_at: string;
+                            /** Format: date-time */
+                            updated_at: string;
+                        };
+                        previous_box: number;
+                        next_box: number;
+                        interval_days: number;
+                        summary: {
+                            due_count: number;
+                            active_count: number;
+                            mastered_count: number;
+                            archived_count: number;
+                            box_counts: {
+                                box_1: number;
+                                box_2: number;
+                                box_3: number;
+                                box_4: number;
+                                box_5: number;
+                            };
+                        };
                     };
                 };
             };
@@ -11915,6 +12777,8 @@ export interface operations {
                                 session_id?: string;
                                 attempt_number?: number;
                                 grading_mode?: string;
+                                leitner_box?: number;
+                                rating?: string;
                             };
                             /** Format: date-time */
                             created_at: string;

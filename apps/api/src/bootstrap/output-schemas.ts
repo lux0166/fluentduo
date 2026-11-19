@@ -405,6 +405,8 @@ export const auditOutput = z
         session_id: id.optional(),
         attempt_number: z.number().int().optional(),
         grading_mode: z.string().optional(),
+        leitner_box: z.number().int().optional(),
+        rating: z.string().optional(),
       })
       .strict(),
     created_at: instant,

@@ -2,18 +2,26 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { Clock } from '../../../shared/clock/clock';
 import { Database } from '../../../shared/database/database';
-import { writingPromptStoredSchema } from '../ai-practice.dto';
+import { speakingPromptStoredSchema, writingPromptStoredSchema } from '../ai-practice.dto';
 import type {
+  ListeningPromptStored,
   ReadingPromptStored,
+  SpeakingFeedbackPayload,
+  SpeakingInputModality,
+  SpeakingPromptStored,
   WritingFeedbackPayload,
   WritingPromptStored,
 } from '../ai-practice.dto';
 import {
   buildFixturePracticePrompt,
+  buildFixtureSpeakingAttemptFeedback,
   buildFixtureWritingAttemptFeedback,
   buildPracticePromptGenerationMessages,
+  buildPracticeSpeakingGradingMessages,
   buildPracticeWritingGradingMessages,
+  splitSpeakingCriteriaForMode,
   validatePracticePromptOutput,
+  validatePracticeSpeakingFeedbackOutput,
   validatePracticeWritingFeedbackOutput,
 } from '../domain/practice-policy';
 import type { PracticeGenerationContext } from '../domain/practice-policy';
@@ -135,7 +143,9 @@ export class AiPracticeWorkerService implements OnModuleInit, OnModuleDestroy {
     }
 
     const promptMessages = buildPracticePromptGenerationMessages(context);
-    let generated: StructuredJsonResult<ReadingPromptStored | WritingPromptStored>;
+    let generated: StructuredJsonResult<
+      ReadingPromptStored | WritingPromptStored | ListeningPromptStored | SpeakingPromptStored
+    >;
     try {
       generated = await this.providers.generateStructuredJson({
         ...promptMessages,
@@ -147,6 +157,7 @@ export class AiPracticeWorkerService implements OnModuleInit, OnModuleDestroy {
             context.difficulty_band,
             context.writing_task_type,
             raw,
+            context.speaking_part_kind ?? null,
           ),
       });
     } catch (error) {
@@ -177,8 +188,158 @@ export class AiPracticeWorkerService implements OnModuleInit, OnModuleDestroy {
     if (!claimed || this.shuttingDown) return;
 
     const session = await this.repo.findSessionById(this.db, claimed.session_id);
-    if (!session || session.skill !== 'writing') {
+    if (!session || (session.skill !== 'writing' && session.skill !== 'speaking')) {
       await this.repo.markAttemptFailed(this.db, attemptId, 'AI_INVALID_OUTPUT', this.clock.now());
+      return;
+    }
+
+    const rubric = await this.repo.findRubricMetadata(this.db, session.rubric_version);
+    if (!rubric) {
+      await this.repo.markAttemptFailed(this.db, attemptId, 'UNKNOWN_RUBRIC', this.clock.now());
+      return;
+    }
+
+    const previousScore = await this.repo.findPreviousSucceededScore(
+      this.db,
+      session.id,
+      claimed.attempt_number,
+    );
+
+    if (session.skill === 'speaking') {
+      const parsedPrompt = speakingPromptStoredSchema.safeParse(session.prompt_payload);
+      if (!parsedPrompt.success) {
+        await this.repo.markAttemptFailed(
+          this.db,
+          attemptId,
+          'AI_INVALID_OUTPUT',
+          this.clock.now(),
+        );
+        return;
+      }
+      const promptPayload = parsedPrompt.data;
+      const submission = claimed.submission_payload;
+      if (!('transcript_text' in submission) || typeof submission.transcript_text !== 'string') {
+        await this.repo.markAttemptFailed(
+          this.db,
+          attemptId,
+          'AI_INVALID_OUTPUT',
+          this.clock.now(),
+        );
+        return;
+      }
+      const transcriptText = submission.transcript_text;
+      const inputModality: SpeakingInputModality =
+        'input_modality' in submission &&
+        (submission.input_modality === 'speech_recognition' ||
+          submission.input_modality === 'typed_fallback' ||
+          submission.input_modality === 'audio_upload')
+          ? submission.input_modality
+          : 'typed_fallback';
+      const evaluatePronunciation =
+        claimed.grading_mode === 'ai_rubric' || inputModality === 'audio_upload';
+
+      const allCriteria = await this.repo.listRubricCriteria(
+        this.db,
+        session.rubric_version,
+        'speaking',
+        null,
+      );
+      if (allCriteria.length === 0) {
+        await this.repo.markAttemptFailed(this.db, attemptId, 'UNKNOWN_RUBRIC', this.clock.now());
+        return;
+      }
+
+      const { evaluatedCriteria } = splitSpeakingCriteriaForMode(
+        allCriteria,
+        evaluatePronunciation,
+      );
+      const promptMessages = buildPracticeSpeakingGradingMessages({
+        promptPayload,
+        transcriptText,
+        evaluatePronunciation,
+        rubric,
+        evaluatedCriteria,
+      });
+
+      let graded: StructuredJsonResult<SpeakingFeedbackPayload>;
+      try {
+        graded = await this.providers.generateStructuredJson({
+          ...promptMessages,
+          temperature: 0.2,
+          fixtureOutput: () =>
+            buildFixtureSpeakingAttemptFeedback({
+              transcriptText,
+              partKind: promptPayload.part_kind,
+              inputModality,
+              evaluatePronunciation,
+              rubric,
+              allSpeakingCriteria: allCriteria,
+              previousScore,
+              usage: {
+                input_tokens: Math.max(20, Math.ceil(transcriptText.length / 4)),
+                output_tokens: 220,
+                latency_ms: 1,
+              },
+            }),
+          validate: (raw) =>
+            validatePracticeSpeakingFeedbackOutput({
+              transcriptText,
+              partKind: promptPayload.part_kind,
+              inputModality,
+              evaluatePronunciation,
+              rubric,
+              allSpeakingCriteria: allCriteria,
+              previousScore,
+              raw,
+            }),
+        });
+      } catch (error) {
+        if (this.shuttingDown) return;
+        const code = error instanceof AiProviderException ? error.code : 'AI_PROVIDER_ERROR';
+        await this.repo.markAttemptFailed(this.db, attemptId, code, this.clock.now());
+        return;
+      }
+
+      if (this.shuttingDown) return;
+
+      await this.db.transaction(async (tx) => {
+        if (this.shuttingDown) return;
+        const lockedSession = await this.repo.findSessionById(tx, session.id, 'update');
+        if (!lockedSession) return;
+
+        const now = this.clock.now();
+        const updated = await this.repo.markAttemptSucceeded(tx, attemptId, {
+          ai_feedback_payload: graded.data,
+          criteria_evaluated: graded.data.criteria_evaluated,
+          criteria_omitted: graded.data.criteria_omitted,
+          overall_band_estimate: graded.data.overall_score,
+          grading_mode: graded.data.grading_mode,
+          provider_name: graded.provider,
+          model_name: graded.model,
+          completed_at: now,
+        });
+        if (!updated) return;
+
+        await this.repo.upsertAttemptErrorReviewCards(tx, {
+          enrollment_id: session.enrollment_id,
+          student_id: session.student_id,
+          skill: 'speaking',
+          attempt_id: attemptId,
+          errors: graded.data.errors,
+          now,
+        });
+
+        if (claimed.attempt_number >= 3) {
+          await this.repo.updateSessionStatus(
+            tx,
+            session.id,
+            ['ready', 'in_progress'],
+            'completed',
+          );
+        } else if (lockedSession.status === 'ready') {
+          await this.repo.updateSessionStatus(tx, session.id, ['ready'], 'in_progress');
+        }
+      });
       return;
     }
 
@@ -196,12 +357,6 @@ export class AiPracticeWorkerService implements OnModuleInit, OnModuleDestroy {
     }
     const essayText = submission.essay_text;
 
-    const rubric = await this.repo.findRubricMetadata(this.db, session.rubric_version);
-    if (!rubric) {
-      await this.repo.markAttemptFailed(this.db, attemptId, 'UNKNOWN_RUBRIC', this.clock.now());
-      return;
-    }
-
     const criteria = await this.repo.listRubricCriteria(
       this.db,
       session.rubric_version,
@@ -212,12 +367,6 @@ export class AiPracticeWorkerService implements OnModuleInit, OnModuleDestroy {
       await this.repo.markAttemptFailed(this.db, attemptId, 'UNKNOWN_RUBRIC', this.clock.now());
       return;
     }
-
-    const previousScore = await this.repo.findPreviousSucceededScore(
-      this.db,
-      session.id,
-      claimed.attempt_number,
-    );
 
     const promptMessages = buildPracticeWritingGradingMessages({
       promptPayload,
@@ -268,6 +417,7 @@ export class AiPracticeWorkerService implements OnModuleInit, OnModuleDestroy {
       const lockedSession = await this.repo.findSessionById(tx, session.id, 'update');
       if (!lockedSession) return;
 
+      const now = this.clock.now();
       const updated = await this.repo.markAttemptSucceeded(tx, attemptId, {
         ai_feedback_payload: graded.data,
         criteria_evaluated: criteria.map((c) => c.criterion_code),
@@ -276,9 +426,18 @@ export class AiPracticeWorkerService implements OnModuleInit, OnModuleDestroy {
         grading_mode: 'ai_rubric',
         provider_name: graded.provider,
         model_name: graded.model,
-        completed_at: this.clock.now(),
+        completed_at: now,
       });
       if (!updated) return;
+
+      await this.repo.upsertAttemptErrorReviewCards(tx, {
+        enrollment_id: session.enrollment_id,
+        student_id: session.student_id,
+        skill: 'writing',
+        attempt_id: attemptId,
+        errors: graded.data.errors,
+        now,
+      });
 
       if (claimed.attempt_number >= 3) {
         await this.repo.updateSessionStatus(tx, session.id, ['ready', 'in_progress'], 'completed');

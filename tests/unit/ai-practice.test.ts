@@ -10,15 +10,22 @@ import {
 import type { WritingPromptStored } from '../../apps/api/src/modules/ai/ai-practice.dto';
 import {
   buildFixturePracticePrompt,
+  buildFixtureSpeakingAttemptFeedback,
   buildFixtureWritingAttemptFeedback,
   buildPracticePromptGenerationMessages,
+  buildPracticeSpeakingGradingMessages,
   buildPracticeWritingGradingMessages,
   buildRecommendationsList,
+  computeLeitnerReviewTransition,
   computeWeakestSkills,
   maskPromptPayloadForLearner,
+  PARTIAL_SPEAKING_PRONUNCIATION_DISCLAIMER,
   resolveAnalyticRubricVersion,
   resolvePracticeAccess,
+  scoreListeningAttempt,
   scoreReadingAttempt,
+  splitSpeakingCriteriaForMode,
+  validatePracticeSpeakingFeedbackOutput,
   validatePracticeWritingFeedbackOutput,
 } from '../../apps/api/src/modules/ai/domain/practice-policy';
 import { escapePromptDelimiters } from '../../apps/api/src/modules/ai/domain/prompt-builder';
@@ -142,7 +149,11 @@ test('practice access and onboarding warmup gate block personalized diagnostics 
     latestError: { id: randomUUID(), category: 'grammar', learner_expression: 'He go' },
     latestTakeaway: { id: randomUUID(), phrase: 'in addition' },
   });
-  assert.equal(warmupRecs.length, 2);
+  assert.equal(warmupRecs.length, 4);
+  assert.deepEqual(
+    warmupRecs.map((rec) => rec.skill),
+    ['reading', 'writing', 'listening', 'speaking'],
+  );
   assert.ok(warmupRecs.every((rec) => rec.mode === 'diagnostic_warmup'));
   assert.ok(
     warmupRecs.every(
@@ -551,4 +562,237 @@ test('AppConfig validates learner self-practice env defaults and bounds', () => 
   assert.throws(() => new AppConfig({ ...BASE_ENV, AI_LEARNER_DAILY_LIMIT: '501' }));
   assert.throws(() => new AppConfig({ ...BASE_ENV, AI_MAX_AUDIO_BYTES: '500' }));
   assert.throws(() => new AppConfig({ ...BASE_ENV, AI_AUDIO_MODE: 'invalid_mode' }));
+});
+
+const IELTS_SPEAKING_CRITERIA = [
+  {
+    criterion_code: 'fluency_and_coherence',
+    title: 'Fluency and Coherence',
+    description: 'Speaks at length with logical discourse markers.',
+  },
+  {
+    criterion_code: 'lexical_resource',
+    title: 'Lexical Resource',
+    description: 'Uses idiomatic and abstract vocabulary flexibly.',
+  },
+  {
+    criterion_code: 'grammatical_range_and_accuracy',
+    title: 'Grammatical Range and Accuracy',
+    description: 'Produces varied simple and complex spoken structures.',
+  },
+  {
+    criterion_code: 'pronunciation',
+    title: 'Pronunciation',
+    description: 'Uses clear phonological features, stress, and rhythm.',
+  },
+];
+
+test('listening prompt masks audio_script and answer key until first succeeded attempt and scores deterministically', () => {
+  const listeningPrompt = buildFixturePracticePrompt({
+    schema_version: 1,
+    enrollment_id: randomUUID(),
+    skill: 'listening',
+    mode: 'skill_practice',
+    difficulty_band: 'core',
+    rubric_version: IELTS_RUBRIC.version,
+    rubric_meta: IELTS_RUBRIC,
+    rubric_criteria: [],
+    writing_task_type: null,
+    course_title: 'IELTS Listening',
+    target_description: 'Band 7.0',
+    topic_hint: null,
+    focus_goal: null,
+    lesson_error: null,
+    takeaway: null,
+  });
+  assert.equal(listeningPrompt.skill, 'listening');
+
+  // Pre-attempt: audio_script, correct_option, and explanation are masked
+  const readyMasked = maskPromptPayloadForLearner(listeningPrompt, 'ready', false);
+  assert.ok(readyMasked && readyMasked.skill === 'listening');
+  assert.equal(readyMasked.audio_script, undefined);
+  assert.ok(readyMasked.segments.length >= 4);
+  for (const q of readyMasked.questions) {
+    assert.equal(q.correct_option, undefined);
+    assert.equal(q.explanation, undefined);
+  }
+
+  // Score attempt deterministically
+  const scored = scoreListeningAttempt({
+    rawPromptPayload: listeningPrompt,
+    answers: listeningPrompt.questions.map((q) => ({
+      question_id: q.question_id,
+      selected_option: q.correct_option,
+    })),
+    rubric: IELTS_RUBRIC,
+    previousRubricScore: 6.0,
+    isFinalAttempt: false,
+  });
+  assert.equal(scored.feedback.kind, 'listening_feedback');
+  assert.equal(scored.feedback.correct_count, 4);
+  assert.equal(scored.feedback.rubric_score, 9);
+  assert.equal(scored.feedback.delta_from_previous, 3);
+  assert.equal(scored.feedback.audio_script, listeningPrompt.audio_script);
+
+  // Post-succeeded attempt: audio_script and answer keys revealed on session prompt_payload
+  const revealed = maskPromptPayloadForLearner(listeningPrompt, 'in_progress', true);
+  assert.ok(revealed && revealed.skill === 'listening');
+  assert.equal(revealed.audio_script, listeningPrompt.audio_script);
+  for (const q of revealed.questions) {
+    assert.ok(['A', 'B', 'C', 'D'].includes(q.correct_option ?? ''));
+    assert.ok((q.explanation ?? '').length > 0);
+  }
+});
+
+test('speaking Tier 1 (ai_partial_rubric) evaluates 3/4 criteria, omits pronunciation with disclaimer, and Tier 2 evaluates 4/4', () => {
+  const splitTier1 = splitSpeakingCriteriaForMode(IELTS_SPEAKING_CRITERIA, false);
+  assert.equal(splitTier1.evaluatedCriteria.length, 3);
+  assert.deepEqual(
+    splitTier1.omittedCriteria.map((c) => c.criterion_code),
+    ['pronunciation'],
+  );
+
+  const transcript =
+    'A practical habit I learned recently is time-blocking my morning study sessions. ' +
+    'For example, I turn off phone notifications for forty-five minutes while practicing reading and writing. ' +
+    'As a result, I finish my assignments faster and remember new vocabulary more effectively.';
+
+  const tier1Feedback = buildFixtureSpeakingAttemptFeedback({
+    transcriptText: transcript,
+    partKind: 'part2_cue_card',
+    inputModality: 'typed_fallback',
+    evaluatePronunciation: false,
+    rubric: IELTS_RUBRIC,
+    allSpeakingCriteria: IELTS_SPEAKING_CRITERIA,
+    previousScore: 5.5,
+    usage: { input_tokens: 90, output_tokens: 140, latency_ms: 2 },
+  });
+
+  assert.equal(tier1Feedback.grading_mode, 'ai_partial_rubric');
+  assert.equal(tier1Feedback.pronunciation_evaluated, false);
+  assert.equal(tier1Feedback.pronunciation_disclaimer, PARTIAL_SPEAKING_PRONUNCIATION_DISCLAIMER);
+  assert.equal(tier1Feedback.criterion_scores.length, 3);
+  assert.deepEqual(tier1Feedback.criteria_omitted, ['pronunciation']);
+
+  const validatedTier1 = validatePracticeSpeakingFeedbackOutput({
+    transcriptText: transcript,
+    partKind: 'part2_cue_card',
+    inputModality: 'typed_fallback',
+    evaluatePronunciation: false,
+    rubric: IELTS_RUBRIC,
+    allSpeakingCriteria: IELTS_SPEAKING_CRITERIA,
+    previousScore: 5.5,
+    raw: tier1Feedback,
+  });
+  assert.equal(validatedTier1.ok, true);
+
+  const gradingMessages = buildPracticeSpeakingGradingMessages({
+    promptPayload: {
+      skill: 'speaking',
+      topic_title: 'Cue card practice',
+      difficulty_band: 'core',
+      part_kind: 'part2_cue_card',
+      prompt_title: 'Describe a skill',
+      prompt_text: 'Describe a practical habit.',
+      cue_points: ['What it is', 'How you use it'],
+      follow_up_questions: ['Why is it useful?', 'Is it easy to keep?'],
+      prep_seconds: 60,
+      speaking_seconds: 120,
+      model_outline: ['Intro', 'Body', 'Conclusion'],
+    },
+    transcriptText: transcript,
+    evaluatePronunciation: false,
+    rubric: IELTS_RUBRIC,
+    evaluatedCriteria: splitTier1.evaluatedCriteria,
+  });
+  assert.ok(gradingMessages.system.includes('Do NOT invent a pronunciation score'));
+
+  // Tier 2 audio upload evaluates all 4 criteria
+  const tier2Feedback = buildFixtureSpeakingAttemptFeedback({
+    transcriptText: transcript,
+    partKind: 'part2_cue_card',
+    inputModality: 'audio_upload',
+    evaluatePronunciation: true,
+    rubric: IELTS_RUBRIC,
+    allSpeakingCriteria: IELTS_SPEAKING_CRITERIA,
+    previousScore: tier1Feedback.overall_score,
+    usage: { input_tokens: 120, output_tokens: 160, latency_ms: 3 },
+  });
+  assert.equal(tier2Feedback.grading_mode, 'ai_rubric');
+  assert.equal(tier2Feedback.pronunciation_evaluated, true);
+  assert.equal(tier2Feedback.pronunciation_disclaimer, null);
+  assert.equal(tier2Feedback.criterion_scores.length, 4);
+  assert.deepEqual(tier2Feedback.criteria_omitted, []);
+});
+
+test('computeLeitnerReviewTransition enforces deterministic 5-box intervals and mastery promotion', () => {
+  const now = new Date('2026-11-19T10:00:00Z');
+
+  // Box 1 -> good -> Box 2 (+1d)
+  const step1 = computeLeitnerReviewTransition(
+    { leitner_box: 1, repetitions: 0, lapses: 0 },
+    'good',
+    now,
+  );
+  assert.equal(step1.previous_box, 1);
+  assert.equal(step1.next_box, 2);
+  assert.equal(step1.interval_days, 1);
+  assert.equal(step1.status, 'active');
+  assert.equal(step1.repetitions, 1);
+  assert.equal(step1.lapses, 0);
+
+  // Box 2 -> again -> Box 1 (0d, lapses+1)
+  const lapseStep = computeLeitnerReviewTransition(
+    { leitner_box: 2, repetitions: 1, lapses: 0 },
+    'again',
+    now,
+  );
+  assert.equal(lapseStep.next_box, 1);
+  assert.equal(lapseStep.interval_days, 0);
+  assert.equal(lapseStep.lapses, 1);
+  assert.equal(lapseStep.due_at.toISOString(), now.toISOString());
+
+  // Box 2 -> hard -> stays Box 2 (+1d)
+  const hardStep = computeLeitnerReviewTransition(
+    { leitner_box: 2, repetitions: 2, lapses: 1 },
+    'hard',
+    now,
+  );
+  assert.equal(hardStep.next_box, 2);
+  assert.equal(hardStep.interval_days, 1);
+
+  // Box 2 -> good -> Box 3 (+3d) -> Box 4 (+7d) -> Box 5 (+14d, active) -> Box 5 good (mastered)
+  const toBox3 = computeLeitnerReviewTransition(
+    { leitner_box: 2, repetitions: 3, lapses: 1 },
+    'good',
+    now,
+  );
+  assert.equal(toBox3.next_box, 3);
+  assert.equal(toBox3.interval_days, 3);
+
+  const toBox4 = computeLeitnerReviewTransition(
+    { leitner_box: 3, repetitions: 4, lapses: 1 },
+    'good',
+    now,
+  );
+  assert.equal(toBox4.next_box, 4);
+  assert.equal(toBox4.interval_days, 7);
+
+  const toBox5 = computeLeitnerReviewTransition(
+    { leitner_box: 4, repetitions: 5, lapses: 1 },
+    'good',
+    now,
+  );
+  assert.equal(toBox5.next_box, 5);
+  assert.equal(toBox5.interval_days, 14);
+  assert.equal(toBox5.status, 'active');
+
+  const mastered = computeLeitnerReviewTransition(
+    { leitner_box: 5, repetitions: 6, lapses: 1 },
+    'good',
+    now,
+  );
+  assert.equal(mastered.next_box, 5);
+  assert.equal(mastered.interval_days, 14);
+  assert.equal(mastered.status, 'mastered');
 });

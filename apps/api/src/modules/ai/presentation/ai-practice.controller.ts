@@ -21,11 +21,15 @@ import {
   createPracticeAttemptInput,
   createPracticeSessionInput,
   listPracticeSessionsQuery,
+  listReviewCardsQuery,
   practiceAttemptSubmitOutput,
   practiceRecommendationsOutput,
   practiceRecommendationsQuery,
   practiceSessionListOutput,
   practiceSessionOutput,
+  reviewCardDecisionInput,
+  reviewCardDecisionOutput,
+  reviewCardListOutput,
 } from '../ai-practice.dto';
 import { AiPracticeService } from '../application/ai-practice.service';
 
@@ -107,6 +111,35 @@ export class AiPracticeController {
     @Res({ passthrough: true }) response: Response,
   ) {
     const result = await this.practice.completeSession(actorFrom(req), parse(id, sessionId), key);
+    response.status(result.status);
+    return result.body;
+  }
+
+  @Get('review-cards')
+  @ApiQueryInput(listReviewCardsQuery)
+  @ApiOutput(reviewCardListOutput)
+  listReviewCards(@Req() req: AuthRequest, @Query() query: unknown) {
+    return this.practice.listReviewCards(actorFrom(req), parse(listReviewCardsQuery, query));
+  }
+
+  @Post('review-cards/:id/reviews')
+  @Idempotent()
+  @HttpCode(200)
+  @ApiInput(reviewCardDecisionInput)
+  @ApiOutput(reviewCardDecisionOutput, 200)
+  async reviewCard(
+    @Req() req: AuthRequest,
+    @Param('id') cardId: string,
+    @Body() body: unknown,
+    @Headers('idempotency-key') key: unknown,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const result = await this.practice.reviewCard(
+      actorFrom(req),
+      parse(id, cardId),
+      parse(reviewCardDecisionInput, body),
+      key,
+    );
     response.status(result.status);
     return result.body;
   }

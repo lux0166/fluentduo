@@ -32,6 +32,8 @@ const METADATA_KEYS = new Set([
   'session_id',
   'attempt_number',
   'grading_mode',
+  'leitner_box',
+  'rating',
 ]);
 function redactedMetadata(input: unknown): Record<string, string | number | boolean | null> {
   const output: Record<string, string | number | boolean | null> = {};

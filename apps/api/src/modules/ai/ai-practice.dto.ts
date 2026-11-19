@@ -13,7 +13,7 @@ import {
   aiJobUsageOutput,
 } from './ai.dto';
 
-export const PRACTICE_SKILLS = ['reading', 'writing'] as const;
+export const PRACTICE_SKILLS = ['listening', 'speaking', 'reading', 'writing'] as const;
 export type PracticeSkill = (typeof PRACTICE_SKILLS)[number];
 
 export const ALL_PRACTICE_SKILLS = SKILLS;
@@ -29,6 +29,21 @@ export type PracticeMode = (typeof PRACTICE_MODES)[number];
 
 export const DIFFICULTY_BANDS = ['foundation', 'core', 'stretch'] as const;
 export type DifficultyBand = (typeof DIFFICULTY_BANDS)[number];
+
+export const SPEAKING_PART_KINDS = [
+  'part1_interview',
+  'part2_cue_card',
+  'part3_discussion',
+  'roleplay_scenario',
+] as const;
+export type SpeakingPartKind = (typeof SPEAKING_PART_KINDS)[number];
+
+export const SPEAKING_INPUT_MODALITIES = [
+  'speech_recognition',
+  'typed_fallback',
+  'audio_upload',
+] as const;
+export type SpeakingInputModality = (typeof SPEAKING_INPUT_MODALITIES)[number];
 
 export const PRACTICE_SESSION_STATUSES = [
   'queued',
@@ -64,6 +79,19 @@ export const PRACTICE_ERROR_CATEGORIES = [
 ] as const;
 export type PracticeErrorCategory = (typeof PRACTICE_ERROR_CATEGORIES)[number];
 
+export const REVIEW_CARD_SOURCE_TYPES = [
+  'lesson_error',
+  'lesson_takeaway',
+  'ai_practice_error',
+] as const;
+export type ReviewCardSourceType = (typeof REVIEW_CARD_SOURCE_TYPES)[number];
+
+export const REVIEW_CARD_STATUSES = ['active', 'mastered', 'archived'] as const;
+export type ReviewCardStatus = (typeof REVIEW_CARD_STATUSES)[number];
+
+export const REVIEW_CARD_RATINGS = ['again', 'hard', 'good', 'easy'] as const;
+export type ReviewCardRating = (typeof REVIEW_CARD_RATINGS)[number];
+
 export const practiceRecommendationsQuery = z
   .object({
     enrollment_id: id,
@@ -95,6 +123,7 @@ export const practiceRecommendationItemOutput = z
     source_lesson_error_id: id.nullable(),
     source_takeaway_id: id.nullable(),
     writing_task_type: z.enum(WRITING_TASK_TYPES).nullable(),
+    speaking_part_kind: z.enum(SPEAKING_PART_KINDS).nullable().optional(),
     runnable: z.boolean(),
     availability_status: z.enum(['ready', 'ai_disabled', 'enrollment_closed']),
   })
@@ -126,6 +155,7 @@ export const createPracticeSessionInput = z
     mode: z.enum(PRACTICE_MODES),
     difficulty_band: z.enum(DIFFICULTY_BANDS).optional(),
     writing_task_type: z.enum(WRITING_TASK_TYPES).optional(),
+    speaking_part_kind: z.enum(SPEAKING_PART_KINDS).optional(),
     focus_goal_id: id.optional(),
     source_lesson_error_id: id.optional(),
     source_takeaway_id: id.optional(),
@@ -138,6 +168,13 @@ export const createPracticeSessionInput = z
         code: 'custom',
         path: ['writing_task_type'],
         message: 'writing_task_type is only valid for writing practice sessions',
+      });
+    }
+    if (value.skill !== 'speaking' && value.speaking_part_kind !== undefined) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['speaking_part_kind'],
+        message: 'speaking_part_kind is only valid for speaking practice sessions',
       });
     }
     if (
@@ -218,6 +255,80 @@ export const readingPromptPublicOutput = z
   .strict();
 export type ReadingPromptPublic = z.infer<typeof readingPromptPublicOutput>;
 
+export const listeningSegmentSchema = z
+  .object({
+    speaker_label: z.string().min(1).max(80),
+    text: z.string().min(1).max(1500),
+  })
+  .strict();
+export type ListeningSegment = z.infer<typeof listeningSegmentSchema>;
+
+export const listeningPromptStoredSchema = z
+  .object({
+    skill: z.literal('listening'),
+    topic_title: z.string().min(1).max(200),
+    difficulty_band: z.enum(DIFFICULTY_BANDS),
+    instructions: z.string().min(1).max(1000),
+    scenario_title: z.string().min(1).max(200),
+    context_preview: z.string().min(10).max(1200),
+    audio_script: z.string().min(40).max(8000),
+    segments: z.array(listeningSegmentSchema).min(2).max(12),
+    questions: z.array(readingQuestionStoredSchema).min(4).max(5),
+    usage: aiJobUsageOutput.optional(),
+  })
+  .strict();
+export type ListeningPromptStored = z.infer<typeof listeningPromptStoredSchema>;
+
+export const listeningPromptPublicOutput = z
+  .object({
+    skill: z.literal('listening'),
+    topic_title: z.string(),
+    difficulty_band: z.enum(DIFFICULTY_BANDS),
+    instructions: z.string(),
+    scenario_title: z.string(),
+    context_preview: z.string(),
+    segments: z.array(listeningSegmentSchema),
+    audio_script: z.string().optional(),
+    questions: z.array(readingQuestionPublicSchema),
+  })
+  .strict();
+export type ListeningPromptPublic = z.infer<typeof listeningPromptPublicOutput>;
+
+export const speakingPromptStoredSchema = z
+  .object({
+    skill: z.literal('speaking'),
+    topic_title: z.string().min(1).max(200),
+    difficulty_band: z.enum(DIFFICULTY_BANDS),
+    part_kind: z.enum(SPEAKING_PART_KINDS),
+    prompt_title: z.string().min(1).max(200),
+    prompt_text: z.string().min(20).max(3000),
+    cue_points: z.array(z.string().min(1).max(400)).min(2).max(6),
+    follow_up_questions: z.array(z.string().min(1).max(400)).min(2).max(5),
+    prep_seconds: z.number().int().min(15).max(120),
+    speaking_seconds: z.number().int().min(30).max(180),
+    model_outline: z.array(z.string().min(1).max(500)).min(2).max(6),
+    usage: aiJobUsageOutput.optional(),
+  })
+  .strict();
+export type SpeakingPromptStored = z.infer<typeof speakingPromptStoredSchema>;
+
+export const speakingPromptPublicOutput = z
+  .object({
+    skill: z.literal('speaking'),
+    topic_title: z.string(),
+    difficulty_band: z.enum(DIFFICULTY_BANDS),
+    part_kind: z.enum(SPEAKING_PART_KINDS),
+    prompt_title: z.string(),
+    prompt_text: z.string(),
+    cue_points: z.array(z.string()),
+    follow_up_questions: z.array(z.string()),
+    prep_seconds: z.number().int(),
+    speaking_seconds: z.number().int(),
+    model_outline: z.array(z.string()),
+  })
+  .strict();
+export type SpeakingPromptPublic = z.infer<typeof speakingPromptPublicOutput>;
+
 export const writingPromptStoredSchema = z
   .object({
     skill: z.literal('writing'),
@@ -260,6 +371,8 @@ export const writingPromptPublicOutput = z
 export type WritingPromptPublic = z.infer<typeof writingPromptPublicOutput>;
 
 export const practicePromptPublicOutput = z.discriminatedUnion('skill', [
+  listeningPromptPublicOutput,
+  speakingPromptPublicOutput,
   readingPromptPublicOutput,
   writingPromptPublicOutput,
 ]);
@@ -276,16 +389,32 @@ export const createPracticeAttemptInput = z
   .object({
     answers: z.array(readingAnswerInput).min(1).max(20).optional(),
     essay_text: z.string().trim().min(1).max(50000).optional(),
+    transcript_text: z.string().trim().min(1).max(50000).optional(),
+    input_modality: z.enum(['speech_recognition', 'typed_fallback']).optional(),
+    duration_seconds: z.number().int().min(1).max(180).optional(),
   })
   .strict()
   .superRefine((value, ctx) => {
-    const hasAnswers = value.answers !== undefined;
-    const hasEssay = value.essay_text !== undefined;
-    if (hasAnswers === hasEssay) {
+    const providedCount =
+      (value.answers !== undefined ? 1 : 0) +
+      (value.essay_text !== undefined ? 1 : 0) +
+      (value.transcript_text !== undefined ? 1 : 0);
+    if (providedCount !== 1) {
       ctx.addIssue({
         code: 'custom',
         path: [],
-        message: 'Provide either answers (for reading) or essay_text (for writing)',
+        message:
+          'Provide exactly one of answers (reading/listening), essay_text (writing), or transcript_text (speaking)',
+      });
+    }
+    if (
+      value.transcript_text === undefined &&
+      (value.input_modality !== undefined || value.duration_seconds !== undefined)
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['input_modality'],
+        message: 'input_modality and duration_seconds are only valid with transcript_text',
       });
     }
     if (value.answers) {
@@ -319,9 +448,22 @@ export const writingSubmissionPayloadOutput = z
   })
   .strict();
 
+export const speakingSubmissionPayloadOutput = z
+  .object({
+    transcript_text: z.string(),
+    input_modality: z.enum(SPEAKING_INPUT_MODALITIES),
+    duration_seconds: z.number().int().min(1).max(180).nullable(),
+    audio_mime_type: z.string().nullable().optional(),
+    audio_byte_length: z.number().int().nonnegative().nullable().optional(),
+    original_char_count: z.number().int().nonnegative(),
+    truncated: z.boolean(),
+  })
+  .strict();
+
 export const practiceSubmissionPayloadOutput = z.union([
   readingSubmissionPayloadOutput,
   writingSubmissionPayloadOutput,
+  speakingSubmissionPayloadOutput,
 ]);
 export type PracticeSubmissionPayload = z.infer<typeof practiceSubmissionPayloadOutput>;
 
@@ -351,6 +493,24 @@ export const readingFeedbackPayloadOutput = z
   })
   .strict();
 export type ReadingFeedbackPayload = z.infer<typeof readingFeedbackPayloadOutput>;
+
+export const listeningFeedbackPayloadOutput = z
+  .object({
+    kind: z.literal('listening_feedback'),
+    correct_count: z.number().int().nonnegative(),
+    total_questions: z.number().int().positive(),
+    score_percent: z.number().min(0).max(100),
+    rubric_score: z.number().min(0).max(100),
+    unit_label: z.string(),
+    scale_min: z.number(),
+    scale_max: z.number(),
+    audio_script: z.string(),
+    question_results: z.array(readingQuestionResultOutput),
+    summary: z.string(),
+    delta_from_previous: z.number().nullable(),
+  })
+  .strict();
+export type ListeningFeedbackPayload = z.infer<typeof listeningFeedbackPayloadOutput>;
 
 export const practiceWritingCriterionScoreOutput = z
   .object({
@@ -393,7 +553,37 @@ export const writingFeedbackPayloadOutput = z
   .strict();
 export type WritingFeedbackPayload = z.infer<typeof writingFeedbackPayloadOutput>;
 
+export const speakingFeedbackPayloadOutput = z
+  .object({
+    kind: z.literal('speaking_feedback'),
+    rubric_version: z.string(),
+    part_kind: z.enum(SPEAKING_PART_KINDS),
+    grading_mode: z.enum(['ai_partial_rubric', 'ai_rubric']),
+    input_modality: z.enum(SPEAKING_INPUT_MODALITIES),
+    pronunciation_evaluated: z.boolean(),
+    pronunciation_disclaimer: z.string().nullable(),
+    criteria_evaluated: z.array(z.string()),
+    criteria_omitted: z.array(z.string()),
+    overall_score: z.number().min(0).max(100),
+    score_percent: z.number().min(0).max(100),
+    unit_label: z.string(),
+    scale_min: z.number(),
+    scale_max: z.number(),
+    criterion_scores: z.array(practiceWritingCriterionScoreOutput),
+    strengths: z.array(z.string().min(1).max(600)).min(1).max(8),
+    errors: z.array(practiceWritingErrorOutput).max(12),
+    next_steps: z.array(z.string().min(1).max(600)).min(1).max(8),
+    overall_comment: z.string().min(1).max(2000),
+    previous_score: z.number().nullable(),
+    delta_from_previous: z.number().nullable(),
+    usage: aiJobUsageOutput,
+  })
+  .strict();
+export type SpeakingFeedbackPayload = z.infer<typeof speakingFeedbackPayloadOutput>;
+
 export const practiceFeedbackPayloadOutput = z.discriminatedUnion('kind', [
+  listeningFeedbackPayloadOutput,
+  speakingFeedbackPayloadOutput,
   readingFeedbackPayloadOutput,
   writingFeedbackPayloadOutput,
 ]);
@@ -467,3 +657,90 @@ export const practiceAttemptSubmitOutput = z
   })
   .strict();
 export type PracticeAttemptSubmitView = z.infer<typeof practiceAttemptSubmitOutput>;
+
+export const listReviewCardsQuery = pageInput
+  .extend({
+    enrollment_id: id,
+    status: z.enum(REVIEW_CARD_STATUSES).optional(),
+    skill: z.enum(ALL_PRACTICE_SKILLS).optional(),
+    due_only: z
+      .enum(['true', 'false'])
+      .transform((value) => value === 'true')
+      .optional(),
+  })
+  .strict();
+export type ListReviewCardsQuery = z.infer<typeof listReviewCardsQuery>;
+
+export const reviewCardOutput = z
+  .object({
+    id,
+    enrollment_id: id,
+    student_id: id,
+    source_type: z.enum(REVIEW_CARD_SOURCE_TYPES),
+    source_id: id,
+    skill: z.enum(ALL_PRACTICE_SKILLS),
+    category: z.enum(PRACTICE_ERROR_CATEGORIES),
+    prompt_front: z.string(),
+    answer_back: z.string(),
+    example_sentence: z.string().nullable(),
+    leitner_box: z.number().int().min(1).max(5),
+    due_at: instant,
+    last_reviewed_at: instant.nullable(),
+    repetitions: z.number().int().nonnegative(),
+    lapses: z.number().int().nonnegative(),
+    status: z.enum(REVIEW_CARD_STATUSES),
+    is_due: z.boolean(),
+    created_at: instant,
+    updated_at: instant,
+  })
+  .strict();
+export type ReviewCardView = z.infer<typeof reviewCardOutput>;
+
+export const reviewCardBoxCountsOutput = z
+  .object({
+    box_1: z.number().int().nonnegative(),
+    box_2: z.number().int().nonnegative(),
+    box_3: z.number().int().nonnegative(),
+    box_4: z.number().int().nonnegative(),
+    box_5: z.number().int().nonnegative(),
+  })
+  .strict();
+export type ReviewCardBoxCounts = z.infer<typeof reviewCardBoxCountsOutput>;
+
+export const reviewCardSummaryOutput = z
+  .object({
+    due_count: z.number().int().nonnegative(),
+    active_count: z.number().int().nonnegative(),
+    mastered_count: z.number().int().nonnegative(),
+    archived_count: z.number().int().nonnegative(),
+    box_counts: reviewCardBoxCountsOutput,
+  })
+  .strict();
+export type ReviewCardSummaryView = z.infer<typeof reviewCardSummaryOutput>;
+
+export const reviewCardListOutput = z
+  .object({
+    items: z.array(reviewCardOutput),
+    next_cursor: z.string().nullable(),
+    summary: reviewCardSummaryOutput,
+  })
+  .strict();
+export type ReviewCardListView = z.infer<typeof reviewCardListOutput>;
+
+export const reviewCardDecisionInput = z
+  .object({
+    rating: z.enum(REVIEW_CARD_RATINGS),
+  })
+  .strict();
+export type ReviewCardDecisionInput = z.infer<typeof reviewCardDecisionInput>;
+
+export const reviewCardDecisionOutput = z
+  .object({
+    card: reviewCardOutput,
+    previous_box: z.number().int().min(1).max(5),
+    next_box: z.number().int().min(1).max(5),
+    interval_days: z.number().int().nonnegative(),
+    summary: reviewCardSummaryOutput,
+  })
+  .strict();
+export type ReviewCardDecisionView = z.infer<typeof reviewCardDecisionOutput>;

@@ -8,12 +8,21 @@ import type { AiProviderName } from '../ai.dto';
 import type {
   DifficultyBand,
   PracticeAttemptStatus,
+  PracticeErrorCategory,
   PracticeFeedbackPayload,
   PracticeGradingMode,
   PracticeMode,
   PracticeSessionStatus,
   PracticeSubmissionPayload,
+  ReviewCardSourceType,
+  ReviewCardStatus,
+  ReviewCardSummaryView,
 } from '../ai-practice.dto';
+import { scrubSensitiveText } from '../domain/context-sanitizer';
+import {
+  deterministicAttemptErrorSourceId,
+  deterministicReviewCardId,
+} from '../domain/practice-policy';
 
 export interface EnrollmentPracticeRow {
   id: string;
@@ -72,12 +81,35 @@ export interface PracticeAttemptRow {
   completed_at: string | null;
 }
 
+export interface ReviewCardRow {
+  id: string;
+  enrollment_id: string;
+  student_id: string;
+  source_type: ReviewCardSourceType;
+  source_id: string;
+  skill: Skill;
+  category: PracticeErrorCategory;
+  prompt_front: string;
+  answer_back: string;
+  example_sentence: string | null;
+  leitner_box: number;
+  due_at: string;
+  last_reviewed_at: string | null;
+  repetitions: number;
+  lapses: number;
+  status: ReviewCardStatus;
+  created_at: string;
+  updated_at: string;
+}
+
 const TS = (column: string, alias: string) =>
   `to_char(${column} AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS ${alias}`;
 
 const SESSION_COLUMNS = `s.id,s.enrollment_id,s.student_id,s.skill,s.mode,s.rubric_version,s.topic_title,s.focus_goal_id,s.source_lesson_error_id,s.source_takeaway_id,s.difficulty_band,s.prompt_payload,s.status,s.provider_name,s.model_name,s.prompt_version,s.source_context_hash,s.error_code,s.version,${TS('s.created_at', 'created_at')},${TS('s.expires_at', 'expires_at')}`;
 
 const ATTEMPT_COLUMNS = `a.id,a.session_id,a.attempt_number,a.submission_payload,a.transcript_text,a.ai_feedback_payload,a.rubric_version,a.criteria_evaluated,a.criteria_omitted,a.overall_band_estimate::float8 AS overall_band_estimate,a.grading_mode,a.status,a.provider_name,a.model_name,a.error_code,${TS('a.created_at', 'created_at')},${TS('a.completed_at', 'completed_at')}`;
+
+const REVIEW_CARD_COLUMNS = `c.id,c.enrollment_id,c.student_id,c.source_type,c.source_id,c.skill,c.category,c.prompt_front,c.answer_back,c.example_sentence,c.leitner_box,${TS('c.due_at', 'due_at')},${TS('c.last_reviewed_at', 'last_reviewed_at')},c.repetitions,c.lapses,c.status,${TS('c.created_at', 'created_at')},${TS('c.updated_at', 'updated_at')}`;
 
 @Injectable()
 export class AiPracticeRepository {
@@ -142,7 +174,7 @@ export class AiPracticeRepository {
     studentId: string,
     asOfIso: string,
   ): Promise<number> {
-    const row = (
+    const existingRow = (
       await sql.query<{ count: number }>(
         `SELECT COUNT(*)::int AS count
          FROM ai_practice_review_cards
@@ -150,7 +182,359 @@ export class AiPracticeRepository {
         [enrollmentId, studentId, asOfIso],
       )
     ).rows[0];
-    return row?.count ?? 0;
+
+    const unsyncedLessonErrorsRow = (
+      await sql.query<{ count: number }>(
+        `SELECT COUNT(*)::int AS count
+         FROM lesson_error_items ei
+         JOIN lesson_notes ln ON ln.lesson_id=ei.lesson_id
+         JOIN lessons l ON l.id=ln.lesson_id
+         WHERE l.enrollment_id=$1
+           AND NOT EXISTS (
+             SELECT 1 FROM ai_practice_review_cards c
+             WHERE c.enrollment_id=$1 AND c.source_type='lesson_error' AND c.source_id=ei.id
+           )`,
+        [enrollmentId],
+      )
+    ).rows[0];
+
+    const unsyncedTakeawaysRow = (
+      await sql.query<{ count: number }>(
+        `SELECT COUNT(*)::int AS count
+         FROM lesson_takeaways lt
+         JOIN lesson_notes ln ON ln.lesson_id=lt.lesson_id
+         JOIN lessons l ON l.id=ln.lesson_id
+         WHERE l.enrollment_id=$1
+           AND NOT EXISTS (
+             SELECT 1 FROM ai_practice_review_cards c
+             WHERE c.enrollment_id=$1 AND c.source_type='lesson_takeaway' AND c.source_id=lt.id
+           )`,
+        [enrollmentId],
+      )
+    ).rows[0];
+
+    return (
+      (existingRow?.count ?? 0) +
+      (unsyncedLessonErrorsRow?.count ?? 0) +
+      (unsyncedTakeawaysRow?.count ?? 0)
+    );
+  }
+
+  async upsertReviewCard(
+    sql: SqlClient,
+    data: {
+      enrollment_id: string;
+      student_id: string;
+      source_type: ReviewCardSourceType;
+      source_id: string;
+      skill: Skill;
+      category: PracticeErrorCategory;
+      prompt_front: string;
+      answer_back: string;
+      example_sentence: string | null;
+      now: Date;
+    },
+  ): Promise<void> {
+    const front = scrubSensitiveText(data.prompt_front).trim().slice(0, 500);
+    const back = scrubSensitiveText(data.answer_back).trim().slice(0, 1000);
+    if (!front || !back) return;
+    const example = data.example_sentence
+      ? scrubSensitiveText(data.example_sentence).trim().slice(0, 500) || null
+      : null;
+    const cardId = deterministicReviewCardId(data.enrollment_id, data.source_type, data.source_id);
+    await sql.query(
+      `INSERT INTO ai_practice_review_cards (
+         id,enrollment_id,student_id,source_type,source_id,skill,category,
+         prompt_front,answer_back,example_sentence,leitner_box,due_at,
+         repetitions,lapses,status,created_at,updated_at
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,1,$11,0,0,'active',$11,$11)
+       ON CONFLICT (enrollment_id,source_type,source_id) DO NOTHING`,
+      [
+        cardId,
+        data.enrollment_id,
+        data.student_id,
+        data.source_type,
+        data.source_id,
+        data.skill,
+        data.category,
+        front,
+        back,
+        example,
+        data.now,
+      ],
+    );
+  }
+
+  async upsertAttemptErrorReviewCards(
+    sql: SqlClient,
+    data: {
+      enrollment_id: string;
+      student_id: string;
+      skill: Skill;
+      attempt_id: string;
+      errors: ReadonlyArray<{
+        category: PracticeErrorCategory;
+        quote: string;
+        correction: string;
+        explanation: string;
+      }>;
+      now: Date;
+    },
+  ): Promise<void> {
+    for (let i = 0; i < data.errors.length; i++) {
+      const err = data.errors[i];
+      if (!err) continue;
+      const sourceId = deterministicAttemptErrorSourceId(data.attempt_id, i);
+      await this.upsertReviewCard(sql, {
+        enrollment_id: data.enrollment_id,
+        student_id: data.student_id,
+        source_type: 'ai_practice_error',
+        source_id: sourceId,
+        skill: data.skill,
+        category: err.category,
+        prompt_front: `Khắc phục lỗi tự luyện: "${err.quote}"`,
+        answer_back: `${err.correction} — ${err.explanation}`,
+        example_sentence: err.correction,
+        now: data.now,
+      });
+    }
+  }
+
+  async syncEnrollmentReviewCards(
+    sql: SqlClient,
+    enrollmentId: string,
+    studentId: string,
+    now: Date,
+  ): Promise<void> {
+    const errorRows = (
+      await sql.query<{
+        id: string;
+        category: 'pronunciation' | 'grammar' | 'vocabulary' | 'fluency';
+        learner_expression: string;
+        corrected_expression: string;
+        explanation: string;
+      }>(
+        `SELECT ei.id,ei.category,ei.learner_expression,ei.corrected_expression,ei.explanation
+         FROM lesson_error_items ei
+         JOIN lesson_notes ln ON ln.lesson_id=ei.lesson_id
+         JOIN lessons l ON l.id=ln.lesson_id
+         WHERE l.enrollment_id=$1
+         ORDER BY ln.updated_at DESC,ei.sequence_no ASC
+         LIMIT 100`,
+        [enrollmentId],
+      )
+    ).rows;
+
+    for (const err of errorRows) {
+      const mappedSkill: Skill =
+        err.category === 'pronunciation' || err.category === 'fluency' ? 'speaking' : 'writing';
+      await this.upsertReviewCard(sql, {
+        enrollment_id: enrollmentId,
+        student_id: studentId,
+        source_type: 'lesson_error',
+        source_id: err.id,
+        skill: mappedSkill,
+        category: err.category,
+        prompt_front: `Sửa lỗi buổi học (${err.category}): "${err.learner_expression}"`,
+        answer_back: `${err.corrected_expression}${err.explanation ? ` — ${err.explanation}` : ''}`,
+        example_sentence: err.corrected_expression,
+        now,
+      });
+    }
+
+    const takeawayRows = (
+      await sql.query<{ id: string; phrase: string; usage_note: string }>(
+        `SELECT lt.id,lt.phrase,lt.usage_note
+         FROM lesson_takeaways lt
+         JOIN lesson_notes ln ON ln.lesson_id=lt.lesson_id
+         JOIN lessons l ON l.id=ln.lesson_id
+         WHERE l.enrollment_id=$1
+         ORDER BY ln.updated_at DESC,lt.sequence_no ASC
+         LIMIT 100`,
+        [enrollmentId],
+      )
+    ).rows;
+
+    for (const item of takeawayRows) {
+      await this.upsertReviewCard(sql, {
+        enrollment_id: enrollmentId,
+        student_id: studentId,
+        source_type: 'lesson_takeaway',
+        source_id: item.id,
+        skill: 'speaking',
+        category: 'vocabulary',
+        prompt_front: `Ghi nhớ & đặt câu với cụm từ: "${item.phrase}"`,
+        answer_back: item.usage_note || item.phrase,
+        example_sentence: item.phrase,
+        now,
+      });
+    }
+
+    const attemptRows = (
+      await sql.query<{
+        attempt_id: string;
+        skill: Skill;
+        ai_feedback_payload: PracticeFeedbackPayload | null;
+      }>(
+        `SELECT a.id AS attempt_id,s.skill,a.ai_feedback_payload
+         FROM ai_practice_attempts a
+         JOIN ai_practice_sessions s ON s.id=a.session_id
+         WHERE s.enrollment_id=$1 AND s.student_id=$2 AND a.status='succeeded' AND a.ai_feedback_payload IS NOT NULL
+         ORDER BY a.created_at DESC,a.id DESC
+         LIMIT 50`,
+        [enrollmentId, studentId],
+      )
+    ).rows;
+
+    for (const att of attemptRows) {
+      const fb = att.ai_feedback_payload;
+      if (!fb) continue;
+      if (fb.kind === 'writing_feedback' || fb.kind === 'speaking_feedback') {
+        await this.upsertAttemptErrorReviewCards(sql, {
+          enrollment_id: enrollmentId,
+          student_id: studentId,
+          skill: att.skill,
+          attempt_id: att.attempt_id,
+          errors: fb.errors,
+          now,
+        });
+      }
+    }
+  }
+
+  async listReviewCards(
+    sql: SqlClient,
+    filter: {
+      enrollment_id: string;
+      student_id: string;
+      status?: ReviewCardStatus | undefined;
+      skill?: Skill | undefined;
+      due_only?: boolean | undefined;
+      as_of_iso: string;
+    },
+    limit: number,
+    before: { id: string; created_at: string } | null,
+  ): Promise<ReviewCardRow[]> {
+    return (
+      await sql.query<ReviewCardRow>(
+        `SELECT ${REVIEW_CARD_COLUMNS}
+         FROM ai_practice_review_cards c
+         WHERE c.enrollment_id=$1 AND c.student_id=$2
+           AND ($3::text IS NULL OR c.status=$3)
+           AND ($4::text IS NULL OR c.skill=$4)
+           AND (NOT $5::boolean OR (c.status='active' AND c.due_at<=$6::timestamptz))
+           AND ($7::timestamptz IS NULL OR (c.created_at,c.id)<($7::timestamptz,$8::uuid))
+         ORDER BY c.created_at DESC,c.id DESC
+         LIMIT $9`,
+        [
+          filter.enrollment_id,
+          filter.student_id,
+          filter.status ?? null,
+          filter.skill ?? null,
+          Boolean(filter.due_only),
+          filter.as_of_iso,
+          before?.created_at ?? null,
+          before?.id ?? null,
+          limit,
+        ],
+      )
+    ).rows;
+  }
+
+  async getReviewCardSummary(
+    sql: SqlClient,
+    enrollmentId: string,
+    studentId: string,
+    asOfIso: string,
+  ): Promise<ReviewCardSummaryView> {
+    const row = (
+      await sql.query<{
+        due_count: number;
+        active_count: number;
+        mastered_count: number;
+        archived_count: number;
+        box_1: number;
+        box_2: number;
+        box_3: number;
+        box_4: number;
+        box_5: number;
+      }>(
+        `SELECT
+           COUNT(*) FILTER (WHERE status='active' AND due_at<=$3::timestamptz)::int AS due_count,
+           COUNT(*) FILTER (WHERE status='active')::int AS active_count,
+           COUNT(*) FILTER (WHERE status='mastered')::int AS mastered_count,
+           COUNT(*) FILTER (WHERE status='archived')::int AS archived_count,
+           COUNT(*) FILTER (WHERE status='active' AND leitner_box=1)::int AS box_1,
+           COUNT(*) FILTER (WHERE status='active' AND leitner_box=2)::int AS box_2,
+           COUNT(*) FILTER (WHERE status='active' AND leitner_box=3)::int AS box_3,
+           COUNT(*) FILTER (WHERE status='active' AND leitner_box=4)::int AS box_4,
+           COUNT(*) FILTER (WHERE status IN ('active','mastered') AND leitner_box=5)::int AS box_5
+         FROM ai_practice_review_cards
+         WHERE enrollment_id=$1 AND student_id=$2`,
+        [enrollmentId, studentId, asOfIso],
+      )
+    ).rows[0];
+
+    return {
+      due_count: row?.due_count ?? 0,
+      active_count: row?.active_count ?? 0,
+      mastered_count: row?.mastered_count ?? 0,
+      archived_count: row?.archived_count ?? 0,
+      box_counts: {
+        box_1: row?.box_1 ?? 0,
+        box_2: row?.box_2 ?? 0,
+        box_3: row?.box_3 ?? 0,
+        box_4: row?.box_4 ?? 0,
+        box_5: row?.box_5 ?? 0,
+      },
+    };
+  }
+
+  async findReviewCardById(
+    sql: SqlClient,
+    cardId: string,
+    lockMode: 'none' | 'update' = 'none',
+  ): Promise<ReviewCardRow | null> {
+    const lockClause = lockMode === 'update' ? ' FOR UPDATE' : '';
+    return (
+      (
+        await sql.query<ReviewCardRow>(
+          `SELECT ${REVIEW_CARD_COLUMNS} FROM ai_practice_review_cards c WHERE c.id=$1${lockClause}`,
+          [cardId],
+        )
+      ).rows[0] ?? null
+    );
+  }
+
+  async updateReviewCardAfterReview(
+    sql: SqlClient,
+    cardId: string,
+    data: {
+      leitner_box: number;
+      due_at: Date;
+      last_reviewed_at: Date;
+      repetitions: number;
+      lapses: number;
+      status: ReviewCardStatus;
+    },
+  ): Promise<ReviewCardRow> {
+    await sql.query(
+      `UPDATE ai_practice_review_cards
+       SET leitner_box=$2,due_at=$3,last_reviewed_at=$4,repetitions=$5,lapses=$6,status=$7,updated_at=$4
+       WHERE id=$1`,
+      [
+        cardId,
+        data.leitner_box,
+        data.due_at,
+        data.last_reviewed_at,
+        data.repetitions,
+        data.lapses,
+        data.status,
+      ],
+    );
+    const updated = await this.findReviewCardById(sql, cardId);
+    if (!updated) throw new Error('Updated ai_practice_review_card missing');
+    return updated;
   }
 
   async findLatestAssessmentContext(

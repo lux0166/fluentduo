@@ -1,6 +1,12 @@
-import { PRACTICE_ERROR_CATEGORIES, readingFeedbackPayloadOutput } from '../ai-practice.dto';
+import {
+  PRACTICE_ERROR_CATEGORIES,
+  SPEAKING_PART_KINDS,
+  listeningFeedbackPayloadOutput,
+  readingFeedbackPayloadOutput,
+} from '../ai-practice.dto';
 
 export const aiPracticeReadingFeedbackValidationOutput = readingFeedbackPayloadOutput;
+export const aiPracticeListeningFeedbackValidationOutput = listeningFeedbackPayloadOutput;
 
 export function buildReadingPromptJsonSchema(): Record<string, unknown> {
   return {
@@ -48,6 +54,104 @@ export function buildReadingPromptJsonSchema(): Record<string, unknown> {
           },
         },
       },
+    },
+  };
+}
+
+export function buildListeningPromptJsonSchema(): Record<string, unknown> {
+  return {
+    type: 'object',
+    additionalProperties: false,
+    required: [
+      'skill',
+      'topic_title',
+      'difficulty_band',
+      'instructions',
+      'scenario_title',
+      'context_preview',
+      'audio_script',
+      'segments',
+      'questions',
+    ],
+    properties: {
+      skill: { type: 'string', enum: ['listening'] },
+      topic_title: { type: 'string' },
+      difficulty_band: { type: 'string', enum: ['foundation', 'core', 'stretch'] },
+      instructions: { type: 'string' },
+      scenario_title: { type: 'string' },
+      context_preview: { type: 'string' },
+      audio_script: { type: 'string' },
+      segments: {
+        type: 'array',
+        items: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['speaker_label', 'text'],
+          properties: {
+            speaker_label: { type: 'string' },
+            text: { type: 'string' },
+          },
+        },
+      },
+      questions: {
+        type: 'array',
+        items: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['question_id', 'prompt', 'options', 'correct_option', 'explanation'],
+          properties: {
+            question_id: { type: 'string' },
+            prompt: { type: 'string' },
+            options: {
+              type: 'array',
+              items: {
+                type: 'object',
+                additionalProperties: false,
+                required: ['key', 'text'],
+                properties: {
+                  key: { type: 'string', enum: ['A', 'B', 'C', 'D'] },
+                  text: { type: 'string' },
+                },
+              },
+            },
+            correct_option: { type: 'string', enum: ['A', 'B', 'C', 'D'] },
+            explanation: { type: 'string' },
+          },
+        },
+      },
+    },
+  };
+}
+
+export function buildSpeakingPromptJsonSchema(): Record<string, unknown> {
+  return {
+    type: 'object',
+    additionalProperties: false,
+    required: [
+      'skill',
+      'topic_title',
+      'difficulty_band',
+      'part_kind',
+      'prompt_title',
+      'prompt_text',
+      'cue_points',
+      'follow_up_questions',
+      'prep_seconds',
+      'speaking_seconds',
+      'model_outline',
+    ],
+    properties: {
+      skill: { type: 'string', enum: ['speaking'] },
+      topic_title: { type: 'string' },
+      difficulty_band: { type: 'string', enum: ['foundation', 'core', 'stretch'] },
+      part_kind: { type: 'string', enum: [...SPEAKING_PART_KINDS] },
+      prompt_title: { type: 'string' },
+      prompt_text: { type: 'string' },
+      cue_points: { type: 'array', items: { type: 'string' } },
+      follow_up_questions: { type: 'array', items: { type: 'string' } },
+      prep_seconds: { type: 'integer' },
+      speaking_seconds: { type: 'integer' },
+      model_outline: { type: 'array', items: { type: 'string' } },
     },
   };
 }
@@ -132,4 +236,8 @@ export function buildWritingFeedbackJsonSchema(): Record<string, unknown> {
       overall_comment: { type: 'string' },
     },
   };
+}
+
+export function buildSpeakingFeedbackJsonSchema(): Record<string, unknown> {
+  return buildWritingFeedbackJsonSchema();
 }

@@ -7,7 +7,10 @@ import { skillNames } from './assessment-data';
 import { errorMessage } from './copy';
 import { fullDay, timeLabel } from './dates';
 import { formatScaleSubtitle } from './rubric-catalog';
+import { PracticeListeningWorkspace } from './practice-listening';
 import { PracticeReadingWorkspace } from './practice-reading';
+import { PracticeReviewDeck } from './practice-review-deck';
+import { PracticeSpeakingWorkspace } from './practice-speaking';
 import { PracticeWritingWorkspace } from './practice-writing';
 import { Empty, Field, Heading, LoadState, Notice } from './ui';
 import './ai-assistant.css';
@@ -22,6 +25,7 @@ type PracticeSkill = CreateSessionBody['skill'];
 type PracticeMode = CreateSessionBody['mode'];
 type DifficultyBand = NonNullable<CreateSessionBody['difficulty_band']>;
 type WritingTaskType = NonNullable<CreateSessionBody['writing_task_type']>;
+type SpeakingPartKind = NonNullable<CreateSessionBody['speaking_part_kind']>;
 
 const MODE_LABELS: Record<PracticeMode, string> = {
   diagnostic_warmup: 'Khởi động chẩn đoán',
@@ -51,8 +55,18 @@ const WRITING_TASK_LABELS: Record<WritingTaskType, string> = {
   ielts_writing_task2: 'IELTS Writing Task 2',
 };
 
+const SPEAKING_PART_LABELS: Record<SpeakingPartKind, string> = {
+  part1_interview: 'Part 1: Phỏng vấn phản xạ',
+  part2_cue_card: 'Part 2: Trình bày theo thẻ gợi ý (Cue Card)',
+  part3_discussion: 'Part 3: Thảo luận mở rộng',
+  roleplay_scenario: 'Tình huống giao tiếp thực tế',
+};
+
 function parseSkillParam(value: string | null): PracticeSkill {
-  return value === 'writing' ? 'writing' : 'reading';
+  if (value === 'writing' || value === 'listening' || value === 'speaking') {
+    return value;
+  }
+  return 'reading';
 }
 
 function isSessionPending(session: PracticeSession | undefined): boolean {
@@ -65,7 +79,8 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
   const [searchParams, setSearchParams] = useSearchParams();
   const initialSessionId = searchParams.get('phien') ?? undefined;
   const focusGoalIdParam = searchParams.get('muc-tieu') ?? undefined;
-  const sourceErrorIdParam = searchParams.get('loi') ?? undefined;
+  const sourceErrorIdParam =
+    searchParams.get('loi') ?? searchParams.get('loi-buoi-hoc') ?? undefined;
   const sourceTakeawayIdParam = searchParams.get('ghi-nho') ?? undefined;
   const initialSkillParam = searchParams.get('ky-nang');
 
@@ -75,10 +90,11 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
 
   const [skill, setSkill] = useState<PracticeSkill>(() => parseSkillParam(initialSkillParam));
   const [mode, setMode] = useState<PracticeMode>(() =>
-    focusGoalIdParam ? 'goal_rehearsal' : 'skill_practice',
+    focusGoalIdParam ? 'goal_rehearsal' : sourceErrorIdParam ? 'error_drill' : 'skill_practice',
   );
   const [difficulty, setDifficulty] = useState<DifficultyBand>('core');
   const [writingTaskType, setWritingTaskType] = useState<WritingTaskType>('general_writing');
+  const [speakingPartKind, setSpeakingPartKind] = useState<SpeakingPartKind>('part2_cue_card');
   const [topicHint, setTopicHint] = useState('');
   const [attachedGoalId, setAttachedGoalId] = useState<string | undefined>(focusGoalIdParam);
 
@@ -88,11 +104,13 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
     setAttachedGoalId(focusGoalIdParam);
     if (focusGoalIdParam) {
       setMode('goal_rehearsal');
+    } else if (sourceErrorIdParam) {
+      setMode('error_drill');
     }
     if (initialSkillParam) {
       setSkill(parseSkillParam(initialSkillParam));
     }
-  }, [focusGoalIdParam, initialSkillParam]);
+  }, [focusGoalIdParam, sourceErrorIdParam, initialSkillParam]);
 
   useEffect(() => {
     if (initialSessionId && initialSessionId !== selectedSessionId) {
@@ -114,14 +132,15 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
     return { recs, sessions: list.items };
   });
 
-  // Sync default mode when onboarding/practice_access loads
   useEffect(() => {
     if (result.state !== 'ready') return;
     const access = result.data.recs.practice_access;
     if (access === 'diagnostic_warmup') {
       setMode('diagnostic_warmup');
     } else if (access === 'full' && mode === 'diagnostic_warmup') {
-      setMode(attachedGoalId ? 'goal_rehearsal' : 'skill_practice');
+      setMode(
+        attachedGoalId ? 'goal_rehearsal' : sourceErrorIdParam ? 'error_drill' : 'skill_practice',
+      );
     }
     if (
       result.data.recs.resolved_rubric.version === 'ielts-academic-v1' &&
@@ -129,13 +148,19 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
     ) {
       setWritingTaskType('ielts_writing_task2');
     }
+    if (
+      result.data.recs.resolved_rubric.version === 'general-comm-v1' &&
+      writingTaskType !== 'general_writing'
+    ) {
+      setWritingTaskType('general_writing');
+    }
   }, [
     result.state === 'ready' ? result.data.recs.practice_access : '',
     result.state === 'ready' ? result.data.recs.resolved_rubric.version : '',
     attachedGoalId,
+    sourceErrorIdParam,
   ]);
 
-  // Select first existing session only if none selected yet and URL didn't specify
   useEffect(() => {
     if (result.state !== 'ready') return;
     if (!selectedSessionId && result.data.sessions.length > 0 && !activeSession) {
@@ -152,7 +177,6 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
     }
   }, [result.state === 'ready' ? result.data.sessions : null, selectedSessionId]);
 
-  // Fetch authoritative session detail whenever selectedSessionId changes
   useEffect(() => {
     if (!selectedSessionId) return;
     const controller = new AbortController();
@@ -173,7 +197,6 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
     return () => controller.abort();
   }, [selectedSessionId]);
 
-  // Poll while session or an attempt is queued/running
   useEffect(() => {
     if (!activeSession || !isSessionPending(activeSession)) return;
     const controller = new AbortController();
@@ -248,6 +271,7 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
       mode: effectiveMode,
       difficulty_band: difficulty,
       ...(skill === 'writing' ? { writing_task_type: writingTaskType } : {}),
+      ...(skill === 'speaking' ? { speaking_part_kind: speakingPartKind } : {}),
       ...(effectiveMode !== 'diagnostic_warmup' && attachedGoalId
         ? { focus_goal_id: attachedGoalId }
         : {}),
@@ -266,7 +290,7 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
     <div className="practice-shell">
       <Heading
         title="Tự luyện AI"
-        description="Luyện tập Đọc và Viết có phản hồi theo thang đánh giá giữa các buổi học."
+        description="Luyện tập đủ 4 kỹ năng Nghe, Nói, Đọc, Viết có phản hồi theo thang đánh giá và thẻ ôn tập Leitner."
         aside={
           <button type="button" className="button secondary" onClick={reload}>
             <IconRefresh size={18} aria-hidden="true" />
@@ -283,7 +307,7 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
             và lộ trình chính thức luôn do giáo viên chấm và công bố.
           </span>
         </div>
-        <span className="pill">Luyện Đọc &amp; Viết</span>
+        <span className="pill">4 Kỹ năng &amp; Leitner</span>
       </div>
 
       {result.state !== 'ready' ? (
@@ -293,7 +317,7 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
           {!result.data.recs.ai_enabled && (
             <Notice error>
               Tính năng tạo phiên Tự luyện AI hiện đang tắt trên máy chủ (`AI_ENABLED=false`). Bạn
-              vẫn có thể xem lại các phiên đã tạo trước đó.
+              vẫn có thể xem lại các phiên đã tạo và ôn tập bộ thẻ Leitner bên dưới.
             </Notice>
           )}
 
@@ -340,11 +364,11 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
               <span className="practice-stat-value">{result.data.recs.due_review_count} thẻ</span>
             </div>
             <div className="practice-stat-card">
-              <span className="practice-stat-label">Nghe &amp; Nói AI</span>
+              <span className="practice-stat-label">Chế độ Nghe &amp; Nói</span>
               <span className="practice-stat-value">
                 {result.data.recs.audio_mode === 'browser_only'
-                  ? 'Chặng tiếp theo (trình duyệt)'
-                  : 'Chặng tiếp theo (âm thanh AI)'}
+                  ? 'Trình duyệt (3/4 tiêu chí Nói)'
+                  : 'Âm thanh máy chủ (4/4 tiêu chí)'}
               </span>
             </div>
           </div>
@@ -430,6 +454,9 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
                           ...(rec.writing_task_type
                             ? { writing_task_type: rec.writing_task_type }
                             : {}),
+                          ...(rec.speaking_part_kind
+                            ? { speaking_part_kind: rec.speaking_part_kind }
+                            : {}),
                           ...(rec.focus_goal_id ? { focus_goal_id: rec.focus_goal_id } : {}),
                           ...(rec.source_lesson_error_id
                             ? { source_lesson_error_id: rec.source_lesson_error_id }
@@ -478,6 +505,8 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
                   value={skill}
                   onChange={(event) => setSkill(event.target.value as PracticeSkill)}
                 >
+                  <option value="listening">Nghe (Listening)</option>
+                  <option value="speaking">Nói (Speaking)</option>
                   <option value="reading">Đọc (Reading)</option>
                   <option value="writing">Viết (Writing)</option>
                 </select>
@@ -531,6 +560,27 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
                     </option>
                     <option value="ielts_writing_task2">
                       {WRITING_TASK_LABELS.ielts_writing_task2}
+                    </option>
+                  </select>
+                </Field>
+              )}
+
+              {skill === 'speaking' && (
+                <Field id={`practice-speaking-part-${enrollment.id}`} label="Dạng bài Nói">
+                  <select
+                    id={`practice-speaking-part-${enrollment.id}`}
+                    value={speakingPartKind}
+                    onChange={(event) =>
+                      setSpeakingPartKind(event.target.value as SpeakingPartKind)
+                    }
+                  >
+                    <option value="part1_interview">{SPEAKING_PART_LABELS.part1_interview}</option>
+                    <option value="part2_cue_card">{SPEAKING_PART_LABELS.part2_cue_card}</option>
+                    <option value="part3_discussion">
+                      {SPEAKING_PART_LABELS.part3_discussion}
+                    </option>
+                    <option value="roleplay_scenario">
+                      {SPEAKING_PART_LABELS.roleplay_scenario}
                     </option>
                   </select>
                 </Field>
@@ -605,20 +655,30 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
                 {activeSession.error_code ? ` (${activeSession.error_code})` : ''}. Vui lòng thử tạo
                 lại phiên khác.
               </Notice>
+            ) : activeSession.skill === 'listening' ? (
+              <PracticeListeningWorkspace
+                session={activeSession}
+                onSessionUpdated={handleSessionUpdated}
+              />
+            ) : activeSession.skill === 'speaking' ? (
+              <PracticeSpeakingWorkspace
+                session={activeSession}
+                onSessionUpdated={handleSessionUpdated}
+              />
             ) : activeSession.skill === 'reading' ? (
               <PracticeReadingWorkspace
                 session={activeSession}
                 onSessionUpdated={handleSessionUpdated}
               />
-            ) : activeSession.skill === 'writing' ? (
+            ) : (
               <PracticeWritingWorkspace
                 session={activeSession}
                 onSessionUpdated={handleSessionUpdated}
               />
-            ) : (
-              <Notice>Kỹ năng này sẽ được mở ở bản cập nhật tiếp theo.</Notice>
             )}
           </section>
+
+          <PracticeReviewDeck enrollmentId={enrollment.id} />
 
           <section className="panel" aria-label="Lịch sử phiên tự luyện">
             <div className="panel-heading">
