@@ -10,6 +10,7 @@ import { Pagination } from '../../../shared/database/pagination';
 import { AppError, required } from '../../../shared/errors/app-error';
 import { Idempotency } from '../../../shared/idempotency/idempotency';
 import { appendAudit } from '../../audit/audit.public';
+import { CURRENT_RUBRIC, validateTargetScore } from '../../learning/learning.public';
 import type {
   AiAppliedPayload,
   AiJobView,
@@ -640,6 +641,15 @@ export class AiService {
               target_date: item.target_date,
               goal_requirement: item.goal_requirement ?? null,
             }));
+
+            const activeScaleVersion =
+              (await this.repo.latestAssessmentRubricVersion(tx, job.enrollment_id)) ??
+              CURRENT_RUBRIC;
+            const activeRubric = await this.repo.findRubric(tx, activeScaleVersion, true);
+            const targetScoreScale = activeRubric ?? { scale_min: 0, scale_max: 100, step: 0.01 };
+            for (const item of items) {
+              validateTargetScore(item.target_score, targetScoreScale);
+            }
 
             const createdPlan = await this.repo.createDraftPlanFromProposal(tx, {
               enrollment_id: job.enrollment_id,

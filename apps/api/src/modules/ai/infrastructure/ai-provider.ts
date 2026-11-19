@@ -323,15 +323,22 @@ export class DeterministicFixtureAdapter implements AiProviderAdapter {
                 : 'Kế thừa mục tiêu chưa hoàn thành sang bản nháp mới và gia hạn 7 ngày.',
             };
           })
-        : context.plan_snapshot.items.slice(0, 2).map((item) => ({
-            source_item_id: null,
-            skill: item.skill,
-            objective: `Nâng cao sau mục tiêu: ${item.objective}`,
-            target_score: item.target_score !== null ? Math.min(100, item.target_score + 5) : null,
-            target_date: shiftIsoDate(item.target_date, 14),
-            goal_requirement: item.goal_requirement,
-            change_reason: 'Các mục tiêu trước đã hoàn thành; đề xuất chặng nâng cao tiếp theo.',
-          }));
+        : context.plan_snapshot.items.slice(0, 2).map((item) => {
+            const { scale_min, scale_max, step } = context.rubric_meta;
+            const boost = scale_max <= 10 ? Math.max(0.5, step) : 5;
+            return {
+              source_item_id: null,
+              skill: item.skill,
+              objective: `Nâng cao sau mục tiêu: ${item.objective}`,
+              target_score:
+                item.target_score !== null
+                  ? snapToStep(item.target_score + boost, scale_min, scale_max, step)
+                  : null,
+              target_date: shiftIsoDate(item.target_date, 14),
+              goal_requirement: item.goal_requirement,
+              change_reason: 'Các mục tiêu trước đã hoàn thành; đề xuất chặng nâng cao tiếp theo.',
+            };
+          });
 
     return {
       task_kind: 'plan_adaptation_suggestion',

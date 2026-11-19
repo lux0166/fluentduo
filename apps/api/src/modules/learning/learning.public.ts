@@ -1,11 +1,12 @@
 export { LessonNotesService } from './application/lesson-notes.service';
 export { RubricsService } from './application/rubrics.service';
-export { ERROR_CATEGORIES, SKILLS } from './domain/learning-policy';
+export { CURRENT_RUBRIC, ERROR_CATEGORIES, SKILLS } from './domain/learning-policy';
 export type { Skill, SkillScore } from './domain/learning-policy';
 export {
   aggregateCriterionScores,
   evaluateGoalEvidenceReadiness,
   isValidRubricScore,
+  validateTargetScore,
 } from './domain/rubrics';
 export type {
   AggregationRule,

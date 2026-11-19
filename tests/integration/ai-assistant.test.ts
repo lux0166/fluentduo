@@ -9,10 +9,14 @@ import { AiWorkerService } from '../../apps/api/src/modules/ai/application/ai-wo
 import { AiProviderRegistry } from '../../apps/api/src/modules/ai/infrastructure/ai-provider';
 import { AiRepository } from '../../apps/api/src/modules/ai/infrastructure/ai.repository';
 import { AiController } from '../../apps/api/src/modules/ai/presentation/ai.controller';
+import { AssessmentsService } from '../../apps/api/src/modules/learning/application/assessments.service';
 import { AssignmentsService } from '../../apps/api/src/modules/learning/application/assignments.service';
 import { PlansService } from '../../apps/api/src/modules/learning/application/plans.service';
+import { StageProgressService } from '../../apps/api/src/modules/learning/application/stage-progress.service';
+import { AssessmentsRepository } from '../../apps/api/src/modules/learning/infrastructure/assessments.repository';
 import { AssignmentsRepository } from '../../apps/api/src/modules/learning/infrastructure/assignments.repository';
 import { PlansRepository } from '../../apps/api/src/modules/learning/infrastructure/plans.repository';
+import { RubricsRepository } from '../../apps/api/src/modules/learning/infrastructure/rubrics.repository';
 import { StageProgressRepository } from '../../apps/api/src/modules/learning/infrastructure/stage-progress.repository';
 import { SubmissionCyclesRepository } from '../../apps/api/src/modules/learning/infrastructure/submission-cycles.repository';
 import type { Actor, Role } from '../../apps/api/src/shared/authorization/actor';
@@ -65,14 +69,30 @@ function createHarness(
   const aiService = new AiService(db, config, clock, pagination, idem, aiRepo, providers, worker);
   const aiController = new AiController(aiService);
 
+  const plansRepo = new PlansRepository();
+  const stageProgressRepo = new StageProgressRepository();
+  const assessmentsRepo = new AssessmentsRepository();
+  const rubricsRepo = new RubricsRepository();
+
   const plans = new PlansService(
     db,
     clock,
-    new PlansRepository(),
+    plansRepo,
     idem,
-    new StageProgressRepository(),
+    stageProgressRepo,
     pagination,
+    assessmentsRepo,
+    rubricsRepo,
   );
+  const assessments = new AssessmentsService(
+    db,
+    clock,
+    assessmentsRepo,
+    idem,
+    pagination,
+    rubricsRepo,
+  );
+  const stageProgress = new StageProgressService(db, clock, plansRepo, stageProgressRepo);
   const assignments = new AssignmentsService(
     db,
     clock,
@@ -144,6 +164,8 @@ function createHarness(
     aiService,
     aiController,
     plans,
+    assessments,
+    stageProgress,
     assignments,
     createActor,
     seedEnrollment,
@@ -703,4 +725,193 @@ test('daily quota (429), disabled mode (503), and live mode fail-closed (no fixt
   } finally {
     await liveFailHarness.close();
   }
+});
+
+test('AI plan_adaptation_suggestion scales within IELTS rubric bounds and rejects out-of-scale plan_edits', async () => {
+  const mentor = await harness.createActor('teacher', 'IELTS Mentor');
+  const student = await harness.createActor('student', 'IELTS Student');
+  const enrollmentId = await harness.seedEnrollment(mentor.id, student.id);
+
+  const criteriaRows = await harness.fixtures.query<{
+    id: string;
+    skill: string;
+    task_code: string;
+  }>(
+    `SELECT id, skill, task_code
+     FROM rubric_criteria
+     WHERE rubric_version = 'ielts-academic-v1'
+       AND task_code <> 'ielts_writing_task1'
+     ORDER BY display_order`,
+  );
+  const assessment = await harness.assessments.create(mentor, {
+    enrollment_id: enrollmentId,
+    rubric_version: 'ielts-academic-v1',
+    scores: [],
+    criterion_scores: criteriaRows.rows.map((c) => ({
+      criterion_id: c.id,
+      score: 6.5,
+      rationale: 'Meets IELTS band 6.5 baseline',
+    })),
+    comment: 'Baseline IELTS assessment',
+  });
+  await harness.assessments.publish(
+    mentor,
+    assessment.id,
+    { version: assessment.version },
+    randomUUID(),
+  );
+
+  const plan = await harness.plans.create(mentor, enrollmentId, {
+    goal: 'Reach IELTS Writing 7.0 & Speaking 9.0',
+    items: [
+      {
+        skill: 'writing',
+        objective: 'Task 2 argumentation',
+        target_score: 7.0,
+        target_date: '2026-12-01',
+        goal_requirement: null,
+      },
+      {
+        skill: 'speaking',
+        objective: 'Part 3 fluency',
+        target_score: 9.0,
+        target_date: '2026-12-10',
+        goal_requirement: null,
+      },
+    ],
+    base_plan_id: null,
+    base_version: 0,
+  });
+  await harness.plans.publish(mentor, plan.id, { version: plan.version }, randomUUID());
+
+  for (const item of plan.items) {
+    await harness.stageProgress.put(mentor, plan.id, item.id, {
+      status: 'completed',
+      reason: 'Completed stage',
+      version: 0,
+    });
+  }
+
+  const createdJob = await harness.aiService.createJob(
+    mentor,
+    {
+      task_kind: 'plan_adaptation_suggestion',
+      enrollment_id: enrollmentId,
+      plan_id: plan.id,
+    },
+    randomUUID(),
+  );
+  const finishedJob = await harness.waitForJobTerminal(mentor, createdJob.body.id);
+  assert.equal(finishedJob.status, 'succeeded');
+
+  const proposal = z
+    .object({
+      task_kind: z.literal('plan_adaptation_suggestion'),
+      items: z.array(
+        z.object({
+          source_item_id: z.string().nullable(),
+          skill: z.enum(['listening', 'speaking', 'reading', 'writing']),
+          objective: z.string(),
+          target_score: z.number().nullable(),
+          target_date: z.string().nullable(),
+          goal_requirement: z
+            .object({
+              min_evidence_count: z.number(),
+              required_attainment: z.enum(['with_support', 'independent']),
+            })
+            .nullable()
+            .optional(),
+          change_reason: z.string(),
+        }),
+      ),
+    })
+    .parse(finishedJob.output_payload);
+  assert.deepEqual(
+    proposal.items.map((item) => item.target_score),
+    [7.5, 9],
+  );
+
+  // Reject out-of-scale or invalid-step edits on IELTS enrollment
+  await assert.rejects(
+    harness.aiService.decideJob(
+      mentor,
+      createdJob.body.id,
+      {
+        decision: 'accepted_with_edits',
+        reason: 'Invalid IELTS score test',
+        plan_edits: {
+          goal: 'Reach IELTS 75',
+          items: [
+            {
+              source_item_id: null,
+              skill: 'writing',
+              objective: 'Invalid scale score',
+              target_score: 75,
+              target_date: '2026-12-20',
+              goal_requirement: null,
+            },
+          ],
+        },
+      },
+      randomUUID(),
+    ),
+    errCode('INVALID_TARGET_SCORE'),
+  );
+
+  await assert.rejects(
+    harness.aiService.decideJob(
+      mentor,
+      createdJob.body.id,
+      {
+        decision: 'accepted_with_edits',
+        reason: 'Invalid IELTS step test',
+        plan_edits: {
+          goal: 'Reach IELTS 6.3',
+          items: [
+            {
+              source_item_id: null,
+              skill: 'writing',
+              objective: 'Invalid half-band step',
+              target_score: 6.3,
+              target_date: '2026-12-20',
+              goal_requirement: null,
+            },
+          ],
+        },
+      },
+      randomUUID(),
+    ),
+    errCode('INVALID_TARGET_SCORE'),
+  );
+
+  // Accept AI proposal -> draft created -> editable with PlansService.edit without scale errors
+  const decision = await harness.aiService.decideJob(
+    mentor,
+    createdJob.body.id,
+    { decision: 'accepted', reason: 'Approve IELTS next stage' },
+    randomUUID(),
+  );
+  const createdPlanId = z.object({ created_plan: z.object({ id: z.uuid() }) }).parse(decision.body)
+    .created_plan.id;
+
+  const listAfter = await harness.plans.list(mentor, enrollmentId);
+  const draft = listAfter.items.find((p) => p.id === createdPlanId);
+  assert.ok(draft && draft.status === 'draft');
+
+  const edited = await harness.plans.edit(mentor, draft.id, {
+    version: draft.version,
+    goal: 'IELTS next stage refined',
+    items: draft.items.map((it) => ({
+      skill: it.skill,
+      objective: it.objective,
+      target_score: it.target_score,
+      target_date: it.target_date,
+      goal_requirement: it.goal_requirement,
+    })),
+  });
+  assert.equal(edited.goal, 'IELTS next stage refined');
+  assert.deepEqual(
+    edited.items.map((it) => it.target_score),
+    [7.5, 9],
+  );
 });

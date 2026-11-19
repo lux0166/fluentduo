@@ -53,7 +53,11 @@ export function TeacherPlans({
       returnFocus.current = false;
     }
   }, [result.state, editing]);
-  const writable = user.roles.includes('teacher') && user.id === enrollment.mentor_id;
+  const writable =
+    user.roles.includes('teacher') &&
+    user.id === enrollment.mentor_id &&
+    user.id !== enrollment.student_id &&
+    enrollment.status !== 'closed';
   const selected = params.get('lo-trinh');
   const latest = result.state === 'ready' ? result.data.plans[0] : undefined;
   const current =

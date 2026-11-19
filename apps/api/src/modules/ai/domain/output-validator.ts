@@ -229,8 +229,8 @@ export function validateAiStructuredOutput(
   const sourceItems = new Map(context.plan_snapshot.items.map((item) => [item.item_id, item]));
   const textFields = [data.goal, data.summary_rationale];
   for (const item of data.items) {
+    const parent = item.source_item_id !== null ? sourceItems.get(item.source_item_id) : undefined;
     if (item.source_item_id !== null) {
-      const parent = sourceItems.get(item.source_item_id);
       if (!parent) {
         return invalid(`Unknown source_item_id: ${item.source_item_id}`);
       }
@@ -238,8 +238,17 @@ export function validateAiStructuredOutput(
         return invalid('Adapted item skill must match its source_item_id skill');
       }
     }
-    if (item.target_score !== null && !isValidRubricStepScore(item.target_score, 0, 100, 0.01)) {
-      return invalid('Invalid target_score precision or bounds');
+    if (item.target_score !== null) {
+      const useRubricScale =
+        !parent || parent.target_score !== item.target_score || context.rubric_meta.scale_max < 100;
+      const bounds = useRubricScale
+        ? context.rubric_meta
+        : { scale_min: 0, scale_max: 100, step: 0.01 };
+      if (
+        !isValidRubricStepScore(item.target_score, bounds.scale_min, bounds.scale_max, bounds.step)
+      ) {
+        return invalid('Invalid target_score precision or bounds');
+      }
     }
     textFields.push(item.objective, item.change_reason);
   }

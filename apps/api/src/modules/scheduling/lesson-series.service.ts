@@ -41,22 +41,6 @@ export class LessonSeriesService {
 
   async preview(actor: Actor, input: z.input<typeof seriesPreviewInput>) {
     requireRole(actor, 'admin', 'student');
-    const enrollment = await enrollmentFor(this.db, actor, input.enrollment_id, 'book', false);
-    if (enrollment.student_id === input.teacher_id)
-      throw new AppError(422, 'SELF_BOOKING_NOT_ALLOWED');
-    if (!(await this.lessons.activeUserWithRole(this.db, enrollment.student_id, 'student')))
-      throw new AppError(409, 'INVALID_STATE');
-
-    const teacherProfile = (
-      await this.db.query<{ user_id: string }>(
-        'SELECT user_id FROM teacher_profiles WHERE user_id=$1',
-        [input.teacher_id],
-      )
-    ).rows[0];
-    if (!teacherProfile) throw new AppError(404, 'NOT_FOUND');
-    if (!(await this.lessons.activeUserWithRole(this.db, input.teacher_id, 'teacher')))
-      throw new AppError(409, 'TEACHER_UNAVAILABLE');
-
     const now = this.clock.now();
     const anchor = new Date(input.anchor_starts_at);
     const weeks = input.weeks ?? SERIES_MAX_WEEKS;
@@ -64,17 +48,35 @@ export class LessonSeriesService {
     const firstStart = dates[0]?.startsAt ?? anchor;
     const lastEnd = dates.at(-1)?.endsAt ?? anchor;
 
-    const [credits, availRows, busyRows] = await Promise.all([
-      creditBalance(this.db, enrollment.id),
-      this.db.query<{ id: string; starts_at: Date; ends_at: Date }>(
+    const { enrollment, credits, availRows, busyRows } = await this.db.transaction(async (tx) => {
+      await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+      const enrollment = await enrollmentFor(tx, actor, input.enrollment_id, 'book', false);
+      if (enrollment.student_id === input.teacher_id)
+        throw new AppError(422, 'SELF_BOOKING_NOT_ALLOWED');
+      if (!(await this.lessons.activeUserWithRole(tx, enrollment.student_id, 'student')))
+        throw new AppError(409, 'INVALID_STATE');
+
+      const teacherProfile = (
+        await tx.query<{ user_id: string }>(
+          'SELECT user_id FROM teacher_profiles WHERE user_id=$1',
+          [input.teacher_id],
+        )
+      ).rows[0];
+      if (!teacherProfile) throw new AppError(404, 'NOT_FOUND');
+      if (!(await this.lessons.activeUserWithRole(tx, input.teacher_id, 'teacher')))
+        throw new AppError(409, 'TEACHER_UNAVAILABLE');
+
+      const credits = await creditBalance(tx, enrollment.id);
+      const availRows = await tx.query<{ id: string; starts_at: Date; ends_at: Date }>(
         'SELECT id,starts_at,ends_at FROM teacher_availabilities WHERE teacher_id=$1 AND ends_at>$2 AND starts_at<$3 ORDER BY starts_at,id',
         [input.teacher_id, firstStart, lastEnd],
-      ),
-      this.db.query<{ starts_at: Date; ends_at: Date }>(
+      );
+      const busyRows = await tx.query<{ starts_at: Date; ends_at: Date }>(
         `SELECT starts_at,ends_at FROM lesson_details WHERE status<>'cancelled' AND (teacher_id=$1 OR student_id=$2) AND ends_at>$3 AND starts_at<$4`,
         [input.teacher_id, enrollment.student_id, firstStart, lastEnd],
-      ),
-    ]);
+      );
+      return { enrollment, credits, availRows, busyRows };
+    });
 
     const slots = dates.map(({ weekIndex, startsAt, endsAt }) => {
       const delta = startsAt.getTime() - now.getTime();

@@ -610,3 +610,73 @@ test('context hash is deterministic and all DTO schemas convert cleanly to OpenA
     assert.ok(typeof json === 'object' && json !== null);
   }
 });
+
+test('plan_adaptation_suggestion fixture and validator enforce IELTS rubric bounds when all items are completed', async () => {
+  const completedContext = buildSanitizedAiContext(
+    makeIeltsContextInput({
+      task_kind: 'plan_adaptation_suggestion',
+      plan_snapshot: {
+        plan_id: SAMPLE_IDS.plan,
+        revision: 1,
+        version: 2,
+        status: 'published',
+        goal: 'Reach IELTS 7.5 overall',
+        items: [
+          {
+            item_id: SAMPLE_IDS.item1,
+            skill: 'writing',
+            objective: 'Task 2 coherence',
+            target_score: 7.0,
+            target_date: '2026-12-15',
+            stage_status: 'completed',
+            goal_requirement: { min_evidence_count: 2, required_attainment: 'independent' },
+          },
+          {
+            item_id: SAMPLE_IDS.item2,
+            skill: 'speaking',
+            objective: 'Part 3 fluency',
+            target_score: 9.0,
+            target_date: '2026-12-20',
+            stage_status: 'completed',
+            goal_requirement: null,
+          },
+        ],
+      },
+      goal_evidence_excerpts: [],
+    }),
+  );
+
+  const adapter = new DeterministicFixtureAdapter('fluentduo-fixture-v1');
+  const generated = await adapter.generate(completedContext);
+  const validation = validateAiStructuredOutput(
+    'plan_adaptation_suggestion',
+    completedContext,
+    generated,
+  );
+  assert.equal(validation.ok, true);
+  if (!validation.ok || validation.data.task_kind !== 'plan_adaptation_suggestion') {
+    throw new Error('Expected validated plan_adaptation_suggestion');
+  }
+  assert.deepEqual(
+    validation.data.items.map((item) => item.target_score),
+    [7.5, 9],
+  );
+
+  const outOfRange = validateAiStructuredOutput('plan_adaptation_suggestion', completedContext, {
+    ...validation.data,
+    items: validation.data.items.map((item, idx) =>
+      idx === 0 ? { ...item, target_score: 12 } : item,
+    ),
+  });
+  assert.equal(outOfRange.ok, false);
+  assert.equal(outOfRange.errorCode, 'AI_INVALID_OUTPUT');
+
+  const invalidStep = validateAiStructuredOutput('plan_adaptation_suggestion', completedContext, {
+    ...validation.data,
+    items: validation.data.items.map((item, idx) =>
+      idx === 0 ? { ...item, target_score: 6.3 } : item,
+    ),
+  });
+  assert.equal(invalidStep.ok, false);
+  assert.equal(invalidStep.errorCode, 'AI_INVALID_OUTPUT');
+});
