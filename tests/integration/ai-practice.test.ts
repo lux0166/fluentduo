@@ -263,7 +263,7 @@ after(async () => {
   if (harness) await harness.close();
 });
 
-test('0024 schema creates 64 public tables including ai_practice audio and review tables', async () => {
+test('0025 schema creates 65 public tables including ai_practice audio, review, and ai_consents tables', async () => {
   const res = await harness.fixtures.query<{ table_name: string }>(
     `SELECT table_name FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE' ORDER BY table_name`,
   );
@@ -273,7 +273,8 @@ test('0024 schema creates 64 public tables including ai_practice audio and revie
   assert.ok(names.includes('ai_practice_attempt_audio'));
   assert.ok(names.includes('ai_practice_listening_audio'));
   assert.ok(names.includes('ai_practice_review_cards'));
-  assert.equal(names.length, 64);
+  assert.ok(names.includes('ai_consents'));
+  assert.equal(names.length, 65);
 });
 
 test('warmup gate, RBAC, Reading masking/completion reveal, IELTS rubric fallback, and 3-attempt Writing revision lifecycle', async () => {

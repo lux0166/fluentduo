@@ -99,6 +99,7 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
   const [attachedGoalId, setAttachedGoalId] = useState<string | undefined>(focusGoalIdParam);
 
   const createAction = useAction();
+  const consentAction = useAction();
 
   useEffect(() => {
     setAttachedGoalId(focusGoalIdParam);
@@ -241,6 +242,23 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
     }
   }
 
+  function toggleConsent(nextAllowed: boolean, currentVersion: number) {
+    void consentAction.run(
+      async () => {
+        await consentAction.send(
+          `/enrollments/${encodeURIComponent(enrollment.id)}/ai-consent`,
+          {
+            method: 'PUT',
+            body: { allowed: nextAllowed, version: currentVersion },
+          },
+          true,
+        );
+        reload();
+      },
+      (caught) => errorMessage(caught),
+    );
+  }
+
   function startSession(body: CreateSessionBody) {
     void createAction.run(
       async () => {
@@ -318,6 +336,53 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
             <Notice error>
               Tính năng tạo phiên Tự luyện AI hiện đang tắt trên máy chủ (`AI_ENABLED=false`). Bạn
               vẫn có thể xem lại các phiên đã tạo và ôn tập bộ thẻ Leitner bên dưới.
+            </Notice>
+          )}
+
+          <section
+            className="practice-disclaimer"
+            aria-label="Quyền riêng tư và đồng thuận AI"
+            data-testid="ai-consent-card"
+          >
+            <div>
+              <strong>
+                {result.data.recs.ai_consent_allowed
+                  ? 'Quyền đồng thuận AI: Đang bật'
+                  : 'Quyền đồng thuận AI: Đang tắt'}
+              </strong>
+              <span>
+                {result.data.recs.ai_consent_allowed
+                  ? 'Cho phép dùng AI cho phiên Tự luyện 4 kỹ năng và gợi ý giảng dạy của giáo viên trên hồ sơ này (dữ liệu đã ẩn PII). Bạn có thể tắt bất cứ lúc nào.'
+                  : 'Mọi yêu cầu tạo phiên tự luyện AI mới và gợi ý AI của giáo viên đều đang bị chặn. Bạn vẫn có thể ôn tập bộ thẻ Leitner ngoại tuyến và xem lịch sử bài đã làm.'}
+              </span>
+              {consentAction.error && <Notice error>{consentAction.error}</Notice>}
+            </div>
+            <button
+              type="button"
+              className={
+                result.data.recs.ai_consent_allowed ? 'button secondary' : 'button primary'
+              }
+              data-testid="ai-consent-toggle-btn"
+              disabled={result.data.recs.practice_access === 'closed' || consentAction.busy}
+              onClick={() =>
+                toggleConsent(
+                  !result.data.recs.ai_consent_allowed,
+                  result.data.recs.ai_consent_version,
+                )
+              }
+            >
+              {consentAction.busy
+                ? 'Đang cập nhật…'
+                : result.data.recs.ai_consent_allowed
+                  ? 'Tắt đồng thuận AI'
+                  : 'Bật lại đồng thuận AI'}
+            </button>
+          </section>
+
+          {!result.data.recs.ai_consent_allowed && (
+            <Notice error>
+              Hồ sơ học này đang tắt quyền đồng thuận sử dụng AI. Bật lại đồng thuận ở mục trên để
+              tạo phiên luyện tập mới; bộ thẻ ôn tập Leitner bên dưới vẫn hoạt động bình thường.
             </Notice>
           )}
 
@@ -442,6 +507,7 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
                       disabled={
                         !rec.runnable ||
                         !result.data.recs.ai_enabled ||
+                        !result.data.recs.ai_consent_allowed ||
                         result.data.recs.practice_access === 'closed' ||
                         createAction.busy
                       }
@@ -603,6 +669,7 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
                   className="button primary"
                   disabled={
                     !result.data.recs.ai_enabled ||
+                    !result.data.recs.ai_consent_allowed ||
                     result.data.recs.practice_access === 'closed' ||
                     createAction.busy
                   }

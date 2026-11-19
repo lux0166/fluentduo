@@ -113,9 +113,39 @@ test('VietQR payment order, signed webhook settlement, admin inbox review, legac
     const dbClient = new Client({ connectionString: required('MIGRATOR_DATABASE_URL') });
     await dbClient.connect();
     try {
+      const removedLot = (
+        await dbClient.query<{
+          id: string;
+          enrollment_id: string;
+          total_units: number;
+          remaining_units: number;
+          held_units: number;
+          refunded_units: number;
+          amount_vnd: string;
+          created_at: Date;
+        }>(
+          `DELETE FROM payment_credit_lots
+           WHERE payment_id=$1
+           RETURNING id, enrollment_id, total_units, remaining_units, held_units, refunded_units, amount_vnd, created_at`,
+          [createdPay.id],
+        )
+      ).rows[0];
+      if (!removedLot) throw new Error('Expected confirmed credit lot before legacy simulation');
       await dbClient.query(
-        `UPDATE payment_credit_lots SET lot_source='legacy_unreconciled' WHERE payment_id=$1`,
-        [createdPay.id],
+        `INSERT INTO payment_credit_lots (
+           id, payment_id, enrollment_id, total_units, remaining_units, held_units, refunded_units, amount_vnd, lot_source, created_at
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'legacy_unreconciled',$9)`,
+        [
+          removedLot.id,
+          createdPay.id,
+          removedLot.enrollment_id,
+          removedLot.total_units,
+          removedLot.remaining_units,
+          removedLot.held_units,
+          removedLot.refunded_units,
+          removedLot.amount_vnd,
+          removedLot.created_at,
+        ],
       );
     } finally {
       await dbClient.end();

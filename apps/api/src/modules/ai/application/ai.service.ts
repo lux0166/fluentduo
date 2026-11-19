@@ -7,12 +7,14 @@ import { AppConfig } from '../../../shared/config/app-config';
 import { Database } from '../../../shared/database/database';
 import type { SqlClient } from '../../../shared/database/database';
 import { Pagination } from '../../../shared/database/pagination';
-import { AppError, required } from '../../../shared/errors/app-error';
+import { AppError, checkVersion, required } from '../../../shared/errors/app-error';
 import { Idempotency } from '../../../shared/idempotency/idempotency';
 import { appendAudit } from '../../audit/audit.public';
 import { CURRENT_RUBRIC, validateTargetScore } from '../../learning/learning.public';
 import type {
   AiAppliedPayload,
+  AiConsentInput,
+  AiConsentView,
   AiJobView,
   CreateAiJobInput,
   DecideAiJobInput,
@@ -59,6 +61,109 @@ export class AiService {
     @Inject(AiProviderRegistry) private readonly providers: AiProviderRegistry,
     @Inject(AiWorkerService) private readonly worker: AiWorkerService,
   ) {}
+
+  async getConsent(actor: Actor, enrollmentId: string): Promise<AiConsentView> {
+    requireRole(actor, 'student', 'teacher', 'admin');
+    return this.db.transaction(async (tx) => {
+      await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+      const enrollment = await this.repo.findEnrollment(tx, enrollmentId);
+      if (!enrollment) throw new AppError(404, 'NOT_FOUND');
+
+      const readable =
+        isAdmin(actor) ||
+        enrollment.student_id === actor.id ||
+        enrollment.mentor_id === actor.id ||
+        (await this.repo.hasOwnedAssignmentInEnrollment(tx, enrollmentId, actor.id));
+      if (!readable) throw new AppError(404, 'NOT_FOUND');
+
+      const row = await this.repo.findAiConsent(tx, enrollmentId);
+      const defaultPolicy = this.config.env.AI_CONSENT_DEFAULT;
+      return {
+        enrollment_id: enrollment.id,
+        allowed: row ? row.allowed : defaultPolicy === 'allowed',
+        explicitly_set: row !== null,
+        version: row ? row.version : 0,
+        default_policy: defaultPolicy,
+        ai_enabled: this.providers.isEnabled(),
+        updated_at: row ? row.updated_at : null,
+      };
+    });
+  }
+
+  async setConsent(
+    actor: Actor,
+    enrollmentId: string,
+    input: AiConsentInput,
+    idempotencyKey: unknown,
+  ): Promise<{ status: number; body: AiConsentView }> {
+    requireRole(actor, 'student', 'admin');
+    const result = await this.idem.execute(
+      actor,
+      `PUT /enrollments/${enrollmentId}/ai-consent`,
+      idempotencyKey,
+      input,
+      async (tx) => {
+        const enrollment = await this.repo.findEnrollment(tx, enrollmentId, 'update');
+        if (!enrollment || (!isAdmin(actor) && enrollment.student_id !== actor.id)) {
+          throw new AppError(404, 'NOT_FOUND');
+        }
+        if (enrollment.status === 'closed') {
+          throw new AppError(409, 'ENROLLMENT_CLOSED');
+        }
+
+        const existing = await this.repo.findAiConsent(tx, enrollmentId, 'update');
+        const currentVersion = existing ? existing.version : 0;
+        checkVersion(currentVersion, input.version);
+
+        const now = this.clock.now();
+        const saved = await this.repo.upsertAiConsent(tx, {
+          enrollment_id: enrollment.id,
+          student_id: enrollment.student_id,
+          allowed: input.allowed,
+          updated_by: actor.id,
+          updated_at: now,
+        });
+
+        const staleJobsCount = input.allowed
+          ? 0
+          : await this.repo.markUndecidedJobsStaleForEnrollment(
+              tx,
+              enrollment.id,
+              'Học viên đã tắt quyền đồng thuận sử dụng AI cho hồ sơ này.',
+            );
+
+        await appendAudit(tx, actor, 'ai.consent.updated', 'enrollment', enrollment.id, {
+          allowed: saved.allowed,
+          previous_version: currentVersion,
+          version: saved.version,
+          stale_jobs_count: staleJobsCount,
+        });
+
+        const body: AiConsentView = {
+          enrollment_id: enrollment.id,
+          allowed: saved.allowed,
+          explicitly_set: true,
+          version: saved.version,
+          default_policy: this.config.env.AI_CONSENT_DEFAULT,
+          ai_enabled: this.providers.isEnabled(),
+          updated_at: saved.updated_at,
+        };
+        return { status: 200, body };
+      },
+      async (tx) => {
+        requireRole(actor, 'student', 'admin');
+        const enrollment = await this.repo.findEnrollment(tx, enrollmentId);
+        if (!enrollment || (!isAdmin(actor) && enrollment.student_id !== actor.id)) {
+          throw new AppError(404, 'NOT_FOUND');
+        }
+      },
+    );
+
+    return {
+      status: result.status,
+      body: result.body as AiConsentView,
+    };
+  }
 
   private async authorizeJobRead(
     actor: Actor,
@@ -261,6 +366,15 @@ export class AiService {
           goalEvidence = await this.repo.listGoalEvidenceExcerpts(tx, plan.id);
         }
 
+        const consentRow = await this.repo.findAiConsent(tx, enrollmentId, 'share');
+        const consentAllowed = consentRow
+          ? consentRow.allowed
+          : this.config.env.AI_CONSENT_DEFAULT === 'allowed';
+        if (!consentAllowed) {
+          throw new AppError(409, 'AI_CONSENT_REQUIRED');
+        }
+        const consentVersion = consentRow ? consentRow.version : 0;
+
         const rubric = await this.repo.findRubric(tx, rubricVersion, true);
         if (!rubric) {
           throw new AppError(422, 'UNKNOWN_RUBRIC');
@@ -286,6 +400,7 @@ export class AiService {
             submission: submissionInput,
             focus_skill: focusSkill,
             teacher_guidance: input.teacher_guidance ?? null,
+            consent_version: consentVersion,
           },
           this.config.env.AI_MAX_INPUT_CHARS,
         );
@@ -488,15 +603,24 @@ export class AiService {
             throw new AppError(409, 'AI_DECISION_ALREADY_RECORDED');
           }
           if (job.status === 'stale') {
-            throw new AppError(409, 'STALE_AI_SOURCE');
+            throw new AppError(
+              409,
+              job.error_code === 'AI_CONSENT_REQUIRED' ? 'AI_CONSENT_REQUIRED' : 'STALE_AI_SOURCE',
+            );
           }
           if (job.status !== 'succeeded' || !job.output_payload) {
             throw new AppError(409, 'AI_JOB_NOT_READY');
           }
 
-          const freshness = await verifySourceFreshness(tx, this.repo, job.input_payload, 'update');
+          const freshness = await verifySourceFreshness(
+            tx,
+            this.repo,
+            job.input_payload,
+            'update',
+            this.config.env.AI_CONSENT_DEFAULT,
+          );
           if (!freshness.fresh) {
-            throw new AppError(409, 'STALE_AI_SOURCE');
+            throw new AppError(409, freshness.code ?? 'STALE_AI_SOURCE');
           }
 
           const now = this.clock.now();
@@ -798,9 +922,21 @@ export class AiService {
         },
       );
     } catch (error) {
-      if (error instanceof AppError && error.code === 'STALE_AI_SOURCE') {
+      if (
+        error instanceof AppError &&
+        (error.code === 'STALE_AI_SOURCE' || error.code === 'AI_CONSENT_REQUIRED')
+      ) {
         await this.db.transaction(async (tx) => {
-          await this.repo.markStale(tx, jobId, ['succeeded']);
+          await this.repo.markStale(
+            tx,
+            jobId,
+            ['succeeded'],
+            error.code === 'AI_CONSENT_REQUIRED'
+              ? 'Học viên chưa cấp hoặc đã tắt quyền đồng thuận sử dụng AI cho hồ sơ này.'
+              : undefined,
+            undefined,
+            error.code,
+          );
         });
       }
       throw error;

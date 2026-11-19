@@ -47,6 +47,7 @@ export class AiPracticeWorkerService implements OnModuleInit, OnModuleDestroy {
   private readonly inFlight = new Set<Promise<void>>();
   private readonly activeSessionIds = new Set<string>();
   private readonly activeAttemptIds = new Set<string>();
+  private readonly retryTimers = new Set<ReturnType<typeof setTimeout>>();
   private recoveryTimer: ReturnType<typeof setTimeout> | undefined;
   private shuttingDown = false;
 
@@ -77,9 +78,30 @@ export class AiPracticeWorkerService implements OnModuleInit, OnModuleDestroy {
       clearTimeout(this.recoveryTimer);
       this.recoveryTimer = undefined;
     }
+    for (const timer of this.retryTimers) {
+      clearTimeout(timer);
+    }
+    this.retryTimers.clear();
     if (this.inFlight.size > 0) {
       await Promise.allSettled([...this.inFlight]);
     }
+  }
+
+  private scheduleAttemptRetry(attemptId: string): void {
+    if (this.shuttingDown) return;
+    const timer = setTimeout(() => {
+      this.retryTimers.delete(timer);
+      if (!this.shuttingDown) {
+        this.enqueueAttempt(attemptId);
+      }
+    }, 25);
+    timer.unref();
+    this.retryTimers.add(timer);
+  }
+
+  private async isConsentAllowed(enrollmentId: string): Promise<boolean> {
+    const consent = await this.repo.findAiConsent(this.db, enrollmentId);
+    return consent ? consent.allowed : this.providers.consentDefault() === 'allowed';
   }
 
   enqueueSession(sessionId: string): void {
@@ -143,6 +165,11 @@ export class AiPracticeWorkerService implements OnModuleInit, OnModuleDestroy {
       return;
     }
 
+    if (!(await this.isConsentAllowed(session.enrollment_id))) {
+      await this.repo.markSessionFailed(this.db, sessionId, 'AI_CONSENT_REQUIRED');
+      return;
+    }
+
     const promptMessages = buildPracticePromptGenerationMessages(context);
     let generated: StructuredJsonResult<
       ReadingPromptStored | WritingPromptStored | ListeningPromptStored | SpeakingPromptStored
@@ -185,18 +212,43 @@ export class AiPracticeWorkerService implements OnModuleInit, OnModuleDestroy {
 
   async processAttempt(attemptId: string): Promise<void> {
     if (this.shuttingDown) return;
-    const claimed = await this.repo.claimQueuedAttempt(this.db, attemptId);
-    if (!claimed || this.shuttingDown) return;
+    const claimedResult = await this.repo.claimQueuedAttempt(this.db, attemptId);
+    if (!claimedResult || this.shuttingDown) return;
+    const { attempt: claimed, leaseToken } = claimedResult;
 
     const session = await this.repo.findSessionById(this.db, claimed.session_id);
     if (!session || (session.skill !== 'writing' && session.skill !== 'speaking')) {
-      await this.repo.markAttemptFailed(this.db, attemptId, 'AI_INVALID_OUTPUT', this.clock.now());
+      await this.repo.markAttemptFailed(
+        this.db,
+        attemptId,
+        'AI_INVALID_OUTPUT',
+        this.clock.now(),
+        leaseToken,
+      );
+      return;
+    }
+
+    if (!(await this.isConsentAllowed(session.enrollment_id))) {
+      await this.repo.markAttemptFailed(
+        this.db,
+        attemptId,
+        'AI_CONSENT_REQUIRED',
+        this.clock.now(),
+        leaseToken,
+      );
+      await this.repo.deleteAttemptAudio(this.db, attemptId);
       return;
     }
 
     const rubric = await this.repo.findRubricMetadata(this.db, session.rubric_version);
     if (!rubric) {
-      await this.repo.markAttemptFailed(this.db, attemptId, 'UNKNOWN_RUBRIC', this.clock.now());
+      await this.repo.markAttemptFailed(
+        this.db,
+        attemptId,
+        'UNKNOWN_RUBRIC',
+        this.clock.now(),
+        leaseToken,
+      );
       return;
     }
 
@@ -214,6 +266,7 @@ export class AiPracticeWorkerService implements OnModuleInit, OnModuleDestroy {
           attemptId,
           'AI_INVALID_OUTPUT',
           this.clock.now(),
+          leaseToken,
         );
         return;
       }
@@ -240,6 +293,7 @@ export class AiPracticeWorkerService implements OnModuleInit, OnModuleDestroy {
           attemptId,
           'AI_INVALID_OUTPUT',
           this.clock.now(),
+          leaseToken,
         );
         return;
       }
@@ -255,6 +309,7 @@ export class AiPracticeWorkerService implements OnModuleInit, OnModuleDestroy {
             attemptId,
             'AI_INVALID_OUTPUT',
             this.clock.now(),
+            leaseToken,
           );
           return;
         }
@@ -279,7 +334,13 @@ export class AiPracticeWorkerService implements OnModuleInit, OnModuleDestroy {
         null,
       );
       if (allCriteria.length === 0) {
-        await this.repo.markAttemptFailed(this.db, attemptId, 'UNKNOWN_RUBRIC', this.clock.now());
+        await this.repo.markAttemptFailed(
+          this.db,
+          attemptId,
+          'UNKNOWN_RUBRIC',
+          this.clock.now(),
+          leaseToken,
+        );
         if (evaluatePronunciation) {
           await this.repo.deleteAttemptAudio(this.db, attemptId);
         }
@@ -340,7 +401,20 @@ export class AiPracticeWorkerService implements OnModuleInit, OnModuleDestroy {
       } catch (error) {
         if (this.shuttingDown) return;
         const code = error instanceof AiProviderException ? error.code : 'AI_PROVIDER_ERROR';
-        await this.repo.markAttemptFailed(this.db, attemptId, code, this.clock.now());
+        const isTransient = code === 'AI_PROVIDER_ERROR' || code === 'AI_PROVIDER_TIMEOUT';
+        if (isTransient && claimed.retry_count < 2) {
+          const requeued = await this.repo.requeueAttemptForRetry(
+            this.db,
+            attemptId,
+            leaseToken,
+            code,
+          );
+          if (requeued) {
+            this.scheduleAttemptRetry(attemptId);
+            return;
+          }
+        }
+        await this.repo.markAttemptFailed(this.db, attemptId, code, this.clock.now(), leaseToken);
         if (evaluatePronunciation) {
           await this.repo.deleteAttemptAudio(this.db, attemptId);
         }
@@ -355,6 +429,17 @@ export class AiPracticeWorkerService implements OnModuleInit, OnModuleDestroy {
         if (!lockedSession) return;
 
         const now = this.clock.now();
+        const consent = await this.repo.findAiConsent(tx, session.enrollment_id, 'share');
+        const consentAllowed = consent
+          ? consent.allowed
+          : this.providers.consentDefault() === 'allowed';
+        if (!consentAllowed) {
+          await this.repo.markAttemptFailed(tx, attemptId, 'AI_CONSENT_REQUIRED', now, leaseToken);
+          if (evaluatePronunciation) {
+            await this.repo.deleteAttemptAudio(tx, attemptId);
+          }
+          return;
+        }
         const updated = await this.repo.markAttemptSucceeded(tx, attemptId, {
           ai_feedback_payload: graded.data,
           criteria_evaluated: graded.data.criteria_evaluated,
@@ -365,6 +450,7 @@ export class AiPracticeWorkerService implements OnModuleInit, OnModuleDestroy {
           model_name: graded.model,
           completed_at: now,
           transcript_text: graded.data.transcribed_text ?? rawTranscript,
+          lease_token: leaseToken,
         });
         if (!updated) return;
 
@@ -397,14 +483,26 @@ export class AiPracticeWorkerService implements OnModuleInit, OnModuleDestroy {
 
     const parsedPrompt = writingPromptStoredSchema.safeParse(session.prompt_payload);
     if (!parsedPrompt.success) {
-      await this.repo.markAttemptFailed(this.db, attemptId, 'AI_INVALID_OUTPUT', this.clock.now());
+      await this.repo.markAttemptFailed(
+        this.db,
+        attemptId,
+        'AI_INVALID_OUTPUT',
+        this.clock.now(),
+        leaseToken,
+      );
       return;
     }
     const promptPayload = parsedPrompt.data;
 
     const submission = claimed.submission_payload;
     if (!('essay_text' in submission) || typeof submission.essay_text !== 'string') {
-      await this.repo.markAttemptFailed(this.db, attemptId, 'AI_INVALID_OUTPUT', this.clock.now());
+      await this.repo.markAttemptFailed(
+        this.db,
+        attemptId,
+        'AI_INVALID_OUTPUT',
+        this.clock.now(),
+        leaseToken,
+      );
       return;
     }
     const essayText = submission.essay_text;
@@ -416,7 +514,13 @@ export class AiPracticeWorkerService implements OnModuleInit, OnModuleDestroy {
       promptPayload.writing_task_type,
     );
     if (criteria.length === 0) {
-      await this.repo.markAttemptFailed(this.db, attemptId, 'UNKNOWN_RUBRIC', this.clock.now());
+      await this.repo.markAttemptFailed(
+        this.db,
+        attemptId,
+        'UNKNOWN_RUBRIC',
+        this.clock.now(),
+        leaseToken,
+      );
       return;
     }
 
@@ -458,7 +562,20 @@ export class AiPracticeWorkerService implements OnModuleInit, OnModuleDestroy {
     } catch (error) {
       if (this.shuttingDown) return;
       const code = error instanceof AiProviderException ? error.code : 'AI_PROVIDER_ERROR';
-      await this.repo.markAttemptFailed(this.db, attemptId, code, this.clock.now());
+      const isTransient = code === 'AI_PROVIDER_ERROR' || code === 'AI_PROVIDER_TIMEOUT';
+      if (isTransient && claimed.retry_count < 2) {
+        const requeued = await this.repo.requeueAttemptForRetry(
+          this.db,
+          attemptId,
+          leaseToken,
+          code,
+        );
+        if (requeued) {
+          this.scheduleAttemptRetry(attemptId);
+          return;
+        }
+      }
+      await this.repo.markAttemptFailed(this.db, attemptId, code, this.clock.now(), leaseToken);
       return;
     }
 
@@ -470,6 +587,14 @@ export class AiPracticeWorkerService implements OnModuleInit, OnModuleDestroy {
       if (!lockedSession) return;
 
       const now = this.clock.now();
+      const consent = await this.repo.findAiConsent(tx, session.enrollment_id, 'share');
+      const consentAllowed = consent
+        ? consent.allowed
+        : this.providers.consentDefault() === 'allowed';
+      if (!consentAllowed) {
+        await this.repo.markAttemptFailed(tx, attemptId, 'AI_CONSENT_REQUIRED', now, leaseToken);
+        return;
+      }
       const updated = await this.repo.markAttemptSucceeded(tx, attemptId, {
         ai_feedback_payload: graded.data,
         criteria_evaluated: criteria.map((c) => c.criterion_code),
@@ -479,6 +604,7 @@ export class AiPracticeWorkerService implements OnModuleInit, OnModuleDestroy {
         provider_name: graded.provider,
         model_name: graded.model,
         completed_at: now,
+        lease_token: leaseToken,
       });
       if (!updated) return;
 

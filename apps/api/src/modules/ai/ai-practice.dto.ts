@@ -135,7 +135,7 @@ export const practiceRecommendationItemOutput = z
     writing_task_type: z.enum(WRITING_TASK_TYPES).nullable(),
     speaking_part_kind: z.enum(SPEAKING_PART_KINDS).nullable().optional(),
     runnable: z.boolean(),
-    availability_status: z.enum(['ready', 'ai_disabled', 'enrollment_closed']),
+    availability_status: z.enum(['ready', 'ai_disabled', 'consent_required', 'enrollment_closed']),
   })
   .strict();
 export type PracticeRecommendationItem = z.infer<typeof practiceRecommendationItemOutput>;
@@ -144,6 +144,8 @@ export const practiceRecommendationsOutput = z
   .object({
     enrollment_id: id,
     ai_enabled: z.boolean(),
+    ai_consent_allowed: z.boolean(),
+    ai_consent_version: z.number().int().nonnegative(),
     execution_mode: z.enum(AI_EXECUTION_MODES),
     audio_mode: z.enum(AUDIO_MODES),
     onboarding_status: z.enum(ONBOARDING_STATUSES),

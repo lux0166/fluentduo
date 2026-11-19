@@ -394,9 +394,41 @@ test('F1–F3: legacy lot block + verification, FIFO pro-rata refunds, holds, un
     'confirm',
     randomUUID(),
   );
+  // Replace the newly minted confirmed lot via migrator fixture to simulate a pre-0021 legacy backfill
+  // (guard_payment_credit_lot_update intentionally forbids downgrading confirmed_payment via UPDATE).
+  const removedLot = (
+    await ctx.fixtures.query<{
+      id: string;
+      enrollment_id: string;
+      total_units: number;
+      remaining_units: number;
+      held_units: number;
+      refunded_units: number;
+      amount_vnd: string;
+      created_at: Date;
+    }>(
+      `DELETE FROM payment_credit_lots
+       WHERE payment_id=$1
+       RETURNING id, enrollment_id, total_units, remaining_units, held_units, refunded_units, amount_vnd, created_at`,
+      [legacyPaymentId],
+    )
+  ).rows[0];
+  assert.ok(removedLot);
   await ctx.fixtures.query(
-    `UPDATE payment_credit_lots SET lot_source='legacy_unreconciled' WHERE payment_id=$1`,
-    [legacyPaymentId],
+    `INSERT INTO payment_credit_lots (
+       id, payment_id, enrollment_id, total_units, remaining_units, held_units, refunded_units, amount_vnd, lot_source, created_at
+     ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'legacy_unreconciled',$9)`,
+    [
+      removedLot.id,
+      legacyPaymentId,
+      removedLot.enrollment_id,
+      removedLot.total_units,
+      removedLot.remaining_units,
+      removedLot.held_units,
+      removedLot.refunded_units,
+      removedLot.amount_vnd,
+      removedLot.created_at,
+    ],
   );
 
   // Quote reports legacy_blocked=true; refund creation throws 409 LEGACY_LOT_RECONCILIATION_REQUIRED

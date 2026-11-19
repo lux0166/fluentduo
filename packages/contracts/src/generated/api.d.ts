@@ -1296,6 +1296,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/enrollments/{id}/ai-consent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["AiConsentController_get"];
+        put: operations["AiConsentController_update"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/ai-practice/recommendations": {
         parameters: {
             query?: never;
@@ -9043,6 +9059,7 @@ export interface operations {
                                     submission_id: string | null;
                                     submission_version: number | null;
                                     submission_reviewed: boolean | null;
+                                    consent_version?: number;
                                 };
                             };
                             output_payload: ({
@@ -9372,6 +9389,7 @@ export interface operations {
                                 submission_id: string | null;
                                 submission_version: number | null;
                                 submission_reviewed: boolean | null;
+                                consent_version?: number;
                             };
                         };
                         output_payload: ({
@@ -9627,6 +9645,7 @@ export interface operations {
                                 submission_id: string | null;
                                 submission_version: number | null;
                                 submission_reviewed: boolean | null;
+                                consent_version?: number;
                             };
                         };
                         output_payload: ({
@@ -9903,6 +9922,7 @@ export interface operations {
                                 submission_id: string | null;
                                 submission_version: number | null;
                                 submission_reviewed: boolean | null;
+                                consent_version?: number;
                             };
                         };
                         output_payload: ({
@@ -10233,6 +10253,7 @@ export interface operations {
                                     submission_id: string | null;
                                     submission_version: number | null;
                                     submission_reviewed: boolean | null;
+                                    consent_version?: number;
                                 };
                             };
                             output_payload: ({
@@ -10517,6 +10538,96 @@ export interface operations {
             503: components["responses"]["Problem"];
         };
     };
+    AiConsentController_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        enrollment_id: string;
+                        allowed: boolean;
+                        explicitly_set: boolean;
+                        version: number;
+                        /** @enum {string} */
+                        default_policy: "allowed" | "required";
+                        ai_enabled: boolean;
+                        /** Format: date-time */
+                        updated_at: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    AiConsentController_update: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    allowed: boolean;
+                    version: number;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        enrollment_id: string;
+                        allowed: boolean;
+                        explicitly_set: boolean;
+                        version: number;
+                        /** @enum {string} */
+                        default_policy: "allowed" | "required";
+                        ai_enabled: boolean;
+                        /** Format: date-time */
+                        updated_at: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
     AiPracticeController_recommendations: {
         parameters: {
             query: {
@@ -10537,6 +10648,8 @@ export interface operations {
                         /** Format: uuid */
                         enrollment_id: string;
                         ai_enabled: boolean;
+                        ai_consent_allowed: boolean;
+                        ai_consent_version: number;
                         /** @enum {string} */
                         execution_mode: "fixture" | "live" | "disabled";
                         /** @enum {string} */
@@ -10593,7 +10706,7 @@ export interface operations {
                             speaking_part_kind?: "part1_interview" | "part2_cue_card" | "part3_discussion" | "roleplay_scenario" | null;
                             runnable: boolean;
                             /** @enum {string} */
-                            availability_status: "ready" | "ai_disabled" | "enrollment_closed";
+                            availability_status: "ready" | "ai_disabled" | "consent_required" | "enrollment_closed";
                         }[];
                     };
                 };

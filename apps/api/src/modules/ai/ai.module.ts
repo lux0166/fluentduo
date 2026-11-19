@@ -6,10 +6,11 @@ import { AiWorkerService } from './application/ai-worker.service';
 import { AiPracticeRepository } from './infrastructure/ai-practice.repository';
 import { AiProviderRegistry } from './infrastructure/ai-provider';
 import { AiRepository } from './infrastructure/ai.repository';
+import { AiConsentController } from './presentation/ai-consent.controller';
 import { AiPracticeController } from './presentation/ai-practice.controller';
 import { AiController } from './presentation/ai.controller';
 
-export const AI_CONTROLLERS = [AiController, AiPracticeController];
+export const AI_CONTROLLERS = [AiController, AiConsentController, AiPracticeController];
 export const AI_PROVIDERS = [
   AiRepository,
   AiPracticeRepository,

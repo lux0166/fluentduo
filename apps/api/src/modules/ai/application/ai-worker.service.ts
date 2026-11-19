@@ -28,6 +28,7 @@ export class AiWorkerService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(AiWorkerService.name);
   private readonly inFlight = new Set<Promise<void>>();
   private readonly activeJobIds = new Set<string>();
+  private readonly retryTimers = new Set<ReturnType<typeof setTimeout>>();
   private recoveryTimer: ReturnType<typeof setTimeout> | undefined;
   private shuttingDown = false;
 
@@ -57,6 +58,10 @@ export class AiWorkerService implements OnModuleInit, OnModuleDestroy {
       clearTimeout(this.recoveryTimer);
       this.recoveryTimer = undefined;
     }
+    for (const timer of this.retryTimers) {
+      clearTimeout(timer);
+    }
+    this.retryTimers.clear();
     if (this.inFlight.size > 0) {
       await Promise.allSettled([...this.inFlight]);
     }
@@ -90,10 +95,23 @@ export class AiWorkerService implements OnModuleInit, OnModuleDestroy {
     return ids.length;
   }
 
+  private scheduleRetry(jobId: string): void {
+    if (this.shuttingDown) return;
+    const timer = setTimeout(() => {
+      this.retryTimers.delete(timer);
+      if (!this.shuttingDown) {
+        this.enqueue(jobId);
+      }
+    }, 25);
+    timer.unref();
+    this.retryTimers.add(timer);
+  }
+
   async processJob(jobId: string): Promise<void> {
     if (this.shuttingDown) return;
     const claimed = await this.repo.claimQueuedJob(this.db, jobId);
     if (!claimed || this.shuttingDown) return;
+    const { job, leaseToken } = claimed;
 
     const adapter = this.providers.resolveAdapter();
     if (!adapter) {
@@ -103,11 +121,12 @@ export class AiWorkerService implements OnModuleInit, OnModuleDestroy {
         'AI_DISABLED',
         safeProviderErrorMessage('AI_DISABLED'),
         ['running'],
+        leaseToken,
       );
       return;
     }
 
-    const parsedContext = sanitizedAiContextSchema.safeParse(claimed.input_payload);
+    const parsedContext = sanitizedAiContextSchema.safeParse(job.input_payload);
     if (!parsedContext.success) {
       await this.repo.markFailed(
         this.db,
@@ -115,6 +134,7 @@ export class AiWorkerService implements OnModuleInit, OnModuleDestroy {
         'AI_INVALID_OUTPUT',
         safeProviderErrorMessage('AI_INVALID_OUTPUT'),
         ['running'],
+        leaseToken,
       );
       return;
     }
@@ -127,6 +147,22 @@ export class AiWorkerService implements OnModuleInit, OnModuleDestroy {
         'INSUFFICIENT_TASK_CONTEXT',
         safeProviderErrorMessage('INSUFFICIENT_TASK_CONTEXT'),
         ['running'],
+        leaseToken,
+      );
+      return;
+    }
+
+    const preFreshness = await this.db.transaction((tx) =>
+      verifySourceFreshness(tx, this.repo, context, 'share', this.providers.consentDefault()),
+    );
+    if (!preFreshness.fresh) {
+      await this.repo.markStale(
+        this.db,
+        jobId,
+        ['running'],
+        preFreshness.reason,
+        leaseToken,
+        preFreshness.code ?? 'STALE_AI_SOURCE',
       );
       return;
     }
@@ -137,12 +173,33 @@ export class AiWorkerService implements OnModuleInit, OnModuleDestroy {
     } catch (error) {
       if (this.shuttingDown) return;
       const code = error instanceof AiProviderException ? error.code : 'AI_PROVIDER_ERROR';
-      await this.repo.markFailed(this.db, jobId, code, safeProviderErrorMessage(code), ['running']);
+      const isTransient = code === 'AI_PROVIDER_ERROR' || code === 'AI_PROVIDER_TIMEOUT';
+      if (isTransient && job.attempt_count < 2) {
+        const requeued = await this.repo.requeueJobForRetry(
+          this.db,
+          jobId,
+          leaseToken,
+          code,
+          safeProviderErrorMessage(code),
+        );
+        if (requeued) {
+          this.scheduleRetry(jobId);
+          return;
+        }
+      }
+      await this.repo.markFailed(
+        this.db,
+        jobId,
+        code,
+        safeProviderErrorMessage(code),
+        ['running'],
+        leaseToken,
+      );
       return;
     }
 
     if (this.shuttingDown) return;
-    const validated = validateAiStructuredOutput(claimed.task_kind, context, generated);
+    const validated = validateAiStructuredOutput(job.task_kind, context, generated);
     if (!validated.ok) {
       await this.repo.markFailed(
         this.db,
@@ -150,6 +207,7 @@ export class AiWorkerService implements OnModuleInit, OnModuleDestroy {
         validated.errorCode,
         safeProviderErrorMessage(validated.errorCode),
         ['running'],
+        leaseToken,
       );
       return;
     }
@@ -159,13 +217,33 @@ export class AiWorkerService implements OnModuleInit, OnModuleDestroy {
       const locked = await this.repo.findJob(tx, jobId, true);
       if (!locked || locked.status !== 'running') return;
 
-      const freshness = await verifySourceFreshness(tx, this.repo, context, 'share');
+      const freshness = await verifySourceFreshness(
+        tx,
+        this.repo,
+        context,
+        'share',
+        this.providers.consentDefault(),
+      );
       if (!freshness.fresh) {
-        await this.repo.markStale(tx, jobId, ['running'], freshness.reason);
+        await this.repo.markStale(
+          tx,
+          jobId,
+          ['running'],
+          freshness.reason,
+          leaseToken,
+          freshness.code ?? 'STALE_AI_SOURCE',
+        );
         return;
       }
 
-      await this.repo.markSucceeded(tx, jobId, adapter.provider, adapter.model, validated.data);
+      await this.repo.markSucceeded(
+        tx,
+        jobId,
+        adapter.provider,
+        adapter.model,
+        validated.data,
+        leaseToken,
+      );
     });
   }
 }

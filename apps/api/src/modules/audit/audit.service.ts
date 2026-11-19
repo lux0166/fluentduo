@@ -34,6 +34,8 @@ const METADATA_KEYS = new Set([
   'grading_mode',
   'leitner_box',
   'rating',
+  'allowed',
+  'stale_jobs_count',
 ]);
 function redactedMetadata(input: unknown): Record<string, string | number | boolean | null> {
   const output: Record<string, string | number | boolean | null> = {};

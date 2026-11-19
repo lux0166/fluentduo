@@ -1059,6 +1059,10 @@ export class AiProviderRegistry {
     return this.config.env.AI_ENABLED && this.config.env.AI_EXECUTION_MODE !== 'disabled';
   }
 
+  consentDefault(): 'allowed' | 'required' {
+    return this.config.env.AI_CONSENT_DEFAULT;
+  }
+
   resolveAdapter(): AiProviderAdapter | null {
     return selectAiAdapter(this.config, this.fetchFn ?? fetch);
   }

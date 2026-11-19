@@ -197,6 +197,8 @@ const DECISION_LABELS: Record<AiDecisionKind, string> = {
 const AI_ERRORS: Record<string, string> = {
   AI_DISABLED:
     'Trợ lý AI hiện đang tạm tắt. Giáo viên vẫn thao tác giao bài, sửa lộ trình và chấm bài thủ công bình thường.',
+  AI_CONSENT_REQUIRED:
+    'Học viên đang tắt quyền đồng thuận sử dụng AI cho hồ sơ này. Giáo viên vẫn có thể giao bài, sửa lộ trình và chấm bài thủ công bình thường.',
   AI_QUOTA_EXCEEDED:
     'Bạn đã dùng hết lượt gợi ý AI trong ngày hôm nay. Vui lòng thử lại vào ngày mai hoặc thao tác thủ công.',
   AI_JOB_ALREADY_ACTIVE:

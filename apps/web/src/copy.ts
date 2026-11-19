@@ -123,6 +123,8 @@ const errors: Record<string, string> = {
   INSUFFICIENT_REFUNDABLE_CREDITS: 'Số buổi khả dụng không đủ để tạo yêu cầu hoàn tiền.',
   PAYOUT_REFERENCE_EXISTS: 'Mã chi trả này đã được sử dụng cho một giao dịch hoàn tiền khác.',
   AI_DISABLED: 'Trợ lý AI hiện đang tạm tắt. Giáo viên vẫn thao tác thủ công bình thường.',
+  AI_CONSENT_REQUIRED:
+    'Hồ sơ học này đang tắt quyền đồng thuận sử dụng AI. Học viên cần bật lại đồng thuận AI trong mục Tự luyện AI trước khi tiếp tục.',
   AI_QUOTA_EXCEEDED:
     'Bạn đã dùng hết lượt gợi ý AI trong ngày hôm nay. Vui lòng thử lại vào ngày mai hoặc thao tác thủ công.',
   AI_JOB_ALREADY_ACTIVE:
