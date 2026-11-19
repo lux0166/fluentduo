@@ -6,6 +6,7 @@ import {
   planItemOutput,
   planOutput,
 } from '../../../bootstrap/output-schemas';
+import { SKILLS } from '../domain/learning-policy';
 import { goalRequirementOutput } from './rubric.contract';
 import { stageSummaryOutput } from './stage-progress.contract';
 
@@ -14,6 +15,25 @@ const contextPlanOutput = planOutput
     items: z.array(
       planItemOutput.extend({ goal_requirement: goalRequirementOutput.nullable() }).strict(),
     ),
+  })
+  .strict();
+
+export const recentPracticeSkillBreakdownOutput = z
+  .object({
+    skill: z.enum(SKILLS),
+    session_count: z.number().int().nonnegative(),
+    latest_band_estimate: z.number().min(0).max(100).nullable(),
+  })
+  .strict();
+
+export const recentPracticeSummaryOutput = z
+  .object({
+    total_sessions: z.number().int().nonnegative(),
+    completed_sessions: z.number().int().nonnegative(),
+    due_review_count: z.number().int().nonnegative(),
+    mastered_review_count: z.number().int().nonnegative(),
+    skill_breakdown: z.array(recentPracticeSkillBreakdownOutput),
+    recurring_error_categories: z.array(z.string()),
   })
   .strict();
 
@@ -42,5 +62,6 @@ export const teachingContextOutput = z
           .strict(),
       )
       .max(5),
+    recent_practice_summary: recentPracticeSummaryOutput,
   })
   .strict();

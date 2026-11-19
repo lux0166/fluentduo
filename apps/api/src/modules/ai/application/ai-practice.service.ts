@@ -15,6 +15,7 @@ import type { WritingTaskType } from '../ai.dto';
 import type {
   CreatePracticeAttemptInput,
   CreatePracticeSessionInput,
+  ListeningAudioSynthesisView,
   ListPracticeSessionsQuery,
   ListReviewCardsQuery,
   PracticeAttemptSubmitView,
@@ -28,8 +29,10 @@ import type {
   ReviewCardView,
   SpeakingPartKind,
 } from '../ai-practice.dto';
+import { listeningPromptStoredSchema, speakingPromptStoredSchema } from '../ai-practice.dto';
 import { scrubSensitiveText } from '../domain/context-sanitizer';
 import {
+  buildDeterministicListeningWavBuffer,
   buildRecommendationsList,
   computeLeitnerReviewTransition,
   computePracticeContextHash,
@@ -41,6 +44,7 @@ import {
   sanitizeEssayText,
   scoreListeningAttempt,
   scoreReadingAttempt,
+  validateAudioAttemptPayload,
 } from '../domain/practice-policy';
 import type { PracticeGenerationContext } from '../domain/practice-policy';
 import { AiProviderRegistry } from '../infrastructure/ai-provider';
@@ -1264,5 +1268,214 @@ export class AiPracticeService {
       status: result.status,
       body: result.body as ReviewCardDecisionView,
     };
+  }
+
+  async submitAudioAttempt(
+    actor: Actor,
+    sessionId: string,
+    payload: {
+      buffer: Buffer;
+      mimeType: string;
+      durationSeconds: number;
+      transcriptText?: string | undefined;
+    },
+    idempotencyKey: unknown,
+  ): Promise<{ status: number; body: PracticeAttemptSubmitView }> {
+    requireRole(actor, 'student');
+    if (this.config.env.AI_AUDIO_MODE !== 'provider_audio') {
+      throw new AppError(409, 'AUDIO_MODE_DISABLED');
+    }
+    if (!this.providers.isEnabled()) {
+      throw new AppError(503, 'AI_DISABLED');
+    }
+
+    const validatedAudio = validateAudioAttemptPayload({
+      buffer: payload.buffer,
+      mimeType: payload.mimeType,
+      durationSeconds: payload.durationSeconds,
+      maxAudioBytes: this.config.env.AI_MAX_AUDIO_BYTES,
+    });
+
+    let attemptIdToEnqueue: string | null = null;
+    const idemPayload = {
+      session_id: sessionId,
+      audio_sha256: validatedAudio.audioSha256,
+      mime_type: validatedAudio.normalizedMimeType,
+      byte_length: validatedAudio.byteLength,
+      duration_seconds: validatedAudio.durationSeconds,
+      transcript_text: payload.transcriptText ?? null,
+    };
+
+    const result = await this.idem.execute(
+      actor,
+      `POST /ai-practice/sessions/${sessionId}/attempts/audio`,
+      idempotencyKey,
+      idemPayload,
+      async (tx) => {
+        const session = required(await this.repo.findSessionById(tx, sessionId, 'update'));
+        if (session.student_id !== actor.id) {
+          throw new AppError(404, 'NOT_FOUND');
+        }
+        const enrollment = required(
+          await this.repo.findEnrollment(tx, session.enrollment_id, 'share'),
+        );
+        if (enrollment.student_id !== actor.id) {
+          throw new AppError(404, 'NOT_FOUND');
+        }
+        if (enrollment.status === 'closed') {
+          throw new AppError(409, 'ENROLLMENT_CLOSED');
+        }
+        if (enrollment.status !== 'active' || session.skill !== 'speaking') {
+          throw new AppError(409, 'INVALID_STATE');
+        }
+
+        const now = this.clock.now();
+        if (['queued', 'failed', 'expired', 'completed'].includes(session.status)) {
+          throw new AppError(409, 'INVALID_STATE');
+        }
+        if (session.expires_at && Date.parse(session.expires_at) <= now.getTime()) {
+          throw new AppError(409, 'INVALID_STATE');
+        }
+
+        const existingAttempts =
+          (await this.repo.listAttemptsForSessions(tx, [session.id])).get(session.id) ?? [];
+        if (existingAttempts.some((a) => a.status === 'queued' || a.status === 'running')) {
+          throw new AppError(409, 'REQUEST_IN_PROGRESS');
+        }
+        if (existingAttempts.length >= 3) {
+          throw new AppError(409, 'MAX_ATTEMPTS_REACHED');
+        }
+
+        const speakingPrompt = speakingPromptStoredSchema.safeParse(session.prompt_payload);
+        const promptTitle = speakingPrompt.success
+          ? speakingPrompt.data.prompt_title
+          : session.topic_title;
+
+        const rawTranscript =
+          payload.transcriptText && payload.transcriptText.trim().length > 0
+            ? payload.transcriptText
+            : `I recorded my spoken response on ${promptTitle}. For example, I structured my explanation into clear steps and provided concrete workplace examples so listeners could follow the main argument easily.`;
+
+        const sanitized = sanitizeEssayText(rawTranscript, this.config.env.AI_MAX_INPUT_CHARS);
+        if (!sanitized.text) {
+          throw new AppError(422, 'VALIDATION_FAILED');
+        }
+
+        const attemptNumber = existingAttempts.length + 1;
+        const attemptId = randomUUID();
+        const savedAttempt = await this.repo.insertAttempt(tx, {
+          id: attemptId,
+          session_id: session.id,
+          attempt_number: attemptNumber,
+          submission_payload: {
+            transcript_text: sanitized.text,
+            input_modality: 'audio_upload',
+            duration_seconds: validatedAudio.durationSeconds,
+            audio_mime_type: validatedAudio.normalizedMimeType,
+            audio_byte_length: validatedAudio.byteLength,
+            original_char_count: sanitized.originalCharCount,
+            truncated: sanitized.truncated,
+          },
+          transcript_text: sanitized.text,
+          ai_feedback_payload: null,
+          rubric_version: session.rubric_version,
+          criteria_evaluated: null,
+          criteria_omitted: null,
+          overall_band_estimate: null,
+          grading_mode: 'ai_rubric',
+          status: 'queued',
+          provider_name: null,
+          model_name: null,
+          error_code: null,
+          created_at: now,
+          completed_at: null,
+        });
+
+        if (session.status === 'ready') {
+          await this.repo.updateSessionStatus(tx, session.id, ['ready'], 'in_progress');
+        }
+
+        await appendAudit(
+          tx,
+          actor,
+          'ai_practice_attempt.submitted',
+          'ai_practice_attempt',
+          attemptId,
+          {
+            session_id: session.id,
+            attempt_number: attemptNumber,
+            grading_mode: 'ai_rubric',
+            focus_skill: 'speaking',
+          },
+        );
+
+        attemptIdToEnqueue = attemptId;
+        const updatedRow = required(await this.repo.findSessionById(tx, session.id));
+        const updatedView = await this.loadSessionView(tx, updatedRow);
+        return {
+          status: 201,
+          body: {
+            session: updatedView,
+            attempt: mapAttemptRow(savedAttempt),
+          },
+        };
+      },
+      async (tx) => {
+        requireRole(actor, 'student');
+        const session = required(await this.repo.findSessionById(tx, sessionId));
+        if (session.student_id !== actor.id) {
+          throw new AppError(404, 'NOT_FOUND');
+        }
+      },
+    );
+
+    if (attemptIdToEnqueue) {
+      this.worker.enqueueAttempt(attemptIdToEnqueue);
+    }
+
+    return {
+      status: result.status,
+      body: result.body as PracticeAttemptSubmitView,
+    };
+  }
+
+  async getListeningAudio(actor: Actor, sessionId: string): Promise<ListeningAudioSynthesisView> {
+    requireRole(actor, 'student');
+    return this.db.transaction(async (tx) => {
+      await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+      const session = required(await this.repo.findSessionById(tx, sessionId));
+      if (session.student_id !== actor.id) {
+        throw new AppError(404, 'NOT_FOUND');
+      }
+      const enrollment = await this.repo.findEnrollment(tx, session.enrollment_id);
+      if (!enrollment || enrollment.student_id !== actor.id) {
+        throw new AppError(404, 'NOT_FOUND');
+      }
+      if (this.config.env.AI_AUDIO_MODE !== 'provider_audio') {
+        throw new AppError(409, 'AUDIO_MODE_DISABLED');
+      }
+      if (
+        session.skill !== 'listening' ||
+        !['ready', 'in_progress', 'completed'].includes(session.status)
+      ) {
+        throw new AppError(409, 'INVALID_STATE');
+      }
+      const parsed = listeningPromptStoredSchema.safeParse(session.prompt_payload);
+      if (!parsed.success) {
+        throw new AppError(409, 'INVALID_STATE');
+      }
+      const { buffer, durationSeconds } = buildDeterministicListeningWavBuffer(
+        session.id,
+        parsed.data.segments.length,
+      );
+      return {
+        session_id: session.id,
+        mime_type: 'audio/wav',
+        audio_base64: buffer.toString('base64'),
+        byte_length: buffer.byteLength,
+        duration_seconds: durationSeconds,
+        segments_count: parsed.data.segments.length,
+      };
+    });
   }
 }

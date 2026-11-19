@@ -370,6 +370,7 @@ test('context exposes only published effective education records and read-only p
       'current_plan',
       'latest_assessment',
       'recent_lessons',
+      'recent_practice_summary',
     ].sort(),
   );
   for (const hidden of [

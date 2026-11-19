@@ -151,6 +151,12 @@ const errors: Record<string, string> = {
     'Phiên luyện tập này đã đạt tối đa 3 lần thử. Hãy tạo phiên luyện tập mới để tiếp tục.',
   RATE_LIMITED:
     'Bạn đã đạt giới hạn lượt tự luyện AI trong ngày hôm nay. Vui lòng quay lại vào ngày mai.',
+  AUDIO_MODE_DISABLED:
+    'Máy chủ hiện đang ở chế độ âm thanh trình duyệt (AI_AUDIO_MODE=browser_only).',
+  INVALID_AUDIO_FORMAT:
+    'Định dạng tệp âm thanh không hợp lệ. Vui lòng chọn tệp WebM, MP4, MP3, WAV hoặc OGG.',
+  AUDIO_DURATION_EXCEEDED: 'Thời lượng bản thu âm vượt quá giới hạn cho phép (tối đa 180 giây).',
+  PAYLOAD_TOO_LARGE: 'Dung lượng tệp âm thanh vượt quá giới hạn tối đa cho phép (5MB).',
 };
 
 export function errorCode(error: unknown) {

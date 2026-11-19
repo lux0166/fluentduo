@@ -16,10 +16,13 @@ import type { Response } from 'express';
 import { ApiInput, ApiOutput, ApiQueryInput, id, parse } from '../../../bootstrap/input';
 import { actorFrom } from '../../../shared/authorization/actor';
 import type { AuthRequest } from '../../../shared/authorization/actor';
+import { AppConfig } from '../../../shared/config/app-config';
 import { Idempotent } from '../../../shared/http/idempotent.decorator';
 import {
   createPracticeAttemptInput,
+  createPracticeAudioAttemptJsonInput,
   createPracticeSessionInput,
+  listeningAudioSynthesisOutput,
   listPracticeSessionsQuery,
   listReviewCardsQuery,
   practiceAttemptSubmitOutput,
@@ -32,12 +35,16 @@ import {
   reviewCardListOutput,
 } from '../ai-practice.dto';
 import { AiPracticeService } from '../application/ai-practice.service';
+import { parseAudioAttemptRequest } from '../infrastructure/audio-upload';
 
 @ApiTags('AI self-practice')
 @ApiCookieAuth()
 @Controller('ai-practice')
 export class AiPracticeController {
-  constructor(@Inject(AiPracticeService) private readonly practice: AiPracticeService) {}
+  constructor(
+    @Inject(AiPracticeService) private readonly practice: AiPracticeService,
+    @Inject(AppConfig) private readonly config: AppConfig,
+  ) {}
 
   @Get('recommendations')
   @ApiQueryInput(practiceRecommendationsQuery)
@@ -79,6 +86,12 @@ export class AiPracticeController {
     return this.practice.getSession(actorFrom(req), parse(id, sessionId));
   }
 
+  @Get('sessions/:id/audio')
+  @ApiOutput(listeningAudioSynthesisOutput)
+  getSessionAudio(@Req() req: AuthRequest, @Param('id') sessionId: string) {
+    return this.practice.getListeningAudio(actorFrom(req), parse(id, sessionId));
+  }
+
   @Post('sessions/:id/attempts')
   @Idempotent()
   @ApiInput(createPracticeAttemptInput)
@@ -94,6 +107,32 @@ export class AiPracticeController {
       actorFrom(req),
       parse(id, sessionId),
       parse(createPracticeAttemptInput, body),
+      key,
+    );
+    response.status(result.status);
+    return result.body;
+  }
+
+  @Post('sessions/:id/attempts/audio')
+  @Idempotent()
+  @ApiInput(createPracticeAudioAttemptJsonInput)
+  @ApiOutput(practiceAttemptSubmitOutput, 201)
+  async submitAudioAttempt(
+    @Req() req: AuthRequest,
+    @Param('id') sessionId: string,
+    @Headers('idempotency-key') key: unknown,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const parsedSessionId = parse(id, sessionId);
+    const payload = await parseAudioAttemptRequest(
+      req,
+      response,
+      this.config.env.AI_MAX_AUDIO_BYTES,
+    );
+    const result = await this.practice.submitAudioAttempt(
+      actorFrom(req),
+      parsedSessionId,
+      payload,
       key,
     );
     response.status(result.status);

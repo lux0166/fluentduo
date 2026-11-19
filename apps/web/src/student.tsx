@@ -1294,7 +1294,17 @@ function LessonDetail({ user }: { user: User }) {
       </section>
       <LessonAgendaPanel lesson={lesson} revision={lesson.version} />
       <ActivityGoals kind="lesson" id={lesson.id} revision={lesson.version} />
-      <LessonNotes key={id} lessonId={id} canEdit={false} revision={lesson.version} />
+      <LessonNotes
+        key={id}
+        lessonId={id}
+        canEdit={false}
+        revision={lesson.version}
+        studentEnrollmentId={
+          user.roles.includes('student') && user.id === lesson.student_id
+            ? lesson.enrollment_id
+            : undefined
+        }
+      />
       {(user.id === lesson.student_id || user.roles.includes('admin')) && (
         <LessonFeedback
           key={id + ':feedback'}

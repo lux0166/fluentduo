@@ -55,13 +55,98 @@ import type {
   WritingPromptStored,
 } from '../ai-practice.dto';
 import {
+  ALLOWED_AUDIO_MIMES,
   listeningPromptStoredSchema,
   readingPromptStoredSchema,
   speakingPromptStoredSchema,
   writingPromptStoredSchema,
 } from '../ai-practice.dto';
 
-export const PRACTICE_PROMPT_VERSION = 'p2.2-v1';
+export const PRACTICE_PROMPT_VERSION = 'p2.3-v1';
+
+const ALLOWED_AUDIO_MIME_SET = new Set<string>(ALLOWED_AUDIO_MIMES);
+
+export function normalizeAudioMimeType(rawMime: string): string {
+  const base = rawMime.split(';')[0]?.trim().toLowerCase() ?? '';
+  return base === 'audio/x-wav' ? 'audio/wav' : base;
+}
+
+export function validateAudioAttemptPayload(input: {
+  buffer: Buffer;
+  mimeType: string;
+  durationSeconds: number;
+  maxAudioBytes: number;
+}): {
+  normalizedMimeType: string;
+  byteLength: number;
+  durationSeconds: number;
+  audioSha256: string;
+} {
+  if (!Buffer.isBuffer(input.buffer) || input.buffer.byteLength === 0) {
+    throw new AppError(422, 'INVALID_AUDIO_FORMAT');
+  }
+  if (input.buffer.byteLength > input.maxAudioBytes) {
+    throw new AppError(413, 'PAYLOAD_TOO_LARGE');
+  }
+  const baseMime = input.mimeType.split(';')[0]?.trim().toLowerCase() ?? '';
+  if (!ALLOWED_AUDIO_MIME_SET.has(baseMime)) {
+    throw new AppError(422, 'INVALID_AUDIO_FORMAT');
+  }
+  if (
+    !Number.isFinite(input.durationSeconds) ||
+    input.durationSeconds < 1 ||
+    input.durationSeconds > 180
+  ) {
+    throw new AppError(422, 'AUDIO_DURATION_EXCEEDED');
+  }
+  return {
+    normalizedMimeType: normalizeAudioMimeType(input.mimeType),
+    byteLength: input.buffer.byteLength,
+    durationSeconds: Math.trunc(input.durationSeconds),
+    audioSha256: createHash('sha256').update(input.buffer).digest('hex'),
+  };
+}
+
+export function buildDeterministicListeningWavBuffer(
+  sessionId: string,
+  segmentsCount: number,
+): {
+  buffer: Buffer;
+  durationSeconds: number;
+} {
+  const safeSegments = Math.max(1, Math.min(12, Math.trunc(segmentsCount)));
+  const durationSeconds = safeSegments * 4;
+  const sampleRate = 8000;
+  const numSamples = 400; // compact 50ms deterministic PCM frame for fast transport
+  const dataSize = numSamples * 2;
+  const buffer = Buffer.alloc(44 + dataSize);
+
+  buffer.write('RIFF', 0, 'ascii');
+  buffer.writeUInt32LE(36 + dataSize, 4);
+  buffer.write('WAVE', 8, 'ascii');
+  buffer.write('fmt ', 12, 'ascii');
+  buffer.writeUInt32LE(16, 16); // PCM chunk size
+  buffer.writeUInt16LE(1, 20); // PCM format
+  buffer.writeUInt16LE(1, 22); // Mono
+  buffer.writeUInt32LE(sampleRate, 24);
+  buffer.writeUInt32LE(sampleRate * 2, 28); // Byte rate
+  buffer.writeUInt16LE(2, 32); // Block align
+  buffer.writeUInt16LE(16, 34); // Bits per sample
+  buffer.write('data', 36, 'ascii');
+  buffer.writeUInt32LE(dataSize, 40);
+
+  const seedHash = createHash('sha256').update(`wav:${sessionId}:${safeSegments}`).digest();
+  const freq = 320 + (seedHash[0] ?? 0);
+  for (let i = 0; i < numSamples; i++) {
+    const sample = Math.round(Math.sin((2 * Math.PI * freq * i) / sampleRate) * 4000);
+    buffer.writeInt16LE(sample, 44 + i * 2);
+  }
+
+  return {
+    buffer,
+    durationSeconds,
+  };
+}
 
 export const LEITNER_BOX_INTERVAL_DAYS: Record<number, number> = {
   1: 0,

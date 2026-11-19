@@ -27,17 +27,20 @@ test('student completes Listening session (transcript unlocked post-submit), Spe
   const contexts = await Promise.all([
     browser.newContext({ baseURL }),
     browser.newContext({ baseURL }),
+    browser.newContext({ baseURL }),
   ]);
-  const [adminCtx, studentCtx] = contexts;
-  if (!adminCtx || !studentCtx) {
-    throw new Error('Two browser contexts required');
+  const [adminCtx, teacherCtx, studentCtx] = contexts;
+  if (!adminCtx || !teacherCtx || !studentCtx) {
+    throw new Error('Three browser contexts required');
   }
 
   try {
     const admin = await adminCtx.newPage();
+    const teacher = await teacherCtx.newPage();
     const student = await studentCtx.newPage();
 
     await signIn(admin, accounts.admin);
+    await signIn(teacher, accounts.teacher);
     await signIn(student, accounts.student);
 
     // 1. Admin creates a flexible IELTS course & active enrollment (immediately ready for all 4 skills)
@@ -154,6 +157,102 @@ test('student completes Listening session (transcript unlocked post-submit), Spe
     await firstCard.getByRole('button', { name: 'Đã nhớ (Tăng hộp)', exact: true }).click();
     await expect(reviewDeck).toContainText('Hộp 1 → Hộp 2');
     await expect(firstCard).toContainText('Hộp 2/5');
+
+    // 5. Book & complete a lesson with structured error_items -> student uses LessonDetail CTA -> teacher sees recent_practice_summary in TeachingContext
+    const payRes = await write(admin, '/payment-records', {
+      enrollment_id: enrollment.id,
+      amount_vnd: 3200000,
+      credit_units: 8,
+      method: 'cash',
+      reference: 'PAY-LS-' + randomUUID().slice(0, 8),
+    });
+    expect(payRes.status()).toBe(201);
+    const payment = (await payRes.json()) as { id: string; version: number };
+    expect(
+      (
+        await write(admin, `/payment-records/${payment.id}/confirmations`, {
+          version: payment.version,
+          reason: 'Confirmed cash payment',
+        })
+      ).status(),
+    ).toBe(200);
+
+    const slotStart = now + 4 * 3_600_000;
+    const slotEnd = slotStart + 2 * 3_600_000;
+    const availRes = await write(teacher, '/teacher-availabilities', {
+      teacher_id: accounts.teacher.id,
+      starts_at: new Date(slotStart).toISOString(),
+      ends_at: new Date(slotEnd).toISOString(),
+    });
+    expect(availRes.status()).toBe(201);
+    const availability = (await availRes.json()) as { id: string };
+
+    const lessonRes = await write(student, '/lessons', {
+      enrollment_id: enrollment.id,
+      availability_id: availability.id,
+      starts_at: new Date(slotStart).toISOString(),
+    });
+    expect(lessonRes.status()).toBe(201);
+    const lesson = (await lessonRes.json()) as { id: string; version: number };
+
+    await clock(slotStart + 3_700_000);
+    expect(
+      (
+        await write(teacher, `/lessons/${lesson.id}/completions`, {
+          attendance: 'attended',
+          summary: 'Reviewed speaking fluency and workplace email phrasing',
+          version: lesson.version,
+        })
+      ).status(),
+    ).toBe(200);
+
+    expect(
+      (
+        await write(
+          teacher,
+          `/lessons/${lesson.id}/notes`,
+          {
+            version: 1,
+            summary: 'Reviewed speaking fluency and workplace email phrasing',
+            strengths: 'Good effort',
+            improvements: 'Avoid missing articles',
+            error_items: [
+              {
+                category: 'grammar',
+                learner_expression: 'I sent report yesterday',
+                corrected_expression: 'I sent the report yesterday',
+                explanation: 'Use definite article before specific countable noun.',
+              },
+            ],
+            takeaways: [
+              {
+                phrase: 'follow up on action items',
+                usage_note: 'Used when checking progress after a meeting.',
+              },
+            ],
+          },
+          'PUT',
+        )
+      ).status(),
+    ).toBe(200);
+
+    // Student visits LessonDetail (/student/lich-hoc/:id) and clicks contextual error-drill CTA
+    await student.goto(`/student/lich-hoc/${lesson.id}?ho-so=${enrollment.id}`);
+    const lessonCta = student.getByTestId('lesson-detail-ai-practice-cta');
+    await expect(lessonCta).toBeVisible();
+    await lessonCta
+      .getByRole('link', { name: 'Tự luyện lỗi buổi học với AI', exact: true })
+      .click();
+    await expect(student).toHaveURL(/\/student\/tu-luyen.*loi-buoi-hoc=/);
+
+    // Teacher opens /teacher/buoi-hoc/:id and inspects "Tóm tắt tự luyện AI của học viên" in TeachingContext
+    await teacher.goto(`/teacher/buoi-hoc/${lesson.id}`);
+    const practiceSummaryDetails = teacher.getByTestId('teaching-context-practice-summary');
+    await expect(practiceSummaryDetails).toBeVisible();
+    await practiceSummaryDetails.locator('summary').click();
+    await expect(practiceSummaryDetails).toContainText('Tổng số phiên tự luyện:');
+    await expect(practiceSummaryDetails).toContainText('Nghe:');
+    await expect(practiceSummaryDetails).toContainText('Nói:');
   } finally {
     await Promise.all(contexts.map((c) => c.close()));
   }

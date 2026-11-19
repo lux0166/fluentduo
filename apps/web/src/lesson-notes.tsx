@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router';
 import { request, timeoutSignal, useAction, useLoad } from './api';
 import type { Input, Output } from './api';
 import { errorCode } from './copy';
@@ -65,11 +66,33 @@ export async function getLessonNote(id: string, signal?: AbortSignal) {
 
 export function StructuredNoteDetails({
   note,
+  studentEnrollmentId,
 }: {
   note: Pick<LessonNote, 'error_items' | 'takeaways'>;
+  studentEnrollmentId?: string | undefined;
 }) {
+  const firstError = note.error_items[0];
+  const firstTakeaway = note.takeaways[0];
+  const practiceHref =
+    studentEnrollmentId && firstError
+      ? `/student/tu-luyen?ho-so=${encodeURIComponent(studentEnrollmentId)}&loi-buoi-hoc=${encodeURIComponent(firstError.id)}&ky-nang=${
+          firstError.category === 'pronunciation' || firstError.category === 'fluency'
+            ? 'speaking'
+            : 'writing'
+        }`
+      : studentEnrollmentId && firstTakeaway
+        ? `/student/tu-luyen?ho-so=${encodeURIComponent(studentEnrollmentId)}&ghi-nho=${encodeURIComponent(firstTakeaway.id)}&ky-nang=speaking`
+        : null;
+
   return (
     <>
+      {practiceHref && (
+        <div className="form-actions" data-testid="lesson-detail-ai-practice-cta">
+          <Link className="button secondary" to={practiceHref}>
+            Tự luyện lỗi buổi học với AI
+          </Link>
+        </div>
+      )}
       {note.error_items.length > 0 && (
         <div>
           <h3>Lỗi cần sửa</h3>
@@ -78,6 +101,18 @@ export function StructuredNoteDetails({
               <li key={item.id}>
                 <div className="lesson-structured-head">
                   <span className="pill">{errorCategoryLabels[item.category]}</span>
+                  {studentEnrollmentId && (
+                    <Link
+                      className="text-link"
+                      to={`/student/tu-luyen?ho-so=${encodeURIComponent(studentEnrollmentId)}&loi-buoi-hoc=${encodeURIComponent(item.id)}&ky-nang=${
+                        item.category === 'pronunciation' || item.category === 'fluency'
+                          ? 'speaking'
+                          : 'writing'
+                      }`}
+                    >
+                      Luyện sửa lỗi này với AI
+                    </Link>
+                  )}
                 </div>
                 <p>
                   <strong>Nói/viết chưa chuẩn:</strong> <span>{item.learner_expression}</span>
@@ -110,7 +145,13 @@ export function StructuredNoteDetails({
   );
 }
 
-function NoteContent({ note }: { note: LessonNote }) {
+function NoteContent({
+  note,
+  studentEnrollmentId,
+}: {
+  note: LessonNote;
+  studentEnrollmentId?: string | undefined;
+}) {
   return (
     <div className="lesson-note-content">
       {(['summary', 'strengths', 'improvements'] as const).map(
@@ -122,7 +163,7 @@ function NoteContent({ note }: { note: LessonNote }) {
             </div>
           ),
       )}
-      <StructuredNoteDetails note={note} />
+      <StructuredNoteDetails note={note} studentEnrollmentId={studentEnrollmentId} />
       <p className="muted lesson-note-time">
         Cập nhật {fullDay(note.updated_at)} · {timeLabel(note.updated_at)}
       </p>
@@ -134,10 +175,12 @@ export function LessonNotes({
   lessonId,
   canEdit,
   revision,
+  studentEnrollmentId,
 }: {
   lessonId: string;
   canEdit: boolean;
   revision: number;
+  studentEnrollmentId?: string | undefined;
 }) {
   const { result, reload } = useLoad(lessonId + ':' + revision, (signal) =>
     getLessonNote(lessonId, signal),
@@ -193,7 +236,7 @@ export function LessonNotes({
       ) : result.state !== 'ready' ? (
         <LoadState {...(result.state === 'error' && { message: result.message, retry: reload })} />
       ) : result.data ? (
-        <NoteContent note={result.data} />
+        <NoteContent note={result.data} studentEnrollmentId={studentEnrollmentId} />
       ) : (
         <Empty>Giáo viên chưa ghi nhận xét cho buổi học này.</Empty>
       )}

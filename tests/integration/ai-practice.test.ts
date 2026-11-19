@@ -9,10 +9,12 @@ import { AiPracticeRepository } from '../../apps/api/src/modules/ai/infrastructu
 import { AiProviderRegistry } from '../../apps/api/src/modules/ai/infrastructure/ai-provider';
 import { AssessmentsService } from '../../apps/api/src/modules/learning/application/assessments.service';
 import { PlansService } from '../../apps/api/src/modules/learning/application/plans.service';
+import { TeachingContextService } from '../../apps/api/src/modules/learning/application/teaching-context.service';
 import { AssessmentsRepository } from '../../apps/api/src/modules/learning/infrastructure/assessments.repository';
 import { PlansRepository } from '../../apps/api/src/modules/learning/infrastructure/plans.repository';
 import { RubricsRepository } from '../../apps/api/src/modules/learning/infrastructure/rubrics.repository';
 import { StageProgressRepository } from '../../apps/api/src/modules/learning/infrastructure/stage-progress.repository';
+import { TeachingContextRepository } from '../../apps/api/src/modules/learning/infrastructure/teaching-context.repository';
 import type { Actor, Role } from '../../apps/api/src/shared/authorization/actor';
 import { Clock } from '../../apps/api/src/shared/clock/clock';
 import { AppConfig } from '../../apps/api/src/shared/config/app-config';
@@ -75,6 +77,16 @@ function createHarness(
   const stageProgressRepo = new StageProgressRepository();
   const assessmentsRepo = new AssessmentsRepository();
   const rubricsRepo = new RubricsRepository();
+  const teachingContextRepo = new TeachingContextRepository();
+
+  const teachingContext = new TeachingContextService(
+    db,
+    clock,
+    teachingContextRepo,
+    plansRepo,
+    assessmentsRepo,
+    stageProgressRepo,
+  );
 
   const plans = new PlansService(
     db,
@@ -220,6 +232,7 @@ function createHarness(
     practiceWorker,
     plans,
     assessments,
+    teachingContext,
     createActor,
     seedEnrollment,
     seedLessonError,
@@ -981,5 +994,148 @@ test('Listening audio_script masking/reveal, Speaking Tier 1 3/4 partial rubric 
     assert.equal(offlineReviewed.body.interval_days, 1);
   } finally {
     await offlineHarness.close();
+  }
+
+  // 5. TeachingContext includes read-only recent_practice_summary for mentor without mutating official assessments
+  const contextForMentor = await harness.teachingContext.get(mentor, enrollmentId);
+  assert.equal(contextForMentor.recent_practice_summary.total_sessions, 2);
+  assert.ok(contextForMentor.recent_practice_summary.mastered_review_count >= 1);
+  assert.equal(contextForMentor.recent_practice_summary.skill_breakdown.length, 2);
+  const speakingSummary = contextForMentor.recent_practice_summary.skill_breakdown.find(
+    (s) => s.skill === 'speaking',
+  );
+  assert.ok(speakingSummary);
+  assert.equal(speakingSummary.session_count, 1);
+  assert.equal(speakingSummary.latest_band_estimate, speakGraded2.attempt.overall_band_estimate);
+  assert.ok(contextForMentor.recent_practice_summary.recurring_error_categories.length >= 1);
+});
+
+test('Tier 2 Server Audio (AI_AUDIO_MODE=provider_audio) enforces MIME/size/duration bounds, grades 4/4 Speaking criteria, and serves Listening WAV audio without script leak', async () => {
+  const mentor = await harness.createActor('teacher');
+  const student = await harness.createActor('student');
+  const enrollmentId = await harness.seedEnrollment({
+    mentorId: mentor.id,
+    studentId: student.id,
+    courseTitle: 'IELTS Audio Track',
+    onboardingPolicy: 'flexible',
+  });
+
+  const speakBrowserSession = await harness.practiceService.createSession(
+    student,
+    { enrollment_id: enrollmentId, skill: 'speaking', mode: 'skill_practice' },
+    randomUUID(),
+  );
+  const readyBrowserSpeak = await harness.waitForSessionReady(student, speakBrowserSession.body.id);
+
+  // In default browser_only mode, submitAudioAttempt and getListeningAudio reject with 409 AUDIO_MODE_DISABLED
+  await assert.rejects(
+    harness.practiceService.submitAudioAttempt(
+      student,
+      readyBrowserSpeak.id,
+      {
+        buffer: Buffer.from('fake-webm-audio'),
+        mimeType: 'audio/webm',
+        durationSeconds: 45,
+      },
+      randomUUID(),
+    ),
+    errCode('AUDIO_MODE_DISABLED'),
+  );
+
+  const audioHarness = createHarness({
+    AI_ENABLED: 'true',
+    AI_EXECUTION_MODE: 'fixture',
+    AI_AUDIO_MODE: 'provider_audio',
+    AI_MAX_AUDIO_BYTES: '102400',
+  });
+  try {
+    // 1. Validation rejections: > max bytes (413), bad MIME (422), > 180s duration (422)
+    await assert.rejects(
+      audioHarness.practiceService.submitAudioAttempt(
+        student,
+        readyBrowserSpeak.id,
+        {
+          buffer: Buffer.alloc(102401, 1),
+          mimeType: 'audio/webm',
+          durationSeconds: 60,
+        },
+        randomUUID(),
+      ),
+      errCode('PAYLOAD_TOO_LARGE'),
+    );
+
+    await assert.rejects(
+      audioHarness.practiceService.submitAudioAttempt(
+        student,
+        readyBrowserSpeak.id,
+        {
+          buffer: Buffer.from('not-an-audio-file'),
+          mimeType: 'text/plain',
+          durationSeconds: 60,
+        },
+        randomUUID(),
+      ),
+      errCode('INVALID_AUDIO_FORMAT'),
+    );
+
+    await assert.rejects(
+      audioHarness.practiceService.submitAudioAttempt(
+        student,
+        readyBrowserSpeak.id,
+        {
+          buffer: Buffer.from('valid-audio-bytes'),
+          mimeType: 'audio/ogg',
+          durationSeconds: 185,
+        },
+        randomUUID(),
+      ),
+      errCode('AUDIO_DURATION_EXCEEDED'),
+    );
+
+    // 2. Valid audio attempt grades all 4 Speaking criteria including pronunciation
+    const audioSub = await audioHarness.practiceService.submitAudioAttempt(
+      student,
+      readyBrowserSpeak.id,
+      {
+        buffer: Buffer.from('RIFF-simulated-webm-opus-voice-recording'),
+        mimeType: 'audio/webm;codecs=opus',
+        durationSeconds: 95,
+      },
+      randomUUID(),
+    );
+    assert.equal(audioSub.status, 201);
+    assert.equal(audioSub.body.attempt.grading_mode, 'ai_rubric');
+
+    const gradedAudio = await audioHarness.waitForAttemptTerminal(student, readyBrowserSpeak.id, 1);
+    assert.equal(gradedAudio.attempt.status, 'succeeded');
+    assert.equal(gradedAudio.attempt.grading_mode, 'ai_rubric');
+    assert.equal(gradedAudio.attempt.criteria_evaluated?.length, 4);
+    assert.ok(gradedAudio.attempt.criteria_evaluated?.includes('pronunciation'));
+    assert.deepEqual(gradedAudio.attempt.criteria_omitted, []);
+    if (gradedAudio.attempt.ai_feedback_payload?.kind === 'speaking_feedback') {
+      assert.equal(gradedAudio.attempt.ai_feedback_payload.pronunciation_evaluated, true);
+      assert.equal(gradedAudio.attempt.ai_feedback_payload.pronunciation_disclaimer, null);
+      assert.equal(gradedAudio.attempt.ai_feedback_payload.criterion_scores.length, 4);
+    }
+
+    // 3. Listening session audio synthesis returns valid WAV without leaking audio_script
+    const listenCreated = await audioHarness.practiceService.createSession(
+      student,
+      { enrollment_id: enrollmentId, skill: 'listening', mode: 'skill_practice' },
+      randomUUID(),
+    );
+    const readyListening = await audioHarness.waitForSessionReady(student, listenCreated.body.id);
+    const synthAudio = await audioHarness.practiceService.getListeningAudio(
+      student,
+      readyListening.id,
+    );
+    assert.equal(synthAudio.session_id, readyListening.id);
+    assert.equal(synthAudio.mime_type, 'audio/wav');
+    const wavBytes = Buffer.from(synthAudio.audio_base64, 'base64');
+    assert.equal(wavBytes.subarray(0, 4).toString('ascii'), 'RIFF');
+    assert.equal(wavBytes.subarray(8, 12).toString('ascii'), 'WAVE');
+    assert.ok(!JSON.stringify(synthAudio).includes('42 participants'));
+  } finally {
+    await audioHarness.close();
   }
 });

@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { SqlClient } from '../../../shared/database/database';
+import type { Skill } from '../domain/learning-policy';
 import { loadNoteAttachments } from './notes.repository';
 import type { LessonNote } from './notes.repository';
 
@@ -73,5 +74,79 @@ export class TeachingContextRepository {
         takeaways: takeaways.get(id) ?? [],
       },
     }));
+  }
+
+  async recentPracticeSummary(sql: SqlClient, enrollmentId: string, asOfIso: string) {
+    const sessionCounts = (
+      await sql.query<{ total_sessions: number; completed_sessions: number }>(
+        `SELECT
+           COUNT(*)::int AS total_sessions,
+           COUNT(*) FILTER (WHERE status='completed')::int AS completed_sessions
+         FROM ai_practice_sessions
+         WHERE enrollment_id=$1`,
+        [enrollmentId],
+      )
+    ).rows[0];
+
+    const cardCounts = (
+      await sql.query<{ due_review_count: number; mastered_review_count: number }>(
+        `SELECT
+           COUNT(*) FILTER (WHERE status='active' AND due_at<=$2::timestamptz)::int AS due_review_count,
+           COUNT(*) FILTER (WHERE status='mastered')::int AS mastered_review_count
+         FROM ai_practice_review_cards
+         WHERE enrollment_id=$1`,
+        [enrollmentId, asOfIso],
+      )
+    ).rows[0];
+
+    const skillRows = (
+      await sql.query<{
+        skill: Skill;
+        session_count: number;
+        latest_band_estimate: number | null;
+      }>(
+        `SELECT
+           s.skill,
+           COUNT(*)::int AS session_count,
+           (
+             SELECT a.overall_band_estimate::float8
+             FROM ai_practice_attempts a
+             JOIN ai_practice_sessions s2 ON s2.id=a.session_id
+             WHERE s2.enrollment_id=$1 AND s2.skill=s.skill AND a.status='succeeded' AND a.overall_band_estimate IS NOT NULL
+             ORDER BY a.completed_at DESC NULLS LAST, a.created_at DESC, a.attempt_number DESC, a.id DESC
+             LIMIT 1
+           ) AS latest_band_estimate
+         FROM ai_practice_sessions s
+         WHERE s.enrollment_id=$1
+         GROUP BY s.skill
+         ORDER BY s.skill ASC`,
+        [enrollmentId],
+      )
+    ).rows;
+
+    const categoryRows = (
+      await sql.query<{ category: string }>(
+        `SELECT category
+         FROM ai_practice_review_cards
+         WHERE enrollment_id=$1
+         GROUP BY category
+         ORDER BY COUNT(*) DESC, category ASC
+         LIMIT 4`,
+        [enrollmentId],
+      )
+    ).rows;
+
+    return {
+      total_sessions: sessionCounts?.total_sessions ?? 0,
+      completed_sessions: sessionCounts?.completed_sessions ?? 0,
+      due_review_count: cardCounts?.due_review_count ?? 0,
+      mastered_review_count: cardCounts?.mastered_review_count ?? 0,
+      skill_breakdown: skillRows.map((row) => ({
+        skill: row.skill,
+        session_count: row.session_count,
+        latest_band_estimate: row.latest_band_estimate,
+      })),
+      recurring_error_categories: categoryRows.map((row) => row.category),
+    };
   }
 }

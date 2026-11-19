@@ -72,6 +72,16 @@ export type PracticeAccess = (typeof PRACTICE_ACCESS_STATES)[number];
 export const AUDIO_MODES = ['browser_only', 'provider_audio'] as const;
 export type AudioMode = (typeof AUDIO_MODES)[number];
 
+export const ALLOWED_AUDIO_MIMES = [
+  'audio/webm',
+  'audio/mp4',
+  'audio/mpeg',
+  'audio/wav',
+  'audio/x-wav',
+  'audio/ogg',
+] as const;
+export type AllowedAudioMime = (typeof ALLOWED_AUDIO_MIMES)[number];
+
 export const PRACTICE_ERROR_CATEGORIES = [
   ...ERROR_CATEGORIES,
   'comprehension',
@@ -744,3 +754,27 @@ export const reviewCardDecisionOutput = z
   })
   .strict();
 export type ReviewCardDecisionView = z.infer<typeof reviewCardDecisionOutput>;
+
+export const createPracticeAudioAttemptJsonInput = z
+  .object({
+    audio_base64: z.string().trim().min(1).optional(),
+    audio_mime_type: z.string().trim().min(1).max(120).optional(),
+    duration_seconds: z.coerce.number().int().min(1).max(3600).optional(),
+    transcript_text: z.string().trim().min(1).max(50000).optional(),
+  })
+  .strict();
+export type CreatePracticeAudioAttemptJsonInput = z.infer<
+  typeof createPracticeAudioAttemptJsonInput
+>;
+
+export const listeningAudioSynthesisOutput = z
+  .object({
+    session_id: id,
+    mime_type: z.literal('audio/wav'),
+    audio_base64: z.string(),
+    byte_length: z.number().int().positive(),
+    duration_seconds: z.number().int().positive(),
+    segments_count: z.number().int().positive(),
+  })
+  .strict();
+export type ListeningAudioSynthesisView = z.infer<typeof listeningAudioSynthesisOutput>;

@@ -9,6 +9,7 @@ import {
 } from '../../apps/api/src/modules/ai/ai-practice.dto';
 import type { WritingPromptStored } from '../../apps/api/src/modules/ai/ai-practice.dto';
 import {
+  buildDeterministicListeningWavBuffer,
   buildFixturePracticePrompt,
   buildFixtureSpeakingAttemptFeedback,
   buildFixtureWritingAttemptFeedback,
@@ -25,6 +26,7 @@ import {
   scoreListeningAttempt,
   scoreReadingAttempt,
   splitSpeakingCriteriaForMode,
+  validateAudioAttemptPayload,
   validatePracticeSpeakingFeedbackOutput,
   validatePracticeWritingFeedbackOutput,
 } from '../../apps/api/src/modules/ai/domain/practice-policy';
@@ -795,4 +797,75 @@ test('computeLeitnerReviewTransition enforces deterministic 5-box intervals and 
   assert.equal(mastered.next_box, 5);
   assert.equal(mastered.interval_days, 14);
   assert.equal(mastered.status, 'mastered');
+});
+
+test('validateAudioAttemptPayload and buildDeterministicListeningWavBuffer enforce MIME, 5MB cap, <=180s duration, and RIFF/WAVE header', () => {
+  const sampleAudio = Buffer.from('RIFF-fake-audio-payload', 'utf8');
+  const valid = validateAudioAttemptPayload({
+    buffer: sampleAudio,
+    mimeType: 'audio/webm;codecs=opus',
+    durationSeconds: 95,
+    maxAudioBytes: 5_242_880,
+  });
+  assert.equal(valid.normalizedMimeType, 'audio/webm');
+  assert.equal(valid.byteLength, sampleAudio.byteLength);
+  assert.equal(valid.durationSeconds, 95);
+  assert.equal(valid.audioSha256.length, 64);
+
+  // Empty buffer -> 422 INVALID_AUDIO_FORMAT
+  assert.throws(
+    () =>
+      validateAudioAttemptPayload({
+        buffer: Buffer.alloc(0),
+        mimeType: 'audio/wav',
+        durationSeconds: 30,
+        maxAudioBytes: 5_242_880,
+      }),
+    (err: unknown) =>
+      err instanceof AppError && err.status === 422 && err.code === 'INVALID_AUDIO_FORMAT',
+  );
+
+  // Unsupported MIME -> 422 INVALID_AUDIO_FORMAT
+  assert.throws(
+    () =>
+      validateAudioAttemptPayload({
+        buffer: sampleAudio,
+        mimeType: 'application/pdf',
+        durationSeconds: 30,
+        maxAudioBytes: 5_242_880,
+      }),
+    (err: unknown) =>
+      err instanceof AppError && err.status === 422 && err.code === 'INVALID_AUDIO_FORMAT',
+  );
+
+  // Exceeds maxAudioBytes -> 413 PAYLOAD_TOO_LARGE
+  assert.throws(
+    () =>
+      validateAudioAttemptPayload({
+        buffer: Buffer.alloc(2049),
+        mimeType: 'audio/mp4',
+        durationSeconds: 30,
+        maxAudioBytes: 2048,
+      }),
+    (err: unknown) =>
+      err instanceof AppError && err.status === 413 && err.code === 'PAYLOAD_TOO_LARGE',
+  );
+
+  // Duration > 180s -> 422 AUDIO_DURATION_EXCEEDED
+  assert.throws(
+    () =>
+      validateAudioAttemptPayload({
+        buffer: sampleAudio,
+        mimeType: 'audio/mpeg',
+        durationSeconds: 181,
+        maxAudioBytes: 5_242_880,
+      }),
+    (err: unknown) =>
+      err instanceof AppError && err.status === 422 && err.code === 'AUDIO_DURATION_EXCEEDED',
+  );
+
+  const wav = buildDeterministicListeningWavBuffer(randomUUID(), 6);
+  assert.equal(wav.buffer.subarray(0, 4).toString('ascii'), 'RIFF');
+  assert.equal(wav.buffer.subarray(8, 12).toString('ascii'), 'WAVE');
+  assert.equal(wav.durationSeconds, 24);
 });
