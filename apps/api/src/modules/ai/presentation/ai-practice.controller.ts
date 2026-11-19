@@ -11,7 +11,7 @@ import {
   Req,
   Res,
 } from '@nestjs/common';
-import { ApiCookieAuth, ApiTags } from '@nestjs/swagger';
+import { ApiBody, ApiConsumes, ApiCookieAuth, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { ApiInput, ApiOutput, ApiQueryInput, id, parse } from '../../../bootstrap/input';
 import { actorFrom } from '../../../shared/authorization/actor';
@@ -20,7 +20,6 @@ import { AppConfig } from '../../../shared/config/app-config';
 import { Idempotent } from '../../../shared/http/idempotent.decorator';
 import {
   createPracticeAttemptInput,
-  createPracticeAudioAttemptJsonInput,
   createPracticeSessionInput,
   listeningAudioSynthesisOutput,
   listPracticeSessionsQuery,
@@ -115,7 +114,17 @@ export class AiPracticeController {
 
   @Post('sessions/:id/attempts/audio')
   @Idempotent()
-  @ApiInput(createPracticeAudioAttemptJsonInput)
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['audio'],
+      properties: {
+        audio: { type: 'string', format: 'binary' },
+        transcript_text: { type: 'string', maxLength: 50000 },
+      },
+    },
+  })
   @ApiOutput(practiceAttemptSubmitOutput, 201)
   async submitAudioAttempt(
     @Req() req: AuthRequest,
@@ -123,18 +132,16 @@ export class AiPracticeController {
     @Headers('idempotency-key') key: unknown,
     @Res({ passthrough: true }) response: Response,
   ) {
+    const actor = actorFrom(req);
     const parsedSessionId = parse(id, sessionId);
+    // Guard role, feature mode, and session ownership BEFORE buffering multipart audio in RAM
+    await this.practice.assertCanUploadAudioAttempt(actor, parsedSessionId);
     const payload = await parseAudioAttemptRequest(
       req,
       response,
       this.config.env.AI_MAX_AUDIO_BYTES,
     );
-    const result = await this.practice.submitAudioAttempt(
-      actorFrom(req),
-      parsedSessionId,
-      payload,
-      key,
-    );
+    const result = await this.practice.submitAudioAttempt(actor, parsedSessionId, payload, key);
     response.status(result.status);
     return result.body;
   }

@@ -9,7 +9,7 @@ import {
 } from '../../apps/api/src/modules/ai/ai-practice.dto';
 import type { WritingPromptStored } from '../../apps/api/src/modules/ai/ai-practice.dto';
 import {
-  buildDeterministicListeningWavBuffer,
+  buildFixtureListeningWavBuffer,
   buildFixturePracticePrompt,
   buildFixtureSpeakingAttemptFeedback,
   buildFixtureWritingAttemptFeedback,
@@ -19,6 +19,7 @@ import {
   buildRecommendationsList,
   computeLeitnerReviewTransition,
   computeWeakestSkills,
+  inspectAudioBuffer,
   maskPromptPayloadForLearner,
   PARTIAL_SPEAKING_PRONUNCIATION_DISCLAIMER,
   resolveAnalyticRubricVersion,
@@ -30,6 +31,7 @@ import {
   validatePracticeSpeakingFeedbackOutput,
   validatePracticeWritingFeedbackOutput,
 } from '../../apps/api/src/modules/ai/domain/practice-policy';
+import { wrapPcm16LeToWavBuffer } from '../../apps/api/src/modules/ai/domain/audio-inspector';
 import { escapePromptDelimiters } from '../../apps/api/src/modules/ai/domain/prompt-builder';
 import { INJECTION_CLAUSE_PATTERN } from '../../apps/api/src/modules/ai/infrastructure/ai-provider';
 
@@ -727,10 +729,126 @@ test('speaking Tier 1 (ai_partial_rubric) evaluates 3/4 criteria, omits pronunci
   assert.deepEqual(tier2Feedback.criteria_omitted, []);
 });
 
-test('computeLeitnerReviewTransition enforces deterministic 5-box intervals and mastery promotion', () => {
+function buildToneWav(durationSeconds: number, sampleRate = 8000, amplitude = 8000): Buffer {
+  const numSamples = Math.round(sampleRate * durationSeconds);
+  const pcm = Buffer.alloc(numSamples * 2);
+  for (let i = 0; i < numSamples; i += 1) {
+    const sample = Math.round(Math.sin((2 * Math.PI * 440 * i) / sampleRate) * amplitude);
+    pcm.writeInt16LE(sample, i * 2);
+  }
+  return wrapPcm16LeToWavBuffer(pcm, sampleRate, 1);
+}
+
+function ebmlVintSize(value: number): Buffer {
+  if (value < 0x7f) return Buffer.from([0x80 | value]);
+  return Buffer.from([0x40 | ((value >> 8) & 0x3f), value & 0xff]);
+}
+
+function ebmlEl(idBytes: number[], payload: Buffer): Buffer {
+  return Buffer.concat([Buffer.from(idBytes), ebmlVintSize(payload.byteLength), payload]);
+}
+
+function buildWebmWithInfoDuration(durationMs: number): Buffer {
+  const ebmlHeader = ebmlEl([0x1a, 0x45, 0xdf, 0xa3], ebmlEl([0x42, 0x82], Buffer.from('webm')));
+  const tsScalePayload = Buffer.alloc(4);
+  tsScalePayload.writeUInt32BE(1_000_000, 0);
+  const durPayload = Buffer.alloc(4);
+  durPayload.writeFloatBE(durationMs, 0);
+  const info = ebmlEl(
+    [0x15, 0x49, 0xa9, 0x66],
+    Buffer.concat([ebmlEl([0x2a, 0xd7, 0xb1], tsScalePayload), ebmlEl([0x44, 0x89], durPayload)]),
+  );
+  const segment = ebmlEl([0x18, 0x53, 0x80, 0x67], info);
+  return Buffer.concat([ebmlHeader, segment]);
+}
+
+function buildStreamingWebmWithClusters(clusterMs: number, blockRelMs: number): Buffer {
+  const ebmlHeader = ebmlEl([0x1a, 0x45, 0xdf, 0xa3], ebmlEl([0x42, 0x82], Buffer.from('webm')));
+  const tsBytes = Buffer.alloc(2);
+  tsBytes.writeUInt16BE(clusterMs, 0);
+  const simpleBlockPayload = Buffer.alloc(6);
+  simpleBlockPayload[0] = 0x81; // track 1 VINT
+  simpleBlockPayload.writeInt16BE(blockRelMs, 1);
+  const cluster = ebmlEl(
+    [0x1f, 0x43, 0xb6, 0x75],
+    Buffer.concat([ebmlEl([0xe7], tsBytes), ebmlEl([0xa3], simpleBlockPayload)]),
+  );
+  const segment = ebmlEl([0x18, 0x53, 0x80, 0x67], cluster);
+  return Buffer.concat([ebmlHeader, segment]);
+}
+
+function buildOggOpus(durationSeconds: number, preSkip = 312): Buffer {
+  const opusHead = Buffer.alloc(19);
+  opusHead.write('OpusHead', 0, 'ascii');
+  opusHead[8] = 1;
+  opusHead[9] = 1;
+  opusHead.writeUInt16LE(preSkip, 10);
+  opusHead.writeUInt32LE(48000, 12);
+
+  const page1 = Buffer.alloc(27 + 1 + opusHead.byteLength);
+  page1.write('OggS', 0, 'ascii');
+  page1[5] = 0x02; // BOS
+  page1.writeBigInt64LE(0n, 6);
+  page1[26] = 1;
+  page1[27] = opusHead.byteLength;
+  opusHead.copy(page1, 28);
+
+  const audioPacket = Buffer.from([0x78, 0x01, 0x02, 0x03]);
+  const page2 = Buffer.alloc(27 + 1 + audioPacket.byteLength);
+  page2.write('OggS', 0, 'ascii');
+  page2[5] = 0x04; // EOS
+  page2.writeBigInt64LE(BigInt(Math.round(durationSeconds * 48000) + preSkip), 6);
+  page2[26] = 1;
+  page2[27] = audioPacket.byteLength;
+  audioPacket.copy(page2, 28);
+
+  return Buffer.concat([page1, page2]);
+}
+
+function buildMp3Frames(frameCount: number): Buffer {
+  // MPEG1 Layer III, 128 kbps (index 9), 44100 Hz (index 0), no padding -> 417 bytes/frame, ~26.122ms/frame
+  const frameSize = 417;
+  const frames: Buffer[] = [];
+  for (let i = 0; i < frameCount; i += 1) {
+    const f = Buffer.alloc(frameSize);
+    f[0] = 0xff;
+    f[1] = 0xfb; // sync + MPEG1 + Layer III + no CRC
+    f[2] = 0x90; // 128kbps + 44100Hz + no padding
+    f[3] = 0x00;
+    frames.push(f);
+  }
+  return Buffer.concat(frames);
+}
+
+function buildMp4WithMvhd(durationSeconds: number, timescale = 1000): Buffer {
+  const ftyp = Buffer.alloc(16);
+  ftyp.writeUInt32BE(16, 0);
+  ftyp.write('ftyp', 4, 'ascii');
+  ftyp.write('M4A ', 8, 'ascii');
+
+  const mvhd = Buffer.alloc(32);
+  mvhd.writeUInt32BE(32, 0);
+  mvhd.write('mvhd', 4, 'ascii');
+  mvhd[8] = 0; // version 0
+  mvhd.writeUInt32BE(timescale, 20);
+  mvhd.writeUInt32BE(Math.round(durationSeconds * timescale), 24);
+
+  const moov = Buffer.alloc(8 + mvhd.byteLength);
+  moov.writeUInt32BE(moov.byteLength, 0);
+  moov.write('moov', 4, 'ascii');
+  mvhd.copy(moov, 8);
+
+  const mdat = Buffer.alloc(16);
+  mdat.writeUInt32BE(16, 0);
+  mdat.write('mdat', 4, 'ascii');
+
+  return Buffer.concat([ftyp, moov, mdat]);
+}
+
+test('computeLeitnerReviewTransition enforces deterministic 5-box intervals (1/3/7/14/30d), distinct easy (+2 boxes), and mastery promotion', () => {
   const now = new Date('2026-11-19T10:00:00Z');
 
-  // Box 1 -> good -> Box 2 (+1d)
+  // Box 1 -> good -> Box 2 (+3d)
   const step1 = computeLeitnerReviewTransition(
     { leitner_box: 1, repetitions: 0, lapses: 0 },
     'good',
@@ -738,10 +856,20 @@ test('computeLeitnerReviewTransition enforces deterministic 5-box intervals and 
   );
   assert.equal(step1.previous_box, 1);
   assert.equal(step1.next_box, 2);
-  assert.equal(step1.interval_days, 1);
+  assert.equal(step1.interval_days, 3);
   assert.equal(step1.status, 'active');
   assert.equal(step1.repetitions, 1);
   assert.equal(step1.lapses, 0);
+
+  // Box 1 -> easy -> skips +2 boxes to Box 3 (+7d), distinct from 'good'
+  const easyStep = computeLeitnerReviewTransition(
+    { leitner_box: 1, repetitions: 0, lapses: 0 },
+    'easy',
+    now,
+  );
+  assert.equal(easyStep.next_box, 3);
+  assert.equal(easyStep.interval_days, 7);
+  assert.equal(easyStep.status, 'active');
 
   // Box 2 -> again -> Box 1 (0d, lapses+1)
   const lapseStep = computeLeitnerReviewTransition(
@@ -763,14 +891,14 @@ test('computeLeitnerReviewTransition enforces deterministic 5-box intervals and 
   assert.equal(hardStep.next_box, 2);
   assert.equal(hardStep.interval_days, 1);
 
-  // Box 2 -> good -> Box 3 (+3d) -> Box 4 (+7d) -> Box 5 (+14d, active) -> Box 5 good (mastered)
+  // Box 2 -> good -> Box 3 (+7d) -> Box 4 (+14d) -> Box 5 (+30d, active) -> Box 5 good (mastered, +30d)
   const toBox3 = computeLeitnerReviewTransition(
     { leitner_box: 2, repetitions: 3, lapses: 1 },
     'good',
     now,
   );
   assert.equal(toBox3.next_box, 3);
-  assert.equal(toBox3.interval_days, 3);
+  assert.equal(toBox3.interval_days, 7);
 
   const toBox4 = computeLeitnerReviewTransition(
     { leitner_box: 3, repetitions: 4, lapses: 1 },
@@ -778,7 +906,7 @@ test('computeLeitnerReviewTransition enforces deterministic 5-box intervals and 
     now,
   );
   assert.equal(toBox4.next_box, 4);
-  assert.equal(toBox4.interval_days, 7);
+  assert.equal(toBox4.interval_days, 14);
 
   const toBox5 = computeLeitnerReviewTransition(
     { leitner_box: 4, repetitions: 5, lapses: 1 },
@@ -786,7 +914,7 @@ test('computeLeitnerReviewTransition enforces deterministic 5-box intervals and 
     now,
   );
   assert.equal(toBox5.next_box, 5);
-  assert.equal(toBox5.interval_days, 14);
+  assert.equal(toBox5.interval_days, 30);
   assert.equal(toBox5.status, 'active');
 
   const mastered = computeLeitnerReviewTransition(
@@ -795,77 +923,150 @@ test('computeLeitnerReviewTransition enforces deterministic 5-box intervals and 
     now,
   );
   assert.equal(mastered.next_box, 5);
-  assert.equal(mastered.interval_days, 14);
+  assert.equal(mastered.interval_days, 30);
   assert.equal(mastered.status, 'mastered');
 });
 
-test('validateAudioAttemptPayload and buildDeterministicListeningWavBuffer enforce MIME, 5MB cap, <=180s duration, and RIFF/WAVE header', () => {
-  const sampleAudio = Buffer.from('RIFF-fake-audio-payload', 'utf8');
-  const valid = validateAudioAttemptPayload({
-    buffer: sampleAudio,
-    mimeType: 'audio/webm;codecs=opus',
-    durationSeconds: 95,
+test('inspectAudioBuffer parses real container magic bytes & durations across WAV/WebM/OGG/MP3/MP4 and rejects spoofed MIME, silence, and >180s audio', () => {
+  // 1. Valid WAV (3s non-silent tone)
+  const validWav = buildToneWav(3);
+  const wavMeta = validateAudioAttemptPayload({
+    buffer: validWav,
+    mimeType: 'audio/x-wav',
     maxAudioBytes: 5_242_880,
   });
-  assert.equal(valid.normalizedMimeType, 'audio/webm');
-  assert.equal(valid.byteLength, sampleAudio.byteLength);
-  assert.equal(valid.durationSeconds, 95);
-  assert.equal(valid.audioSha256.length, 64);
+  assert.equal(wavMeta.normalizedMimeType, 'audio/wav');
+  assert.equal(wavMeta.durationSeconds, 3);
+  assert.ok((wavMeta.rmsAmplitude ?? 0) > 0.1);
+  assert.equal(wavMeta.audioSha256.length, 64);
 
-  // Empty buffer -> 422 INVALID_AUDIO_FORMAT
+  // 2. Silent WAV -> 422 AUDIO_SILENT
+  const silentWav = buildToneWav(2, 8000, 0);
+  assert.throws(
+    () =>
+      validateAudioAttemptPayload({
+        buffer: silentWav,
+        mimeType: 'audio/wav',
+        maxAudioBytes: 5_242_880,
+      }),
+    (err: unknown) => err instanceof AppError && err.status === 422 && err.code === 'AUDIO_SILENT',
+  );
+
+  // 3. Valid WebM with Info.Duration (42s) AND streaming MediaRecorder WebM with Cluster timestamps (15.5s)
+  const webmMeta = validateAudioAttemptPayload({
+    buffer: buildWebmWithInfoDuration(42_000),
+    mimeType: 'audio/webm;codecs=opus',
+    maxAudioBytes: 5_242_880,
+  });
+  assert.equal(webmMeta.normalizedMimeType, 'audio/webm');
+  assert.equal(webmMeta.durationSeconds, 42);
+
+  const streamingWebmMeta = validateAudioAttemptPayload({
+    buffer: buildStreamingWebmWithClusters(15_000, 500),
+    mimeType: 'audio/webm',
+    maxAudioBytes: 5_242_880,
+  });
+  assert.equal(streamingWebmMeta.normalizedMimeType, 'audio/webm');
+  assert.equal(streamingWebmMeta.durationSeconds, 16);
+
+  // 4. Valid Ogg Opus (25s), MP3 (~2s = 80 frames), MP4/M4A (30s)
+  const oggMeta = validateAudioAttemptPayload({
+    buffer: buildOggOpus(25),
+    mimeType: 'audio/ogg;codecs=opus',
+    maxAudioBytes: 5_242_880,
+  });
+  assert.equal(oggMeta.normalizedMimeType, 'audio/ogg');
+  assert.equal(oggMeta.durationSeconds, 25);
+
+  const mp3Meta = validateAudioAttemptPayload({
+    buffer: buildMp3Frames(80),
+    mimeType: 'audio/mpeg',
+    maxAudioBytes: 5_242_880,
+  });
+  assert.equal(mp3Meta.normalizedMimeType, 'audio/mpeg');
+  assert.equal(mp3Meta.durationSeconds, 2);
+
+  const mp4Meta = validateAudioAttemptPayload({
+    buffer: buildMp4WithMvhd(30),
+    mimeType: 'audio/mp4',
+    maxAudioBytes: 5_242_880,
+  });
+  assert.equal(mp4Meta.normalizedMimeType, 'audio/mp4');
+  assert.equal(mp4Meta.durationSeconds, 30);
+
+  // 5. Spoofed MIME / fake bytes rejected (text bytes labeled audio/webm, WAV bytes labeled audio/ogg)
+  assert.throws(
+    () =>
+      validateAudioAttemptPayload({
+        buffer: Buffer.from('not-really-webm-bytes', 'utf8'),
+        mimeType: 'audio/webm',
+        maxAudioBytes: 5_242_880,
+      }),
+    (err: unknown) =>
+      err instanceof AppError && err.status === 422 && err.code === 'INVALID_AUDIO_FORMAT',
+  );
+  assert.throws(
+    () =>
+      validateAudioAttemptPayload({
+        buffer: validWav,
+        mimeType: 'audio/ogg',
+        maxAudioBytes: 5_242_880,
+      }),
+    (err: unknown) =>
+      err instanceof AppError && err.status === 422 && err.code === 'INVALID_AUDIO_FORMAT',
+  );
+
+  // 6. Empty buffer -> 422 INVALID_AUDIO_FORMAT
   assert.throws(
     () =>
       validateAudioAttemptPayload({
         buffer: Buffer.alloc(0),
         mimeType: 'audio/wav',
-        durationSeconds: 30,
         maxAudioBytes: 5_242_880,
       }),
     (err: unknown) =>
       err instanceof AppError && err.status === 422 && err.code === 'INVALID_AUDIO_FORMAT',
   );
 
-  // Unsupported MIME -> 422 INVALID_AUDIO_FORMAT
+  // 7. Exceeds maxAudioBytes -> 413 PAYLOAD_TOO_LARGE
   assert.throws(
     () =>
       validateAudioAttemptPayload({
-        buffer: sampleAudio,
-        mimeType: 'application/pdf',
-        durationSeconds: 30,
-        maxAudioBytes: 5_242_880,
-      }),
-    (err: unknown) =>
-      err instanceof AppError && err.status === 422 && err.code === 'INVALID_AUDIO_FORMAT',
-  );
-
-  // Exceeds maxAudioBytes -> 413 PAYLOAD_TOO_LARGE
-  assert.throws(
-    () =>
-      validateAudioAttemptPayload({
-        buffer: Buffer.alloc(2049),
-        mimeType: 'audio/mp4',
-        durationSeconds: 30,
+        buffer: validWav,
+        mimeType: 'audio/wav',
         maxAudioBytes: 2048,
       }),
     (err: unknown) =>
       err instanceof AppError && err.status === 413 && err.code === 'PAYLOAD_TOO_LARGE',
   );
 
-  // Duration > 180s -> 422 AUDIO_DURATION_EXCEEDED
+  // 8. Real container duration > 180s -> 422 AUDIO_DURATION_EXCEEDED
   assert.throws(
     () =>
       validateAudioAttemptPayload({
-        buffer: sampleAudio,
-        mimeType: 'audio/mpeg',
-        durationSeconds: 181,
+        buffer: buildOggOpus(185),
+        mimeType: 'audio/ogg',
+        maxAudioBytes: 5_242_880,
+      }),
+    (err: unknown) =>
+      err instanceof AppError && err.status === 422 && err.code === 'AUDIO_DURATION_EXCEEDED',
+  );
+  assert.throws(
+    () =>
+      validateAudioAttemptPayload({
+        buffer: buildWebmWithInfoDuration(185_000),
+        mimeType: 'audio/webm',
         maxAudioBytes: 5_242_880,
       }),
     (err: unknown) =>
       err instanceof AppError && err.status === 422 && err.code === 'AUDIO_DURATION_EXCEEDED',
   );
 
-  const wav = buildDeterministicListeningWavBuffer(randomUUID(), 6);
+  // 9. Fixture Listening WAV duration truthfully matches its real WAV PCM header
+  const wav = buildFixtureListeningWavBuffer(randomUUID(), 6);
+  const parsedFixture = inspectAudioBuffer(wav.buffer, 'audio/wav', { maxBytes: 5_242_880 });
   assert.equal(wav.buffer.subarray(0, 4).toString('ascii'), 'RIFF');
   assert.equal(wav.buffer.subarray(8, 12).toString('ascii'), 'WAVE');
-  assert.equal(wav.durationSeconds, 24);
+  assert.equal(wav.durationSeconds, parsedFixture.durationSeconds);
+  assert.equal(wav.durationSeconds, 2);
 });

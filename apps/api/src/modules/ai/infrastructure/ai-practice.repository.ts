@@ -81,6 +81,25 @@ export interface PracticeAttemptRow {
   completed_at: string | null;
 }
 
+export interface PracticeAttemptAudioRow {
+  attempt_id: string;
+  mime_type: string;
+  audio_bytes: Buffer;
+  duration_seconds: number;
+  audio_sha256: string;
+  created_at: string;
+}
+
+export interface PracticeListeningAudioRow {
+  session_id: string;
+  mime_type: 'audio/wav';
+  audio_bytes: Buffer;
+  duration_seconds: number;
+  provider_name: AiProviderName;
+  model_name: string;
+  created_at: string;
+}
+
 export interface ReviewCardRow {
   id: string;
   enrollment_id: string;
@@ -1088,6 +1107,7 @@ export class AiPracticeRepository {
       provider_name: string;
       model_name: string;
       completed_at: Date;
+      transcript_text?: string | null;
     },
   ): Promise<boolean> {
     return (
@@ -1096,7 +1116,7 @@ export class AiPracticeRepository {
           `UPDATE ai_practice_attempts
            SET status='succeeded',ai_feedback_payload=$2::jsonb,criteria_evaluated=$3,criteria_omitted=$4,
                overall_band_estimate=$5,grading_mode=$6,provider_name=$7,model_name=$8,
-               error_code=NULL,completed_at=$9
+               error_code=NULL,completed_at=$9,transcript_text=COALESCE($10, transcript_text)
            WHERE id=$1 AND status='running'`,
           [
             attemptId,
@@ -1108,9 +1128,90 @@ export class AiPracticeRepository {
             data.provider_name,
             data.model_name,
             data.completed_at,
+            data.transcript_text ?? null,
           ],
         )
       ).rowCount === 1
+    );
+  }
+
+  async insertAttemptAudio(
+    sql: SqlClient,
+    data: {
+      attempt_id: string;
+      mime_type: string;
+      audio_bytes: Buffer;
+      duration_seconds: number;
+      audio_sha256: string;
+    },
+  ): Promise<void> {
+    await sql.query(
+      `INSERT INTO ai_practice_attempt_audio(attempt_id,mime_type,audio_bytes,duration_seconds,audio_sha256)
+       VALUES($1,$2,$3,$4,$5)
+       ON CONFLICT (attempt_id) DO NOTHING`,
+      [data.attempt_id, data.mime_type, data.audio_bytes, data.duration_seconds, data.audio_sha256],
+    );
+  }
+
+  async findAttemptAudio(
+    sql: SqlClient,
+    attemptId: string,
+  ): Promise<PracticeAttemptAudioRow | null> {
+    return (
+      (
+        await sql.query<PracticeAttemptAudioRow>(
+          `SELECT attempt_id,mime_type,audio_bytes,duration_seconds,audio_sha256,created_at::text
+           FROM ai_practice_attempt_audio
+           WHERE attempt_id=$1`,
+          [attemptId],
+        )
+      ).rows[0] ?? null
+    );
+  }
+
+  async deleteAttemptAudio(sql: SqlClient, attemptId: string): Promise<void> {
+    await sql.query(`DELETE FROM ai_practice_attempt_audio WHERE attempt_id=$1`, [attemptId]);
+  }
+
+  async findListeningAudio(
+    sql: SqlClient,
+    sessionId: string,
+  ): Promise<PracticeListeningAudioRow | null> {
+    return (
+      (
+        await sql.query<PracticeListeningAudioRow>(
+          `SELECT session_id,mime_type,audio_bytes,duration_seconds,provider_name,model_name,created_at::text
+           FROM ai_practice_listening_audio
+           WHERE session_id=$1`,
+          [sessionId],
+        )
+      ).rows[0] ?? null
+    );
+  }
+
+  async upsertListeningAudio(
+    sql: SqlClient,
+    data: {
+      session_id: string;
+      mime_type: 'audio/wav';
+      audio_bytes: Buffer;
+      duration_seconds: number;
+      provider_name: AiProviderName;
+      model_name: string;
+    },
+  ): Promise<void> {
+    await sql.query(
+      `INSERT INTO ai_practice_listening_audio(session_id,mime_type,audio_bytes,duration_seconds,provider_name,model_name)
+       VALUES($1,$2,$3,$4,$5,$6)
+       ON CONFLICT (session_id) DO NOTHING`,
+      [
+        data.session_id,
+        data.mime_type,
+        data.audio_bytes,
+        data.duration_seconds,
+        data.provider_name,
+        data.model_name,
+      ],
     );
   }
 

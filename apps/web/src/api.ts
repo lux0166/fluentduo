@@ -44,9 +44,10 @@ export class ApiError extends Error {
 }
 
 export const REQUEST_TIMEOUT_MS = 10_000;
+export const UPLOAD_TIMEOUT_MS = 30_000;
 
-export function timeoutSignal() {
-  return AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+export function timeoutSignal(ms = REQUEST_TIMEOUT_MS) {
+  return AbortSignal.timeout(ms);
 }
 
 let csrf: string | undefined;
@@ -92,6 +93,37 @@ export async function request<T>(path: string, options: Options = {}): Promise<T
     throw new ApiError(code, response.status, problem?.errors ?? []);
   }
   if (options.method && path === '/auth/password-changes') clearSessionToken();
+  return response.status === 204 ? (undefined as T) : ((await response.json()) as T);
+}
+
+export async function requestFormData<T>(
+  path: string,
+  formData: FormData,
+  options: { key?: string; signal?: AbortSignal } = {},
+): Promise<T> {
+  const headers = new Headers({ Accept: 'application/json, application/problem+json' });
+  headers.set('X-CSRF-Token', await sessionToken());
+  if (options.key) headers.set('Idempotency-Key', options.key);
+
+  const signal = options.signal ?? timeoutSignal(UPLOAD_TIMEOUT_MS);
+  const response = await fetch('/api/v1' + path, {
+    method: 'POST',
+    headers,
+    credentials: 'same-origin',
+    body: formData,
+    signal,
+  });
+  if (!response.ok) {
+    const problem: Partial<Problem> | null = await response.json().catch(() => null);
+    const code =
+      problem?.code ?? (response.status >= 500 ? 'SERVICE_UNAVAILABLE' : 'REQUEST_FAILED');
+    if (code === 'CSRF_FAILED') clearSessionToken();
+    if (code === 'UNAUTHENTICATED' && !signal.aborted) {
+      clearSessionToken();
+      window.dispatchEvent(new Event('fluentduo:expired'));
+    }
+    throw new ApiError(code, response.status, problem?.errors ?? []);
+  }
   return response.status === 204 ? (undefined as T) : ((await response.json()) as T);
 }
 
@@ -336,6 +368,20 @@ export function useAction() {
     return result;
   }
 
+  async function sendFormData<T>(
+    path: string,
+    formData: FormData,
+    fingerprint?: string,
+  ): Promise<T> {
+    if (!fingerprint) return requestFormData<T>(path, formData);
+    const keyToken = `form:${path}:${fingerprint}`;
+    const key = attempts.current.get(keyToken) ?? crypto.randomUUID();
+    attempts.current.set(keyToken, key);
+    const result = await requestFormData<T>(path, formData, { key });
+    attempts.current.delete(keyToken);
+    return result;
+  }
+
   async function run(operation: () => Promise<void>, onError = errorMessage) {
     if (active.current) return;
     active.current = true;
@@ -351,5 +397,5 @@ export function useAction() {
     }
   }
 
-  return { busy, error, run, send, clearError: () => setError('') };
+  return { busy, error, run, send, sendFormData, clearError: () => setError('') };
 }

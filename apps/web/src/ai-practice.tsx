@@ -658,11 +658,13 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
             ) : activeSession.skill === 'listening' ? (
               <PracticeListeningWorkspace
                 session={activeSession}
+                audioMode={result.data.recs.audio_mode}
                 onSessionUpdated={handleSessionUpdated}
               />
             ) : activeSession.skill === 'speaking' ? (
               <PracticeSpeakingWorkspace
                 session={activeSession}
+                audioMode={result.data.recs.audio_mode}
                 onSessionUpdated={handleSessionUpdated}
               />
             ) : activeSession.skill === 'reading' ? (

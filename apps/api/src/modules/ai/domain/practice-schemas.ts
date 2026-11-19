@@ -238,6 +238,24 @@ export function buildWritingFeedbackJsonSchema(): Record<string, unknown> {
   };
 }
 
-export function buildSpeakingFeedbackJsonSchema(): Record<string, unknown> {
-  return buildWritingFeedbackJsonSchema();
+export function buildSpeakingFeedbackJsonSchema(
+  includeAudioTranscription = false,
+): Record<string, unknown> {
+  const base = buildWritingFeedbackJsonSchema();
+  if (!includeAudioTranscription) {
+    return base;
+  }
+  const baseRequired = Array.isArray(base['required']) ? (base['required'] as string[]) : [];
+  const baseProps =
+    typeof base['properties'] === 'object' && base['properties'] !== null
+      ? (base['properties'] as Record<string, unknown>)
+      : {};
+  return {
+    ...base,
+    required: ['transcribed_text', ...baseRequired],
+    properties: {
+      transcribed_text: { type: 'string' },
+      ...baseProps,
+    },
+  };
 }

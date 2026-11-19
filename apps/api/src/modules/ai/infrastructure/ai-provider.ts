@@ -6,6 +6,11 @@ import type {
   SanitizedAiContext,
   WritingTaskType,
 } from '../ai.dto';
+import {
+  buildFixtureListeningWavBuffer,
+  inspectAudioBuffer,
+  wrapPcm16LeToWavBuffer,
+} from '../domain/audio-inspector';
 import { hasMissingTaskContext } from '../domain/context-sanitizer';
 import {
   computeAggregatedWritingScores,
@@ -408,12 +413,27 @@ export interface AiUsageMetrics {
   latency_ms: number;
 }
 
+export interface AiAudioInput {
+  mimeType: string;
+  dataBase64: string;
+  durationSeconds: number;
+}
+
 export interface StructuredJsonTransportParams {
   system: string;
   user: string;
   schemaName: string;
   jsonSchema: Record<string, unknown>;
   temperature?: number;
+  audioInput?: AiAudioInput;
+}
+
+export interface ListeningAudioSynthesisResult {
+  buffer: Buffer;
+  mimeType: 'audio/wav';
+  durationSeconds: number;
+  provider: AiProviderName;
+  model: string;
 }
 
 export interface StructuredJsonRequest<TOutput> extends StructuredJsonTransportParams {
@@ -454,6 +474,29 @@ export async function executeOpenAiStructuredJson(params: {
 }): Promise<{ parsedContent: unknown; usage: AiUsageMetrics }> {
   const endpoint = assertHttpsEndpoint(params.apiUrl);
   const startedAt = Date.now();
+
+  let userContent: unknown = params.prompt.user;
+  if (params.prompt.audioInput) {
+    const audioMime = params.prompt.audioInput.mimeType.toLowerCase();
+    const format = audioMime === 'audio/wav' ? 'wav' : audioMime === 'audio/mpeg' ? 'mp3' : null;
+    if (!format) {
+      throw new AiProviderException(
+        'AI_PROVIDER_ERROR',
+        `OpenAI input_audio only supports audio/wav or audio/mpeg (received ${audioMime}); use gemini_rest for WebM/OGG/MP4`,
+      );
+    }
+    userContent = [
+      { type: 'text', text: params.prompt.user },
+      {
+        type: 'input_audio',
+        input_audio: {
+          data: params.prompt.audioInput.dataBase64,
+          format,
+        },
+      },
+    ];
+  }
+
   let response: Response;
   try {
     response = await params.fetchFn(endpoint.href, {
@@ -467,7 +510,7 @@ export async function executeOpenAiStructuredJson(params: {
         temperature: params.prompt.temperature ?? 0.2,
         messages: [
           { role: 'system', content: params.prompt.system },
-          { role: 'user', content: params.prompt.user },
+          { role: 'user', content: userContent },
         ],
         response_format: {
           type: 'json_schema',
@@ -563,6 +606,16 @@ export async function executeGeminiStructuredJson(params: {
     base.origin,
   );
   const startedAt = Date.now();
+  const userParts: Array<Record<string, unknown>> = [{ text: params.prompt.user }];
+  if (params.prompt.audioInput) {
+    userParts.push({
+      inlineData: {
+        mimeType: params.prompt.audioInput.mimeType,
+        data: params.prompt.audioInput.dataBase64,
+      },
+    });
+  }
+
   let response: Response;
   try {
     response = await params.fetchFn(endpoint.href, {
@@ -573,7 +626,7 @@ export async function executeGeminiStructuredJson(params: {
       },
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: params.prompt.system }] },
-        contents: [{ role: 'user', parts: [{ text: params.prompt.user }] }],
+        contents: [{ role: 'user', parts: userParts }],
         generationConfig: {
           temperature: params.prompt.temperature ?? 0.2,
           responseMimeType: 'application/json',
@@ -653,6 +706,216 @@ export async function executeGeminiStructuredJson(params: {
       latency_ms: latencyMs,
     },
   };
+}
+
+function formatListeningScriptForTts(
+  segments: ReadonlyArray<{ speaker_label: string; text: string }>,
+  fallbackScript: string,
+): string {
+  if (segments.length === 0) {
+    return fallbackScript.trim();
+  }
+  return segments
+    .map((seg) => `${seg.speaker_label}: ${seg.text}`)
+    .join('\n')
+    .slice(0, 8000);
+}
+
+export async function executeGeminiTtsAudio(params: {
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+  voiceName: string;
+  scriptText: string;
+  timeoutMs: number;
+  fetchFn: FetchLike;
+}): Promise<{ buffer: Buffer; durationSeconds: number }> {
+  const base = assertHttpsEndpoint(params.baseUrl);
+  const endpoint = new URL(
+    `/v1beta/models/${encodeURIComponent(params.model)}:generateContent`,
+    base.origin,
+  );
+  let response: Response;
+  try {
+    response = await params.fetchFn(endpoint.href, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': params.apiKey,
+      },
+      body: JSON.stringify({
+        contents: [
+          {
+            role: 'user',
+            parts: [
+              {
+                text: `Read the following English listening passage clearly and naturally at a moderate exam pace:\n\n${params.scriptText}`,
+              },
+            ],
+          },
+        ],
+        generationConfig: {
+          responseModalities: ['AUDIO'],
+          speechConfig: {
+            voiceConfig: {
+              prebuiltVoiceConfig: {
+                voiceName: params.voiceName,
+              },
+            },
+          },
+        },
+      }),
+      signal: AbortSignal.timeout(params.timeoutMs),
+    });
+  } catch (error) {
+    if (isAbortOrTimeoutError(error)) {
+      throw new AiProviderException('AI_PROVIDER_TIMEOUT', 'Live Gemini TTS request timed out');
+    }
+    throw new AiProviderException('AI_PROVIDER_ERROR', 'Live Gemini TTS network request failed');
+  }
+
+  if (!response.ok) {
+    throw new AiProviderException(
+      'AI_PROVIDER_ERROR',
+      `Live Gemini TTS returned HTTP ${response.status}`,
+    );
+  }
+
+  let body: unknown;
+  try {
+    body = await response.json();
+  } catch {
+    throw new AiProviderException('AI_INVALID_OUTPUT', 'Live Gemini TTS returned invalid JSON');
+  }
+
+  const record = typeof body === 'object' && body !== null ? (body as Record<string, unknown>) : {};
+  const candidates = Array.isArray(record['candidates']) ? record['candidates'] : [];
+  const firstCandidate =
+    candidates[0] && typeof candidates[0] === 'object'
+      ? (candidates[0] as Record<string, unknown>)
+      : null;
+  const content =
+    firstCandidate &&
+    typeof firstCandidate['content'] === 'object' &&
+    firstCandidate['content'] !== null
+      ? (firstCandidate['content'] as Record<string, unknown>)
+      : null;
+  const parts = content && Array.isArray(content['parts']) ? content['parts'] : [];
+
+  let inlineData: Record<string, unknown> | null = null;
+  for (const part of parts) {
+    if (part && typeof part === 'object') {
+      const candidateInline = Reflect.get(part, 'inlineData');
+      if (candidateInline && typeof candidateInline === 'object') {
+        inlineData = candidateInline as Record<string, unknown>;
+        break;
+      }
+    }
+  }
+
+  const rawData = typeof inlineData?.['data'] === 'string' ? inlineData['data'] : '';
+  const rawMime =
+    typeof inlineData?.['mimeType'] === 'string' ? inlineData['mimeType'].toLowerCase() : '';
+  if (!rawData) {
+    throw new AiProviderException('AI_INVALID_OUTPUT', 'Live Gemini TTS response lacked audio');
+  }
+
+  const decoded = Buffer.from(rawData, 'base64');
+  if (decoded.byteLength === 0) {
+    throw new AiProviderException('AI_INVALID_OUTPUT', 'Live Gemini TTS returned empty audio');
+  }
+
+  let wavBuffer: Buffer;
+  if (rawMime.startsWith('audio/wav') || rawMime.startsWith('audio/x-wav')) {
+    wavBuffer = decoded;
+  } else if (rawMime.startsWith('audio/l16') || rawMime.startsWith('audio/pcm') || rawMime === '') {
+    const rateMatch = /rate=(\d+)/.exec(rawMime);
+    const sampleRate = rateMatch?.[1] ? Number(rateMatch[1]) : 24000;
+    wavBuffer = wrapPcm16LeToWavBuffer(decoded, Number.isFinite(sampleRate) ? sampleRate : 24000);
+  } else {
+    throw new AiProviderException(
+      'AI_INVALID_OUTPUT',
+      `Live Gemini TTS returned unsupported audio MIME: ${rawMime}`,
+    );
+  }
+
+  try {
+    const inspected = inspectAudioBuffer(wavBuffer, 'audio/wav', {
+      maxBytes: 20_971_520,
+      maxDurationSeconds: 600,
+      minDurationSeconds: 0.5,
+      rejectSilentWav: true,
+    });
+    return { buffer: wavBuffer, durationSeconds: inspected.durationSeconds };
+  } catch {
+    throw new AiProviderException(
+      'AI_INVALID_OUTPUT',
+      'Live Gemini TTS produced invalid or silent WAV output',
+    );
+  }
+}
+
+export async function executeOpenAiTtsAudio(params: {
+  ttsApiUrl: string;
+  apiKey: string;
+  model: string;
+  voice: string;
+  scriptText: string;
+  timeoutMs: number;
+  fetchFn: FetchLike;
+}): Promise<{ buffer: Buffer; durationSeconds: number }> {
+  const endpoint = assertHttpsEndpoint(params.ttsApiUrl);
+  let response: Response;
+  try {
+    response = await params.fetchFn(endpoint.href, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${params.apiKey}`,
+      },
+      body: JSON.stringify({
+        model: params.model,
+        voice: params.voice,
+        input: params.scriptText,
+        response_format: 'wav',
+      }),
+      signal: AbortSignal.timeout(params.timeoutMs),
+    });
+  } catch (error) {
+    if (isAbortOrTimeoutError(error)) {
+      throw new AiProviderException('AI_PROVIDER_TIMEOUT', 'Live OpenAI TTS request timed out');
+    }
+    throw new AiProviderException('AI_PROVIDER_ERROR', 'Live OpenAI TTS network request failed');
+  }
+
+  if (!response.ok) {
+    throw new AiProviderException(
+      'AI_PROVIDER_ERROR',
+      `Live OpenAI TTS returned HTTP ${response.status}`,
+    );
+  }
+
+  let wavBuffer: Buffer;
+  try {
+    wavBuffer = Buffer.from(await response.arrayBuffer());
+  } catch {
+    throw new AiProviderException('AI_INVALID_OUTPUT', 'Live OpenAI TTS failed reading audio body');
+  }
+
+  try {
+    const inspected = inspectAudioBuffer(wavBuffer, 'audio/wav', {
+      maxBytes: 20_971_520,
+      maxDurationSeconds: 600,
+      minDurationSeconds: 0.5,
+      rejectSilentWav: true,
+    });
+    return { buffer: wavBuffer, durationSeconds: inspected.durationSeconds };
+  } catch {
+    throw new AiProviderException(
+      'AI_INVALID_OUTPUT',
+      'Live OpenAI TTS produced invalid or silent WAV output',
+    );
+  }
 }
 
 export class LiveOpenAiCompatibleAdapter implements AiProviderAdapter {
@@ -868,6 +1131,91 @@ export class AiProviderRegistry {
       provider,
       model,
       usage,
+    };
+  }
+
+  async synthesizeListeningAudio(params: {
+    sessionId: string;
+    audioScript: string;
+    segments: ReadonlyArray<{ speaker_label: string; text: string }>;
+  }): Promise<ListeningAudioSynthesisResult> {
+    if (!this.isEnabled()) {
+      throw new AiProviderException('AI_DISABLED', 'AI execution is disabled');
+    }
+
+    const mode = this.config.env.AI_EXECUTION_MODE;
+    if (mode === 'fixture') {
+      const { buffer, durationSeconds } = buildFixtureListeningWavBuffer(
+        params.sessionId,
+        params.segments.length,
+      );
+      return {
+        buffer,
+        mimeType: 'audio/wav',
+        durationSeconds,
+        provider: 'deterministic_fixture',
+        model: this.config.env.AI_MODEL,
+      };
+    }
+
+    const provider = this.config.env.AI_PROVIDER;
+    if (provider === 'deterministic_fixture') {
+      throw new AiProviderException(
+        'AI_PROVIDER_ERROR',
+        'Live AI execution mode cannot use deterministic_fixture provider for TTS',
+      );
+    }
+    const apiKey = this.config.env.AI_API_KEY;
+    if (!apiKey) {
+      throw new AiProviderException('AI_PROVIDER_ERROR', 'Missing AI_API_KEY for live TTS');
+    }
+
+    const scriptText = formatListeningScriptForTts(params.segments, params.audioScript);
+    const fetchImpl = this.fetchFn ?? fetch;
+
+    if (provider === 'gemini_rest') {
+      const ttsModel = this.config.env.AI_TTS_MODEL ?? 'gemini-2.5-flash-preview-tts';
+      const voiceName = this.config.env.AI_TTS_VOICE ?? 'Kore';
+      const synthesized = await executeGeminiTtsAudio({
+        baseUrl: this.config.env.AI_API_URL ?? 'https://generativelanguage.googleapis.com',
+        apiKey,
+        model: ttsModel,
+        voiceName,
+        scriptText,
+        timeoutMs: this.config.env.AI_TIMEOUT_MS,
+        fetchFn: fetchImpl,
+      });
+      return {
+        buffer: synthesized.buffer,
+        mimeType: 'audio/wav',
+        durationSeconds: synthesized.durationSeconds,
+        provider,
+        model: ttsModel,
+      };
+    }
+
+    const ttsModel = this.config.env.AI_TTS_MODEL ?? 'gpt-4o-mini-tts';
+    const voice = this.config.env.AI_TTS_VOICE ?? 'alloy';
+    const defaultOpenAiTtsUrl = this.config.env.AI_API_URL
+      ? new URL('/v1/audio/speech', new URL(this.config.env.AI_API_URL).origin).href
+      : 'https://api.openai.com/v1/audio/speech';
+    const ttsApiUrl = this.config.env.AI_TTS_API_URL ?? defaultOpenAiTtsUrl;
+
+    const synthesized = await executeOpenAiTtsAudio({
+      ttsApiUrl,
+      apiKey,
+      model: ttsModel,
+      voice,
+      scriptText,
+      timeoutMs: this.config.env.AI_TIMEOUT_MS,
+      fetchFn: fetchImpl,
+    });
+    return {
+      buffer: synthesized.buffer,
+      mimeType: 'audio/wav',
+      durationSeconds: synthesized.durationSeconds,
+      provider,
+      model: ttsModel,
     };
   }
 

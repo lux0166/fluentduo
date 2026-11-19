@@ -154,9 +154,12 @@ const errors: Record<string, string> = {
   AUDIO_MODE_DISABLED:
     'Máy chủ hiện đang ở chế độ âm thanh trình duyệt (AI_AUDIO_MODE=browser_only).',
   INVALID_AUDIO_FORMAT:
-    'Định dạng tệp âm thanh không hợp lệ. Vui lòng chọn tệp WebM, MP4, MP3, WAV hoặc OGG.',
+    'Định dạng tệp âm thanh không hợp lệ hoặc tệp bị lỗi. Vui lòng chọn tệp WAV, WebM, OGG, MP3 hoặc MP4 hợp lệ.',
+  AUDIO_SILENT:
+    'Bản thu âm không có tín hiệu âm thanh (im lặng). Vui lòng kiểm tra micro và thu lại.',
   AUDIO_DURATION_EXCEEDED: 'Thời lượng bản thu âm vượt quá giới hạn cho phép (tối đa 180 giây).',
   PAYLOAD_TOO_LARGE: 'Dung lượng tệp âm thanh vượt quá giới hạn tối đa cho phép (5MB).',
+  UNSUPPORTED_MEDIA_TYPE: 'Yêu cầu tải lên tệp âm thanh cần định dạng multipart/form-data.',
 };
 
 export function errorCode(error: unknown) {

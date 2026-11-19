@@ -73,6 +73,14 @@ const envSchema = z
     AI_MAX_INPUT_CHARS: z.coerce.number().int().min(500).max(50000).default(12000),
     AI_MAX_AUDIO_BYTES: z.coerce.number().int().min(102400).max(20971520).default(5242880),
     AI_AUDIO_MODE: z.enum(['browser_only', 'provider_audio']).default('browser_only'),
+    AI_TTS_MODEL: emptyToUndefined(z.string().trim().min(1).max(120).optional()),
+    AI_TTS_VOICE: emptyToUndefined(z.string().trim().min(1).max(60).optional()),
+    AI_TTS_API_URL: emptyToUndefined(
+      z
+        .url()
+        .refine((value) => new URL(value).protocol === 'https:', 'HTTPS URL required')
+        .optional(),
+    ),
     AI_TIMEOUT_MS: z.coerce.number().int().min(1000).max(60000).default(8000),
   })
   .superRefine((data, ctx) => {

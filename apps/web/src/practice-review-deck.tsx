@@ -246,6 +246,14 @@ export function PracticeReviewDeck({
                             <IconCheck size={16} aria-hidden="true" />
                             <span>Đã nhớ (Tăng hộp)</span>
                           </button>
+                          <button
+                            type="button"
+                            className="button secondary"
+                            disabled={reviewAction.busy}
+                            onClick={() => submitReview(card, 'easy')}
+                          >
+                            <span>Rất nhớ (+2 hộp)</span>
+                          </button>
                         </div>
                       )}
                     </div>

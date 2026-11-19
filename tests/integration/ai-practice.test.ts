@@ -5,8 +5,11 @@ import { after, before, test } from 'node:test';
 import { Pool } from 'pg';
 import { AiPracticeWorkerService } from '../../apps/api/src/modules/ai/application/ai-practice-worker.service';
 import { AiPracticeService } from '../../apps/api/src/modules/ai/application/ai-practice.service';
+import { wrapPcm16LeToWavBuffer } from '../../apps/api/src/modules/ai/domain/audio-inspector';
 import { AiPracticeRepository } from '../../apps/api/src/modules/ai/infrastructure/ai-practice.repository';
 import { AiProviderRegistry } from '../../apps/api/src/modules/ai/infrastructure/ai-provider';
+import { parseAudioAttemptRequest } from '../../apps/api/src/modules/ai/infrastructure/audio-upload';
+import type { Request, Response } from 'express';
 import { AssessmentsService } from '../../apps/api/src/modules/learning/application/assessments.service';
 import { PlansService } from '../../apps/api/src/modules/learning/application/plans.service';
 import { TeachingContextService } from '../../apps/api/src/modules/learning/application/teaching-context.service';
@@ -260,15 +263,17 @@ after(async () => {
   if (harness) await harness.close();
 });
 
-test('0023 schema creates 62 public tables including the 3 ai_practice tables', async () => {
+test('0024 schema creates 64 public tables including ai_practice audio and review tables', async () => {
   const res = await harness.fixtures.query<{ table_name: string }>(
     `SELECT table_name FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE' ORDER BY table_name`,
   );
   const names = res.rows.map((r) => r.table_name);
   assert.ok(names.includes('ai_practice_sessions'));
   assert.ok(names.includes('ai_practice_attempts'));
+  assert.ok(names.includes('ai_practice_attempt_audio'));
+  assert.ok(names.includes('ai_practice_listening_audio'));
   assert.ok(names.includes('ai_practice_review_cards'));
-  assert.equal(names.length, 62);
+  assert.equal(names.length, 64);
 });
 
 test('warmup gate, RBAC, Reading masking/completion reveal, IELTS rubric fallback, and 3-attempt Writing revision lifecycle', async () => {
@@ -930,7 +935,7 @@ test('Listening audio_script masking/reveal, Speaking Tier 1 3/4 partial rubric 
     errCode('NOT_FOUND'),
   );
 
-  // Review Box 1 -> good -> Box 2 -> again -> Box 1 -> good (2) -> good (3) -> good (4) -> good (5) -> good (mastered)
+  // Review Box 1 -> good -> Box 2 (+3d) -> again -> Box 1 -> good (2) -> good (3) -> good (4) -> good (5) -> good (mastered, +30d)
   const r1 = await harness.practiceService.reviewCard(
     student,
     targetCard.id,
@@ -939,7 +944,7 @@ test('Listening audio_script masking/reveal, Speaking Tier 1 3/4 partial rubric 
   );
   assert.equal(r1.body.previous_box, 1);
   assert.equal(r1.body.next_box, 2);
-  assert.equal(r1.body.interval_days, 1);
+  assert.equal(r1.body.interval_days, 3);
 
   const rLapse = await harness.practiceService.reviewCard(
     student,
@@ -1010,7 +1015,46 @@ test('Listening audio_script masking/reveal, Speaking Tier 1 3/4 partial rubric 
   assert.ok(contextForMentor.recent_practice_summary.recurring_error_categories.length >= 1);
 });
 
-test('Tier 2 Server Audio (AI_AUDIO_MODE=provider_audio) enforces MIME/size/duration bounds, grades 4/4 Speaking criteria, and serves Listening WAV audio without script leak', async () => {
+function buildIntegrationToneWav(
+  durationSeconds: number,
+  sampleRate = 8000,
+  amplitude = 8000,
+): Buffer {
+  const numSamples = Math.round(sampleRate * durationSeconds);
+  const pcm = Buffer.alloc(numSamples * 2);
+  for (let i = 0; i < numSamples; i += 1) {
+    const sample = Math.round(Math.sin((2 * Math.PI * 440 * i) / sampleRate) * amplitude);
+    pcm.writeInt16LE(sample, i * 2);
+  }
+  return wrapPcm16LeToWavBuffer(pcm, sampleRate, 1);
+}
+
+function buildIntegrationOggOpus(durationSeconds: number, preSkip = 312): Buffer {
+  const opusHead = Buffer.alloc(19);
+  opusHead.write('OpusHead', 0, 'ascii');
+  opusHead[8] = 1;
+  opusHead[9] = 1;
+  opusHead.writeUInt16LE(preSkip, 10);
+  opusHead.writeUInt32LE(48000, 12);
+  const page1 = Buffer.alloc(27 + 1 + opusHead.byteLength);
+  page1.write('OggS', 0, 'ascii');
+  page1[5] = 0x02;
+  page1.writeBigInt64LE(0n, 6);
+  page1[26] = 1;
+  page1[27] = opusHead.byteLength;
+  opusHead.copy(page1, 28);
+  const audioPacket = Buffer.from([0x78, 0x01, 0x02, 0x03]);
+  const page2 = Buffer.alloc(27 + 1 + audioPacket.byteLength);
+  page2.write('OggS', 0, 'ascii');
+  page2[5] = 0x04;
+  page2.writeBigInt64LE(BigInt(Math.round(durationSeconds * 48000) + preSkip), 6);
+  page2[26] = 1;
+  page2[27] = audioPacket.byteLength;
+  audioPacket.copy(page2, 28);
+  return Buffer.concat([page1, page2]);
+}
+
+test('Tier 2 Server Audio (AI_AUDIO_MODE=provider_audio) enforces pre-upload RBAC, real container/silence/duration checks, live Gemini multimodal audio + TTS synthesis & cache', async () => {
   const mentor = await harness.createActor('teacher');
   const student = await harness.createActor('student');
   const enrollmentId = await harness.seedEnrollment({
@@ -1027,20 +1071,30 @@ test('Tier 2 Server Audio (AI_AUDIO_MODE=provider_audio) enforces MIME/size/dura
   );
   const readyBrowserSpeak = await harness.waitForSessionReady(student, speakBrowserSession.body.id);
 
-  // In default browser_only mode, submitAudioAttempt and getListeningAudio reject with 409 AUDIO_MODE_DISABLED
+  // M1/M2: In default browser_only mode, assertCanUploadAudioAttempt & submitAudioAttempt reject BEFORE reading body
   await assert.rejects(
-    harness.practiceService.submitAudioAttempt(
-      student,
-      readyBrowserSpeak.id,
-      {
-        buffer: Buffer.from('fake-webm-audio'),
-        mimeType: 'audio/webm',
-        durationSeconds: 45,
-      },
-      randomUUID(),
-    ),
+    harness.practiceService.assertCanUploadAudioAttempt(student, readyBrowserSpeak.id),
     errCode('AUDIO_MODE_DISABLED'),
   );
+  await assert.rejects(
+    harness.practiceService.assertCanUploadAudioAttempt(mentor, readyBrowserSpeak.id),
+    errCode('FORBIDDEN'),
+  );
+  // M2: Non-multipart JSON requests are rejected with 415 UNSUPPORTED_MEDIA_TYPE
+  await assert.rejects(
+    parseAudioAttemptRequest(
+      { headers: { 'content-type': 'application/json' }, body: {} } as unknown as Request,
+      {} as Response,
+      102400,
+    ),
+    (err: unknown) =>
+      err instanceof AppError && err.status === 415 && err.code === 'UNSUPPORTED_MEDIA_TYPE',
+  );
+
+  // 1. Validation & fixture audio flow
+  const validWav = buildIntegrationToneWav(3);
+  const silentWav = buildIntegrationToneWav(2, 8000, 0);
+  const overlongOgg = buildIntegrationOggOpus(185);
 
   const audioHarness = createHarness({
     AI_ENABLED: 'true',
@@ -1049,15 +1103,21 @@ test('Tier 2 Server Audio (AI_AUDIO_MODE=provider_audio) enforces MIME/size/dura
     AI_MAX_AUDIO_BYTES: '102400',
   });
   try {
-    // 1. Validation rejections: > max bytes (413), bad MIME (422), > 180s duration (422)
+    // M1: Teacher rejected on pre-upload check even in provider_audio mode
+    await assert.rejects(
+      audioHarness.practiceService.assertCanUploadAudioAttempt(mentor, readyBrowserSpeak.id),
+      errCode('FORBIDDEN'),
+    );
+    await audioHarness.practiceService.assertCanUploadAudioAttempt(student, readyBrowserSpeak.id);
+
+    // Real binary rejections: > max bytes (413), spoofed MIME (422), silent WAV (422 AUDIO_SILENT), >180s real container duration (422)
     await assert.rejects(
       audioHarness.practiceService.submitAudioAttempt(
         student,
         readyBrowserSpeak.id,
         {
           buffer: Buffer.alloc(102401, 1),
-          mimeType: 'audio/webm',
-          durationSeconds: 60,
+          mimeType: 'audio/wav',
         },
         randomUUID(),
       ),
@@ -1070,8 +1130,7 @@ test('Tier 2 Server Audio (AI_AUDIO_MODE=provider_audio) enforces MIME/size/dura
         readyBrowserSpeak.id,
         {
           buffer: Buffer.from('not-an-audio-file'),
-          mimeType: 'text/plain',
-          durationSeconds: 60,
+          mimeType: 'audio/webm',
         },
         randomUUID(),
       ),
@@ -1083,28 +1142,40 @@ test('Tier 2 Server Audio (AI_AUDIO_MODE=provider_audio) enforces MIME/size/dura
         student,
         readyBrowserSpeak.id,
         {
-          buffer: Buffer.from('valid-audio-bytes'),
+          buffer: silentWav,
+          mimeType: 'audio/wav',
+        },
+        randomUUID(),
+      ),
+      errCode('AUDIO_SILENT'),
+    );
+
+    await assert.rejects(
+      audioHarness.practiceService.submitAudioAttempt(
+        student,
+        readyBrowserSpeak.id,
+        {
+          buffer: overlongOgg,
           mimeType: 'audio/ogg',
-          durationSeconds: 185,
         },
         randomUUID(),
       ),
       errCode('AUDIO_DURATION_EXCEEDED'),
     );
 
-    // 2. Valid audio attempt grades all 4 Speaking criteria including pronunciation
+    // Valid WAV upload without client transcript stores null (never fabricates a fake essay) and deletes ephemeral audio after grading
     const audioSub = await audioHarness.practiceService.submitAudioAttempt(
       student,
       readyBrowserSpeak.id,
       {
-        buffer: Buffer.from('RIFF-simulated-webm-opus-voice-recording'),
-        mimeType: 'audio/webm;codecs=opus',
-        durationSeconds: 95,
+        buffer: validWav,
+        mimeType: 'audio/wav',
       },
       randomUUID(),
     );
     assert.equal(audioSub.status, 201);
     assert.equal(audioSub.body.attempt.grading_mode, 'ai_rubric');
+    assert.equal(audioSub.body.attempt.transcript_text, null);
 
     const gradedAudio = await audioHarness.waitForAttemptTerminal(student, readyBrowserSpeak.id, 1);
     assert.equal(gradedAudio.attempt.status, 'succeeded');
@@ -1112,13 +1183,14 @@ test('Tier 2 Server Audio (AI_AUDIO_MODE=provider_audio) enforces MIME/size/dura
     assert.equal(gradedAudio.attempt.criteria_evaluated?.length, 4);
     assert.ok(gradedAudio.attempt.criteria_evaluated?.includes('pronunciation'));
     assert.deepEqual(gradedAudio.attempt.criteria_omitted, []);
-    if (gradedAudio.attempt.ai_feedback_payload?.kind === 'speaking_feedback') {
-      assert.equal(gradedAudio.attempt.ai_feedback_payload.pronunciation_evaluated, true);
-      assert.equal(gradedAudio.attempt.ai_feedback_payload.pronunciation_disclaimer, null);
-      assert.equal(gradedAudio.attempt.ai_feedback_payload.criterion_scores.length, 4);
-    }
+    // Ephemeral audio row must be scrubbed immediately upon completion
+    const remainingAudio = await harness.fixtures.query<{ count: string }>(
+      `SELECT COUNT(*)::text AS count FROM ai_practice_attempt_audio WHERE attempt_id=$1`,
+      [gradedAudio.attempt.id],
+    );
+    assert.equal(Number(remainingAudio.rows[0]?.count ?? 0), 0);
 
-    // 3. Listening session audio synthesis returns valid WAV without leaking audio_script
+    // Fixture Listening audio returns real 2s WAV whose duration matches its actual header
     const listenCreated = await audioHarness.practiceService.createSession(
       student,
       { enrollment_id: enrollmentId, skill: 'listening', mode: 'skill_practice' },
@@ -1131,11 +1203,219 @@ test('Tier 2 Server Audio (AI_AUDIO_MODE=provider_audio) enforces MIME/size/dura
     );
     assert.equal(synthAudio.session_id, readyListening.id);
     assert.equal(synthAudio.mime_type, 'audio/wav');
+    assert.equal(synthAudio.provider_name, 'deterministic_fixture');
+    assert.equal(synthAudio.duration_seconds, 2);
     const wavBytes = Buffer.from(synthAudio.audio_base64, 'base64');
     assert.equal(wavBytes.subarray(0, 4).toString('ascii'), 'RIFF');
     assert.equal(wavBytes.subarray(8, 12).toString('ascii'), 'WAVE');
     assert.ok(!JSON.stringify(synthAudio).includes('42 participants'));
   } finally {
     await audioHarness.close();
+  }
+
+  // 2. Live Gemini Multimodal Audio Grading + Live Gemini TTS Synthesis & DB Cache + Fail-Closed verification
+  const capturedRequests: Array<{ url: string; body: Record<string, unknown> }> = [];
+  const spokenVerbatim =
+    'I practice spoken English every morning by recording short two-minute summaries of workplace meetings.';
+  // Build 3 seconds of genuine 24kHz 16-bit mono PCM for Gemini TTS mock response
+  const ttsSampleRate = 24000;
+  const ttsPcm = Buffer.alloc(ttsSampleRate * 3 * 2);
+  for (let i = 0; i < ttsSampleRate * 3; i += 1) {
+    ttsPcm.writeInt16LE(
+      Math.round(Math.sin((2 * Math.PI * 360 * i) / ttsSampleRate) * 7000),
+      i * 2,
+    );
+  }
+  let failNextTts = false;
+
+  const mockGeminiFetch: typeof fetch = async (input, init) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    const rawBody = typeof init?.body === 'string' ? init.body : '{}';
+    const parsedBody = JSON.parse(rawBody) as Record<string, unknown>;
+    capturedRequests.push({ url, body: parsedBody });
+
+    const genConfig = parsedBody['generationConfig'] as Record<string, unknown> | undefined;
+    const modalities = Array.isArray(genConfig?.['responseModalities'])
+      ? (genConfig['responseModalities'] as string[])
+      : [];
+
+    if (modalities.includes('AUDIO')) {
+      if (failNextTts) {
+        return new Response(JSON.stringify({ error: { message: 'upstream unavailable' } }), {
+          status: 503,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    inlineData: {
+                      mimeType: 'audio/L16;codec=pcm;rate=24000',
+                      data: ttsPcm.toString('base64'),
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    }
+
+    // Multimodal Speaking grading response with verbatim transcribed_text + 4/4 IELTS criteria
+    const feedbackJson = {
+      transcribed_text: spokenVerbatim,
+      criterion_scores: [
+        {
+          criterion_code: 'fluency_and_coherence',
+          title: 'Fluency and Coherence',
+          score: 7.0,
+          rationale: 'Trình bày mạch lạc, liên kết ý tốt.',
+          evidence_quote: 'I practice spoken English every morning',
+        },
+        {
+          criterion_code: 'lexical_resource',
+          title: 'Lexical Resource',
+          score: 6.5,
+          rationale: 'Dùng từ vựng tự nhiên trong bối cảnh công việc.',
+          evidence_quote: 'two-minute summaries of workplace meetings',
+        },
+        {
+          criterion_code: 'grammatical_range_and_accuracy',
+          title: 'Grammatical Range and Accuracy',
+          score: 6.5,
+          rationale: 'Cấu trúc câu chính xác với mệnh đề gerund.',
+          evidence_quote: 'by recording short two-minute summaries',
+        },
+        {
+          criterion_code: 'pronunciation',
+          title: 'Pronunciation',
+          score: 7.0,
+          rationale: 'Phát âm rõ ràng từ tín hiệu âm thanh gốc, trọng âm tự nhiên.',
+          evidence_quote: 'spoken English every morning',
+        },
+      ],
+      strengths: ['Giọng nói rõ ràng và giữ nhịp độ ổn định.'],
+      errors: [],
+      next_steps: ['Bổ sung thêm ví dụ cụ thể từ dự án gần đây.'],
+      overall_comment: 'Bài nói đạt mức tốt trên cả 4 tiêu chí bao gồm Phát âm.',
+    };
+    return new Response(
+      JSON.stringify({
+        candidates: [{ content: { parts: [{ text: JSON.stringify(feedbackJson) }] } }],
+        usageMetadata: { promptTokenCount: 240, candidatesTokenCount: 180 },
+      }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } },
+    );
+  };
+
+  const liveAudioHarness = createHarness(
+    {
+      AI_ENABLED: 'true',
+      AI_EXECUTION_MODE: 'live',
+      AI_PROVIDER: 'gemini_rest',
+      AI_API_URL: 'https://generativelanguage.googleapis.com',
+      AI_API_KEY: 'test-gemini-live-audio-key',
+      AI_MODEL: 'gemini-2.5-flash',
+      AI_TTS_MODEL: 'gemini-2.5-flash-preview-tts',
+      AI_TTS_VOICE: 'Kore',
+      AI_AUDIO_MODE: 'provider_audio',
+    },
+    mockGeminiFetch,
+  );
+
+  try {
+    // Reuse readyBrowserSpeak (attempt 2/3) with real WAV audio in live Gemini multimodal mode
+    const liveSpeakSub = await liveAudioHarness.practiceService.submitAudioAttempt(
+      student,
+      readyBrowserSpeak.id,
+      {
+        buffer: validWav,
+        mimeType: 'audio/wav',
+      },
+      randomUUID(),
+    );
+    assert.equal(liveSpeakSub.status, 201);
+    const liveSpeakDone = await liveAudioHarness.waitForAttemptTerminal(
+      student,
+      readyBrowserSpeak.id,
+      2,
+    );
+    assert.equal(liveSpeakDone.attempt.status, 'succeeded');
+    assert.equal(liveSpeakDone.attempt.provider_name, 'gemini_rest');
+    assert.equal(liveSpeakDone.attempt.grading_mode, 'ai_rubric');
+    assert.equal(liveSpeakDone.attempt.transcript_text, spokenVerbatim);
+    assert.equal(liveSpeakDone.attempt.criteria_evaluated?.length, 4);
+    assert.ok(liveSpeakDone.attempt.criteria_evaluated?.includes('pronunciation'));
+    assert.deepEqual(liveSpeakDone.attempt.criteria_omitted, []);
+
+    // Verify Gemini ACTUALLY received inlineData with exact base64 WAV bytes (fixes C1 & C2)
+    assert.equal(capturedRequests.length, 1);
+    const geminiContents = capturedRequests[0]?.body['contents'] as Array<{
+      parts: Array<Record<string, unknown>>;
+    }>;
+    const inlineAudioPart = geminiContents?.[0]?.parts.find((p) => 'inlineData' in p);
+    assert.ok(inlineAudioPart, 'Gemini request must include inlineData audio part');
+    const inlineData = inlineAudioPart['inlineData'] as { mimeType: string; data: string };
+    assert.equal(inlineData.mimeType, 'audio/wav');
+    assert.equal(inlineData.data, validWav.toString('base64'));
+
+    // Ephemeral audio scrubbed after live grading too
+    const liveAudioLeft = await harness.fixtures.query<{ count: string }>(
+      `SELECT COUNT(*)::text AS count FROM ai_practice_attempt_audio WHERE attempt_id=$1`,
+      [liveSpeakDone.attempt.id],
+    );
+    assert.equal(Number(liveAudioLeft.rows[0]?.count ?? 0), 0);
+
+    // Create a fresh listening session in fixture harness, then synthesize its audio via LIVE Gemini TTS!
+    const liveListenSeed = await harness.practiceService.createSession(
+      student,
+      { enrollment_id: enrollmentId, skill: 'listening', mode: 'skill_practice' },
+      randomUUID(),
+    );
+    const readyLiveListen = await harness.waitForSessionReady(student, liveListenSeed.body.id);
+
+    const ttsResult1 = await liveAudioHarness.practiceService.getListeningAudio(
+      student,
+      readyLiveListen.id,
+    );
+    assert.equal(ttsResult1.provider_name, 'gemini_rest');
+    assert.equal(ttsResult1.mime_type, 'audio/wav');
+    assert.equal(ttsResult1.duration_seconds, 3);
+    assert.equal(capturedRequests.length, 2);
+    assert.ok(capturedRequests[1]?.url.includes('gemini-2.5-flash-preview-tts:generateContent'));
+    const liveWavBytes = Buffer.from(ttsResult1.audio_base64, 'base64');
+    assert.equal(liveWavBytes.subarray(0, 4).toString('ascii'), 'RIFF');
+    assert.equal(liveWavBytes.subarray(8, 12).toString('ascii'), 'WAVE');
+    assert.ok(!JSON.stringify(ttsResult1).includes('42 participants'));
+
+    // Second request serves from ai_practice_listening_audio DB cache (no extra TTS call)
+    const ttsResult2 = await liveAudioHarness.practiceService.getListeningAudio(
+      student,
+      readyLiveListen.id,
+    );
+    assert.equal(capturedRequests.length, 2);
+    assert.equal(ttsResult2.audio_base64, ttsResult1.audio_base64);
+
+    // Live TTS fail-closed on upstream 503 (never falls back to fixture tone!)
+    const failListenSeed = await harness.practiceService.createSession(
+      student,
+      { enrollment_id: enrollmentId, skill: 'listening', mode: 'skill_practice' },
+      randomUUID(),
+    );
+    const readyFailListen = await harness.waitForSessionReady(student, failListenSeed.body.id);
+    failNextTts = true;
+    await assert.rejects(
+      liveAudioHarness.practiceService.getListeningAudio(student, readyFailListen.id),
+      (err: unknown) =>
+        err instanceof AppError && err.status === 502 && err.code === 'AI_PROVIDER_ERROR',
+    );
+  } finally {
+    await liveAudioHarness.close();
   }
 });

@@ -53,8 +53,12 @@ function countWords(text: string): number {
 
 function getLatestSpeakingTranscript(attempts: readonly PracticeAttempt[]): string {
   for (let i = attempts.length - 1; i >= 0; i -= 1) {
-    const sub = attempts[i]?.submission_payload;
-    if (sub && 'transcript_text' in sub) {
+    const att = attempts[i];
+    if (att?.transcript_text) {
+      return att.transcript_text;
+    }
+    const sub = att?.submission_payload;
+    if (sub && 'transcript_text' in sub && sub.transcript_text) {
       return sub.transcript_text;
     }
   }
@@ -83,9 +87,11 @@ function formatSeconds(sec: number): string {
 
 export function PracticeSpeakingWorkspace({
   session,
+  audioMode = 'browser_only',
   onSessionUpdated,
 }: {
   session: PracticeSession;
+  audioMode?: 'browser_only' | 'provider_audio';
   onSessionUpdated: (next: PracticeSession) => void;
 }) {
   const prompt = session.prompt_payload?.skill === 'speaking' ? session.prompt_payload : null;
@@ -107,12 +113,29 @@ export function PracticeSpeakingWorkspace({
   const [timerMode, setTimerMode] = useState<'idle' | 'prep' | 'speaking'>('idle');
   const [remainingSeconds, setRemainingSeconds] = useState<number>(0);
   const [isRecognizing, setIsRecognizing] = useState(false);
-  const [recordedAudioUrl, setRecordedAudioUrl] = useState<string | null>(null);
+  const [attachedAudio, setAttachedAudio] = useState<{
+    blob: Blob;
+    filename: string;
+    url: string;
+  } | null>(null);
 
   const recognitionRef = useRef<{ stop: () => void } | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const submitAction = useAction();
   const completeAction = useAction();
+
+  function replaceAttachedAudio(next: { blob: Blob; filename: string } | null) {
+    setAttachedAudio((prev) => {
+      if (prev) URL.revokeObjectURL(prev.url);
+      if (!next) return null;
+      return {
+        blob: next.blob,
+        filename: next.filename,
+        url: URL.createObjectURL(next.blob),
+      };
+    });
+  }
 
   useEffect(() => {
     setTranscriptText(getLatestSpeakingTranscript(attempts));
@@ -120,6 +143,8 @@ export function PracticeSpeakingWorkspace({
     setLocalNotice('');
     setTimerMode('idle');
     setRemainingSeconds(0);
+    replaceAttachedAudio(null);
+    if (fileInputRef.current) fileInputRef.current.value = '';
     setViewedAttemptNum(latestAttempt?.attempt_number ?? null);
     return () => {
       recognitionRef.current?.stop();
@@ -150,11 +175,11 @@ export function PracticeSpeakingWorkspace({
 
   useEffect(() => {
     return () => {
-      if (recordedAudioUrl) {
-        URL.revokeObjectURL(recordedAudioUrl);
+      if (attachedAudio) {
+        URL.revokeObjectURL(attachedAudio.url);
       }
     };
-  }, [recordedAudioUrl]);
+  }, [attachedAudio]);
 
   if (!prompt) {
     return (
@@ -255,8 +280,10 @@ export function PracticeSpeakingWorkspace({
           recorder.onstop = () => {
             stream.getTracks().forEach((t) => t.stop());
             if (chunks.length > 0) {
-              const blob = new Blob(chunks, { type: 'audio/webm' });
-              setRecordedAudioUrl(URL.createObjectURL(blob));
+              const mime = recorder.mimeType || 'audio/webm';
+              const ext = mime.includes('ogg') ? 'ogg' : mime.includes('mp4') ? 'm4a' : 'webm';
+              const blob = new Blob(chunks, { type: mime });
+              replaceAttachedAudio({ blob, filename: `speaking-recording.${ext}` });
             }
           };
           mediaRecorderRef.current = recorder;
@@ -276,31 +303,62 @@ export function PracticeSpeakingWorkspace({
     setIsRecognizing(false);
   }
 
+  const canSubmitWithAudio = audioMode === 'provider_audio' && attachedAudio !== null;
+
+  function handleAudioFileSelected(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    if (!file) {
+      replaceAttachedAudio(null);
+      return;
+    }
+    setLocalNotice('');
+    replaceAttachedAudio({ blob: file, filename: file.name || 'speaking-upload.wav' });
+  }
+
   function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
     const trimmed = transcriptText.trim();
-    if (!trimmed || !canSubmitAttempt) return;
+    if (!canSubmitAttempt) return;
+    if (!canSubmitWithAudio && !trimmed) return;
     stopSpeechCapture();
     setLocalNotice('');
     void submitAction.run(
       async () => {
-        const res = await submitAction.send<AttemptSubmitResponse>(
-          `/ai-practice/sessions/${session.id}/attempts`,
-          {
-            method: 'POST',
-            body: {
-              transcript_text: trimmed,
-              input_modality: inputModality,
-              duration_seconds: prompt ? prompt.speaking_seconds : 60,
+        let res: AttemptSubmitResponse;
+        if (canSubmitWithAudio && attachedAudio) {
+          const formData = new FormData();
+          formData.append('audio', attachedAudio.blob, attachedAudio.filename);
+          if (trimmed) {
+            formData.append('transcript_text', trimmed);
+          }
+          const fingerprint = `${attachedAudio.filename}:${attachedAudio.blob.size}:${attempts.length}:${trimmed.slice(0, 40)}`;
+          res = await submitAction.sendFormData<AttemptSubmitResponse>(
+            `/ai-practice/sessions/${session.id}/attempts/audio`,
+            formData,
+            fingerprint,
+          );
+          replaceAttachedAudio(null);
+          if (fileInputRef.current) fileInputRef.current.value = '';
+        } else {
+          res = await submitAction.send<AttemptSubmitResponse>(
+            `/ai-practice/sessions/${session.id}/attempts`,
+            {
+              method: 'POST',
+              body: {
+                transcript_text: trimmed,
+                input_modality: inputModality,
+                duration_seconds: prompt ? prompt.speaking_seconds : 60,
+              },
             },
-          },
-          true,
-        );
+            true,
+          );
+        }
         onSessionUpdated(res.session);
         setViewedAttemptNum(res.attempt.attempt_number);
+        const criteriaText = canSubmitWithAudio ? '4/4 tiêu chí (gồm Phát âm)' : '3/4 tiêu chí';
         setLocalNotice(
           res.attempt.status === 'queued' || res.attempt.status === 'running'
-            ? `Đã gửi bài nói lượt ${res.attempt.attempt_number}/3. Hệ thống đang chấm 3/4 tiêu chí…`
+            ? `Đã gửi bài nói lượt ${res.attempt.attempt_number}/3. Hệ thống đang chấm ${criteriaText}…`
             : `Đã nhận phản hồi bài nói lượt ${res.attempt.attempt_number}/3.`,
         );
       },
@@ -346,19 +404,35 @@ export function PracticeSpeakingWorkspace({
         </div>
       </div>
 
-      <div
-        className="practice-warmup-banner"
-        role="note"
-        data-testid="speaking-partial-rubric-banner"
-      >
-        <strong>Chế độ chấm 3/4 tiêu chí Nói (Minh bạch thang điểm)</strong>
-        <span>
-          Ở chế độ trình duyệt / văn bản lời nói, AI chấm 3 tiêu chí có bằng chứng nguyên văn (Độ
-          trôi chảy &amp; mạch lạc, Vốn từ vựng, Ngữ pháp). Tiêu chí{' '}
-          <strong>Phát âm (Pronunciation)</strong> được đánh dấu rõ là{' '}
-          <em>Chưa chấm ở chế độ văn bản/trình duyệt</em>.
-        </span>
-      </div>
+      {audioMode === 'provider_audio' ? (
+        <div
+          className="practice-warmup-banner"
+          role="note"
+          data-testid="speaking-audio-mode-banner"
+        >
+          <strong>Chế độ Âm thanh Máy chủ (Chấm đầy đủ 4/4 tiêu chí gồm Phát âm)</strong>
+          <span>
+            Thu âm trực tiếp hoặc tải tệp âm thanh (WAV, WebM, OGG, MP3, MP4 · tối đa 5MB / 180
+            giây) để gửi thẳng tới AI chấm đủ <strong>4/4 tiêu chí gồm Phát âm</strong>. Nếu chỉ
+            nhập văn bản không đính kèm âm thanh, hệ thống sẽ chấm trung thực 3/4 tiêu chí (bỏ qua
+            Phát âm).
+          </span>
+        </div>
+      ) : (
+        <div
+          className="practice-warmup-banner"
+          role="note"
+          data-testid="speaking-partial-rubric-banner"
+        >
+          <strong>Chế độ chấm 3/4 tiêu chí Nói (Minh bạch thang điểm)</strong>
+          <span>
+            Ở chế độ trình duyệt / văn bản lời nói, AI chấm 3 tiêu chí có bằng chứng nguyên văn (Độ
+            trôi chảy &amp; mạch lạc, Vốn từ vựng, Ngữ pháp). Tiêu chí{' '}
+            <strong>Phát âm (Pronunciation)</strong> được đánh dấu rõ là{' '}
+            <em>Chưa chấm ở chế độ văn bản/trình duyệt</em>.
+          </span>
+        </div>
+      )}
 
       <section className="practice-prompt-box" aria-label="Đề bài luyện nói">
         <p style={{ margin: 0 }}>{prompt.prompt_text}</p>
@@ -456,12 +530,52 @@ export function PracticeSpeakingWorkspace({
           )}
         </div>
 
-        {recordedAudioUrl && (
+        {audioMode === 'provider_audio' && (
+          <div className="practice-audio-controls">
+            <label
+              htmlFor={`speaking-audio-file-${session.id}`}
+              className="button secondary"
+              style={{ cursor: canSubmitAttempt ? 'pointer' : 'not-allowed' }}
+            >
+              <span>Chọn tệp thu âm (WAV / WebM / OGG / MP3 / MP4)</span>
+            </label>
+            <input
+              ref={fileInputRef}
+              id={`speaking-audio-file-${session.id}`}
+              type="file"
+              accept="audio/wav,audio/x-wav,audio/webm,audio/ogg,audio/mpeg,audio/mp4"
+              disabled={!canSubmitAttempt || submitAction.busy}
+              onChange={handleAudioFileSelected}
+              data-testid="speaking-audio-file-input"
+              style={{ maxWidth: '100%' }}
+            />
+          </div>
+        )}
+
+        {attachedAudio && (
           <div>
-            <span className="muted" style={{ display: 'block', marginBottom: 4 }}>
-              Nghe lại bản thu âm cá nhân trên trình duyệt:
-            </span>
-            <audio controls src={recordedAudioUrl} style={{ width: '100%' }} />
+            <div className="practice-workspace-header" style={{ marginBottom: 4 }}>
+              <span className="muted">
+                Bản thu âm sẵn sàng: <strong>{attachedAudio.filename}</strong> (
+                {Math.max(1, Math.round(attachedAudio.blob.size / 1024))} KB)
+              </span>
+              <button
+                type="button"
+                className="button secondary"
+                onClick={() => {
+                  replaceAttachedAudio(null);
+                  if (fileInputRef.current) fileInputRef.current.value = '';
+                }}
+              >
+                Gỡ tệp âm thanh
+              </button>
+            </div>
+            <audio
+              controls
+              src={attachedAudio.url}
+              data-testid="speaking-recorded-audio"
+              style={{ width: '100%' }}
+            />
           </div>
         )}
       </section>
@@ -496,9 +610,11 @@ export function PracticeSpeakingWorkspace({
         <div className="practice-word-row">
           <span className="practice-word-counter in-range">
             Số từ hiện tại: {words} từ · Phương thức:{' '}
-            {inputModality === 'speech_recognition'
-              ? 'Nhận diện giọng nói trình duyệt'
-              : 'Nhập văn bản (Fallback)'}
+            {canSubmitWithAudio
+              ? 'Tải bản thu âm lên máy chủ (chấm 4/4 tiêu chí gồm Phát âm)'
+              : inputModality === 'speech_recognition'
+                ? 'Nhận diện giọng nói trình duyệt'
+                : 'Nhập văn bản (Fallback)'}
           </span>
         </div>
 
@@ -507,13 +623,16 @@ export function PracticeSpeakingWorkspace({
             <button
               type="submit"
               className="button primary"
-              disabled={!transcriptText.trim() || submitAction.busy}
+              disabled={(!canSubmitWithAudio && !transcriptText.trim()) || submitAction.busy}
+              data-testid="speaking-submit-btn"
             >
               <IconMicrophone size={18} aria-hidden="true" />
               <span>
                 {submitAction.busy
                   ? 'Đang gửi bài nói…'
-                  : `Nộp bài Nói (lượt ${attempts.length + 1}/3)`}
+                  : canSubmitWithAudio
+                    ? `Nộp bản thu âm Nói — 4/4 tiêu chí (lượt ${attempts.length + 1}/3)`
+                    : `Nộp bài Nói (lượt ${attempts.length + 1}/3)`}
               </span>
             </button>
           ) : !hasPendingAttempt ? (
@@ -583,6 +702,15 @@ export function PracticeSpeakingWorkspace({
                 data-testid="speaking-feedback-disclaimer"
               >
                 {viewedFeedback.pronunciation_disclaimer}
+              </p>
+            )}
+            {viewedFeedback.transcribed_text && (
+              <p
+                style={{ margin: 0, width: '100%' }}
+                className="muted"
+                data-testid="speaking-transcribed-text"
+              >
+                <strong>Nội dung gỡ băng từ bản thu âm:</strong> “{viewedFeedback.transcribed_text}”
               </p>
             )}
           </div>

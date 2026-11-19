@@ -12,6 +12,7 @@ import type {
   WritingFeedbackPayload,
   WritingPromptStored,
 } from '../ai-practice.dto';
+import { inspectWavRms } from '../domain/audio-inspector';
 import {
   buildFixturePracticePrompt,
   buildFixtureSpeakingAttemptFeedback,
@@ -24,9 +25,9 @@ import {
   validatePracticeSpeakingFeedbackOutput,
   validatePracticeWritingFeedbackOutput,
 } from '../domain/practice-policy';
-import type { PracticeGenerationContext } from '../domain/practice-policy';
+import type { PracticeGenerationContext, SpeakingAudioProfile } from '../domain/practice-policy';
 import { AiProviderException, AiProviderRegistry } from '../infrastructure/ai-provider';
-import type { StructuredJsonResult } from '../infrastructure/ai-provider';
+import type { AiAudioInput, StructuredJsonResult } from '../infrastructure/ai-provider';
 import { AiPracticeRepository } from '../infrastructure/ai-practice.repository';
 
 function extractGenerationContext(rawPayload: unknown): PracticeGenerationContext | null {
@@ -218,16 +219,6 @@ export class AiPracticeWorkerService implements OnModuleInit, OnModuleDestroy {
       }
       const promptPayload = parsedPrompt.data;
       const submission = claimed.submission_payload;
-      if (!('transcript_text' in submission) || typeof submission.transcript_text !== 'string') {
-        await this.repo.markAttemptFailed(
-          this.db,
-          attemptId,
-          'AI_INVALID_OUTPUT',
-          this.clock.now(),
-        );
-        return;
-      }
-      const transcriptText = submission.transcript_text;
       const inputModality: SpeakingInputModality =
         'input_modality' in submission &&
         (submission.input_modality === 'speech_recognition' ||
@@ -238,6 +229,49 @@ export class AiPracticeWorkerService implements OnModuleInit, OnModuleDestroy {
       const evaluatePronunciation =
         claimed.grading_mode === 'ai_rubric' || inputModality === 'audio_upload';
 
+      const rawTranscript =
+        'transcript_text' in submission && typeof submission.transcript_text === 'string'
+          ? submission.transcript_text
+          : null;
+
+      if (!evaluatePronunciation && (!rawTranscript || rawTranscript.trim().length === 0)) {
+        await this.repo.markAttemptFailed(
+          this.db,
+          attemptId,
+          'AI_INVALID_OUTPUT',
+          this.clock.now(),
+        );
+        return;
+      }
+
+      let audioInput: AiAudioInput | undefined;
+      let audioProfile: SpeakingAudioProfile | undefined;
+
+      if (evaluatePronunciation) {
+        const audioRow = await this.repo.findAttemptAudio(this.db, attemptId);
+        if (!audioRow || audioRow.audio_bytes.byteLength === 0) {
+          await this.repo.markAttemptFailed(
+            this.db,
+            attemptId,
+            'AI_INVALID_OUTPUT',
+            this.clock.now(),
+          );
+          return;
+        }
+        audioInput = {
+          mimeType: audioRow.mime_type,
+          dataBase64: audioRow.audio_bytes.toString('base64'),
+          durationSeconds: audioRow.duration_seconds,
+        };
+        audioProfile = {
+          byteLength: audioRow.audio_bytes.byteLength,
+          durationSeconds: audioRow.duration_seconds,
+          rmsAmplitude:
+            audioRow.mime_type === 'audio/wav' ? inspectWavRms(audioRow.audio_bytes) : null,
+          audioSha256: audioRow.audio_sha256,
+        };
+      }
+
       const allCriteria = await this.repo.listRubricCriteria(
         this.db,
         session.rubric_version,
@@ -246,6 +280,9 @@ export class AiPracticeWorkerService implements OnModuleInit, OnModuleDestroy {
       );
       if (allCriteria.length === 0) {
         await this.repo.markAttemptFailed(this.db, attemptId, 'UNKNOWN_RUBRIC', this.clock.now());
+        if (evaluatePronunciation) {
+          await this.repo.deleteAttemptAudio(this.db, attemptId);
+        }
         return;
       }
 
@@ -255,7 +292,7 @@ export class AiPracticeWorkerService implements OnModuleInit, OnModuleDestroy {
       );
       const promptMessages = buildPracticeSpeakingGradingMessages({
         promptPayload,
-        transcriptText,
+        transcriptText: rawTranscript,
         evaluatePronunciation,
         rubric,
         evaluatedCriteria,
@@ -265,25 +302,32 @@ export class AiPracticeWorkerService implements OnModuleInit, OnModuleDestroy {
       try {
         graded = await this.providers.generateStructuredJson({
           ...promptMessages,
+          ...(audioInput && { audioInput }),
           temperature: 0.2,
           fixtureOutput: () =>
             buildFixtureSpeakingAttemptFeedback({
-              transcriptText,
+              transcriptText: rawTranscript,
               partKind: promptPayload.part_kind,
               inputModality,
               evaluatePronunciation,
+              ...(audioProfile && { audioProfile }),
               rubric,
               allSpeakingCriteria: allCriteria,
               previousScore,
               usage: {
-                input_tokens: Math.max(20, Math.ceil(transcriptText.length / 4)),
+                input_tokens: Math.max(
+                  20,
+                  Math.ceil(
+                    ((rawTranscript?.length ?? 0) + (audioProfile?.byteLength ?? 0) / 32) / 4,
+                  ),
+                ),
                 output_tokens: 220,
                 latency_ms: 1,
               },
             }),
           validate: (raw) =>
             validatePracticeSpeakingFeedbackOutput({
-              transcriptText,
+              transcriptText: rawTranscript,
               partKind: promptPayload.part_kind,
               inputModality,
               evaluatePronunciation,
@@ -297,6 +341,9 @@ export class AiPracticeWorkerService implements OnModuleInit, OnModuleDestroy {
         if (this.shuttingDown) return;
         const code = error instanceof AiProviderException ? error.code : 'AI_PROVIDER_ERROR';
         await this.repo.markAttemptFailed(this.db, attemptId, code, this.clock.now());
+        if (evaluatePronunciation) {
+          await this.repo.deleteAttemptAudio(this.db, attemptId);
+        }
         return;
       }
 
@@ -317,8 +364,13 @@ export class AiPracticeWorkerService implements OnModuleInit, OnModuleDestroy {
           provider_name: graded.provider,
           model_name: graded.model,
           completed_at: now,
+          transcript_text: graded.data.transcribed_text ?? rawTranscript,
         });
         if (!updated) return;
+
+        if (evaluatePronunciation) {
+          await this.repo.deleteAttemptAudio(tx, attemptId);
+        }
 
         await this.repo.upsertAttemptErrorReviewCards(tx, {
           enrollment_id: session.enrollment_id,

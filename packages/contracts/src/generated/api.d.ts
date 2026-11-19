@@ -10788,7 +10788,7 @@ export interface operations {
                                     original_char_count: number;
                                     truncated: boolean;
                                 } | {
-                                    transcript_text: string;
+                                    transcript_text: string | null;
                                     /** @enum {string} */
                                     input_modality: "speech_recognition" | "typed_fallback" | "audio_upload";
                                     duration_seconds: number | null;
@@ -10832,6 +10832,7 @@ export interface operations {
                                     input_modality: "speech_recognition" | "typed_fallback" | "audio_upload";
                                     pronunciation_evaluated: boolean;
                                     pronunciation_disclaimer: string | null;
+                                    transcribed_text?: string | null;
                                     criteria_evaluated: string[];
                                     criteria_omitted: string[];
                                     overall_score: number;
@@ -11151,7 +11152,7 @@ export interface operations {
                                 original_char_count: number;
                                 truncated: boolean;
                             } | {
-                                transcript_text: string;
+                                transcript_text: string | null;
                                 /** @enum {string} */
                                 input_modality: "speech_recognition" | "typed_fallback" | "audio_upload";
                                 duration_seconds: number | null;
@@ -11195,6 +11196,7 @@ export interface operations {
                                 input_modality: "speech_recognition" | "typed_fallback" | "audio_upload";
                                 pronunciation_evaluated: boolean;
                                 pronunciation_disclaimer: string | null;
+                                transcribed_text?: string | null;
                                 criteria_evaluated: string[];
                                 criteria_omitted: string[];
                                 overall_score: number;
@@ -11485,7 +11487,7 @@ export interface operations {
                                 original_char_count: number;
                                 truncated: boolean;
                             } | {
-                                transcript_text: string;
+                                transcript_text: string | null;
                                 /** @enum {string} */
                                 input_modality: "speech_recognition" | "typed_fallback" | "audio_upload";
                                 duration_seconds: number | null;
@@ -11529,6 +11531,7 @@ export interface operations {
                                 input_modality: "speech_recognition" | "typed_fallback" | "audio_upload";
                                 pronunciation_evaluated: boolean;
                                 pronunciation_disclaimer: string | null;
+                                transcribed_text?: string | null;
                                 criteria_evaluated: string[];
                                 criteria_omitted: string[];
                                 overall_score: number;
@@ -11671,6 +11674,8 @@ export interface operations {
                         byte_length: number;
                         duration_seconds: number;
                         segments_count: number;
+                        /** @enum {string} */
+                        provider_name: "deterministic_fixture" | "openai_compatible" | "gemini_rest";
                     };
                 };
             };
@@ -11876,7 +11881,7 @@ export interface operations {
                                     original_char_count: number;
                                     truncated: boolean;
                                 } | {
-                                    transcript_text: string;
+                                    transcript_text: string | null;
                                     /** @enum {string} */
                                     input_modality: "speech_recognition" | "typed_fallback" | "audio_upload";
                                     duration_seconds: number | null;
@@ -11920,6 +11925,7 @@ export interface operations {
                                     input_modality: "speech_recognition" | "typed_fallback" | "audio_upload";
                                     pronunciation_evaluated: boolean;
                                     pronunciation_disclaimer: string | null;
+                                    transcribed_text?: string | null;
                                     criteria_evaluated: string[];
                                     criteria_omitted: string[];
                                     overall_score: number;
@@ -12042,7 +12048,7 @@ export interface operations {
                                 original_char_count: number;
                                 truncated: boolean;
                             } | {
-                                transcript_text: string;
+                                transcript_text: string | null;
                                 /** @enum {string} */
                                 input_modality: "speech_recognition" | "typed_fallback" | "audio_upload";
                                 duration_seconds: number | null;
@@ -12086,6 +12092,7 @@ export interface operations {
                                 input_modality: "speech_recognition" | "typed_fallback" | "audio_upload";
                                 pronunciation_evaluated: boolean;
                                 pronunciation_disclaimer: string | null;
+                                transcribed_text?: string | null;
                                 criteria_evaluated: string[];
                                 criteria_omitted: string[];
                                 overall_score: number;
@@ -12217,10 +12224,9 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": {
-                    audio_base64?: string;
-                    audio_mime_type?: string;
-                    duration_seconds?: number;
+                "multipart/form-data": {
+                    /** Format: binary */
+                    audio: string;
                     transcript_text?: string;
                 };
             };
@@ -12389,7 +12395,7 @@ export interface operations {
                                     original_char_count: number;
                                     truncated: boolean;
                                 } | {
-                                    transcript_text: string;
+                                    transcript_text: string | null;
                                     /** @enum {string} */
                                     input_modality: "speech_recognition" | "typed_fallback" | "audio_upload";
                                     duration_seconds: number | null;
@@ -12433,6 +12439,7 @@ export interface operations {
                                     input_modality: "speech_recognition" | "typed_fallback" | "audio_upload";
                                     pronunciation_evaluated: boolean;
                                     pronunciation_disclaimer: string | null;
+                                    transcribed_text?: string | null;
                                     criteria_evaluated: string[];
                                     criteria_omitted: string[];
                                     overall_score: number;
@@ -12555,7 +12562,7 @@ export interface operations {
                                 original_char_count: number;
                                 truncated: boolean;
                             } | {
-                                transcript_text: string;
+                                transcript_text: string | null;
                                 /** @enum {string} */
                                 input_modality: "speech_recognition" | "typed_fallback" | "audio_upload";
                                 duration_seconds: number | null;
@@ -12599,6 +12606,7 @@ export interface operations {
                                 input_modality: "speech_recognition" | "typed_fallback" | "audio_upload";
                                 pronunciation_evaluated: boolean;
                                 pronunciation_disclaimer: string | null;
+                                transcribed_text?: string | null;
                                 criteria_evaluated: string[];
                                 criteria_omitted: string[];
                                 overall_score: number;
@@ -12892,7 +12900,7 @@ export interface operations {
                                 original_char_count: number;
                                 truncated: boolean;
                             } | {
-                                transcript_text: string;
+                                transcript_text: string | null;
                                 /** @enum {string} */
                                 input_modality: "speech_recognition" | "typed_fallback" | "audio_upload";
                                 duration_seconds: number | null;
@@ -12936,6 +12944,7 @@ export interface operations {
                                 input_modality: "speech_recognition" | "typed_fallback" | "audio_upload";
                                 pronunciation_evaluated: boolean;
                                 pronunciation_disclaimer: string | null;
+                                transcribed_text?: string | null;
                                 criteria_evaluated: string[];
                                 criteria_omitted: string[];
                                 overall_score: number;

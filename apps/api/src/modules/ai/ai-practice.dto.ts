@@ -460,7 +460,7 @@ export const writingSubmissionPayloadOutput = z
 
 export const speakingSubmissionPayloadOutput = z
   .object({
-    transcript_text: z.string(),
+    transcript_text: z.string().nullable(),
     input_modality: z.enum(SPEAKING_INPUT_MODALITIES),
     duration_seconds: z.number().int().min(1).max(180).nullable(),
     audio_mime_type: z.string().nullable().optional(),
@@ -572,6 +572,7 @@ export const speakingFeedbackPayloadOutput = z
     input_modality: z.enum(SPEAKING_INPUT_MODALITIES),
     pronunciation_evaluated: z.boolean(),
     pronunciation_disclaimer: z.string().nullable(),
+    transcribed_text: z.string().nullable().optional(),
     criteria_evaluated: z.array(z.string()),
     criteria_omitted: z.array(z.string()),
     overall_score: z.number().min(0).max(100),
@@ -755,18 +756,6 @@ export const reviewCardDecisionOutput = z
   .strict();
 export type ReviewCardDecisionView = z.infer<typeof reviewCardDecisionOutput>;
 
-export const createPracticeAudioAttemptJsonInput = z
-  .object({
-    audio_base64: z.string().trim().min(1).optional(),
-    audio_mime_type: z.string().trim().min(1).max(120).optional(),
-    duration_seconds: z.coerce.number().int().min(1).max(3600).optional(),
-    transcript_text: z.string().trim().min(1).max(50000).optional(),
-  })
-  .strict();
-export type CreatePracticeAudioAttemptJsonInput = z.infer<
-  typeof createPracticeAudioAttemptJsonInput
->;
-
 export const listeningAudioSynthesisOutput = z
   .object({
     session_id: id,
@@ -775,6 +764,7 @@ export const listeningAudioSynthesisOutput = z
     byte_length: z.number().int().positive(),
     duration_seconds: z.number().int().positive(),
     segments_count: z.number().int().positive(),
+    provider_name: z.enum(AI_PROVIDERS_LIST),
   })
   .strict();
 export type ListeningAudioSynthesisView = z.infer<typeof listeningAudioSynthesisOutput>;

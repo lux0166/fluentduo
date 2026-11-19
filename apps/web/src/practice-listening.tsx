@@ -6,7 +6,7 @@ import {
   IconPlayerStop,
   IconVolume,
 } from '@tabler/icons-react';
-import { useAction } from './api';
+import { request, UPLOAD_TIMEOUT_MS, useAction } from './api';
 import type { Output } from './api';
 import { errorMessage } from './copy';
 import { Empty, Notice } from './ui';
@@ -14,7 +14,17 @@ import { Empty, Notice } from './ui';
 type PracticeSession = Output<'/api/v1/ai-practice/sessions/{id}'>;
 type PracticeAttempt = PracticeSession['attempts'][number];
 type AttemptSubmitResponse = Output<'/api/v1/ai-practice/sessions/{id}/attempts', 'post', 201>;
+type ListeningAudioResponse = Output<'/api/v1/ai-practice/sessions/{id}/audio'>;
 type OptionKey = 'A' | 'B' | 'C' | 'D';
+
+function base64ToBlobUrl(base64: string, mimeType: string): string {
+  const binary = window.atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return URL.createObjectURL(new Blob([bytes], { type: mimeType }));
+}
 
 const DIFFICULTY_LABELS: Record<PracticeSession['difficulty_band'], string> = {
   foundation: 'Nền tảng',
@@ -41,9 +51,11 @@ function formatDeltaBadge(
 
 export function PracticeListeningWorkspace({
   session,
+  audioMode = 'browser_only',
   onSessionUpdated,
 }: {
   session: PracticeSession;
+  audioMode?: 'browser_only' | 'provider_audio';
   onSessionUpdated: (next: PracticeSession) => void;
 }) {
   const prompt = session.prompt_payload?.skill === 'listening' ? session.prompt_payload : null;
@@ -61,7 +73,16 @@ export function PracticeListeningWorkspace({
   const [isPlaying, setIsPlaying] = useState(false);
   const [playCount, setPlayCount] = useState(0);
   const [activeSegmentIdx, setActiveSegmentIdx] = useState<number | null>(null);
+  const [serverAudio, setServerAudio] = useState<{
+    url: string;
+    durationSeconds: number;
+    providerName: ListeningAudioResponse['provider_name'];
+  } | null>(null);
+  const [serverAudioLoading, setServerAudioLoading] = useState(false);
+  const [serverAudioError, setServerAudioError] = useState('');
   const playbackTimerRef = useRef<number | null>(null);
+  const audioElRef = useRef<HTMLAudioElement | null>(null);
+  const serverAudioUrlRef = useRef<string | null>(null);
 
   const submitAction = useAction();
   const completeAction = useAction();
@@ -75,6 +96,10 @@ export function PracticeListeningWorkspace({
     if (playbackTimerRef.current !== null) {
       window.clearTimeout(playbackTimerRef.current);
       playbackTimerRef.current = null;
+    }
+    if (audioElRef.current) {
+      audioElRef.current.pause();
+      audioElRef.current.currentTime = 0;
     }
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       try {
@@ -92,9 +117,28 @@ export function PracticeListeningWorkspace({
     setAnswers({});
     setLocalNotice('');
     setPlayCount(0);
+    setServerAudioError('');
+    setServerAudioLoading(false);
+    if (serverAudioUrlRef.current) {
+      URL.revokeObjectURL(serverAudioUrlRef.current);
+      serverAudioUrlRef.current = null;
+    }
+    setServerAudio(null);
     setViewedAttemptNum(latestAttempt?.attempt_number ?? null);
-    return () => stopPlayback();
+    return () => {
+      stopPlayback();
+      if (serverAudioUrlRef.current) {
+        URL.revokeObjectURL(serverAudioUrlRef.current);
+        serverAudioUrlRef.current = null;
+      }
+    };
   }, [session.id]);
+
+  useEffect(() => {
+    if (audioElRef.current) {
+      audioElRef.current.playbackRate = playbackRate;
+    }
+  }, [playbackRate]);
 
   useEffect(() => {
     if (latestAttempt) {
@@ -129,8 +173,62 @@ export function PracticeListeningWorkspace({
 
   const revealedAudioScript = viewedFeedback?.audio_script ?? prompt.audio_script ?? null;
 
+  async function startServerAudioPlayback() {
+    if (!prompt || serverAudioLoading) return;
+    stopPlayback();
+    setServerAudioError('');
+    let audioUrl = serverAudio?.url ?? null;
+
+    if (!audioUrl) {
+      setServerAudioLoading(true);
+      try {
+        const res = await request<ListeningAudioResponse>(
+          `/ai-practice/sessions/${session.id}/audio`,
+          { signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS) },
+        );
+        const url = base64ToBlobUrl(res.audio_base64, res.mime_type);
+        if (serverAudioUrlRef.current) {
+          URL.revokeObjectURL(serverAudioUrlRef.current);
+        }
+        serverAudioUrlRef.current = url;
+        setServerAudio({
+          url,
+          durationSeconds: res.duration_seconds,
+          providerName: res.provider_name,
+        });
+        audioUrl = url;
+      } catch (caught) {
+        setServerAudioError(errorMessage(caught));
+        return;
+      } finally {
+        setServerAudioLoading(false);
+      }
+    }
+
+    setPlayCount((c) => c + 1);
+    setIsPlaying(true);
+
+    window.setTimeout(() => {
+      const el = audioElRef.current;
+      if (!el || !audioUrl) {
+        setIsPlaying(false);
+        return;
+      }
+      el.playbackRate = playbackRate;
+      el.currentTime = 0;
+      void el.play().catch(() => {
+        // Headless browsers or autoplay policies may block programmatic play; native <audio controls> remains available
+        setIsPlaying(false);
+      });
+    }, 0);
+  }
+
   function startPlayback() {
     if (!prompt) return;
+    if (audioMode === 'provider_audio') {
+      void startServerAudioPlayback();
+      return;
+    }
     stopPlayback();
     setIsPlaying(true);
     setPlayCount((c) => c + 1);
@@ -276,23 +374,38 @@ export function PracticeListeningWorkspace({
             <strong>Trình phát giọng đọc hội thoại ({prompt.segments.length} lượt thoại)</strong>
           </div>
           <div className="practice-badge-row">
+            <span className="pill">
+              {audioMode === 'provider_audio' ? 'Âm thanh máy chủ (WAV)' : 'Giọng đọc trình duyệt'}
+            </span>
             <span className="pill">Đã phát: {playCount} lần</span>
             <span className="pill">Tốc độ: {playbackRate}x</span>
+            {serverAudio && (
+              <span className="pill">Thời lượng: {serverAudio.durationSeconds}s</span>
+            )}
           </div>
         </div>
 
         <p style={{ margin: 0 }}>{prompt.context_preview}</p>
+
+        {serverAudioError && <Notice error>{serverAudioError}</Notice>}
 
         <div className="practice-audio-controls">
           {!isPlaying ? (
             <button
               type="button"
               className="button primary"
+              disabled={serverAudioLoading}
               onClick={startPlayback}
               data-testid="listening-play-btn"
             >
               <IconPlayerPlay size={18} aria-hidden="true" />
-              <span>{playCount > 0 ? 'Nghe lại đoạn hội thoại' : 'Phát bài nghe'}</span>
+              <span>
+                {serverAudioLoading
+                  ? 'Đang tải âm thanh máy chủ…'
+                  : playCount > 0
+                    ? 'Nghe lại đoạn hội thoại'
+                    : 'Phát bài nghe'}
+              </span>
             </button>
           ) : (
             <button
@@ -325,6 +438,21 @@ export function PracticeListeningWorkspace({
             </button>
           </div>
         </div>
+
+        {audioMode === 'provider_audio' && serverAudio && (
+          <div>
+            <audio
+              ref={audioElRef}
+              controls
+              src={serverAudio.url}
+              data-testid="listening-server-audio"
+              onEnded={() => setIsPlaying(false)}
+              onPause={() => setIsPlaying(false)}
+              onPlay={() => setIsPlaying(true)}
+              style={{ width: '100%' }}
+            />
+          </div>
+        )}
 
         {isPlaying && activeSegmentIdx !== null && prompt.segments[activeSegmentIdx] && (
           <div className="practice-audio-live-status" role="status">

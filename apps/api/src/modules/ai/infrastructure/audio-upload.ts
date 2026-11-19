@@ -1,14 +1,14 @@
 import { createRequire } from 'node:module';
 import type { Request, Response } from 'express';
-import { parse } from '../../../bootstrap/input';
 import { AppError } from '../../../shared/errors/app-error';
-import { createPracticeAudioAttemptJsonInput } from '../ai-practice.dto';
 
 interface MulterOptions {
   storage?: unknown;
   limits?: {
     fileSize?: number;
     files?: number;
+    fields?: number;
+    fieldSize?: number;
   };
 }
 
@@ -29,7 +29,6 @@ const multer = localRequire('multer') as MulterFactory;
 export interface ParsedAudioAttemptPayload {
   buffer: Buffer;
   mimeType: string;
-  durationSeconds: number;
   transcriptText?: string | undefined;
 }
 
@@ -39,82 +38,60 @@ export async function parseAudioAttemptRequest(
   maxAudioBytes: number,
 ): Promise<ParsedAudioAttemptPayload> {
   const contentType = (req.headers['content-type'] ?? '').toLowerCase();
+  if (!contentType.includes('multipart/form-data')) {
+    throw new AppError(415, 'UNSUPPORTED_MEDIA_TYPE');
+  }
 
-  if (contentType.includes('multipart/form-data')) {
-    const upload = multer({
-      storage: multer.memoryStorage(),
-      limits: {
-        fileSize: maxAudioBytes,
-        files: 1,
-      },
-    }).single('audio');
+  const upload = multer({
+    storage: multer.memoryStorage(),
+    limits: {
+      fileSize: maxAudioBytes,
+      files: 1,
+      fields: 5,
+      fieldSize: 64 * 1024,
+    },
+  }).single('audio');
 
-    await new Promise<void>((resolve, reject) => {
-      upload(req, res, (err: unknown) => {
-        if (!err) {
-          resolve();
-          return;
-        }
-        if (
-          typeof err === 'object' &&
-          err !== null &&
-          Reflect.get(err, 'code') === 'LIMIT_FILE_SIZE'
-        ) {
-          reject(new AppError(413, 'PAYLOAD_TOO_LARGE'));
-          return;
-        }
-        reject(new AppError(422, 'INVALID_AUDIO_FORMAT'));
-      });
+  await new Promise<void>((resolve, reject) => {
+    upload(req, res, (err: unknown) => {
+      if (!err) {
+        resolve();
+        return;
+      }
+      if (
+        typeof err === 'object' &&
+        err !== null &&
+        Reflect.get(err, 'code') === 'LIMIT_FILE_SIZE'
+      ) {
+        reject(new AppError(413, 'PAYLOAD_TOO_LARGE'));
+        return;
+      }
+      reject(new AppError(422, 'INVALID_AUDIO_FORMAT'));
     });
+  });
 
-    const file = Reflect.get(req, 'file') as
-      | {
-          buffer?: Buffer;
-          mimetype?: string;
-        }
-      | undefined;
+  const file = Reflect.get(req, 'file') as
+    | {
+        buffer?: Buffer;
+        mimetype?: string;
+      }
+    | undefined;
 
-    if (!file || !Buffer.isBuffer(file.buffer)) {
-      throw new AppError(422, 'INVALID_AUDIO_FORMAT');
-    }
-
-    const bodyRecord =
-      typeof req.body === 'object' && req.body !== null
-        ? (req.body as Record<string, unknown>)
-        : {};
-    const rawDuration = bodyRecord['duration_seconds'];
-    const durationSeconds =
-      rawDuration !== undefined && rawDuration !== '' ? Number(rawDuration) : 60;
-    const rawTranscript = bodyRecord['transcript_text'];
-    const transcriptText =
-      typeof rawTranscript === 'string' && rawTranscript.trim().length > 0
-        ? rawTranscript.trim()
-        : undefined;
-
-    return {
-      buffer: file.buffer,
-      mimeType: file.mimetype ?? '',
-      durationSeconds,
-      transcriptText,
-    };
-  }
-
-  const parsed = parse(createPracticeAudioAttemptJsonInput, req.body);
-  if (!parsed.audio_base64 || !parsed.audio_mime_type) {
+  if (!file || !Buffer.isBuffer(file.buffer) || file.buffer.byteLength === 0) {
     throw new AppError(422, 'INVALID_AUDIO_FORMAT');
   }
 
-  let buffer: Buffer;
-  try {
-    buffer = Buffer.from(parsed.audio_base64, 'base64');
-  } catch {
-    throw new AppError(422, 'INVALID_AUDIO_FORMAT');
-  }
+  const bodyRecord =
+    typeof req.body === 'object' && req.body !== null ? (req.body as Record<string, unknown>) : {};
+  const rawTranscript = bodyRecord['transcript_text'];
+  const transcriptText =
+    typeof rawTranscript === 'string' && rawTranscript.trim().length > 0
+      ? rawTranscript.trim()
+      : undefined;
 
   return {
-    buffer,
-    mimeType: parsed.audio_mime_type,
-    durationSeconds: parsed.duration_seconds ?? 60,
-    transcriptText: parsed.transcript_text,
+    buffer: file.buffer,
+    mimeType: file.mimetype ?? '',
+    transcriptText,
   };
 }

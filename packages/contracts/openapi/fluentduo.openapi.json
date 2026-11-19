@@ -32686,6 +32686,7 @@
                                 "type": "object",
                                 "properties": {
                                   "transcript_text": {
+                                    "nullable": true,
                                     "type": "string"
                                   },
                                   "input_modality": {
@@ -32889,6 +32890,10 @@
                                     "type": "boolean"
                                   },
                                   "pronunciation_disclaimer": {
+                                    "nullable": true,
+                                    "type": "string"
+                                  },
+                                  "transcribed_text": {
                                     "nullable": true,
                                     "type": "string"
                                   },
@@ -34350,6 +34355,7 @@
                                       "type": "object",
                                       "properties": {
                                         "transcript_text": {
+                                          "nullable": true,
                                           "type": "string"
                                         },
                                         "input_modality": {
@@ -34553,6 +34559,10 @@
                                           "type": "boolean"
                                         },
                                         "pronunciation_disclaimer": {
+                                          "nullable": true,
+                                          "type": "string"
+                                        },
+                                        "transcribed_text": {
                                           "nullable": true,
                                           "type": "string"
                                         },
@@ -35962,6 +35972,7 @@
                                 "type": "object",
                                 "properties": {
                                   "transcript_text": {
+                                    "nullable": true,
                                     "type": "string"
                                   },
                                   "input_modality": {
@@ -36165,6 +36176,10 @@
                                     "type": "boolean"
                                   },
                                   "pronunciation_disclaimer": {
+                                    "nullable": true,
+                                    "type": "string"
+                                  },
+                                  "transcribed_text": {
                                     "nullable": true,
                                     "type": "string"
                                   },
@@ -36864,6 +36879,14 @@
                       "minimum": 0,
                       "exclusiveMinimum": true,
                       "maximum": 9007199254740991
+                    },
+                    "provider_name": {
+                      "type": "string",
+                      "enum": [
+                        "deterministic_fixture",
+                        "openai_compatible",
+                        "gemini_rest"
+                      ]
                     }
                   },
                   "required": [
@@ -36872,7 +36895,8 @@
                     "audio_base64",
                     "byte_length",
                     "duration_seconds",
-                    "segments_count"
+                    "segments_count",
+                    "provider_name"
                   ],
                   "additionalProperties": false
                 }
@@ -37748,6 +37772,7 @@
                                     "type": "object",
                                     "properties": {
                                       "transcript_text": {
+                                        "nullable": true,
                                         "type": "string"
                                       },
                                       "input_modality": {
@@ -37951,6 +37976,10 @@
                                         "type": "boolean"
                                       },
                                       "pronunciation_disclaimer": {
+                                        "nullable": true,
+                                        "type": "string"
+                                      },
+                                      "transcribed_text": {
                                         "nullable": true,
                                         "type": "string"
                                       },
@@ -38645,6 +38674,7 @@
                               "type": "object",
                               "properties": {
                                 "transcript_text": {
+                                  "nullable": true,
                                   "type": "string"
                                 },
                                 "input_modality": {
@@ -38848,6 +38878,10 @@
                                   "type": "boolean"
                                 },
                                 "pronunciation_disclaimer": {
+                                  "nullable": true,
+                                  "type": "string"
+                                },
+                                "transcribed_text": {
                                   "nullable": true,
                                   "type": "string"
                                 },
@@ -39508,31 +39542,22 @@
         "requestBody": {
           "required": true,
           "content": {
-            "application/json": {
+            "multipart/form-data": {
               "schema": {
                 "type": "object",
+                "required": [
+                  "audio"
+                ],
                 "properties": {
-                  "audio_base64": {
+                  "audio": {
                     "type": "string",
-                    "minLength": 1
-                  },
-                  "audio_mime_type": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 120
-                  },
-                  "duration_seconds": {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 3600
+                    "format": "binary"
                   },
                   "transcript_text": {
                     "type": "string",
-                    "minLength": 1,
                     "maxLength": 50000
                   }
-                },
-                "additionalProperties": false
+                }
               }
             }
           }
@@ -40277,6 +40302,7 @@
                                     "type": "object",
                                     "properties": {
                                       "transcript_text": {
+                                        "nullable": true,
                                         "type": "string"
                                       },
                                       "input_modality": {
@@ -40480,6 +40506,10 @@
                                         "type": "boolean"
                                       },
                                       "pronunciation_disclaimer": {
+                                        "nullable": true,
+                                        "type": "string"
+                                      },
+                                      "transcribed_text": {
                                         "nullable": true,
                                         "type": "string"
                                       },
@@ -41174,6 +41204,7 @@
                               "type": "object",
                               "properties": {
                                 "transcript_text": {
+                                  "nullable": true,
                                   "type": "string"
                                 },
                                 "input_modality": {
@@ -41377,6 +41408,10 @@
                                   "type": "boolean"
                                 },
                                 "pronunciation_disclaimer": {
+                                  "nullable": true,
+                                  "type": "string"
+                                },
+                                "transcribed_text": {
                                   "nullable": true,
                                   "type": "string"
                                 },
@@ -42771,6 +42806,7 @@
                                 "type": "object",
                                 "properties": {
                                   "transcript_text": {
+                                    "nullable": true,
                                     "type": "string"
                                   },
                                   "input_modality": {
@@ -42974,6 +43010,10 @@
                                     "type": "boolean"
                                   },
                                   "pronunciation_disclaimer": {
+                                    "nullable": true,
+                                    "type": "string"
+                                  },
+                                  "transcribed_text": {
                                     "nullable": true,
                                     "type": "string"
                                   },
