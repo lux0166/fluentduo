@@ -53,12 +53,17 @@ async function setupEnrollment(
   const course = objectBody(courseRes.body);
   assert.equal(course.onboarding_policy, coursePolicy);
 
-  const enrollRes = await adminClient.request('POST', '/api/v1/enrollments', {
-    student_id: student.id,
-    mentor_id: mentor.id,
-    course_id: course.id,
-    ...(overridePolicy ? { onboarding_policy: overridePolicy } : {}),
-  });
+  const enrollRes = await adminClient.request(
+    'POST',
+    '/api/v1/enrollments',
+    {
+      student_id: student.id,
+      mentor_id: mentor.id,
+      course_id: course.id,
+      ...(overridePolicy ? { onboarding_policy: overridePolicy } : {}),
+    },
+    { 'Idempotency-Key': randomUUID() },
+  );
   assert.equal(enrollRes.status, 201);
   const enrollment = objectBody(enrollRes.body);
 

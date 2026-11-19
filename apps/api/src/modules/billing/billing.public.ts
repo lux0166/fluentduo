@@ -8,6 +8,15 @@ export interface CreditBalance {
   reserved: number;
   consumed: number;
 }
+
+export interface DetailedCreditBalance {
+  available: number;
+  lesson_reserved: number;
+  refund_held: number;
+  consumed: number;
+  refunded: number;
+}
+
 export async function creditBalance(sql: SqlClient, enrollmentId: string): Promise<CreditBalance> {
   return required(
     (
@@ -18,6 +27,40 @@ export async function creditBalance(sql: SqlClient, enrollmentId: string): Promi
     ).rows[0],
   );
 }
+
+export async function detailedCreditBalance(
+  sql: SqlClient,
+  enrollmentId: string,
+): Promise<DetailedCreditBalance> {
+  return required(
+    (
+      await sql.query<DetailedCreditBalance>(
+        `SELECT
+           COALESCE(ledger.available, 0)::int AS available,
+           COALESCE(ledger.lesson_reserved, 0)::int AS lesson_reserved,
+           COALESCE(ledger.refund_held, 0)::int AS refund_held,
+           COALESCE(ledger.consumed, 0)::int AS consumed,
+           COALESCE(lots.refunded, 0)::int AS refunded
+         FROM (
+           SELECT
+             SUM(available_delta) AS available,
+             SUM(CASE WHEN lesson_id IS NOT NULL THEN reserved_delta ELSE 0 END) AS lesson_reserved,
+             SUM(CASE WHEN refund_id IS NOT NULL THEN reserved_delta ELSE 0 END) AS refund_held,
+             SUM(consumed_delta) AS consumed
+           FROM credit_ledger_details
+           WHERE enrollment_id = $1
+         ) ledger
+         CROSS JOIN (
+           SELECT SUM(refunded_units) AS refunded
+           FROM payment_credit_lots
+           WHERE enrollment_id = $1
+         ) lots`,
+        [enrollmentId],
+      )
+    ).rows[0],
+  );
+}
+
 export async function reserveCredit(
   tx: SqlClient,
   actor: Actor,
@@ -33,6 +76,7 @@ export async function reserveCredit(
   ]);
   return creditBalance(tx, enrollmentId);
 }
+
 export async function settleCredit(
   tx: SqlClient,
   actor: Actor,

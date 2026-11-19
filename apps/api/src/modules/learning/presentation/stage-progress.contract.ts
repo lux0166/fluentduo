@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { id, instant, text, version } from '../../../bootstrap/input';
 import { ADAPTATION_MODES } from '../domain/adaptive-plan-policy';
+import { goalRequirementOutput } from './rubric.contract';
 export const stageStatus = z.enum(['not_started', 'in_progress', 'completed']);
 export const adaptationMode = z.enum(ADAPTATION_MODES);
 const score = z.number().min(0).max(100).multipleOf(0.01);
@@ -41,6 +42,8 @@ export const stageSummaryOutput = z
           objective: z.string(),
           target_date: z.iso.date().nullable(),
           overdue: z.boolean(),
+          goal_requirement: goalRequirementOutput.nullable(),
+          qualifying_evidence_count: z.number().int().nonnegative(),
         })
         .strict(),
     ),

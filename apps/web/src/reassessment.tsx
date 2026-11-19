@@ -4,12 +4,19 @@ import { request, useAction, useLoad } from './api';
 import type { Input, Output } from './api';
 import { skillNames } from './assessment-data';
 import { calendarDate, dateKey, fullDay, timeLabel } from './dates';
+import {
+  formatCheckpointDelta,
+  formatCheckpointScore,
+  formatScaleSubtitle,
+  resolveRubricMetadata,
+} from './rubric-catalog';
+import type { CheckpointWithRubric } from './rubric-catalog';
 import { CancelCycle } from './submission-history';
 import { Empty, Field, LoadState, Modal, Notice } from './ui';
 import './learning-cycles.css';
 
 type Page = Output<'/api/v1/enrollments/{id}/reassessment-checkpoints'>;
-type Checkpoint = Page['items'][number];
+type Checkpoint = CheckpointWithRubric;
 type Measurement = Page['measurement_options'][number];
 const statusNames = {
   upcoming: 'Chưa đến mốc',
@@ -22,6 +29,11 @@ const listPath = (id: string) => '/enrollments/' + id + '/reassessment-checkpoin
 function CheckpointComparison({ checkpoint }: { checkpoint: Checkpoint }) {
   if (!checkpoint.comparison) return null;
   const comparison = checkpoint.comparison;
+  const rubric = resolveRubricMetadata(
+    checkpoint.rubric_version,
+    undefined,
+    comparison.rubric ?? checkpoint.rubric,
+  );
   return (
     <section className="cycle-comparison" aria-label="Kết quả tái đánh giá">
       <h4>So sánh kết quả</h4>
@@ -37,21 +49,16 @@ function CheckpointComparison({ checkpoint }: { checkpoint: Checkpoint }) {
             ' · ' +
             timeLabel(comparison.latest.assessed_at)
           : ''}{' '}
-        · Cùng thang đánh giá
+        · {formatScaleSubtitle(rubric)} · Cùng thang đánh giá
       </p>
       <div className="checkpoint-comparison">
         {comparison.skills.map((row) => (
           <div key={row.skill}>
             <strong>{skillNames[row.skill]}</strong>
             <span>
-              {row.baseline ?? 'Chưa có điểm'} → {row.latest ?? 'Chưa có điểm'}
-              {row.delta !== null && (
-                <>
-                  {' '}
-                  · {row.delta > 0 ? '+' : ''}
-                  {row.delta} điểm
-                </>
-              )}
+              {formatCheckpointScore(row.baseline, rubric)} →{' '}
+              {formatCheckpointScore(row.latest, rubric)}
+              {row.delta !== null && <> · {formatCheckpointDelta(row.delta, rubric)}</>}
             </span>
           </div>
         ))}
@@ -319,11 +326,15 @@ function CheckpointForm({
             disabled={action.busy}
             onChange={(event) => setBase(event.target.value)}
           >
-            {options.map((row) => (
-              <option key={row.id} value={row.id}>
-                {fullDay(row.assessed_at)} · {timeLabel(row.assessed_at)}
-              </option>
-            ))}
+            {options.map((row) => {
+              const rubric = resolveRubricMetadata(row.rubric_version);
+              return (
+                <option key={row.id} value={row.id}>
+                  {fullDay(row.assessed_at)} · {timeLabel(row.assessed_at)}
+                  {row.rubric_version !== 'internal-v1' ? ' · ' + rubric.title : ''}
+                </option>
+              );
+            })}
           </select>
         </Field>
         <Field id={id + '-kind'} label="Thời điểm đánh giá lại">
@@ -437,14 +448,24 @@ function CompleteCheckpoint({
             onChange={(event) => setSelected(event.target.value)}
             disabled={action.busy}
           >
-            {candidates.map((row) => (
-              <option key={row.id} value={row.id}>
-                {fullDay(row.assessed_at)} · {timeLabel(row.assessed_at)}
-              </option>
-            ))}
+            {candidates.map((row) => {
+              const rubric = resolveRubricMetadata(row.rubric_version);
+              return (
+                <option key={row.id} value={row.id}>
+                  {fullDay(row.assessed_at)} · {timeLabel(row.assessed_at)}
+                  {row.rubric_version !== 'internal-v1' ? ' · ' + rubric.title : ''}
+                </option>
+              );
+            })}
           </select>
         </Field>
-        <p className="muted">Kết quả này được dùng để đối chiếu với lần đánh giá làm mốc.</p>
+        <p className="muted">
+          Kết quả này được dùng để đối chiếu với lần đánh giá làm mốc (
+          {formatScaleSubtitle(
+            resolveRubricMetadata(checkpoint.rubric_version, undefined, checkpoint.rubric),
+          )}
+          ).
+        </p>
         {action.error && <Notice error>{action.error}</Notice>}
         <div className="form-actions">
           <button type="button" className="button secondary" disabled={action.busy} onClick={close}>

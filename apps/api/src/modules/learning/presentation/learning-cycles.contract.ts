@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { id, instant, text, version } from '../../../bootstrap/input';
 import { pageOf, progressOutput } from '../../../bootstrap/output-schemas';
+import { rubricMetadataOutput } from './rubric.contract';
 
 export const revisionInput = z
   .object({ version, instructions: text(5000), due_at: instant })
@@ -73,12 +74,15 @@ export const checkpointCompletion = z.object({ assessment_id: id }).strict();
 export const measurementOption = z
   .object({ id, assessed_at: instant, rubric_version: z.string() })
   .strict();
-const comparisonOutput = progressOutput.pick({
-  baseline: true,
-  latest: true,
-  comparison_available: true,
-  skills: true,
-});
+const comparisonOutput = progressOutput
+  .pick({
+    baseline: true,
+    latest: true,
+    comparison_available: true,
+    skills: true,
+  })
+  .extend({ rubric: rubricMetadataOutput })
+  .strict();
 export const checkpointOutput = z
   .object({
     id,
@@ -88,6 +92,7 @@ export const checkpointOutput = z
     baseline_assessment_id: id,
     baseline_assessed_at: instant,
     rubric_version: z.string(),
+    rubric: rubricMetadataOutput,
     plan_id: id.nullable(),
     trigger_kind: z.enum(['date', 'completed_lessons']),
     due_date: z.iso.date().nullable(),

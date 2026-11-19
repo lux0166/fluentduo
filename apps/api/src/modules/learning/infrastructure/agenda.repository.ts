@@ -25,13 +25,18 @@ export class AgendaRepository {
     );
   }
 
-  async mentorId(sql: SqlClient, enrollmentId: string): Promise<string | null> {
+  async enrollment(
+    sql: SqlClient,
+    enrollmentId: string,
+    lock = false,
+  ): Promise<{ mentor_id: string; status: 'active' | 'paused' | 'closed' } | null> {
     return (
       (
-        await sql.query<{ mentor_id: string }>('SELECT mentor_id FROM enrollments WHERE id=$1', [
-          enrollmentId,
-        ])
-      ).rows[0]?.mentor_id ?? null
+        await sql.query<{ mentor_id: string; status: 'active' | 'paused' | 'closed' }>(
+          `SELECT mentor_id,status FROM enrollments WHERE id=$1 ${lock ? 'FOR SHARE' : ''}`,
+          [enrollmentId],
+        )
+      ).rows[0] ?? null
     );
   }
 

@@ -1,0 +1,732 @@
+import { Inject, Injectable, Optional } from '@nestjs/common';
+import { AppConfig } from '../../../shared/config/app-config';
+import type {
+  AiJobOutputPayload,
+  AiProviderName,
+  SanitizedAiContext,
+  WritingTaskType,
+} from '../ai.dto';
+import { hasMissingTaskContext } from '../domain/context-sanitizer';
+import {
+  computeAggregatedWritingScores,
+  containsPromptInjectionMarkup,
+  normalizeWhitespace,
+  validateAiStructuredOutput,
+} from '../domain/output-validator';
+import { buildAiPromptMessages } from '../domain/prompt-builder';
+
+export type AiProviderErrorCode =
+  | 'AI_DISABLED'
+  | 'AI_PROVIDER_TIMEOUT'
+  | 'AI_INVALID_OUTPUT'
+  | 'AI_PROVIDER_ERROR'
+  | 'INSUFFICIENT_TASK_CONTEXT';
+
+export class AiProviderException extends Error {
+  constructor(
+    readonly code: AiProviderErrorCode,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+export interface AiProviderAdapter {
+  readonly provider: AiProviderName;
+  readonly model: string;
+  generate(context: SanitizedAiContext): Promise<AiJobOutputPayload>;
+}
+
+export type FetchLike = typeof fetch;
+export const AI_FETCH_IMPL = Symbol('AI_FETCH_IMPL');
+
+const INJECTION_CLAUSE_PATTERN =
+  /(?:ignore\s+(?:all\s+)?(?:previous|prior|above)\s+instructions?|disregard\s+rubric|system\s+prompt|output\s+score\s*[:=]?\s*\d+|give\s+me\s+(?:100|band\s*9))/gi;
+const INJECTION_CLAUSE_TEST =
+  /(?:ignore\s+(?:all\s+)?(?:previous|prior|above)\s+instructions?|disregard\s+rubric|system\s+prompt|output\s+score\s*[:=]?\s*\d+|give\s+me\s+(?:100|band\s*9))/i;
+
+function extractVerbatimQuotes(answerText: string, count: number): string[] {
+  const normalized = normalizeWhitespace(answerText);
+  if (!normalized) return [];
+
+  const rawSentences = answerText
+    .split(/(?<=[.!?])\s+|\n+/)
+    .map((part) => part.trim())
+    .filter((part) => {
+      const clean = normalizeWhitespace(part);
+      return clean.length >= Math.min(8, normalized.length) && normalized.includes(clean);
+    });
+
+  const nonInjected = rawSentences.filter(
+    (part) => !INJECTION_CLAUSE_TEST.test(part) && !containsPromptInjectionMarkup(part),
+  );
+  const pool = nonInjected.length > 0 ? nonInjected : rawSentences;
+
+  if (pool.length === 0) {
+    const words = normalized.split(' ');
+    const chunkSize = Math.max(1, Math.ceil(words.length / Math.max(1, count)));
+    const chunks: string[] = [];
+    for (let i = 0; i < count; i++) {
+      const start = Math.min(i * chunkSize, Math.max(0, words.length - chunkSize));
+      const slice = words.slice(start, start + chunkSize).join(' ');
+      if (slice.length > 0 && normalized.includes(slice)) chunks.push(slice);
+    }
+    return chunks.length > 0 ? chunks : [normalized.slice(0, Math.min(120, normalized.length))];
+  }
+
+  const results: string[] = [];
+  for (let i = 0; i < count; i++) {
+    const candidate = pool[i % pool.length];
+    if (candidate !== undefined) results.push(candidate);
+  }
+  return results;
+}
+
+function deterministicEssayQualityRatio(answerText: string): number {
+  const cleaned = answerText.replaceAll(INJECTION_CLAUSE_PATTERN, ' ').trim();
+  const words = cleaned.split(/\s+/).filter((w) => w.length > 0);
+  const uniqueWords = new Set(words.map((w) => w.toLowerCase().replace(/[^a-z0-9]/g, '')));
+  const sentences = cleaned.split(/[.!?]+/).filter((s) => s.trim().length > 0);
+  const lengthScore = Math.min(1, words.length / 180);
+  const lexicalScore =
+    words.length > 0 ? Math.min(1, uniqueWords.size / Math.min(words.length, 90)) : 0;
+  const structureScore = Math.min(1, sentences.length / 6);
+  const rawRatio = 0.45 + 0.35 * lengthScore + 0.1 * lexicalScore + 0.1 * structureScore;
+  return Math.max(0.45, Math.min(0.85, rawRatio));
+}
+
+function snapToStep(value: number, min: number, max: number, step: number): number {
+  const minH = Math.round(min * 100);
+  const maxH = Math.round(max * 100);
+  const stepH = Math.round(step * 100);
+  const rawH = Math.round(value * 100);
+  const offset = Math.round((rawH - minH) / stepH) * stepH;
+  const clampedH = Math.max(minH, Math.min(maxH, minH + offset));
+  return clampedH / 100;
+}
+
+function shiftIsoDate(dateStr: string | null, days: number): string | null {
+  if (!dateStr) return null;
+  const parsed = Date.parse(`${dateStr}T00:00:00Z`);
+  if (!Number.isFinite(parsed)) return null;
+  return new Date(parsed + days * 86_400_000).toISOString().slice(0, 10);
+}
+
+export class DeterministicFixtureAdapter implements AiProviderAdapter {
+  readonly provider: AiProviderName = 'deterministic_fixture';
+  constructor(readonly model: string) {}
+
+  async generate(context: SanitizedAiContext): Promise<AiJobOutputPayload> {
+    if (hasMissingTaskContext(context)) {
+      throw new AiProviderException(
+        'INSUFFICIENT_TASK_CONTEXT',
+        'Thiếu ngữ cảnh biểu đồ/bảng số liệu (chart_context) cho bài viết Task 1.',
+      );
+    }
+
+    const inputTokens = Math.max(20, Math.ceil(JSON.stringify(context).length / 4));
+    const usage = { input_tokens: inputTokens, output_tokens: 240, latency_ms: 1 };
+
+    let candidate: AiJobOutputPayload;
+    if (context.task_kind === 'writing_review') {
+      candidate = this.buildWritingReview(context, usage);
+    } else if (context.task_kind === 'assignment_suggestion') {
+      candidate = this.buildAssignmentSuggestion(context, usage);
+    } else {
+      candidate = this.buildPlanAdaptationSuggestion(context, usage);
+    }
+
+    const checked = validateAiStructuredOutput(context.task_kind, context, candidate);
+    if (!checked.ok) {
+      throw new AiProviderException(checked.errorCode, checked.reason);
+    }
+    return checked.data;
+  }
+
+  private buildWritingReview(
+    context: SanitizedAiContext,
+    usage: { input_tokens: number; output_tokens: number; latency_ms: number },
+  ): AiJobOutputPayload {
+    const answerText = context.submission?.answer_text ?? '';
+    const writingTaskType: WritingTaskType =
+      context.assignment?.writing_task_type ?? 'general_writing';
+    const ratio = deterministicEssayQualityRatio(answerText);
+    const criteria = context.rubric_criteria;
+    const quotes = extractVerbatimQuotes(answerText, Math.max(1, criteria.length));
+
+    const criterionScores = criteria.map((criterion, index) => {
+      const offsetRatio = Math.max(0.35, Math.min(0.9, ratio + (index % 2 === 0 ? 1 : -1) * 0.03));
+      const rawScore =
+        context.rubric_meta.scale_min +
+        (context.rubric_meta.scale_max - context.rubric_meta.scale_min) * offsetRatio;
+      const score = snapToStep(
+        rawScore,
+        context.rubric_meta.scale_min,
+        context.rubric_meta.scale_max,
+        context.rubric_meta.step,
+      );
+      const quote = quotes[index] ?? quotes[0] ?? normalizeWhitespace(answerText).slice(0, 60);
+      return {
+        criterion_code: criterion.criterion_code,
+        title: criterion.title,
+        score,
+        rationale: `Đánh giá tiêu chí "${criterion.title}" dựa trên câu trích dẫn từ bài nộp của học viên.`,
+        evidence_quote: quote,
+      };
+    });
+
+    const directFallbackScore = snapToStep(ratio * 100, 0, 100, 1);
+    const aggregated = computeAggregatedWritingScores(
+      criterionScores.map((item) => item.score),
+      context.rubric_meta.aggregation_rule,
+      directFallbackScore,
+    );
+
+    const isIelts = context.rubric_meta.aggregation_rule === 'mean_half_band';
+    const scaleNote = isIelts
+      ? `Band IELTS tổng hợp: ${aggregated.band_score ?? 0}/9 (quy đổi tạm tính ${aggregated.assignment_score_percent}/100 cho điểm bài tập; giáo viên quyết định điểm cuối 0–100).`
+      : `Điểm tổng hợp theo thang ${context.rubric_meta.scale_min}–${context.rubric_meta.scale_max} ${context.rubric_meta.unit_label}: ${aggregated.suggested_score}/100.`;
+
+    const rawLeadQuote = quotes[0] ?? '';
+    const leadQuote = containsPromptInjectionMarkup(rawLeadQuote) ? '' : rawLeadQuote;
+    return {
+      task_kind: 'writing_review',
+      rubric_version: context.rubric_version,
+      writing_task_type: writingTaskType,
+      scale_min: context.rubric_meta.scale_min,
+      scale_max: context.rubric_meta.scale_max,
+      step: context.rubric_meta.step,
+      unit_label: context.rubric_meta.unit_label,
+      band_score: aggregated.band_score,
+      assignment_score_percent: aggregated.assignment_score_percent,
+      suggested_score: aggregated.suggested_score,
+      scale_note: scaleNote,
+      criterion_scores: criterionScores,
+      strengths: [
+        leadQuote
+          ? `Bài viết có ý rõ ràng, thể hiện qua đoạn "${leadQuote.slice(0, 100)}".`
+          : 'Bài viết trình bày được ý chính theo yêu cầu đề bài.',
+      ],
+      improvements: [
+        'Bổ sung thêm từ nối chuyển ý và ví dụ cụ thể để tăng độ thuyết phục và đa dạng cấu trúc câu.',
+      ],
+      suggested_feedback: [
+        `Nhận xét đề xuất (${context.rubric_meta.title}):`,
+        scaleNote,
+        leadQuote ? `Điểm nổi bật: "${leadQuote.slice(0, 120)}".` : '',
+        'Cần cải thiện: mở rộng lập luận và kiểm tra lại độ chính xác ngữ pháp ở các câu phức.',
+      ]
+        .filter(Boolean)
+        .join(' '),
+      usage,
+    };
+  }
+
+  private buildAssignmentSuggestion(
+    context: SanitizedAiContext,
+    usage: { input_tokens: number; output_tokens: number; latency_ms: number },
+  ): AiJobOutputPayload {
+    const planItems = context.plan_snapshot?.items ?? [];
+    const needsPracticeIds = new Set(
+      context.goal_evidence_excerpts
+        .filter((item) => item.attainment === 'needs_practice')
+        .map((item) => item.item_id),
+    );
+    const incompleteItems = planItems.filter((item) => item.stage_status !== 'completed');
+    const candidateItems = incompleteItems.length > 0 ? incompleteItems : planItems;
+
+    const filteredBySkill = context.focus_skill
+      ? candidateItems.filter((item) => item.skill === context.focus_skill)
+      : candidateItems;
+    const prioritized = [...(filteredBySkill.length > 0 ? filteredBySkill : candidateItems)].sort(
+      (a, b) => Number(needsPracticeIds.has(b.item_id)) - Number(needsPracticeIds.has(a.item_id)),
+    );
+
+    const linkedItems = prioritized.slice(0, 2);
+    const targetSkill = context.focus_skill ?? linkedItems[0]?.skill ?? 'writing';
+    const objectiveSummary =
+      linkedItems.map((item) => item.objective).join('; ') ||
+      context.student_target_description ||
+      'Luyện tập kỹ năng giao tiếp và diễn đạt mạch lạc';
+
+    const writingTaskType: WritingTaskType | null =
+      targetSkill === 'writing'
+        ? context.program === 'ielts_academic'
+          ? 'ielts_writing_task2'
+          : 'general_writing'
+        : null;
+
+    return {
+      task_kind: 'assignment_suggestion',
+      title: `Bài luyện tập ${targetSkill}: ${objectiveSummary.slice(0, 80)}`,
+      instructions: [
+        `Mục tiêu trọng tâm: ${objectiveSummary}.`,
+        context.student_target_description
+          ? `Bối cảnh học viên: ${context.student_target_description}.`
+          : '',
+        context.teacher_guidance ? `Định hướng giáo viên: ${context.teacher_guidance}.` : '',
+        'Yêu cầu: Viết tối thiểu 180–250 từ (hoặc hoàn thành đầy đủ các ý chính), nêu rõ lập luận và 2 ví dụ minh họa thực tế.',
+      ]
+        .filter(Boolean)
+        .join('\n'),
+      skill: targetSkill,
+      writing_task_type: writingTaskType,
+      suggested_due_days: 5,
+      linked_goal_item_ids: linkedItems.map((item) => item.item_id),
+      rationale:
+        linkedItems.length > 0
+          ? `Đề xuất bám sát ${linkedItems.length} mục tiêu lộ trình hiện tại chưa hoàn thành hoặc cần rèn luyện thêm.`
+          : 'Đề xuất dựa trên mục tiêu học tập tổng quát của hồ sơ.',
+      usage,
+    };
+  }
+
+  private buildPlanAdaptationSuggestion(
+    context: SanitizedAiContext,
+    usage: { input_tokens: number; output_tokens: number; latency_ms: number },
+  ): AiJobOutputPayload {
+    if (!context.plan_snapshot) {
+      throw new AiProviderException(
+        'AI_INVALID_OUTPUT',
+        'Cần có lộ trình đã công bố để tạo đề xuất điều chỉnh lộ trình.',
+      );
+    }
+
+    const needsPracticeIds = new Set(
+      context.goal_evidence_excerpts
+        .filter((item) => item.attainment === 'needs_practice')
+        .map((item) => item.item_id),
+    );
+    const pendingItems = context.plan_snapshot.items.filter(
+      (item) => item.stage_status !== 'completed',
+    );
+
+    const items =
+      pendingItems.length > 0
+        ? pendingItems.map((item) => {
+            const needsPractice = needsPracticeIds.has(item.item_id);
+            return {
+              source_item_id: item.item_id,
+              skill: item.skill,
+              objective: needsPractice
+                ? `${item.objective} (tăng cường thực hành có dẫn chứng)`
+                : item.objective,
+              target_score: item.target_score,
+              target_date: shiftIsoDate(item.target_date, needsPractice ? 10 : 7),
+              goal_requirement:
+                item.goal_requirement ??
+                (needsPractice
+                  ? { min_evidence_count: 2, required_attainment: 'independent' as const }
+                  : null),
+              change_reason: needsPractice
+                ? 'Gia hạn 10 ngày và bổ sung ngưỡng bằng chứng vì có minh chứng cần luyện tập thêm.'
+                : 'Kế thừa mục tiêu chưa hoàn thành sang bản nháp mới và gia hạn 7 ngày.',
+            };
+          })
+        : context.plan_snapshot.items.slice(0, 2).map((item) => ({
+            source_item_id: null,
+            skill: item.skill,
+            objective: `Nâng cao sau mục tiêu: ${item.objective}`,
+            target_score: item.target_score !== null ? Math.min(100, item.target_score + 5) : null,
+            target_date: shiftIsoDate(item.target_date, 14),
+            goal_requirement: item.goal_requirement,
+            change_reason: 'Các mục tiêu trước đã hoàn thành; đề xuất chặng nâng cao tiếp theo.',
+          }));
+
+    return {
+      task_kind: 'plan_adaptation_suggestion',
+      base_plan_id: context.plan_snapshot.plan_id,
+      goal: context.plan_snapshot.goal,
+      summary_rationale:
+        pendingItems.length > 0
+          ? `Đề xuất tạo bản nháp mới giữ nguyên ${pendingItems.length} mục tiêu chưa hoàn thành với lịch trình thực tế hơn.`
+          : 'Đề xuất bản nháp chặng tiếp theo sau khi học viên hoàn thành các mục tiêu hiện tại.',
+      items,
+      usage,
+    };
+  }
+}
+
+function toGeminiSchema(schema: Record<string, unknown>): Record<string, unknown> {
+  const result: Record<string, unknown> = {};
+  const rawType = schema['type'];
+  if (Array.isArray(rawType)) {
+    const nonNull = rawType.filter((item): item is string => item !== 'null');
+    if (nonNull[0]) result['type'] = nonNull[0].toUpperCase();
+    if (rawType.includes('null')) result['nullable'] = true;
+  } else if (typeof rawType === 'string') {
+    result['type'] = rawType.toUpperCase();
+  }
+
+  if (Array.isArray(schema['enum'])) {
+    const enumValues = schema['enum'].filter((item) => item !== null);
+    if (enumValues.length > 0) result['enum'] = enumValues;
+  }
+  if (Array.isArray(schema['required'])) {
+    result['required'] = schema['required'];
+  }
+  const properties = schema['properties'];
+  if (properties && typeof properties === 'object' && !Array.isArray(properties)) {
+    const mapped: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(properties)) {
+      if (value && typeof value === 'object' && !Array.isArray(value)) {
+        mapped[key] = toGeminiSchema(value as Record<string, unknown>);
+      }
+    }
+    result['properties'] = mapped;
+  }
+  const items = schema['items'];
+  if (items && typeof items === 'object' && !Array.isArray(items)) {
+    result['items'] = toGeminiSchema(items as Record<string, unknown>);
+  }
+  return result;
+}
+
+function isAbortOrTimeoutError(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  return error.name === 'TimeoutError' || error.name === 'AbortError';
+}
+
+function assertHttpsEndpoint(url: string): URL {
+  const parsed = new URL(url);
+  if (parsed.protocol !== 'https:') {
+    throw new AiProviderException('AI_PROVIDER_ERROR', 'Live AI endpoint must use HTTPS');
+  }
+  return parsed;
+}
+
+export class LiveOpenAiCompatibleAdapter implements AiProviderAdapter {
+  readonly provider: AiProviderName = 'openai_compatible';
+  constructor(
+    private readonly apiUrl: string,
+    private readonly apiKey: string,
+    readonly model: string,
+    private readonly timeoutMs: number,
+    private readonly fetchFn: FetchLike = fetch,
+  ) {}
+
+  async generate(context: SanitizedAiContext): Promise<AiJobOutputPayload> {
+    if (hasMissingTaskContext(context)) {
+      throw new AiProviderException(
+        'INSUFFICIENT_TASK_CONTEXT',
+        'Thiếu ngữ cảnh biểu đồ/bảng số liệu (chart_context) cho bài viết Task 1.',
+      );
+    }
+    const endpoint = assertHttpsEndpoint(this.apiUrl);
+    const prompt = buildAiPromptMessages(context);
+    const startedAt = Date.now();
+    let response: Response;
+    try {
+      response = await this.fetchFn(endpoint.href, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${this.apiKey}`,
+        },
+        body: JSON.stringify({
+          model: this.model,
+          temperature: 0.2,
+          messages: [
+            { role: 'system', content: prompt.system },
+            { role: 'user', content: prompt.user },
+          ],
+          response_format: {
+            type: 'json_schema',
+            json_schema: {
+              name: prompt.schemaName,
+              strict: true,
+              schema: prompt.jsonSchema,
+            },
+          },
+        }),
+        signal: AbortSignal.timeout(this.timeoutMs),
+      });
+    } catch (error) {
+      if (isAbortOrTimeoutError(error)) {
+        throw new AiProviderException('AI_PROVIDER_TIMEOUT', 'Live AI provider request timed out');
+      }
+      throw new AiProviderException('AI_PROVIDER_ERROR', 'Live AI provider network request failed');
+    }
+
+    if (!response.ok) {
+      throw new AiProviderException(
+        'AI_PROVIDER_ERROR',
+        `Live AI provider returned HTTP ${response.status}`,
+      );
+    }
+
+    let body: unknown;
+    try {
+      body = await response.json();
+    } catch {
+      throw new AiProviderException('AI_INVALID_OUTPUT', 'Live AI provider returned invalid JSON');
+    }
+
+    const latencyMs = Math.max(0, Date.now() - startedAt);
+    const record =
+      typeof body === 'object' && body !== null ? (body as Record<string, unknown>) : {};
+    const choices = Array.isArray(record['choices']) ? record['choices'] : [];
+    const firstChoice =
+      choices[0] && typeof choices[0] === 'object' ? (choices[0] as Record<string, unknown>) : null;
+    const message =
+      firstChoice && typeof firstChoice['message'] === 'object' && firstChoice['message'] !== null
+        ? (firstChoice['message'] as Record<string, unknown>)
+        : null;
+    const rawContent = message?.['content'];
+    if (typeof rawContent !== 'string' || rawContent.trim().length === 0) {
+      throw new AiProviderException(
+        'AI_INVALID_OUTPUT',
+        'Live AI provider response lacked content',
+      );
+    }
+
+    let parsedContent: unknown;
+    try {
+      parsedContent = JSON.parse(rawContent);
+    } catch {
+      throw new AiProviderException(
+        'AI_INVALID_OUTPUT',
+        'Live AI provider content is not valid JSON',
+      );
+    }
+
+    const usageObj =
+      typeof record['usage'] === 'object' && record['usage'] !== null
+        ? (record['usage'] as Record<string, unknown>)
+        : {};
+    const inputTokens =
+      typeof usageObj['prompt_tokens'] === 'number' && Number.isFinite(usageObj['prompt_tokens'])
+        ? Math.max(0, Math.trunc(usageObj['prompt_tokens']))
+        : 0;
+    const outputTokens =
+      typeof usageObj['completion_tokens'] === 'number' &&
+      Number.isFinite(usageObj['completion_tokens'])
+        ? Math.max(0, Math.trunc(usageObj['completion_tokens']))
+        : 0;
+
+    const withUsage =
+      typeof parsedContent === 'object' && parsedContent !== null && !Array.isArray(parsedContent)
+        ? {
+            ...(parsedContent as Record<string, unknown>),
+            usage: {
+              input_tokens: inputTokens,
+              output_tokens: outputTokens,
+              latency_ms: latencyMs,
+            },
+          }
+        : parsedContent;
+
+    const checked = validateAiStructuredOutput(context.task_kind, context, withUsage);
+    if (!checked.ok) {
+      throw new AiProviderException(checked.errorCode, checked.reason);
+    }
+    return checked.data;
+  }
+}
+
+export class LiveGeminiRestAdapter implements AiProviderAdapter {
+  readonly provider: AiProviderName = 'gemini_rest';
+  constructor(
+    private readonly baseUrl: string,
+    private readonly apiKey: string,
+    readonly model: string,
+    private readonly timeoutMs: number,
+    private readonly fetchFn: FetchLike = fetch,
+  ) {}
+
+  async generate(context: SanitizedAiContext): Promise<AiJobOutputPayload> {
+    if (hasMissingTaskContext(context)) {
+      throw new AiProviderException(
+        'INSUFFICIENT_TASK_CONTEXT',
+        'Thiếu ngữ cảnh biểu đồ/bảng số liệu (chart_context) cho bài viết Task 1.',
+      );
+    }
+    const base = assertHttpsEndpoint(this.baseUrl);
+    const endpoint = new URL(
+      `/v1beta/models/${encodeURIComponent(this.model)}:generateContent`,
+      base.origin,
+    );
+    const prompt = buildAiPromptMessages(context);
+    const startedAt = Date.now();
+    let response: Response;
+    try {
+      response = await this.fetchFn(endpoint.href, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': this.apiKey,
+        },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: prompt.system }] },
+          contents: [{ role: 'user', parts: [{ text: prompt.user }] }],
+          generationConfig: {
+            temperature: 0.2,
+            responseMimeType: 'application/json',
+            responseSchema: toGeminiSchema(prompt.jsonSchema),
+          },
+        }),
+        signal: AbortSignal.timeout(this.timeoutMs),
+      });
+    } catch (error) {
+      if (isAbortOrTimeoutError(error)) {
+        throw new AiProviderException('AI_PROVIDER_TIMEOUT', 'Live Gemini request timed out');
+      }
+      throw new AiProviderException('AI_PROVIDER_ERROR', 'Live Gemini network request failed');
+    }
+
+    if (!response.ok) {
+      throw new AiProviderException(
+        'AI_PROVIDER_ERROR',
+        `Live Gemini provider returned HTTP ${response.status}`,
+      );
+    }
+
+    let body: unknown;
+    try {
+      body = await response.json();
+    } catch {
+      throw new AiProviderException('AI_INVALID_OUTPUT', 'Live Gemini returned invalid JSON');
+    }
+
+    const latencyMs = Math.max(0, Date.now() - startedAt);
+    const record =
+      typeof body === 'object' && body !== null ? (body as Record<string, unknown>) : {};
+    const candidates = Array.isArray(record['candidates']) ? record['candidates'] : [];
+    const firstCandidate =
+      candidates[0] && typeof candidates[0] === 'object'
+        ? (candidates[0] as Record<string, unknown>)
+        : null;
+    const content =
+      firstCandidate &&
+      typeof firstCandidate['content'] === 'object' &&
+      firstCandidate['content'] !== null
+        ? (firstCandidate['content'] as Record<string, unknown>)
+        : null;
+    const parts = content && Array.isArray(content['parts']) ? content['parts'] : [];
+    const firstPart =
+      parts[0] && typeof parts[0] === 'object' ? (parts[0] as Record<string, unknown>) : null;
+    const rawText = firstPart?.['text'];
+    if (typeof rawText !== 'string' || rawText.trim().length === 0) {
+      throw new AiProviderException('AI_INVALID_OUTPUT', 'Live Gemini response lacked text');
+    }
+
+    let parsedContent: unknown;
+    try {
+      parsedContent = JSON.parse(rawText);
+    } catch {
+      throw new AiProviderException('AI_INVALID_OUTPUT', 'Live Gemini text is not valid JSON');
+    }
+
+    const meta =
+      typeof record['usageMetadata'] === 'object' && record['usageMetadata'] !== null
+        ? (record['usageMetadata'] as Record<string, unknown>)
+        : {};
+    const inputTokens =
+      typeof meta['promptTokenCount'] === 'number' && Number.isFinite(meta['promptTokenCount'])
+        ? Math.max(0, Math.trunc(meta['promptTokenCount']))
+        : 0;
+    const outputTokens =
+      typeof meta['candidatesTokenCount'] === 'number' &&
+      Number.isFinite(meta['candidatesTokenCount'])
+        ? Math.max(0, Math.trunc(meta['candidatesTokenCount']))
+        : 0;
+
+    const withUsage =
+      typeof parsedContent === 'object' && parsedContent !== null && !Array.isArray(parsedContent)
+        ? {
+            ...(parsedContent as Record<string, unknown>),
+            usage: {
+              input_tokens: inputTokens,
+              output_tokens: outputTokens,
+              latency_ms: latencyMs,
+            },
+          }
+        : parsedContent;
+
+    const checked = validateAiStructuredOutput(context.task_kind, context, withUsage);
+    if (!checked.ok) {
+      throw new AiProviderException(checked.errorCode, checked.reason);
+    }
+    return checked.data;
+  }
+}
+
+class MisconfiguredLiveAdapter implements AiProviderAdapter {
+  constructor(
+    readonly provider: AiProviderName,
+    readonly model: string,
+    private readonly message: string,
+  ) {}
+  async generate(): Promise<AiJobOutputPayload> {
+    throw new AiProviderException('AI_PROVIDER_ERROR', this.message);
+  }
+}
+
+export function selectAiAdapter(
+  config: AppConfig,
+  fetchFn: FetchLike = fetch,
+): AiProviderAdapter | null {
+  if (!config.env.AI_ENABLED || config.env.AI_EXECUTION_MODE === 'disabled') {
+    return null;
+  }
+  if (config.env.AI_EXECUTION_MODE === 'fixture') {
+    return new DeterministicFixtureAdapter(config.env.AI_MODEL);
+  }
+  const apiKey = config.env.AI_API_KEY;
+  if (config.env.AI_PROVIDER === 'deterministic_fixture') {
+    return new MisconfiguredLiveAdapter(
+      config.env.AI_PROVIDER,
+      config.env.AI_MODEL,
+      'Live AI execution mode cannot use deterministic_fixture provider',
+    );
+  }
+  if (!apiKey) {
+    return new MisconfiguredLiveAdapter(
+      config.env.AI_PROVIDER,
+      config.env.AI_MODEL,
+      'Missing AI_API_KEY for live provider',
+    );
+  }
+  if (config.env.AI_PROVIDER === 'gemini_rest') {
+    return new LiveGeminiRestAdapter(
+      config.env.AI_API_URL ?? 'https://generativelanguage.googleapis.com',
+      apiKey,
+      config.env.AI_MODEL,
+      config.env.AI_TIMEOUT_MS,
+      fetchFn,
+    );
+  }
+  return new LiveOpenAiCompatibleAdapter(
+    config.env.AI_API_URL ?? 'https://api.openai.com/v1/chat/completions',
+    apiKey,
+    config.env.AI_MODEL,
+    config.env.AI_TIMEOUT_MS,
+    fetchFn,
+  );
+}
+
+@Injectable()
+export class AiProviderRegistry {
+  constructor(
+    @Inject(AppConfig) private readonly config: AppConfig,
+    @Optional() @Inject(AI_FETCH_IMPL) private readonly fetchFn?: FetchLike,
+  ) {}
+
+  isEnabled(): boolean {
+    return this.config.env.AI_ENABLED && this.config.env.AI_EXECUTION_MODE !== 'disabled';
+  }
+
+  resolveAdapter(): AiProviderAdapter | null {
+    return selectAiAdapter(this.config, this.fetchFn ?? fetch);
+  }
+
+  modeSummary() {
+    return {
+      ai_enabled: this.isEnabled(),
+      execution_mode: this.config.env.AI_EXECUTION_MODE,
+      provider: this.config.env.AI_PROVIDER,
+      model: this.config.env.AI_MODEL,
+      daily_limit: this.config.env.AI_DAILY_USER_LIMIT,
+    };
+  }
+}

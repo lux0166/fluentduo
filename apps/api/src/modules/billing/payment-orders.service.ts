@@ -1,0 +1,160 @@
+import { Inject, Injectable } from '@nestjs/common';
+import type { z } from 'zod';
+import type { Actor } from '../../shared/authorization/actor';
+import { requireRole } from '../../shared/authorization/actor';
+import { Clock } from '../../shared/clock/clock';
+import { AppConfig } from '../../shared/config/app-config';
+import { Database } from '../../shared/database/database';
+import { Pagination } from '../../shared/database/pagination';
+import { AppError, checkVersion, required } from '../../shared/errors/app-error';
+import { Idempotency } from '../../shared/idempotency/idempotency';
+import { enrollmentFor } from '../academics/academics.public';
+import { appendAudit } from '../audit/audit.public';
+import type {
+  paymentOrderCancelInput,
+  paymentOrderInput,
+  paymentOrderOutput,
+  paymentOrderQuery,
+} from './billing.dto';
+import { buildVietQrPayload, computeOrderAmountVnd } from './payment.policy';
+import { PaymentOrdersRepository } from './payment-orders.repository';
+import type { PaymentOrderRow } from './payment-orders.repository';
+
+export type PaymentOrderDto = z.infer<typeof paymentOrderOutput>;
+
+export function toPaymentOrderDto(row: PaymentOrderRow): PaymentOrderDto {
+  return {
+    ...row,
+    qr_payload: buildVietQrPayload({
+      bankBin: row.bank_bin,
+      accountNumber: row.account_number,
+      amountVnd: row.amount_vnd,
+      orderCode: row.order_code,
+    }),
+    transfer_content: row.order_code,
+  };
+}
+
+@Injectable()
+export class PaymentOrdersService {
+  constructor(
+    @Inject(Database) private readonly db: Database,
+    @Inject(Pagination) private readonly pages: Pagination,
+    @Inject(Idempotency) private readonly idem: Idempotency,
+    @Inject(Clock) private readonly clock: Clock,
+    @Inject(AppConfig) private readonly config: AppConfig,
+    @Inject(PaymentOrdersRepository) private readonly repo: PaymentOrdersRepository,
+  ) {}
+
+  create(actor: Actor, input: z.infer<typeof paymentOrderInput>, key: unknown) {
+    requireRole(actor, 'admin', 'student');
+    return this.idem.execute(
+      actor,
+      'POST /payment-orders',
+      key,
+      input,
+      async (tx) => {
+        const enrollment = await enrollmentFor(tx, actor, input.enrollment_id, 'billing', true);
+        if (enrollment.status === 'closed') throw new AppError(409, 'ENROLLMENT_CLOSED');
+        const amountVnd = computeOrderAmountVnd(
+          enrollment.agreed_price_vnd,
+          enrollment.package_units_snapshot,
+          input.credit_units,
+        );
+        const now = this.clock.now();
+        const expiresAt = new Date(
+          now.getTime() + this.config.env.BILLING_ORDER_TTL_MINUTES * 60_000,
+        );
+        const row = await this.repo.create(tx, {
+          enrollment_id: enrollment.id,
+          created_by: actor.id,
+          provider: this.config.env.BILLING_WEBHOOK_PROVIDER,
+          bank_bin: this.config.env.BILLING_BANK_BIN,
+          account_number: this.config.env.BILLING_BANK_ACCOUNT,
+          account_name: this.config.env.BILLING_BANK_ACCOUNT_NAME,
+          amount_vnd: amountVnd,
+          credit_units: input.credit_units,
+          expires_at: expiresAt,
+          created_at: now,
+        });
+        await appendAudit(tx, actor, 'payment_order.created', 'payment_order', row.id, {
+          status: row.status,
+          version: row.version,
+        });
+        return { status: 201, body: toPaymentOrderDto(row) };
+      },
+      async (tx) => {
+        requireRole(actor, 'admin', 'student');
+        await enrollmentFor(tx, actor, input.enrollment_id, 'billing', true);
+      },
+    );
+  }
+
+  async list(actor: Actor, input: z.infer<typeof paymentOrderQuery>) {
+    requireRole(actor, 'admin', 'student');
+    return this.db.transaction(async (tx) => {
+      await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+      if (input.enrollment_id) {
+        await enrollmentFor(tx, actor, input.enrollment_id, 'billing');
+      }
+      const scope = `payment_orders:${actor.id}:${input.enrollment_id ?? ''}:${input.status ?? ''}`;
+      const cursor = this.pages.read(input.cursor, scope);
+      const rows = await this.repo.list(tx, actor, {
+        enrollment_id: input.enrollment_id,
+        status: input.status,
+        cursor_created_at: cursor?.created_at ?? null,
+        cursor_id: cursor?.id ?? null,
+        limit: input.limit,
+        now: this.clock.now(),
+      });
+      return this.pages.page(rows.map(toPaymentOrderDto), input.limit, scope);
+    });
+  }
+
+  async get(actor: Actor, orderId: string): Promise<PaymentOrderDto> {
+    requireRole(actor, 'admin', 'student');
+    return this.db.transaction(async (tx) => {
+      await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+      const row = required(await this.repo.findById(tx, orderId, this.clock.now(), false));
+      await enrollmentFor(tx, actor, row.enrollment_id, 'billing');
+      return toPaymentOrderDto(row);
+    });
+  }
+
+  cancel(
+    actor: Actor,
+    orderId: string,
+    input: z.infer<typeof paymentOrderCancelInput>,
+    key: unknown,
+  ) {
+    requireRole(actor, 'admin', 'student');
+    return this.idem.execute(
+      actor,
+      `POST /payment-orders/${orderId}/cancellations`,
+      key,
+      input,
+      async (tx) => {
+        const enrollmentId = await this.repo.findEnrollmentId(tx, orderId);
+        await enrollmentFor(tx, actor, enrollmentId, 'billing', true);
+        const now = this.clock.now();
+        const order = required(await this.repo.findById(tx, orderId, now, true));
+        checkVersion(order.version, input.version);
+        if (order.status !== 'pending') {
+          throw new AppError(409, 'INVALID_STATE');
+        }
+        const updated = await this.repo.markCancelled(tx, order.id, now);
+        await appendAudit(tx, actor, 'payment_order.cancelled', 'payment_order', order.id, {
+          status: updated.status,
+          reason: input.reason,
+          version: updated.version,
+        });
+        return { status: 200, body: toPaymentOrderDto(updated) };
+      },
+      async (tx) => {
+        requireRole(actor, 'admin', 'student');
+        const enrollmentId = await this.repo.findEnrollmentId(tx, orderId);
+        await enrollmentFor(tx, actor, enrollmentId, 'billing', true);
+      },
+    );
+  }
+}

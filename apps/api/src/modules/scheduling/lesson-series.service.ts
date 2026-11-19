@@ -44,15 +44,18 @@ export class LessonSeriesService {
     const enrollment = await enrollmentFor(this.db, actor, input.enrollment_id, 'book', false);
     if (enrollment.student_id === input.teacher_id)
       throw new AppError(422, 'SELF_BOOKING_NOT_ALLOWED');
+    if (!(await this.lessons.activeUserWithRole(this.db, enrollment.student_id, 'student')))
+      throw new AppError(409, 'INVALID_STATE');
 
-    const teacherRow = (
-      await this.db.query<{ status: string }>(
-        'SELECT u.status FROM teacher_profiles p JOIN users u ON u.id=p.user_id WHERE p.user_id=$1',
+    const teacherProfile = (
+      await this.db.query<{ user_id: string }>(
+        'SELECT user_id FROM teacher_profiles WHERE user_id=$1',
         [input.teacher_id],
       )
     ).rows[0];
-    if (!teacherRow) throw new AppError(404, 'NOT_FOUND');
-    if (teacherRow.status !== 'active') throw new AppError(409, 'TEACHER_UNAVAILABLE');
+    if (!teacherProfile) throw new AppError(404, 'NOT_FOUND');
+    if (!(await this.lessons.activeUserWithRole(this.db, input.teacher_id, 'teacher')))
+      throw new AppError(409, 'TEACHER_UNAVAILABLE');
 
     const now = this.clock.now();
     const anchor = new Date(input.anchor_starts_at);
@@ -162,7 +165,9 @@ export class LessonSeriesService {
 
         if (enrollment.student_id === input.teacher_id)
           throw new AppError(422, 'SELF_BOOKING_NOT_ALLOWED');
-        if (!(await this.lessons.activeTeacher(tx, input.teacher_id)))
+        if (!(await this.lessons.activeUserWithRole(tx, enrollment.student_id, 'student')))
+          throw new AppError(409, 'INVALID_STATE');
+        if (!(await this.lessons.activeUserWithRole(tx, input.teacher_id, 'teacher')))
           throw new AppError(409, 'TEACHER_UNAVAILABLE');
 
         const now = this.clock.now();

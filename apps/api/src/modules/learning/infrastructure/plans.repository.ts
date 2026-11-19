@@ -4,6 +4,7 @@ import { AppError, required } from '../../../shared/errors/app-error';
 import type { SqlClient } from '../../../shared/database/database';
 import type { Skill } from '../domain/learning-policy';
 import type { AdaptationMode } from '../domain/adaptive-plan-policy';
+import type { GoalRequirement } from '../domain/rubrics';
 
 export interface LearningPlan {
   id: string;
@@ -22,9 +23,11 @@ export interface PlanItem {
   objective: string;
   target_score: number | null;
   target_date: string | null;
+  goal_requirement?: GoalRequirement | null | undefined;
 }
 export interface StoredPlanItem extends PlanItem {
   source_item_id: string | null;
+  goal_requirement: GoalRequirement | null;
   id: string;
   sequence_no: number;
 }
@@ -72,13 +75,29 @@ export class PlansRepository {
   async itemsFor(sql: SqlClient, ids: readonly string[]): Promise<Map<string, StoredPlanItem[]>> {
     const grouped = new Map<string, StoredPlanItem[]>();
     if (!ids.length) return grouped;
-    const rows = await sql.query<StoredPlanItem & { plan_id: string }>(
-      `SELECT i.plan_id,i.id,i.sequence_no,i.skill,i.objective,i.target_score::float8 AS target_score,to_char(i.target_date,'YYYY-MM-DD') AS target_date,l.source_item_id FROM learning_plan_items i LEFT JOIN learning_item_lineage l ON l.item_id=i.id WHERE i.plan_id=ANY($1::uuid[]) ORDER BY i.plan_id,i.sequence_no`,
+    const rows = await sql.query<
+      Omit<StoredPlanItem, 'goal_requirement'> & {
+        plan_id: string;
+        min_evidence_count: number | null;
+        required_attainment: GoalRequirement['required_attainment'] | null;
+      }
+    >(
+      `SELECT i.plan_id,i.id,i.sequence_no,i.skill,i.objective,i.target_score::float8 AS target_score,to_char(i.target_date,'YYYY-MM-DD') AS target_date,l.source_item_id,r.min_evidence_count,r.required_attainment
+       FROM learning_plan_items i
+       LEFT JOIN learning_item_lineage l ON l.item_id=i.id
+       LEFT JOIN learning_goal_requirements r ON r.item_id=i.id
+       WHERE i.plan_id=ANY($1::uuid[]) ORDER BY i.plan_id,i.sequence_no`,
       [ids],
     );
-    for (const { plan_id, ...item } of rows.rows) {
+    for (const { plan_id, min_evidence_count, required_attainment, ...item } of rows.rows) {
       const items = grouped.get(plan_id) ?? [];
-      items.push(item);
+      items.push({
+        ...item,
+        goal_requirement:
+          min_evidence_count !== null && required_attainment !== null
+            ? { min_evidence_count, required_attainment }
+            : null,
+      });
       grouped.set(plan_id, items);
     }
     return grouped;
@@ -138,6 +157,15 @@ export class PlansRepository {
           itemId,
           item.source_item_id,
         ]);
+      if (item.goal_requirement)
+        await sql.query(
+          'INSERT INTO learning_goal_requirements(item_id,min_evidence_count,required_attainment) VALUES($1,$2,$3)',
+          [
+            itemId,
+            item.goal_requirement.min_evidence_count,
+            item.goal_requirement.required_attainment,
+          ],
+        );
     }
   }
   async edit(sql: SqlClient, id: string, authorId: string, goal: string) {

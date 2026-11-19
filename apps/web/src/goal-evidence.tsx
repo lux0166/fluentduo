@@ -3,12 +3,19 @@ import { request, timeoutSignal, useAction, useLoad } from './api';
 import type { Input, Output } from './api';
 import { errorCode } from './copy';
 import { fullDay, timeLabel } from './dates';
+import { formatScoreWithUnit, resolveRubricMetadata } from './rubric-catalog';
 import { Empty, Field, LoadState, Notice } from './ui';
 import './goal-evidence.css';
 
 export type Evidence = Output<'/api/v1/learning-plan-items/{itemId}/evidence'>;
-export type Source = Evidence['source_options'][number];
-export type Observation = Evidence['items'][number];
+export type Source = Evidence['source_options'][number] & {
+  source_rubric_version?: string | null;
+  source_unit_label?: string | null;
+};
+export type Observation = Evidence['items'][number] & {
+  source_rubric_version?: string | null;
+  source_unit_label?: string | null;
+};
 type Body = Input<'/api/v1/learning-plan-items/{itemId}/evidence'>;
 export const attainmentNames = {
   needs_practice: 'Cần luyện thêm',
@@ -23,13 +30,23 @@ export const evidenceNames = {
 const sourceKey = (source: Source) => source.source_kind + ':' + source.source_id;
 const path = (itemId: string) => '/learning-plan-items/' + itemId + '/evidence';
 
+function formatEvidenceScore(
+  score: number,
+  source: { source_rubric_version?: string | null; source_unit_label?: string | null },
+) {
+  if (source.source_rubric_version && source.source_unit_label === 'band') {
+    return formatScoreWithUnit(score, resolveRubricMetadata(source.source_rubric_version));
+  }
+  return score + '/100';
+}
+
 export function EvidenceContent({ evidence }: { evidence: Observation }) {
   return (
     <article className="goal-evidence-entry">
       <div className="goal-evidence-heading">
         <strong>{attainmentNames[evidence.attainment]}</strong>
         {evidence.source_score !== null && (
-          <span className="pill">{evidence.source_score}/100</span>
+          <span className="pill">{formatEvidenceScore(evidence.source_score, evidence)}</span>
         )}
       </div>
       <p className="prose">{evidence.comment}</p>
@@ -129,7 +146,7 @@ export function EvidenceForm({
           <summary>Trích nội dung nguồn</summary>
           {source.source_score !== null && (
             <p>
-              <strong>{source.source_score}/100</strong>
+              <strong>{formatEvidenceScore(source.source_score, source)}</strong>
             </p>
           )}
           <p className="prose">{source.source_excerpt}</p>

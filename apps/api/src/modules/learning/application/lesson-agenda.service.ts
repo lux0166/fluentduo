@@ -21,17 +21,22 @@ export class LessonAgendaService {
   private permissions(
     actor: Actor,
     lesson: Lesson,
-    mentorId: string | null,
+    enrollment: { mentor_id: string; status: 'active' | 'paused' | 'closed' } | null,
     now: Date,
   ): { isTeaching: boolean; isStudent: boolean; canEditFocus: boolean; canEditQuestions: boolean } {
     const isTeaching =
-      actor.roles.includes('teacher') && (lesson.teacher_id === actor.id || mentorId === actor.id);
+      actor.roles.includes('teacher') &&
+      lesson.student_id !== actor.id &&
+      (lesson.teacher_id === actor.id || enrollment?.mentor_id === actor.id);
     const isStudent = actor.roles.includes('student') && lesson.student_id === actor.id;
+    const open = enrollment?.status !== 'closed';
     const canEditFocus =
+      open &&
       isTeaching &&
       lesson.status === 'scheduled' &&
       now.getTime() < new Date(lesson.ends_at).getTime();
     const canEditQuestions =
+      open &&
       isStudent &&
       lesson.status === 'scheduled' &&
       now.getTime() < new Date(lesson.starts_at).getTime();
@@ -40,10 +45,11 @@ export class LessonAgendaService {
 
   async get(actor: Actor, lessonId: string) {
     return this.db.transaction(async (tx) => {
+      await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
       const lesson = await lessonFor(tx, actor, lessonId, 'read');
-      const mentorId = await this.agendas.mentorId(tx, lesson.enrollment_id);
+      const enrollment = await this.agendas.enrollment(tx, lesson.enrollment_id);
       const saved = await this.agendas.find(tx, lessonId);
-      const perms = this.permissions(actor, lesson, mentorId, this.clock.now());
+      const perms = this.permissions(actor, lesson, enrollment, this.clock.now());
       if (saved) {
         return {
           ...saved,
@@ -68,10 +74,11 @@ export class LessonAgendaService {
   async put(actor: Actor, lessonId: string, input: AgendaInput) {
     requireRole(actor, 'teacher', 'student');
     return this.db.transaction(async (tx) => {
+      const ref = await lessonFor(tx, actor, lessonId, 'read');
+      const enrollment = await this.agendas.enrollment(tx, ref.enrollment_id, true);
       const lesson = await lessonFor(tx, actor, lessonId, 'read', true);
-      const mentorId = await this.agendas.mentorId(tx, lesson.enrollment_id);
       const now = this.clock.now();
-      const perms = this.permissions(actor, lesson, mentorId, now);
+      const perms = this.permissions(actor, lesson, enrollment, now);
       if (!perms.isTeaching && !perms.isStudent) throw new AppError(404, 'NOT_FOUND');
       const wantsTeachingFields =
         input.focus_prompt !== undefined || input.warmup_tasks !== undefined;
@@ -79,7 +86,8 @@ export class LessonAgendaService {
       if (!wantsTeachingFields && !wantsStudentFields) throw new AppError(422, 'VALIDATION_FAILED');
       if ((wantsTeachingFields && !perms.isTeaching) || (wantsStudentFields && !perms.isStudent))
         throw new AppError(403, 'FORBIDDEN');
-      if (lesson.status !== 'scheduled') throw new AppError(409, 'INVALID_STATE');
+      if (enrollment?.status === 'closed' || lesson.status !== 'scheduled')
+        throw new AppError(409, 'INVALID_STATE');
       if (wantsTeachingFields && now.getTime() >= new Date(lesson.ends_at).getTime())
         throw new AppError(409, 'AGENDA_WINDOW_CLOSED');
       if (wantsStudentFields && now.getTime() >= new Date(lesson.starts_at).getTime())

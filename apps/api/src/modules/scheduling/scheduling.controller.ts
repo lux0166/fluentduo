@@ -14,7 +14,7 @@ import {
   Req,
   Res,
 } from '@nestjs/common';
-import { ApiCookieAuth, ApiHeader, ApiTags } from '@nestjs/swagger';
+import { ApiCookieAuth, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { ApiInput, ApiOutput, ApiQueryInput, id, parse } from '../../bootstrap/input';
 import { actorFrom } from '../../shared/authorization/actor';
@@ -180,11 +180,7 @@ export class SchedulingController {
     return this.state.meeting(actorFrom(r), parse(id, raw), parse(meetingInput, b));
   }
   @Post('lessons/:id/reschedules')
-  @ApiHeader({
-    name: 'Idempotency-Key',
-    required: true,
-    schema: { type: 'string', format: 'uuid' },
-  })
+  @Idempotent()
   @ApiInput(rescheduleInput)
   @ApiOutput(lessonWithCreditsOutput, 201)
   async reschedule(
@@ -196,8 +192,7 @@ export class SchedulingController {
   ) {
     const actor = actorFrom(r);
     const now = this.clock.now().getTime();
-    this.bookingRequests.check(actor.id, now);
-    this.bookingRequests.record(actor.id, now);
+    await this.bookingRequests.hit(`booking:user:${actor.id}`, now);
     const out = await this.reschedules.reschedule(
       actor,
       parse(id, raw),
@@ -215,11 +210,7 @@ export class SchedulingController {
     return this.series.preview(actorFrom(r), parse(seriesPreviewInput, b));
   }
   @Post('lesson-series')
-  @ApiHeader({
-    name: 'Idempotency-Key',
-    required: true,
-    schema: { type: 'string', format: 'uuid' },
-  })
+  @Idempotent()
   @ApiInput(seriesBookInput)
   @ApiOutput(seriesOutput, 201)
   async bookSeries(
@@ -230,8 +221,7 @@ export class SchedulingController {
   ) {
     const actor = actorFrom(r);
     const now = this.clock.now().getTime();
-    this.bookingRequests.check(actor.id, now);
-    this.bookingRequests.record(actor.id, now);
+    await this.bookingRequests.hit(`booking:user:${actor.id}`, now);
     const out = await this.series.book(actor, parse(seriesBookInput, b), key);
     res.status(out.status);
     return out.body;

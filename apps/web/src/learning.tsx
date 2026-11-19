@@ -7,6 +7,7 @@ import type { Skill } from './assessment-data';
 import { ActivityGoals } from './activity-goals';
 import { TeachingContext } from './teaching-context';
 import { RevisionControls, SubmissionHistory } from './submission-history';
+import { AiWritingReviewPanel } from './ai-assistant';
 import { errorCode, errorMessage } from './copy';
 import { fullDay, timeLabel, vietnamDateTime } from './dates';
 import { Empty, Field, Heading, LoadState, Modal, Notice, TextLink } from './ui';
@@ -313,6 +314,26 @@ function SubmissionForm({
           />
         )}
       </section>
+      {!student && submission && canReview && (
+        <div className="section-gap">
+          <AiWritingReviewPanel
+            assignmentId={assignment.id}
+            submission={submission}
+            assignmentInstructions={assignment.instructions}
+            canReview={canReview}
+            onApplyDraftToForm={({ score: s, feedback: f }) => {
+              setScore(String(s));
+              setFeedback(f);
+            }}
+            onApproved={(updated) => {
+              setSubmission(updated);
+              setScore(updated.score?.toString() ?? '');
+              setFeedback(updated.feedback ?? '');
+              setConfirmation('Đã duyệt và lưu điểm từ gợi ý AI.');
+            }}
+          />
+        </div>
+      )}
       {submission && (
         <SubmissionHistory
           key={historyRevision}

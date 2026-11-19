@@ -215,7 +215,7 @@ export function Notifications({ user, role }: { user: User; role: Role }) {
                     changePage(next, 'prev');
                   }}
                 >
-                  {previous.length ? 'Trang trước' : 'Về trang đầu'}
+                  {previous.some(Boolean) ? 'Trang trước' : 'Về trang đầu'}
                 </button>
               )}
               {result.data.next_cursor && (

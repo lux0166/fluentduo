@@ -25,6 +25,8 @@ const METADATA_KEYS = new Set([
   'previous_score',
   'new_score',
   'attendance',
+  'mode',
+  'focus_skill',
 ]);
 function redactedMetadata(input: unknown): Record<string, string | number | boolean | null> {
   const output: Record<string, string | number | boolean | null> = {};

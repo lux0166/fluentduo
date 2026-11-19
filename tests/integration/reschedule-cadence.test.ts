@@ -55,11 +55,16 @@ async function setupEnrollment(
   assert.equal(courseRes.status, 201);
   const course = objectBody(courseRes.body);
 
-  const enrollRes = await adminClient.request('POST', '/api/v1/enrollments', {
-    student_id: learner.id,
-    mentor_id: assignedMentor.id,
-    course_id: course.id,
-  });
+  const enrollRes = await adminClient.request(
+    'POST',
+    '/api/v1/enrollments',
+    {
+      student_id: learner.id,
+      mentor_id: assignedMentor.id,
+      course_id: course.id,
+    },
+    { 'Idempotency-Key': randomUUID() },
+  );
   assert.equal(enrollRes.status, 201);
   const enrollment = objectBody(enrollRes.body);
 

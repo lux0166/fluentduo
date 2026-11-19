@@ -14,8 +14,10 @@ import {
 } from './plan-form';
 import type { PlanContentInput, PlanItemValues } from './plan-form';
 import { focusField, uncertainWrite } from './setup-forms';
+import type { RequiredAttainment } from './rubric-catalog';
 import { Field, Notice, useFormFocusVisibility } from './ui';
 import './plan-editor.css';
+import './rubrics.css';
 
 export function PlanEditor({
   enrollmentId,
@@ -304,6 +306,39 @@ export function PlanEditor({
                     {...fieldProps('target_date')}
                     onChange={(event) => changeItem(item.key, { target_date: event.target.value })}
                   />
+                </Field>
+              </div>
+              <div className="plan-requirement-fields">
+                <Field
+                  id={'plan-' + prefix + 'min_evidence_count'}
+                  label="Số bằng chứng tối thiểu (không bắt buộc)"
+                  error={errors[prefix + 'min_evidence_count']}
+                >
+                  <input
+                    id={'plan-' + prefix + 'min_evidence_count'}
+                    inputMode="numeric"
+                    maxLength={3}
+                    value={item.min_evidence_count ?? ''}
+                    {...fieldProps('min_evidence_count')}
+                    onChange={(event) =>
+                      changeItem(item.key, { min_evidence_count: event.target.value })
+                    }
+                  />
+                </Field>
+                <Field id={'plan-' + prefix + 'required_attainment'} label="Mức đạt yêu cầu">
+                  <select
+                    id={'plan-' + prefix + 'required_attainment'}
+                    value={item.required_attainment ?? 'independent'}
+                    disabled={!(item.min_evidence_count ?? '').trim()}
+                    onChange={(event) =>
+                      changeItem(item.key, {
+                        required_attainment: event.target.value as RequiredAttainment,
+                      })
+                    }
+                  >
+                    <option value="independent">Tự thực hiện</option>
+                    <option value="with_support">Thực hiện khi có hỗ trợ</option>
+                  </select>
                 </Field>
               </div>
             </fieldset>

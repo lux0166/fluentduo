@@ -49,6 +49,8 @@ import { StageProgress } from './stage-progress';
 import { LearningProgress } from './learning-progress';
 import { LearningLinks } from './learning-links';
 import { LearningJournal } from './learning-journal';
+import { PaymentOrdersPanel } from './billing-orders';
+import { RefundsPanel } from './billing-refunds';
 import { pendingAssignments, taskStatus } from './today-tasks';
 import { ReassessmentReminder } from './reassessment';
 import { AssignmentState, assignmentDeadline } from './assignment-state';
@@ -243,12 +245,20 @@ function Today({ enrollment }: { enrollment: Enrollment }) {
             <Balance
               credits={result.data.credits}
               action={
-                result.data.next ? (
-                  <Link className="button secondary" to={schedule}>
-                    {copy.book}
-                    <IconArrowRight size={18} aria-hidden="true" />
+                <>
+                  {result.data.next && (
+                    <Link className="button secondary" to={schedule}>
+                      {copy.book}
+                      <IconArrowRight size={18} aria-hidden="true" />
+                    </Link>
+                  )}
+                  <Link
+                    className="button secondary"
+                    to={withEnrollment('/student/hoc-phi', enrollment)}
+                  >
+                    Học phí &amp; hoàn buổi
                   </Link>
-                ) : undefined
+                </>
               }
             />
           </div>
@@ -667,7 +677,17 @@ function Booking({
               <Empty>Ngày này chưa có khung giờ trống. Hãy chọn ngày khác.</Empty>
             )}
           </section>
-          <Balance credits={slots.result.data.credits} />
+          <Balance
+            credits={slots.result.data.credits}
+            action={
+              <Link
+                className="button secondary"
+                to={withEnrollment('/student/hoc-phi', enrollment)}
+              >
+                Học phí &amp; hoàn buổi
+              </Link>
+            }
+          />
         </div>
       )}
       {slot && slot.teacher_id === teacherId && (
@@ -1482,10 +1502,92 @@ function StudentAssignments({ enrollment }: { enrollment: Enrollment }) {
   );
 }
 
+function StudentBilling({ enrollment }: { enrollment: Enrollment }) {
+  const [refundSync, setRefundSync] = useState(0);
+  const { result, reload } = useLoad(enrollment.id + ':billing', (signal) =>
+    ledger(enrollment.id, signal),
+  );
+  return (
+    <>
+      <Heading
+        title="Học phí & hoàn buổi"
+        description="Tạo mã VietQR thanh toán học phí, theo dõi số buổi và gửi yêu cầu hoàn buổi."
+      />
+      <div className="section-gap">
+        {result.state === 'ready' ? (
+          <Balance
+            credits={result.data.totals}
+            action={
+              <Link
+                className="button secondary"
+                to={withEnrollment('/student/lich-hoc', enrollment) + '&dat=1'}
+              >
+                {copy.book}
+                <IconArrowRight size={18} aria-hidden="true" />
+              </Link>
+            }
+          />
+        ) : (
+          <LoadState
+            {...(result.state === 'error' && { message: result.message, retry: reload })}
+          />
+        )}
+      </div>
+      <div className="section-gap">
+        <PaymentOrdersPanel
+          enrollment={enrollment}
+          onOrderPaid={() => {
+            reload();
+            setRefundSync((n) => n + 1);
+          }}
+        />
+      </div>
+      <div className="section-gap">
+        <RefundsPanel
+          key={enrollment.id + ':' + refundSync}
+          enrollment={enrollment}
+          role="student"
+          onChanged={reload}
+        />
+      </div>
+    </>
+  );
+}
+
 export function StudentArea({ user }: { user: User }) {
   const [params] = useSearchParams();
   return (
     <Routes>
+      <Route
+        path="hoc-phi"
+        element={
+          <EnrollmentArea
+            scope="student:billing"
+            heading={{
+              title: 'Học phí & hoàn buổi',
+              description:
+                'Tạo mã VietQR thanh toán học phí, theo dõi số buổi và gửi yêu cầu hoàn buổi.',
+            }}
+          >
+            {(enrollment) => <StudentBilling enrollment={enrollment} />}
+          </EnrollmentArea>
+        }
+      />
+      <Route
+        path="thanh-toan"
+        element={
+          <EnrollmentArea
+            scope="student:billing"
+            heading={{
+              title: 'Học phí & hoàn buổi',
+              description:
+                'Tạo mã VietQR thanh toán học phí, theo dõi số buổi và gửi yêu cầu hoàn buổi.',
+            }}
+          >
+            {(enrollment) => <StudentBilling enrollment={enrollment} />}
+          </EnrollmentArea>
+        }
+      />
       <Route
         path="lich-su-hoc"
         element={

@@ -1,0 +1,364 @@
+import { Inject, Injectable } from '@nestjs/common';
+import type { z } from 'zod';
+import type { Actor } from '../../shared/authorization/actor';
+import { requireRole } from '../../shared/authorization/actor';
+import { Clock } from '../../shared/clock/clock';
+import { AppConfig } from '../../shared/config/app-config';
+import { Database } from '../../shared/database/database';
+import { Pagination } from '../../shared/database/pagination';
+import { AppError, checkVersion, required } from '../../shared/errors/app-error';
+import { Idempotency } from '../../shared/idempotency/idempotency';
+import { enrollmentFor } from '../academics/academics.public';
+import { appendAudit } from '../audit/audit.public';
+import type {
+  lotVerificationInput,
+  webhookEventOutput,
+  webhookEventQuery,
+  webhookPayloadInput,
+  webhookReceiptOutput,
+  webhookResolutionInput,
+} from './billing.dto';
+import { extractDistinctOrderCodes, verifyWebhookSignature } from './payment.policy';
+import { WebhookReconciliationRepository } from './webhook-reconciliation.repository';
+import type { CreditLotRow, WebhookEventRow } from './webhook-reconciliation.repository';
+
+export type WebhookEventDto = z.infer<typeof webhookEventOutput>;
+export type WebhookReceiptDto = z.infer<typeof webhookReceiptOutput>;
+
+function toWebhookEventDto(row: WebhookEventRow): WebhookEventDto {
+  return {
+    id: row.id,
+    provider: row.provider,
+    account_number: row.account_number,
+    provider_tx_id: row.provider_tx_id,
+    amount_vnd: row.amount_vnd,
+    transfer_content: row.transfer_content,
+    occurred_at: row.occurred_at,
+    status: row.status,
+    verification_mode: row.verification_mode,
+    exception_code: row.exception_code,
+    order_id: row.order_id,
+    payment_id: row.payment_id,
+    reconciled_by: row.reconciled_by,
+    reconciled_at: row.reconciled_at,
+    reconciliation_note: row.reconciliation_note,
+    version: row.version,
+    received_at: row.received_at,
+  };
+}
+
+function toReceiptDto(row: WebhookEventRow, duplicate: boolean): WebhookReceiptDto {
+  return {
+    id: row.id,
+    status: row.status,
+    duplicate,
+    order_id: row.order_id,
+    payment_id: row.payment_id,
+    exception_code: row.exception_code,
+  };
+}
+
+function readStringField(payload: Record<string, unknown>, key: string): string {
+  const value = payload[key];
+  return typeof value === 'string' ? value : '';
+}
+
+@Injectable()
+export class WebhookReconciliationService {
+  constructor(
+    @Inject(Database) private readonly db: Database,
+    @Inject(Pagination) private readonly pages: Pagination,
+    @Inject(Idempotency) private readonly idem: Idempotency,
+    @Inject(Clock) private readonly clock: Clock,
+    @Inject(AppConfig) private readonly config: AppConfig,
+    @Inject(WebhookReconciliationRepository)
+    private readonly repo: WebhookReconciliationRepository,
+  ) {}
+
+  authenticateWebhook(
+    provider: string,
+    rawBody: Buffer,
+    signatureHeader: string | string[] | undefined,
+  ): 'live_hmac' | 'sandbox_fixture' {
+    if (provider !== this.config.env.BILLING_WEBHOOK_PROVIDER) {
+      throw new AppError(404, 'NOT_FOUND');
+    }
+    const configuredSecret = this.config.env.BILLING_WEBHOOK_SECRET;
+    const secret =
+      configuredSecret ?? (provider === 'vietqr_sandbox' ? 'fluentduo-sandbox-webhook-secret' : '');
+    if (!verifyWebhookSignature(rawBody, signatureHeader, secret)) {
+      throw new AppError(401, 'INVALID_WEBHOOK_SIGNATURE');
+    }
+    return configuredSecret ? 'live_hmac' : 'sandbox_fixture';
+  }
+
+  async receiveWebhook(
+    provider: string,
+    verificationMode: 'live_hmac' | 'sandbox_fixture',
+    input: z.infer<typeof webhookPayloadInput>,
+    rawObject: Record<string, unknown>,
+  ): Promise<WebhookReceiptDto> {
+    const inbox = await this.repo.insertInboxEvent(this.db, {
+      provider,
+      account_number: input.account_number,
+      provider_tx_id: input.provider_tx_id,
+      amount_vnd: input.amount_vnd,
+      transfer_content: input.transfer_content,
+      occurred_at: input.occurred_at,
+      raw_payload: rawObject,
+      verification_mode: verificationMode,
+    });
+    if (!inbox.inserted) {
+      if (inbox.event.status === 'received') {
+        const reconciled = await this.reconcileEvent(inbox.event.id, false);
+        return toReceiptDto(reconciled, true);
+      }
+      return toReceiptDto(inbox.event, true);
+    }
+    const processed = await this.reconcileEvent(inbox.event.id, false);
+    return toReceiptDto(processed, false);
+  }
+
+  async reconcileEvent(eventId: string, skipLocked = true): Promise<WebhookEventRow> {
+    return this.db.transaction(async (tx) => {
+      const locked = await this.repo.lockReceivedForWorker(tx, eventId, skipLocked);
+      if (!locked) {
+        return required(await this.repo.findById(tx, eventId, false));
+      }
+      if (locked.status !== 'received') {
+        return locked;
+      }
+      const event = locked;
+
+      const direction = readStringField(event.raw_payload, 'transfer_direction');
+      const currency = readStringField(event.raw_payload, 'currency').toUpperCase();
+      if (direction !== 'in') {
+        return this.repo.markNeedsReview(tx, event.id, null, 'DIRECTION_NOT_IN');
+      }
+      if (currency !== 'VND') {
+        return this.repo.markNeedsReview(tx, event.id, null, 'CURRENCY_MISMATCH');
+      }
+      if (event.account_number !== this.config.env.BILLING_BANK_ACCOUNT) {
+        return this.repo.markNeedsReview(tx, event.id, null, 'ACCOUNT_MISMATCH');
+      }
+
+      const codes = extractDistinctOrderCodes(event.transfer_content);
+      if (codes.length === 0) {
+        return this.repo.markNeedsReview(tx, event.id, null, 'ORDER_CODE_NOT_FOUND');
+      }
+      if (codes.length > 1) {
+        return this.repo.markNeedsReview(tx, event.id, null, 'AMBIGUOUS_ORDER_CODE');
+      }
+
+      const orderCode = codes[0];
+      if (!orderCode) {
+        return this.repo.markNeedsReview(tx, event.id, null, 'ORDER_CODE_NOT_FOUND');
+      }
+
+      const orderRef = await this.repo.findOrderRefByCode(tx, orderCode);
+      if (!orderRef) {
+        return this.repo.markNeedsReview(tx, event.id, null, 'ORDER_CODE_NOT_FOUND');
+      }
+
+      const enrollment = await this.repo.lockEnrollmentStatus(tx, orderRef.enrollment_id);
+      if (!enrollment) {
+        return this.repo.markNeedsReview(tx, event.id, orderRef.id, 'ENROLLMENT_NOT_FOUND');
+      }
+      const order = await this.repo.findOrderByIdForUpdate(tx, orderRef.id);
+      if (!order) {
+        return this.repo.markNeedsReview(tx, event.id, null, 'ORDER_CODE_NOT_FOUND');
+      }
+      if (order.status === 'paid') {
+        return this.repo.markNeedsReview(tx, event.id, order.id, 'ORDER_ALREADY_PAID');
+      }
+      if (order.status !== 'pending') {
+        return this.repo.markNeedsReview(
+          tx,
+          event.id,
+          order.id,
+          order.status === 'expired' ? 'ORDER_EXPIRED' : 'ORDER_NOT_PENDING',
+        );
+      }
+      if (Date.parse(event.occurred_at) > order.expires_at.getTime()) {
+        return this.repo.markNeedsReview(tx, event.id, order.id, 'ORDER_EXPIRED');
+      }
+      if (enrollment.status === 'closed') {
+        return this.repo.markNeedsReview(tx, event.id, order.id, 'ENROLLMENT_CLOSED');
+      }
+      if (event.amount_vnd !== order.amount_vnd) {
+        return this.repo.markNeedsReview(tx, event.id, order.id, 'AMOUNT_MISMATCH');
+      }
+
+      const now = this.clock.now();
+      const paymentId = await this.repo.createConfirmedPaymentAndGrant(tx, {
+        enrollment_id: order.enrollment_id,
+        amount_vnd: order.amount_vnd,
+        credit_units: order.credit_units,
+        reference: `WEBHOOK:${event.provider}:${event.provider_tx_id}`,
+        confirmation_source: 'webhook_auto',
+        confirmed_by: null,
+        confirmed_at: now,
+      });
+      await this.repo.markOrderPaid(tx, order.id, paymentId, now);
+      const matched = await this.repo.markWebhookMatched(tx, event.id, order.id, paymentId);
+      await appendAudit(tx, null, 'payment.webhook_matched', 'payment', paymentId, {
+        status: 'confirmed',
+        version: 1,
+      });
+      return matched;
+    });
+  }
+
+  async listEvents(actor: Actor, input: z.infer<typeof webhookEventQuery>) {
+    requireRole(actor, 'admin');
+    return this.db.transaction(async (tx) => {
+      await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+      const scope = `webhook_events:${actor.id}:${input.status ?? ''}`;
+      const cursor = this.pages.read(input.cursor, scope);
+      const rows = await this.repo.listEvents(tx, {
+        status: input.status,
+        cursor_received_at: cursor?.created_at ?? null,
+        cursor_id: cursor?.id ?? null,
+        limit: input.limit,
+      });
+      const paged = this.pages.page(
+        rows.map((row) => ({ ...toWebhookEventDto(row), created_at: row.received_at })),
+        input.limit,
+        scope,
+      );
+      return {
+        next_cursor: paged.next_cursor,
+        items: paged.items.map((item) => {
+          const { created_at: omitted, ...rest } = item;
+          void omitted;
+          return rest;
+        }),
+      };
+    });
+  }
+
+  resolve(
+    actor: Actor,
+    eventId: string,
+    input: z.infer<typeof webhookResolutionInput>,
+    key: unknown,
+  ) {
+    requireRole(actor, 'admin');
+    return this.idem.execute(
+      actor,
+      `POST /billing/webhook-events/${eventId}/resolutions`,
+      key,
+      input,
+      async (tx) => {
+        const event = required(await this.repo.findById(tx, eventId, true));
+        checkVersion(event.version, input.version);
+        if (event.status !== 'needs_review') {
+          throw new AppError(409, 'INVALID_STATE');
+        }
+        const now = this.clock.now();
+
+        if (input.action === 'ignore') {
+          const ignored = await this.repo.markWebhookIgnored(
+            tx,
+            event.id,
+            actor.id,
+            now,
+            input.reason,
+          );
+          await appendAudit(tx, actor, 'webhook_event.ignored', 'payment_webhook_event', event.id, {
+            status: 'ignored',
+            reason: input.reason,
+            version: ignored.version,
+          });
+          return { status: 200, body: toWebhookEventDto(ignored) };
+        }
+
+        const orderId = input.order_id;
+        if (!orderId) throw new AppError(422, 'VALIDATION_FAILED');
+        const orderRef = required(await this.repo.findOrderRefById(tx, orderId));
+        const enrollment = required(
+          await this.repo.lockEnrollmentStatus(tx, orderRef.enrollment_id),
+        );
+        const order = required(await this.repo.findOrderByIdForUpdate(tx, orderRef.id));
+        if (order.status === 'paid') throw new AppError(409, 'ORDER_ALREADY_PAID');
+        if (order.status === 'cancelled') throw new AppError(409, 'INVALID_STATE');
+        if (enrollment.status === 'closed') throw new AppError(409, 'ENROLLMENT_CLOSED');
+        if (event.amount_vnd !== order.amount_vnd) throw new AppError(409, 'AMOUNT_MISMATCH');
+
+        const paymentId = await this.repo.createConfirmedPaymentAndGrant(tx, {
+          enrollment_id: order.enrollment_id,
+          amount_vnd: order.amount_vnd,
+          credit_units: order.credit_units,
+          reference: `WEBHOOK:${event.provider}:${event.provider_tx_id}`,
+          confirmation_source: 'reconcile_admin',
+          confirmed_by: actor.id,
+          confirmed_at: now,
+        });
+        await this.repo.markOrderPaid(tx, order.id, paymentId, now);
+        const reconciled = await this.repo.markWebhookReconciled(
+          tx,
+          event.id,
+          order.id,
+          paymentId,
+          actor.id,
+          now,
+          input.reason,
+        );
+        await appendAudit(
+          tx,
+          actor,
+          'webhook_event.reconciled',
+          'payment_webhook_event',
+          event.id,
+          {
+            status: 'reconciled',
+            reason: input.reason,
+            version: reconciled.version,
+          },
+        );
+        await appendAudit(tx, actor, 'payment.reconciled', 'payment', paymentId, {
+          status: 'confirmed',
+          reason: input.reason,
+          version: 1,
+        });
+        return { status: 200, body: toWebhookEventDto(reconciled) };
+      },
+      () => requireRole(actor, 'admin'),
+    );
+  }
+
+  verifyLegacyLot(
+    actor: Actor,
+    paymentId: string,
+    input: z.infer<typeof lotVerificationInput>,
+  ): Promise<CreditLotRow> {
+    requireRole(actor, 'admin');
+    return this.db.transaction(async (tx) => {
+      const meta = required(await this.repo.findPaymentMeta(tx, paymentId));
+      await enrollmentFor(tx, actor, meta.enrollment_id, 'billing', true);
+      const payment = required(await this.repo.lockPaymentForVerification(tx, paymentId));
+      checkVersion(payment.version, input.version);
+      if (payment.status !== 'confirmed') {
+        throw new AppError(409, 'INVALID_STATE');
+      }
+      const existingLot = await this.repo.findLotByPaymentId(tx, payment.id);
+      if (existingLot && existingLot.lot_source === 'confirmed_payment') {
+        throw new AppError(409, 'INVALID_STATE');
+      }
+      const verified = existingLot
+        ? await this.repo.verifyLot(tx, existingLot.id)
+        : await this.repo.insertVerifiedLot(tx, {
+            id: payment.id,
+            enrollment_id: payment.enrollment_id,
+            credit_units: payment.credit_units,
+            amount_vnd: payment.amount_vnd,
+            confirmed_at: payment.confirmed_at ?? payment.created_at,
+          });
+      await appendAudit(tx, actor, 'payment_lot.verified', 'payment', payment.id, {
+        reason: input.reason,
+        version: payment.version,
+      });
+      return verified;
+    });
+  }
+}

@@ -9,11 +9,19 @@ import { Idempotency } from '../../../shared/idempotency/idempotency';
 import { enrollmentFor } from '../../academics/academics.public';
 import { appendAudit } from '../../audit/audit.public';
 import { PlansRepository } from '../infrastructure/plans.repository';
-import { canReadLearningDrafts, planStatusForStudent } from '../domain/learning-policy';
+import {
+  CURRENT_RUBRIC,
+  canReadLearningDrafts,
+  planStatusForStudent,
+} from '../domain/learning-policy';
+import { validateTargetScore } from '../domain/rubrics';
 import type { PlanInput, PlanEdit } from '../presentation/learning-input';
 import type { AdaptationInput } from '../presentation/stage-progress.contract';
+import { AssessmentsRepository } from '../infrastructure/assessments.repository';
+import { RubricsRepository } from '../infrastructure/rubrics.repository';
 import { StageProgressRepository } from '../infrastructure/stage-progress.repository';
 import { buildAdaptedItems } from '../domain/adaptive-plan-policy';
+import type { TargetScoreScale } from '../domain/adaptive-plan-policy';
 
 @Injectable()
 export class PlansService {
@@ -24,7 +32,17 @@ export class PlansService {
     @Inject(Idempotency) private readonly idem: Idempotency,
     @Inject(StageProgressRepository) private readonly stages: StageProgressRepository,
     @Inject(Pagination) private readonly pages: Pagination,
+    @Inject(AssessmentsRepository)
+    private readonly assessments: AssessmentsRepository = new AssessmentsRepository(),
+    @Inject(RubricsRepository)
+    private readonly rubrics: RubricsRepository = new RubricsRepository(),
   ) {}
+  private async activeScale(sql: SqlClient, enrollmentId: string): Promise<TargetScoreScale> {
+    const version =
+      (await this.assessments.latestActiveRubricVersion(sql, enrollmentId)) ?? CURRENT_RUBRIC;
+    const rubric = await this.rubrics.find(sql, version);
+    return rubric ?? { scale_min: 0, scale_max: 100, step: 0.01 };
+  }
   private async projection(sql: SqlClient, id: string) {
     return { ...required(await this.repo.find(sql, id)), items: await this.repo.items(sql, id) };
   }
@@ -58,6 +76,8 @@ export class PlansService {
     return this.db.transaction(async (tx) => {
       const enrollment = await enrollmentFor(tx, actor, enrollmentId, 'mentor', true);
       if (enrollment.status === 'closed') throw new AppError(409, 'INVALID_STATE');
+      const scale = await this.activeScale(tx, enrollmentId);
+      for (const item of input.items) validateTargetScore(item.target_score, scale);
       const current = await this.repo.latest(tx, enrollmentId);
       if ((current?.id ?? null) !== input.base_plan_id) throw new AppError(409, 'VERSION_CONFLICT');
       checkVersion(current?.version ?? 0, input.base_version);
@@ -81,6 +101,8 @@ export class PlansService {
       const prior = required(await this.repo.find(tx, id));
       const enrollment = await enrollmentFor(tx, actor, prior.enrollment_id, 'mentor', true);
       if (enrollment.status === 'closed') throw new AppError(409, 'INVALID_STATE');
+      const scale = await this.activeScale(tx, prior.enrollment_id);
+      for (const item of input.items) validateTargetScore(item.target_score, scale);
       const current = required(await this.repo.find(tx, id, true));
       checkVersion(current.version, input.version);
       if (current.status !== 'draft') throw new AppError(409, 'IMMUTABLE_PUBLISHED');
@@ -116,7 +138,14 @@ export class PlansService {
             .map((row) => row.item_id),
         );
         const now = this.clock.now();
-        const adapted = buildAdaptedItems(await this.repo.items(tx, id), completed, input, now);
+        const scale = await this.activeScale(tx, current.enrollment_id);
+        const adapted = buildAdaptedItems(
+          await this.repo.items(tx, id),
+          completed,
+          input,
+          now,
+          scale,
+        );
         const draftId = await this.repo.create(
           tx,
           current.enrollment_id,

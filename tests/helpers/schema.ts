@@ -13,8 +13,12 @@ export const expectedPostV5MigrationFiles = expectedMigrationFiles.filter(
   (name) => !/^000[1-5]_/.test(name),
 );
 
-// Expected public tables across all current database migrations. Views such as credit_entries are excluded.
+// Expected public tables across all current database migrations. Views such as credit_entries and credit_ledger_details are excluded.
 export const expectedPublicTables = [
+  'ai_jobs',
+  'ai_proposal_decisions',
+  'assessment_criterion_scores',
+  'learning_goal_requirements',
   'learning_item_lineage',
   'learning_plan_adaptations',
   'lesson_learning_goals',
@@ -23,6 +27,13 @@ export const expectedPublicTables = [
   'lesson_agendas',
   'lesson_error_items',
   'lesson_takeaways',
+  'payment_credit_lots',
+  'payment_orders',
+  'payment_webhook_events',
+  'refund_request_allocations',
+  'refund_requests',
+  'rubric_criteria',
+  'rubric_definitions',
   'submission_attempts',
   'submission_attempt_reviews',
   'submission_revision_requests',

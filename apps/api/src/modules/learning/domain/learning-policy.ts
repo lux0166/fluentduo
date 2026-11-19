@@ -1,6 +1,7 @@
 import { AppError, checkVersion } from '../../../shared/errors/app-error';
 import { isAdmin } from '../../../shared/authorization/actor';
 import type { Actor } from '../../../shared/authorization/actor';
+import type { AggregationRule } from './rubrics';
 
 export const SKILLS = ['listening', 'speaking', 'reading', 'writing'] as const;
 export type Skill = (typeof SKILLS)[number];
@@ -51,7 +52,10 @@ export interface Measurement {
   assessed_at: Date;
   scores: SkillScore[];
 }
-export function compareMeasurements(measurements: Measurement[]) {
+export function compareMeasurements(
+  measurements: Measurement[],
+  rule: AggregationRule = 'direct_skill',
+) {
   const baseline = measurements[0] ?? null;
   const latest = measurements.at(-1) ?? null;
   return {
@@ -61,14 +65,17 @@ export function compareMeasurements(measurements: Measurement[]) {
     skills: SKILLS.map((skill) => {
       const initial = baseline?.scores.find((score) => score.skill === skill)?.score ?? null;
       const final = latest?.scores.find((score) => score.skill === skill)?.score ?? null;
+      let delta: number | null = null;
+      if (measurements.length > 1 && initial !== null && final !== null) {
+        if (rule === 'mean_integer') delta = Math.round(final - initial);
+        else if (rule === 'mean_half_band') delta = Math.round((final - initial) * 2) / 2;
+        else delta = Math.round((final - initial) * 100) / 100;
+      }
       return {
         skill,
         baseline: initial,
         latest: final,
-        delta:
-          measurements.length > 1 && initial !== null && final !== null
-            ? Math.round((final - initial) * 100) / 100
-            : null,
+        delta,
       };
     }),
   };

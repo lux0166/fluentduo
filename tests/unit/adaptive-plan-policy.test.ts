@@ -17,6 +17,7 @@ const items: StoredPlanItem[] = [
     source_item_id: null,
     target_score: 70,
     target_date: '2026-11-10',
+    goal_requirement: null,
   },
   {
     id: 'item-2',
@@ -26,6 +27,7 @@ const items: StoredPlanItem[] = [
     source_item_id: null,
     target_score: 80,
     target_date: '2026-11-19',
+    goal_requirement: { min_evidence_count: 2, required_attainment: 'independent' },
   },
   {
     id: 'item-3',
@@ -35,6 +37,7 @@ const items: StoredPlanItem[] = [
     source_item_id: null,
     target_score: null,
     target_date: null,
+    goal_requirement: null,
   },
   {
     id: 'item-4',
@@ -44,6 +47,7 @@ const items: StoredPlanItem[] = [
     source_item_id: null,
     target_score: 95,
     target_date: '2026-12-01',
+    goal_requirement: { min_evidence_count: 1, required_attainment: 'with_support' },
   },
 ];
 
@@ -193,11 +197,20 @@ test('accelerated advances dates clamped to today VN and boosts scores clamped t
   assert.equal(result.shiftDays, -5);
   assert.equal(result.focusSkill, null);
   assert.deepEqual(
-    result.items.map((i) => [i.target_date, i.target_score]),
+    result.items.map((i) => [i.target_date, i.target_score, i.goal_requirement]),
     [
-      ['2026-11-19', 88],
-      [null, null],
-      ['2026-11-26', 100],
+      ['2026-11-19', 88, { min_evidence_count: 2, required_attainment: 'independent' }],
+      [null, null, null],
+      ['2026-11-26', 100, { min_evidence_count: 1, required_attainment: 'with_support' }],
     ],
   );
+
+  // Active rubric scaling: IELTS 0..9 step 0.5 and general-comm 0..100 step 1
+  const ielts = { scale_min: 0, scale_max: 9, step: 0.5 };
+  assert.equal(boostTargetScore(7.5, 2, ielts), 9);
+  assert.equal(boostTargetScore(6.5, 1, ielts), 7.5);
+  assert.equal(boostTargetScore(6.5, 0.3, ielts), 7);
+  const general = { scale_min: 0, scale_max: 100, step: 1 };
+  assert.equal(boostTargetScore(75, 4.2, general), 79);
+  assert.equal(boostTargetScore(95, 10, general), 100);
 });

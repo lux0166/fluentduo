@@ -50,20 +50,16 @@ export function EnrollmentArea({
     (selected ? undefined : (items.find(({ status }) => status === 'active') ?? items[0]));
   if (!items.length)
     return (
-      <>
-        {heading && <Heading title={heading.title} description={heading.description} />}
-        <Empty>
-          {scope.startsWith('student:')
-            ? 'Bạn chưa có hồ sơ học. Liên hệ quản trị để xác nhận gói học và giáo viên phụ trách.'
-            : scope.startsWith('teacher:')
-              ? 'Bạn chưa được phân công học viên. Liên hệ quản trị để kiểm tra danh sách phụ trách.'
-              : 'Chưa có hồ sơ học. Các đăng ký mới nằm trong mục Hồ sơ đăng ký.'}
-        </Empty>
-      </>
+      <Empty>
+        {scope.startsWith('student:')
+          ? 'Bạn chưa có hồ sơ học. Liên hệ quản trị để xác nhận gói học và giáo viên phụ trách.'
+          : scope.startsWith('teacher:')
+            ? 'Bạn chưa được phân công học viên. Liên hệ quản trị để kiểm tra danh sách phụ trách.'
+            : 'Chưa có hồ sơ học. Các đăng ký mới nằm trong mục Hồ sơ đăng ký.'}
+      </Empty>
     );
   return (
     <>
-      {!current && heading && <Heading title={heading.title} description={heading.description} />}
       {(items.length > 1 || !current) && (
         <div className="enrollment-switch">
           <Field id="enrollment" label="Hồ sơ học">

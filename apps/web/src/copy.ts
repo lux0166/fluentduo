@@ -96,6 +96,55 @@ const errors: Record<string, string> = {
   SPLIT_TARGET_COMPLETED: 'Mục tiêu này đã hoàn thành nên không thể chia nhỏ.',
   PLAN_TOO_LARGE: 'Tổng số mục tiêu sau khi chia nhỏ vượt quá giới hạn 100 mục tiêu.',
   TARGET_DATE_OUT_OF_RANGE: 'Ngày dự kiến sau khi điều chỉnh vượt quá phạm vi cho phép.',
+  INVALID_RUBRIC: 'Thang đánh giá không hợp lệ hoặc đã ngừng sử dụng.',
+  INVALID_RUBRIC_SCORE: 'Điểm không hợp lệ theo bước điểm của thang đánh giá đã chọn.',
+  INVALID_TARGET_SCORE: 'Điểm mục tiêu không hợp lệ theo thang điểm cho phép.',
+  INVALID_CRITERION: 'Tiêu chí đánh giá không thuộc thang điểm đã chọn.',
+  DUPLICATE_CRITERION: 'Mỗi tiêu chí chỉ được nhập một điểm.',
+  INCOMPLETE_CRITERIA: 'Cần nhập đầy đủ điểm cho mọi tiêu chí của kỹ năng trước khi công bố.',
+  MIXED_RUBRIC_TASKS: 'Mỗi kỹ năng chỉ chọn một dạng bài thi trong cùng lần đánh giá.',
+  SKILL_SCORE_MISMATCH: 'Điểm tổng kỹ năng chưa khớp kết quả tổng hợp từ các tiêu chí.',
+  GOAL_EVIDENCE_REQUIRED:
+    'Chưa đủ bằng chứng đạt yêu cầu để hoàn thành mục tiêu này. Hãy ghi thêm bằng chứng đạt mức yêu cầu trước khi đánh dấu Đã hoàn thành.',
+  ENROLLMENT_CLOSED: 'Hồ sơ học đã kết thúc nên không thể thực hiện thao tác này.',
+  INVALID_ORDER_AMOUNT: 'Học phí hồ sơ chưa hợp lệ để tạo mã chuyển khoản.',
+  INVALID_BANK_BIN: 'Mã ngân hàng cấu hình không hợp lệ.',
+  INVALID_BANK_ACCOUNT: 'Số tài khoản nhận cấu hình không hợp lệ.',
+  PAYMENT_ORDER_CLOSED: 'Lệnh thanh toán đã đóng hoặc hồ sơ đã kết thúc.',
+  PAYMENT_ORDER_NOT_FOUND: 'Không tìm thấy lệnh thanh toán.',
+  PAYMENT_ORDER_EXPIRED: 'Lệnh thanh toán đã hết hạn. Hãy tạo mã VietQR mới.',
+  ORDER_EXPIRED: 'Lệnh thanh toán đã hết hạn. Hãy tạo mã VietQR mới.',
+  ORDER_ALREADY_PAID: 'Lệnh thanh toán này đã được ghi nhận thanh toán.',
+  ORDER_NOT_PENDING: 'Lệnh thanh toán không còn ở trạng thái chờ.',
+  AMOUNT_MISMATCH: 'Số tiền giao dịch không khớp với lệnh thanh toán đã chọn.',
+  INVALID_WEBHOOK_SIGNATURE: 'Chữ ký webhook không hợp lệ.',
+  LEGACY_LOT_RECONCILIATION_REQUIRED:
+    'Hồ sơ có giao dịch cũ chưa đối soát nguồn thu. Cần quản trị xác minh trước khi hoàn tiền.',
+  INSUFFICIENT_REFUNDABLE_CREDITS: 'Số buổi khả dụng không đủ để tạo yêu cầu hoàn tiền.',
+  PAYOUT_REFERENCE_EXISTS: 'Mã chi trả này đã được sử dụng cho một giao dịch hoàn tiền khác.',
+  AI_DISABLED: 'Trợ lý AI hiện đang tạm tắt. Giáo viên vẫn thao tác thủ công bình thường.',
+  AI_QUOTA_EXCEEDED:
+    'Bạn đã dùng hết lượt gợi ý AI trong ngày hôm nay. Vui lòng thử lại vào ngày mai hoặc thao tác thủ công.',
+  AI_JOB_ALREADY_ACTIVE:
+    'Đang có một yêu cầu AI giống hệt đang xử lý cho nội dung này. Vui lòng đợi hoàn tất.',
+  AI_JOB_NOT_READY: 'Gợi ý AI chưa sẵn sàng để phê duyệt.',
+  AI_DECISION_ALREADY_RECORDED: 'Gợi ý AI này đã được giáo viên quyết định trước đó.',
+  STALE_AI_SOURCE:
+    'Dữ liệu bài nộp, lộ trình hoặc giáo viên hướng dẫn đã thay đổi nên gợi ý AI này đã cũ. Hãy tạo gợi ý mới.',
+  INSUFFICIENT_TASK_CONTEXT:
+    'Vui lòng nhập mô tả biểu đồ / bảng số liệu (chart context) cho bài Task 1 để AI không tự bịa số liệu.',
+  AI_PROVIDER_TIMEOUT:
+    'Dịch vụ AI phản hồi quá thời gian cho phép. Bạn có thể thử lại hoặc thao tác thủ công.',
+  AI_INVALID_OUTPUT:
+    'Phản hồi AI không đạt kiểm tra cấu trúc hoặc trích dẫn nguyên văn nên đã bị chặn.',
+  AI_PROVIDER_ERROR: 'Dịch vụ AI tạm thời gặp lỗi kết nối. Bạn vẫn có thể thao tác thủ công.',
+  UNKNOWN_RUBRIC: 'Không tìm thấy thang đánh giá yêu cầu.',
+  INVALID_RUBRIC_TASK_COMBINATION: 'Dạng bài viết không phù hợp với thang đánh giá đã chọn.',
+  ASSIGNMENT_ENROLLMENT_MISMATCH: 'Bài tập không thuộc hồ sơ học đã chọn.',
+  LESSON_ENROLLMENT_MISMATCH: 'Buổi học không thuộc hồ sơ học đã chọn.',
+  SUBMISSION_REQUIRED: 'Học viên chưa nộp bài nên chưa thể tạo gợi ý chấm bài.',
+  SUBMISSION_ASSIGNMENT_MISMATCH: 'Bài nộp không thuộc bài tập đã chọn.',
+  PLAN_NOT_CURRENT: 'Cần có lộ trình đang áp dụng để thực hiện thao tác này.',
 };
 
 export function errorCode(error: unknown) {

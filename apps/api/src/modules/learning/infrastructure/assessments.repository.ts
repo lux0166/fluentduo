@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import type { SqlClient } from '../../../shared/database/database';
 import type { SkillScore } from '../domain/learning-policy';
+import type { CriterionScoreDetail, CriterionScoreInput } from '../domain/rubrics';
 
 export interface Assessment {
   id: string;
@@ -52,6 +53,54 @@ export class AssessmentsRepository {
         'INSERT INTO assessment_scores (assessment_id,skill,score,rationale) VALUES ($1,$2,$3,$4)',
         [id, score.skill, score.score, score.rationale],
       );
+  }
+  async criterionScores(sql: SqlClient, id: string): Promise<CriterionScoreDetail[]> {
+    return (await this.criterionScoresFor(sql, [id])).get(id) ?? [];
+  }
+  async criterionScoresFor(
+    sql: SqlClient,
+    ids: readonly string[],
+  ): Promise<Map<string, CriterionScoreDetail[]>> {
+    const grouped = new Map<string, CriterionScoreDetail[]>();
+    if (!ids.length) return grouped;
+    const rows = await sql.query<CriterionScoreDetail & { assessment_id: string }>(
+      `SELECT acs.assessment_id,
+              acs.criterion_id,
+              rc.skill,
+              rc.task_code,
+              rc.criterion_code,
+              rc.title,
+              acs.score::float8 AS score,
+              acs.rationale
+       FROM assessment_criterion_scores acs
+       JOIN rubric_criteria rc ON rc.id = acs.criterion_id
+       WHERE acs.assessment_id = ANY($1::uuid[])
+       ORDER BY acs.assessment_id,
+         CASE rc.skill
+           WHEN 'listening' THEN 1
+           WHEN 'speaking' THEN 2
+           WHEN 'reading' THEN 3
+           WHEN 'writing' THEN 4
+           ELSE 5
+         END,
+         rc.display_order`,
+      [ids],
+    );
+    for (const { assessment_id, ...item } of rows.rows) {
+      const list = grouped.get(assessment_id) ?? [];
+      list.push(item);
+      grouped.set(assessment_id, list);
+    }
+    return grouped;
+  }
+  async replaceCriterionScores(sql: SqlClient, id: string, scores: readonly CriterionScoreInput[]) {
+    await sql.query('DELETE FROM assessment_criterion_scores WHERE assessment_id=$1', [id]);
+    for (const item of scores) {
+      await sql.query(
+        'INSERT INTO assessment_criterion_scores (assessment_id,criterion_id,score,rationale) VALUES ($1,$2,$3,$4)',
+        [id, item.criterion_id, item.score, item.rationale],
+      );
+    }
   }
   async create(
     sql: SqlClient,
@@ -134,5 +183,20 @@ export class AssessmentsRepository {
         [enrollmentId, rubric],
       )
     ).rows;
+  }
+  async latestActiveRubricVersion(sql: SqlClient, enrollmentId: string): Promise<string | null> {
+    return (
+      (
+        await sql.query<{ rubric_version: string }>(
+          `SELECT a.rubric_version
+           FROM assessment_details a
+           JOIN rubric_definitions d ON d.version=a.rubric_version
+           WHERE a.enrollment_id=$1 AND a.status='published' AND d.active=TRUE
+             AND NOT EXISTS (SELECT 1 FROM assessment_details r WHERE r.supersedes_id=a.id AND r.status='published')
+           ORDER BY a.assessed_at DESC,a.id DESC LIMIT 1`,
+          [enrollmentId],
+        )
+      ).rows[0]?.rubric_version ?? null
+    );
   }
 }

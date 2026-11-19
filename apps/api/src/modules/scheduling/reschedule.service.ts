@@ -58,9 +58,14 @@ export class RescheduleService {
 
         const now = this.clock.now();
         const isStaff =
-          isAdmin(actor) || (actor.roles.includes('teacher') && oldLesson.teacher_id === actor.id);
+          isAdmin(actor) ||
+          (actor.roles.includes('teacher') &&
+            oldLesson.teacher_id === actor.id &&
+            oldLesson.student_id !== actor.id);
         const isStudent = actor.roles.includes('student') && oldLesson.student_id === actor.id;
         if (!isStaff && !isStudent) throw new AppError(404, 'NOT_FOUND');
+        if (!(await this.lessons.activeUserWithRole(tx, enrollment.student_id, 'student')))
+          throw new AppError(409, 'INVALID_STATE');
         checkRescheduleAllowed({
           isStaff,
           oldStartsAt: new Date(oldLesson.starts_at),
@@ -70,7 +75,7 @@ export class RescheduleService {
 
         if (enrollment.student_id === targetAvailability.teacher_id)
           throw new AppError(422, 'SELF_BOOKING_NOT_ALLOWED');
-        if (!(await this.lessons.activeTeacher(tx, targetAvailability.teacher_id)))
+        if (!(await this.lessons.activeUserWithRole(tx, targetAvailability.teacher_id, 'teacher')))
           throw new AppError(409, 'TEACHER_UNAVAILABLE');
 
         const newStart = new Date(input.starts_at),

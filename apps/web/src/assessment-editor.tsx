@@ -1,19 +1,44 @@
 import { useEffect, useState } from 'react';
 import { ApiError, request, timeoutSignal, useAction } from './api';
-import type { Input } from './api';
 import { assessmentSkills, loadAssessments, skillNames } from './assessment-data';
 import type { Assessment, Skill } from './assessment-data';
 import { AssessmentResult } from './competency-profile';
 import { errorCode } from './copy';
+import {
+  aggregateCriterionScoresClient,
+  FALLBACK_RUBRICS,
+  formatScaleSubtitle,
+  formatScoreWithUnit,
+  resolveRubricMetadata,
+  scoreValidationMessage,
+  taskCodesForSkill,
+  taskDisplayLabel,
+  useRubrics,
+  validateScoreText,
+} from './rubric-catalog';
+import type { CriterionScorePayload, RubricDefinition } from './rubric-catalog';
 import { focusField, uncertainWrite } from './setup-forms';
 import { Field, Notice, useFormFocusVisibility } from './ui';
+import './rubrics.css';
 
 type Values = {
   scores: Record<Skill, { score: string; rationale: string }>;
+  criteria: Record<string, { score: string; rationale: string }>;
+  tasks: Partial<Record<Skill, string>>;
   comment: string;
   reason: string;
 };
+
 function initialValues(row?: Assessment): Values {
+  const criteria: Values['criteria'] = {};
+  const tasks: Values['tasks'] = {};
+  for (const item of row?.criterion_scores ?? []) {
+    criteria[item.criterion_id] = {
+      score: item.score.toString(),
+      rationale: item.rationale,
+    };
+    if (!tasks[item.skill]) tasks[item.skill] = item.task_code;
+  }
   return {
     scores: Object.fromEntries(
       assessmentSkills.map((skill) => {
@@ -21,9 +46,27 @@ function initialValues(row?: Assessment): Values {
         return [skill, { score: value?.score.toString() ?? '', rationale: value?.rationale ?? '' }];
       }),
     ) as Values['scores'],
+    criteria,
+    tasks,
     comment: row?.comment ?? '',
     reason: '',
   };
+}
+
+function sameCriterionScores(
+  actual: Assessment['criterion_scores'] | undefined,
+  expected: readonly CriterionScorePayload[],
+): boolean {
+  const rows = actual ?? [];
+  if (rows.length !== expected.length) return false;
+  return expected.every((item) =>
+    rows.some(
+      (row) =>
+        row.criterion_id === item.criterion_id &&
+        row.score === item.score &&
+        row.rationale === item.rationale,
+    ),
+  );
 }
 
 export function AssessmentEditor({
@@ -39,6 +82,8 @@ export function AssessmentEditor({
   close: () => void;
   saved: (row: Assessment, message: string) => void;
 }) {
+  const rubricsState = useRubrics(Boolean(initial));
+  const [rubricVersion, setRubricVersion] = useState(initial?.rubric_version ?? 'internal-v1');
   const [values, setValues] = useState(() => initialValues(initial));
   const [version, setVersion] = useState(initial?.version ?? 0);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -46,7 +91,9 @@ export function AssessmentEditor({
     [latest, setLatest] = useState<Assessment>();
   const [pending, setPending] = useState<{
     before: string[];
+    rubricVersion: string;
     scores: Assessment['scores'];
+    criterionScores: CriterionScorePayload[];
     comment: string;
     reason: string;
   }>();
@@ -56,9 +103,27 @@ export function AssessmentEditor({
   const formFocus = useFormFocusVisibility();
   const title = correction ? 'Điều chỉnh kết quả' : initial ? 'Sửa bản nháp' : 'Thêm đánh giá';
   const locked = action.busy || Boolean(pending);
+
+  const catalog = rubricsState.result.state === 'ready' ? rubricsState.result.data : [];
+  const activeRubrics = catalog.filter((item) => item.active);
+  const rubricDefinition: RubricDefinition | undefined = catalog.find(
+    (item) => item.version === rubricVersion,
+  );
+  const rubricMeta = resolveRubricMetadata(rubricVersion, catalog, initial?.rubric);
+  const isAnalytic =
+    rubricMeta.aggregation_rule !== 'direct_skill' && Boolean(rubricDefinition?.criteria.length);
+
   useEffect(() => {
     document.getElementById('assessment-score-listening')?.focus();
   }, []);
+
+  function resolvedTaskFor(skill: Skill): string | undefined {
+    if (!rubricDefinition) return undefined;
+    const options = taskCodesForSkill(rubricDefinition.criteria, skill);
+    if (!options.length) return undefined;
+    const chosen = values.tasks[skill];
+    return chosen && options.includes(chosen) ? chosen : options[0];
+  }
 
   async function compareLatest() {
     if (initial) setLatest(await request<Assessment>('/assessments/' + initial.id));
@@ -77,7 +142,7 @@ export function AssessmentEditor({
           row.status === 'draft' &&
           row.comment === attempt.comment &&
           row.supersedes_id === (correction ? initial?.id : (initial?.supersedes_id ?? null)) &&
-          row.rubric_version === (initial?.rubric_version ?? 'internal-v1') &&
+          row.rubric_version === attempt.rubricVersion &&
           (!correction || row.correction_reason === attempt.reason) &&
           row.scores.length === attempt.scores.length &&
           attempt.scores.every((score) =>
@@ -87,7 +152,8 @@ export function AssessmentEditor({
                 item.score === score.score &&
                 item.rationale === score.rationale,
             ),
-          )
+          ) &&
+          sameCriterionScores(row.criterion_scores, attempt.criterionScores)
         );
       }),
     );
@@ -109,24 +175,95 @@ export function AssessmentEditor({
           if (pending || conflict) return;
           const invalid: Record<string, string> = {};
           const scores: Assessment['scores'] = [];
-          for (const skill of assessmentSkills) {
-            const value = values.scores[skill],
-              score = Number(value.score.replace(',', '.'));
-            if (value.score.trim()) {
+          const criterionScores: CriterionScorePayload[] = [];
+
+          if (isAnalytic && rubricDefinition) {
+            for (const skill of assessmentSkills) {
+              const skillValue = values.scores[skill];
+              const taskCode = resolvedTaskFor(skill);
+              const taskCriteria = rubricDefinition.criteria.filter(
+                (item) => item.skill === skill && item.task_code === taskCode,
+              );
+              const enteredNums: number[] = [];
+              let anyEntered = false;
+
+              for (const criterion of taskCriteria) {
+                const entry = values.criteria[criterion.id] ?? { score: '', rationale: '' };
+                if (entry.score.trim() || entry.rationale.trim()) anyEntered = true;
+                if (entry.score.trim()) {
+                  const checked = validateScoreText(entry.score, rubricMeta);
+                  if (checked.value === null) {
+                    invalid['criterion-score-' + criterion.id] =
+                      checked.error ?? scoreValidationMessage(rubricMeta);
+                  } else {
+                    enteredNums.push(checked.value);
+                    criterionScores.push({
+                      criterion_id: criterion.id,
+                      score: checked.value,
+                      rationale: entry.rationale.trim(),
+                    });
+                  }
+                } else if (entry.rationale.trim()) {
+                  invalid['criterion-score-' + criterion.id] =
+                    'Nhập điểm cho tiêu chí này hoặc để trống cả điểm và ghi chú.';
+                }
+                if (entry.rationale.trim().length > 2000) {
+                  invalid['criterion-rationale-' + criterion.id] =
+                    'Rút gọn ghi chú tiêu chí còn tối đa 2.000 ký tự.';
+                }
+              }
+
               if (
-                !/^\d+(?:[.,]\d{1,2})?$/.test(value.score.trim()) ||
-                !Number.isFinite(score) ||
-                score < 0 ||
-                score > 100
-              )
-                invalid['score-' + skill] = 'Nhập điểm từ 0 đến 100, tối đa hai chữ số thập phân.';
-              else scores.push({ skill, score, rationale: value.rationale.trim() });
-            } else if (value.rationale.trim())
-              invalid['score-' + skill] =
-                'Nhập điểm cho nhận xét này hoặc để trống cả điểm và nhận xét.';
-            if (value.rationale.trim().length > 2000)
-              invalid['rationale-' + skill] = 'Rút gọn nhận xét còn tối đa 2.000 ký tự.';
+                (anyEntered || skillValue.rationale.trim()) &&
+                enteredNums.length < taskCriteria.length
+              ) {
+                for (const criterion of taskCriteria) {
+                  const entry = values.criteria[criterion.id];
+                  if (!entry?.score.trim() && !invalid['criterion-score-' + criterion.id]) {
+                    invalid['criterion-score-' + criterion.id] =
+                      'Nhập đủ tất cả tiêu chí cho kỹ năng ' +
+                      skillNames[skill] +
+                      ' hoặc để trống cả kỹ năng.';
+                  }
+                }
+              } else if (enteredNums.length === taskCriteria.length && taskCriteria.length > 0) {
+                const computed = aggregateCriterionScoresClient(
+                  enteredNums,
+                  rubricMeta.aggregation_rule,
+                );
+                if (computed !== null) {
+                  scores.push({
+                    skill,
+                    score: computed,
+                    rationale: skillValue.rationale.trim(),
+                  });
+                }
+              }
+
+              if (skillValue.rationale.trim().length > 2000) {
+                invalid['rationale-' + skill] = 'Rút gọn nhận xét còn tối đa 2.000 ký tự.';
+              }
+            }
+          } else {
+            for (const skill of assessmentSkills) {
+              const value = values.scores[skill];
+              if (value.score.trim()) {
+                const checked = validateScoreText(value.score, rubricMeta);
+                if (checked.value === null) {
+                  invalid['score-' + skill] = checked.error ?? scoreValidationMessage(rubricMeta);
+                } else {
+                  scores.push({ skill, score: checked.value, rationale: value.rationale.trim() });
+                }
+              } else if (value.rationale.trim()) {
+                invalid['score-' + skill] =
+                  'Nhập điểm cho nhận xét này hoặc để trống cả điểm và nhận xét.';
+              }
+              if (value.rationale.trim().length > 2000) {
+                invalid['rationale-' + skill] = 'Rút gọn nhận xét còn tối đa 2.000 ký tự.';
+              }
+            }
           }
+
           if (values.comment.trim().length > 5000)
             invalid.comment = 'Rút gọn nhận xét chung còn tối đa 5.000 ký tự.';
           if (correction && (!values.reason.trim() || values.reason.trim().length > 2000))
@@ -134,18 +271,26 @@ export function AssessmentEditor({
           setErrors(invalid);
           focusField('assessment-', invalid);
           if (Object.keys(invalid).length) return;
+
           const comment = values.comment.trim(),
             reason = values.reason.trim();
-          const body: Input<'/api/v1/assessments'> = {
+          const body = {
             enrollment_id: enrollmentId,
-            rubric_version: 'internal-v1',
+            rubric_version: rubricVersion,
             scores,
+            ...(isAnalytic ? { criterion_scores: criterionScores } : {}),
             comment,
           };
-          const edit: Input<'/api/v1/assessments/{id}', 'patch'> = { scores, comment, version };
-          const correctionBody: Input<'/api/v1/assessments/{id}/corrections'> = {
+          const edit = {
+            scores,
+            ...(isAnalytic ? { criterion_scores: criterionScores } : {}),
+            comment,
+            version,
+          };
+          const correctionBody = {
             reason,
             scores,
+            ...(isAnalytic ? { criterion_scores: criterionScores } : {}),
             comment,
           };
           let sent = false;
@@ -174,7 +319,14 @@ export function AssessmentEditor({
               );
             } catch (error) {
               if (sent && uncertainWrite(error)) {
-                const attempt = { before, scores, comment, reason };
+                const attempt = {
+                  before,
+                  rubricVersion,
+                  scores,
+                  criterionScores,
+                  comment,
+                  reason,
+                };
                 setPending(attempt);
                 await reconcile(attempt);
                 return;
@@ -197,7 +349,18 @@ export function AssessmentEditor({
                       fields[(property === 'rationale' ? 'rationale-' : 'score-') + score.skill] =
                         property === 'rationale'
                           ? 'Rút gọn nhận xét còn tối đa 2.000 ký tự.'
-                          : 'Nhập điểm từ 0 đến 100, tối đa hai chữ số thập phân.';
+                          : scoreValidationMessage(rubricMeta);
+                  } else if (name === 'criterion_scores' && typeof index === 'number') {
+                    const item = criterionScores[index];
+                    if (item) {
+                      fields[
+                        (property === 'rationale' ? 'criterion-rationale-' : 'criterion-score-') +
+                          item.criterion_id
+                      ] =
+                        property === 'rationale'
+                          ? 'Rút gọn ghi chú tiêu chí còn tối đa 2.000 ký tự.'
+                          : scoreValidationMessage(rubricMeta);
+                    }
                   } else if (name === 'reason')
                     fields.reason = 'Nhập lý do điều chỉnh, tối đa 2.000 ký tự.';
                   else if (name === 'comment')
@@ -212,64 +375,275 @@ export function AssessmentEditor({
           });
         }}
       >
-        <p className="muted">Thang điểm nội bộ · 0–100</p>
+        {!initial && (
+          <div className="rubric-selector-card">
+            <Field id="assessment-rubric" label="Bộ tiêu chí đánh giá">
+              <select
+                id="assessment-rubric"
+                disabled={locked}
+                value={rubricVersion}
+                onChange={(event) => {
+                  const nextVersion = event.target.value;
+                  setRubricVersion(nextVersion);
+                  setErrors({});
+                  setValues((prev) => ({
+                    ...initialValues(),
+                    comment: prev.comment,
+                    reason: prev.reason,
+                  }));
+                }}
+              >
+                {(activeRubrics.length
+                  ? activeRubrics
+                  : Object.values(FALLBACK_RUBRICS).filter(
+                      (r) => r.version !== 'historical-demo-v0',
+                    )
+                ).map((item) => (
+                  <option key={item.version} value={item.version}>
+                    {formatScaleSubtitle(item)}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            {rubricMeta.review_status === 'pending_specialist_review' && (
+              <Notice>
+                Bộ tiêu chí này đang chờ chuyên gia thẩm định nội dung trước khi áp dụng chính thức.
+              </Notice>
+            )}
+          </div>
+        )}
+        <p className="muted">{formatScaleSubtitle(rubricMeta)}</p>
+        {initial && rubricMeta.review_status === 'pending_specialist_review' && (
+          <Notice>
+            Bộ tiêu chí này đang chờ chuyên gia thẩm định nội dung trước khi áp dụng chính thức.
+          </Notice>
+        )}
         {assessmentSkills.map((skill) => {
           const value = values.scores[skill];
+          const taskOptions = rubricDefinition
+            ? taskCodesForSkill(rubricDefinition.criteria, skill)
+            : [];
+          const chosenTask = resolvedTaskFor(skill);
+          const taskCriteria =
+            isAnalytic && rubricDefinition && chosenTask
+              ? rubricDefinition.criteria.filter(
+                  (item) => item.skill === skill && item.task_code === chosenTask,
+                )
+              : [];
+
+          if (!isAnalytic || !taskCriteria.length) {
+            return (
+              <fieldset className="assessment-entry" key={skill} disabled={locked}>
+                <legend>{skillNames[skill]}</legend>
+                <Field
+                  id={'assessment-score-' + skill}
+                  label={'Điểm ' + skillNames[skill]}
+                  error={errors['score-' + skill]}
+                >
+                  <input
+                    id={'assessment-score-' + skill}
+                    inputMode="decimal"
+                    maxLength={7}
+                    value={value.score}
+                    aria-invalid={Boolean(errors['score-' + skill])}
+                    aria-describedby={
+                      errors['score-' + skill] ? 'assessment-score-' + skill + '-error' : undefined
+                    }
+                    onChange={(event) =>
+                      setValues({
+                        ...values,
+                        scores: {
+                          ...values.scores,
+                          [skill]: { ...value, score: event.target.value },
+                        },
+                      })
+                    }
+                  />
+                </Field>
+                <Field
+                  id={'assessment-rationale-' + skill}
+                  label={'Nhận xét ' + skillNames[skill]}
+                  error={errors['rationale-' + skill]}
+                >
+                  <textarea
+                    id={'assessment-rationale-' + skill}
+                    rows={3}
+                    maxLength={2000}
+                    value={value.rationale}
+                    aria-invalid={Boolean(errors['rationale-' + skill])}
+                    aria-describedby={
+                      errors['rationale-' + skill]
+                        ? 'assessment-rationale-' + skill + '-error'
+                        : undefined
+                    }
+                    onChange={(event) =>
+                      setValues({
+                        ...values,
+                        scores: {
+                          ...values.scores,
+                          [skill]: { ...value, rationale: event.target.value },
+                        },
+                      })
+                    }
+                  />
+                </Field>
+              </fieldset>
+            );
+          }
+
+          const parsedCriterionNums = taskCriteria
+            .map(
+              (criterion) =>
+                validateScoreText(values.criteria[criterion.id]?.score ?? '', rubricMeta).value,
+            )
+            .filter((item): item is number => item !== null);
+          const computedSkillScore =
+            parsedCriterionNums.length === taskCriteria.length
+              ? aggregateCriterionScoresClient(parsedCriterionNums, rubricMeta.aggregation_rule)
+              : null;
+
           return (
             <fieldset className="assessment-entry" key={skill} disabled={locked}>
               <legend>{skillNames[skill]}</legend>
-              <Field
-                id={'assessment-score-' + skill}
-                label={'Điểm ' + skillNames[skill]}
-                error={errors['score-' + skill]}
-              >
-                <input
-                  id={'assessment-score-' + skill}
-                  inputMode="decimal"
-                  maxLength={7}
-                  value={value.score}
-                  aria-invalid={Boolean(errors['score-' + skill])}
-                  aria-describedby={
-                    errors['score-' + skill] ? 'assessment-score-' + skill + '-error' : undefined
-                  }
-                  onChange={(event) =>
-                    setValues({
-                      ...values,
-                      scores: {
-                        ...values.scores,
-                        [skill]: { ...value, score: event.target.value },
-                      },
-                    })
-                  }
-                />
-              </Field>
-              <Field
-                id={'assessment-rationale-' + skill}
-                label={'Nhận xét ' + skillNames[skill]}
-                error={errors['rationale-' + skill]}
-              >
-                <textarea
+              <div>
+                <p className="muted">
+                  {chosenTask ? taskDisplayLabel(chosenTask) : skillNames[skill]}
+                </p>
+                <div className="rubric-computed-score">
+                  <span>Điểm {skillNames[skill]}</span>
+                  <span>
+                    {computedSkillScore !== null
+                      ? formatScoreWithUnit(computedSkillScore, rubricMeta)
+                      : 'Chưa đủ tiêu chí'}
+                  </span>
+                </div>
+              </div>
+              <div>
+                {taskOptions.length > 1 && chosenTask && (
+                  <Field id={'assessment-task-' + skill} label={'Dạng bài ' + skillNames[skill]}>
+                    <select
+                      id={'assessment-task-' + skill}
+                      value={chosenTask}
+                      onChange={(event) => {
+                        const nextTask = event.target.value;
+                        const oldIds = new Set(
+                          rubricDefinition?.criteria
+                            .filter((item) => item.skill === skill && item.task_code !== nextTask)
+                            .map((item) => item.id) ?? [],
+                        );
+                        setValues((prev) => {
+                          const nextCriteria = { ...prev.criteria };
+                          for (const oldId of oldIds) delete nextCriteria[oldId];
+                          return {
+                            ...prev,
+                            tasks: { ...prev.tasks, [skill]: nextTask },
+                            criteria: nextCriteria,
+                          };
+                        });
+                      }}
+                    >
+                      {taskOptions.map((option) => (
+                        <option key={option} value={option}>
+                          {taskDisplayLabel(option)}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                )}
+                <div className="rubric-criteria-grid">
+                  {taskCriteria.map((criterion) => {
+                    const entry = values.criteria[criterion.id] ?? { score: '', rationale: '' };
+                    const scoreErr = errors['criterion-score-' + criterion.id];
+                    const rationaleErr = errors['criterion-rationale-' + criterion.id];
+                    return (
+                      <div className="rubric-criterion-row" key={criterion.id}>
+                        <Field
+                          id={'assessment-criterion-score-' + criterion.id}
+                          label={criterion.title}
+                          help={criterion.description}
+                          error={scoreErr}
+                        >
+                          <input
+                            id={'assessment-criterion-score-' + criterion.id}
+                            inputMode="decimal"
+                            maxLength={7}
+                            value={entry.score}
+                            aria-invalid={Boolean(scoreErr)}
+                            aria-describedby={
+                              scoreErr
+                                ? 'assessment-criterion-score-' + criterion.id + '-error'
+                                : undefined
+                            }
+                            onChange={(event) =>
+                              setValues({
+                                ...values,
+                                criteria: {
+                                  ...values.criteria,
+                                  [criterion.id]: { ...entry, score: event.target.value },
+                                },
+                              })
+                            }
+                          />
+                        </Field>
+                        <Field
+                          id={'assessment-criterion-rationale-' + criterion.id}
+                          label={'Ghi chú · ' + criterion.title}
+                          error={rationaleErr}
+                        >
+                          <textarea
+                            id={'assessment-criterion-rationale-' + criterion.id}
+                            rows={2}
+                            maxLength={2000}
+                            value={entry.rationale}
+                            aria-invalid={Boolean(rationaleErr)}
+                            aria-describedby={
+                              rationaleErr
+                                ? 'assessment-criterion-rationale-' + criterion.id + '-error'
+                                : undefined
+                            }
+                            onChange={(event) =>
+                              setValues({
+                                ...values,
+                                criteria: {
+                                  ...values.criteria,
+                                  [criterion.id]: { ...entry, rationale: event.target.value },
+                                },
+                              })
+                            }
+                          />
+                        </Field>
+                      </div>
+                    );
+                  })}
+                </div>
+                <Field
                   id={'assessment-rationale-' + skill}
-                  rows={3}
-                  maxLength={2000}
-                  value={value.rationale}
-                  aria-invalid={Boolean(errors['rationale-' + skill])}
-                  aria-describedby={
-                    errors['rationale-' + skill]
-                      ? 'assessment-rationale-' + skill + '-error'
-                      : undefined
-                  }
-                  onChange={(event) =>
-                    setValues({
-                      ...values,
-                      scores: {
-                        ...values.scores,
-                        [skill]: { ...value, rationale: event.target.value },
-                      },
-                    })
-                  }
-                />
-              </Field>
+                  label={'Nhận xét ' + skillNames[skill]}
+                  error={errors['rationale-' + skill]}
+                >
+                  <textarea
+                    id={'assessment-rationale-' + skill}
+                    rows={3}
+                    maxLength={2000}
+                    value={value.rationale}
+                    aria-invalid={Boolean(errors['rationale-' + skill])}
+                    aria-describedby={
+                      errors['rationale-' + skill]
+                        ? 'assessment-rationale-' + skill + '-error'
+                        : undefined
+                    }
+                    onChange={(event) =>
+                      setValues({
+                        ...values,
+                        scores: {
+                          ...values.scores,
+                          [skill]: { ...value, rationale: event.target.value },
+                        },
+                      })
+                    }
+                  />
+                </Field>
+              </div>
             </fieldset>
           );
         })}
