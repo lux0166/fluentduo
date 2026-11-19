@@ -4,6 +4,7 @@ import type { SqlClient } from '../../shared/database/database';
 import { isAdmin } from '../../shared/authorization/actor';
 import type { Actor, Role } from '../../shared/authorization/actor';
 import { required } from '../../shared/errors/app-error';
+import type { LessonKind } from '../academics/academics.public';
 import { LESSON_COLUMNS } from './scheduling.public';
 import type { Lesson } from './scheduling.public';
 
@@ -15,16 +16,20 @@ export class LessonRepository {
         .rows[0],
     );
   }
+  find(tx: SqlClient, id: string): Promise<Lesson> {
+    return this.projection(tx, id);
+  }
   async create(
     tx: SqlClient,
     enrollmentId: string,
     availabilityId: string,
     start: Date,
+    lessonKind: LessonKind = 'regular',
   ): Promise<Lesson> {
     const id = randomUUID();
     await tx.query(
-      'INSERT INTO lessons(id,enrollment_id,availability_id,starts_at) VALUES($1,$2,$3,$4)',
-      [id, enrollmentId, availabilityId, start],
+      'INSERT INTO lessons(id,enrollment_id,availability_id,starts_at,lesson_kind) VALUES($1,$2,$3,$4,$5)',
+      [id, enrollmentId, availabilityId, start, lessonKind],
     );
     return this.projection(tx, id);
   }

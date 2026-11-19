@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import type { SqlClient } from '../../../shared/database/database';
+import type { Skill } from '../domain/learning-policy';
 
 export interface Assignment {
   submission_state:
@@ -10,6 +11,7 @@ export interface Assignment {
   enrollment_id: string;
   lesson_id: string | null;
   teacher_id: string;
+  focus_skill: Skill | null;
   title: string;
   instructions: string;
   due_at: Date;
@@ -36,6 +38,7 @@ export interface Submission {
 const columns = (
   now: string,
 ) => `a.id,a.enrollment_id,a.lesson_id,a.teacher_id,a.title,a.instructions,a.due_at,a.version,to_char(a.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at,
+  COALESCE(a.focus_skill,(SELECT CASE WHEN COUNT(DISTINCT i.skill)=1 THEN MIN(i.skill) ELSE NULL END FROM assignment_learning_goals g JOIN learning_plan_items i ON i.id=g.item_id WHERE g.assignment_id=a.id)) AS focus_skill,
   CASE WHEN s.id IS NULL THEN 'not_submitted' WHEN s.revision_request_id IS NOT NULL THEN CASE WHEN s.revision_due_at>COALESCE(${now}::timestamptz,CURRENT_TIMESTAMP) THEN 'revision_requested' ELSE 'revision_expired' END WHEN s.reviewed_at IS NOT NULL THEN 'reviewed' ELSE 'submitted' END AS submission_state,
   COALESCE(s.revision_due_at,a.due_at) AS action_due_at`;
 const assignmentFrom =
@@ -81,11 +84,23 @@ export class AssignmentsRepository {
       ).rowCount === 1
     );
   }
+  async derivedLessonSkill(sql: SqlClient, lessonId: string): Promise<Skill | null> {
+    return (
+      (
+        await sql.query<{ skill: Skill | null }>(
+          `SELECT CASE WHEN COUNT(DISTINCT i.skill)=1 THEN MIN(i.skill) ELSE NULL END AS skill
+           FROM lesson_learning_goals g JOIN learning_plan_items i ON i.id=g.item_id WHERE g.lesson_id=$1`,
+          [lessonId],
+        )
+      ).rows[0]?.skill ?? null
+    );
+  }
   async create(
     sql: SqlClient,
     data: {
       enrollment_id: string;
       lesson_id?: string | undefined;
+      focus_skill?: Skill | null | undefined;
       title: string;
       instructions: string;
       due_at: string;
@@ -95,8 +110,17 @@ export class AssignmentsRepository {
   ) {
     const id = randomUUID();
     await sql.query(
-      'INSERT INTO assignments (id,enrollment_id,teacher_id,title,instructions,due_at,created_at) VALUES ($1,$2,$3,$4,$5,$6,$7)',
-      [id, data.enrollment_id, actorId, data.title, data.instructions, data.due_at, now],
+      'INSERT INTO assignments (id,enrollment_id,teacher_id,title,instructions,focus_skill,due_at,created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)',
+      [
+        id,
+        data.enrollment_id,
+        actorId,
+        data.title,
+        data.instructions,
+        data.focus_skill ?? null,
+        data.due_at,
+        now,
+      ],
     );
     if (data.lesson_id)
       await sql.query('INSERT INTO assignment_lessons(assignment_id,lesson_id) VALUES($1,$2)', [

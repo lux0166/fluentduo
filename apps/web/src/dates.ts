@@ -5,6 +5,10 @@ export const HOUR_MS = 60 * 60 * 1000;
 export const LESSON_MS = HOUR_MS;
 export const MAX_BOOKING_DAYS = 30;
 export const LATE_NOTICE_MS = 12 * HOUR_MS;
+export const MAX_STUDENT_RESCHEDULES = 2;
+export const SERIES_MIN_WEEKS = 2;
+export const SERIES_MAX_WEEKS = 4;
+export const SERIES_WEEK_OPTIONS = [2, 3, 4] as const;
 
 const timezone = VIETNAM_TIMEZONE;
 const dayMs = DAY_MS;

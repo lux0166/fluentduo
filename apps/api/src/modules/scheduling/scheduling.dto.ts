@@ -32,3 +32,26 @@ export const lessonQuery = pageInput
     status: z.enum(['scheduled', 'completed', 'no_show', 'cancelled']).optional(),
   })
   .strict();
+export const rescheduleInput = z
+  .object({ availability_id: id, starts_at: instant, version, reason: text(1000) })
+  .strict();
+export const seriesPreviewInput = z
+  .object({
+    enrollment_id: id,
+    teacher_id: id,
+    anchor_starts_at: instant,
+    weeks: z.number().int().min(2).max(4).default(4),
+  })
+  .strict();
+export const seriesItemInput = z
+  .object({ week_index: z.number().int().min(1).max(4), availability_id: id, starts_at: instant })
+  .strict();
+export const seriesBookInput = z
+  .object({
+    enrollment_id: id,
+    teacher_id: id,
+    anchor_starts_at: instant,
+    weeks_requested: z.number().int().min(2).max(4),
+    items: z.array(seriesItemInput).min(2).max(4),
+  })
+  .strict();

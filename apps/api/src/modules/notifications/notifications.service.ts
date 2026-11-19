@@ -72,10 +72,20 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
         if (candidate.lesson_id && !lesson) continue;
         const claimed = await this.repo.claim(tx, candidate.id, now);
         if (!claimed) continue;
-        if (
-          lesson &&
-          (lesson.status !== 'scheduled' || lesson.starts_at.getTime() <= now.getTime())
-        ) {
+        const isSpaced24h = claimed.dedupe_key.includes(':spaced_24h:');
+        const isLowFitAlert = claimed.dedupe_key.includes(':low_fit_alert:');
+        const shouldCancel = isSpaced24h
+          ? !lesson ||
+            lesson.status !== 'completed' ||
+            lesson.enrollment_status === 'paused' ||
+            lesson.enrollment_status === 'closed'
+          : isLowFitAlert
+            ? false
+            : Boolean(
+                lesson &&
+                (lesson.status !== 'scheduled' || lesson.starts_at.getTime() <= now.getTime()),
+              );
+        if (shouldCancel) {
           await this.repo.cancel(tx, claimed.id);
           cancelled++;
         } else {

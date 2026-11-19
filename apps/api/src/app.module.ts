@@ -28,8 +28,10 @@ import { AvailabilityService } from './modules/scheduling/availability.service';
 import { AvailabilityRepository } from './modules/scheduling/availability.repository';
 import { LessonRepository } from './modules/scheduling/lesson.repository';
 import { BookingService } from './modules/scheduling/booking.service';
+import { LessonSeriesService } from './modules/scheduling/lesson-series.service';
 import { LessonStateService } from './modules/scheduling/lesson-state.service';
 import { LessonQueryService } from './modules/scheduling/lesson-query.service';
+import { RescheduleService } from './modules/scheduling/reschedule.service';
 import { LEARNING_CONTROLLERS, LEARNING_PROVIDERS } from './modules/learning/learning.module';
 import { NotificationsController } from './modules/notifications/notifications.controller';
 import { NotificationsService } from './modules/notifications/notifications.service';
@@ -82,6 +84,8 @@ export class AppModule {
         AvailabilityRepository,
         LessonRepository,
         BookingService,
+        RescheduleService,
+        LessonSeriesService,
         LessonStateService,
         LessonQueryService,
         ...LEARNING_PROVIDERS,

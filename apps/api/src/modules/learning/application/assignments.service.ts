@@ -85,7 +85,13 @@ export class AssignmentsService {
       const now = this.clock.now();
       if (new Date(input.due_at).getTime() <= now.getTime())
         throw new AppError(422, 'INVALID_DEADLINE');
-      const id = await this.repo.create(tx, input, actor.id, now);
+      const focusSkill =
+        input.focus_skill !== undefined
+          ? input.focus_skill
+          : input.lesson_id
+            ? await this.repo.derivedLessonSkill(tx, input.lesson_id)
+            : null;
+      const id = await this.repo.create(tx, { ...input, focus_skill: focusSkill }, actor.id, now);
       await appendAudit(tx, actor, 'assignment.created', 'assignment', id, { version: 1 });
       return required(await this.repo.find(tx, id, false, this.clock.now()));
     });

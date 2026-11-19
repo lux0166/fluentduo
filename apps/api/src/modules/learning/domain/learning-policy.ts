@@ -4,6 +4,8 @@ import type { Actor } from '../../../shared/authorization/actor';
 
 export const SKILLS = ['listening', 'speaking', 'reading', 'writing'] as const;
 export type Skill = (typeof SKILLS)[number];
+export const ERROR_CATEGORIES = ['pronunciation', 'grammar', 'vocabulary', 'fluency'] as const;
+export type ErrorCategory = (typeof ERROR_CATEGORIES)[number];
 export interface SkillScore {
   skill: Skill;
   score: number;

@@ -167,7 +167,15 @@ async function snapshot(db: Client, normalized: boolean) {
   for (const [oldName, view, key] of pairs)
     result[oldName] = (
       await db.query(
-        `SELECT to_jsonb(t)${normalized && oldName === 'submissions' ? " - 'attempt_no' - 'revision_request_id' - 'revision_instructions' - 'revision_due_at'" : ''} AS row FROM ${normalized ? view : oldName} t ORDER BY ${key}`,
+        `SELECT to_jsonb(t)${
+          normalized && oldName === 'submissions'
+            ? " - 'attempt_no' - 'revision_request_id' - 'revision_instructions' - 'revision_due_at'"
+            : normalized && oldName === 'lessons'
+              ? " - 'lesson_kind' - 'rescheduled_from_id' - 'reschedule_count' - 'series_id'"
+              : normalized && oldName === 'assignments'
+                ? " - 'focus_skill'"
+                : ''
+        } AS row FROM ${normalized ? view : oldName} t ORDER BY ${key}`,
       )
     ).rows;
   return result;

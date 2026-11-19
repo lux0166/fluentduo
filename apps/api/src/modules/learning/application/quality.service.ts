@@ -6,6 +6,7 @@ import { Clock } from '../../../shared/clock/clock';
 import { AppError, required } from '../../../shared/errors/app-error';
 import { lessonFor } from '../../scheduling/scheduling.public';
 import { appendAudit } from '../../audit/audit.public';
+import { sendLowFitAlerts } from '../../notifications/notifications.public';
 import { QualityRepository } from '../infrastructure/quality.repository';
 import type { FeedbackInput, QualityQuery } from '../presentation/quality.contract';
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -58,6 +59,7 @@ export class QualityService {
           now,
         ),
       );
+      if (input.content_fit <= 2) await sendLowFitAlerts(tx, lesson, input.content_fit, now);
       await appendAudit(tx, actor, 'lesson.feedback_submitted', 'lesson', lessonId, {});
       return feedback;
     });

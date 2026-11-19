@@ -125,7 +125,7 @@ test('keyboard opens a dialog immediately, navigates fields and restores its tri
   await expect(dialog.getByLabel('Đóng', { exact: true })).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(dialog.getByLabel('Mã khóa học', { exact: true })).toBeFocused();
-  for (const label of ['Tên khóa học', 'Số buổi', 'Học phí (VND)']) {
+  for (const label of ['Tên khóa học', 'Số buổi', 'Học phí (VND)', 'Chính sách đầu vào']) {
     await page.keyboard.press('Tab');
     await expect(dialog.getByLabel(label, { exact: true })).toBeFocused();
   }

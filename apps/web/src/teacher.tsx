@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import { Link, Route, Routes, useSearchParams } from 'react-router';
 import { IconChevronRight, IconClipboardText } from '@tabler/icons-react';
-import { collectPages, mapConcurrent, readStudentProfile, useAction, useLoad } from './api';
-import type { Assignment, Enrollment, Input, Lesson, User } from './api';
-import { midnight, shiftDay, vietnamDateTime, weekStart } from './dates';
+import { collectPages, mapConcurrent, readStudentProfile, useLoad } from './api';
+import type { Assignment, Enrollment, Lesson, User } from './api';
+import { skillNames } from './assessment-data';
+import { midnight, shiftDay, weekStart } from './dates';
 import { EnrollmentArea } from './enrollments';
-import { AssignmentDetail } from './learning';
+import { AssignForm, AssignmentDetail } from './learning';
 import { Assessments } from './assessments';
 import { TeacherPlans } from './plan-workspace';
 import { TeacherAvailability } from './teacher-availability';
@@ -16,17 +17,7 @@ import { AssignmentState, assignmentDeadline } from './assignment-state';
 import { LearningLinks } from './learning-links';
 import { LearningHistory } from './learning-history';
 import { StudentProfileDetails } from './student-profile';
-import {
-  Empty,
-  Field,
-  Heading,
-  LessonRow,
-  LoadState,
-  Modal,
-  Notice,
-  TextLink,
-  WeekControls,
-} from './ui';
+import { Empty, Heading, LessonRow, LoadState, Notice, TextLink, WeekControls } from './ui';
 
 function TeachingSchedule() {
   const [start, setStart] = useState(weekStart);
@@ -99,76 +90,6 @@ function TeachingSchedule() {
   );
 }
 
-function AssignForm({
-  enrollment,
-  close,
-  saved,
-}: {
-  enrollment: Enrollment;
-  close: () => void;
-  saved: () => void;
-}) {
-  const action = useAction();
-  const [dueError, setDueError] = useState('');
-  return (
-    <Modal title="Giao bài tập" close={close} busy={action.busy}>
-      <form
-        onSubmit={(event) => {
-          event.preventDefault();
-          const fields = new FormData(event.currentTarget);
-          const due = vietnamDateTime(String(fields.get('due')) + ':00');
-          if (!Number.isFinite(due) || due <= Date.now()) {
-            setDueError('Hãy chọn hạn nộp sau thời điểm hiện tại.');
-            return;
-          }
-          const body: Input<'/api/v1/assignments'> = {
-            enrollment_id: enrollment.id,
-            title: String(fields.get('title')).trim(),
-            instructions: String(fields.get('instructions')).trim(),
-            due_at: new Date(due).toISOString(),
-          };
-          if (!body.title || !body.instructions) return;
-          void action.run(async () => {
-            await action.send('/assignments', { method: 'POST', body });
-            saved();
-          });
-        }}
-      >
-        <Field id="task-title" label="Tên bài tập">
-          <input id="task-title" name="title" required maxLength={250} />
-        </Field>
-        <Field id="task-instructions" label="Yêu cầu">
-          <textarea
-            id="task-instructions"
-            name="instructions"
-            rows={4}
-            required
-            maxLength={10000}
-          />
-        </Field>
-        <Field id="task-due" label="Hạn nộp" help="Giờ Việt Nam." error={dueError}>
-          <input
-            id="task-due"
-            name="due"
-            type="datetime-local"
-            required
-            onChange={() => setDueError('')}
-          />
-        </Field>
-        {action.error && <Notice error>{action.error}</Notice>}
-        <div className="form-actions">
-          <button type="button" className="button secondary" onClick={close} disabled={action.busy}>
-            Quay lại
-          </button>
-          <button className="button primary" disabled={action.busy}>
-            {action.busy ? 'Đang giao…' : 'Giao bài tập'}
-          </button>
-        </div>
-      </form>
-    </Modal>
-  );
-}
-
 function StudentFile({ enrollment, user }: { enrollment: Enrollment; user: User }) {
   const [assign, setAssign] = useState(false);
   const [editingPlan, setEditingPlan] = useState(false);
@@ -233,7 +154,10 @@ function StudentFile({ enrollment, user }: { enrollment: Enrollment; user: User 
                     </span>
                     <span className="row-copy">
                       <strong>{task.title}</strong>
-                      <span>{assignmentDeadline(task)}</span>
+                      <span>
+                        {assignmentDeadline(task)}
+                        {task.focus_skill ? ' · ' + skillNames[task.focus_skill] : ''}
+                      </span>
                     </span>
                     <AssignmentState assignment={task} />
                     <IconChevronRight size={19} aria-hidden="true" />
@@ -248,7 +172,7 @@ function StudentFile({ enrollment, user }: { enrollment: Enrollment; user: User 
       )}
       {assign && (
         <AssignForm
-          enrollment={enrollment}
+          enrollmentId={enrollment.id}
           close={() => setAssign(false)}
           saved={() => {
             setAssign(false);

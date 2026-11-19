@@ -95,8 +95,12 @@ export class LessonStateService {
         if (now < new Date(row.ends_at)) throw new AppError(409, 'TOO_EARLY');
         const updated = await this.lessons.complete(tx, row, input.attendance, now);
         const credits = await settleCredit(tx, actor, row.enrollment_id, row.id, 'consume');
-        await this.notes.complete(tx, actor, id, input.summary);
-        await cancelLessonReminders(tx, row.id);
+        await cancelLessonReminders(
+          tx,
+          row.id,
+          updated.status === 'completed' ? 'reminder' : 'all',
+        );
+        await this.notes.complete(tx, actor, id, input.summary, updated);
         await appendAudit(tx, actor, 'lesson.completed', 'lesson', id, {
           previous_version: row.version,
           version: updated.version,

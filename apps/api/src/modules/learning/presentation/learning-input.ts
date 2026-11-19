@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { httpsPublicUrl, id, instant, pageInput, text, version } from '../../../bootstrap/input';
-import { CURRENT_RUBRIC, SKILLS } from '../domain/learning-policy';
+import { CURRENT_RUBRIC, ERROR_CATEGORIES, SKILLS } from '../domain/learning-policy';
 
 const score = z.number().min(0).max(100).multipleOf(0.01);
 const scores = z
@@ -10,11 +10,35 @@ const scores = z
       .strict(),
   )
   .max(4);
+export const errorItemInput = z
+  .object({
+    category: z.enum(ERROR_CATEGORIES),
+    learner_expression: text(1000),
+    corrected_expression: text(1000),
+    explanation: z.string().trim().max(2000).default(''),
+  })
+  .strict();
+export const takeawayInput = z
+  .object({
+    phrase: text(1000),
+    usage_note: z.string().trim().max(2000).default(''),
+  })
+  .strict();
+export const agendaInput = z
+  .object({
+    focus_prompt: z.string().trim().max(2000).optional(),
+    warmup_tasks: z.string().trim().max(2000).optional(),
+    student_questions: z.string().trim().max(2000).optional(),
+    version: z.number().int().min(0).max(2147483647),
+  })
+  .strict();
 export const noteInput = z
   .object({
     summary: text(5000),
     strengths: z.string().trim().max(5000).default(''),
     improvements: z.string().trim().max(5000).default(''),
+    error_items: z.array(errorItemInput).max(20).default([]),
+    takeaways: z.array(takeawayInput).max(20).default([]),
     version: z.number().int().min(0).max(2147483647),
   })
   .strict();
@@ -59,6 +83,7 @@ export const assignmentInput = z
   .object({
     enrollment_id: id,
     lesson_id: id.optional(),
+    focus_skill: z.enum(SKILLS).nullable().optional(),
     title: text(250),
     instructions: text(10000),
     due_at: instant,
@@ -83,6 +108,9 @@ export const planQuery = pageInput.extend({ status: z.string().max(30).optional(
 export const progressQuery = z
   .object({ rubric_version: z.literal(CURRENT_RUBRIC).default(CURRENT_RUBRIC) })
   .strict();
+export type AgendaInput = z.infer<typeof agendaInput>;
+export type ErrorItemInput = z.infer<typeof errorItemInput>;
+export type TakeawayInput = z.infer<typeof takeawayInput>;
 export type NoteInput = z.infer<typeof noteInput>;
 export type AssessmentInput = z.infer<typeof assessmentInput>;
 export type AssessmentEdit = z.infer<typeof assessmentEdit>;

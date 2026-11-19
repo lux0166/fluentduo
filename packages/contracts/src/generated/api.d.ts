@@ -175,6 +175,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/courses/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["AcademicsController_patchCourse"];
+        trace?: never;
+    };
     "/api/v1/enrollments": {
         parameters: {
             query?: never;
@@ -431,6 +447,54 @@ export interface paths {
         patch: operations["SchedulingController_meeting"];
         trace?: never;
     };
+    "/api/v1/lessons/{id}/reschedules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["SchedulingController_reschedule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lesson-series/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["SchedulingController_previewSeries"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lesson-series": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["SchedulingController_bookSeries"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/assignments/{id}/submission-attempts": {
         parameters: {
             query?: never;
@@ -601,6 +665,22 @@ export interface paths {
         get: operations["GoalEvidenceController_evidence"];
         put?: never;
         post: operations["GoalEvidenceController_record"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lessons/{id}/agenda": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["AgendaController_get"];
+        put: operations["AgendaController_put"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1522,6 +1602,8 @@ export interface operations {
                             title: string;
                             package_units: number;
                             price_vnd: number;
+                            /** @enum {string} */
+                            onboarding_policy: "flexible" | "diagnostic_required";
                             active: boolean;
                             version: number;
                             /** Format: date-time */
@@ -1559,6 +1641,11 @@ export interface operations {
                     title: string;
                     package_units: number;
                     price_vnd: number;
+                    /**
+                     * @default flexible
+                     * @enum {string}
+                     */
+                    onboarding_policy?: "flexible" | "diagnostic_required";
                 };
             };
         };
@@ -1575,6 +1662,62 @@ export interface operations {
                         title: string;
                         package_units: number;
                         price_vnd: number;
+                        /** @enum {string} */
+                        onboarding_policy: "flexible" | "diagnostic_required";
+                        active: boolean;
+                        version: number;
+                        /** Format: date-time */
+                        created_at: string;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    AcademicsController_patchCourse: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    onboarding_policy?: "flexible" | "diagnostic_required";
+                    active?: boolean;
+                    version: number;
+                    reason: string;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        code: string;
+                        title: string;
+                        package_units: number;
+                        price_vnd: number;
+                        /** @enum {string} */
+                        onboarding_policy: "flexible" | "diagnostic_required";
                         active: boolean;
                         version: number;
                         /** Format: date-time */
@@ -1627,6 +1770,10 @@ export interface operations {
                             package_units_snapshot: number;
                             agreed_price_vnd?: number;
                             /** @enum {string} */
+                            onboarding_policy_snapshot: "flexible" | "diagnostic_required";
+                            /** @enum {string} */
+                            onboarding_status: "not_applicable" | "awaiting_diagnostic" | "awaiting_plan" | "ready";
+                            /** @enum {string} */
                             status: "active" | "paused" | "closed";
                             version: number;
                             /** Format: date-time */
@@ -1667,6 +1814,8 @@ export interface operations {
                     mentor_id: string;
                     /** Format: uuid */
                     course_id: string;
+                    /** @enum {string} */
+                    onboarding_policy?: "flexible" | "diagnostic_required";
                 };
             };
         };
@@ -1688,6 +1837,10 @@ export interface operations {
                         course_title_snapshot: string;
                         package_units_snapshot: number;
                         agreed_price_vnd: number;
+                        /** @enum {string} */
+                        onboarding_policy_snapshot: "flexible" | "diagnostic_required";
+                        /** @enum {string} */
+                        onboarding_status: "not_applicable" | "awaiting_diagnostic" | "awaiting_plan" | "ready";
                         /** @enum {string} */
                         status: "active" | "paused" | "closed";
                         version: number;
@@ -1724,6 +1877,8 @@ export interface operations {
                     status?: "active" | "paused" | "closed";
                     /** Format: uuid */
                     mentor_id?: string;
+                    /** @enum {string} */
+                    onboarding_policy?: "flexible" | "diagnostic_required";
                     version: number;
                     reason: string;
                 };
@@ -1747,6 +1902,10 @@ export interface operations {
                         course_title_snapshot: string;
                         package_units_snapshot: number;
                         agreed_price_vnd: number;
+                        /** @enum {string} */
+                        onboarding_policy_snapshot: "flexible" | "diagnostic_required";
+                        /** @enum {string} */
+                        onboarding_status: "not_applicable" | "awaiting_diagnostic" | "awaiting_plan" | "ready";
                         /** @enum {string} */
                         status: "active" | "paused" | "closed";
                         version: number;
@@ -2497,6 +2656,8 @@ export interface operations {
                             ends_at: string;
                             /** @enum {string} */
                             status: "scheduled" | "completed" | "no_show" | "cancelled";
+                            /** @enum {string} */
+                            lesson_kind: "diagnostic" | "regular";
                             /** Format: uri */
                             meeting_url: string | null;
                             /** @enum {string|null} */
@@ -2509,6 +2670,11 @@ export interface operations {
                             version: number;
                             /** Format: date-time */
                             created_at: string;
+                            /** Format: uuid */
+                            rescheduled_from_id: string | null;
+                            reschedule_count: number;
+                            /** Format: uuid */
+                            series_id: string | null;
                         }[];
                         next_cursor: string | null;
                     };
@@ -2571,6 +2737,8 @@ export interface operations {
                         ends_at: string;
                         /** @enum {string} */
                         status: "scheduled" | "completed" | "no_show" | "cancelled";
+                        /** @enum {string} */
+                        lesson_kind: "diagnostic" | "regular";
                         /** Format: uri */
                         meeting_url: string | null;
                         /** @enum {string|null} */
@@ -2583,6 +2751,11 @@ export interface operations {
                         version: number;
                         /** Format: date-time */
                         created_at: string;
+                        /** Format: uuid */
+                        rescheduled_from_id: string | null;
+                        reschedule_count: number;
+                        /** Format: uuid */
+                        series_id: string | null;
                         credits: {
                             available: number;
                             reserved: number;
@@ -2634,6 +2807,8 @@ export interface operations {
                         ends_at: string;
                         /** @enum {string} */
                         status: "scheduled" | "completed" | "no_show" | "cancelled";
+                        /** @enum {string} */
+                        lesson_kind: "diagnostic" | "regular";
                         /** Format: uri */
                         meeting_url: string | null;
                         /** @enum {string|null} */
@@ -2646,6 +2821,11 @@ export interface operations {
                         version: number;
                         /** Format: date-time */
                         created_at: string;
+                        /** Format: uuid */
+                        rescheduled_from_id: string | null;
+                        reschedule_count: number;
+                        /** Format: uuid */
+                        series_id: string | null;
                     };
                 };
             };
@@ -2704,6 +2884,8 @@ export interface operations {
                         ends_at: string;
                         /** @enum {string} */
                         status: "scheduled" | "completed" | "no_show" | "cancelled";
+                        /** @enum {string} */
+                        lesson_kind: "diagnostic" | "regular";
                         /** Format: uri */
                         meeting_url: string | null;
                         /** @enum {string|null} */
@@ -2716,6 +2898,11 @@ export interface operations {
                         version: number;
                         /** Format: date-time */
                         created_at: string;
+                        /** Format: uuid */
+                        rescheduled_from_id: string | null;
+                        reschedule_count: number;
+                        /** Format: uuid */
+                        series_id: string | null;
                         credits: {
                             available: number;
                             reserved: number;
@@ -2779,6 +2966,8 @@ export interface operations {
                         ends_at: string;
                         /** @enum {string} */
                         status: "scheduled" | "completed" | "no_show" | "cancelled";
+                        /** @enum {string} */
+                        lesson_kind: "diagnostic" | "regular";
                         /** Format: uri */
                         meeting_url: string | null;
                         /** @enum {string|null} */
@@ -2791,6 +2980,11 @@ export interface operations {
                         version: number;
                         /** Format: date-time */
                         created_at: string;
+                        /** Format: uuid */
+                        rescheduled_from_id: string | null;
+                        reschedule_count: number;
+                        /** Format: uuid */
+                        series_id: string | null;
                         credits: {
                             available: number;
                             reserved: number;
@@ -2852,6 +3046,8 @@ export interface operations {
                         ends_at: string;
                         /** @enum {string} */
                         status: "scheduled" | "completed" | "no_show" | "cancelled";
+                        /** @enum {string} */
+                        lesson_kind: "diagnostic" | "regular";
                         /** Format: uri */
                         meeting_url: string | null;
                         /** @enum {string|null} */
@@ -2864,6 +3060,270 @@ export interface operations {
                         version: number;
                         /** Format: date-time */
                         created_at: string;
+                        /** Format: uuid */
+                        rescheduled_from_id: string | null;
+                        reschedule_count: number;
+                        /** Format: uuid */
+                        series_id: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    SchedulingController_reschedule: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    availability_id: string;
+                    /** Format: date-time */
+                    starts_at: string;
+                    version: number;
+                    reason: string;
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        enrollment_id: string;
+                        /** Format: uuid */
+                        student_id: string;
+                        /** Format: uuid */
+                        teacher_id: string;
+                        /** Format: uuid */
+                        availability_id: string;
+                        /** Format: date-time */
+                        starts_at: string;
+                        /** Format: date-time */
+                        ends_at: string;
+                        /** @enum {string} */
+                        status: "scheduled" | "completed" | "no_show" | "cancelled";
+                        /** @enum {string} */
+                        lesson_kind: "diagnostic" | "regular";
+                        /** Format: uri */
+                        meeting_url: string | null;
+                        /** @enum {string|null} */
+                        cancellation_policy: "refundable" | "late" | null;
+                        cancellation_reason: string | null;
+                        /** Format: date-time */
+                        cancelled_at: string | null;
+                        /** Format: date-time */
+                        ended_at: string | null;
+                        version: number;
+                        /** Format: date-time */
+                        created_at: string;
+                        /** Format: uuid */
+                        rescheduled_from_id: string | null;
+                        reschedule_count: number;
+                        /** Format: uuid */
+                        series_id: string | null;
+                        credits: {
+                            available: number;
+                            reserved: number;
+                            consumed: number;
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    SchedulingController_previewSeries: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    enrollment_id: string;
+                    /** Format: uuid */
+                    teacher_id: string;
+                    /** Format: date-time */
+                    anchor_starts_at: string;
+                    /** @default 4 */
+                    weeks?: number;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        enrollment_id: string;
+                        /** Format: uuid */
+                        teacher_id: string;
+                        /** Format: date-time */
+                        anchor_starts_at: string;
+                        weekday: number;
+                        local_time: string;
+                        weeks_requested: number;
+                        credits_available: number;
+                        /** @enum {string} */
+                        onboarding_status: "not_applicable" | "awaiting_diagnostic" | "awaiting_plan" | "ready";
+                        onboarding_blocked: boolean;
+                        slots: {
+                            week_index: number;
+                            /** Format: date-time */
+                            starts_at: string;
+                            /** Format: date-time */
+                            ends_at: string;
+                            /** Format: uuid */
+                            availability_id: string | null;
+                            /** @enum {string} */
+                            status: "available" | "conflict" | "outside_availability" | "outside_window";
+                            conflict_reason: string | null;
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    SchedulingController_bookSeries: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    enrollment_id: string;
+                    /** Format: uuid */
+                    teacher_id: string;
+                    /** Format: date-time */
+                    anchor_starts_at: string;
+                    weeks_requested: number;
+                    items: {
+                        week_index: number;
+                        /** Format: uuid */
+                        availability_id: string;
+                        /** Format: date-time */
+                        starts_at: string;
+                    }[];
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        enrollment_id: string;
+                        /** Format: uuid */
+                        teacher_id: string;
+                        weekday: number;
+                        local_time: string;
+                        weeks_requested: number;
+                        /** Format: date-time */
+                        created_at: string;
+                        lessons: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            enrollment_id: string;
+                            /** Format: uuid */
+                            student_id: string;
+                            /** Format: uuid */
+                            teacher_id: string;
+                            /** Format: uuid */
+                            availability_id: string;
+                            /** Format: date-time */
+                            starts_at: string;
+                            /** Format: date-time */
+                            ends_at: string;
+                            /** @enum {string} */
+                            status: "scheduled" | "completed" | "no_show" | "cancelled";
+                            /** @enum {string} */
+                            lesson_kind: "diagnostic" | "regular";
+                            /** Format: uri */
+                            meeting_url: string | null;
+                            /** @enum {string|null} */
+                            cancellation_policy: "refundable" | "late" | null;
+                            cancellation_reason: string | null;
+                            /** Format: date-time */
+                            cancelled_at: string | null;
+                            /** Format: date-time */
+                            ended_at: string | null;
+                            version: number;
+                            /** Format: date-time */
+                            created_at: string;
+                            /** Format: uuid */
+                            rescheduled_from_id: string | null;
+                            reschedule_count: number;
+                            /** Format: uuid */
+                            series_id: string | null;
+                        }[];
+                        credits: {
+                            available: number;
+                            reserved: number;
+                            consumed: number;
+                        };
                     };
                 };
             };
@@ -4329,6 +4789,97 @@ export interface operations {
             503: components["responses"]["Problem"];
         };
     };
+    AgendaController_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        lesson_id: string;
+                        focus_prompt: string;
+                        warmup_tasks: string;
+                        student_questions: string;
+                        can_edit_focus: boolean;
+                        can_edit_questions: boolean;
+                        version: number;
+                        /** Format: date-time */
+                        updated_at: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    AgendaController_put: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    focus_prompt?: string;
+                    warmup_tasks?: string;
+                    student_questions?: string;
+                    version: number;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        lesson_id: string;
+                        focus_prompt: string;
+                        warmup_tasks: string;
+                        student_questions: string;
+                        can_edit_focus: boolean;
+                        can_edit_questions: boolean;
+                        version: number;
+                        /** Format: date-time */
+                        updated_at: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
     NotesController_get: {
         parameters: {
             query?: never;
@@ -4351,6 +4902,23 @@ export interface operations {
                         summary: string;
                         strengths: string;
                         improvements: string;
+                        error_items: {
+                            /** Format: uuid */
+                            id: string;
+                            sequence_no: number;
+                            /** @enum {string} */
+                            category: "pronunciation" | "grammar" | "vocabulary" | "fluency";
+                            learner_expression: string;
+                            corrected_expression: string;
+                            explanation: string;
+                        }[];
+                        takeaways: {
+                            /** Format: uuid */
+                            id: string;
+                            sequence_no: number;
+                            phrase: string;
+                            usage_note: string;
+                        }[];
                         version: number;
                         /** Format: date-time */
                         updated_at: string;
@@ -4386,6 +4954,21 @@ export interface operations {
                     strengths?: string;
                     /** @default  */
                     improvements?: string;
+                    /** @default [] */
+                    error_items?: {
+                        /** @enum {string} */
+                        category: "pronunciation" | "grammar" | "vocabulary" | "fluency";
+                        learner_expression: string;
+                        corrected_expression: string;
+                        /** @default  */
+                        explanation?: string;
+                    }[];
+                    /** @default [] */
+                    takeaways?: {
+                        phrase: string;
+                        /** @default  */
+                        usage_note?: string;
+                    }[];
                     version: number;
                 };
             };
@@ -4404,6 +4987,23 @@ export interface operations {
                         summary: string;
                         strengths: string;
                         improvements: string;
+                        error_items: {
+                            /** Format: uuid */
+                            id: string;
+                            sequence_no: number;
+                            /** @enum {string} */
+                            category: "pronunciation" | "grammar" | "vocabulary" | "fluency";
+                            learner_expression: string;
+                            corrected_expression: string;
+                            explanation: string;
+                        }[];
+                        takeaways: {
+                            /** Format: uuid */
+                            id: string;
+                            sequence_no: number;
+                            phrase: string;
+                            usage_note: string;
+                        }[];
                         version: number;
                         /** Format: date-time */
                         updated_at: string;
@@ -5151,11 +5751,32 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
+                    /**
+                     * @default pace_delay
+                     * @enum {string}
+                     */
+                    mode?: "pace_delay" | "skill_gap" | "accelerated";
                     /** Format: uuid */
                     base_plan_id: string;
                     base_version: number;
-                    shift_days: number;
                     reason: string;
+                    shift_days?: number;
+                    /** Format: date */
+                    anchor_missing_dates_from?: string | null;
+                    /** Format: uuid */
+                    split_item_id?: string;
+                    remedial_steps?: {
+                        objective: string;
+                        /** @default null */
+                        target_score?: number | null;
+                        /**
+                         * Format: date
+                         * @default null
+                         */
+                        target_date?: string | null;
+                    }[];
+                    advance_days?: number;
+                    target_score_boost?: number;
                 };
             };
         };
@@ -5241,6 +5862,8 @@ export interface operations {
                             lesson_id: string | null;
                             /** Format: uuid */
                             teacher_id: string;
+                            /** @enum {string|null} */
+                            focus_skill: "listening" | "speaking" | "reading" | "writing" | null;
                             title: string;
                             instructions: string;
                             /** Format: date-time */
@@ -5281,6 +5904,8 @@ export interface operations {
                     enrollment_id: string;
                     /** Format: uuid */
                     lesson_id?: string;
+                    /** @enum {string|null} */
+                    focus_skill?: "listening" | "speaking" | "reading" | "writing" | null;
                     title: string;
                     instructions: string;
                     /** Format: date-time */
@@ -5307,6 +5932,8 @@ export interface operations {
                         lesson_id: string | null;
                         /** Format: uuid */
                         teacher_id: string;
+                        /** @enum {string|null} */
+                        focus_skill: "listening" | "speaking" | "reading" | "writing" | null;
                         title: string;
                         instructions: string;
                         /** Format: date-time */
@@ -5356,6 +5983,8 @@ export interface operations {
                         lesson_id: string | null;
                         /** Format: uuid */
                         teacher_id: string;
+                        /** @enum {string|null} */
+                        focus_skill: "listening" | "speaking" | "reading" | "writing" | null;
                         title: string;
                         instructions: string;
                         /** Format: date-time */
@@ -5723,6 +6352,9 @@ export interface operations {
                         };
                         /** @enum {string} */
                         recommendation: "review_pace" | "continue_plan" | "review_goals";
+                        prior_completed_count: number;
+                        /** @enum {string|null} */
+                        suggested_mode: "pace_delay" | "skill_gap" | "accelerated" | null;
                     };
                 };
             };
@@ -6017,6 +6649,9 @@ export interface operations {
                                 };
                                 /** @enum {string} */
                                 recommendation: "review_pace" | "continue_plan" | "review_goals";
+                                prior_completed_count: number;
+                                /** @enum {string|null} */
+                                suggested_mode: "pace_delay" | "skill_gap" | "accelerated" | null;
                             };
                         } | null;
                         latest_assessment: {
@@ -6065,6 +6700,23 @@ export interface operations {
                                 summary: string;
                                 strengths: string;
                                 improvements: string;
+                                error_items: {
+                                    /** Format: uuid */
+                                    id: string;
+                                    sequence_no: number;
+                                    /** @enum {string} */
+                                    category: "pronunciation" | "grammar" | "vocabulary" | "fluency";
+                                    learner_expression: string;
+                                    corrected_expression: string;
+                                    explanation: string;
+                                }[];
+                                takeaways: {
+                                    /** Format: uuid */
+                                    id: string;
+                                    sequence_no: number;
+                                    phrase: string;
+                                    usage_note: string;
+                                }[];
                                 version: number;
                                 /** Format: date-time */
                                 updated_at: string;
@@ -6270,7 +6922,7 @@ export interface operations {
                             actor_id: string | null;
                             actor_display_name: string | null;
                             /** @enum {string} */
-                            action: "learning_goal.links_updated" | "learning_goal.evidence_recorded" | "learning_plan.created" | "learning_plan.updated" | "learning_plan.published" | "learning_plan.retired" | "learning_plan.stage_progress_updated" | "learning_plan.adapted" | "assessment.created" | "assessment.updated" | "assessment.published" | "assessment.correction_created" | "assignment.created" | "submission.updated" | "submission.reviewed" | "submission.revision_requested" | "submission.revision_cancelled" | "reassessment.created" | "reassessment.completed" | "reassessment.cancelled" | "lesson.booked" | "lesson.cancelled" | "lesson.completed" | "lesson.meeting_updated" | "lesson_note.updated" | "lesson_note.completed";
+                            action: "learning_goal.links_updated" | "learning_goal.evidence_recorded" | "learning_plan.created" | "learning_plan.updated" | "learning_plan.published" | "learning_plan.retired" | "learning_plan.stage_progress_updated" | "learning_plan.adapted" | "assessment.created" | "assessment.updated" | "assessment.published" | "assessment.correction_created" | "assignment.created" | "submission.updated" | "submission.reviewed" | "submission.revision_requested" | "submission.revision_cancelled" | "reassessment.created" | "reassessment.completed" | "reassessment.cancelled" | "lesson.booked" | "lesson.cancelled" | "lesson.completed" | "lesson.meeting_updated" | "lesson_agenda.updated" | "lesson_note.updated" | "lesson_note.completed";
                             /** @enum {string} */
                             entity_type: "lesson" | "learning_plan" | "assessment" | "assignment" | "submission";
                             /** Format: uuid */
@@ -6292,7 +6944,11 @@ export interface operations {
                                 item_id?: string;
                                 /** Format: uuid */
                                 source_plan_id?: string;
+                                /** @enum {string} */
+                                mode?: "pace_delay" | "skill_gap" | "accelerated";
                                 shift_days?: number;
+                                /** @enum {string} */
+                                focus_skill?: "listening" | "speaking" | "reading" | "writing";
                                 /** @enum {string} */
                                 status?: "not_started" | "in_progress" | "completed";
                                 /** @enum {string} */

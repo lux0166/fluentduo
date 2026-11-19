@@ -41,7 +41,11 @@ export class TeachingContextService {
               plan: { ...plan, items: await this.plans.items(tx, plan.id) },
               progress: {
                 plan_id: plan.id,
-                ...summarizeStages(await this.stages.list(tx, plan.id), this.clock.now()),
+                ...summarizeStages(
+                  await this.stages.list(tx, plan.id),
+                  this.clock.now(),
+                  await this.stages.summaryContext(tx, enrollmentId, plan.id, plan.revision),
+                ),
               },
             }
           : null,

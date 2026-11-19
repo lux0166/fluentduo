@@ -1,5 +1,10 @@
 import { z } from 'zod';
-import { SKILLS } from '../modules/learning/learning.public';
+import { ERROR_CATEGORIES, SKILLS } from '../modules/learning/learning.public';
+import {
+  LESSON_KINDS,
+  ONBOARDING_POLICIES,
+  ONBOARDING_STATUSES,
+} from '../modules/academics/onboarding.policy';
 import { id, instant, version } from './input';
 import { VALIDATION_CODES } from '../shared/errors/app-error';
 
@@ -8,6 +13,10 @@ const count = z.number().int().nonnegative();
 const money = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 const role = z.enum(['admin', 'teacher', 'student']);
 const skill = z.enum(SKILLS);
+const onboardingPolicy = z.enum(ONBOARDING_POLICIES);
+const onboardingStatus = z.enum(ONBOARDING_STATUSES);
+const lessonKind = z.enum(LESSON_KINDS);
+const errorCategory = z.enum(ERROR_CATEGORIES);
 export const pageOf = <T extends z.ZodType>(item: T) =>
   z.object({ items: z.array(item), next_cursor: z.string().nullable() }).strict();
 
@@ -53,6 +62,7 @@ export const courseOutput = z
     title: z.string(),
     package_units: count,
     price_vnd: money,
+    onboarding_policy: onboardingPolicy,
     active: z.boolean(),
     version,
     created_at: instant,
@@ -67,6 +77,8 @@ export const enrollmentOutput = z
     course_title_snapshot: z.string(),
     package_units_snapshot: count,
     agreed_price_vnd: money,
+    onboarding_policy_snapshot: onboardingPolicy,
+    onboarding_status: onboardingStatus,
     status: z.enum(['active', 'paused', 'closed']),
     version,
     created_at: instant,
@@ -94,6 +106,7 @@ export const lessonOutput = z
     starts_at: instant,
     ends_at: instant,
     status: z.enum(['scheduled', 'completed', 'no_show', 'cancelled']),
+    lesson_kind: lessonKind,
     meeting_url: z.url().nullable(),
     cancellation_policy: z.enum(['refundable', 'late']).nullable(),
     cancellation_reason: z.string().nullable(),
@@ -101,9 +114,49 @@ export const lessonOutput = z
     ended_at: instant.nullable(),
     version,
     created_at: instant,
+    rescheduled_from_id: id.nullable(),
+    reschedule_count: count,
+    series_id: id.nullable(),
   })
   .strict();
 export const lessonWithCreditsOutput = lessonOutput.extend({ credits: creditsOutput }).strict();
+export const seriesSlotPreviewOutput = z
+  .object({
+    week_index: z.number().int().min(1).max(4),
+    starts_at: instant,
+    ends_at: instant,
+    availability_id: id.nullable(),
+    status: z.enum(['available', 'conflict', 'outside_availability', 'outside_window']),
+    conflict_reason: z.string().nullable(),
+  })
+  .strict();
+export const seriesPreviewOutput = z
+  .object({
+    enrollment_id: id,
+    teacher_id: id,
+    anchor_starts_at: instant,
+    weekday: z.number().int().min(0).max(6),
+    local_time: z.string().regex(/^([01][0-9]|2[0-3]):[0-5][0-9]$/),
+    weeks_requested: z.number().int().min(2).max(4),
+    credits_available: count,
+    onboarding_status: onboardingStatus,
+    onboarding_blocked: z.boolean(),
+    slots: z.array(seriesSlotPreviewOutput),
+  })
+  .strict();
+export const seriesOutput = z
+  .object({
+    id,
+    enrollment_id: id,
+    teacher_id: id,
+    weekday: z.number().int().min(0).max(6),
+    local_time: z.string().regex(/^([01][0-9]|2[0-3]):[0-5][0-9]$/),
+    weeks_requested: z.number().int().min(2).max(4),
+    created_at: instant,
+    lessons: z.array(lessonOutput),
+    credits: creditsOutput,
+  })
+  .strict();
 export const paymentOutput = z
   .object({
     id,
@@ -192,6 +245,7 @@ export const assignmentOutput = z
     enrollment_id: id,
     lesson_id: id.nullable(),
     teacher_id: id,
+    focus_skill: skill.nullable(),
     title: z.string(),
     instructions: z.string(),
     due_at: instant,
@@ -218,6 +272,36 @@ export const submissionOutput = z
     version,
   })
   .strict();
+export const agendaOutput = z
+  .object({
+    lesson_id: id,
+    focus_prompt: z.string(),
+    warmup_tasks: z.string(),
+    student_questions: z.string(),
+    can_edit_focus: z.boolean(),
+    can_edit_questions: z.boolean(),
+    version: z.number().int().min(0),
+    updated_at: instant.nullable(),
+  })
+  .strict();
+export const errorItemOutput = z
+  .object({
+    id,
+    sequence_no: z.number().int().positive(),
+    category: errorCategory,
+    learner_expression: z.string(),
+    corrected_expression: z.string(),
+    explanation: z.string(),
+  })
+  .strict();
+export const takeawayOutput = z
+  .object({
+    id,
+    sequence_no: z.number().int().positive(),
+    phrase: z.string(),
+    usage_note: z.string(),
+  })
+  .strict();
 export const noteOutput = z
   .object({
     lesson_id: id,
@@ -225,6 +309,8 @@ export const noteOutput = z
     summary: z.string(),
     strengths: z.string(),
     improvements: z.string(),
+    error_items: z.array(errorItemOutput).max(20),
+    takeaways: z.array(takeawayOutput).max(20),
     version,
     updated_at: instant,
   })

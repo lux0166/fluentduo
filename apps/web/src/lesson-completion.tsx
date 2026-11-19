@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { request, timeoutSignal, useAction, useLoad } from './api';
 import type { Input, Lesson, Output } from './api';
 import { errorCode, errorMessage } from './copy';
@@ -8,6 +8,17 @@ import { focusField, serverFields, uncertainWrite } from './setup-forms';
 import { Field, LoadState, Modal, Notice, lessonStatus } from './ui';
 type Body = Input<'/api/v1/lessons/{id}/completions'>;
 type Completed = Output<'/api/v1/lessons/{id}/completions', 'post'>;
+type GoalLinks = Output<'/api/v1/lessons/{id}/learning-goals'>;
+
+async function getLessonGoals(id: string, signal?: AbortSignal): Promise<GoalLinks | null> {
+  try {
+    return await request<GoalLinks>('/lessons/' + id + '/learning-goals', {
+      ...(signal && { signal }),
+    });
+  } catch {
+    return null;
+  }
+}
 
 export function CompletionForm({
   lesson,
@@ -18,7 +29,13 @@ export function CompletionForm({
   close: () => void;
   saved: (row: Completed) => void;
 }) {
-  const { result, reload } = useLoad(lesson.id, (signal) => getLessonNote(lesson.id, signal));
+  const { result, reload } = useLoad(lesson.id + ':' + lesson.version, async (signal) => {
+    const [note, goals] = await Promise.all([
+      getLessonNote(lesson.id, signal),
+      getLessonGoals(lesson.id, signal),
+    ]);
+    return { note, goals };
+  });
   const [busy, setBusy] = useState(false);
   return (
     <Modal title="Xác nhận kết thúc buổi học" close={close} busy={busy}>
@@ -27,7 +44,8 @@ export function CompletionForm({
       ) : (
         <CompletionFields
           lesson={lesson}
-          summary={result.data?.summary ?? ''}
+          summary={result.data.note?.summary ?? ''}
+          goals={result.data.goals}
           close={close}
           saved={saved}
           onBusy={setBusy}
@@ -39,12 +57,14 @@ export function CompletionForm({
 function CompletionFields({
   lesson,
   summary: initialSummary,
+  goals: initialGoals,
   close,
   saved,
   onBusy,
 }: {
   lesson: Lesson;
   summary: string;
+  goals: GoalLinks | null;
   close: () => void;
   saved: (row: Completed) => void;
   onBusy: (busy: boolean) => void;
@@ -52,6 +72,10 @@ function CompletionFields({
   const [attendance, setAttendance] = useState<Body['attendance']>('attended');
   const [summary, setSummary] = useState(initialSummary),
     [version, setVersion] = useState(lesson.version);
+  const [goals, setGoals] = useState<GoalLinks | null>(initialGoals);
+  const [selectedGoals, setSelectedGoals] = useState<string[]>(
+    () => initialGoals?.items.map((item) => item.id) ?? [],
+  );
   const [summaryError, setSummaryError] = useState('');
   const [pending, setPending] = useState<Body>(),
     [conflict, setConflict] = useState(false),
@@ -63,6 +87,19 @@ function CompletionFields({
   useEffect(() => {
     document.getElementById('completion-attendance')?.focus();
   }, []);
+  const goalFieldId = useId();
+  const initialGoalIds = goals?.items.map((item) => item.id) ?? [];
+  const goalsDirty =
+    Boolean(goals?.can_edit) &&
+    (selectedGoals.length !== initialGoalIds.length ||
+      selectedGoals.some((id) => !initialGoalIds.includes(id)));
+  const goalChoices = goals
+    ? [
+        ...new Map(
+          [...goals.available_items, ...goals.items].map((item) => [item.id, item]),
+        ).values(),
+      ]
+    : [];
   async function readLatest() {
     setLatest(await request<Lesson>('/lessons/' + lesson.id, { signal: timeoutSignal() }));
   }
@@ -80,9 +117,31 @@ function CompletionFields({
             return;
           }
           setSummaryError('');
-          const body: Body = pending ?? { attendance, summary: summary.trim(), version };
           void action.run(
             async () => {
+              let nextVersion = version;
+              if (!pending && goals && goalsDirty) {
+                const updatedGoals = await request<GoalLinks>(
+                  '/lessons/' + lesson.id + '/learning-goals',
+                  {
+                    method: 'PUT',
+                    body: { version: goals.version, item_ids: selectedGoals },
+                    signal: timeoutSignal(),
+                  },
+                );
+                setGoals(updatedGoals);
+                setSelectedGoals(updatedGoals.items.map((item) => item.id));
+                const fresh = await request<Lesson>('/lessons/' + lesson.id, {
+                  signal: timeoutSignal(),
+                });
+                nextVersion = fresh.version;
+                setVersion(fresh.version);
+              }
+              const body: Body = pending ?? {
+                attendance,
+                summary: summary.trim(),
+                version: nextVersion,
+              };
               try {
                 saved(
                   await action.send<Completed>(
@@ -147,6 +206,35 @@ function CompletionFields({
             onChange={(event) => setSummary(event.target.value)}
           />
         </Field>
+        {goals?.can_edit && goalChoices.length > 0 && (
+          <fieldset className="lesson-goal-confirm">
+            <legend>Xác nhận mục tiêu buổi học trước khi kết thúc</legend>
+            {selectedGoals.length === 0 && (
+              <p className="muted">
+                Chưa gắn mục tiêu nào. Chọn mục tiêu phù hợp trước khi kết thúc để giữ đầy đủ ngữ
+                cảnh buổi học.
+              </p>
+            )}
+            {goalChoices.map((item) => (
+              <label key={item.id} htmlFor={goalFieldId + '-' + item.id}>
+                <input
+                  id={goalFieldId + '-' + item.id}
+                  type="checkbox"
+                  checked={selectedGoals.includes(item.id)}
+                  disabled={action.busy || Boolean(pending)}
+                  onChange={(event) =>
+                    setSelectedGoals(
+                      event.target.checked
+                        ? [...selectedGoals, item.id]
+                        : selectedGoals.filter((value) => value !== item.id),
+                    )
+                  }
+                />
+                <span>{item.objective}</span>
+              </label>
+            ))}
+          </fieldset>
+        )}
         <p className="muted">
           Xác nhận sẽ lưu tổng kết vừa nhập và chuyển 1 buổi đã giữ chỗ sang đã sử dụng. Học viên
           xem được tổng kết ngay sau khi xác nhận.

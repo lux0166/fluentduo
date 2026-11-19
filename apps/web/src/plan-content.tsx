@@ -1,6 +1,6 @@
 import type { Plan } from './api';
 import { skillNames } from './assessment-data';
-import { stageDate, stageNames } from './stage-data';
+import { stageDate, stageNames, adaptationModeNames } from './stage-data';
 import type { StageItem, StageReport } from './stage-data';
 import { calendarDate, fullDay, timeLabel } from './dates';
 
@@ -61,6 +61,17 @@ export function PlanContent({
             </div>
           </dl>
           <p className="muted">Theo cập nhật đến {stageDate(progress.as_of_date)}, giờ Việt Nam.</p>
+          {progress.prior_completed_count > 0 && (
+            <p className="stage-meta-note">
+              Đã hoàn thành trước đó: {progress.prior_completed_count} mục tiêu ở các phiên bản
+              trước.
+            </p>
+          )}
+          {progress.suggested_mode && (
+            <p className="stage-meta-note">
+              Gợi ý điều chỉnh: <strong>{adaptationModeNames[progress.suggested_mode]}</strong>
+            </p>
+          )}
         </section>
       )}
       <ol className={'plan-list' + (progress ? ' plan-progress-list' : '')}>

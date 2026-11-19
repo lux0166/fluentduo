@@ -13,7 +13,7 @@ import { canReadLearningDrafts, planStatusForStudent } from '../domain/learning-
 import type { PlanInput, PlanEdit } from '../presentation/learning-input';
 import type { AdaptationInput } from '../presentation/stage-progress.contract';
 import { StageProgressRepository } from '../infrastructure/stage-progress.repository';
-import { shiftTargetDate } from '../domain/stage-progress';
+import { buildAdaptedItems } from '../domain/adaptive-plan-policy';
 
 @Injectable()
 export class PlansService {
@@ -115,16 +115,8 @@ export class PlansService {
             .filter((row) => row.status === 'completed')
             .map((row) => row.item_id),
         );
-        const items = (await this.repo.items(tx, id))
-          .filter((item) => !completed.has(item.id))
-          .map((item) => ({
-            source_item_id: item.id,
-            skill: item.skill,
-            objective: item.objective,
-            target_score: item.target_score,
-            target_date: shiftTargetDate(item.target_date, input.shift_days),
-          }));
-        if (!items.length) throw new AppError(409, 'ALL_STAGES_COMPLETED');
+        const now = this.clock.now();
+        const adapted = buildAdaptedItems(await this.repo.items(tx, id), completed, input, now);
         const draftId = await this.repo.create(
           tx,
           current.enrollment_id,
@@ -132,10 +124,22 @@ export class PlansService {
           current.revision + 1,
           current.goal,
         );
-        await this.repo.replaceItems(tx, draftId, items);
+        await this.repo.replaceItems(tx, draftId, adapted.items);
+        await this.repo.recordAdaptation(tx, {
+          planId: draftId,
+          sourcePlanId: id,
+          mode: input.mode,
+          shiftDays: adapted.shiftDays,
+          focusSkill: adapted.focusSkill,
+          reason: input.reason,
+          createdBy: actor.id,
+          createdAt: now,
+        });
         await appendAudit(tx, actor, 'learning_plan.adapted', 'learning_plan', draftId, {
           source_plan_id: id,
-          shift_days: input.shift_days,
+          mode: input.mode,
+          shift_days: adapted.shiftDays,
+          ...(adapted.focusSkill ? { focus_skill: adapted.focusSkill } : {}),
           reason: input.reason,
           version: 1,
           revision: current.revision + 1,

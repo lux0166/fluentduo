@@ -58,6 +58,33 @@
 .stage-overview > p {
   font-size: var(--fd-text-xs);
 }
+.stage-meta-note {
+  margin-top: var(--fd-space-2);
+  color: var(--fd-color-muted);
+}
+.remedial-steps-group {
+  display: grid;
+  gap: var(--fd-space-3);
+  margin-block: var(--fd-space-3);
+}
+.remedial-step-card {
+  display: grid;
+  gap: var(--fd-space-2);
+  padding: var(--fd-space-3);
+  border: 1px solid var(--fd-color-line);
+  border-radius: var(--fd-radius-control);
+  min-width: 0;
+}
+.remedial-step-card legend {
+  font-size: var(--fd-text-xs);
+  font-weight: 600;
+  padding-inline: var(--fd-space-2);
+}
+.remedial-step-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: var(--fd-space-3);
+}
 .stage-state {
   display: flex;
   flex-wrap: wrap;
