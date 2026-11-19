@@ -31,9 +31,14 @@ export class AiProviderException extends Error {
   constructor(
     readonly code: AiProviderErrorCode,
     message: string,
+    readonly retryable = false,
   ) {
     super(message);
   }
+}
+
+function isRetryableHttpStatus(status: number): boolean {
+  return status === 408 || status === 429 || status >= 500;
 }
 
 export interface AiProviderAdapter {
@@ -525,15 +530,24 @@ export async function executeOpenAiStructuredJson(params: {
     });
   } catch (error) {
     if (isAbortOrTimeoutError(error)) {
-      throw new AiProviderException('AI_PROVIDER_TIMEOUT', 'Live AI provider request timed out');
+      throw new AiProviderException(
+        'AI_PROVIDER_TIMEOUT',
+        'Live AI provider request timed out',
+        true,
+      );
     }
-    throw new AiProviderException('AI_PROVIDER_ERROR', 'Live AI provider network request failed');
+    throw new AiProviderException(
+      'AI_PROVIDER_ERROR',
+      'Live AI provider network request failed',
+      true,
+    );
   }
 
   if (!response.ok) {
     throw new AiProviderException(
       'AI_PROVIDER_ERROR',
       `Live AI provider returned HTTP ${response.status}`,
+      isRetryableHttpStatus(response.status),
     );
   }
 
@@ -637,15 +651,16 @@ export async function executeGeminiStructuredJson(params: {
     });
   } catch (error) {
     if (isAbortOrTimeoutError(error)) {
-      throw new AiProviderException('AI_PROVIDER_TIMEOUT', 'Live Gemini request timed out');
+      throw new AiProviderException('AI_PROVIDER_TIMEOUT', 'Live Gemini request timed out', true);
     }
-    throw new AiProviderException('AI_PROVIDER_ERROR', 'Live Gemini network request failed');
+    throw new AiProviderException('AI_PROVIDER_ERROR', 'Live Gemini network request failed', true);
   }
 
   if (!response.ok) {
     throw new AiProviderException(
       'AI_PROVIDER_ERROR',
       `Live Gemini provider returned HTTP ${response.status}`,
+      isRetryableHttpStatus(response.status),
     );
   }
 
@@ -1061,6 +1076,10 @@ export class AiProviderRegistry {
 
   consentDefault(): 'allowed' | 'required' {
     return this.config.env.AI_CONSENT_DEFAULT;
+  }
+
+  workerLeaseSeconds(): number {
+    return Math.max(60, Math.ceil(this.config.env.AI_TIMEOUT_MS / 1000) + 15);
   }
 
   resolveAdapter(): AiProviderAdapter | null {

@@ -722,12 +722,13 @@ export class AiPracticeService {
       idempotencyKey,
       input,
       async (tx) => {
-        const session = required(await this.repo.findSessionById(tx, sessionId, 'update'));
-        if (session.student_id !== actor.id) {
+        // Lock enrollments -> ai_consents -> ai_practice_sessions in canonical parent-to-child order.
+        const sessionRef = required(await this.repo.findSessionById(tx, sessionId, 'none'));
+        if (sessionRef.student_id !== actor.id) {
           throw new AppError(404, 'NOT_FOUND');
         }
         const enrollment = required(
-          await this.repo.findEnrollment(tx, session.enrollment_id, 'share'),
+          await this.repo.findEnrollment(tx, sessionRef.enrollment_id, 'share'),
         );
         if (enrollment.student_id !== actor.id) {
           throw new AppError(404, 'NOT_FOUND');
@@ -738,6 +739,10 @@ export class AiPracticeService {
         if (enrollment.status !== 'active') {
           throw new AppError(409, 'INVALID_STATE');
         }
+        if (sessionRef.skill === 'speaking' || sessionRef.skill === 'writing') {
+          await this.repo.findAiConsent(tx, enrollment.id, 'share');
+        }
+        const session = required(await this.repo.findSessionById(tx, sessionId, 'update'));
 
         const now = this.clock.now();
         if (['queued', 'failed', 'expired'].includes(session.status)) {
@@ -1366,12 +1371,13 @@ export class AiPracticeService {
       idempotencyKey,
       idemPayload,
       async (tx) => {
-        const session = required(await this.repo.findSessionById(tx, sessionId, 'update'));
-        if (session.student_id !== actor.id) {
+        // Lock enrollments -> ai_consents -> ai_practice_sessions in canonical parent-to-child order.
+        const sessionRef = required(await this.repo.findSessionById(tx, sessionId, 'none'));
+        if (sessionRef.student_id !== actor.id) {
           throw new AppError(404, 'NOT_FOUND');
         }
         const enrollment = required(
-          await this.repo.findEnrollment(tx, session.enrollment_id, 'share'),
+          await this.repo.findEnrollment(tx, sessionRef.enrollment_id, 'share'),
         );
         if (enrollment.student_id !== actor.id) {
           throw new AppError(404, 'NOT_FOUND');
@@ -1379,10 +1385,11 @@ export class AiPracticeService {
         if (enrollment.status === 'closed') {
           throw new AppError(409, 'ENROLLMENT_CLOSED');
         }
-        if (enrollment.status !== 'active' || session.skill !== 'speaking') {
+        if (enrollment.status !== 'active' || sessionRef.skill !== 'speaking') {
           throw new AppError(409, 'INVALID_STATE');
         }
         await this.assertEnrollmentAiConsent(tx, enrollment.id, 'share');
+        const session = required(await this.repo.findSessionById(tx, sessionId, 'update'));
 
         const now = this.clock.now();
         if (['queued', 'failed', 'expired', 'completed'].includes(session.status)) {
@@ -1519,6 +1526,7 @@ export class AiPracticeService {
       }
       const cached = await this.repo.findListeningAudio(tx, session.id);
       return {
+        enrollmentId: enrollment.id,
         sessionId: session.id,
         audioScript: parsed.data.audio_script,
         segments: parsed.data.segments,
@@ -1554,13 +1562,17 @@ export class AiPracticeService {
       throw new AppError(502, 'AI_PROVIDER_ERROR');
     }
 
-    await this.repo.upsertListeningAudio(this.db, {
-      session_id: loaded.sessionId,
-      mime_type: synthesized.mimeType,
-      audio_bytes: synthesized.buffer,
-      duration_seconds: synthesized.durationSeconds,
-      provider_name: synthesized.provider,
-      model_name: synthesized.model,
+    await this.db.transaction(async (tx) => {
+      await this.repo.findEnrollment(tx, loaded.enrollmentId, 'share');
+      await this.assertEnrollmentAiConsent(tx, loaded.enrollmentId, 'share');
+      await this.repo.upsertListeningAudio(tx, {
+        session_id: loaded.sessionId,
+        mime_type: synthesized.mimeType,
+        audio_bytes: synthesized.buffer,
+        duration_seconds: synthesized.durationSeconds,
+        provider_name: synthesized.provider,
+        model_name: synthesized.model,
+      });
     });
 
     return {

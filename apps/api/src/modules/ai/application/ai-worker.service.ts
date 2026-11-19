@@ -109,7 +109,11 @@ export class AiWorkerService implements OnModuleInit, OnModuleDestroy {
 
   async processJob(jobId: string): Promise<void> {
     if (this.shuttingDown) return;
-    const claimed = await this.repo.claimQueuedJob(this.db, jobId);
+    const claimed = await this.repo.claimQueuedJob(
+      this.db,
+      jobId,
+      this.providers.workerLeaseSeconds(),
+    );
     if (!claimed || this.shuttingDown) return;
     const { job, leaseToken } = claimed;
 
@@ -173,7 +177,7 @@ export class AiWorkerService implements OnModuleInit, OnModuleDestroy {
     } catch (error) {
       if (this.shuttingDown) return;
       const code = error instanceof AiProviderException ? error.code : 'AI_PROVIDER_ERROR';
-      const isTransient = code === 'AI_PROVIDER_ERROR' || code === 'AI_PROVIDER_TIMEOUT';
+      const isTransient = error instanceof AiProviderException && error.retryable;
       if (isTransient && job.attempt_count < 2) {
         const requeued = await this.repo.requeueJobForRetry(
           this.db,
@@ -214,9 +218,8 @@ export class AiWorkerService implements OnModuleInit, OnModuleDestroy {
 
     await this.db.transaction(async (tx) => {
       if (this.shuttingDown) return;
-      const locked = await this.repo.findJob(tx, jobId, true);
-      if (!locked || locked.status !== 'running') return;
-
+      // Lock enrollments -> ai_consents -> ai_jobs in canonical parent-to-child order
+      // so concurrent consent revocation cannot AB-BA deadlock with worker completion.
       const freshness = await verifySourceFreshness(
         tx,
         this.repo,
@@ -224,6 +227,9 @@ export class AiWorkerService implements OnModuleInit, OnModuleDestroy {
         'share',
         this.providers.consentDefault(),
       );
+      const locked = await this.repo.findJob(tx, jobId, true);
+      if (!locked || locked.status !== 'running') return;
+
       if (!freshness.fresh) {
         await this.repo.markStale(
           tx,

@@ -1305,10 +1305,15 @@ export class AiPracticeRepository {
     attemptIds: string[];
   }> {
     await sql.query(
-      `UPDATE ai_practice_attempts
-       SET status='failed',grading_mode='failed',error_code='AI_PROVIDER_ERROR',
-           lease_token=NULL,lease_until=NULL,completed_at=CURRENT_TIMESTAMP
-       WHERE status='running' AND retry_count>=2 AND (lease_until IS NULL OR lease_until<=CURRENT_TIMESTAMP)`,
+      `WITH failed_attempts AS (
+         UPDATE ai_practice_attempts
+         SET status='failed',grading_mode='failed',error_code='AI_PROVIDER_ERROR',
+             lease_token=NULL,lease_until=NULL,completed_at=CURRENT_TIMESTAMP
+         WHERE status='running' AND retry_count>=2 AND (lease_until IS NULL OR lease_until<=CURRENT_TIMESTAMP)
+         RETURNING id
+       )
+       DELETE FROM ai_practice_attempt_audio
+       WHERE attempt_id IN (SELECT id FROM failed_attempts)`,
     );
     await sql.query(
       `UPDATE ai_practice_attempts

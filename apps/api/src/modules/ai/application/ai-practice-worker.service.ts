@@ -199,8 +199,19 @@ export class AiPracticeWorkerService implements OnModuleInit, OnModuleDestroy {
 
     await this.db.transaction(async (tx) => {
       if (this.shuttingDown) return;
+      // Lock enrollments -> ai_consents -> ai_practice_sessions in canonical parent-to-child order
+      // and re-verify consent before exposing generated content.
+      await this.repo.findEnrollment(tx, session.enrollment_id, 'share');
+      const consent = await this.repo.findAiConsent(tx, session.enrollment_id, 'share');
+      const consentAllowed = consent
+        ? consent.allowed
+        : this.providers.consentDefault() === 'allowed';
       const locked = await this.repo.findSessionById(tx, sessionId, 'update');
       if (!locked || locked.status !== 'queued') return;
+      if (!consentAllowed) {
+        await this.repo.markSessionFailed(tx, sessionId, 'AI_CONSENT_REQUIRED');
+        return;
+      }
       await this.repo.markSessionReady(tx, sessionId, {
         topic_title: generated.data.topic_title,
         prompt_payload: generated.data,
@@ -212,7 +223,11 @@ export class AiPracticeWorkerService implements OnModuleInit, OnModuleDestroy {
 
   async processAttempt(attemptId: string): Promise<void> {
     if (this.shuttingDown) return;
-    const claimedResult = await this.repo.claimQueuedAttempt(this.db, attemptId);
+    const claimedResult = await this.repo.claimQueuedAttempt(
+      this.db,
+      attemptId,
+      this.providers.workerLeaseSeconds(),
+    );
     if (!claimedResult || this.shuttingDown) return;
     const { attempt: claimed, leaseToken } = claimedResult;
 
@@ -229,14 +244,16 @@ export class AiPracticeWorkerService implements OnModuleInit, OnModuleDestroy {
     }
 
     if (!(await this.isConsentAllowed(session.enrollment_id))) {
-      await this.repo.markAttemptFailed(
+      const failed = await this.repo.markAttemptFailed(
         this.db,
         attemptId,
         'AI_CONSENT_REQUIRED',
         this.clock.now(),
         leaseToken,
       );
-      await this.repo.deleteAttemptAudio(this.db, attemptId);
+      if (failed) {
+        await this.repo.deleteAttemptAudio(this.db, attemptId);
+      }
       return;
     }
 
@@ -334,14 +351,14 @@ export class AiPracticeWorkerService implements OnModuleInit, OnModuleDestroy {
         null,
       );
       if (allCriteria.length === 0) {
-        await this.repo.markAttemptFailed(
+        const failed = await this.repo.markAttemptFailed(
           this.db,
           attemptId,
           'UNKNOWN_RUBRIC',
           this.clock.now(),
           leaseToken,
         );
-        if (evaluatePronunciation) {
+        if (failed && evaluatePronunciation) {
           await this.repo.deleteAttemptAudio(this.db, attemptId);
         }
         return;
@@ -401,7 +418,7 @@ export class AiPracticeWorkerService implements OnModuleInit, OnModuleDestroy {
       } catch (error) {
         if (this.shuttingDown) return;
         const code = error instanceof AiProviderException ? error.code : 'AI_PROVIDER_ERROR';
-        const isTransient = code === 'AI_PROVIDER_ERROR' || code === 'AI_PROVIDER_TIMEOUT';
+        const isTransient = error instanceof AiProviderException && error.retryable;
         if (isTransient && claimed.retry_count < 2) {
           const requeued = await this.repo.requeueAttemptForRetry(
             this.db,
@@ -414,8 +431,14 @@ export class AiPracticeWorkerService implements OnModuleInit, OnModuleDestroy {
             return;
           }
         }
-        await this.repo.markAttemptFailed(this.db, attemptId, code, this.clock.now(), leaseToken);
-        if (evaluatePronunciation) {
+        const failed = await this.repo.markAttemptFailed(
+          this.db,
+          attemptId,
+          code,
+          this.clock.now(),
+          leaseToken,
+        );
+        if (failed && evaluatePronunciation) {
           await this.repo.deleteAttemptAudio(this.db, attemptId);
         }
         return;
@@ -425,17 +448,24 @@ export class AiPracticeWorkerService implements OnModuleInit, OnModuleDestroy {
 
       await this.db.transaction(async (tx) => {
         if (this.shuttingDown) return;
-        const lockedSession = await this.repo.findSessionById(tx, session.id, 'update');
-        if (!lockedSession) return;
-
         const now = this.clock.now();
+        await this.repo.findEnrollment(tx, session.enrollment_id, 'share');
         const consent = await this.repo.findAiConsent(tx, session.enrollment_id, 'share');
         const consentAllowed = consent
           ? consent.allowed
           : this.providers.consentDefault() === 'allowed';
+        const lockedSession = await this.repo.findSessionById(tx, session.id, 'update');
+        if (!lockedSession) return;
+
         if (!consentAllowed) {
-          await this.repo.markAttemptFailed(tx, attemptId, 'AI_CONSENT_REQUIRED', now, leaseToken);
-          if (evaluatePronunciation) {
+          const failed = await this.repo.markAttemptFailed(
+            tx,
+            attemptId,
+            'AI_CONSENT_REQUIRED',
+            now,
+            leaseToken,
+          );
+          if (failed && evaluatePronunciation) {
             await this.repo.deleteAttemptAudio(tx, attemptId);
           }
           return;
@@ -562,7 +592,7 @@ export class AiPracticeWorkerService implements OnModuleInit, OnModuleDestroy {
     } catch (error) {
       if (this.shuttingDown) return;
       const code = error instanceof AiProviderException ? error.code : 'AI_PROVIDER_ERROR';
-      const isTransient = code === 'AI_PROVIDER_ERROR' || code === 'AI_PROVIDER_TIMEOUT';
+      const isTransient = error instanceof AiProviderException && error.retryable;
       if (isTransient && claimed.retry_count < 2) {
         const requeued = await this.repo.requeueAttemptForRetry(
           this.db,
@@ -583,14 +613,15 @@ export class AiPracticeWorkerService implements OnModuleInit, OnModuleDestroy {
 
     await this.db.transaction(async (tx) => {
       if (this.shuttingDown) return;
-      const lockedSession = await this.repo.findSessionById(tx, session.id, 'update');
-      if (!lockedSession) return;
-
       const now = this.clock.now();
+      await this.repo.findEnrollment(tx, session.enrollment_id, 'share');
       const consent = await this.repo.findAiConsent(tx, session.enrollment_id, 'share');
       const consentAllowed = consent
         ? consent.allowed
         : this.providers.consentDefault() === 'allowed';
+      const lockedSession = await this.repo.findSessionById(tx, session.id, 'update');
+      if (!lockedSession) return;
+
       if (!consentAllowed) {
         await this.repo.markAttemptFailed(tx, attemptId, 'AI_CONSENT_REQUIRED', now, leaseToken);
         return;

@@ -412,7 +412,7 @@ test('Rubric DB triggers block direct-skill criterion scores, mixed tasks, ident
   );
   assert.equal(published.status, 200);
 
-  // 2f. Published criterion scores are strictly immutable (UPDATE & DELETE -> 23514)
+  // 2f. Published criterion scores and skill scores are strictly immutable (UPDATE & DELETE -> 23514)
   await assert.rejects(
     harness.fixtures.query(
       `UPDATE assessment_criterion_scores SET score=8.0 WHERE assessment_id=$1 AND criterion_id=$2`,
@@ -427,8 +427,22 @@ test('Rubric DB triggers block direct-skill criterion scores, mixed tasks, ident
     ),
     pgCode('23514'),
   );
+  await assert.rejects(
+    harness.fixtures.query(
+      `UPDATE assessment_scores SET score=9.0 WHERE assessment_id=$1 AND skill='writing'`,
+      [ieltsDraft.id],
+    ),
+    pgCode('23514'),
+  );
+  await assert.rejects(
+    harness.fixtures.query(
+      `DELETE FROM assessment_scores WHERE assessment_id=$1 AND skill='writing'`,
+      [ieltsDraft.id],
+    ),
+    pgCode('23514'),
+  );
 
-  // 2g. Published assessment cannot downgrade to draft or change rubric_version -> 23514
+  // 2g. Published assessment cannot downgrade, change rubric_version, or mutate comment; direct published INSERT is blocked -> 23514
   await assert.rejects(
     harness.fixtures.query(`UPDATE assessments SET status='draft' WHERE id=$1`, [ieltsDraft.id]),
     pgCode('23514'),
@@ -437,6 +451,20 @@ test('Rubric DB triggers block direct-skill criterion scores, mixed tasks, ident
     harness.fixtures.query(`UPDATE assessments SET rubric_version='internal-v1' WHERE id=$1`, [
       ieltsDraft.id,
     ]),
+    pgCode('23514'),
+  );
+  await assert.rejects(
+    harness.fixtures.query(`UPDATE assessments SET comment='tampered' WHERE id=$1`, [
+      ieltsDraft.id,
+    ]),
+    pgCode('23514'),
+  );
+  await assert.rejects(
+    harness.fixtures.query(
+      `INSERT INTO assessments(id,enrollment_id,assessor_id,rubric_version,status,assessed_at,published_at)
+       VALUES($1,$2,$3,'ielts-academic-v1','published',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)`,
+      [randomUUID(), enrollmentId, mentor.id],
+    ),
     pgCode('23514'),
   );
 });
@@ -525,6 +553,15 @@ test('Billing, payment orders, webhooks, credit lots, and refunds enforce deep D
   );
 
   // 3. Webhook evidence immutability & state machine
+  // Direct INSERT starting in 'matched' status is blocked -> 23514
+  await assert.rejects(
+    harness.fixtures.query(
+      `INSERT INTO payment_webhook_events(id,provider,account_number,provider_tx_id,amount_vnd,transfer_content,occurred_at,raw_payload,status,verification_mode,payment_id)
+       VALUES($1,'vietqr_sandbox','0000123456789',$2,$3,'FDTEST',CURRENT_TIMESTAMP,'{"raw":true}'::jsonb,'matched','sandbox_fixture',$4)`,
+      [randomUUID(), `TX-BYP-${randomUUID().slice(0, 8)}`, orderAmount, pendingPayId],
+    ),
+    pgCode('23514'),
+  );
   const webhookId = randomUUID();
   await harness.fixtures.query(
     `INSERT INTO payment_webhook_events(id,provider,account_number,provider_tx_id,amount_vnd,transfer_content,occurred_at,raw_payload,status,verification_mode)
@@ -582,6 +619,14 @@ test('Billing, payment orders, webhooks, credit lots, and refunds enforce deep D
     ),
     pgCode('23514'),
   );
+  // 4d. Bypassing held_units directly from remaining_units -> refunded_units -> 23514
+  await assert.rejects(
+    harness.fixtures.query(
+      `UPDATE payment_credit_lots SET remaining_units=remaining_units-1, refunded_units=refunded_units+1 WHERE id=$1`,
+      [lotId],
+    ),
+    pgCode('23514'),
+  );
 
   // 5. Refund request & allocation & credit movement invariants
   // 5a. Inserting refund request with more units than available -> 23514
@@ -620,7 +665,7 @@ test('Billing, payment orders, webhooks, credit lots, and refunds enforce deep D
     pgCode('23514'),
   );
 
-  // 5d. Allocating from a legacy_unreconciled lot -> 23514
+  // 5d. Allocating from or holding units on a legacy_unreconciled lot -> 23514
   const { lotId: legacyLotId } = await harness.seedConfirmedPaymentWithLot(
     enrollmentId,
     admin.id,
@@ -636,11 +681,25 @@ test('Billing, payment orders, webhooks, credit lots, and refunds enforce deep D
     ),
     pgCode('23514'),
   );
+  await assert.rejects(
+    harness.fixtures.query(
+      `UPDATE payment_credit_lots SET remaining_units=remaining_units-1, held_units=held_units+1 WHERE id=$1`,
+      [legacyLotId],
+    ),
+    pgCode('23514'),
+  );
 
-  // 5e. Illegal refund status transition pending -> paid -> 23514
+  // 5e. Illegal refund status transitions: pending -> paid, and pending -> approved WITHOUT credit hold/allocations -> 23514
   await assert.rejects(
     harness.fixtures.query(
       `UPDATE refund_requests SET status='paid', paid_by=$2, paid_at=CURRENT_TIMESTAMP, payout_reference='BYPASS-1', version=version+1 WHERE id=$1`,
+      [manualRefundId, admin.id],
+    ),
+    pgCode('23514'),
+  );
+  await assert.rejects(
+    harness.fixtures.query(
+      `UPDATE refund_requests SET status='approved', reviewed_by=$2, reviewed_at=CURRENT_TIMESTAMP, version=version+1 WHERE id=$1`,
       [manualRefundId, admin.id],
     ),
     pgCode('23514'),
@@ -872,7 +931,7 @@ test('Per-enrollment ai_consents (default=required + revocation staleness + Leit
     );
     assert.equal(decided.status, 200);
 
-    // Direct SQL UPDATE/DELETE on ai_proposal_decisions -> 23514; duplicate job_id -> 23505
+    // Direct SQL UPDATE/DELETE on ai_proposal_decisions -> 23514; duplicate job_id -> 23505; mutating decided ai_job -> 23514
     await assert.rejects(
       strictHarness.fixtures.query(
         `UPDATE ai_proposal_decisions SET reason='tampered' WHERE job_id=$1`,
@@ -893,6 +952,13 @@ test('Per-enrollment ai_consents (default=required + revocation staleness + Leit
         [randomUUID(), job1.body.id, mentor.id],
       ),
       pgCode('23505'),
+    );
+    await assert.rejects(
+      strictHarness.fixtures.query(
+        `UPDATE ai_jobs SET status='stale', output_payload=NULL WHERE id=$1`,
+        [job1.body.id],
+      ),
+      pgCode('23514'),
     );
 
     // Teacher job #2 succeeds (undecided) + Student listening session becomes ready
@@ -925,6 +991,16 @@ test('Per-enrollment ai_consents (default=required + revocation staleness + Leit
     const job2After = await strictHarness.aiService.getJob(mentor, job2.body.id);
     assert.equal(job2After.status, 'stale');
     assert.equal(job2After.error_code, 'AI_CONSENT_REQUIRED');
+
+    // Direct SQL INSERT of a decision on a stale AI job is rejected at DB level -> 23514
+    await assert.rejects(
+      strictHarness.fixtures.query(
+        `INSERT INTO ai_proposal_decisions(id,job_id,decided_by,decision,reason)
+         VALUES($1,$2,$3,'rejected','bypass stale')`,
+        [randomUUID(), job2.body.id, mentor.id],
+      ),
+      pgCode('23514'),
+    );
 
     // Deciding stale/revoked job #2 is rejected with 409 AI_CONSENT_REQUIRED
     await assert.rejects(
@@ -1184,5 +1260,637 @@ test('Worker lease takeover, zombie-write fencing, and bounded 1-retry recovery 
     );
   } finally {
     harness.practiceWorker.enqueueAttempt = origEnqueueAttempt;
+  }
+});
+
+function makeTestToneWav(): Buffer {
+  const sampleRate = 16000;
+  const numSamples = sampleRate * 2;
+  const dataSize = numSamples * 2;
+  const buf = Buffer.alloc(44 + dataSize);
+  buf.write('RIFF', 0);
+  buf.writeUInt32LE(36 + dataSize, 4);
+  buf.write('WAVE', 8);
+  buf.write('fmt ', 12);
+  buf.writeUInt32LE(16, 16);
+  buf.writeUInt16LE(1, 20);
+  buf.writeUInt16LE(1, 22);
+  buf.writeUInt32LE(sampleRate, 24);
+  buf.writeUInt32LE(sampleRate * 2, 28);
+  buf.writeUInt16LE(2, 32);
+  buf.writeUInt16LE(16, 34);
+  buf.write('data', 36);
+  buf.writeUInt32LE(dataSize, 40);
+  for (let i = 0; i < numSamples; i++) {
+    const val = Math.round(12000 * Math.sin((2 * Math.PI * 440 * i) / sampleRate));
+    buf.writeInt16LE(val, 44 + i * 2);
+  }
+  return buf;
+}
+
+test('AiPracticeWorkerService live 503 retry recovery, exhaustion audio cleanup, 401 fast-fail, zombie audio preservation, recovery audio cleanup, and lease scaling', async () => {
+  // 1. Lease duration strictly exceeds AI_TIMEOUT_MS even at max 60000ms
+  const maxTimeoutHarness = createHarness({ AI_TIMEOUT_MS: '60000' });
+  try {
+    assert.equal(maxTimeoutHarness.providers.workerLeaseSeconds(), 75);
+    assert.equal(harness.providers.workerLeaseSeconds(), 60);
+  } finally {
+    await maxTimeoutHarness.close();
+  }
+
+  const mentor = await harness.createActor('teacher', 'Practice Retry Mentor');
+  const student = await harness.createActor('student', 'Practice Retry Student');
+  const enrollmentId = await harness.seedEnrollment(mentor.id, student.id);
+
+  // 2. Permanent HTTP 401 on ai_jobs fails fast on attempt 1 (no wasted retry)
+  let unauthCalls = 0;
+  const unauthFetch: typeof fetch = async () => {
+    unauthCalls += 1;
+    return new Response(JSON.stringify({ error: 'invalid key' }), { status: 401 });
+  };
+  const unauthHarness = createHarness(
+    {
+      AI_ENABLED: 'true',
+      AI_EXECUTION_MODE: 'live',
+      AI_PROVIDER: 'openai_compatible',
+      AI_API_URL: 'https://unauth-test.example.invalid/v1/chat/completions',
+      AI_API_KEY: 'test-unauth-key',
+      AI_MODEL: 'gpt-4o-mini',
+    },
+    unauthFetch,
+  );
+  try {
+    const job = await unauthHarness.aiService.createJob(
+      mentor,
+      { task_kind: 'assignment_suggestion', enrollment_id: enrollmentId, focus_skill: 'reading' },
+      randomUUID(),
+    );
+    const done = await unauthHarness.waitForJobTerminal(mentor, job.body.id);
+    assert.equal(done.status, 'failed');
+    assert.equal(done.attempt_count, 1);
+    assert.equal(unauthCalls, 1);
+  } finally {
+    await unauthHarness.close();
+  }
+
+  // 3. AiPracticeWorkerService Writing attempt: HTTP 503 -> 200 retries once and succeeds (retry_count = 2)
+  const writingSess = await harness.practiceService.createSession(
+    student,
+    { enrollment_id: enrollmentId, skill: 'writing', mode: 'skill_practice' },
+    randomUUID(),
+  );
+  const readyWriting = await harness.waitForPracticeSessionReady(student, writingSess.body.id);
+  const essay =
+    'Remote collaboration helps employees save daily commuting time and concentrate deeply on complex engineering tasks with flexible schedules.';
+  let writingCalls = 0;
+  const writingRetryFetch: typeof fetch = async () => {
+    writingCalls += 1;
+    if (writingCalls === 1) {
+      return new Response(JSON.stringify({ error: 'overloaded' }), { status: 503 });
+    }
+    const writingFeedback = {
+      criterion_scores: [
+        {
+          criterion_code: 'task_response',
+          title: 'Task Response',
+          score: 7.0,
+          rationale: 'Clear central claim.',
+          evidence_quote: 'Remote collaboration helps employees save daily commuting time',
+        },
+        {
+          criterion_code: 'coherence_and_cohesion',
+          title: 'Coherence and Cohesion',
+          score: 6.5,
+          rationale: 'Logical progression.',
+          evidence_quote: 'concentrate deeply on complex engineering tasks',
+        },
+        {
+          criterion_code: 'lexical_resource',
+          title: 'Lexical Resource',
+          score: 7.0,
+          rationale: 'Natural academic vocabulary.',
+          evidence_quote: 'with flexible schedules',
+        },
+        {
+          criterion_code: 'grammatical_range_and_accuracy',
+          title: 'Grammatical Range and Accuracy',
+          score: 6.5,
+          rationale: 'Accurate grammar.',
+          evidence_quote: 'Remote collaboration helps employees',
+        },
+      ],
+      strengths: ['Clear workplace reasoning.'],
+      errors: [],
+      next_steps: ['Add one concrete example.'],
+      overall_comment: 'Solid essay.',
+    };
+    return new Response(
+      JSON.stringify({
+        choices: [{ message: { content: JSON.stringify(writingFeedback) } }],
+        usage: { prompt_tokens: 100, completion_tokens: 140 },
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    );
+  };
+  const writingLiveHarness = createHarness(
+    {
+      AI_ENABLED: 'true',
+      AI_EXECUTION_MODE: 'live',
+      AI_PROVIDER: 'openai_compatible',
+      AI_API_URL: 'https://writing-retry.example.invalid/v1/chat/completions',
+      AI_API_KEY: 'test-writing-key',
+      AI_MODEL: 'gpt-4o-mini',
+    },
+    writingRetryFetch,
+  );
+  try {
+    const submitted = await writingLiveHarness.practiceService.submitAttempt(
+      student,
+      readyWriting.id,
+      { essay_text: essay },
+      randomUUID(),
+    );
+    const finished = await writingLiveHarness.waitForPracticeAttemptTerminal(
+      student,
+      readyWriting.id,
+      submitted.body.attempt.id,
+    );
+    assert.equal(finished.status, 'succeeded');
+    const row = await harness.practiceRepo.findAttemptById(harness.db, submitted.body.attempt.id);
+    assert.equal(row?.retry_count, 2);
+    assert.equal(writingCalls, 2);
+  } finally {
+    await writingLiveHarness.close();
+  }
+
+  // 4. AiPracticeWorkerService Speaking audio attempt: 503 -> 200 succeeds + deletes audio,
+  //    and 503 -> 503 fails after retry exhaustion + deletes audio!
+  const speakingSess = await harness.practiceService.createSession(
+    student,
+    { enrollment_id: enrollmentId, skill: 'speaking', mode: 'skill_practice' },
+    randomUUID(),
+  );
+  const readySpeaking = await harness.waitForPracticeSessionReady(student, speakingSess.body.id);
+  const validWav = makeTestToneWav();
+  const spokenText = 'I practice spoken English every morning before team standup meetings.';
+
+  let speakMode: 'recover' | 'exhaust' = 'recover';
+  let speakCalls = 0;
+  const speakingRetryFetch: typeof fetch = async () => {
+    speakCalls += 1;
+    if (speakMode === 'exhaust' || speakCalls === 1) {
+      return new Response(JSON.stringify({ error: 'transient 503' }), { status: 503 });
+    }
+    const speakingFeedback = {
+      transcribed_text: spokenText,
+      criterion_scores: [
+        {
+          criterion_code: 'fluency_and_coherence',
+          title: 'Fluency and Coherence',
+          score: 7.0,
+          rationale: 'Steady pace.',
+          evidence_quote: 'I practice spoken English every morning',
+        },
+        {
+          criterion_code: 'lexical_resource',
+          title: 'Lexical Resource',
+          score: 6.5,
+          rationale: 'Workplace vocabulary.',
+          evidence_quote: 'before team standup meetings',
+        },
+        {
+          criterion_code: 'grammatical_range_and_accuracy',
+          title: 'Grammatical Range and Accuracy',
+          score: 6.5,
+          rationale: 'Accurate present simple.',
+          evidence_quote: 'I practice spoken English',
+        },
+        {
+          criterion_code: 'pronunciation',
+          title: 'Pronunciation',
+          score: 7.0,
+          rationale: 'Clear articulation.',
+          evidence_quote: 'every morning before team standup',
+        },
+      ],
+      strengths: ['Clear articulation.'],
+      errors: [],
+      next_steps: ['Expand with a second example.'],
+      overall_comment: 'Good spoken response.',
+    };
+    return new Response(
+      JSON.stringify({
+        candidates: [{ content: { parts: [{ text: JSON.stringify(speakingFeedback) }] } }],
+        usageMetadata: { promptTokenCount: 150, candidatesTokenCount: 120 },
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    );
+  };
+  const speakingLiveHarness = createHarness(
+    {
+      AI_ENABLED: 'true',
+      AI_EXECUTION_MODE: 'live',
+      AI_PROVIDER: 'gemini_rest',
+      AI_API_URL: 'https://generativelanguage.googleapis.com',
+      AI_API_KEY: 'test-speaking-key',
+      AI_MODEL: 'gemini-2.5-flash',
+      AI_AUDIO_MODE: 'provider_audio',
+    },
+    speakingRetryFetch,
+  );
+  try {
+    // 4a. Transient 503 -> 200 recovery
+    const att1 = await speakingLiveHarness.practiceService.submitAudioAttempt(
+      student,
+      readySpeaking.id,
+      { buffer: validWav, mimeType: 'audio/wav', transcriptText: spokenText },
+      randomUUID(),
+    );
+    const done1 = await speakingLiveHarness.waitForPracticeAttemptTerminal(
+      student,
+      readySpeaking.id,
+      att1.body.attempt.id,
+    );
+    assert.equal(done1.status, 'succeeded');
+    assert.equal(speakCalls, 2);
+    assert.equal(
+      (await harness.practiceRepo.findAttemptById(harness.db, att1.body.attempt.id))?.retry_count,
+      2,
+    );
+    assert.equal(
+      await harness.practiceRepo.findAttemptAudio(harness.db, att1.body.attempt.id),
+      null,
+    );
+
+    // 4b. Exhaustion 503 -> 503 -> fails with retry_count=2 AND cleans up audio
+    speakMode = 'exhaust';
+    speakCalls = 0;
+    const att2 = await speakingLiveHarness.practiceService.submitAudioAttempt(
+      student,
+      readySpeaking.id,
+      { buffer: validWav, mimeType: 'audio/wav', transcriptText: spokenText },
+      randomUUID(),
+    );
+    const done2 = await speakingLiveHarness.waitForPracticeAttemptTerminal(
+      student,
+      readySpeaking.id,
+      att2.body.attempt.id,
+    );
+    assert.equal(done2.status, 'failed');
+    assert.equal(done2.error_code, 'AI_PROVIDER_ERROR');
+    assert.equal(speakCalls, 2);
+    assert.equal(
+      (await harness.practiceRepo.findAttemptById(harness.db, att2.body.attempt.id))?.retry_count,
+      2,
+    );
+    assert.equal(
+      await harness.practiceRepo.findAttemptAudio(harness.db, att2.body.attempt.id),
+      null,
+    );
+  } finally {
+    await speakingLiveHarness.close();
+  }
+
+  // 5. Zombie Worker A loses lease to Worker B and MUST NOT delete Worker B's Speaking audio!
+  //    Then recoverInterruptedWork fails expired retry_count=2 attempt AND cleans up its audio!
+  const zombieSess = await harness.practiceService.createSession(
+    student,
+    { enrollment_id: enrollmentId, skill: 'speaking', mode: 'skill_practice' },
+    randomUUID(),
+  );
+  const readyZombie = await harness.waitForPracticeSessionReady(student, zombieSess.body.id);
+
+  let releaseWorkerA!: () => void;
+  let onWorkerAStart!: () => void;
+  const workerAStarted = new Promise<void>((resolve) => {
+    onWorkerAStart = resolve;
+  });
+  const workerAGate = new Promise<void>((resolve) => {
+    releaseWorkerA = resolve;
+  });
+  const stalledFetch: typeof fetch = async () => {
+    onWorkerAStart();
+    await workerAGate;
+    return new Response(JSON.stringify({ error: 'late timeout' }), { status: 503 });
+  };
+  const zombieHarness = createHarness(
+    {
+      AI_ENABLED: 'true',
+      AI_EXECUTION_MODE: 'live',
+      AI_PROVIDER: 'gemini_rest',
+      AI_API_URL: 'https://generativelanguage.googleapis.com',
+      AI_API_KEY: 'test-zombie-key',
+      AI_MODEL: 'gemini-2.5-flash',
+      AI_AUDIO_MODE: 'provider_audio',
+    },
+    stalledFetch,
+  );
+  try {
+    zombieHarness.practiceWorker.enqueueAttempt = () => {};
+    const uploaded = await zombieHarness.practiceService.submitAudioAttempt(
+      student,
+      readyZombie.id,
+      { buffer: validWav, mimeType: 'audio/wav', transcriptText: spokenText },
+      randomUUID(),
+    );
+    const attId = uploaded.body.attempt.id;
+
+    // Worker A starts processing attempt (retry_count = 1)
+    const runA = zombieHarness.practiceWorker.processAttempt(attId);
+    await workerAStarted;
+
+    // Expire Worker A's lease -> Worker B takes over (retry_count = 2)
+    await harness.fixtures.query(
+      `UPDATE ai_practice_attempts SET lease_until=CURRENT_TIMESTAMP - INTERVAL '5 seconds' WHERE id=$1`,
+      [attId],
+    );
+    const claimB = await harness.practiceRepo.claimQueuedAttempt(harness.db, attId, 60);
+    assert.ok(claimB);
+    assert.equal(claimB.attempt.retry_count, 2);
+
+    // Worker A wakes up with 503 -> must be fenced AND preserve audio for Worker B!
+    releaseWorkerA();
+    await runA;
+    const stillRunning = await harness.practiceRepo.findAttemptById(harness.db, attId);
+    assert.equal(stillRunning?.status, 'running');
+    assert.equal(stillRunning?.retry_count, 2);
+    const preservedAudio = await harness.practiceRepo.findAttemptAudio(harness.db, attId);
+    assert.ok(preservedAudio, 'Zombie worker MUST NOT delete Speaking audio owned by Worker B');
+
+    // Now expire Worker B's lease too -> recoverInterruptedWork marks retry_count=2 failed AND scrubs orphaned audio!
+    await harness.fixtures.query(
+      `UPDATE ai_practice_attempts SET lease_until=CURRENT_TIMESTAMP - INTERVAL '5 seconds' WHERE id=$1`,
+      [attId],
+    );
+    await harness.practiceRepo.recoverInterruptedWork(harness.db);
+    const recovered = await harness.practiceRepo.findAttemptById(harness.db, attId);
+    assert.equal(recovered?.status, 'failed');
+    assert.equal(await harness.practiceRepo.findAttemptAudio(harness.db, attId), null);
+  } finally {
+    await zombieHarness.close();
+  }
+});
+
+test('Concurrent AI consent revocation halts in-flight practice sessions/attempts and serializes with AiWorkerService & decideJob without deadlocks', async () => {
+  const raceHarness = createHarness({ AI_AUDIO_MODE: 'provider_audio' });
+  try {
+    const mentor = await raceHarness.createActor('teacher', 'Race Mentor');
+    const student = await raceHarness.createActor('student', 'Race Student');
+    const enrollmentId = await raceHarness.seedEnrollment(mentor.id, student.id);
+
+    // 1. In-flight processSession when student revokes consent -> session MUST fail with AI_CONSENT_REQUIRED (never ready!)
+    let releasePrompt!: () => void;
+    let onPromptStart!: () => void;
+    const promptStarted = new Promise<void>((resolve) => {
+      onPromptStart = resolve;
+    });
+    const promptGate = new Promise<void>((resolve) => {
+      releasePrompt = resolve;
+    });
+    const origGen = raceHarness.providers.generateStructuredJson.bind(raceHarness.providers);
+    raceHarness.providers.generateStructuredJson = async (req) => {
+      onPromptStart();
+      await promptGate;
+      return origGen(req);
+    };
+
+    const createdSess = await raceHarness.practiceService.createSession(
+      student,
+      { enrollment_id: enrollmentId, skill: 'writing', mode: 'skill_practice' },
+      randomUUID(),
+    );
+    await promptStarted;
+
+    // Also queue a speaking audio attempt (with worker paused) on a ready session to verify setConsent revokes & cleans audio
+    const revokeRes = await raceHarness.aiService.setConsent(
+      student,
+      enrollmentId,
+      { allowed: false, version: 0 },
+      randomUUID(),
+    );
+    assert.equal(revokeRes.body.allowed, false);
+    releasePrompt();
+
+    const sessAfter = await raceHarness.waitForPracticeSessionReady(student, createdSess.body.id);
+    assert.equal(sessAfter.status, 'failed');
+    assert.equal(sessAfter.error_code, 'AI_CONSENT_REQUIRED');
+
+    // Restore original provider generator & re-enable consent (version 1 -> 2)
+    raceHarness.providers.generateStructuredJson = origGen;
+    await raceHarness.aiService.setConsent(
+      student,
+      enrollmentId,
+      { allowed: true, version: 1 },
+      randomUUID(),
+    );
+
+    // 2. Queued speaking audio attempt is immediately failed and its audio deleted upon consent revocation
+    const spSess = await raceHarness.practiceService.createSession(
+      student,
+      { enrollment_id: enrollmentId, skill: 'speaking', mode: 'skill_practice' },
+      randomUUID(),
+    );
+    const spReady = await raceHarness.waitForPracticeSessionReady(student, spSess.body.id);
+    const origEnqueueAttempt = raceHarness.practiceWorker.enqueueAttempt.bind(
+      raceHarness.practiceWorker,
+    );
+    raceHarness.practiceWorker.enqueueAttempt = () => {};
+    let queuedAttemptId = '';
+    try {
+      const uploaded = await raceHarness.practiceService.submitAudioAttempt(
+        student,
+        spReady.id,
+        {
+          buffer: makeTestToneWav(),
+          mimeType: 'audio/wav',
+          transcriptText: 'My queued speaking attempt before revocation.',
+        },
+        randomUUID(),
+      );
+      queuedAttemptId = uploaded.body.attempt.id;
+      assert.ok(await raceHarness.practiceRepo.findAttemptAudio(raceHarness.db, queuedAttemptId));
+
+      await raceHarness.aiService.setConsent(
+        student,
+        enrollmentId,
+        { allowed: false, version: 2 },
+        randomUUID(),
+      );
+      const failedAttempt = await raceHarness.practiceRepo.findAttemptById(
+        raceHarness.db,
+        queuedAttemptId,
+      );
+      assert.equal(failedAttempt?.status, 'failed');
+      assert.equal(failedAttempt?.error_code, 'AI_CONSENT_REQUIRED');
+      assert.equal(
+        await raceHarness.practiceRepo.findAttemptAudio(raceHarness.db, queuedAttemptId),
+        null,
+      );
+    } finally {
+      raceHarness.practiceWorker.enqueueAttempt = origEnqueueAttempt;
+    }
+
+    // 3. Concurrent setConsent(allowed: false) racing against AiService.decideJob AND AiWorkerService.processJob
+    //    must serialize cleanly with ZERO PostgreSQL deadlocks (40P01) across repeated races!
+    let consentVersion = 3;
+    for (let round = 0; round < 5; round++) {
+      await raceHarness.aiService.setConsent(
+        student,
+        enrollmentId,
+        { allowed: true, version: consentVersion },
+        randomUUID(),
+      );
+      consentVersion += 1;
+
+      const jobRes = await raceHarness.aiService.createJob(
+        mentor,
+        {
+          task_kind: 'assignment_suggestion',
+          enrollment_id: enrollmentId,
+          focus_skill: 'reading',
+          teacher_guidance: `Concurrency round ${round}`,
+        },
+        randomUUID(),
+      );
+      const readyJob = await raceHarness.waitForJobTerminal(mentor, jobRes.body.id);
+      assert.equal(readyJob.status, 'succeeded');
+
+      // Race decideJob vs setConsent(allowed: false) concurrently!
+      const [decideOutcome, revokeOutcome] = await Promise.allSettled([
+        raceHarness.aiService.decideJob(
+          mentor,
+          readyJob.id,
+          { decision: 'rejected', reason: `Round ${round}` },
+          randomUUID(),
+        ),
+        raceHarness.aiService.setConsent(
+          student,
+          enrollmentId,
+          { allowed: false, version: consentVersion },
+          randomUUID(),
+        ),
+      ]);
+      consentVersion += 1;
+
+      assert.equal(revokeOutcome.status, 'fulfilled');
+      if (decideOutcome.status === 'rejected') {
+        assert.ok(
+          decideOutcome.reason instanceof AppError &&
+            (decideOutcome.reason.code === 'AI_CONSENT_REQUIRED' ||
+              decideOutcome.reason.code === 'STALE_AI_SOURCE'),
+          `Unexpected error during concurrent decideJob vs setConsent: ${String(decideOutcome.reason)}`,
+        );
+      } else {
+        // Decision committed cleanly before revocation -> decided job remained immutable
+        assert.equal(decideOutcome.value.status, 200);
+        const afterJob = await raceHarness.aiService.getJob(mentor, readyJob.id);
+        assert.equal(afterJob.status, 'succeeded');
+      }
+    }
+
+    // 4. In-flight AiWorkerService.processJob racing with setConsent(allowed: false) -> zero deadlocks, job ends stale
+    await raceHarness.aiService.setConsent(
+      student,
+      enrollmentId,
+      { allowed: true, version: consentVersion },
+      randomUUID(),
+    );
+    consentVersion += 1;
+
+    let releaseAiGen!: () => void;
+    let onAiGenStart!: () => void;
+    const aiGenStarted = new Promise<void>((resolve) => {
+      onAiGenStart = resolve;
+    });
+    const aiGenGate = new Promise<void>((resolve) => {
+      releaseAiGen = resolve;
+    });
+    const origResolve = raceHarness.providers.resolveAdapter.bind(raceHarness.providers);
+    raceHarness.providers.resolveAdapter = () => {
+      const adapter = origResolve();
+      if (!adapter) return null;
+      return {
+        provider: adapter.provider,
+        model: adapter.model,
+        async generate(ctx) {
+          onAiGenStart();
+          await aiGenGate;
+          return adapter.generate(ctx);
+        },
+      };
+    };
+    const inFlightJob = await raceHarness.aiService.createJob(
+      mentor,
+      {
+        task_kind: 'assignment_suggestion',
+        enrollment_id: enrollmentId,
+        focus_skill: 'listening',
+        teacher_guidance: 'In-flight worker race',
+      },
+      randomUUID(),
+    );
+    await aiGenStarted;
+    const [revokeInFlight] = await Promise.all([
+      raceHarness.aiService.setConsent(
+        student,
+        enrollmentId,
+        { allowed: false, version: consentVersion },
+        randomUUID(),
+      ),
+      Promise.resolve().then(() => releaseAiGen()),
+    ]);
+    consentVersion += 1;
+    assert.equal(revokeInFlight.body.allowed, false);
+    const afterInFlight = await raceHarness.waitForJobTerminal(mentor, inFlightJob.body.id);
+    assert.equal(afterInFlight.status, 'stale');
+    assert.equal(afterInFlight.error_code, 'AI_CONSENT_REQUIRED');
+    raceHarness.providers.resolveAdapter = origResolve;
+
+    // 5. In-flight getListeningAudio TTS synthesis racing with setConsent(allowed: false) -> rejects 409 AI_CONSENT_REQUIRED and does not cache audio
+    await raceHarness.aiService.setConsent(
+      student,
+      enrollmentId,
+      { allowed: true, version: consentVersion },
+      randomUUID(),
+    );
+    consentVersion += 1;
+
+    const listenSess = await raceHarness.practiceService.createSession(
+      student,
+      { enrollment_id: enrollmentId, skill: 'listening', mode: 'skill_practice' },
+      randomUUID(),
+    );
+    const listenReady = await raceHarness.waitForPracticeSessionReady(student, listenSess.body.id);
+    let releaseTts!: () => void;
+    let onTtsStart!: () => void;
+    const ttsStarted = new Promise<void>((resolve) => {
+      onTtsStart = resolve;
+    });
+    const ttsGate = new Promise<void>((resolve) => {
+      releaseTts = resolve;
+    });
+    const origTts = raceHarness.providers.synthesizeListeningAudio.bind(raceHarness.providers);
+    raceHarness.providers.synthesizeListeningAudio = async (params) => {
+      onTtsStart();
+      await ttsGate;
+      return origTts(params);
+    };
+    const ttsPromise = raceHarness.practiceService.getListeningAudio(student, listenReady.id);
+    await ttsStarted;
+    await raceHarness.aiService.setConsent(
+      student,
+      enrollmentId,
+      { allowed: false, version: consentVersion },
+      randomUUID(),
+    );
+    releaseTts();
+    await assert.rejects(ttsPromise, errCode('AI_CONSENT_REQUIRED'));
+    assert.equal(
+      await raceHarness.practiceRepo.findListeningAudio(raceHarness.db, listenReady.id),
+      null,
+    );
+    raceHarness.providers.synthesizeListeningAudio = origTts;
+  } finally {
+    await raceHarness.close();
   }
 });
