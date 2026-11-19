@@ -5,6 +5,7 @@ import { resolve } from 'node:path';
 import { test } from 'node:test';
 import { Client } from 'pg';
 import { createBackup, restoreBackup } from '../../infra/backup/backup';
+import { expectedMigrationCount, expectedPublicTables } from '../helpers/schema';
 
 test('encrypted PostgreSQL backup authenticates before restore and restores counts, migrations and ledger', async () => {
   const source = process.env.TEST_MIGRATOR_DATABASE_URL;
@@ -23,14 +24,28 @@ test('encrypted PostgreSQL backup authenticates before restore and restores coun
   const key = randomBytes(32);
   const admin = new Client({ connectionString: adminUrl });
   await admin.connect();
+  const sourceDb = new Client({ connectionString: source });
+  await sourceDb.connect();
+  const admissionId = randomUUID();
   let created = false;
   try {
+    const admission = (
+      await sourceDb.query(
+        `INSERT INTO admission_requests(id,kind,display_name,email,motivation,availability,request_key,request_hash)
+       VALUES($1,'student','Backup learner',$2,'English for work','Weekday evenings',$3,$4)
+       RETURNING id,kind,display_name,email,motivation,availability,status,request_key,request_hash`,
+        [
+          admissionId,
+          `backup-${admissionId}@example.invalid`,
+          randomUUID(),
+          randomBytes(32).toString('hex'),
+        ],
+      )
+    ).rows[0];
     const backup = await createBackup({ connectionString: source, destination: file, key, pgBin });
     assert.ok(backup.bytes > 36);
-    assert.equal(Object.keys(backup.verification.tables).length, 27);
-    assert.ok('learning_stage_progress' in backup.verification.tables);
-    assert.ok('lesson_feedback' in backup.verification.tables);
-    assert.equal(backup.verification.migrations.length, 7);
+    assert.deepEqual(Object.keys(backup.verification.tables).sort(), expectedPublicTables);
+    assert.equal(backup.verification.migrations.length, expectedMigrationCount);
     const encrypted = await readFile(file);
     assert.notEqual(encrypted.subarray(0, 5).toString(), 'PGDMP');
     const invalid = new URL(target);
@@ -62,11 +77,29 @@ test('encrypted PostgreSQL backup authenticates before restore and restores coun
       pgBin,
     });
     assert.deepEqual(restored, backup.verification);
+    const restoredDb = new Client({ connectionString: target.href });
+    await restoredDb.connect();
+    try {
+      assert.deepEqual(
+        (
+          await restoredDb.query(
+            'SELECT id,kind,display_name,email,motivation,availability,status,request_key,request_hash FROM admission_requests WHERE id=$1',
+            [admissionId],
+          )
+        ).rows[0],
+        admission,
+        'Admission content and retry identity must survive restore',
+      );
+    } finally {
+      await restoredDb.end();
+    }
     await assert.rejects(
       restoreBackup({ connectionString: target.href, source: file, key, pgBin }),
       /not empty/,
     );
   } finally {
+    await sourceDb.query('DELETE FROM admission_requests WHERE id=$1', [admissionId]);
+    await sourceDb.end();
     // Only the fresh database created successfully by this test can reach this cleanup branch.
     if (created && /^fluentduo_[a-f0-9]{32}_restore_test$/.test(database))
       await admin.query(`DROP DATABASE "${database}"`);

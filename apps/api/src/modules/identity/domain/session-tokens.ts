@@ -25,6 +25,9 @@ export function sameToken(left: string, right: string): boolean {
 export function signature(secret: string, value: string): string {
   return createHmac('sha256', secret).update(`prelogin:${value}`).digest('hex');
 }
+export function sessionCsrfToken(secret: string, sessionId: string, nonce: string): string {
+  return createHmac('sha256', secret).update(`session:${sessionId}:${nonce}`).digest('hex');
+}
 export function cookieValue(request: AuthRequest, name: string): string | undefined {
   const cookies: unknown = request.cookies;
   if (!cookies || typeof cookies !== 'object') return undefined;

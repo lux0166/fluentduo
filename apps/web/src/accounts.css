@@ -1,0 +1,124 @@
+.accounts-panel {
+  margin-top: var(--fd-space-6);
+}
+.accounts-filters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+  gap: var(--fd-space-4);
+  align-items: end;
+  margin: var(--fd-space-6) 0;
+}
+.accounts-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.account-item {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--fd-space-6);
+  padding: var(--fd-space-6) 0;
+  border-top: 1px solid var(--fd-color-line);
+}
+.account-item > * {
+  min-width: 0;
+}
+.account-item .muted {
+  font-size: var(--fd-text-sm);
+  overflow-wrap: anywhere;
+  margin-top: var(--fd-space-1);
+}
+.account-item .pill {
+  justify-self: start;
+}
+.account-item .text-link {
+  min-height: var(--fd-target-min);
+}
+.accounts-pagination {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--fd-space-4);
+  border-top: 1px solid var(--fd-color-line);
+  padding-top: var(--fd-space-6);
+}
+.account-role-options {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  margin: 0;
+}
+.account-role-options legend {
+  font-weight: 600;
+  margin-bottom: var(--fd-space-2);
+}
+.account-role-options > div {
+  display: flex;
+  gap: var(--fd-space-2);
+  flex-wrap: wrap;
+}
+.account-role-options label {
+  display: flex;
+  align-items: center;
+  gap: var(--fd-space-2);
+  min-height: var(--fd-target-min);
+  padding: var(--fd-space-2) var(--fd-space-3);
+  border: 1px solid var(--fd-color-line);
+  border-radius: var(--fd-radius-control);
+  cursor: pointer;
+}
+.account-role-options input[type='checkbox'] {
+  width: 18px;
+  height: 18px;
+  min-height: 0;
+  margin: 0;
+  accent-color: var(--fd-color-ink);
+}
+.account-role-options label:has(input:checked) {
+  background: var(--fd-color-sky);
+  border-color: var(--fd-color-ink);
+}
+.account-role-options label:has(input:focus-visible) {
+  outline: 2px solid var(--fd-color-focus);
+  outline-offset: 3px;
+}
+.account-role-options small {
+  display: block;
+  margin-top: var(--fd-space-2);
+}
+.account-role-options small:not(.field-error) {
+  color: var(--fd-color-muted);
+}
+.account-summary dd {
+  overflow-wrap: anywhere;
+}
+.accounts-panel .text-link,
+.account-form .text-link {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  justify-self: start;
+}
+@media (max-width: 900px) {
+  .account-item {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+    gap: var(--fd-space-3) var(--fd-space-4);
+  }
+  .account-item .text-link {
+    justify-self: end;
+  }
+}
+@media (max-width: 600px) {
+  .accounts-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .account-item {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .account-summary > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--fd-space-2);
+  }
+}

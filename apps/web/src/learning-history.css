@@ -1,0 +1,113 @@
+.history-filters {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
+  align-items: start;
+  gap: var(--fd-space-4);
+  padding-bottom: var(--fd-space-6);
+  margin-bottom: var(--fd-space-6);
+  border-bottom: 1px solid var(--fd-color-line);
+}
+.learning-history .modal {
+  width: min(calc(100% - 30px), 860px);
+}
+.learning-history .modal .plan-list .list-row {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  align-items: start;
+  gap: var(--fd-space-3);
+}
+.learning-history .modal .plan-list .tile-icon {
+  grid-column: 1;
+  grid-row: 1;
+}
+.learning-history .modal .plan-list .row-copy:not(.plan-target) {
+  grid-column: 2;
+  grid-row: 1;
+}
+.learning-history .modal .plan-target {
+  grid-column: 2;
+  grid-row: 2;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--fd-space-2);
+  padding-left: 0;
+  text-align: left;
+  width: auto;
+}
+.history-filters button {
+  margin-top: 30px;
+}
+.history-events {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.history-events > li {
+  padding: var(--fd-space-6) 0;
+  border-bottom: 1px solid var(--fd-color-line);
+}
+.history-events > li:last-child {
+  border-bottom: 0;
+}
+.history-event-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--fd-space-2) var(--fd-space-4);
+}
+.history-event-heading h3 {
+  font-size: var(--fd-text-body);
+  margin: 0;
+}
+.history-event-heading time {
+  font-size: var(--fd-text-sm);
+  color: var(--fd-color-muted);
+}
+.history-metadata {
+  display: flex;
+  gap: var(--fd-space-4) var(--fd-space-6);
+  flex-wrap: wrap;
+  margin: var(--fd-space-4) 0;
+}
+.history-metadata dt {
+  font-size: var(--fd-text-sm);
+  color: var(--fd-color-muted);
+}
+.history-metadata dd {
+  margin: 0;
+}
+.history-pagination {
+  display: flex;
+  gap: var(--fd-space-3);
+  flex-wrap: wrap;
+  margin-top: var(--fd-space-4);
+}
+@media (max-width: 1024px) {
+  .history-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .history-filters button {
+    margin-top: 30px;
+  }
+}
+@media (max-width: 480px) {
+  .learning-journal .lesson-row {
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1fr);
+    align-items: start;
+    gap: var(--fd-space-3);
+  }
+  .learning-journal .lesson-row .pill,
+  .learning-journal .lesson-row .text-link {
+    grid-column: 2;
+    justify-self: start;
+    margin-left: 0;
+  }
+  .history-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .history-filters button {
+    margin-top: 0;
+  }
+}

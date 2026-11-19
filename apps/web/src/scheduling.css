@@ -1,0 +1,124 @@
+.availability-list-help {
+  margin-bottom: var(--fd-space-6);
+  font-size: var(--fd-text-sm);
+}
+.availability-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--fd-space-6);
+  padding-block: var(--fd-space-6);
+  border-top: 1px solid var(--fd-color-line);
+}
+.availability-row dl {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--fd-space-6);
+}
+.availability-row dt {
+  font-size: var(--fd-text-xs);
+  color: var(--fd-color-muted);
+  margin-bottom: var(--fd-space-2);
+}
+.availability-row dd {
+  font-size: var(--fd-text-sm);
+  font-weight: 500;
+}
+.availability-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--fd-space-2);
+}
+.availability-form {
+  margin-top: var(--fd-space-6);
+}
+.availability-form input {
+  min-width: 0;
+  max-width: 100%;
+}
+.availability-conflict {
+  display: grid;
+  gap: var(--fd-space-4);
+  font-size: var(--fd-text-sm);
+}
+.booking-teacher {
+  margin-bottom: var(--fd-space-6);
+}
+.booking-teacher .field {
+  max-width: 600px;
+}
+.booking-teacher > p {
+  margin-top: var(--fd-space-3);
+  color: var(--fd-color-muted);
+  font-size: var(--fd-text-sm);
+}
+.booking-mode-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--fd-space-4);
+  margin-bottom: var(--fd-space-5);
+}
+.booking-mode-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--fd-space-2);
+}
+.series-weeks-field {
+  max-width: 200px;
+}
+.series-preview-list {
+  display: grid;
+  gap: var(--fd-space-3);
+  margin-block: var(--fd-space-4);
+}
+.series-preview-item {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--fd-space-3);
+  padding: var(--fd-space-3) var(--fd-space-4);
+  border: 1px solid var(--fd-color-line);
+  border-radius: var(--fd-radius-md);
+  background: var(--fd-color-surface-subtle);
+}
+.series-preview-item > div {
+  min-width: 0;
+}
+.series-preview-item strong,
+.series-preview-item span {
+  display: block;
+}
+.series-preview-item span {
+  color: var(--fd-color-muted);
+  font-size: var(--fd-text-sm);
+}
+.reschedule-calendar {
+  display: grid;
+  gap: var(--fd-space-4);
+  margin-block: var(--fd-space-4);
+}
+@media (max-width: 520px) {
+  .series-preview-item {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .series-preview-item .pill {
+    grid-column: 2;
+    justify-self: start;
+  }
+}
+@media (max-width: 900px) {
+  .availability-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 480px) {
+  .availability-row dl {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--fd-space-4);
+  }
+  .availability-actions > .button {
+    flex: 1;
+  }
+}

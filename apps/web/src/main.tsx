@@ -1,0 +1,35 @@
+import { StrictMode } from 'react';
+import { flushSync } from 'react-dom';
+import { createRoot } from 'react-dom/client';
+import { BrowserRouter } from 'react-router';
+import '@fontsource/be-vietnam-pro/vietnamese-400.css';
+import '@fontsource/be-vietnam-pro/latin-400.css';
+import '@fontsource/be-vietnam-pro/vietnamese-500.css';
+import '@fontsource/be-vietnam-pro/latin-500.css';
+import '@fontsource/be-vietnam-pro/vietnamese-600.css';
+import '@fontsource/be-vietnam-pro/latin-600.css';
+import '@fontsource/be-vietnam-pro/vietnamese-700.css';
+import '@fontsource/be-vietnam-pro/latin-700.css';
+import { App, preloadLanding } from './app';
+import { initializeMotion } from './motion';
+import './brand-tokens.css';
+import './design-system.css';
+import './styles.css';
+import './motion.css';
+
+initializeMotion();
+if (location.pathname === '/' || location.pathname === '/index.html')
+  await preloadLanding().catch(() => undefined);
+const root = document.getElementById('root');
+if (root) {
+  const appRoot = createRoot(root);
+  flushSync(() => {
+    appRoot.render(
+      <StrictMode>
+        <BrowserRouter>
+          <App />
+        </BrowserRouter>
+      </StrictMode>,
+    );
+  });
+}

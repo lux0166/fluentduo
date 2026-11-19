@@ -1,11 +1,28 @@
-import { Body, Controller, Delete, Get, HttpCode, Inject, Post, Req, Res } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  Inject,
+  Optional,
+  Post,
+  Req,
+  Res,
+} from '@nestjs/common';
 import { ApiCookieAuth, ApiNoContentResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { ApiInput, ApiOutput, parse } from '../../../bootstrap/input';
 import { csrfOutput, sessionOutput, userOutput } from '../../../bootstrap/output-schemas';
 import type { AuthRequest } from '../../../shared/authorization/actor';
 import { actorFrom } from '../../../shared/authorization/actor';
+import { AppError } from '../../../shared/errors/app-error';
 import { PasswordFlow, PublicRoute } from '../../../shared/authorization/route-metadata';
+import {
+  MemoryThrottleStore,
+  Throttle,
+  ThrottleStore,
+} from '../../../shared/authorization/throttle-store';
 import { Clock } from '../../../shared/clock/clock';
 import { CsrfService } from '../application/csrf.service';
 import { SessionService } from '../application/session.service';
@@ -16,18 +33,20 @@ import {
   SESSION_COOKIE,
 } from '../domain/session-tokens';
 import { loginInput, passwordChangeInput } from './identity.inputs';
-import { RequestThrottle } from '../domain/request-throttle';
 
 @ApiTags('identity')
 @ApiCookieAuth()
 @Controller('auth')
 export class AuthController {
-  private readonly csrfRequests = new RequestThrottle(120, 60 * 1000);
+  private readonly csrfRequests: Throttle;
   constructor(
     @Inject(SessionService) private readonly sessions: SessionService,
     @Inject(CsrfService) private readonly csrf: CsrfService,
     @Inject(Clock) private readonly clock: Clock,
-  ) {}
+    @Optional() @Inject(ThrottleStore) store: ThrottleStore = new MemoryThrottleStore(),
+  ) {
+    this.csrfRequests = new Throttle(store, 120, 60 * 1000);
+  }
   @PublicRoute()
   @PasswordFlow()
   @ApiOperation({ security: [] })
@@ -35,17 +54,20 @@ export class AuthController {
   @Get('csrf')
   async token(@Req() request: AuthRequest, @Res({ passthrough: true }) response: Response) {
     response.setHeader('Cache-Control', 'no-store');
+    if (request.get('sec-fetch-site') === 'cross-site') throw new AppError(403, 'CSRF_FAILED');
     const now = this.clock.now().getTime();
     const ip = request.ip ?? 'unknown';
-    this.csrfRequests.check(ip, now);
-    this.csrfRequests.record(ip, now);
+    await this.csrfRequests.hit(`csrf:ip:${ip}`, now);
     const actor = await this.sessions.resolve(request);
     if (actor) return { csrf_token: await this.sessions.csrf(actor) };
-    const prelogin = this.csrf.issuePrelogin();
-    response.cookie(PRELOGIN_COOKIE, prelogin.cookie, {
-      ...secureCookieOptions,
-      maxAge: PRELOGIN_LIFETIME_MS,
-    });
+    const prelogin = this.csrf.issuePrelogin(request);
+    if (!prelogin.reused) {
+      response.cookie(PRELOGIN_COOKIE, prelogin.cookie, {
+        ...secureCookieOptions,
+        sameSite: 'strict',
+        maxAge: PRELOGIN_LIFETIME_MS,
+      });
+    }
     return { csrf_token: prelogin.token };
   }
   @PublicRoute()
@@ -60,18 +82,17 @@ export class AuthController {
   ) {
     this.csrf.verifyPrelogin(request);
     const input = parse(loginInput, body);
-    const previous = await this.sessions.resolve(request);
     const result = await this.sessions.login(
       input.email,
       input.password,
       request.ip ?? 'unknown',
-      previous?.session_id,
+      this.sessions.sessionTokenHash(request),
     );
     response.cookie(SESSION_COOKIE, result.token, {
       ...secureCookieOptions,
       expires: result.expires,
     });
-    response.clearCookie(PRELOGIN_COOKIE, secureCookieOptions);
+    response.clearCookie(PRELOGIN_COOKIE, { ...secureCookieOptions, sameSite: 'strict' });
     return { user: result.user, csrf_token: result.csrf_token };
   }
   @PasswordFlow()
@@ -96,8 +117,20 @@ export class AuthController {
   @HttpCode(204)
   @ApiInput(passwordChangeInput)
   @ApiNoContentResponse()
-  async changePassword(@Req() request: AuthRequest, @Body() body: unknown): Promise<void> {
+  async changePassword(
+    @Req() request: AuthRequest,
+    @Res({ passthrough: true }) response: Response,
+    @Body() body: unknown,
+  ): Promise<void> {
     const input = parse(passwordChangeInput, body);
-    await this.sessions.changePassword(actorFrom(request), input.old_password, input.new_password);
+    const session = await this.sessions.changePassword(
+      actorFrom(request),
+      input.old_password,
+      input.new_password,
+    );
+    response.cookie(SESSION_COOKIE, session.token, {
+      ...secureCookieOptions,
+      expires: session.expires,
+    });
   }
 }

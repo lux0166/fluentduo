@@ -13,9 +13,39 @@ export interface Availability {
   ends_at: Date;
   version: number;
 }
+type AvailabilityRead = Omit<Availability, 'starts_at' | 'ends_at'> & {
+  starts_at: string;
+  ends_at: string;
+};
 const COLUMNS = 'id,teacher_id,starts_at,ends_at,version';
+const READ_COLUMNS = `id,teacher_id,to_char(starts_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS starts_at,to_char(ends_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS ends_at,version`;
 @Injectable()
 export class AvailabilityRepository {
+  async find(sql: SqlClient, id: string) {
+    return (
+      (
+        await sql.query<AvailabilityRead>(
+          `SELECT ${READ_COLUMNS} FROM teacher_availabilities WHERE id=$1`,
+          [id],
+        )
+      ).rows[0] ?? null
+    );
+  }
+  async list(
+    sql: SqlClient,
+    teacherId: string | null,
+    from: Date,
+    to: Date,
+    limit: number,
+    after: { id: string; created_at: string } | null,
+  ) {
+    return (
+      await sql.query<AvailabilityRead>(
+        `SELECT ${READ_COLUMNS} FROM teacher_availabilities WHERE ($1::uuid IS NULL OR teacher_id=$1) AND starts_at<$3 AND ends_at>$2 AND ($4::timestamptz IS NULL OR (starts_at,id)<($4::timestamptz,$5::uuid)) ORDER BY starts_at DESC,id DESC LIMIT $6`,
+        [teacherId, from, to, after?.created_at ?? null, after?.id ?? null, limit],
+      )
+    ).rows;
+  }
   async lock(sql: SqlClient, id: string): Promise<Availability> {
     return required(
       (
@@ -28,7 +58,7 @@ export class AvailabilityRepository {
   }
   async create(tx: SqlClient, actor: Actor, teacherId: string, start: Date, end: Date) {
     const teacher = await tx.query(
-      `SELECT p.user_id FROM teacher_profiles p JOIN users u ON p.user_id=u.id WHERE p.user_id=$1 AND u.status='active'`,
+      `SELECT p.user_id FROM teacher_profiles p JOIN users u ON p.user_id=u.id WHERE p.user_id=$1 AND u.status='active' AND EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role='teacher')`,
       [teacherId],
     );
     if (!teacher.rowCount) throw new AppError(404, 'NOT_FOUND');
@@ -43,7 +73,7 @@ export class AvailabilityRepository {
     await appendAudit(tx, actor, 'availability.created', 'availability', row.id);
     return row;
   }
-  assertOwner(actor: Actor, row: Availability): void {
+  assertOwner(actor: Actor, row: Pick<Availability, 'teacher_id'>): void {
     if (!isAdmin(actor) && !(actor.roles.includes('teacher') && actor.id === row.teacher_id))
       throw new AppError(404, 'NOT_FOUND');
   }
@@ -88,7 +118,7 @@ export class AvailabilityRepository {
         starts_at: Date;
         ends_at: Date;
       }>(
-        `SELECT a.id AS availability_id,a.teacher_id,s AS starts_at,s+INTERVAL '60 minutes' AS ends_at FROM teacher_availabilities a CROSS JOIN LATERAL generate_series(a.starts_at,a.ends_at-INTERVAL '60 minutes',INTERVAL '60 minutes') s WHERE a.teacher_id=$1 AND a.ends_at>$2 AND a.starts_at<$3 AND s >= $2 AND s+INTERVAL '60 minutes'<=$3 AND s>=$4 AND s<=$5 AND EXISTS(SELECT 1 FROM users u WHERE u.id=a.teacher_id AND u.status='active') AND NOT EXISTS(SELECT 1 FROM lesson_details l WHERE l.status<>'cancelled' AND (l.teacher_id=$1 OR (l.student_id=$6 AND $7)) AND tstzrange(l.starts_at,l.ends_at,'[)') && tstzrange(s,s+INTERVAL '60 minutes','[)')) ORDER BY s,a.id LIMIT 1000`,
+        `SELECT a.id AS availability_id,a.teacher_id,s AS starts_at,s+INTERVAL '60 minutes' AS ends_at FROM teacher_availabilities a CROSS JOIN LATERAL generate_series(a.starts_at,a.ends_at-INTERVAL '60 minutes',INTERVAL '60 minutes') s WHERE a.teacher_id=$1 AND (NOT $7 OR a.teacher_id<>$6) AND a.ends_at>$2 AND a.starts_at<$3 AND s >= $2 AND s+INTERVAL '60 minutes'<=$3 AND s>=$4 AND s<=$5 AND EXISTS(SELECT 1 FROM users u JOIN user_roles r ON r.user_id=u.id WHERE u.id=a.teacher_id AND u.status='active' AND r.role='teacher') AND NOT EXISTS(SELECT 1 FROM lesson_details l WHERE l.status<>'cancelled' AND (l.teacher_id=$1 OR (l.student_id=$6 AND $7)) AND tstzrange(l.starts_at,l.ends_at,'[)') && tstzrange(s,s+INTERVAL '60 minutes','[)')) ORDER BY s,a.id LIMIT 1000`,
         [teacherId, from, to, earliest, latest, actor.id, actor.roles.includes('student')],
       )
     ).rows;

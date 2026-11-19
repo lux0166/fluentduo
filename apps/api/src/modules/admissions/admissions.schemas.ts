@@ -1,0 +1,74 @@
+import { z } from 'zod';
+import {
+  emailInput,
+  httpsPublicUrl,
+  id,
+  newPassword,
+  pageInput,
+  text,
+  version,
+} from '../../bootstrap/input';
+
+const common = {
+  display_name: text(120),
+  email: emailInput,
+  motivation: text(2000),
+  availability: text(500),
+  consent: z.literal(true),
+};
+export const admissionInput = z.discriminatedUnion('kind', [
+  z.object({ ...common, kind: z.literal('student') }).strict(),
+  z
+    .object({
+      ...common,
+      kind: z.literal('tutor'),
+      specialties: text(500),
+      experience_years: z.number().int().min(0).max(60),
+      profile_url: httpsPublicUrl.optional(),
+    })
+    .strict(),
+]);
+export const admissionStatus = z.enum(['pending', 'needs_information', 'accepted', 'rejected']);
+export const admissionQuery = pageInput
+  .extend({
+    kind: z.enum(['student', 'tutor']).optional(),
+    status: admissionStatus.optional(),
+  })
+  .strict();
+export const decisionInput = z.discriminatedUnion('status', [
+  z
+    .object({
+      status: z.literal('accepted'),
+      version,
+      note: text(2000),
+      temporary_password: newPassword,
+    })
+    .strict(),
+  z
+    .object({ status: z.enum(['needs_information', 'rejected']), version, note: text(2000) })
+    .strict(),
+]);
+export const receiptOutput = z.object({ receipt_code: id, status: admissionStatus }).strict();
+export const admissionOutput = z
+  .object({
+    id,
+    kind: z.enum(['student', 'tutor']),
+    display_name: z.string(),
+    email: z.email(),
+    motivation: z.string(),
+    availability: z.string(),
+    specialties: z.string().nullable(),
+    experience_years: z.number().nullable(),
+    profile_url: z.string().nullable(),
+    status: admissionStatus,
+    review_note: z.string().nullable(),
+    user_id: id.nullable(),
+    version,
+    created_at: z.iso.datetime({ offset: true }),
+    reviewed_at: z.iso.datetime({ offset: true }).nullable(),
+  })
+  .strict();
+export type AdmissionInput = z.infer<typeof admissionInput>;
+export type Admission = z.infer<typeof admissionOutput>;
+export type AdmissionQuery = z.infer<typeof admissionQuery>;
+export type DecisionInput = z.infer<typeof decisionInput>;

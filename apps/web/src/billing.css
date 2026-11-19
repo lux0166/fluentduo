@@ -1,0 +1,167 @@
+.billing-stack {
+  display: grid;
+  gap: var(--fd-space-4);
+}
+
+.billing-grid {
+  display: grid;
+  gap: var(--fd-space-4);
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  align-items: start;
+}
+
+.qr-card {
+  display: grid;
+  gap: var(--fd-space-4);
+  grid-template-columns: auto minmax(0, 1fr);
+  padding: var(--fd-space-4);
+  border: 1px solid var(--fd-color-line);
+  border-radius: var(--fd-radius-panel);
+  background: var(--fd-color-paper);
+}
+
+.qr-svg-wrap {
+  display: grid;
+  place-items: center;
+  padding: 12px;
+  border-radius: 16px;
+  background: #fff;
+  border: 1px solid var(--fd-color-line-on-paper);
+  box-shadow: var(--fd-shadow-control);
+}
+
+.qr-svg {
+  display: block;
+  width: min(210px, 100%);
+  height: auto;
+}
+
+.qr-meta {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.qr-field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--fd-color-line-on-paper);
+}
+
+.qr-field > div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.qr-field dt,
+.qr-label {
+  color: var(--fd-color-muted);
+  font-size: 0.76rem;
+}
+
+.qr-value {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.billing-copy-btn {
+  min-height: 44px;
+  padding: 6px 12px;
+  font-size: 0.78rem;
+}
+
+.billing-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: var(--fd-space-3);
+}
+
+.billing-tab {
+  min-height: 44px;
+  padding: 8px 14px;
+  border: 1px solid var(--fd-color-line);
+  border-radius: var(--fd-radius-pill);
+  background: var(--fd-color-surface);
+  color: var(--fd-color-ink);
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.billing-tab[aria-pressed='true'] {
+  background: var(--fd-color-ink);
+  color: var(--fd-color-on-ink);
+  border-color: var(--fd-color-ink);
+}
+
+.balance-breakdown {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(125px, 1fr));
+  margin-top: 8px;
+}
+
+.balance-chip {
+  display: grid;
+  gap: 4px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1px solid var(--fd-color-line);
+  background: var(--fd-color-canvas);
+}
+
+.balance-chip dt {
+  color: var(--fd-color-muted);
+  font-size: 0.75rem;
+}
+
+.balance-chip dd {
+  font-size: 1.3rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--fd-color-ink);
+}
+
+.refund-quote-box {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 14px;
+  border: 1px solid var(--fd-color-line);
+  background: var(--fd-color-paper);
+}
+
+.allocation-list {
+  display: grid;
+  gap: 6px;
+  font-size: 0.82rem;
+  color: var(--fd-color-muted);
+}
+
+.billing-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.pill.danger {
+  background: var(--fd-color-danger-soft);
+  color: var(--fd-color-danger-text);
+}
+
+@media (max-width: 800px) {
+  .billing-grid,
+  .qr-card {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .qr-svg-wrap {
+    justify-self: center;
+  }
+}

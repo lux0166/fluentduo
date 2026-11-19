@@ -25,8 +25,11 @@ export function postgresConnection(value: string): { database: string; env: Node
       'TMP',
       'HOME',
       'LANG',
+      'PGSSLROOTCERT',
     ])
       if (process.env[name]) env[name] = process.env[name];
+    const sslrootcert = url.searchParams.get('sslrootcert');
+    if (sslrootcert) env.PGSSLROOTCERT = resolve(sslrootcert);
     Object.assign(env, {
       PGHOST: url.hostname.replace(/^\[|\]$/g, ''),
       PGPORT: url.port || '5432',

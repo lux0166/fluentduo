@@ -15,6 +15,7 @@ export interface Notification {
 export interface DueNotification {
   id: string;
   lesson_id: string | null;
+  dedupe_key: string;
 }
 const COLUMNS = `id,lesson_id,title,body,due_at,status,delivered_at,read_at,to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at`;
 @Injectable()
@@ -45,7 +46,7 @@ export class NotificationsRepository {
   async candidates(sql: SqlClient, now: Date, limit: number) {
     return (
       await sql.query<DueNotification>(
-        `SELECT id,lesson_id FROM notifications WHERE status='pending' AND due_at<=$1 ORDER BY due_at,id LIMIT $2`,
+        `SELECT id,lesson_id,dedupe_key FROM notifications WHERE status='pending' AND due_at<=$1 ORDER BY due_at,id LIMIT $2`,
         [now, limit],
       )
     ).rows;
@@ -53,8 +54,8 @@ export class NotificationsRepository {
   async lockLesson(sql: SqlClient, id: string) {
     return (
       (
-        await sql.query<{ status: string; starts_at: Date }>(
-          'SELECT status,starts_at FROM lessons WHERE id=$1 FOR UPDATE SKIP LOCKED',
+        await sql.query<{ status: string; starts_at: Date; enrollment_status: string }>(
+          'SELECT l.status,l.starts_at,e.status AS enrollment_status FROM lessons l JOIN enrollments e ON e.id=l.enrollment_id WHERE l.id=$1 FOR UPDATE OF l SKIP LOCKED',
           [id],
         )
       ).rows[0] ?? null
@@ -64,7 +65,7 @@ export class NotificationsRepository {
     return (
       (
         await sql.query<DueNotification>(
-          `SELECT id,lesson_id FROM notifications WHERE id=$1 AND status='pending' AND due_at<=$2 FOR UPDATE SKIP LOCKED`,
+          `SELECT id,lesson_id,dedupe_key FROM notifications WHERE id=$1 AND status='pending' AND due_at<=$2 FOR UPDATE SKIP LOCKED`,
           [id, now],
         )
       ).rows[0] ?? null

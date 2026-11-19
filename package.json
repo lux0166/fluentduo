@@ -16,11 +16,14 @@
   "scripts": {
     "dev": "npm run dev -w @fluentduo/api",
     "build": "npm run build -w @fluentduo/api",
+    "build:web": "npm run build -w @fluentduo/web",
+    "test:web:e2e": "npm run test:e2e -w @fluentduo/web",
+    "test:web:unit": "npm run test:unit -w @fluentduo/web",
     "start": "npm run start -w @fluentduo/api",
-    "typecheck": "tsc --noEmit -p tsconfig.json",
-    "lint": "eslint apps/api/src database scripts tests infra/backup --max-warnings 0",
-    "format": "prettier --write apps/api/src database scripts tests *.json *.mjs .github infra",
-    "format:check": "prettier --check apps/api/src database scripts tests *.json *.mjs .github infra",
+    "typecheck": "tsc --noEmit -p tsconfig.json && npm run typecheck -w @fluentduo/web",
+    "lint": "eslint apps/api/src apps/web database scripts tests infra/backup --max-warnings 0",
+    "format": "prettier --write apps/api/src apps/web database scripts tests *.json *.mjs .github infra",
+    "format:check": "prettier --check apps/api/src apps/web database scripts tests *.json *.mjs .github infra",
     "test": "node --import tsx --test --test-concurrency=1 tests/unit/*.test.ts",
     "test:integration": "node --env-file-if-exists=.env --import tsx --test --test-concurrency=1 tests/integration/*.test.ts",
     "db:migrate": "node --env-file-if-exists=.env --import tsx database/migrate.ts",
@@ -30,10 +33,17 @@
     "handover:journey": "node --env-file-if-exists=.env --import tsx scripts/handover-journey.ts",
     "contracts:export": "node --env-file-if-exists=.env --import tsx scripts/export-contracts.ts",
     "repo:check": "node scripts/check-repository.mjs",
+    "hooks:install": "git config --local core.hooksPath .githooks",
+    "secrets:check": "node scripts/scan-secrets.mjs",
+    "secrets:staged": "node scripts/scan-secrets.mjs --staged",
     "contracts:check": "node --env-file-if-exists=.env --import tsx scripts/export-contracts.ts --check",
     "test:load": "node --env-file-if-exists=.env --import tsx tests/load/api-mix.ts",
     "db:backup": "node --env-file-if-exists=.env --import tsx infra/backup/cli.ts backup",
-    "db:restore-check": "node --env-file-if-exists=.env --import tsx infra/backup/cli.ts restore-check"
+    "db:restore-check": "node --env-file-if-exists=.env --import tsx infra/backup/cli.ts restore-check",
+    "demo:qa": "node --import tsx scripts/run-local-demo.ts qa",
+    "demo:preview": "node --import tsx scripts/run-local-demo.ts preview",
+    "demo:stop": "node --import tsx scripts/run-local-demo.ts stop",
+    "test:demo": "node --import tsx --test --test-concurrency=1 tests/local-demo/*.test.ts"
   },
   "devDependencies": {
     "@apidevtools/swagger-parser": "13.1.0",
@@ -41,11 +51,11 @@
     "@types/express": "5.0.6",
     "@types/node": "24.19.2",
     "@types/pg": "8.23.1",
-    "eslint": "10.13.0",
+    "eslint": "10.15.0",
     "openapi-typescript": "7.13.0",
     "prettier": "3.9.10",
     "tsx": "4.23.15",
     "typescript": "5.9.3",
-    "typescript-eslint": "8.72.0"
+    "typescript-eslint": "8.73.0"
   }
 }

@@ -19,9 +19,9 @@ export const objectBody = (body: unknown) => z.record(z.string(), z.unknown()).p
 export const valueId = (body: unknown) => z.object({ id: z.uuid() }).parse(body).id;
 export const valueVersion = (body: unknown) =>
   z.object({ version: z.number() }).parse(body).version;
-export async function testApp() {
-  const runtime = process.env.TEST_DATABASE_URL,
-    migrator = process.env.TEST_MIGRATOR_DATABASE_URL;
+export async function testApp(databaseEnv = process.env) {
+  const runtime = databaseEnv.TEST_DATABASE_URL,
+    migrator = databaseEnv.TEST_MIGRATOR_DATABASE_URL;
   if (
     !runtime ||
     !migrator ||

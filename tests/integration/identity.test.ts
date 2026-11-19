@@ -11,8 +11,16 @@ import {
   userOutput,
 } from '../../apps/api/src/bootstrap/output-schemas';
 import { AppConfig } from '../../apps/api/src/shared/config/app-config';
+import type { Actor } from '../../apps/api/src/shared/authorization/actor';
+import { PostgresThrottleStore } from '../../apps/api/src/shared/authorization/throttle-store';
+import { Clock } from '../../apps/api/src/shared/clock/clock';
+import { Database } from '../../apps/api/src/shared/database/database';
+import { AppError } from '../../apps/api/src/shared/errors/app-error';
 import { PasswordHasher } from '../../apps/api/src/modules/identity/application/password-hasher';
+import { SessionService } from '../../apps/api/src/modules/identity/application/session.service';
 import { hashToken } from '../../apps/api/src/modules/identity/domain/session-tokens';
+import { SessionRepository } from '../../apps/api/src/modules/identity/infrastructure/session.repository';
+import { UserRepository } from '../../apps/api/src/modules/identity/infrastructure/user.repository';
 
 interface SignedIn {
   cookie: string;
@@ -328,20 +336,26 @@ test('actual HTTP sessions enforce CSRF, versioning, password lifecycle and fres
     },
   );
   await t.test(
-    'password change keeps current session, revokes other sessions and rotates CSRF',
+    'password change rotates current session, revokes other sessions and rotates CSRF',
     async () => {
       const other = await login(email);
+      const tabTwoCsrf = await call(student, '/auth/csrf');
+      assert.equal(tabTwoCsrf.status, 200);
+      assert.equal(csrfOutput.parse(await object(tabTwoCsrf)).csrf_token, student.csrf);
       const wrong = await call(student, '/auth/password-changes', 'POST', {
         old_password: 'wrong-fixture-password',
         new_password: 'changed-fixture-password-012345',
       });
       assert.equal(wrong.status, 401);
+      const staleSession = { ...student };
       const changed = await call(student, '/auth/password-changes', 'POST', {
         old_password: initialPassword,
         new_password: 'changed-fixture-password-012345',
       });
       assert.equal(changed.status, 204);
       assert.equal((await call(other, '/auth/me')).status, 401);
+      assert.equal((await call(staleSession, '/auth/me')).status, 401);
+      student.cookie = cookie(changed, 'session');
       assert.equal((await call(student, '/auth/me')).status, 200);
       const staleCsrf = await call(student, '/auth/password-changes', 'POST', {
         old_password: 'changed-fixture-password-012345',
@@ -425,4 +439,60 @@ test('actual HTTP sessions enforce CSRF, versioning, password lifecycle and fres
     );
     assert.equal((await call(admin, '/auth/me')).status, 401);
   });
+});
+
+test('changePassword for disabled user rejects without hashing', async () => {
+  const config = new AppConfig({
+    ...process.env,
+    DATABASE_URL: runtimeUrl,
+    APP_ORIGIN: origin,
+    NODE_ENV: 'test',
+  });
+  const db = new Database(config);
+  const passwords = new PasswordHasher();
+  let verifyCalls = 0;
+  const origVerify = passwords.verify.bind(passwords);
+  passwords.verify = async (hash: string | undefined, password: string) => {
+    verifyCalls += 1;
+    return origVerify(hash, password);
+  };
+  const disabledId = randomUUID();
+  const disabledEmail = `disabled-pw-${disabledId}@example.invalid`;
+  const service = new SessionService(
+    db,
+    new UserRepository(db),
+    new SessionRepository(db),
+    passwords,
+    new Clock(),
+    config,
+    new PostgresThrottleStore(db),
+  );
+  try {
+    const hash = await passwords.hash(initialPassword);
+    await fixture.query(
+      "INSERT INTO users(id,email,password_hash,display_name,status,must_change_password) VALUES($1,$2,$3,'Disabled User','blocked',false)",
+      [disabledId, disabledEmail, hash],
+    );
+    await fixture.query("INSERT INTO user_roles(user_id,role) VALUES($1,'student')", [disabledId]);
+    const disabledActor: Actor = {
+      id: disabledId,
+      email: disabledEmail,
+      display_name: 'Disabled User',
+      must_change_password: false,
+      session_id: randomUUID(),
+      csrf_token_hash: '0'.repeat(64),
+      csrf_nonce: null,
+      roles: ['student'],
+    };
+    await assert.rejects(
+      () => service.changePassword(disabledActor, initialPassword, 'next-fixture-password-012345'),
+      (error: unknown) =>
+        error instanceof AppError && error.status === 401 && error.code === 'UNAUTHENTICATED',
+    );
+    assert.equal(verifyCalls, 0);
+  } finally {
+    await fixture.query('DELETE FROM user_roles WHERE user_id=$1', [disabledId]);
+    await fixture.query('DELETE FROM users WHERE id=$1', [disabledId]);
+    await db.onApplicationShutdown();
+  }
 });

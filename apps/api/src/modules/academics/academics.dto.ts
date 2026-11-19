@@ -1,32 +1,64 @@
 import { z } from 'zod';
 import { id, pageInput, text, version } from '../../bootstrap/input';
+import { ONBOARDING_POLICIES } from './onboarding.policy';
 
+export const onboardingPolicyInput = z.enum(ONBOARDING_POLICIES);
 export const courseInput = z
   .object({
     code: text(40),
     title: text(200),
     package_units: z.number().int().min(1).max(1000),
     price_vnd: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+    onboarding_policy: onboardingPolicyInput.default('flexible'),
   })
   .strict();
-export const courseQuery = pageInput.extend({ status: z.enum(['active', 'inactive']).optional() });
-export const enrollmentInput = z.object({ student_id: id, mentor_id: id, course_id: id }).strict();
-export const enrollmentQuery = pageInput.extend({
-  student_id: id.optional(),
-  status: z.enum(['active', 'paused', 'closed']).optional(),
-});
-export const enrollmentPatch = z
+export const coursePatch = z
   .object({
-    status: z.enum(['active', 'paused', 'closed']).optional(),
-    mentor_id: id.optional(),
+    onboarding_policy: onboardingPolicyInput.optional(),
+    active: z.boolean().optional(),
     version,
     reason: text(1000),
   })
   .strict()
-  .refine((v) => v.status !== undefined || v.mentor_id !== undefined);
+  .refine((v) => v.onboarding_policy !== undefined || v.active !== undefined);
+export const courseQuery = pageInput
+  .extend({ status: z.enum(['active', 'inactive']).optional() })
+  .strict();
+export const enrollmentInput = z
+  .object({
+    student_id: id,
+    mentor_id: id,
+    course_id: id,
+    onboarding_policy: onboardingPolicyInput.optional(),
+  })
+  .strict();
+export const enrollmentQuery = pageInput
+  .extend({
+    student_id: id.optional(),
+    status: z.enum(['active', 'paused', 'closed']).optional(),
+  })
+  .strict();
+export const enrollmentPatch = z
+  .object({
+    status: z.enum(['active', 'paused', 'closed']).optional(),
+    mentor_id: id.optional(),
+    onboarding_policy: onboardingPolicyInput.optional(),
+    version,
+    reason: text(1000),
+  })
+  .strict()
+  .refine(
+    (v) => v.status !== undefined || v.mentor_id !== undefined || v.onboarding_policy !== undefined,
+  );
 export const studentPatch = z
   .object({
-    contact: z.string().trim().max(300).nullable().optional(),
+    contact: z
+      .string()
+      .trim()
+      .max(300)
+      .transform((value) => (value === '' ? null : value))
+      .nullable()
+      .optional(),
     target_description: z.string().trim().max(2000).optional(),
     version,
   })

@@ -2,6 +2,7 @@ import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import {
   cancellationKind,
+  checkAvailabilitySlot,
   checkBookingTime,
   HOUR_MS,
 } from '../../apps/api/src/modules/scheduling/scheduling.policy';
@@ -32,6 +33,32 @@ test('booking uses server time and inclusive two-hour / thirty-day boundaries', 
   assert.throws(
     () => checkBookingTime(new Date(now.getTime() + 30 * 24 * HOUR_MS + 1), now),
     fails('INVALID_BOOKING_TIME'),
+  );
+});
+test('slot check enforces availability bounds and exact hourly alignment', () => {
+  const windowStart = new Date('2026-10-25T08:00:00Z');
+  const windowEnd = new Date('2026-10-25T11:00:00Z');
+  checkAvailabilitySlot(windowStart, new Date('2026-10-25T09:00:00Z'), windowStart, windowEnd);
+  checkAvailabilitySlot(new Date('2026-10-25T10:00:00Z'), windowEnd, windowStart, windowEnd);
+  assert.throws(
+    () =>
+      checkAvailabilitySlot(
+        new Date('2026-10-25T08:30:00Z'),
+        new Date('2026-10-25T09:30:00Z'),
+        windowStart,
+        windowEnd,
+      ),
+    fails('OUTSIDE_AVAILABILITY'),
+  );
+  assert.throws(
+    () =>
+      checkAvailabilitySlot(
+        new Date('2026-10-25T10:30:00Z'),
+        new Date('2026-10-25T11:30:00Z'),
+        windowStart,
+        windowEnd,
+      ),
+    fails('OUTSIDE_AVAILABILITY'),
   );
 });
 test('idempotency canonicalizes nested object keys while preserving ordered arrays', () => {

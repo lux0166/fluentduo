@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import type { OnApplicationShutdown } from '@nestjs/common';
 import { Pool, types } from 'pg';
 import type { PoolClient, QueryResultRow } from 'pg';
@@ -27,16 +27,18 @@ export class Transaction implements SqlClient {
 @Injectable()
 export class Database implements SqlClient, OnApplicationShutdown {
   private readonly pool: Pool;
-  constructor(@Inject(AppConfig) config: AppConfig) {
-    this.pool = new Pool({
-      connectionString: config.env.DATABASE_URL,
-      max: config.env.DB_POOL_MAX,
-      connectionTimeoutMillis: 3000,
-      idleTimeoutMillis: 10000,
-      statement_timeout: 10000,
-    });
-    this.pool.on('error', () => {
-      console.error('Database pool connection error');
+  constructor(@Inject(AppConfig) config: AppConfig, @Optional() pool?: Pool) {
+    this.pool =
+      pool ??
+      new Pool({
+        connectionString: config.env.DATABASE_URL,
+        max: config.env.DB_POOL_MAX,
+        connectionTimeoutMillis: 3000,
+        idleTimeoutMillis: 10000,
+        statement_timeout: 10000,
+      });
+    this.pool.on('error', (error: Error & { code?: string }) => {
+      console.error(`Database pool connection error code=${error?.code ?? 'unknown'}`);
     });
   }
   query<T extends object = Record<string, unknown>>(sql: string, values: readonly unknown[] = []) {
@@ -51,6 +53,7 @@ export class Database implements SqlClient, OnApplicationShutdown {
   }
   async transaction<T>(work: (tx: Transaction) => Promise<T>): Promise<T> {
     const client = await this.pool.connect();
+    let destroyClient = false;
     try {
       await client.query('BEGIN ISOLATION LEVEL READ COMMITTED');
       await client.query("SET LOCAL lock_timeout = '2000ms'");
@@ -58,10 +61,15 @@ export class Database implements SqlClient, OnApplicationShutdown {
       await client.query('COMMIT');
       return result;
     } catch (error) {
-      await client.query('ROLLBACK');
+      try {
+        await client.query('ROLLBACK');
+      } catch {
+        destroyClient = true;
+      }
       throw error;
     } finally {
-      client.release();
+      if (destroyClient) client.release(true);
+      else client.release();
     }
   }
   async onApplicationShutdown(): Promise<void> {

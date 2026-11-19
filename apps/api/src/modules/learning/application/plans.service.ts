@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Actor } from '../../../shared/authorization/actor';
 import { Database } from '../../../shared/database/database';
+import { Pagination } from '../../../shared/database/pagination';
 import type { SqlClient } from '../../../shared/database/database';
 import { Clock } from '../../../shared/clock/clock';
 import { AppError, checkVersion, required } from '../../../shared/errors/app-error';
@@ -8,11 +9,19 @@ import { Idempotency } from '../../../shared/idempotency/idempotency';
 import { enrollmentFor } from '../../academics/academics.public';
 import { appendAudit } from '../../audit/audit.public';
 import { PlansRepository } from '../infrastructure/plans.repository';
-import { planStatusForStudent } from '../domain/learning-policy';
+import {
+  CURRENT_RUBRIC,
+  canReadLearningDrafts,
+  planStatusForStudent,
+} from '../domain/learning-policy';
+import { validateTargetScore } from '../domain/rubrics';
 import type { PlanInput, PlanEdit } from '../presentation/learning-input';
 import type { AdaptationInput } from '../presentation/stage-progress.contract';
+import { AssessmentsRepository } from '../infrastructure/assessments.repository';
+import { RubricsRepository } from '../infrastructure/rubrics.repository';
 import { StageProgressRepository } from '../infrastructure/stage-progress.repository';
-import { shiftTargetDate } from '../domain/stage-progress';
+import { buildAdaptedItems } from '../domain/adaptive-plan-policy';
+import type { TargetScoreScale } from '../domain/adaptive-plan-policy';
 
 @Injectable()
 export class PlansService {
@@ -22,26 +31,53 @@ export class PlansService {
     @Inject(PlansRepository) private readonly repo: PlansRepository,
     @Inject(Idempotency) private readonly idem: Idempotency,
     @Inject(StageProgressRepository) private readonly stages: StageProgressRepository,
+    @Inject(Pagination) private readonly pages: Pagination,
+    @Inject(AssessmentsRepository)
+    private readonly assessments: AssessmentsRepository = new AssessmentsRepository(),
+    @Inject(RubricsRepository)
+    private readonly rubrics: RubricsRepository = new RubricsRepository(),
   ) {}
+  private async activeScale(sql: SqlClient, enrollmentId: string): Promise<TargetScoreScale> {
+    const version =
+      (await this.assessments.latestActiveRubricVersion(sql, enrollmentId)) ?? CURRENT_RUBRIC;
+    const rubric = await this.rubrics.find(sql, version);
+    return rubric ?? { scale_min: 0, scale_max: 100, step: 0.01 };
+  }
   private async projection(sql: SqlClient, id: string) {
     return { ...required(await this.repo.find(sql, id)), items: await this.repo.items(sql, id) };
   }
-  async list(actor: Actor, enrollmentId: string, status?: string) {
+  async list(actor: Actor, enrollmentId: string, status?: string, limit = 20, cursor?: string) {
     const enrollment = await enrollmentFor(this.db, actor, enrollmentId);
-    const publicOnly = !actor.roles.includes('admin') && actor.id !== enrollment.mentor_id;
+    const publicOnly = !canReadLearningDrafts(actor, enrollment.mentor_id);
     const selected = publicOnly ? planStatusForStudent(status) : (status ?? null);
     if (selected !== null && !['draft', 'published', 'retired'].includes(selected))
       throw new AppError(422, 'INVALID_PLAN_STATUS_FILTER');
-    const rows = await this.repo.list(this.db, enrollmentId, selected, publicOnly);
+    const scope = `plans:${actor.id}:${enrollmentId}:${selected ?? ''}:${publicOnly}`;
+    const after = this.pages.read(cursor, scope);
+    const rows = await this.repo.list(
+      this.db,
+      enrollmentId,
+      selected,
+      publicOnly,
+      limit + 1,
+      after?.id,
+    );
+    const page = this.pages.page(rows, limit, scope);
     const items = await this.repo.itemsFor(
       this.db,
-      rows.map((row) => row.id),
+      page.items.map((row) => row.id),
     );
-    return rows.map((row) => ({ ...row, items: items.get(row.id) ?? [] }));
+    return {
+      ...page,
+      items: page.items.map((row) => ({ ...row, items: items.get(row.id) ?? [] })),
+    };
   }
   async create(actor: Actor, enrollmentId: string, input: PlanInput) {
     return this.db.transaction(async (tx) => {
-      await enrollmentFor(tx, actor, enrollmentId, 'mentor', true);
+      const enrollment = await enrollmentFor(tx, actor, enrollmentId, 'mentor', true);
+      if (enrollment.status === 'closed') throw new AppError(409, 'INVALID_STATE');
+      const scale = await this.activeScale(tx, enrollmentId);
+      for (const item of input.items) validateTargetScore(item.target_score, scale);
       const current = await this.repo.latest(tx, enrollmentId);
       if ((current?.id ?? null) !== input.base_plan_id) throw new AppError(409, 'VERSION_CONFLICT');
       checkVersion(current?.version ?? 0, input.base_version);
@@ -63,12 +99,15 @@ export class PlansService {
   async edit(actor: Actor, id: string, input: PlanEdit) {
     return this.db.transaction(async (tx) => {
       const prior = required(await this.repo.find(tx, id));
-      await enrollmentFor(tx, actor, prior.enrollment_id, 'mentor', true);
+      const enrollment = await enrollmentFor(tx, actor, prior.enrollment_id, 'mentor', true);
+      if (enrollment.status === 'closed') throw new AppError(409, 'INVALID_STATE');
+      const scale = await this.activeScale(tx, prior.enrollment_id);
+      for (const item of input.items) validateTargetScore(item.target_score, scale);
       const current = required(await this.repo.find(tx, id, true));
       checkVersion(current.version, input.version);
       if (current.status !== 'draft') throw new AppError(409, 'IMMUTABLE_PUBLISHED');
       await this.repo.replaceItems(tx, id, input.items);
-      await this.repo.edit(tx, id, input.goal);
+      await this.repo.edit(tx, id, actor.id, input.goal);
       await appendAudit(tx, actor, 'learning_plan.updated', 'learning_plan', id, {
         previous_version: current.version,
         version: current.version + 1,
@@ -85,7 +124,8 @@ export class PlansService {
       input,
       async (tx) => {
         const prior = required(await this.repo.find(tx, id));
-        await enrollmentFor(tx, actor, prior.enrollment_id, 'mentor', true);
+        const enrollment = await enrollmentFor(tx, actor, prior.enrollment_id, 'mentor', true);
+        if (enrollment.status === 'closed') throw new AppError(409, 'INVALID_STATE');
         const current = required(await this.repo.find(tx, id, true));
         const latest = required(await this.repo.latest(tx, current.enrollment_id));
         if (input.base_plan_id !== id || latest.id !== id)
@@ -97,15 +137,15 @@ export class PlansService {
             .filter((row) => row.status === 'completed')
             .map((row) => row.item_id),
         );
-        const items = (await this.repo.items(tx, id))
-          .filter((item) => !completed.has(item.id))
-          .map((item) => ({
-            skill: item.skill,
-            objective: item.objective,
-            target_score: item.target_score,
-            target_date: shiftTargetDate(item.target_date, input.shift_days),
-          }));
-        if (!items.length) throw new AppError(409, 'ALL_STAGES_COMPLETED');
+        const now = this.clock.now();
+        const scale = await this.activeScale(tx, current.enrollment_id);
+        const adapted = buildAdaptedItems(
+          await this.repo.items(tx, id),
+          completed,
+          input,
+          now,
+          scale,
+        );
         const draftId = await this.repo.create(
           tx,
           current.enrollment_id,
@@ -113,10 +153,22 @@ export class PlansService {
           current.revision + 1,
           current.goal,
         );
-        await this.repo.replaceItems(tx, draftId, items);
+        await this.repo.replaceItems(tx, draftId, adapted.items);
+        await this.repo.recordAdaptation(tx, {
+          planId: draftId,
+          sourcePlanId: id,
+          mode: input.mode,
+          shiftDays: adapted.shiftDays,
+          focusSkill: adapted.focusSkill,
+          reason: input.reason,
+          createdBy: actor.id,
+          createdAt: now,
+        });
         await appendAudit(tx, actor, 'learning_plan.adapted', 'learning_plan', draftId, {
           source_plan_id: id,
-          shift_days: input.shift_days,
+          mode: input.mode,
+          shift_days: adapted.shiftDays,
+          ...(adapted.focusSkill ? { focus_skill: adapted.focusSkill } : {}),
           reason: input.reason,
           version: 1,
           revision: current.revision + 1,
@@ -137,11 +189,21 @@ export class PlansService {
       input,
       async (tx) => {
         const prior = required(await this.repo.find(tx, id));
-        await enrollmentFor(tx, actor, prior.enrollment_id, 'mentor', true);
+        const enrollment = await enrollmentFor(tx, actor, prior.enrollment_id, 'mentor', true);
+        if (enrollment.status === 'closed') throw new AppError(409, 'INVALID_STATE');
         const current = required(await this.repo.find(tx, id, true));
         checkVersion(current.version, input.version);
         if (current.status !== 'draft') throw new AppError(409, 'INVALID_STATE');
-        const retired = await this.repo.publish(tx, id, current.enrollment_id, this.clock.now());
+        const [published] = await this.repo.list(tx, current.enrollment_id, 'published', false, 1);
+        if (published && published.revision > current.revision)
+          throw new AppError(409, 'VERSION_CONFLICT');
+        const retired = await this.repo.publish(
+          tx,
+          id,
+          current.enrollment_id,
+          actor.id,
+          this.clock.now(),
+        );
         for (const previous of retired)
           await appendAudit(tx, actor, 'learning_plan.retired', 'learning_plan', previous.id, {
             previous_version: previous.version - 1,

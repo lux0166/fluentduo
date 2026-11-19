@@ -83,6 +83,14 @@ export class UserRepository {
       displayName,
     ]);
   }
+  async hasOtherActiveAdmin(sql: SqlClient, userId: string): Promise<boolean> {
+    const other = await sql.query(
+      `SELECT 1 FROM user_roles r JOIN users u ON u.id=r.user_id
+       WHERE r.role='admin' AND u.status='active' AND u.id<>$1 LIMIT 1`,
+      [userId],
+    );
+    return other.rowCount === 1;
+  }
   async password(tx: SqlClient, userId: string, hash: string, mustChange: boolean): Promise<void> {
     await tx.query(
       'UPDATE users SET password_hash=$2,must_change_password=$3,version=version+1 WHERE id=$1',
@@ -97,7 +105,7 @@ export class UserRepository {
   ): Promise<SafeUser[]> {
     return (
       await this.db.query<SafeUser>(
-        `SELECT ${SAFE_COLUMNS.replace('u.created_at', 'u.created_at::text AS created_at')},${ROLES_COLUMN} FROM users u
+        `SELECT ${SAFE_COLUMNS.replace('u.created_at', `to_char(u.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at`)},${ROLES_COLUMN} FROM users u
       WHERE ($1::text IS NULL OR EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role=$1))
       AND ($2::text IS NULL OR u.status=$2)
       AND ($3::timestamptz IS NULL OR (u.created_at,u.id)<($3::timestamptz,$4::uuid))

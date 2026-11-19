@@ -1,0 +1,340 @@
+import { useEffect, useMemo, useState } from 'react';
+import { IconBook2, IconCheck, IconSparkles } from '@tabler/icons-react';
+import { useAction } from './api';
+import type { Output } from './api';
+import { errorMessage } from './copy';
+import { Empty, Notice } from './ui';
+
+type PracticeSession = Output<'/api/v1/ai-practice/sessions/{id}'>;
+type PracticeAttempt = PracticeSession['attempts'][number];
+type AttemptSubmitResponse = Output<'/api/v1/ai-practice/sessions/{id}/attempts', 'post', 201>;
+type OptionKey = 'A' | 'B' | 'C' | 'D';
+
+const DIFFICULTY_LABELS: Record<PracticeSession['difficulty_band'], string> = {
+  foundation: 'Nền tảng',
+  core: 'Trọng tâm',
+  stretch: 'Mở rộng',
+};
+
+function formatDeltaBadge(
+  delta: number | null,
+  unitLabel: string,
+): {
+  text: string;
+  tone: 'positive' | 'neutral' | 'negative';
+} | null {
+  if (delta === null) return null;
+  if (delta > 0) {
+    return { text: `+${delta} ${unitLabel} so với lượt trước`, tone: 'positive' };
+  }
+  if (delta < 0) {
+    return { text: `${delta} ${unitLabel} so với lượt trước`, tone: 'negative' };
+  }
+  return { text: `Giữ nguyên (${delta} ${unitLabel}) so với lượt trước`, tone: 'neutral' };
+}
+
+export function PracticeReadingWorkspace({
+  session,
+  onSessionUpdated,
+}: {
+  session: PracticeSession;
+  onSessionUpdated: (next: PracticeSession) => void;
+}) {
+  const prompt = session.prompt_payload?.skill === 'reading' ? session.prompt_payload : null;
+  const attempts = useMemo(
+    () => [...session.attempts].sort((a, b) => a.attempt_number - b.attempt_number),
+    [session.attempts],
+  );
+  const latestAttempt = attempts[attempts.length - 1];
+  const [viewedAttemptNum, setViewedAttemptNum] = useState<number | null>(
+    latestAttempt?.attempt_number ?? null,
+  );
+  const [answers, setAnswers] = useState<Record<string, OptionKey>>({});
+  const [localNotice, setLocalNotice] = useState('');
+
+  const submitAction = useAction();
+  const completeAction = useAction();
+
+  useEffect(() => {
+    setAnswers({});
+    setLocalNotice('');
+    setViewedAttemptNum(latestAttempt?.attempt_number ?? null);
+  }, [session.id]);
+
+  useEffect(() => {
+    if (latestAttempt) {
+      setViewedAttemptNum(latestAttempt.attempt_number);
+    }
+  }, [latestAttempt?.id]);
+
+  if (!prompt) {
+    return (
+      <Empty>
+        {session.status === 'queued'
+          ? 'Hệ thống đang tạo bài đọc và câu hỏi luyện tập…'
+          : 'Không tìm thấy nội dung bài đọc cho phiên này.'}
+      </Empty>
+    );
+  }
+
+  const viewedAttempt: PracticeAttempt | undefined =
+    attempts.find((a) => a.attempt_number === viewedAttemptNum) ?? latestAttempt;
+  const viewedFeedback =
+    viewedAttempt?.ai_feedback_payload?.kind === 'reading_feedback'
+      ? viewedAttempt.ai_feedback_payload
+      : null;
+
+  const hasSucceededAttempt = attempts.some((a) => a.status === 'succeeded');
+  const canSubmitAttempt =
+    (session.status === 'ready' || session.status === 'in_progress') && attempts.length < 3;
+  const canComplete = session.status === 'in_progress' && hasSucceededAttempt;
+
+  const answeredCount = prompt.questions.filter((q) => Boolean(answers[q.question_id])).length;
+  const allAnswered = prompt.questions.length > 0 && answeredCount === prompt.questions.length;
+
+  function handleSelect(questionId: string, key: OptionKey) {
+    setAnswers((prev) => ({ ...prev, [questionId]: key }));
+  }
+
+  function handleSubmit(event: React.FormEvent) {
+    event.preventDefault();
+    if (!prompt || !allAnswered || !canSubmitAttempt) return;
+    setLocalNotice('');
+    const payload = {
+      answers: prompt.questions.map((q) => ({
+        question_id: q.question_id,
+        selected_option: answers[q.question_id] as OptionKey,
+      })),
+    };
+    void submitAction.run(
+      async () => {
+        const res = await submitAction.send<AttemptSubmitResponse>(
+          `/ai-practice/sessions/${session.id}/attempts`,
+          {
+            method: 'POST',
+            body: payload,
+          },
+          true,
+        );
+        onSessionUpdated(res.session);
+        setViewedAttemptNum(res.attempt.attempt_number);
+        setLocalNotice(
+          res.session.status === 'completed'
+            ? 'Đã chấm xong và mở khóa đáp án chuẩn.'
+            : `Đã chấm lượt ${res.attempt.attempt_number}/3. Bạn có thể xem giải thích hoặc làm lại để cải thiện điểm.`,
+        );
+      },
+      (caught) => errorMessage(caught),
+    );
+  }
+
+  function handleComplete() {
+    if (!canComplete) return;
+    setLocalNotice('');
+    void completeAction.run(
+      async () => {
+        const updated = await completeAction.send<PracticeSession>(
+          `/ai-practice/sessions/${session.id}/complete`,
+          {
+            method: 'POST',
+            body: {},
+          },
+          true,
+        );
+        onSessionUpdated(updated);
+        setLocalNotice('Đã hoàn thành phiên luyện Đọc và hiển thị đáp án đầy đủ.');
+      },
+      (caught) => errorMessage(caught),
+    );
+  }
+
+  const deltaBadge = viewedFeedback
+    ? formatDeltaBadge(viewedFeedback.delta_from_previous, viewedFeedback.unit_label)
+    : null;
+
+  return (
+    <div className="practice-writing-layout" data-testid="practice-reading-workspace">
+      <div className="practice-workspace-header">
+        <div>
+          <p className="eyebrow">Luyện Đọc · {DIFFICULTY_LABELS[prompt.difficulty_band]}</p>
+          <h3>{prompt.passage_title}</h3>
+          <p className="muted">{prompt.instructions}</p>
+        </div>
+        <div className="practice-badge-row">
+          <span className="pill">{session.resolved_rubric.title}</span>
+          <span className="pill">Lượt {attempts.length}/3</span>
+          {session.status === 'completed' && <span className="pill positive">Đã hoàn thành</span>}
+        </div>
+      </div>
+
+      {localNotice && <Notice>{localNotice}</Notice>}
+      {submitAction.error && <Notice error>{submitAction.error}</Notice>}
+      {completeAction.error && <Notice error>{completeAction.error}</Notice>}
+
+      {attempts.length > 0 && (
+        <div className="practice-attempt-tabs" role="tablist" aria-label="Các lượt nộp bài Đọc">
+          {attempts.map((att) => (
+            <button
+              key={att.id}
+              type="button"
+              role="tab"
+              aria-selected={viewedAttempt?.attempt_number === att.attempt_number}
+              className={
+                'practice-attempt-tab' +
+                (viewedAttempt?.attempt_number === att.attempt_number ? ' active' : '')
+              }
+              onClick={() => setViewedAttemptNum(att.attempt_number)}
+            >
+              Lượt {att.attempt_number}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {viewedFeedback && (
+        <section className="ai-score-summary" aria-label="Kết quả lượt làm bài Đọc">
+          <div className="ai-score-highlight">
+            <strong>
+              {viewedFeedback.correct_count}/{viewedFeedback.total_questions} câu đúng
+            </strong>
+            <span>
+              ({viewedFeedback.score_percent}% · {viewedFeedback.rubric_score}{' '}
+              {viewedFeedback.unit_label})
+            </span>
+          </div>
+          {deltaBadge && (
+            <span className={`practice-delta-badge ${deltaBadge.tone}`}>{deltaBadge.text}</span>
+          )}
+          <p style={{ margin: 0, width: '100%' }}>{viewedFeedback.summary}</p>
+        </section>
+      )}
+
+      <div className="practice-reading-grid">
+        <article className="practice-passage-card" aria-label="Đoạn văn luyện đọc">
+          <div className="practice-badge-row">
+            <IconBook2 size={18} aria-hidden="true" />
+            <strong>{prompt.passage_title}</strong>
+          </div>
+          <p className="practice-passage-text">{prompt.passage_text}</p>
+        </article>
+
+        <form className="practice-question-list" onSubmit={handleSubmit}>
+          {prompt.questions.map((question, idx) => {
+            const selected = answers[question.question_id];
+            const resultForQuestion = viewedFeedback?.question_results.find(
+              (r) => r.question_id === question.question_id,
+            );
+            const revealedCorrectOption =
+              question.correct_option ?? resultForQuestion?.correct_option ?? null;
+
+            return (
+              <fieldset key={question.question_id} className="practice-question-card">
+                <legend>
+                  Câu {idx + 1}: {question.prompt}
+                </legend>
+                <div className="practice-options-stack">
+                  {question.options.map((opt) => {
+                    const isPickedInDraft = selected === opt.key;
+                    const isPickedInViewed = resultForQuestion?.selected_option === opt.key;
+                    const isCorrectOption = revealedCorrectOption === opt.key;
+                    const isWrongPick =
+                      resultForQuestion && isPickedInViewed && !resultForQuestion.is_correct;
+                    const isRightPick =
+                      (resultForQuestion && isPickedInViewed && resultForQuestion.is_correct) ||
+                      isCorrectOption;
+
+                    const stateClass = isRightPick
+                      ? ' correct'
+                      : isWrongPick
+                        ? ' incorrect'
+                        : isPickedInDraft
+                          ? ' selected'
+                          : '';
+
+                    return (
+                      <label key={opt.key} className={`practice-option-label${stateClass}`}>
+                        <input
+                          type="radio"
+                          name={`reading-${session.id}-${question.question_id}`}
+                          value={opt.key}
+                          checked={isPickedInDraft}
+                          disabled={!canSubmitAttempt || submitAction.busy}
+                          onChange={() => handleSelect(question.question_id, opt.key)}
+                        />
+                        <span>
+                          <strong>{opt.key}.</strong> {opt.text}
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
+
+                {resultForQuestion && (
+                  <div className="practice-question-explanation">
+                    <div className="practice-badge-row" style={{ marginBottom: 4 }}>
+                      <span
+                        className={'pill ' + (resultForQuestion.is_correct ? 'positive' : 'danger')}
+                      >
+                        {resultForQuestion.is_correct
+                          ? `Lượt ${viewedAttempt?.attempt_number}: Đúng (${resultForQuestion.selected_option})`
+                          : `Lượt ${viewedAttempt?.attempt_number}: Chưa đúng (đã chọn ${resultForQuestion.selected_option})`}
+                      </span>
+                      {revealedCorrectOption && (
+                        <span className="pill positive">Đáp án: {revealedCorrectOption}</span>
+                      )}
+                    </div>
+                    <p style={{ margin: 0 }}>{resultForQuestion.explanation}</p>
+                  </div>
+                )}
+
+                {!resultForQuestion && revealedCorrectOption && question.explanation && (
+                  <div className="practice-question-explanation">
+                    <span className="pill positive" style={{ marginBottom: 4 }}>
+                      Đáp án: {revealedCorrectOption}
+                    </span>
+                    <p style={{ margin: 0 }}>{question.explanation}</p>
+                  </div>
+                )}
+              </fieldset>
+            );
+          })}
+
+          <div className="form-actions">
+            {canSubmitAttempt ? (
+              <button
+                type="submit"
+                className="button primary"
+                disabled={!allAnswered || submitAction.busy}
+              >
+                <IconSparkles size={18} aria-hidden="true" />
+                <span>
+                  {submitAction.busy
+                    ? 'Đang chấm bài…'
+                    : `Nộp bài Đọc (lượt ${attempts.length + 1}/3 · ${answeredCount}/${prompt.questions.length} câu)`}
+                </span>
+              </button>
+            ) : (
+              <span className="muted">
+                {session.status === 'completed'
+                  ? 'Phiên luyện Đọc đã hoàn thành.'
+                  : 'Bạn đã dùng hết 3 lượt làm bài trong phiên này.'}
+              </span>
+            )}
+
+            {canComplete && (
+              <button
+                type="button"
+                className="button secondary"
+                disabled={completeAction.busy}
+                onClick={handleComplete}
+              >
+                <IconCheck size={18} aria-hidden="true" />
+                <span>{completeAction.busy ? 'Đang hoàn tất…' : 'Hoàn thành & xem đáp án'}</span>
+              </button>
+            )}
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}

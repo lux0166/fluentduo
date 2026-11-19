@@ -3,9 +3,14 @@ import type { z } from 'zod';
 import type { Actor } from '../../shared/authorization/actor';
 import { isAdmin, requireRole } from '../../shared/authorization/actor';
 import { Database } from '../../shared/database/database';
+import { AppError, checkVersion } from '../../shared/errors/app-error';
+import { Idempotency } from '../../shared/idempotency/idempotency';
+import { appendAudit } from '../audit/audit.public';
+import { enrollmentFor } from './academics.public';
 import { AcademicsRepository } from './academics.repository';
 import type {
   courseInput,
+  coursePatch,
   courseQuery,
   enrollmentInput,
   enrollmentPatch,
@@ -18,17 +23,52 @@ export class AcademicsService {
   constructor(
     @Inject(Database) private readonly db: Database,
     @Inject(AcademicsRepository) private readonly repo: AcademicsRepository,
+    @Inject(Idempotency) private readonly idem?: Idempotency,
   ) {}
-  createCourse(actor: Actor, input: z.infer<typeof courseInput>) {
+  async createCourse(actor: Actor, input: z.input<typeof courseInput>) {
     requireRole(actor, 'admin');
     return this.db.transaction((tx) => this.repo.createCourse(tx, actor, input));
+  }
+  patchCourse(actor: Actor, id: string, input: z.infer<typeof coursePatch>) {
+    requireRole(actor, 'admin');
+    return this.db.transaction(async (tx) => {
+      const row = await this.repo.course(tx, id, true);
+      checkVersion(row.version, input.version);
+      const updated = await this.repo.updateCourse(tx, id, input);
+      await appendAudit(tx, actor, 'course.updated', 'course', id, {
+        reason: input.reason,
+        version: updated.version,
+      });
+      return updated;
+    });
   }
   courses(input: z.infer<typeof courseQuery>) {
     return this.repo.courses(input);
   }
-  createEnrollment(actor: Actor, input: z.infer<typeof enrollmentInput>) {
+  async createEnrollment(actor: Actor, input: z.infer<typeof enrollmentInput>) {
     requireRole(actor, 'admin');
+    if (input.student_id === input.mentor_id) throw new AppError(422, 'SELF_MENTORING_NOT_ALLOWED');
     return this.db.transaction((tx) => this.repo.createEnrollment(tx, actor, input));
+  }
+  async createEnrollmentIdempotent(
+    actor: Actor,
+    input: z.infer<typeof enrollmentInput>,
+    key: unknown,
+  ) {
+    requireRole(actor, 'admin');
+    if (!this.idem) throw new Error('Idempotency provider is required');
+    return this.idem.execute(
+      actor,
+      'POST /enrollments',
+      key,
+      input,
+      async (tx) => {
+        if (input.student_id === input.mentor_id)
+          throw new AppError(422, 'SELF_MENTORING_NOT_ALLOWED');
+        return { status: 201, body: await this.repo.createEnrollment(tx, actor, input) };
+      },
+      () => requireRole(actor, 'admin'),
+    );
   }
   async enrollments(actor: Actor, input: z.infer<typeof enrollmentQuery>) {
     const page = await this.repo.enrollments(actor, input);
@@ -45,7 +85,21 @@ export class AcademicsService {
   }
   patchEnrollment(actor: Actor, id: string, input: z.infer<typeof enrollmentPatch>) {
     requireRole(actor, 'admin');
-    return this.db.transaction((tx) => this.repo.patchEnrollment(tx, actor, id, input));
+    return this.db.transaction(async (tx) => {
+      const row = await enrollmentFor(tx, actor, id, 'read', true);
+      checkVersion(row.version, input.version);
+      if (input.status === 'closed' && (await this.repo.hasOutstandingLessons(tx, id)))
+        throw new AppError(409, 'ACTIVE_LESSONS');
+      if (input.mentor_id && input.mentor_id === row.student_id)
+        throw new AppError(422, 'SELF_MENTORING_NOT_ALLOWED');
+      if (input.mentor_id && !(await this.repo.isActiveTeacher(tx, input.mentor_id)))
+        throw new AppError(404, 'NOT_FOUND');
+      const updated = await this.repo.updateEnrollment(tx, id, input);
+      await appendAudit(tx, actor, 'enrollment.updated', 'enrollment', id, {
+        reason: input.reason,
+      });
+      return updated;
+    });
   }
   student(actor: Actor, id: string) {
     return this.repo.student(this.db, actor, id);

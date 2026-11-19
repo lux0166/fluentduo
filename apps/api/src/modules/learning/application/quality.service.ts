@@ -6,10 +6,12 @@ import { Clock } from '../../../shared/clock/clock';
 import { AppError, required } from '../../../shared/errors/app-error';
 import { lessonFor } from '../../scheduling/scheduling.public';
 import { appendAudit } from '../../audit/audit.public';
+import { sendLowFitAlerts } from '../../notifications/notifications.public';
 import { QualityRepository } from '../infrastructure/quality.repository';
 import type { FeedbackInput, QualityQuery } from '../presentation/quality.contract';
 const DAY_MS = 24 * 60 * 60 * 1000;
 const FEEDBACK_WINDOW_DAYS = 30;
+const FEEDBACK_WINDOW_MS = FEEDBACK_WINDOW_DAYS * DAY_MS;
 const MAX_REPORT_WINDOW_DAYS = 90;
 const MINIMUM_FEEDBACK_COUNT = 3;
 @Injectable()
@@ -22,7 +24,8 @@ export class QualityService {
   async getFeedback(actor: Actor, lessonId: string) {
     requireRole(actor, 'admin', 'student');
     return this.db.transaction(async (tx) => {
-      const lesson = await lessonFor(tx, actor, lessonId, 'read', true);
+      await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+      const lesson = await lessonFor(tx, actor, lessonId, 'read', false);
       if (!isAdmin(actor) && actor.id !== lesson.student_id) throw new AppError(404, 'NOT_FOUND');
       return required(await this.repo.feedback(tx, lessonId));
     });
@@ -32,12 +35,16 @@ export class QualityService {
     return this.db.transaction(async (tx) => {
       const lesson = await lessonFor(tx, actor, lessonId, 'read', true);
       if (actor.id !== lesson.student_id) throw new AppError(404, 'NOT_FOUND');
-      const now = this.clock.now();
       if (lesson.status !== 'completed' || lesson.ended_at === null)
         throw new AppError(409, 'LESSON_NOT_COMPLETED');
+      if (lesson.student_id === lesson.teacher_id)
+        throw new AppError(409, 'SELF_FEEDBACK_NOT_ALLOWED');
+      if (!(await this.repo.teacherExists(tx, lesson.teacher_id, 'FOR SHARE')))
+        throw new AppError(404, 'NOT_FOUND');
+      const now = this.clock.now();
       if (
         now.getTime() < lesson.ended_at.getTime() ||
-        now.getTime() - lesson.ended_at.getTime() > FEEDBACK_WINDOW_DAYS * DAY_MS
+        now.getTime() - lesson.ended_at.getTime() > FEEDBACK_WINDOW_MS
       )
         throw new AppError(409, 'FEEDBACK_WINDOW_CLOSED');
       if (await this.repo.feedback(tx, lessonId))
@@ -52,36 +59,67 @@ export class QualityService {
           now,
         ),
       );
+      if (input.content_fit <= 2) await sendLowFitAlerts(tx, lesson, input.content_fit, now);
       await appendAudit(tx, actor, 'lesson.feedback_submitted', 'lesson', lessonId, {});
       return feedback;
     });
   }
   async report(actor: Actor, input: QualityQuery) {
     requireRole(actor, 'admin', 'teacher');
-    if (!isAdmin(actor) && actor.id !== input.teacher_id) throw new AppError(404, 'NOT_FOUND');
+    const admin = isAdmin(actor);
+    if (!admin && actor.id !== input.teacher_id) throw new AppError(404, 'NOT_FOUND');
     const from = new Date(input.from).getTime(),
       to = new Date(input.to).getTime();
     if (to <= from || to - from > MAX_REPORT_WINDOW_DAYS * DAY_MS)
       throw new AppError(422, 'INVALID_REPORT_WINDOW');
-    if (!(await this.repo.teacherExists(this.db, input.teacher_id)))
-      throw new AppError(404, 'NOT_FOUND');
     const now = this.clock.now();
-    const totals = required(
-      await this.repo.totals(this.db, input.teacher_id, input.from, input.to, now),
-    );
+    const fromIso = new Date(from).toISOString();
+    const toIso = new Date(to).toISOString();
+    const cutoff = admin ? now : new Date(to + FEEDBACK_WINDOW_MS);
+    if (!admin) {
+      const nextMonth = new Date(from);
+      if (nextMonth.getUTCDate() !== 1 || from % DAY_MS !== 0)
+        throw new AppError(422, 'INVALID_REPORT_WINDOW');
+      nextMonth.setUTCMonth(nextMonth.getUTCMonth() + 1);
+      if (nextMonth.getTime() !== to) throw new AppError(422, 'INVALID_REPORT_WINDOW');
+      if (now <= cutoff) throw new AppError(409, 'REPORT_NOT_FINAL');
+    }
+    const totals = await this.db.transaction(async (tx) => {
+      // Drain feedback submissions that took their timestamp before the cutoff.
+      if (
+        !(await this.repo.teacherExists(
+          tx,
+          input.teacher_id,
+          admin ? undefined : 'FOR NO KEY UPDATE',
+        ))
+      )
+        throw new AppError(404, 'NOT_FOUND');
+      return required(
+        await this.repo.totals(
+          tx,
+          input.teacher_id,
+          admin ? input.from : fromIso,
+          admin ? input.to : toIso,
+          now,
+          cutoff,
+        ),
+      );
+    });
     const { completed, no_show, cancelled, pending_overdue, feedback_count } = totals;
     const resolved = completed + no_show + cancelled;
-    const insufficient = feedback_count < MINIMUM_FEEDBACK_COUNT;
+    const insufficient =
+      (admin ? feedback_count : totals.feedback_students) < MINIMUM_FEEDBACK_COUNT;
+    const showFeedbackCount = admin || !insufficient;
     return {
       teacher_id: input.teacher_id,
-      from: new Date(from).toISOString(),
-      to: new Date(to).toISOString(),
+      from: fromIso,
+      to: toIso,
       as_of: now,
       minimum_feedback_count: MINIMUM_FEEDBACK_COUNT,
       lessons: { completed, no_show, cancelled, pending_overdue },
       completion_rate: resolved ? completed / resolved : null,
-      feedback_count,
-      feedback_rate: completed ? feedback_count / completed : null,
+      feedback_count: showFeedbackCount ? feedback_count : null,
+      feedback_rate: showFeedbackCount && completed ? feedback_count / completed : null,
       average_satisfaction: insufficient ? null : totals.average_satisfaction,
       average_content_fit: insufficient ? null : totals.average_content_fit,
       insufficient_data: insufficient,

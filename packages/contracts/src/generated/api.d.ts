@@ -175,6 +175,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/courses/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["AcademicsController_patchCourse"];
+        trace?: never;
+    };
     "/api/v1/enrollments": {
         parameters: {
             query?: never;
@@ -303,7 +319,39 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/teacher-availabilities": {
+    "/api/v1/payment-orders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PaymentOrdersController_list"];
+        put?: never;
+        post: operations["PaymentOrdersController_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/payment-orders/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PaymentOrdersController_detail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/payment-orders/{id}/cancellations": {
         parameters: {
             query?: never;
             header?: never;
@@ -311,6 +359,214 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
+        put?: never;
+        post: operations["PaymentOrdersController_cancel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/billing/webhooks/{provider}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["WebhookReconciliationController_receive"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/billing/webhook-events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["WebhookReconciliationController_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/billing/webhook-events/{id}/resolutions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["WebhookReconciliationController_resolve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/payment-records/{id}/lot-verifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["WebhookReconciliationController_verifyLot"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/enrollments/{id}/credit-lots": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["RefundsController_creditLots"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/enrollments/{id}/refund-quote": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["RefundsController_quote"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/refund-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["RefundsController_list"];
+        put?: never;
+        post: operations["RefundsController_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/refund-requests/{id}/cancellations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["RefundsController_cancel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/refund-requests/{id}/approvals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["RefundsController_approve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/refund-requests/{id}/uncertain-transfers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["RefundsController_uncertainTransfer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/refund-requests/{id}/rejections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["RefundsController_reject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/refund-requests/{id}/settlements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["RefundsController_settle"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teacher-availabilities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["SchedulingController_availabilitiesList"];
         put?: never;
         post: operations["SchedulingController_create"];
         delete?: never;
@@ -326,7 +582,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        get: operations["SchedulingController_availabilityDetail"];
         put?: never;
         post?: never;
         delete: operations["SchedulingController_remove"];
@@ -429,6 +685,246 @@ export interface paths {
         options?: never;
         head?: never;
         patch: operations["SchedulingController_meeting"];
+        trace?: never;
+    };
+    "/api/v1/lessons/{id}/reschedules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["SchedulingController_reschedule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lesson-series/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["SchedulingController_previewSeries"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lesson-series": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["SchedulingController_bookSeries"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/assignments/{id}/submission-attempts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["LearningCyclesController_attempts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/submission-attempts/{id}/reviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["LearningCyclesController_reviews"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/submissions/{id}/revision-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["LearningCyclesController_revisions"];
+        put?: never;
+        post: operations["LearningCyclesController_request"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/submission-revision-requests/{id}/cancellations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["LearningCyclesController_cancelRevision"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/enrollments/{id}/reassessment-checkpoints": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["LearningCyclesController_listCheckpoints"];
+        put?: never;
+        post: operations["LearningCyclesController_createCheckpoint"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reassessment-checkpoints": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["LearningCyclesController_due"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reassessment-checkpoints/{id}/completions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["LearningCyclesController_complete"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reassessment-checkpoints/{id}/cancellations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["LearningCyclesController_cancelCheckpoint"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lessons/{id}/learning-goals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GoalEvidenceController_lessonGoals"];
+        put: operations["GoalEvidenceController_putLesson"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/assignments/{id}/learning-goals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GoalEvidenceController_assignmentGoals"];
+        put: operations["GoalEvidenceController_putAssignment"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/learning-plan-items/{itemId}/evidence": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GoalEvidenceController_evidence"];
+        put?: never;
+        post: operations["GoalEvidenceController_record"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lessons/{id}/agenda": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["AgendaController_get"];
+        put: operations["AgendaController_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/lessons/{id}/notes": {
@@ -710,9 +1206,234 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** @description Admins can request custom ranges up to 90 days. Teachers can request their own UTC calendar month more than 30 days after it ends. Feedback statistics are hidden from teachers until the finalized month has feedback from at least three distinct students. */
         get: operations["QualityController_report"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/enrollments/{id}/teaching-context": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["TeachingContextController_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rubrics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["RubricsController_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai-jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["AiController_list"];
+        put?: never;
+        post: operations["AiController_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai-jobs/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["AiController_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai-jobs/{id}/decisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["AiController_decide"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai-practice/recommendations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["AiPracticeController_recommendations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai-practice/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["AiPracticeController_listSessions"];
+        put?: never;
+        post: operations["AiPracticeController_createSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai-practice/sessions/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["AiPracticeController_getSession"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai-practice/sessions/{id}/audio": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["AiPracticeController_getSessionAudio"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai-practice/sessions/{id}/attempts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["AiPracticeController_submitAttempt"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai-practice/sessions/{id}/attempts/audio": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["AiPracticeController_submitAudioAttempt"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai-practice/sessions/{id}/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["AiPracticeController_completeSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai-practice/review-cards": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["AiPracticeController_listReviewCards"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai-practice/review-cards/{id}/reviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["AiPracticeController_reviewCard"];
         delete?: never;
         options?: never;
         head?: never;
@@ -783,6 +1504,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admissions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["AdmissionsController_list"];
+        put?: never;
+        post: operations["AdmissionsController_submit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admissions/{id}/decisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["AdmissionsController_decide"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -795,6 +1548,11 @@ export interface components {
             instance: string;
             /** Format: uuid */
             trace_id: string;
+            errors?: {
+                path: (string | number)[];
+                /** @enum {string} */
+                code: "INVALID_TYPE" | "TOO_SMALL" | "TOO_BIG" | "INVALID_FORMAT" | "INVALID_VALUE" | "INVALID_INPUT";
+            }[];
         };
     };
     responses: {
@@ -1292,6 +2050,8 @@ export interface operations {
                             title: string;
                             package_units: number;
                             price_vnd: number;
+                            /** @enum {string} */
+                            onboarding_policy: "flexible" | "diagnostic_required";
                             active: boolean;
                             version: number;
                             /** Format: date-time */
@@ -1329,6 +2089,11 @@ export interface operations {
                     title: string;
                     package_units: number;
                     price_vnd: number;
+                    /**
+                     * @default flexible
+                     * @enum {string}
+                     */
+                    onboarding_policy?: "flexible" | "diagnostic_required";
                 };
             };
         };
@@ -1345,6 +2110,62 @@ export interface operations {
                         title: string;
                         package_units: number;
                         price_vnd: number;
+                        /** @enum {string} */
+                        onboarding_policy: "flexible" | "diagnostic_required";
+                        active: boolean;
+                        version: number;
+                        /** Format: date-time */
+                        created_at: string;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    AcademicsController_patchCourse: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    onboarding_policy?: "flexible" | "diagnostic_required";
+                    active?: boolean;
+                    version: number;
+                    reason: string;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        code: string;
+                        title: string;
+                        package_units: number;
+                        price_vnd: number;
+                        /** @enum {string} */
+                        onboarding_policy: "flexible" | "diagnostic_required";
                         active: boolean;
                         version: number;
                         /** Format: date-time */
@@ -1397,6 +2218,10 @@ export interface operations {
                             package_units_snapshot: number;
                             agreed_price_vnd?: number;
                             /** @enum {string} */
+                            onboarding_policy_snapshot: "flexible" | "diagnostic_required";
+                            /** @enum {string} */
+                            onboarding_status: "not_applicable" | "awaiting_diagnostic" | "awaiting_plan" | "ready";
+                            /** @enum {string} */
                             status: "active" | "paused" | "closed";
                             version: number;
                             /** Format: date-time */
@@ -1422,6 +2247,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
+                "Idempotency-Key": string;
                 "X-CSRF-Token": string;
             };
             path?: never;
@@ -1436,6 +2262,8 @@ export interface operations {
                     mentor_id: string;
                     /** Format: uuid */
                     course_id: string;
+                    /** @enum {string} */
+                    onboarding_policy?: "flexible" | "diagnostic_required";
                 };
             };
         };
@@ -1457,6 +2285,10 @@ export interface operations {
                         course_title_snapshot: string;
                         package_units_snapshot: number;
                         agreed_price_vnd: number;
+                        /** @enum {string} */
+                        onboarding_policy_snapshot: "flexible" | "diagnostic_required";
+                        /** @enum {string} */
+                        onboarding_status: "not_applicable" | "awaiting_diagnostic" | "awaiting_plan" | "ready";
                         /** @enum {string} */
                         status: "active" | "paused" | "closed";
                         version: number;
@@ -1493,6 +2325,8 @@ export interface operations {
                     status?: "active" | "paused" | "closed";
                     /** Format: uuid */
                     mentor_id?: string;
+                    /** @enum {string} */
+                    onboarding_policy?: "flexible" | "diagnostic_required";
                     version: number;
                     reason: string;
                 };
@@ -1516,6 +2350,10 @@ export interface operations {
                         course_title_snapshot: string;
                         package_units_snapshot: number;
                         agreed_price_vnd: number;
+                        /** @enum {string} */
+                        onboarding_policy_snapshot: "flexible" | "diagnostic_required";
+                        /** @enum {string} */
+                        onboarding_status: "not_applicable" | "awaiting_diagnostic" | "awaiting_plan" | "ready";
                         /** @enum {string} */
                         status: "active" | "paused" | "closed";
                         version: number;
@@ -1722,8 +2560,8 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                "X-CSRF-Token": string;
                 "Idempotency-Key": string;
+                "X-CSRF-Token": string;
             };
             path?: never;
             cookie?: never;
@@ -1785,8 +2623,8 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                "X-CSRF-Token": string;
                 "Idempotency-Key": string;
+                "X-CSRF-Token": string;
             };
             path?: never;
             cookie?: never;
@@ -1848,6 +2686,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
+                "Idempotency-Key": string;
                 "X-CSRF-Token": string;
             };
             path?: never;
@@ -1932,7 +2771,7 @@ export interface operations {
                             /** Format: uuid */
                             payment_id: string | null;
                             /** @enum {string} */
-                            kind: "grant" | "reserve" | "release" | "consume";
+                            kind: "grant" | "reserve" | "release" | "consume" | "refund_hold" | "refund_release" | "refund_paid";
                             available_delta: number;
                             reserved_delta: number;
                             consumed_delta: number;
@@ -1945,6 +2784,1231 @@ export interface operations {
                             reserved: number;
                             consumed: number;
                         };
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    PaymentOrdersController_list: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string;
+                enrollment_id?: string;
+                status?: "pending" | "paid" | "expired" | "cancelled";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            enrollment_id: string;
+                            /** Format: uuid */
+                            created_by: string;
+                            provider: string;
+                            order_code: string;
+                            bank_bin: string;
+                            account_number: string;
+                            account_name: string;
+                            amount_vnd: number;
+                            credit_units: number;
+                            /** @enum {string} */
+                            status: "pending" | "paid" | "expired" | "cancelled";
+                            /** Format: uuid */
+                            payment_id: string | null;
+                            qr_payload: string;
+                            transfer_content: string;
+                            /** Format: date-time */
+                            expires_at: string;
+                            /** Format: date-time */
+                            paid_at: string | null;
+                            /** Format: date-time */
+                            cancelled_at: string | null;
+                            version: number;
+                            /** Format: date-time */
+                            created_at: string;
+                        }[];
+                        next_cursor: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    PaymentOrdersController_create: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    enrollment_id: string;
+                    credit_units: number;
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        enrollment_id: string;
+                        /** Format: uuid */
+                        created_by: string;
+                        provider: string;
+                        order_code: string;
+                        bank_bin: string;
+                        account_number: string;
+                        account_name: string;
+                        amount_vnd: number;
+                        credit_units: number;
+                        /** @enum {string} */
+                        status: "pending" | "paid" | "expired" | "cancelled";
+                        /** Format: uuid */
+                        payment_id: string | null;
+                        qr_payload: string;
+                        transfer_content: string;
+                        /** Format: date-time */
+                        expires_at: string;
+                        /** Format: date-time */
+                        paid_at: string | null;
+                        /** Format: date-time */
+                        cancelled_at: string | null;
+                        version: number;
+                        /** Format: date-time */
+                        created_at: string;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    PaymentOrdersController_detail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        enrollment_id: string;
+                        /** Format: uuid */
+                        created_by: string;
+                        provider: string;
+                        order_code: string;
+                        bank_bin: string;
+                        account_number: string;
+                        account_name: string;
+                        amount_vnd: number;
+                        credit_units: number;
+                        /** @enum {string} */
+                        status: "pending" | "paid" | "expired" | "cancelled";
+                        /** Format: uuid */
+                        payment_id: string | null;
+                        qr_payload: string;
+                        transfer_content: string;
+                        /** Format: date-time */
+                        expires_at: string;
+                        /** Format: date-time */
+                        paid_at: string | null;
+                        /** Format: date-time */
+                        cancelled_at: string | null;
+                        version: number;
+                        /** Format: date-time */
+                        created_at: string;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    PaymentOrdersController_cancel: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    version: number;
+                    reason: string;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        enrollment_id: string;
+                        /** Format: uuid */
+                        created_by: string;
+                        provider: string;
+                        order_code: string;
+                        bank_bin: string;
+                        account_number: string;
+                        account_name: string;
+                        amount_vnd: number;
+                        credit_units: number;
+                        /** @enum {string} */
+                        status: "pending" | "paid" | "expired" | "cancelled";
+                        /** Format: uuid */
+                        payment_id: string | null;
+                        qr_payload: string;
+                        transfer_content: string;
+                        /** Format: date-time */
+                        expires_at: string;
+                        /** Format: date-time */
+                        paid_at: string | null;
+                        /** Format: date-time */
+                        cancelled_at: string | null;
+                        version: number;
+                        /** Format: date-time */
+                        created_at: string;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    WebhookReconciliationController_receive: {
+        parameters: {
+            query?: never;
+            header: {
+                "x-webhook-signature": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    provider_tx_id: string;
+                    account_number: string;
+                    /** @enum {string} */
+                    transfer_direction: "in" | "out";
+                    currency: string;
+                    amount_vnd: number;
+                    /** @default  */
+                    transfer_content?: string;
+                    /** Format: date-time */
+                    occurred_at: string;
+                } & {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** @enum {string} */
+                        status: "received" | "matched" | "needs_review" | "reconciled" | "ignored";
+                        duplicate: boolean;
+                        /** Format: uuid */
+                        order_id: string | null;
+                        /** Format: uuid */
+                        payment_id: string | null;
+                        exception_code: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    WebhookReconciliationController_list: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string;
+                status?: "received" | "matched" | "needs_review" | "reconciled" | "ignored";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            /** Format: uuid */
+                            id: string;
+                            provider: string;
+                            account_number: string;
+                            provider_tx_id: string;
+                            amount_vnd: number;
+                            transfer_content: string;
+                            /** Format: date-time */
+                            occurred_at: string;
+                            /** @enum {string} */
+                            status: "received" | "matched" | "needs_review" | "reconciled" | "ignored";
+                            /** @enum {string} */
+                            verification_mode: "live_hmac" | "sandbox_fixture";
+                            exception_code: string | null;
+                            /** Format: uuid */
+                            order_id: string | null;
+                            /** Format: uuid */
+                            payment_id: string | null;
+                            /** Format: uuid */
+                            reconciled_by: string | null;
+                            /** Format: date-time */
+                            reconciled_at: string | null;
+                            reconciliation_note: string | null;
+                            version: number;
+                            /** Format: date-time */
+                            received_at: string;
+                        }[];
+                        next_cursor: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    WebhookReconciliationController_resolve: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    action: "reconcile" | "ignore";
+                    /** Format: uuid */
+                    order_id?: string;
+                    version: number;
+                    reason: string;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        provider: string;
+                        account_number: string;
+                        provider_tx_id: string;
+                        amount_vnd: number;
+                        transfer_content: string;
+                        /** Format: date-time */
+                        occurred_at: string;
+                        /** @enum {string} */
+                        status: "received" | "matched" | "needs_review" | "reconciled" | "ignored";
+                        /** @enum {string} */
+                        verification_mode: "live_hmac" | "sandbox_fixture";
+                        exception_code: string | null;
+                        /** Format: uuid */
+                        order_id: string | null;
+                        /** Format: uuid */
+                        payment_id: string | null;
+                        /** Format: uuid */
+                        reconciled_by: string | null;
+                        /** Format: date-time */
+                        reconciled_at: string | null;
+                        reconciliation_note: string | null;
+                        version: number;
+                        /** Format: date-time */
+                        received_at: string;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    WebhookReconciliationController_verifyLot: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    version: number;
+                    reason: string;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        payment_id: string;
+                        /** Format: uuid */
+                        enrollment_id: string;
+                        total_units: number;
+                        remaining_units: number;
+                        held_units: number;
+                        refunded_units: number;
+                        amount_vnd: number;
+                        /** @enum {string} */
+                        lot_source: "confirmed_payment" | "legacy_unreconciled";
+                        payment_reference: string;
+                        /** @enum {string} */
+                        payment_method: "cash" | "bank_transfer";
+                        /** @enum {string} */
+                        confirmation_source: "manual_admin" | "webhook_auto" | "reconcile_admin";
+                        payment_version: number;
+                        /** Format: date-time */
+                        created_at: string;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    RefundsController_creditLots: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        enrollment_id: string;
+                        legacy_blocked: boolean;
+                        blocking_payment_ids: string[];
+                        balance: {
+                            available: number;
+                            lesson_reserved: number;
+                            refund_held: number;
+                            consumed: number;
+                            refunded: number;
+                        };
+                        lots: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            payment_id: string;
+                            /** Format: uuid */
+                            enrollment_id: string;
+                            total_units: number;
+                            remaining_units: number;
+                            held_units: number;
+                            refunded_units: number;
+                            amount_vnd: number;
+                            /** @enum {string} */
+                            lot_source: "confirmed_payment" | "legacy_unreconciled";
+                            payment_reference: string;
+                            /** @enum {string} */
+                            payment_method: "cash" | "bank_transfer";
+                            /** @enum {string} */
+                            confirmation_source: "manual_admin" | "webhook_auto" | "reconcile_admin";
+                            payment_version: number;
+                            /** Format: date-time */
+                            created_at: string;
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    RefundsController_quote: {
+        parameters: {
+            query?: {
+                units?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        enrollment_id: string;
+                        requested_units: number;
+                        max_refundable_units: number;
+                        amount_vnd: number;
+                        legacy_blocked: boolean;
+                        blocking_payment_ids: string[];
+                        balance: {
+                            available: number;
+                            lesson_reserved: number;
+                            refund_held: number;
+                            consumed: number;
+                            refunded: number;
+                        };
+                        allocations: {
+                            /** Format: uuid */
+                            lot_id: string;
+                            /** Format: uuid */
+                            payment_id: string;
+                            units: number;
+                            amount_vnd: number;
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    RefundsController_list: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string;
+                enrollment_id?: string;
+                status?: "pending" | "approved" | "reconciliation_required" | "rejected" | "cancelled" | "paid";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            enrollment_id: string;
+                            /** Format: uuid */
+                            requested_by: string;
+                            units: number;
+                            amount_vnd: number;
+                            reason: string;
+                            /** @enum {string} */
+                            status: "pending" | "approved" | "reconciliation_required" | "rejected" | "cancelled" | "paid";
+                            /** Format: uuid */
+                            reviewed_by: string | null;
+                            /** Format: date-time */
+                            reviewed_at: string | null;
+                            review_note: string | null;
+                            /** Format: uuid */
+                            paid_by: string | null;
+                            /** Format: date-time */
+                            paid_at: string | null;
+                            payout_reference: string | null;
+                            version: number;
+                            /** Format: date-time */
+                            created_at: string;
+                            allocations: {
+                                /** Format: uuid */
+                                lot_id: string;
+                                /** Format: uuid */
+                                payment_id: string;
+                                units: number;
+                                amount_vnd: number;
+                            }[];
+                        }[];
+                        next_cursor: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    RefundsController_create: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    enrollment_id: string;
+                    units: number;
+                    reason: string;
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        enrollment_id: string;
+                        /** Format: uuid */
+                        requested_by: string;
+                        units: number;
+                        amount_vnd: number;
+                        reason: string;
+                        /** @enum {string} */
+                        status: "pending" | "approved" | "reconciliation_required" | "rejected" | "cancelled" | "paid";
+                        /** Format: uuid */
+                        reviewed_by: string | null;
+                        /** Format: date-time */
+                        reviewed_at: string | null;
+                        review_note: string | null;
+                        /** Format: uuid */
+                        paid_by: string | null;
+                        /** Format: date-time */
+                        paid_at: string | null;
+                        payout_reference: string | null;
+                        version: number;
+                        /** Format: date-time */
+                        created_at: string;
+                        allocations: {
+                            /** Format: uuid */
+                            lot_id: string;
+                            /** Format: uuid */
+                            payment_id: string;
+                            units: number;
+                            amount_vnd: number;
+                        }[];
+                        balance: {
+                            available: number;
+                            lesson_reserved: number;
+                            refund_held: number;
+                            consumed: number;
+                            refunded: number;
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    RefundsController_cancel: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    version: number;
+                    reason: string;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        enrollment_id: string;
+                        /** Format: uuid */
+                        requested_by: string;
+                        units: number;
+                        amount_vnd: number;
+                        reason: string;
+                        /** @enum {string} */
+                        status: "pending" | "approved" | "reconciliation_required" | "rejected" | "cancelled" | "paid";
+                        /** Format: uuid */
+                        reviewed_by: string | null;
+                        /** Format: date-time */
+                        reviewed_at: string | null;
+                        review_note: string | null;
+                        /** Format: uuid */
+                        paid_by: string | null;
+                        /** Format: date-time */
+                        paid_at: string | null;
+                        payout_reference: string | null;
+                        version: number;
+                        /** Format: date-time */
+                        created_at: string;
+                        allocations: {
+                            /** Format: uuid */
+                            lot_id: string;
+                            /** Format: uuid */
+                            payment_id: string;
+                            units: number;
+                            amount_vnd: number;
+                        }[];
+                        balance: {
+                            available: number;
+                            lesson_reserved: number;
+                            refund_held: number;
+                            consumed: number;
+                            refunded: number;
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    RefundsController_approve: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    version: number;
+                    reason: string;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        enrollment_id: string;
+                        /** Format: uuid */
+                        requested_by: string;
+                        units: number;
+                        amount_vnd: number;
+                        reason: string;
+                        /** @enum {string} */
+                        status: "pending" | "approved" | "reconciliation_required" | "rejected" | "cancelled" | "paid";
+                        /** Format: uuid */
+                        reviewed_by: string | null;
+                        /** Format: date-time */
+                        reviewed_at: string | null;
+                        review_note: string | null;
+                        /** Format: uuid */
+                        paid_by: string | null;
+                        /** Format: date-time */
+                        paid_at: string | null;
+                        payout_reference: string | null;
+                        version: number;
+                        /** Format: date-time */
+                        created_at: string;
+                        allocations: {
+                            /** Format: uuid */
+                            lot_id: string;
+                            /** Format: uuid */
+                            payment_id: string;
+                            units: number;
+                            amount_vnd: number;
+                        }[];
+                        balance: {
+                            available: number;
+                            lesson_reserved: number;
+                            refund_held: number;
+                            consumed: number;
+                            refunded: number;
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    RefundsController_uncertainTransfer: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    version: number;
+                    reason: string;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        enrollment_id: string;
+                        /** Format: uuid */
+                        requested_by: string;
+                        units: number;
+                        amount_vnd: number;
+                        reason: string;
+                        /** @enum {string} */
+                        status: "pending" | "approved" | "reconciliation_required" | "rejected" | "cancelled" | "paid";
+                        /** Format: uuid */
+                        reviewed_by: string | null;
+                        /** Format: date-time */
+                        reviewed_at: string | null;
+                        review_note: string | null;
+                        /** Format: uuid */
+                        paid_by: string | null;
+                        /** Format: date-time */
+                        paid_at: string | null;
+                        payout_reference: string | null;
+                        version: number;
+                        /** Format: date-time */
+                        created_at: string;
+                        allocations: {
+                            /** Format: uuid */
+                            lot_id: string;
+                            /** Format: uuid */
+                            payment_id: string;
+                            units: number;
+                            amount_vnd: number;
+                        }[];
+                        balance: {
+                            available: number;
+                            lesson_reserved: number;
+                            refund_held: number;
+                            consumed: number;
+                            refunded: number;
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    RefundsController_reject: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    version: number;
+                    reason: string;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        enrollment_id: string;
+                        /** Format: uuid */
+                        requested_by: string;
+                        units: number;
+                        amount_vnd: number;
+                        reason: string;
+                        /** @enum {string} */
+                        status: "pending" | "approved" | "reconciliation_required" | "rejected" | "cancelled" | "paid";
+                        /** Format: uuid */
+                        reviewed_by: string | null;
+                        /** Format: date-time */
+                        reviewed_at: string | null;
+                        review_note: string | null;
+                        /** Format: uuid */
+                        paid_by: string | null;
+                        /** Format: date-time */
+                        paid_at: string | null;
+                        payout_reference: string | null;
+                        version: number;
+                        /** Format: date-time */
+                        created_at: string;
+                        allocations: {
+                            /** Format: uuid */
+                            lot_id: string;
+                            /** Format: uuid */
+                            payment_id: string;
+                            units: number;
+                            amount_vnd: number;
+                        }[];
+                        balance: {
+                            available: number;
+                            lesson_reserved: number;
+                            refund_held: number;
+                            consumed: number;
+                            refunded: number;
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    RefundsController_settle: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    version: number;
+                    payout_reference: string;
+                    reason: string;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        enrollment_id: string;
+                        /** Format: uuid */
+                        requested_by: string;
+                        units: number;
+                        amount_vnd: number;
+                        reason: string;
+                        /** @enum {string} */
+                        status: "pending" | "approved" | "reconciliation_required" | "rejected" | "cancelled" | "paid";
+                        /** Format: uuid */
+                        reviewed_by: string | null;
+                        /** Format: date-time */
+                        reviewed_at: string | null;
+                        review_note: string | null;
+                        /** Format: uuid */
+                        paid_by: string | null;
+                        /** Format: date-time */
+                        paid_at: string | null;
+                        payout_reference: string | null;
+                        version: number;
+                        /** Format: date-time */
+                        created_at: string;
+                        allocations: {
+                            /** Format: uuid */
+                            lot_id: string;
+                            /** Format: uuid */
+                            payment_id: string;
+                            units: number;
+                            amount_vnd: number;
+                        }[];
+                        balance: {
+                            available: number;
+                            lesson_reserved: number;
+                            refund_held: number;
+                            consumed: number;
+                            refunded: number;
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    SchedulingController_availabilitiesList: {
+        parameters: {
+            query: {
+                limit?: number;
+                cursor?: string;
+                teacher_id?: string;
+                from: string;
+                to: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            teacher_id: string;
+                            /** Format: date-time */
+                            starts_at: string;
+                            /** Format: date-time */
+                            ends_at: string;
+                            version: number;
+                        }[];
+                        next_cursor: string | null;
                     };
                 };
             };
@@ -1983,6 +4047,45 @@ export interface operations {
         };
         responses: {
             201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        teacher_id: string;
+                        /** Format: date-time */
+                        starts_at: string;
+                        /** Format: date-time */
+                        ends_at: string;
+                        version: number;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    SchedulingController_availabilityDetail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2178,6 +4281,8 @@ export interface operations {
                             ends_at: string;
                             /** @enum {string} */
                             status: "scheduled" | "completed" | "no_show" | "cancelled";
+                            /** @enum {string} */
+                            lesson_kind: "diagnostic" | "regular";
                             /** Format: uri */
                             meeting_url: string | null;
                             /** @enum {string|null} */
@@ -2190,6 +4295,11 @@ export interface operations {
                             version: number;
                             /** Format: date-time */
                             created_at: string;
+                            /** Format: uuid */
+                            rescheduled_from_id: string | null;
+                            reschedule_count: number;
+                            /** Format: uuid */
+                            series_id: string | null;
                         }[];
                         next_cursor: string | null;
                     };
@@ -2211,8 +4321,8 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                "X-CSRF-Token": string;
                 "Idempotency-Key": string;
+                "X-CSRF-Token": string;
             };
             path?: never;
             cookie?: never;
@@ -2252,6 +4362,8 @@ export interface operations {
                         ends_at: string;
                         /** @enum {string} */
                         status: "scheduled" | "completed" | "no_show" | "cancelled";
+                        /** @enum {string} */
+                        lesson_kind: "diagnostic" | "regular";
                         /** Format: uri */
                         meeting_url: string | null;
                         /** @enum {string|null} */
@@ -2264,6 +4376,11 @@ export interface operations {
                         version: number;
                         /** Format: date-time */
                         created_at: string;
+                        /** Format: uuid */
+                        rescheduled_from_id: string | null;
+                        reschedule_count: number;
+                        /** Format: uuid */
+                        series_id: string | null;
                         credits: {
                             available: number;
                             reserved: number;
@@ -2315,6 +4432,8 @@ export interface operations {
                         ends_at: string;
                         /** @enum {string} */
                         status: "scheduled" | "completed" | "no_show" | "cancelled";
+                        /** @enum {string} */
+                        lesson_kind: "diagnostic" | "regular";
                         /** Format: uri */
                         meeting_url: string | null;
                         /** @enum {string|null} */
@@ -2327,6 +4446,11 @@ export interface operations {
                         version: number;
                         /** Format: date-time */
                         created_at: string;
+                        /** Format: uuid */
+                        rescheduled_from_id: string | null;
+                        reschedule_count: number;
+                        /** Format: uuid */
+                        series_id: string | null;
                     };
                 };
             };
@@ -2346,8 +4470,8 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                "X-CSRF-Token": string;
                 "Idempotency-Key": string;
+                "X-CSRF-Token": string;
             };
             path?: never;
             cookie?: never;
@@ -2385,6 +4509,8 @@ export interface operations {
                         ends_at: string;
                         /** @enum {string} */
                         status: "scheduled" | "completed" | "no_show" | "cancelled";
+                        /** @enum {string} */
+                        lesson_kind: "diagnostic" | "regular";
                         /** Format: uri */
                         meeting_url: string | null;
                         /** @enum {string|null} */
@@ -2397,6 +4523,11 @@ export interface operations {
                         version: number;
                         /** Format: date-time */
                         created_at: string;
+                        /** Format: uuid */
+                        rescheduled_from_id: string | null;
+                        reschedule_count: number;
+                        /** Format: uuid */
+                        series_id: string | null;
                         credits: {
                             available: number;
                             reserved: number;
@@ -2421,8 +4552,8 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                "X-CSRF-Token": string;
                 "Idempotency-Key": string;
+                "X-CSRF-Token": string;
             };
             path?: never;
             cookie?: never;
@@ -2460,6 +4591,8 @@ export interface operations {
                         ends_at: string;
                         /** @enum {string} */
                         status: "scheduled" | "completed" | "no_show" | "cancelled";
+                        /** @enum {string} */
+                        lesson_kind: "diagnostic" | "regular";
                         /** Format: uri */
                         meeting_url: string | null;
                         /** @enum {string|null} */
@@ -2472,6 +4605,11 @@ export interface operations {
                         version: number;
                         /** Format: date-time */
                         created_at: string;
+                        /** Format: uuid */
+                        rescheduled_from_id: string | null;
+                        reschedule_count: number;
+                        /** Format: uuid */
+                        series_id: string | null;
                         credits: {
                             available: number;
                             reserved: number;
@@ -2533,6 +4671,8 @@ export interface operations {
                         ends_at: string;
                         /** @enum {string} */
                         status: "scheduled" | "completed" | "no_show" | "cancelled";
+                        /** @enum {string} */
+                        lesson_kind: "diagnostic" | "regular";
                         /** Format: uri */
                         meeting_url: string | null;
                         /** @enum {string|null} */
@@ -2545,6 +4685,2013 @@ export interface operations {
                         version: number;
                         /** Format: date-time */
                         created_at: string;
+                        /** Format: uuid */
+                        rescheduled_from_id: string | null;
+                        reschedule_count: number;
+                        /** Format: uuid */
+                        series_id: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    SchedulingController_reschedule: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    availability_id: string;
+                    /** Format: date-time */
+                    starts_at: string;
+                    version: number;
+                    reason: string;
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        enrollment_id: string;
+                        /** Format: uuid */
+                        student_id: string;
+                        /** Format: uuid */
+                        teacher_id: string;
+                        /** Format: uuid */
+                        availability_id: string;
+                        /** Format: date-time */
+                        starts_at: string;
+                        /** Format: date-time */
+                        ends_at: string;
+                        /** @enum {string} */
+                        status: "scheduled" | "completed" | "no_show" | "cancelled";
+                        /** @enum {string} */
+                        lesson_kind: "diagnostic" | "regular";
+                        /** Format: uri */
+                        meeting_url: string | null;
+                        /** @enum {string|null} */
+                        cancellation_policy: "refundable" | "late" | null;
+                        cancellation_reason: string | null;
+                        /** Format: date-time */
+                        cancelled_at: string | null;
+                        /** Format: date-time */
+                        ended_at: string | null;
+                        version: number;
+                        /** Format: date-time */
+                        created_at: string;
+                        /** Format: uuid */
+                        rescheduled_from_id: string | null;
+                        reschedule_count: number;
+                        /** Format: uuid */
+                        series_id: string | null;
+                        credits: {
+                            available: number;
+                            reserved: number;
+                            consumed: number;
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    SchedulingController_previewSeries: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    enrollment_id: string;
+                    /** Format: uuid */
+                    teacher_id: string;
+                    /** Format: date-time */
+                    anchor_starts_at: string;
+                    /** @default 4 */
+                    weeks?: number;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        enrollment_id: string;
+                        /** Format: uuid */
+                        teacher_id: string;
+                        /** Format: date-time */
+                        anchor_starts_at: string;
+                        weekday: number;
+                        local_time: string;
+                        weeks_requested: number;
+                        credits_available: number;
+                        /** @enum {string} */
+                        onboarding_status: "not_applicable" | "awaiting_diagnostic" | "awaiting_plan" | "ready";
+                        onboarding_blocked: boolean;
+                        slots: {
+                            week_index: number;
+                            /** Format: date-time */
+                            starts_at: string;
+                            /** Format: date-time */
+                            ends_at: string;
+                            /** Format: uuid */
+                            availability_id: string | null;
+                            /** @enum {string} */
+                            status: "available" | "conflict" | "outside_availability" | "outside_window";
+                            conflict_reason: string | null;
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    SchedulingController_bookSeries: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    enrollment_id: string;
+                    /** Format: uuid */
+                    teacher_id: string;
+                    /** Format: date-time */
+                    anchor_starts_at: string;
+                    weeks_requested: number;
+                    items: {
+                        week_index: number;
+                        /** Format: uuid */
+                        availability_id: string;
+                        /** Format: date-time */
+                        starts_at: string;
+                    }[];
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        enrollment_id: string;
+                        /** Format: uuid */
+                        teacher_id: string;
+                        weekday: number;
+                        local_time: string;
+                        weeks_requested: number;
+                        /** Format: date-time */
+                        created_at: string;
+                        lessons: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            enrollment_id: string;
+                            /** Format: uuid */
+                            student_id: string;
+                            /** Format: uuid */
+                            teacher_id: string;
+                            /** Format: uuid */
+                            availability_id: string;
+                            /** Format: date-time */
+                            starts_at: string;
+                            /** Format: date-time */
+                            ends_at: string;
+                            /** @enum {string} */
+                            status: "scheduled" | "completed" | "no_show" | "cancelled";
+                            /** @enum {string} */
+                            lesson_kind: "diagnostic" | "regular";
+                            /** Format: uri */
+                            meeting_url: string | null;
+                            /** @enum {string|null} */
+                            cancellation_policy: "refundable" | "late" | null;
+                            cancellation_reason: string | null;
+                            /** Format: date-time */
+                            cancelled_at: string | null;
+                            /** Format: date-time */
+                            ended_at: string | null;
+                            version: number;
+                            /** Format: date-time */
+                            created_at: string;
+                            /** Format: uuid */
+                            rescheduled_from_id: string | null;
+                            reschedule_count: number;
+                            /** Format: uuid */
+                            series_id: string | null;
+                        }[];
+                        credits: {
+                            available: number;
+                            reserved: number;
+                            consumed: number;
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    LearningCyclesController_attempts: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            submission_id: string;
+                            attempt_no: number;
+                            source_version: number;
+                            answer_text: string;
+                            /** Format: uri */
+                            answer_url: string | null;
+                            /** Format: date-time */
+                            created_at: string;
+                            imported: boolean;
+                            review_count: number;
+                            latest_review: {
+                                /** Format: uuid */
+                                id: string;
+                                /** Format: uuid */
+                                attempt_id: string;
+                                source_version: number;
+                                /** Format: uuid */
+                                reviewer_id: string;
+                                reviewer_name: string;
+                                score: number;
+                                feedback: string;
+                                /** Format: date-time */
+                                created_at: string;
+                                imported: boolean;
+                            } | null;
+                            latest_revision: {
+                                /** Format: uuid */
+                                id: string;
+                                /** Format: uuid */
+                                submission_id: string;
+                                /** Format: uuid */
+                                attempt_id: string;
+                                attempt_no: number;
+                                /** Format: uuid */
+                                review_id: string;
+                                request_no: number;
+                                /** Format: uuid */
+                                requested_by: string;
+                                requested_by_name: string;
+                                instructions: string;
+                                /** Format: date-time */
+                                due_at: string;
+                                /** Format: date-time */
+                                created_at: string;
+                                /** @enum {string} */
+                                status: "open" | "expired" | "fulfilled" | "cancelled";
+                                /** Format: uuid */
+                                fulfilled_attempt_id: string | null;
+                                cancellation_reason: string | null;
+                            } | null;
+                        }[];
+                        next_cursor: string | null;
+                        can_review: boolean;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    LearningCyclesController_reviews: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            attempt_id: string;
+                            source_version: number;
+                            /** Format: uuid */
+                            reviewer_id: string;
+                            reviewer_name: string;
+                            score: number;
+                            feedback: string;
+                            /** Format: date-time */
+                            created_at: string;
+                            imported: boolean;
+                        }[];
+                        next_cursor: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    LearningCyclesController_revisions: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            submission_id: string;
+                            /** Format: uuid */
+                            attempt_id: string;
+                            attempt_no: number;
+                            /** Format: uuid */
+                            review_id: string;
+                            request_no: number;
+                            /** Format: uuid */
+                            requested_by: string;
+                            requested_by_name: string;
+                            instructions: string;
+                            /** Format: date-time */
+                            due_at: string;
+                            /** Format: date-time */
+                            created_at: string;
+                            /** @enum {string} */
+                            status: "open" | "expired" | "fulfilled" | "cancelled";
+                            /** Format: uuid */
+                            fulfilled_attempt_id: string | null;
+                            cancellation_reason: string | null;
+                        }[];
+                        next_cursor: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    LearningCyclesController_request: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    version: number;
+                    instructions: string;
+                    /** Format: date-time */
+                    due_at: string;
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        submission_id: string;
+                        /** Format: uuid */
+                        attempt_id: string;
+                        attempt_no: number;
+                        /** Format: uuid */
+                        review_id: string;
+                        request_no: number;
+                        /** Format: uuid */
+                        requested_by: string;
+                        requested_by_name: string;
+                        instructions: string;
+                        /** Format: date-time */
+                        due_at: string;
+                        /** Format: date-time */
+                        created_at: string;
+                        /** @enum {string} */
+                        status: "open" | "expired" | "fulfilled" | "cancelled";
+                        /** Format: uuid */
+                        fulfilled_attempt_id: string | null;
+                        cancellation_reason: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    LearningCyclesController_cancelRevision: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    reason: string;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        submission_id: string;
+                        /** Format: uuid */
+                        attempt_id: string;
+                        attempt_no: number;
+                        /** Format: uuid */
+                        review_id: string;
+                        request_no: number;
+                        /** Format: uuid */
+                        requested_by: string;
+                        requested_by_name: string;
+                        instructions: string;
+                        /** Format: date-time */
+                        due_at: string;
+                        /** Format: date-time */
+                        created_at: string;
+                        /** @enum {string} */
+                        status: "open" | "expired" | "fulfilled" | "cancelled";
+                        /** Format: uuid */
+                        fulfilled_attempt_id: string | null;
+                        cancellation_reason: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    LearningCyclesController_listCheckpoints: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            enrollment_id: string;
+                            student_name: string;
+                            course_title: string;
+                            /** Format: uuid */
+                            baseline_assessment_id: string;
+                            /** Format: date-time */
+                            baseline_assessed_at: string;
+                            rubric_version: string;
+                            rubric: {
+                                version: string;
+                                /** @enum {string} */
+                                program: "legacy_internal" | "general_communication" | "ielts_academic";
+                                title: string;
+                                scale_min: number;
+                                scale_max: number;
+                                step: number;
+                                unit_label: string;
+                                /** @enum {string} */
+                                aggregation_rule: "direct_skill" | "mean_integer" | "mean_half_band";
+                                /** @enum {string} */
+                                review_status: "legacy" | "pending_specialist_review" | "approved";
+                            };
+                            /** Format: uuid */
+                            plan_id: string | null;
+                            /** @enum {string} */
+                            trigger_kind: "date" | "completed_lessons";
+                            /** Format: date */
+                            due_date: string | null;
+                            completed_lessons: number | null;
+                            baseline_completed_count: number;
+                            completed_since: number;
+                            remaining_lessons: number | null;
+                            reason: string;
+                            /** Format: date-time */
+                            created_at: string;
+                            /** @enum {string} */
+                            status: "upcoming" | "due" | "completed" | "cancelled";
+                            /** Format: uuid */
+                            completed_assessment_id: string | null;
+                            cancellation_reason: string | null;
+                            plan_progress: {
+                                /** Format: uuid */
+                                plan_id: string;
+                                revision: number;
+                                goal: string;
+                                total: number;
+                                completed: number;
+                            } | null;
+                            comparison: {
+                                baseline: {
+                                    /** Format: uuid */
+                                    id: string;
+                                    /** Format: date-time */
+                                    assessed_at: string;
+                                    scores: {
+                                        /** @enum {string} */
+                                        skill: "listening" | "speaking" | "reading" | "writing";
+                                        score: number;
+                                        rationale: string;
+                                    }[];
+                                } | null;
+                                latest: {
+                                    /** Format: uuid */
+                                    id: string;
+                                    /** Format: date-time */
+                                    assessed_at: string;
+                                    scores: {
+                                        /** @enum {string} */
+                                        skill: "listening" | "speaking" | "reading" | "writing";
+                                        score: number;
+                                        rationale: string;
+                                    }[];
+                                } | null;
+                                comparison_available: boolean;
+                                skills: {
+                                    /** @enum {string} */
+                                    skill: "listening" | "speaking" | "reading" | "writing";
+                                    baseline: number | null;
+                                    latest: number | null;
+                                    delta: number | null;
+                                }[];
+                                rubric: {
+                                    version: string;
+                                    /** @enum {string} */
+                                    program: "legacy_internal" | "general_communication" | "ielts_academic";
+                                    title: string;
+                                    scale_min: number;
+                                    scale_max: number;
+                                    step: number;
+                                    unit_label: string;
+                                    /** @enum {string} */
+                                    aggregation_rule: "direct_skill" | "mean_integer" | "mean_half_band";
+                                    /** @enum {string} */
+                                    review_status: "legacy" | "pending_specialist_review" | "approved";
+                                };
+                            } | null;
+                        }[];
+                        next_cursor: string | null;
+                        measurement_options: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: date-time */
+                            assessed_at: string;
+                            rubric_version: string;
+                        }[];
+                        can_manage: boolean;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    LearningCyclesController_createCheckpoint: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    baseline_assessment_id: string;
+                    /** @enum {string} */
+                    trigger_kind: "date" | "completed_lessons";
+                    /** Format: date */
+                    due_date: string | null;
+                    completed_lessons: number | null;
+                    reason: string;
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        enrollment_id: string;
+                        student_name: string;
+                        course_title: string;
+                        /** Format: uuid */
+                        baseline_assessment_id: string;
+                        /** Format: date-time */
+                        baseline_assessed_at: string;
+                        rubric_version: string;
+                        rubric: {
+                            version: string;
+                            /** @enum {string} */
+                            program: "legacy_internal" | "general_communication" | "ielts_academic";
+                            title: string;
+                            scale_min: number;
+                            scale_max: number;
+                            step: number;
+                            unit_label: string;
+                            /** @enum {string} */
+                            aggregation_rule: "direct_skill" | "mean_integer" | "mean_half_band";
+                            /** @enum {string} */
+                            review_status: "legacy" | "pending_specialist_review" | "approved";
+                        };
+                        /** Format: uuid */
+                        plan_id: string | null;
+                        /** @enum {string} */
+                        trigger_kind: "date" | "completed_lessons";
+                        /** Format: date */
+                        due_date: string | null;
+                        completed_lessons: number | null;
+                        baseline_completed_count: number;
+                        completed_since: number;
+                        remaining_lessons: number | null;
+                        reason: string;
+                        /** Format: date-time */
+                        created_at: string;
+                        /** @enum {string} */
+                        status: "upcoming" | "due" | "completed" | "cancelled";
+                        /** Format: uuid */
+                        completed_assessment_id: string | null;
+                        cancellation_reason: string | null;
+                        plan_progress: {
+                            /** Format: uuid */
+                            plan_id: string;
+                            revision: number;
+                            goal: string;
+                            total: number;
+                            completed: number;
+                        } | null;
+                        comparison: {
+                            baseline: {
+                                /** Format: uuid */
+                                id: string;
+                                /** Format: date-time */
+                                assessed_at: string;
+                                scores: {
+                                    /** @enum {string} */
+                                    skill: "listening" | "speaking" | "reading" | "writing";
+                                    score: number;
+                                    rationale: string;
+                                }[];
+                            } | null;
+                            latest: {
+                                /** Format: uuid */
+                                id: string;
+                                /** Format: date-time */
+                                assessed_at: string;
+                                scores: {
+                                    /** @enum {string} */
+                                    skill: "listening" | "speaking" | "reading" | "writing";
+                                    score: number;
+                                    rationale: string;
+                                }[];
+                            } | null;
+                            comparison_available: boolean;
+                            skills: {
+                                /** @enum {string} */
+                                skill: "listening" | "speaking" | "reading" | "writing";
+                                baseline: number | null;
+                                latest: number | null;
+                                delta: number | null;
+                            }[];
+                            rubric: {
+                                version: string;
+                                /** @enum {string} */
+                                program: "legacy_internal" | "general_communication" | "ielts_academic";
+                                title: string;
+                                scale_min: number;
+                                scale_max: number;
+                                step: number;
+                                unit_label: string;
+                                /** @enum {string} */
+                                aggregation_rule: "direct_skill" | "mean_integer" | "mean_half_band";
+                                /** @enum {string} */
+                                review_status: "legacy" | "pending_specialist_review" | "approved";
+                            };
+                        } | null;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    LearningCyclesController_due: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string;
+                role?: "student" | "teacher" | "admin";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            enrollment_id: string;
+                            student_name: string;
+                            course_title: string;
+                            /** Format: uuid */
+                            baseline_assessment_id: string;
+                            /** Format: date-time */
+                            baseline_assessed_at: string;
+                            rubric_version: string;
+                            rubric: {
+                                version: string;
+                                /** @enum {string} */
+                                program: "legacy_internal" | "general_communication" | "ielts_academic";
+                                title: string;
+                                scale_min: number;
+                                scale_max: number;
+                                step: number;
+                                unit_label: string;
+                                /** @enum {string} */
+                                aggregation_rule: "direct_skill" | "mean_integer" | "mean_half_band";
+                                /** @enum {string} */
+                                review_status: "legacy" | "pending_specialist_review" | "approved";
+                            };
+                            /** Format: uuid */
+                            plan_id: string | null;
+                            /** @enum {string} */
+                            trigger_kind: "date" | "completed_lessons";
+                            /** Format: date */
+                            due_date: string | null;
+                            completed_lessons: number | null;
+                            baseline_completed_count: number;
+                            completed_since: number;
+                            remaining_lessons: number | null;
+                            reason: string;
+                            /** Format: date-time */
+                            created_at: string;
+                            /** @enum {string} */
+                            status: "upcoming" | "due" | "completed" | "cancelled";
+                            /** Format: uuid */
+                            completed_assessment_id: string | null;
+                            cancellation_reason: string | null;
+                            plan_progress: {
+                                /** Format: uuid */
+                                plan_id: string;
+                                revision: number;
+                                goal: string;
+                                total: number;
+                                completed: number;
+                            } | null;
+                            comparison: {
+                                baseline: {
+                                    /** Format: uuid */
+                                    id: string;
+                                    /** Format: date-time */
+                                    assessed_at: string;
+                                    scores: {
+                                        /** @enum {string} */
+                                        skill: "listening" | "speaking" | "reading" | "writing";
+                                        score: number;
+                                        rationale: string;
+                                    }[];
+                                } | null;
+                                latest: {
+                                    /** Format: uuid */
+                                    id: string;
+                                    /** Format: date-time */
+                                    assessed_at: string;
+                                    scores: {
+                                        /** @enum {string} */
+                                        skill: "listening" | "speaking" | "reading" | "writing";
+                                        score: number;
+                                        rationale: string;
+                                    }[];
+                                } | null;
+                                comparison_available: boolean;
+                                skills: {
+                                    /** @enum {string} */
+                                    skill: "listening" | "speaking" | "reading" | "writing";
+                                    baseline: number | null;
+                                    latest: number | null;
+                                    delta: number | null;
+                                }[];
+                                rubric: {
+                                    version: string;
+                                    /** @enum {string} */
+                                    program: "legacy_internal" | "general_communication" | "ielts_academic";
+                                    title: string;
+                                    scale_min: number;
+                                    scale_max: number;
+                                    step: number;
+                                    unit_label: string;
+                                    /** @enum {string} */
+                                    aggregation_rule: "direct_skill" | "mean_integer" | "mean_half_band";
+                                    /** @enum {string} */
+                                    review_status: "legacy" | "pending_specialist_review" | "approved";
+                                };
+                            } | null;
+                        }[];
+                        next_cursor: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    LearningCyclesController_complete: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    assessment_id: string;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        enrollment_id: string;
+                        student_name: string;
+                        course_title: string;
+                        /** Format: uuid */
+                        baseline_assessment_id: string;
+                        /** Format: date-time */
+                        baseline_assessed_at: string;
+                        rubric_version: string;
+                        rubric: {
+                            version: string;
+                            /** @enum {string} */
+                            program: "legacy_internal" | "general_communication" | "ielts_academic";
+                            title: string;
+                            scale_min: number;
+                            scale_max: number;
+                            step: number;
+                            unit_label: string;
+                            /** @enum {string} */
+                            aggregation_rule: "direct_skill" | "mean_integer" | "mean_half_band";
+                            /** @enum {string} */
+                            review_status: "legacy" | "pending_specialist_review" | "approved";
+                        };
+                        /** Format: uuid */
+                        plan_id: string | null;
+                        /** @enum {string} */
+                        trigger_kind: "date" | "completed_lessons";
+                        /** Format: date */
+                        due_date: string | null;
+                        completed_lessons: number | null;
+                        baseline_completed_count: number;
+                        completed_since: number;
+                        remaining_lessons: number | null;
+                        reason: string;
+                        /** Format: date-time */
+                        created_at: string;
+                        /** @enum {string} */
+                        status: "upcoming" | "due" | "completed" | "cancelled";
+                        /** Format: uuid */
+                        completed_assessment_id: string | null;
+                        cancellation_reason: string | null;
+                        plan_progress: {
+                            /** Format: uuid */
+                            plan_id: string;
+                            revision: number;
+                            goal: string;
+                            total: number;
+                            completed: number;
+                        } | null;
+                        comparison: {
+                            baseline: {
+                                /** Format: uuid */
+                                id: string;
+                                /** Format: date-time */
+                                assessed_at: string;
+                                scores: {
+                                    /** @enum {string} */
+                                    skill: "listening" | "speaking" | "reading" | "writing";
+                                    score: number;
+                                    rationale: string;
+                                }[];
+                            } | null;
+                            latest: {
+                                /** Format: uuid */
+                                id: string;
+                                /** Format: date-time */
+                                assessed_at: string;
+                                scores: {
+                                    /** @enum {string} */
+                                    skill: "listening" | "speaking" | "reading" | "writing";
+                                    score: number;
+                                    rationale: string;
+                                }[];
+                            } | null;
+                            comparison_available: boolean;
+                            skills: {
+                                /** @enum {string} */
+                                skill: "listening" | "speaking" | "reading" | "writing";
+                                baseline: number | null;
+                                latest: number | null;
+                                delta: number | null;
+                            }[];
+                            rubric: {
+                                version: string;
+                                /** @enum {string} */
+                                program: "legacy_internal" | "general_communication" | "ielts_academic";
+                                title: string;
+                                scale_min: number;
+                                scale_max: number;
+                                step: number;
+                                unit_label: string;
+                                /** @enum {string} */
+                                aggregation_rule: "direct_skill" | "mean_integer" | "mean_half_band";
+                                /** @enum {string} */
+                                review_status: "legacy" | "pending_specialist_review" | "approved";
+                            };
+                        } | null;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    LearningCyclesController_cancelCheckpoint: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    reason: string;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        enrollment_id: string;
+                        student_name: string;
+                        course_title: string;
+                        /** Format: uuid */
+                        baseline_assessment_id: string;
+                        /** Format: date-time */
+                        baseline_assessed_at: string;
+                        rubric_version: string;
+                        rubric: {
+                            version: string;
+                            /** @enum {string} */
+                            program: "legacy_internal" | "general_communication" | "ielts_academic";
+                            title: string;
+                            scale_min: number;
+                            scale_max: number;
+                            step: number;
+                            unit_label: string;
+                            /** @enum {string} */
+                            aggregation_rule: "direct_skill" | "mean_integer" | "mean_half_band";
+                            /** @enum {string} */
+                            review_status: "legacy" | "pending_specialist_review" | "approved";
+                        };
+                        /** Format: uuid */
+                        plan_id: string | null;
+                        /** @enum {string} */
+                        trigger_kind: "date" | "completed_lessons";
+                        /** Format: date */
+                        due_date: string | null;
+                        completed_lessons: number | null;
+                        baseline_completed_count: number;
+                        completed_since: number;
+                        remaining_lessons: number | null;
+                        reason: string;
+                        /** Format: date-time */
+                        created_at: string;
+                        /** @enum {string} */
+                        status: "upcoming" | "due" | "completed" | "cancelled";
+                        /** Format: uuid */
+                        completed_assessment_id: string | null;
+                        cancellation_reason: string | null;
+                        plan_progress: {
+                            /** Format: uuid */
+                            plan_id: string;
+                            revision: number;
+                            goal: string;
+                            total: number;
+                            completed: number;
+                        } | null;
+                        comparison: {
+                            baseline: {
+                                /** Format: uuid */
+                                id: string;
+                                /** Format: date-time */
+                                assessed_at: string;
+                                scores: {
+                                    /** @enum {string} */
+                                    skill: "listening" | "speaking" | "reading" | "writing";
+                                    score: number;
+                                    rationale: string;
+                                }[];
+                            } | null;
+                            latest: {
+                                /** Format: uuid */
+                                id: string;
+                                /** Format: date-time */
+                                assessed_at: string;
+                                scores: {
+                                    /** @enum {string} */
+                                    skill: "listening" | "speaking" | "reading" | "writing";
+                                    score: number;
+                                    rationale: string;
+                                }[];
+                            } | null;
+                            comparison_available: boolean;
+                            skills: {
+                                /** @enum {string} */
+                                skill: "listening" | "speaking" | "reading" | "writing";
+                                baseline: number | null;
+                                latest: number | null;
+                                delta: number | null;
+                            }[];
+                            rubric: {
+                                version: string;
+                                /** @enum {string} */
+                                program: "legacy_internal" | "general_communication" | "ielts_academic";
+                                title: string;
+                                scale_min: number;
+                                scale_max: number;
+                                step: number;
+                                unit_label: string;
+                                /** @enum {string} */
+                                aggregation_rule: "direct_skill" | "mean_integer" | "mean_half_band";
+                                /** @enum {string} */
+                                review_status: "legacy" | "pending_specialist_review" | "approved";
+                            };
+                        } | null;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    GoalEvidenceController_lessonGoals: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        version: number;
+                        can_edit: boolean;
+                        source: {
+                            /** @enum {string} */
+                            source_kind: "lesson" | "submission" | "assessment";
+                            /** Format: uuid */
+                            source_id: string;
+                            source_version: number;
+                            title: string;
+                            submission_attempt_no: number | null;
+                            source_excerpt: string;
+                            source_score: number | null;
+                            source_rubric_version?: string | null;
+                            source_unit_label?: string | null;
+                        } | null;
+                        items: {
+                            /** Format: uuid */
+                            id: string;
+                            sequence_no: number;
+                            /** @enum {string} */
+                            skill: "listening" | "speaking" | "reading" | "writing";
+                            objective: string;
+                            /** Format: uuid */
+                            source_item_id: string | null;
+                            target_score: number | null;
+                            /** Format: date */
+                            target_date: string | null;
+                            goal_requirement?: {
+                                min_evidence_count: number;
+                                /** @enum {string} */
+                                required_attainment: "with_support" | "independent";
+                            } | null;
+                            /** Format: uuid */
+                            plan_id: string;
+                            plan_revision: number;
+                            evidence: {
+                                /** Format: uuid */
+                                id: string;
+                                /** Format: uuid */
+                                item_id: string;
+                                /** @enum {string} */
+                                source_kind: "lesson" | "submission" | "assessment";
+                                /** Format: uuid */
+                                source_id: string;
+                                /** Format: uuid */
+                                activity_id: string;
+                                source_version: number;
+                                submission_attempt_no: number | null;
+                                source_excerpt: string;
+                                source_score: number | null;
+                                source_rubric_version?: string | null;
+                                source_unit_label?: string | null;
+                                /** @enum {string} */
+                                attainment: "needs_practice" | "with_support" | "independent";
+                                comment: string;
+                                /** Format: uuid */
+                                recorded_by: string;
+                                recorded_by_name: string;
+                                /** Format: date-time */
+                                created_at: string;
+                            } | null;
+                            can_record: boolean;
+                        }[];
+                        available_items: {
+                            /** Format: uuid */
+                            id: string;
+                            sequence_no: number;
+                            /** @enum {string} */
+                            skill: "listening" | "speaking" | "reading" | "writing";
+                            objective: string;
+                            /** Format: uuid */
+                            source_item_id: string | null;
+                            target_score: number | null;
+                            /** Format: date */
+                            target_date: string | null;
+                            goal_requirement?: {
+                                min_evidence_count: number;
+                                /** @enum {string} */
+                                required_attainment: "with_support" | "independent";
+                            } | null;
+                            /** Format: uuid */
+                            plan_id: string;
+                            plan_revision: number;
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    GoalEvidenceController_putLesson: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    version: number;
+                    item_ids: string[];
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        version: number;
+                        can_edit: boolean;
+                        source: {
+                            /** @enum {string} */
+                            source_kind: "lesson" | "submission" | "assessment";
+                            /** Format: uuid */
+                            source_id: string;
+                            source_version: number;
+                            title: string;
+                            submission_attempt_no: number | null;
+                            source_excerpt: string;
+                            source_score: number | null;
+                            source_rubric_version?: string | null;
+                            source_unit_label?: string | null;
+                        } | null;
+                        items: {
+                            /** Format: uuid */
+                            id: string;
+                            sequence_no: number;
+                            /** @enum {string} */
+                            skill: "listening" | "speaking" | "reading" | "writing";
+                            objective: string;
+                            /** Format: uuid */
+                            source_item_id: string | null;
+                            target_score: number | null;
+                            /** Format: date */
+                            target_date: string | null;
+                            goal_requirement?: {
+                                min_evidence_count: number;
+                                /** @enum {string} */
+                                required_attainment: "with_support" | "independent";
+                            } | null;
+                            /** Format: uuid */
+                            plan_id: string;
+                            plan_revision: number;
+                            evidence: {
+                                /** Format: uuid */
+                                id: string;
+                                /** Format: uuid */
+                                item_id: string;
+                                /** @enum {string} */
+                                source_kind: "lesson" | "submission" | "assessment";
+                                /** Format: uuid */
+                                source_id: string;
+                                /** Format: uuid */
+                                activity_id: string;
+                                source_version: number;
+                                submission_attempt_no: number | null;
+                                source_excerpt: string;
+                                source_score: number | null;
+                                source_rubric_version?: string | null;
+                                source_unit_label?: string | null;
+                                /** @enum {string} */
+                                attainment: "needs_practice" | "with_support" | "independent";
+                                comment: string;
+                                /** Format: uuid */
+                                recorded_by: string;
+                                recorded_by_name: string;
+                                /** Format: date-time */
+                                created_at: string;
+                            } | null;
+                            can_record: boolean;
+                        }[];
+                        available_items: {
+                            /** Format: uuid */
+                            id: string;
+                            sequence_no: number;
+                            /** @enum {string} */
+                            skill: "listening" | "speaking" | "reading" | "writing";
+                            objective: string;
+                            /** Format: uuid */
+                            source_item_id: string | null;
+                            target_score: number | null;
+                            /** Format: date */
+                            target_date: string | null;
+                            goal_requirement?: {
+                                min_evidence_count: number;
+                                /** @enum {string} */
+                                required_attainment: "with_support" | "independent";
+                            } | null;
+                            /** Format: uuid */
+                            plan_id: string;
+                            plan_revision: number;
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    GoalEvidenceController_assignmentGoals: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        version: number;
+                        can_edit: boolean;
+                        source: {
+                            /** @enum {string} */
+                            source_kind: "lesson" | "submission" | "assessment";
+                            /** Format: uuid */
+                            source_id: string;
+                            source_version: number;
+                            title: string;
+                            submission_attempt_no: number | null;
+                            source_excerpt: string;
+                            source_score: number | null;
+                            source_rubric_version?: string | null;
+                            source_unit_label?: string | null;
+                        } | null;
+                        items: {
+                            /** Format: uuid */
+                            id: string;
+                            sequence_no: number;
+                            /** @enum {string} */
+                            skill: "listening" | "speaking" | "reading" | "writing";
+                            objective: string;
+                            /** Format: uuid */
+                            source_item_id: string | null;
+                            target_score: number | null;
+                            /** Format: date */
+                            target_date: string | null;
+                            goal_requirement?: {
+                                min_evidence_count: number;
+                                /** @enum {string} */
+                                required_attainment: "with_support" | "independent";
+                            } | null;
+                            /** Format: uuid */
+                            plan_id: string;
+                            plan_revision: number;
+                            evidence: {
+                                /** Format: uuid */
+                                id: string;
+                                /** Format: uuid */
+                                item_id: string;
+                                /** @enum {string} */
+                                source_kind: "lesson" | "submission" | "assessment";
+                                /** Format: uuid */
+                                source_id: string;
+                                /** Format: uuid */
+                                activity_id: string;
+                                source_version: number;
+                                submission_attempt_no: number | null;
+                                source_excerpt: string;
+                                source_score: number | null;
+                                source_rubric_version?: string | null;
+                                source_unit_label?: string | null;
+                                /** @enum {string} */
+                                attainment: "needs_practice" | "with_support" | "independent";
+                                comment: string;
+                                /** Format: uuid */
+                                recorded_by: string;
+                                recorded_by_name: string;
+                                /** Format: date-time */
+                                created_at: string;
+                            } | null;
+                            can_record: boolean;
+                        }[];
+                        available_items: {
+                            /** Format: uuid */
+                            id: string;
+                            sequence_no: number;
+                            /** @enum {string} */
+                            skill: "listening" | "speaking" | "reading" | "writing";
+                            objective: string;
+                            /** Format: uuid */
+                            source_item_id: string | null;
+                            target_score: number | null;
+                            /** Format: date */
+                            target_date: string | null;
+                            goal_requirement?: {
+                                min_evidence_count: number;
+                                /** @enum {string} */
+                                required_attainment: "with_support" | "independent";
+                            } | null;
+                            /** Format: uuid */
+                            plan_id: string;
+                            plan_revision: number;
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    GoalEvidenceController_putAssignment: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    version: number;
+                    item_ids: string[];
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        version: number;
+                        can_edit: boolean;
+                        source: {
+                            /** @enum {string} */
+                            source_kind: "lesson" | "submission" | "assessment";
+                            /** Format: uuid */
+                            source_id: string;
+                            source_version: number;
+                            title: string;
+                            submission_attempt_no: number | null;
+                            source_excerpt: string;
+                            source_score: number | null;
+                            source_rubric_version?: string | null;
+                            source_unit_label?: string | null;
+                        } | null;
+                        items: {
+                            /** Format: uuid */
+                            id: string;
+                            sequence_no: number;
+                            /** @enum {string} */
+                            skill: "listening" | "speaking" | "reading" | "writing";
+                            objective: string;
+                            /** Format: uuid */
+                            source_item_id: string | null;
+                            target_score: number | null;
+                            /** Format: date */
+                            target_date: string | null;
+                            goal_requirement?: {
+                                min_evidence_count: number;
+                                /** @enum {string} */
+                                required_attainment: "with_support" | "independent";
+                            } | null;
+                            /** Format: uuid */
+                            plan_id: string;
+                            plan_revision: number;
+                            evidence: {
+                                /** Format: uuid */
+                                id: string;
+                                /** Format: uuid */
+                                item_id: string;
+                                /** @enum {string} */
+                                source_kind: "lesson" | "submission" | "assessment";
+                                /** Format: uuid */
+                                source_id: string;
+                                /** Format: uuid */
+                                activity_id: string;
+                                source_version: number;
+                                submission_attempt_no: number | null;
+                                source_excerpt: string;
+                                source_score: number | null;
+                                source_rubric_version?: string | null;
+                                source_unit_label?: string | null;
+                                /** @enum {string} */
+                                attainment: "needs_practice" | "with_support" | "independent";
+                                comment: string;
+                                /** Format: uuid */
+                                recorded_by: string;
+                                recorded_by_name: string;
+                                /** Format: date-time */
+                                created_at: string;
+                            } | null;
+                            can_record: boolean;
+                        }[];
+                        available_items: {
+                            /** Format: uuid */
+                            id: string;
+                            sequence_no: number;
+                            /** @enum {string} */
+                            skill: "listening" | "speaking" | "reading" | "writing";
+                            objective: string;
+                            /** Format: uuid */
+                            source_item_id: string | null;
+                            target_score: number | null;
+                            /** Format: date */
+                            target_date: string | null;
+                            goal_requirement?: {
+                                min_evidence_count: number;
+                                /** @enum {string} */
+                                required_attainment: "with_support" | "independent";
+                            } | null;
+                            /** Format: uuid */
+                            plan_id: string;
+                            plan_revision: number;
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    GoalEvidenceController_evidence: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            item_id: string;
+                            /** @enum {string} */
+                            source_kind: "lesson" | "submission" | "assessment";
+                            /** Format: uuid */
+                            source_id: string;
+                            /** Format: uuid */
+                            activity_id: string;
+                            source_version: number;
+                            submission_attempt_no: number | null;
+                            source_excerpt: string;
+                            source_score: number | null;
+                            source_rubric_version?: string | null;
+                            source_unit_label?: string | null;
+                            /** @enum {string} */
+                            attainment: "needs_practice" | "with_support" | "independent";
+                            comment: string;
+                            /** Format: uuid */
+                            recorded_by: string;
+                            recorded_by_name: string;
+                            /** Format: date-time */
+                            created_at: string;
+                        }[];
+                        next_cursor: string | null;
+                        lineage: {
+                            /** Format: uuid */
+                            item_id: string;
+                            /** Format: uuid */
+                            plan_id: string;
+                            revision: number;
+                            objective: string;
+                        }[];
+                        lineage_truncated: boolean;
+                        source_options: {
+                            /** @enum {string} */
+                            source_kind: "lesson" | "submission" | "assessment";
+                            /** Format: uuid */
+                            source_id: string;
+                            source_version: number;
+                            title: string;
+                            submission_attempt_no: number | null;
+                            source_excerpt: string;
+                            source_score: number | null;
+                            source_rubric_version?: string | null;
+                            source_unit_label?: string | null;
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    GoalEvidenceController_record: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    source_kind: "lesson" | "submission" | "assessment";
+                    /** Format: uuid */
+                    source_id: string;
+                    source_version: number;
+                    /** @enum {string} */
+                    attainment: "needs_practice" | "with_support" | "independent";
+                    comment: string;
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        item_id: string;
+                        /** @enum {string} */
+                        source_kind: "lesson" | "submission" | "assessment";
+                        /** Format: uuid */
+                        source_id: string;
+                        /** Format: uuid */
+                        activity_id: string;
+                        source_version: number;
+                        submission_attempt_no: number | null;
+                        source_excerpt: string;
+                        source_score: number | null;
+                        source_rubric_version?: string | null;
+                        source_unit_label?: string | null;
+                        /** @enum {string} */
+                        attainment: "needs_practice" | "with_support" | "independent";
+                        comment: string;
+                        /** Format: uuid */
+                        recorded_by: string;
+                        recorded_by_name: string;
+                        /** Format: date-time */
+                        created_at: string;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    AgendaController_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        lesson_id: string;
+                        focus_prompt: string;
+                        warmup_tasks: string;
+                        student_questions: string;
+                        can_edit_focus: boolean;
+                        can_edit_questions: boolean;
+                        version: number;
+                        /** Format: date-time */
+                        updated_at: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    AgendaController_put: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    focus_prompt?: string;
+                    warmup_tasks?: string;
+                    student_questions?: string;
+                    version: number;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        lesson_id: string;
+                        focus_prompt: string;
+                        warmup_tasks: string;
+                        student_questions: string;
+                        can_edit_focus: boolean;
+                        can_edit_questions: boolean;
+                        version: number;
+                        /** Format: date-time */
+                        updated_at: string | null;
                     };
                 };
             };
@@ -2582,6 +6729,23 @@ export interface operations {
                         summary: string;
                         strengths: string;
                         improvements: string;
+                        error_items: {
+                            /** Format: uuid */
+                            id: string;
+                            sequence_no: number;
+                            /** @enum {string} */
+                            category: "pronunciation" | "grammar" | "vocabulary" | "fluency";
+                            learner_expression: string;
+                            corrected_expression: string;
+                            explanation: string;
+                        }[];
+                        takeaways: {
+                            /** Format: uuid */
+                            id: string;
+                            sequence_no: number;
+                            phrase: string;
+                            usage_note: string;
+                        }[];
                         version: number;
                         /** Format: date-time */
                         updated_at: string;
@@ -2617,6 +6781,21 @@ export interface operations {
                     strengths?: string;
                     /** @default  */
                     improvements?: string;
+                    /** @default [] */
+                    error_items?: {
+                        /** @enum {string} */
+                        category: "pronunciation" | "grammar" | "vocabulary" | "fluency";
+                        learner_expression: string;
+                        corrected_expression: string;
+                        /** @default  */
+                        explanation?: string;
+                    }[];
+                    /** @default [] */
+                    takeaways?: {
+                        phrase: string;
+                        /** @default  */
+                        usage_note?: string;
+                    }[];
                     version: number;
                 };
             };
@@ -2635,6 +6814,23 @@ export interface operations {
                         summary: string;
                         strengths: string;
                         improvements: string;
+                        error_items: {
+                            /** Format: uuid */
+                            id: string;
+                            sequence_no: number;
+                            /** @enum {string} */
+                            category: "pronunciation" | "grammar" | "vocabulary" | "fluency";
+                            learner_expression: string;
+                            corrected_expression: string;
+                            explanation: string;
+                        }[];
+                        takeaways: {
+                            /** Format: uuid */
+                            id: string;
+                            sequence_no: number;
+                            phrase: string;
+                            usage_note: string;
+                        }[];
                         version: number;
                         /** Format: date-time */
                         updated_at: string;
@@ -2701,6 +6897,31 @@ export interface operations {
                                 score: number;
                                 rationale: string;
                             }[];
+                            criterion_scores?: {
+                                /** Format: uuid */
+                                criterion_id: string;
+                                /** @enum {string} */
+                                skill: "listening" | "speaking" | "reading" | "writing";
+                                task_code: string;
+                                criterion_code: string;
+                                title: string;
+                                score: number;
+                                rationale: string;
+                            }[];
+                            rubric?: {
+                                version: string;
+                                /** @enum {string} */
+                                program: "legacy_internal" | "general_communication" | "ielts_academic";
+                                title: string;
+                                scale_min: number;
+                                scale_max: number;
+                                step: number;
+                                unit_label: string;
+                                /** @enum {string} */
+                                aggregation_rule: "direct_skill" | "mean_integer" | "mean_half_band";
+                                /** @enum {string} */
+                                review_status: "legacy" | "pending_specialist_review" | "approved";
+                            };
                         }[];
                         next_cursor: string | null;
                     };
@@ -2735,10 +6956,18 @@ export interface operations {
                     /** Format: uuid */
                     lesson_id?: string;
                     /** @enum {string} */
-                    rubric_version: "internal-v1";
-                    scores: {
+                    rubric_version: "internal-v1" | "general-comm-v1" | "ielts-academic-v1";
+                    /** @default [] */
+                    scores?: {
                         /** @enum {string} */
                         skill: "listening" | "speaking" | "reading" | "writing";
+                        score: number;
+                        /** @default  */
+                        rationale?: string;
+                    }[];
+                    criterion_scores?: {
+                        /** Format: uuid */
+                        criterion_id: string;
                         score: number;
                         /** @default  */
                         rationale?: string;
@@ -2783,6 +7012,31 @@ export interface operations {
                             score: number;
                             rationale: string;
                         }[];
+                        criterion_scores?: {
+                            /** Format: uuid */
+                            criterion_id: string;
+                            /** @enum {string} */
+                            skill: "listening" | "speaking" | "reading" | "writing";
+                            task_code: string;
+                            criterion_code: string;
+                            title: string;
+                            score: number;
+                            rationale: string;
+                        }[];
+                        rubric?: {
+                            version: string;
+                            /** @enum {string} */
+                            program: "legacy_internal" | "general_communication" | "ielts_academic";
+                            title: string;
+                            scale_min: number;
+                            scale_max: number;
+                            step: number;
+                            unit_label: string;
+                            /** @enum {string} */
+                            aggregation_rule: "direct_skill" | "mean_integer" | "mean_half_band";
+                            /** @enum {string} */
+                            review_status: "legacy" | "pending_specialist_review" | "approved";
+                        };
                     };
                 };
             };
@@ -2841,6 +7095,31 @@ export interface operations {
                             score: number;
                             rationale: string;
                         }[];
+                        criterion_scores?: {
+                            /** Format: uuid */
+                            criterion_id: string;
+                            /** @enum {string} */
+                            skill: "listening" | "speaking" | "reading" | "writing";
+                            task_code: string;
+                            criterion_code: string;
+                            title: string;
+                            score: number;
+                            rationale: string;
+                        }[];
+                        rubric?: {
+                            version: string;
+                            /** @enum {string} */
+                            program: "legacy_internal" | "general_communication" | "ielts_academic";
+                            title: string;
+                            scale_min: number;
+                            scale_max: number;
+                            step: number;
+                            unit_label: string;
+                            /** @enum {string} */
+                            aggregation_rule: "direct_skill" | "mean_integer" | "mean_half_band";
+                            /** @enum {string} */
+                            review_status: "legacy" | "pending_specialist_review" | "approved";
+                        };
                     };
                 };
             };
@@ -2868,9 +7147,17 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    scores: {
+                    /** @default [] */
+                    scores?: {
                         /** @enum {string} */
                         skill: "listening" | "speaking" | "reading" | "writing";
+                        score: number;
+                        /** @default  */
+                        rationale?: string;
+                    }[];
+                    criterion_scores?: {
+                        /** Format: uuid */
+                        criterion_id: string;
                         score: number;
                         /** @default  */
                         rationale?: string;
@@ -2916,6 +7203,31 @@ export interface operations {
                             score: number;
                             rationale: string;
                         }[];
+                        criterion_scores?: {
+                            /** Format: uuid */
+                            criterion_id: string;
+                            /** @enum {string} */
+                            skill: "listening" | "speaking" | "reading" | "writing";
+                            task_code: string;
+                            criterion_code: string;
+                            title: string;
+                            score: number;
+                            rationale: string;
+                        }[];
+                        rubric?: {
+                            version: string;
+                            /** @enum {string} */
+                            program: "legacy_internal" | "general_communication" | "ielts_academic";
+                            title: string;
+                            scale_min: number;
+                            scale_max: number;
+                            step: number;
+                            unit_label: string;
+                            /** @enum {string} */
+                            aggregation_rule: "direct_skill" | "mean_integer" | "mean_half_band";
+                            /** @enum {string} */
+                            review_status: "legacy" | "pending_specialist_review" | "approved";
+                        };
                     };
                 };
             };
@@ -2983,6 +7295,31 @@ export interface operations {
                             score: number;
                             rationale: string;
                         }[];
+                        criterion_scores?: {
+                            /** Format: uuid */
+                            criterion_id: string;
+                            /** @enum {string} */
+                            skill: "listening" | "speaking" | "reading" | "writing";
+                            task_code: string;
+                            criterion_code: string;
+                            title: string;
+                            score: number;
+                            rationale: string;
+                        }[];
+                        rubric?: {
+                            version: string;
+                            /** @enum {string} */
+                            program: "legacy_internal" | "general_communication" | "ielts_academic";
+                            title: string;
+                            scale_min: number;
+                            scale_max: number;
+                            step: number;
+                            unit_label: string;
+                            /** @enum {string} */
+                            aggregation_rule: "direct_skill" | "mean_integer" | "mean_half_band";
+                            /** @enum {string} */
+                            review_status: "legacy" | "pending_specialist_review" | "approved";
+                        };
                     };
                 };
             };
@@ -3011,9 +7348,17 @@ export interface operations {
             content: {
                 "application/json": {
                     reason: string;
-                    scores: {
+                    /** @default [] */
+                    scores?: {
                         /** @enum {string} */
                         skill: "listening" | "speaking" | "reading" | "writing";
+                        score: number;
+                        /** @default  */
+                        rationale?: string;
+                    }[];
+                    criterion_scores?: {
+                        /** Format: uuid */
+                        criterion_id: string;
                         score: number;
                         /** @default  */
                         rationale?: string;
@@ -3058,6 +7403,31 @@ export interface operations {
                             score: number;
                             rationale: string;
                         }[];
+                        criterion_scores?: {
+                            /** Format: uuid */
+                            criterion_id: string;
+                            /** @enum {string} */
+                            skill: "listening" | "speaking" | "reading" | "writing";
+                            task_code: string;
+                            criterion_code: string;
+                            title: string;
+                            score: number;
+                            rationale: string;
+                        }[];
+                        rubric?: {
+                            version: string;
+                            /** @enum {string} */
+                            program: "legacy_internal" | "general_communication" | "ielts_academic";
+                            title: string;
+                            scale_min: number;
+                            scale_max: number;
+                            step: number;
+                            unit_label: string;
+                            /** @enum {string} */
+                            aggregation_rule: "direct_skill" | "mean_integer" | "mean_half_band";
+                            /** @enum {string} */
+                            review_status: "legacy" | "pending_specialist_review" | "approved";
+                        };
                     };
                 };
             };
@@ -3076,6 +7446,8 @@ export interface operations {
     PlansController_list: {
         parameters: {
             query?: {
+                limit?: number;
+                cursor?: string;
                 status?: string;
             };
             header?: never;
@@ -3090,33 +7462,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        /** Format: uuid */
-                        id: string;
-                        /** Format: uuid */
-                        enrollment_id: string;
-                        /** Format: uuid */
-                        author_id: string;
-                        revision: number;
-                        goal: string;
-                        /** @enum {string} */
-                        status: "draft" | "published" | "retired";
-                        version: number;
-                        /** Format: date-time */
-                        published_at: string | null;
-                        /** Format: date-time */
-                        created_at: string;
                         items: {
                             /** Format: uuid */
                             id: string;
-                            sequence_no: number;
+                            /** Format: uuid */
+                            enrollment_id: string;
+                            /** Format: uuid */
+                            author_id: string;
+                            revision: number;
+                            goal: string;
                             /** @enum {string} */
-                            skill: "listening" | "speaking" | "reading" | "writing";
-                            objective: string;
-                            target_score: number | null;
-                            /** Format: date */
-                            target_date: string | null;
+                            status: "draft" | "published" | "retired";
+                            version: number;
+                            /** Format: date-time */
+                            published_at: string | null;
+                            /** Format: date-time */
+                            created_at: string;
+                            items: {
+                                /** Format: uuid */
+                                id: string;
+                                sequence_no: number;
+                                /** @enum {string} */
+                                skill: "listening" | "speaking" | "reading" | "writing";
+                                objective: string;
+                                /** Format: uuid */
+                                source_item_id: string | null;
+                                target_score: number | null;
+                                /** Format: date */
+                                target_date: string | null;
+                                goal_requirement?: {
+                                    min_evidence_count: number;
+                                    /** @enum {string} */
+                                    required_attainment: "with_support" | "independent";
+                                } | null;
+                            }[];
                         }[];
-                    }[];
+                        next_cursor: string | null;
+                    };
                 };
             };
             400: components["responses"]["Problem"];
@@ -3148,6 +7530,8 @@ export interface operations {
                         /** @enum {string} */
                         skill: "listening" | "speaking" | "reading" | "writing";
                         objective: string;
+                        /** Format: uuid */
+                        source_item_id?: string | null;
                         /** @default null */
                         target_score?: number | null;
                         /**
@@ -3155,6 +7539,14 @@ export interface operations {
                          * @default null
                          */
                         target_date?: string | null;
+                        goal_requirement?: {
+                            min_evidence_count: number;
+                            /**
+                             * @default independent
+                             * @enum {string}
+                             */
+                            required_attainment?: "with_support" | "independent";
+                        } | null;
                     }[];
                     /** Format: uuid */
                     base_plan_id: string | null;
@@ -3191,9 +7583,16 @@ export interface operations {
                             /** @enum {string} */
                             skill: "listening" | "speaking" | "reading" | "writing";
                             objective: string;
+                            /** Format: uuid */
+                            source_item_id: string | null;
                             target_score: number | null;
                             /** Format: date */
                             target_date: string | null;
+                            goal_requirement?: {
+                                min_evidence_count: number;
+                                /** @enum {string} */
+                                required_attainment: "with_support" | "independent";
+                            } | null;
                         }[];
                     };
                 };
@@ -3227,6 +7626,8 @@ export interface operations {
                         /** @enum {string} */
                         skill: "listening" | "speaking" | "reading" | "writing";
                         objective: string;
+                        /** Format: uuid */
+                        source_item_id?: string | null;
                         /** @default null */
                         target_score?: number | null;
                         /**
@@ -3234,6 +7635,14 @@ export interface operations {
                          * @default null
                          */
                         target_date?: string | null;
+                        goal_requirement?: {
+                            min_evidence_count: number;
+                            /**
+                             * @default independent
+                             * @enum {string}
+                             */
+                            required_attainment?: "with_support" | "independent";
+                        } | null;
                     }[];
                     version: number;
                 };
@@ -3268,9 +7677,16 @@ export interface operations {
                             /** @enum {string} */
                             skill: "listening" | "speaking" | "reading" | "writing";
                             objective: string;
+                            /** Format: uuid */
+                            source_item_id: string | null;
                             target_score: number | null;
                             /** Format: date */
                             target_date: string | null;
+                            goal_requirement?: {
+                                min_evidence_count: number;
+                                /** @enum {string} */
+                                required_attainment: "with_support" | "independent";
+                            } | null;
                         }[];
                     };
                 };
@@ -3333,9 +7749,16 @@ export interface operations {
                             /** @enum {string} */
                             skill: "listening" | "speaking" | "reading" | "writing";
                             objective: string;
+                            /** Format: uuid */
+                            source_item_id: string | null;
                             target_score: number | null;
                             /** Format: date */
                             target_date: string | null;
+                            goal_requirement?: {
+                                min_evidence_count: number;
+                                /** @enum {string} */
+                                required_attainment: "with_support" | "independent";
+                            } | null;
                         }[];
                     };
                 };
@@ -3365,11 +7788,32 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
+                    /**
+                     * @default pace_delay
+                     * @enum {string}
+                     */
+                    mode?: "pace_delay" | "skill_gap" | "accelerated";
                     /** Format: uuid */
                     base_plan_id: string;
                     base_version: number;
-                    shift_days: number;
                     reason: string;
+                    shift_days?: number;
+                    /** Format: date */
+                    anchor_missing_dates_from?: string | null;
+                    /** Format: uuid */
+                    split_item_id?: string;
+                    remedial_steps?: {
+                        objective: string;
+                        /** @default null */
+                        target_score?: number | null;
+                        /**
+                         * Format: date
+                         * @default null
+                         */
+                        target_date?: string | null;
+                    }[];
+                    advance_days?: number;
+                    target_score_boost?: number;
                 };
             };
         };
@@ -3402,9 +7846,16 @@ export interface operations {
                             /** @enum {string} */
                             skill: "listening" | "speaking" | "reading" | "writing";
                             objective: string;
+                            /** Format: uuid */
+                            source_item_id: string | null;
                             target_score: number | null;
                             /** Format: date */
                             target_date: string | null;
+                            goal_requirement?: {
+                                min_evidence_count: number;
+                                /** @enum {string} */
+                                required_attainment: "with_support" | "independent";
+                            } | null;
                         }[];
                     };
                 };
@@ -3441,6 +7892,10 @@ export interface operations {
                 content: {
                     "application/json": {
                         items: {
+                            /** @enum {string} */
+                            submission_state: "not_submitted" | "submitted" | "reviewed" | "revision_requested" | "revision_expired";
+                            /** Format: date-time */
+                            action_due_at: string;
                             /** Format: uuid */
                             id: string;
                             /** Format: uuid */
@@ -3449,6 +7904,8 @@ export interface operations {
                             lesson_id: string | null;
                             /** Format: uuid */
                             teacher_id: string;
+                            /** @enum {string|null} */
+                            focus_skill: "listening" | "speaking" | "reading" | "writing" | null;
                             title: string;
                             instructions: string;
                             /** Format: date-time */
@@ -3489,6 +7946,8 @@ export interface operations {
                     enrollment_id: string;
                     /** Format: uuid */
                     lesson_id?: string;
+                    /** @enum {string|null} */
+                    focus_skill?: "listening" | "speaking" | "reading" | "writing" | null;
                     title: string;
                     instructions: string;
                     /** Format: date-time */
@@ -3503,6 +7962,10 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
+                        /** @enum {string} */
+                        submission_state: "not_submitted" | "submitted" | "reviewed" | "revision_requested" | "revision_expired";
+                        /** Format: date-time */
+                        action_due_at: string;
                         /** Format: uuid */
                         id: string;
                         /** Format: uuid */
@@ -3511,6 +7974,8 @@ export interface operations {
                         lesson_id: string | null;
                         /** Format: uuid */
                         teacher_id: string;
+                        /** @enum {string|null} */
+                        focus_skill: "listening" | "speaking" | "reading" | "writing" | null;
                         title: string;
                         instructions: string;
                         /** Format: date-time */
@@ -3548,6 +8013,10 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
+                        /** @enum {string} */
+                        submission_state: "not_submitted" | "submitted" | "reviewed" | "revision_requested" | "revision_expired";
+                        /** Format: date-time */
+                        action_due_at: string;
                         /** Format: uuid */
                         id: string;
                         /** Format: uuid */
@@ -3556,6 +8025,8 @@ export interface operations {
                         lesson_id: string | null;
                         /** Format: uuid */
                         teacher_id: string;
+                        /** @enum {string|null} */
+                        focus_skill: "listening" | "speaking" | "reading" | "writing" | null;
                         title: string;
                         instructions: string;
                         /** Format: date-time */
@@ -3604,6 +8075,12 @@ export interface operations {
                         answer_url: string | null;
                         /** Format: date-time */
                         submitted_at: string;
+                        attempt_no: number;
+                        /** Format: uuid */
+                        revision_request_id: string | null;
+                        revision_instructions: string | null;
+                        /** Format: date-time */
+                        revision_due_at: string | null;
                         /** Format: uuid */
                         reviewer_id: string | null;
                         /** Format: date-time */
@@ -3666,6 +8143,12 @@ export interface operations {
                         answer_url: string | null;
                         /** Format: date-time */
                         submitted_at: string;
+                        attempt_no: number;
+                        /** Format: uuid */
+                        revision_request_id: string | null;
+                        revision_instructions: string | null;
+                        /** Format: date-time */
+                        revision_due_at: string | null;
                         /** Format: uuid */
                         reviewer_id: string | null;
                         /** Format: date-time */
@@ -3693,6 +8176,12 @@ export interface operations {
                         answer_url: string | null;
                         /** Format: date-time */
                         submitted_at: string;
+                        attempt_no: number;
+                        /** Format: uuid */
+                        revision_request_id: string | null;
+                        revision_instructions: string | null;
+                        /** Format: date-time */
+                        revision_due_at: string | null;
                         /** Format: uuid */
                         reviewer_id: string | null;
                         /** Format: date-time */
@@ -3751,6 +8240,12 @@ export interface operations {
                         answer_url: string | null;
                         /** Format: date-time */
                         submitted_at: string;
+                        attempt_no: number;
+                        /** Format: uuid */
+                        revision_request_id: string | null;
+                        revision_instructions: string | null;
+                        /** Format: date-time */
+                        revision_due_at: string | null;
                         /** Format: uuid */
                         reviewer_id: string | null;
                         /** Format: date-time */
@@ -3776,7 +8271,7 @@ export interface operations {
     ProgressController_get: {
         parameters: {
             query?: {
-                rubric_version?: "internal-v1";
+                rubric_version?: string;
             };
             header?: never;
             path?: never;
@@ -3793,6 +8288,20 @@ export interface operations {
                         /** Format: uuid */
                         enrollment_id: string;
                         rubric_version: string;
+                        rubric?: {
+                            version: string;
+                            /** @enum {string} */
+                            program: "legacy_internal" | "general_communication" | "ielts_academic";
+                            title: string;
+                            scale_min: number;
+                            scale_max: number;
+                            step: number;
+                            unit_label: string;
+                            /** @enum {string} */
+                            aggregation_rule: "direct_skill" | "mean_integer" | "mean_half_band";
+                            /** @enum {string} */
+                            review_status: "legacy" | "pending_specialist_review" | "approved";
+                        };
                         baseline: {
                             /** Format: uuid */
                             id: string;
@@ -3888,6 +8397,12 @@ export interface operations {
                             /** Format: date */
                             target_date: string | null;
                             overdue: boolean;
+                            goal_requirement: {
+                                min_evidence_count: number;
+                                /** @enum {string} */
+                                required_attainment: "with_support" | "independent";
+                            } | null;
+                            qualifying_evidence_count: number;
                         }[];
                         summary: {
                             total: number;
@@ -3899,6 +8414,9 @@ export interface operations {
                         };
                         /** @enum {string} */
                         recommendation: "review_pace" | "continue_plan" | "review_goals";
+                        prior_completed_count: number;
+                        /** @enum {string|null} */
+                        suggested_mode: "pace_delay" | "skill_gap" | "accelerated" | null;
                     };
                 };
             };
@@ -4086,11 +8604,4624 @@ export interface operations {
                             pending_overdue: number;
                         };
                         completion_rate: number | null;
-                        feedback_count: number;
+                        feedback_count: number | null;
                         feedback_rate: number | null;
                         average_satisfaction: number | null;
                         average_content_fit: number | null;
                         insufficient_data: boolean;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    TeachingContextController_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        enrollment_id: string;
+                        student_name: string;
+                        target_description: string;
+                        /** Format: uuid */
+                        mentor_id: string;
+                        mentor_name: string;
+                        current_plan: {
+                            plan: {
+                                /** Format: uuid */
+                                id: string;
+                                /** Format: uuid */
+                                enrollment_id: string;
+                                /** Format: uuid */
+                                author_id: string;
+                                revision: number;
+                                goal: string;
+                                /** @enum {string} */
+                                status: "draft" | "published" | "retired";
+                                version: number;
+                                /** Format: date-time */
+                                published_at: string | null;
+                                /** Format: date-time */
+                                created_at: string;
+                                items: {
+                                    /** Format: uuid */
+                                    id: string;
+                                    sequence_no: number;
+                                    /** @enum {string} */
+                                    skill: "listening" | "speaking" | "reading" | "writing";
+                                    objective: string;
+                                    /** Format: uuid */
+                                    source_item_id: string | null;
+                                    target_score: number | null;
+                                    /** Format: date */
+                                    target_date: string | null;
+                                    goal_requirement: {
+                                        min_evidence_count: number;
+                                        /** @enum {string} */
+                                        required_attainment: "with_support" | "independent";
+                                    } | null;
+                                }[];
+                            };
+                            progress: {
+                                /** Format: uuid */
+                                plan_id: string;
+                                /** Format: date */
+                                as_of_date: string;
+                                /** @enum {string} */
+                                timezone: "Asia/Ho_Chi_Minh";
+                                items: {
+                                    /** Format: uuid */
+                                    item_id: string;
+                                    /** @enum {string} */
+                                    status: "not_started" | "in_progress" | "completed";
+                                    reason: string;
+                                    /** Format: uuid */
+                                    updated_by: string | null;
+                                    /** Format: date-time */
+                                    updated_at: string | null;
+                                    version: number;
+                                    sequence_no: number;
+                                    objective: string;
+                                    /** Format: date */
+                                    target_date: string | null;
+                                    overdue: boolean;
+                                    goal_requirement: {
+                                        min_evidence_count: number;
+                                        /** @enum {string} */
+                                        required_attainment: "with_support" | "independent";
+                                    } | null;
+                                    qualifying_evidence_count: number;
+                                }[];
+                                summary: {
+                                    total: number;
+                                    completed: number;
+                                    in_progress: number;
+                                    not_started: number;
+                                    overdue: number;
+                                    completion_percent: number;
+                                };
+                                /** @enum {string} */
+                                recommendation: "review_pace" | "continue_plan" | "review_goals";
+                                prior_completed_count: number;
+                                /** @enum {string|null} */
+                                suggested_mode: "pace_delay" | "skill_gap" | "accelerated" | null;
+                            };
+                        } | null;
+                        latest_assessment: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            enrollment_id: string;
+                            /** Format: uuid */
+                            lesson_id: string | null;
+                            /** Format: uuid */
+                            assessor_id: string;
+                            rubric_version: string;
+                            /** @enum {string} */
+                            status: "draft" | "published";
+                            /** Format: date-time */
+                            assessed_at: string;
+                            /** Format: date-time */
+                            published_at: string | null;
+                            /** Format: uuid */
+                            supersedes_id: string | null;
+                            correction_reason: string | null;
+                            comment: string;
+                            version: number;
+                            /** Format: date-time */
+                            created_at: string;
+                            scores: {
+                                /** @enum {string} */
+                                skill: "listening" | "speaking" | "reading" | "writing";
+                                score: number;
+                                rationale: string;
+                            }[];
+                            criterion_scores?: {
+                                /** Format: uuid */
+                                criterion_id: string;
+                                /** @enum {string} */
+                                skill: "listening" | "speaking" | "reading" | "writing";
+                                task_code: string;
+                                criterion_code: string;
+                                title: string;
+                                score: number;
+                                rationale: string;
+                            }[];
+                            rubric?: {
+                                version: string;
+                                /** @enum {string} */
+                                program: "legacy_internal" | "general_communication" | "ielts_academic";
+                                title: string;
+                                scale_min: number;
+                                scale_max: number;
+                                step: number;
+                                unit_label: string;
+                                /** @enum {string} */
+                                aggregation_rule: "direct_skill" | "mean_integer" | "mean_half_band";
+                                /** @enum {string} */
+                                review_status: "legacy" | "pending_specialist_review" | "approved";
+                            };
+                        } | null;
+                        recent_lessons: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: date-time */
+                            starts_at: string;
+                            /** Format: date-time */
+                            ends_at: string;
+                            teacher_name: string;
+                            note: {
+                                /** Format: uuid */
+                                lesson_id: string;
+                                /** Format: uuid */
+                                teacher_id: string;
+                                summary: string;
+                                strengths: string;
+                                improvements: string;
+                                error_items: {
+                                    /** Format: uuid */
+                                    id: string;
+                                    sequence_no: number;
+                                    /** @enum {string} */
+                                    category: "pronunciation" | "grammar" | "vocabulary" | "fluency";
+                                    learner_expression: string;
+                                    corrected_expression: string;
+                                    explanation: string;
+                                }[];
+                                takeaways: {
+                                    /** Format: uuid */
+                                    id: string;
+                                    sequence_no: number;
+                                    phrase: string;
+                                    usage_note: string;
+                                }[];
+                                version: number;
+                                /** Format: date-time */
+                                updated_at: string;
+                            };
+                        }[];
+                        recent_practice_summary: {
+                            total_sessions: number;
+                            completed_sessions: number;
+                            due_review_count: number;
+                            mastered_review_count: number;
+                            skill_breakdown: {
+                                /** @enum {string} */
+                                skill: "listening" | "speaking" | "reading" | "writing";
+                                session_count: number;
+                                latest_band_estimate: number | null;
+                            }[];
+                            recurring_error_categories: string[];
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    RubricsController_list: {
+        parameters: {
+            query?: {
+                include_inactive?: "true" | "false";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            version: string;
+                            /** @enum {string} */
+                            program: "legacy_internal" | "general_communication" | "ielts_academic";
+                            title: string;
+                            scale_min: number;
+                            scale_max: number;
+                            step: number;
+                            unit_label: string;
+                            /** @enum {string} */
+                            aggregation_rule: "direct_skill" | "mean_integer" | "mean_half_band";
+                            /** @enum {string} */
+                            review_status: "legacy" | "pending_specialist_review" | "approved";
+                            source_reference: string;
+                            active: boolean;
+                            criteria: {
+                                /** Format: uuid */
+                                id: string;
+                                rubric_version: string;
+                                /** @enum {string} */
+                                skill: "listening" | "speaking" | "reading" | "writing";
+                                task_code: string;
+                                criterion_code: string;
+                                title: string;
+                                description: string;
+                                display_order: number;
+                                weight: number;
+                            }[];
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    AiController_list: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string;
+                enrollment_id?: string;
+                assignment_id?: string;
+                task_kind?: "assignment_suggestion" | "plan_adaptation_suggestion" | "writing_review";
+                status?: "queued" | "running" | "succeeded" | "failed" | "stale" | "cancelled";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            enrollment_id: string;
+                            /** Format: uuid */
+                            requested_by: string;
+                            /** @enum {string} */
+                            task_kind: "assignment_suggestion" | "plan_adaptation_suggestion" | "writing_review";
+                            context_hash: string;
+                            /** @enum {string} */
+                            status: "queued" | "running" | "succeeded" | "failed" | "stale" | "cancelled";
+                            provider: string;
+                            model: string;
+                            input_payload: {
+                                /** @enum {number} */
+                                schema_version: 1;
+                                /** @enum {string} */
+                                task_kind: "assignment_suggestion" | "plan_adaptation_suggestion" | "writing_review";
+                                /** Format: uuid */
+                                enrollment_id: string;
+                                scope_label: string;
+                                /** @enum {string} */
+                                program: "legacy_internal" | "general_communication" | "ielts_academic";
+                                rubric_version: string;
+                                rubric_meta: {
+                                    title: string;
+                                    scale_min: number;
+                                    scale_max: number;
+                                    step: number;
+                                    unit_label: string;
+                                    /** @enum {string} */
+                                    aggregation_rule: "direct_skill" | "mean_integer" | "mean_half_band";
+                                };
+                                rubric_criteria: {
+                                    criterion_code: string;
+                                    title: string;
+                                    description: string;
+                                    scale_min: number;
+                                    scale_max: number;
+                                    step: number;
+                                }[];
+                                student_target_description: string;
+                                plan_snapshot: {
+                                    /** Format: uuid */
+                                    plan_id: string;
+                                    revision: number;
+                                    version: number;
+                                    goal: string;
+                                    items: {
+                                        /** Format: uuid */
+                                        item_id: string;
+                                        /** @enum {string} */
+                                        skill: "listening" | "speaking" | "reading" | "writing";
+                                        objective: string;
+                                        target_score: number | null;
+                                        /** Format: date */
+                                        target_date: string | null;
+                                        /** @enum {string} */
+                                        stage_status: "not_started" | "in_progress" | "completed";
+                                        goal_requirement: {
+                                            min_evidence_count: number;
+                                            /** @enum {string} */
+                                            required_attainment: "with_support" | "independent";
+                                        } | null;
+                                    }[];
+                                } | null;
+                                goal_evidence_excerpts: {
+                                    /** Format: uuid */
+                                    item_id: string;
+                                    /** @enum {string} */
+                                    attainment: "needs_practice" | "with_support" | "independent";
+                                    /** @enum {string} */
+                                    source_kind: "lesson" | "submission" | "assessment";
+                                    source_excerpt: string;
+                                    comment: string;
+                                }[];
+                                assignment: {
+                                    /** Format: uuid */
+                                    id: string;
+                                    title: string;
+                                    instructions: string;
+                                    /** @enum {string|null} */
+                                    writing_task_type: "general_writing" | "ielts_writing_task1" | "ielts_writing_task2" | null;
+                                    chart_context: string | null;
+                                } | null;
+                                submission: {
+                                    /** Format: uuid */
+                                    id: string;
+                                    version: number;
+                                    attempt_no: number;
+                                    answer_text: string;
+                                    answer_truncated: boolean;
+                                    original_char_count: number;
+                                    /** Format: uuid */
+                                    mentor_id: string;
+                                } | null;
+                                /** @enum {string|null} */
+                                focus_skill: "listening" | "speaking" | "reading" | "writing" | null;
+                                teacher_guidance: string | null;
+                                source_snapshot: {
+                                    /** Format: uuid */
+                                    mentor_id: string;
+                                    /** Format: uuid */
+                                    plan_id: string | null;
+                                    plan_version: number | null;
+                                    /** @enum {string|null} */
+                                    plan_status: "draft" | "published" | "retired" | null;
+                                    /** Format: uuid */
+                                    submission_id: string | null;
+                                    submission_version: number | null;
+                                    submission_reviewed: boolean | null;
+                                };
+                            };
+                            output_payload: ({
+                                /** @enum {string} */
+                                task_kind: "writing_review";
+                                rubric_version: string;
+                                /** @enum {string} */
+                                writing_task_type: "general_writing" | "ielts_writing_task1" | "ielts_writing_task2";
+                                scale_min: number;
+                                scale_max: number;
+                                step: number;
+                                unit_label: string;
+                                band_score: number | null;
+                                assignment_score_percent: number;
+                                suggested_score: number;
+                                scale_note: string;
+                                criterion_scores: {
+                                    criterion_code: string;
+                                    title: string;
+                                    score: number;
+                                    rationale: string;
+                                    evidence_quote: string;
+                                }[];
+                                strengths: string[];
+                                improvements: string[];
+                                suggested_feedback: string;
+                                usage: {
+                                    input_tokens: number;
+                                    output_tokens: number;
+                                    latency_ms: number;
+                                };
+                            } | {
+                                /** @enum {string} */
+                                task_kind: "assignment_suggestion";
+                                title: string;
+                                instructions: string;
+                                /** @enum {string} */
+                                skill: "listening" | "speaking" | "reading" | "writing";
+                                /** @enum {string|null} */
+                                writing_task_type: "general_writing" | "ielts_writing_task1" | "ielts_writing_task2" | null;
+                                suggested_due_days: number;
+                                linked_goal_item_ids: string[];
+                                rationale: string;
+                                usage: {
+                                    input_tokens: number;
+                                    output_tokens: number;
+                                    latency_ms: number;
+                                };
+                            } | {
+                                /** @enum {string} */
+                                task_kind: "plan_adaptation_suggestion";
+                                /** Format: uuid */
+                                base_plan_id: string;
+                                goal: string;
+                                summary_rationale: string;
+                                items: {
+                                    /** Format: uuid */
+                                    source_item_id: string | null;
+                                    /** @enum {string} */
+                                    skill: "listening" | "speaking" | "reading" | "writing";
+                                    objective: string;
+                                    target_score: number | null;
+                                    /** Format: date */
+                                    target_date: string | null;
+                                    goal_requirement: {
+                                        min_evidence_count: number;
+                                        /** @enum {string} */
+                                        required_attainment: "with_support" | "independent";
+                                    } | null;
+                                    change_reason: string;
+                                }[];
+                                usage: {
+                                    input_tokens: number;
+                                    output_tokens: number;
+                                    latency_ms: number;
+                                };
+                            }) | null;
+                            error_code: string | null;
+                            error_message: string | null;
+                            attempt_count: number;
+                            /** Format: date-time */
+                            started_at: string | null;
+                            /** Format: date-time */
+                            finished_at: string | null;
+                            version: number;
+                            /** Format: date-time */
+                            created_at: string;
+                            /** Format: date-time */
+                            updated_at: string;
+                            decision: {
+                                /** Format: uuid */
+                                id: string;
+                                /** Format: uuid */
+                                job_id: string;
+                                /** Format: uuid */
+                                decided_by: string;
+                                /** @enum {string} */
+                                decision: "accepted" | "accepted_with_edits" | "rejected";
+                                target_entity_type: string | null;
+                                /** Format: uuid */
+                                target_entity_id: string | null;
+                                applied_payload: {
+                                    title?: string;
+                                    instructions?: string;
+                                    /** Format: date-time */
+                                    due_at?: string;
+                                    /** Format: uuid */
+                                    lesson_id?: string | null;
+                                    linked_goal_item_ids?: string[];
+                                    goal?: string;
+                                    revision?: number;
+                                    items?: {
+                                        /** Format: uuid */
+                                        source_item_id: string | null;
+                                        /** @enum {string} */
+                                        skill: "listening" | "speaking" | "reading" | "writing";
+                                        objective: string;
+                                        target_score: number | null;
+                                        /** Format: date */
+                                        target_date: string | null;
+                                        goal_requirement?: {
+                                            min_evidence_count: number;
+                                            /** @enum {string} */
+                                            required_attainment: "with_support" | "independent";
+                                        } | null;
+                                    }[];
+                                    score?: number;
+                                    feedback?: string;
+                                    band_score?: number | null;
+                                    rubric_version?: string;
+                                } | null;
+                                reason: string;
+                                /** Format: date-time */
+                                created_at: string;
+                            } | null;
+                        }[];
+                        next_cursor: string | null;
+                        ai_enabled: boolean;
+                        /** @enum {string} */
+                        execution_mode: "fixture" | "live" | "disabled";
+                        /** @enum {string} */
+                        provider: "deterministic_fixture" | "openai_compatible" | "gemini_rest";
+                        model: string;
+                        daily_limit: number;
+                        used_today: number;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    AiController_create: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    enrollment_id: string;
+                    /** @enum {string} */
+                    task_kind: "assignment_suggestion";
+                    /** Format: uuid */
+                    lesson_id?: string;
+                    /** @enum {string} */
+                    focus_skill?: "listening" | "speaking" | "reading" | "writing";
+                    /** @enum {string} */
+                    writing_task_type?: "general_writing" | "ielts_writing_task1" | "ielts_writing_task2";
+                    rubric_version?: string;
+                    teacher_guidance?: string;
+                } | {
+                    /** Format: uuid */
+                    enrollment_id: string;
+                    /** @enum {string} */
+                    task_kind: "plan_adaptation_suggestion";
+                    /** Format: uuid */
+                    plan_id?: string;
+                    rubric_version?: string;
+                    teacher_guidance?: string;
+                } | {
+                    /** Format: uuid */
+                    enrollment_id?: string;
+                    /** @enum {string} */
+                    task_kind: "writing_review";
+                    /** Format: uuid */
+                    assignment_id: string;
+                    /** Format: uuid */
+                    submission_id?: string;
+                    rubric_version?: string;
+                    /** @enum {string} */
+                    writing_task_type?: "general_writing" | "ielts_writing_task1" | "ielts_writing_task2";
+                    chart_context?: string;
+                    teacher_guidance?: string;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        enrollment_id: string;
+                        /** Format: uuid */
+                        requested_by: string;
+                        /** @enum {string} */
+                        task_kind: "assignment_suggestion" | "plan_adaptation_suggestion" | "writing_review";
+                        context_hash: string;
+                        /** @enum {string} */
+                        status: "queued" | "running" | "succeeded" | "failed" | "stale" | "cancelled";
+                        provider: string;
+                        model: string;
+                        input_payload: {
+                            /** @enum {number} */
+                            schema_version: 1;
+                            /** @enum {string} */
+                            task_kind: "assignment_suggestion" | "plan_adaptation_suggestion" | "writing_review";
+                            /** Format: uuid */
+                            enrollment_id: string;
+                            scope_label: string;
+                            /** @enum {string} */
+                            program: "legacy_internal" | "general_communication" | "ielts_academic";
+                            rubric_version: string;
+                            rubric_meta: {
+                                title: string;
+                                scale_min: number;
+                                scale_max: number;
+                                step: number;
+                                unit_label: string;
+                                /** @enum {string} */
+                                aggregation_rule: "direct_skill" | "mean_integer" | "mean_half_band";
+                            };
+                            rubric_criteria: {
+                                criterion_code: string;
+                                title: string;
+                                description: string;
+                                scale_min: number;
+                                scale_max: number;
+                                step: number;
+                            }[];
+                            student_target_description: string;
+                            plan_snapshot: {
+                                /** Format: uuid */
+                                plan_id: string;
+                                revision: number;
+                                version: number;
+                                goal: string;
+                                items: {
+                                    /** Format: uuid */
+                                    item_id: string;
+                                    /** @enum {string} */
+                                    skill: "listening" | "speaking" | "reading" | "writing";
+                                    objective: string;
+                                    target_score: number | null;
+                                    /** Format: date */
+                                    target_date: string | null;
+                                    /** @enum {string} */
+                                    stage_status: "not_started" | "in_progress" | "completed";
+                                    goal_requirement: {
+                                        min_evidence_count: number;
+                                        /** @enum {string} */
+                                        required_attainment: "with_support" | "independent";
+                                    } | null;
+                                }[];
+                            } | null;
+                            goal_evidence_excerpts: {
+                                /** Format: uuid */
+                                item_id: string;
+                                /** @enum {string} */
+                                attainment: "needs_practice" | "with_support" | "independent";
+                                /** @enum {string} */
+                                source_kind: "lesson" | "submission" | "assessment";
+                                source_excerpt: string;
+                                comment: string;
+                            }[];
+                            assignment: {
+                                /** Format: uuid */
+                                id: string;
+                                title: string;
+                                instructions: string;
+                                /** @enum {string|null} */
+                                writing_task_type: "general_writing" | "ielts_writing_task1" | "ielts_writing_task2" | null;
+                                chart_context: string | null;
+                            } | null;
+                            submission: {
+                                /** Format: uuid */
+                                id: string;
+                                version: number;
+                                attempt_no: number;
+                                answer_text: string;
+                                answer_truncated: boolean;
+                                original_char_count: number;
+                                /** Format: uuid */
+                                mentor_id: string;
+                            } | null;
+                            /** @enum {string|null} */
+                            focus_skill: "listening" | "speaking" | "reading" | "writing" | null;
+                            teacher_guidance: string | null;
+                            source_snapshot: {
+                                /** Format: uuid */
+                                mentor_id: string;
+                                /** Format: uuid */
+                                plan_id: string | null;
+                                plan_version: number | null;
+                                /** @enum {string|null} */
+                                plan_status: "draft" | "published" | "retired" | null;
+                                /** Format: uuid */
+                                submission_id: string | null;
+                                submission_version: number | null;
+                                submission_reviewed: boolean | null;
+                            };
+                        };
+                        output_payload: ({
+                            /** @enum {string} */
+                            task_kind: "writing_review";
+                            rubric_version: string;
+                            /** @enum {string} */
+                            writing_task_type: "general_writing" | "ielts_writing_task1" | "ielts_writing_task2";
+                            scale_min: number;
+                            scale_max: number;
+                            step: number;
+                            unit_label: string;
+                            band_score: number | null;
+                            assignment_score_percent: number;
+                            suggested_score: number;
+                            scale_note: string;
+                            criterion_scores: {
+                                criterion_code: string;
+                                title: string;
+                                score: number;
+                                rationale: string;
+                                evidence_quote: string;
+                            }[];
+                            strengths: string[];
+                            improvements: string[];
+                            suggested_feedback: string;
+                            usage: {
+                                input_tokens: number;
+                                output_tokens: number;
+                                latency_ms: number;
+                            };
+                        } | {
+                            /** @enum {string} */
+                            task_kind: "assignment_suggestion";
+                            title: string;
+                            instructions: string;
+                            /** @enum {string} */
+                            skill: "listening" | "speaking" | "reading" | "writing";
+                            /** @enum {string|null} */
+                            writing_task_type: "general_writing" | "ielts_writing_task1" | "ielts_writing_task2" | null;
+                            suggested_due_days: number;
+                            linked_goal_item_ids: string[];
+                            rationale: string;
+                            usage: {
+                                input_tokens: number;
+                                output_tokens: number;
+                                latency_ms: number;
+                            };
+                        } | {
+                            /** @enum {string} */
+                            task_kind: "plan_adaptation_suggestion";
+                            /** Format: uuid */
+                            base_plan_id: string;
+                            goal: string;
+                            summary_rationale: string;
+                            items: {
+                                /** Format: uuid */
+                                source_item_id: string | null;
+                                /** @enum {string} */
+                                skill: "listening" | "speaking" | "reading" | "writing";
+                                objective: string;
+                                target_score: number | null;
+                                /** Format: date */
+                                target_date: string | null;
+                                goal_requirement: {
+                                    min_evidence_count: number;
+                                    /** @enum {string} */
+                                    required_attainment: "with_support" | "independent";
+                                } | null;
+                                change_reason: string;
+                            }[];
+                            usage: {
+                                input_tokens: number;
+                                output_tokens: number;
+                                latency_ms: number;
+                            };
+                        }) | null;
+                        error_code: string | null;
+                        error_message: string | null;
+                        attempt_count: number;
+                        /** Format: date-time */
+                        started_at: string | null;
+                        /** Format: date-time */
+                        finished_at: string | null;
+                        version: number;
+                        /** Format: date-time */
+                        created_at: string;
+                        /** Format: date-time */
+                        updated_at: string;
+                        decision: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            job_id: string;
+                            /** Format: uuid */
+                            decided_by: string;
+                            /** @enum {string} */
+                            decision: "accepted" | "accepted_with_edits" | "rejected";
+                            target_entity_type: string | null;
+                            /** Format: uuid */
+                            target_entity_id: string | null;
+                            applied_payload: {
+                                title?: string;
+                                instructions?: string;
+                                /** Format: date-time */
+                                due_at?: string;
+                                /** Format: uuid */
+                                lesson_id?: string | null;
+                                linked_goal_item_ids?: string[];
+                                goal?: string;
+                                revision?: number;
+                                items?: {
+                                    /** Format: uuid */
+                                    source_item_id: string | null;
+                                    /** @enum {string} */
+                                    skill: "listening" | "speaking" | "reading" | "writing";
+                                    objective: string;
+                                    target_score: number | null;
+                                    /** Format: date */
+                                    target_date: string | null;
+                                    goal_requirement?: {
+                                        min_evidence_count: number;
+                                        /** @enum {string} */
+                                        required_attainment: "with_support" | "independent";
+                                    } | null;
+                                }[];
+                                score?: number;
+                                feedback?: string;
+                                band_score?: number | null;
+                                rubric_version?: string;
+                            } | null;
+                            reason: string;
+                            /** Format: date-time */
+                            created_at: string;
+                        } | null;
+                    };
+                };
+            };
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        enrollment_id: string;
+                        /** Format: uuid */
+                        requested_by: string;
+                        /** @enum {string} */
+                        task_kind: "assignment_suggestion" | "plan_adaptation_suggestion" | "writing_review";
+                        context_hash: string;
+                        /** @enum {string} */
+                        status: "queued" | "running" | "succeeded" | "failed" | "stale" | "cancelled";
+                        provider: string;
+                        model: string;
+                        input_payload: {
+                            /** @enum {number} */
+                            schema_version: 1;
+                            /** @enum {string} */
+                            task_kind: "assignment_suggestion" | "plan_adaptation_suggestion" | "writing_review";
+                            /** Format: uuid */
+                            enrollment_id: string;
+                            scope_label: string;
+                            /** @enum {string} */
+                            program: "legacy_internal" | "general_communication" | "ielts_academic";
+                            rubric_version: string;
+                            rubric_meta: {
+                                title: string;
+                                scale_min: number;
+                                scale_max: number;
+                                step: number;
+                                unit_label: string;
+                                /** @enum {string} */
+                                aggregation_rule: "direct_skill" | "mean_integer" | "mean_half_band";
+                            };
+                            rubric_criteria: {
+                                criterion_code: string;
+                                title: string;
+                                description: string;
+                                scale_min: number;
+                                scale_max: number;
+                                step: number;
+                            }[];
+                            student_target_description: string;
+                            plan_snapshot: {
+                                /** Format: uuid */
+                                plan_id: string;
+                                revision: number;
+                                version: number;
+                                goal: string;
+                                items: {
+                                    /** Format: uuid */
+                                    item_id: string;
+                                    /** @enum {string} */
+                                    skill: "listening" | "speaking" | "reading" | "writing";
+                                    objective: string;
+                                    target_score: number | null;
+                                    /** Format: date */
+                                    target_date: string | null;
+                                    /** @enum {string} */
+                                    stage_status: "not_started" | "in_progress" | "completed";
+                                    goal_requirement: {
+                                        min_evidence_count: number;
+                                        /** @enum {string} */
+                                        required_attainment: "with_support" | "independent";
+                                    } | null;
+                                }[];
+                            } | null;
+                            goal_evidence_excerpts: {
+                                /** Format: uuid */
+                                item_id: string;
+                                /** @enum {string} */
+                                attainment: "needs_practice" | "with_support" | "independent";
+                                /** @enum {string} */
+                                source_kind: "lesson" | "submission" | "assessment";
+                                source_excerpt: string;
+                                comment: string;
+                            }[];
+                            assignment: {
+                                /** Format: uuid */
+                                id: string;
+                                title: string;
+                                instructions: string;
+                                /** @enum {string|null} */
+                                writing_task_type: "general_writing" | "ielts_writing_task1" | "ielts_writing_task2" | null;
+                                chart_context: string | null;
+                            } | null;
+                            submission: {
+                                /** Format: uuid */
+                                id: string;
+                                version: number;
+                                attempt_no: number;
+                                answer_text: string;
+                                answer_truncated: boolean;
+                                original_char_count: number;
+                                /** Format: uuid */
+                                mentor_id: string;
+                            } | null;
+                            /** @enum {string|null} */
+                            focus_skill: "listening" | "speaking" | "reading" | "writing" | null;
+                            teacher_guidance: string | null;
+                            source_snapshot: {
+                                /** Format: uuid */
+                                mentor_id: string;
+                                /** Format: uuid */
+                                plan_id: string | null;
+                                plan_version: number | null;
+                                /** @enum {string|null} */
+                                plan_status: "draft" | "published" | "retired" | null;
+                                /** Format: uuid */
+                                submission_id: string | null;
+                                submission_version: number | null;
+                                submission_reviewed: boolean | null;
+                            };
+                        };
+                        output_payload: ({
+                            /** @enum {string} */
+                            task_kind: "writing_review";
+                            rubric_version: string;
+                            /** @enum {string} */
+                            writing_task_type: "general_writing" | "ielts_writing_task1" | "ielts_writing_task2";
+                            scale_min: number;
+                            scale_max: number;
+                            step: number;
+                            unit_label: string;
+                            band_score: number | null;
+                            assignment_score_percent: number;
+                            suggested_score: number;
+                            scale_note: string;
+                            criterion_scores: {
+                                criterion_code: string;
+                                title: string;
+                                score: number;
+                                rationale: string;
+                                evidence_quote: string;
+                            }[];
+                            strengths: string[];
+                            improvements: string[];
+                            suggested_feedback: string;
+                            usage: {
+                                input_tokens: number;
+                                output_tokens: number;
+                                latency_ms: number;
+                            };
+                        } | {
+                            /** @enum {string} */
+                            task_kind: "assignment_suggestion";
+                            title: string;
+                            instructions: string;
+                            /** @enum {string} */
+                            skill: "listening" | "speaking" | "reading" | "writing";
+                            /** @enum {string|null} */
+                            writing_task_type: "general_writing" | "ielts_writing_task1" | "ielts_writing_task2" | null;
+                            suggested_due_days: number;
+                            linked_goal_item_ids: string[];
+                            rationale: string;
+                            usage: {
+                                input_tokens: number;
+                                output_tokens: number;
+                                latency_ms: number;
+                            };
+                        } | {
+                            /** @enum {string} */
+                            task_kind: "plan_adaptation_suggestion";
+                            /** Format: uuid */
+                            base_plan_id: string;
+                            goal: string;
+                            summary_rationale: string;
+                            items: {
+                                /** Format: uuid */
+                                source_item_id: string | null;
+                                /** @enum {string} */
+                                skill: "listening" | "speaking" | "reading" | "writing";
+                                objective: string;
+                                target_score: number | null;
+                                /** Format: date */
+                                target_date: string | null;
+                                goal_requirement: {
+                                    min_evidence_count: number;
+                                    /** @enum {string} */
+                                    required_attainment: "with_support" | "independent";
+                                } | null;
+                                change_reason: string;
+                            }[];
+                            usage: {
+                                input_tokens: number;
+                                output_tokens: number;
+                                latency_ms: number;
+                            };
+                        }) | null;
+                        error_code: string | null;
+                        error_message: string | null;
+                        attempt_count: number;
+                        /** Format: date-time */
+                        started_at: string | null;
+                        /** Format: date-time */
+                        finished_at: string | null;
+                        version: number;
+                        /** Format: date-time */
+                        created_at: string;
+                        /** Format: date-time */
+                        updated_at: string;
+                        decision: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            job_id: string;
+                            /** Format: uuid */
+                            decided_by: string;
+                            /** @enum {string} */
+                            decision: "accepted" | "accepted_with_edits" | "rejected";
+                            target_entity_type: string | null;
+                            /** Format: uuid */
+                            target_entity_id: string | null;
+                            applied_payload: {
+                                title?: string;
+                                instructions?: string;
+                                /** Format: date-time */
+                                due_at?: string;
+                                /** Format: uuid */
+                                lesson_id?: string | null;
+                                linked_goal_item_ids?: string[];
+                                goal?: string;
+                                revision?: number;
+                                items?: {
+                                    /** Format: uuid */
+                                    source_item_id: string | null;
+                                    /** @enum {string} */
+                                    skill: "listening" | "speaking" | "reading" | "writing";
+                                    objective: string;
+                                    target_score: number | null;
+                                    /** Format: date */
+                                    target_date: string | null;
+                                    goal_requirement?: {
+                                        min_evidence_count: number;
+                                        /** @enum {string} */
+                                        required_attainment: "with_support" | "independent";
+                                    } | null;
+                                }[];
+                                score?: number;
+                                feedback?: string;
+                                band_score?: number | null;
+                                rubric_version?: string;
+                            } | null;
+                            reason: string;
+                            /** Format: date-time */
+                            created_at: string;
+                        } | null;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    AiController_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        enrollment_id: string;
+                        /** Format: uuid */
+                        requested_by: string;
+                        /** @enum {string} */
+                        task_kind: "assignment_suggestion" | "plan_adaptation_suggestion" | "writing_review";
+                        context_hash: string;
+                        /** @enum {string} */
+                        status: "queued" | "running" | "succeeded" | "failed" | "stale" | "cancelled";
+                        provider: string;
+                        model: string;
+                        input_payload: {
+                            /** @enum {number} */
+                            schema_version: 1;
+                            /** @enum {string} */
+                            task_kind: "assignment_suggestion" | "plan_adaptation_suggestion" | "writing_review";
+                            /** Format: uuid */
+                            enrollment_id: string;
+                            scope_label: string;
+                            /** @enum {string} */
+                            program: "legacy_internal" | "general_communication" | "ielts_academic";
+                            rubric_version: string;
+                            rubric_meta: {
+                                title: string;
+                                scale_min: number;
+                                scale_max: number;
+                                step: number;
+                                unit_label: string;
+                                /** @enum {string} */
+                                aggregation_rule: "direct_skill" | "mean_integer" | "mean_half_band";
+                            };
+                            rubric_criteria: {
+                                criterion_code: string;
+                                title: string;
+                                description: string;
+                                scale_min: number;
+                                scale_max: number;
+                                step: number;
+                            }[];
+                            student_target_description: string;
+                            plan_snapshot: {
+                                /** Format: uuid */
+                                plan_id: string;
+                                revision: number;
+                                version: number;
+                                goal: string;
+                                items: {
+                                    /** Format: uuid */
+                                    item_id: string;
+                                    /** @enum {string} */
+                                    skill: "listening" | "speaking" | "reading" | "writing";
+                                    objective: string;
+                                    target_score: number | null;
+                                    /** Format: date */
+                                    target_date: string | null;
+                                    /** @enum {string} */
+                                    stage_status: "not_started" | "in_progress" | "completed";
+                                    goal_requirement: {
+                                        min_evidence_count: number;
+                                        /** @enum {string} */
+                                        required_attainment: "with_support" | "independent";
+                                    } | null;
+                                }[];
+                            } | null;
+                            goal_evidence_excerpts: {
+                                /** Format: uuid */
+                                item_id: string;
+                                /** @enum {string} */
+                                attainment: "needs_practice" | "with_support" | "independent";
+                                /** @enum {string} */
+                                source_kind: "lesson" | "submission" | "assessment";
+                                source_excerpt: string;
+                                comment: string;
+                            }[];
+                            assignment: {
+                                /** Format: uuid */
+                                id: string;
+                                title: string;
+                                instructions: string;
+                                /** @enum {string|null} */
+                                writing_task_type: "general_writing" | "ielts_writing_task1" | "ielts_writing_task2" | null;
+                                chart_context: string | null;
+                            } | null;
+                            submission: {
+                                /** Format: uuid */
+                                id: string;
+                                version: number;
+                                attempt_no: number;
+                                answer_text: string;
+                                answer_truncated: boolean;
+                                original_char_count: number;
+                                /** Format: uuid */
+                                mentor_id: string;
+                            } | null;
+                            /** @enum {string|null} */
+                            focus_skill: "listening" | "speaking" | "reading" | "writing" | null;
+                            teacher_guidance: string | null;
+                            source_snapshot: {
+                                /** Format: uuid */
+                                mentor_id: string;
+                                /** Format: uuid */
+                                plan_id: string | null;
+                                plan_version: number | null;
+                                /** @enum {string|null} */
+                                plan_status: "draft" | "published" | "retired" | null;
+                                /** Format: uuid */
+                                submission_id: string | null;
+                                submission_version: number | null;
+                                submission_reviewed: boolean | null;
+                            };
+                        };
+                        output_payload: ({
+                            /** @enum {string} */
+                            task_kind: "writing_review";
+                            rubric_version: string;
+                            /** @enum {string} */
+                            writing_task_type: "general_writing" | "ielts_writing_task1" | "ielts_writing_task2";
+                            scale_min: number;
+                            scale_max: number;
+                            step: number;
+                            unit_label: string;
+                            band_score: number | null;
+                            assignment_score_percent: number;
+                            suggested_score: number;
+                            scale_note: string;
+                            criterion_scores: {
+                                criterion_code: string;
+                                title: string;
+                                score: number;
+                                rationale: string;
+                                evidence_quote: string;
+                            }[];
+                            strengths: string[];
+                            improvements: string[];
+                            suggested_feedback: string;
+                            usage: {
+                                input_tokens: number;
+                                output_tokens: number;
+                                latency_ms: number;
+                            };
+                        } | {
+                            /** @enum {string} */
+                            task_kind: "assignment_suggestion";
+                            title: string;
+                            instructions: string;
+                            /** @enum {string} */
+                            skill: "listening" | "speaking" | "reading" | "writing";
+                            /** @enum {string|null} */
+                            writing_task_type: "general_writing" | "ielts_writing_task1" | "ielts_writing_task2" | null;
+                            suggested_due_days: number;
+                            linked_goal_item_ids: string[];
+                            rationale: string;
+                            usage: {
+                                input_tokens: number;
+                                output_tokens: number;
+                                latency_ms: number;
+                            };
+                        } | {
+                            /** @enum {string} */
+                            task_kind: "plan_adaptation_suggestion";
+                            /** Format: uuid */
+                            base_plan_id: string;
+                            goal: string;
+                            summary_rationale: string;
+                            items: {
+                                /** Format: uuid */
+                                source_item_id: string | null;
+                                /** @enum {string} */
+                                skill: "listening" | "speaking" | "reading" | "writing";
+                                objective: string;
+                                target_score: number | null;
+                                /** Format: date */
+                                target_date: string | null;
+                                goal_requirement: {
+                                    min_evidence_count: number;
+                                    /** @enum {string} */
+                                    required_attainment: "with_support" | "independent";
+                                } | null;
+                                change_reason: string;
+                            }[];
+                            usage: {
+                                input_tokens: number;
+                                output_tokens: number;
+                                latency_ms: number;
+                            };
+                        }) | null;
+                        error_code: string | null;
+                        error_message: string | null;
+                        attempt_count: number;
+                        /** Format: date-time */
+                        started_at: string | null;
+                        /** Format: date-time */
+                        finished_at: string | null;
+                        version: number;
+                        /** Format: date-time */
+                        created_at: string;
+                        /** Format: date-time */
+                        updated_at: string;
+                        decision: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            job_id: string;
+                            /** Format: uuid */
+                            decided_by: string;
+                            /** @enum {string} */
+                            decision: "accepted" | "accepted_with_edits" | "rejected";
+                            target_entity_type: string | null;
+                            /** Format: uuid */
+                            target_entity_id: string | null;
+                            applied_payload: {
+                                title?: string;
+                                instructions?: string;
+                                /** Format: date-time */
+                                due_at?: string;
+                                /** Format: uuid */
+                                lesson_id?: string | null;
+                                linked_goal_item_ids?: string[];
+                                goal?: string;
+                                revision?: number;
+                                items?: {
+                                    /** Format: uuid */
+                                    source_item_id: string | null;
+                                    /** @enum {string} */
+                                    skill: "listening" | "speaking" | "reading" | "writing";
+                                    objective: string;
+                                    target_score: number | null;
+                                    /** Format: date */
+                                    target_date: string | null;
+                                    goal_requirement?: {
+                                        min_evidence_count: number;
+                                        /** @enum {string} */
+                                        required_attainment: "with_support" | "independent";
+                                    } | null;
+                                }[];
+                                score?: number;
+                                feedback?: string;
+                                band_score?: number | null;
+                                rubric_version?: string;
+                            } | null;
+                            reason: string;
+                            /** Format: date-time */
+                            created_at: string;
+                        } | null;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    AiController_decide: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    decision: "accepted" | "accepted_with_edits" | "rejected";
+                    /** @default  */
+                    reason?: string;
+                    /** Format: date-time */
+                    due_at?: string;
+                    assignment_edits?: {
+                        title: string;
+                        instructions: string;
+                        /** Format: date-time */
+                        due_at: string;
+                        /** Format: uuid */
+                        lesson_id?: string | null;
+                        /** @default [] */
+                        linked_goal_item_ids?: string[];
+                    };
+                    plan_edits?: {
+                        goal: string;
+                        items: {
+                            /**
+                             * Format: uuid
+                             * @default null
+                             */
+                            source_item_id?: string | null;
+                            /** @enum {string} */
+                            skill: "listening" | "speaking" | "reading" | "writing";
+                            objective: string;
+                            /** @default null */
+                            target_score?: number | null;
+                            /**
+                             * Format: date
+                             * @default null
+                             */
+                            target_date?: string | null;
+                            goal_requirement?: {
+                                min_evidence_count: number;
+                                /** @enum {string} */
+                                required_attainment: "with_support" | "independent";
+                            } | null;
+                        }[];
+                    };
+                    writing_review_edits?: {
+                        score: number;
+                        feedback: string;
+                    };
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        job: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            enrollment_id: string;
+                            /** Format: uuid */
+                            requested_by: string;
+                            /** @enum {string} */
+                            task_kind: "assignment_suggestion" | "plan_adaptation_suggestion" | "writing_review";
+                            context_hash: string;
+                            /** @enum {string} */
+                            status: "queued" | "running" | "succeeded" | "failed" | "stale" | "cancelled";
+                            provider: string;
+                            model: string;
+                            input_payload: {
+                                /** @enum {number} */
+                                schema_version: 1;
+                                /** @enum {string} */
+                                task_kind: "assignment_suggestion" | "plan_adaptation_suggestion" | "writing_review";
+                                /** Format: uuid */
+                                enrollment_id: string;
+                                scope_label: string;
+                                /** @enum {string} */
+                                program: "legacy_internal" | "general_communication" | "ielts_academic";
+                                rubric_version: string;
+                                rubric_meta: {
+                                    title: string;
+                                    scale_min: number;
+                                    scale_max: number;
+                                    step: number;
+                                    unit_label: string;
+                                    /** @enum {string} */
+                                    aggregation_rule: "direct_skill" | "mean_integer" | "mean_half_band";
+                                };
+                                rubric_criteria: {
+                                    criterion_code: string;
+                                    title: string;
+                                    description: string;
+                                    scale_min: number;
+                                    scale_max: number;
+                                    step: number;
+                                }[];
+                                student_target_description: string;
+                                plan_snapshot: {
+                                    /** Format: uuid */
+                                    plan_id: string;
+                                    revision: number;
+                                    version: number;
+                                    goal: string;
+                                    items: {
+                                        /** Format: uuid */
+                                        item_id: string;
+                                        /** @enum {string} */
+                                        skill: "listening" | "speaking" | "reading" | "writing";
+                                        objective: string;
+                                        target_score: number | null;
+                                        /** Format: date */
+                                        target_date: string | null;
+                                        /** @enum {string} */
+                                        stage_status: "not_started" | "in_progress" | "completed";
+                                        goal_requirement: {
+                                            min_evidence_count: number;
+                                            /** @enum {string} */
+                                            required_attainment: "with_support" | "independent";
+                                        } | null;
+                                    }[];
+                                } | null;
+                                goal_evidence_excerpts: {
+                                    /** Format: uuid */
+                                    item_id: string;
+                                    /** @enum {string} */
+                                    attainment: "needs_practice" | "with_support" | "independent";
+                                    /** @enum {string} */
+                                    source_kind: "lesson" | "submission" | "assessment";
+                                    source_excerpt: string;
+                                    comment: string;
+                                }[];
+                                assignment: {
+                                    /** Format: uuid */
+                                    id: string;
+                                    title: string;
+                                    instructions: string;
+                                    /** @enum {string|null} */
+                                    writing_task_type: "general_writing" | "ielts_writing_task1" | "ielts_writing_task2" | null;
+                                    chart_context: string | null;
+                                } | null;
+                                submission: {
+                                    /** Format: uuid */
+                                    id: string;
+                                    version: number;
+                                    attempt_no: number;
+                                    answer_text: string;
+                                    answer_truncated: boolean;
+                                    original_char_count: number;
+                                    /** Format: uuid */
+                                    mentor_id: string;
+                                } | null;
+                                /** @enum {string|null} */
+                                focus_skill: "listening" | "speaking" | "reading" | "writing" | null;
+                                teacher_guidance: string | null;
+                                source_snapshot: {
+                                    /** Format: uuid */
+                                    mentor_id: string;
+                                    /** Format: uuid */
+                                    plan_id: string | null;
+                                    plan_version: number | null;
+                                    /** @enum {string|null} */
+                                    plan_status: "draft" | "published" | "retired" | null;
+                                    /** Format: uuid */
+                                    submission_id: string | null;
+                                    submission_version: number | null;
+                                    submission_reviewed: boolean | null;
+                                };
+                            };
+                            output_payload: ({
+                                /** @enum {string} */
+                                task_kind: "writing_review";
+                                rubric_version: string;
+                                /** @enum {string} */
+                                writing_task_type: "general_writing" | "ielts_writing_task1" | "ielts_writing_task2";
+                                scale_min: number;
+                                scale_max: number;
+                                step: number;
+                                unit_label: string;
+                                band_score: number | null;
+                                assignment_score_percent: number;
+                                suggested_score: number;
+                                scale_note: string;
+                                criterion_scores: {
+                                    criterion_code: string;
+                                    title: string;
+                                    score: number;
+                                    rationale: string;
+                                    evidence_quote: string;
+                                }[];
+                                strengths: string[];
+                                improvements: string[];
+                                suggested_feedback: string;
+                                usage: {
+                                    input_tokens: number;
+                                    output_tokens: number;
+                                    latency_ms: number;
+                                };
+                            } | {
+                                /** @enum {string} */
+                                task_kind: "assignment_suggestion";
+                                title: string;
+                                instructions: string;
+                                /** @enum {string} */
+                                skill: "listening" | "speaking" | "reading" | "writing";
+                                /** @enum {string|null} */
+                                writing_task_type: "general_writing" | "ielts_writing_task1" | "ielts_writing_task2" | null;
+                                suggested_due_days: number;
+                                linked_goal_item_ids: string[];
+                                rationale: string;
+                                usage: {
+                                    input_tokens: number;
+                                    output_tokens: number;
+                                    latency_ms: number;
+                                };
+                            } | {
+                                /** @enum {string} */
+                                task_kind: "plan_adaptation_suggestion";
+                                /** Format: uuid */
+                                base_plan_id: string;
+                                goal: string;
+                                summary_rationale: string;
+                                items: {
+                                    /** Format: uuid */
+                                    source_item_id: string | null;
+                                    /** @enum {string} */
+                                    skill: "listening" | "speaking" | "reading" | "writing";
+                                    objective: string;
+                                    target_score: number | null;
+                                    /** Format: date */
+                                    target_date: string | null;
+                                    goal_requirement: {
+                                        min_evidence_count: number;
+                                        /** @enum {string} */
+                                        required_attainment: "with_support" | "independent";
+                                    } | null;
+                                    change_reason: string;
+                                }[];
+                                usage: {
+                                    input_tokens: number;
+                                    output_tokens: number;
+                                    latency_ms: number;
+                                };
+                            }) | null;
+                            error_code: string | null;
+                            error_message: string | null;
+                            attempt_count: number;
+                            /** Format: date-time */
+                            started_at: string | null;
+                            /** Format: date-time */
+                            finished_at: string | null;
+                            version: number;
+                            /** Format: date-time */
+                            created_at: string;
+                            /** Format: date-time */
+                            updated_at: string;
+                            decision: {
+                                /** Format: uuid */
+                                id: string;
+                                /** Format: uuid */
+                                job_id: string;
+                                /** Format: uuid */
+                                decided_by: string;
+                                /** @enum {string} */
+                                decision: "accepted" | "accepted_with_edits" | "rejected";
+                                target_entity_type: string | null;
+                                /** Format: uuid */
+                                target_entity_id: string | null;
+                                applied_payload: {
+                                    title?: string;
+                                    instructions?: string;
+                                    /** Format: date-time */
+                                    due_at?: string;
+                                    /** Format: uuid */
+                                    lesson_id?: string | null;
+                                    linked_goal_item_ids?: string[];
+                                    goal?: string;
+                                    revision?: number;
+                                    items?: {
+                                        /** Format: uuid */
+                                        source_item_id: string | null;
+                                        /** @enum {string} */
+                                        skill: "listening" | "speaking" | "reading" | "writing";
+                                        objective: string;
+                                        target_score: number | null;
+                                        /** Format: date */
+                                        target_date: string | null;
+                                        goal_requirement?: {
+                                            min_evidence_count: number;
+                                            /** @enum {string} */
+                                            required_attainment: "with_support" | "independent";
+                                        } | null;
+                                    }[];
+                                    score?: number;
+                                    feedback?: string;
+                                    band_score?: number | null;
+                                    rubric_version?: string;
+                                } | null;
+                                reason: string;
+                                /** Format: date-time */
+                                created_at: string;
+                            } | null;
+                        };
+                        decision: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            job_id: string;
+                            /** Format: uuid */
+                            decided_by: string;
+                            /** @enum {string} */
+                            decision: "accepted" | "accepted_with_edits" | "rejected";
+                            target_entity_type: string | null;
+                            /** Format: uuid */
+                            target_entity_id: string | null;
+                            applied_payload: {
+                                title?: string;
+                                instructions?: string;
+                                /** Format: date-time */
+                                due_at?: string;
+                                /** Format: uuid */
+                                lesson_id?: string | null;
+                                linked_goal_item_ids?: string[];
+                                goal?: string;
+                                revision?: number;
+                                items?: {
+                                    /** Format: uuid */
+                                    source_item_id: string | null;
+                                    /** @enum {string} */
+                                    skill: "listening" | "speaking" | "reading" | "writing";
+                                    objective: string;
+                                    target_score: number | null;
+                                    /** Format: date */
+                                    target_date: string | null;
+                                    goal_requirement?: {
+                                        min_evidence_count: number;
+                                        /** @enum {string} */
+                                        required_attainment: "with_support" | "independent";
+                                    } | null;
+                                }[];
+                                score?: number;
+                                feedback?: string;
+                                band_score?: number | null;
+                                rubric_version?: string;
+                            } | null;
+                            reason: string;
+                            /** Format: date-time */
+                            created_at: string;
+                        };
+                        target_entity_type: string | null;
+                        /** Format: uuid */
+                        target_entity_id: string | null;
+                        created_assignment: {
+                            /** @enum {string} */
+                            submission_state: "not_submitted" | "submitted" | "reviewed" | "revision_requested" | "revision_expired";
+                            /** Format: date-time */
+                            action_due_at: string;
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            enrollment_id: string;
+                            /** Format: uuid */
+                            lesson_id: string | null;
+                            /** Format: uuid */
+                            teacher_id: string;
+                            /** @enum {string|null} */
+                            focus_skill: "listening" | "speaking" | "reading" | "writing" | null;
+                            title: string;
+                            instructions: string;
+                            /** Format: date-time */
+                            due_at: string;
+                            version: number;
+                            /** Format: date-time */
+                            created_at: string;
+                        } | null;
+                        created_plan: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            enrollment_id: string;
+                            /** Format: uuid */
+                            author_id: string;
+                            revision: number;
+                            goal: string;
+                            /** @enum {string} */
+                            status: "draft" | "published" | "retired";
+                            version: number;
+                            /** Format: date-time */
+                            published_at: string | null;
+                            /** Format: date-time */
+                            created_at: string;
+                            items: {
+                                /** Format: uuid */
+                                id: string;
+                                sequence_no: number;
+                                /** @enum {string} */
+                                skill: "listening" | "speaking" | "reading" | "writing";
+                                objective: string;
+                                /** Format: uuid */
+                                source_item_id: string | null;
+                                target_score: number | null;
+                                /** Format: date */
+                                target_date: string | null;
+                                goal_requirement?: {
+                                    min_evidence_count: number;
+                                    /** @enum {string} */
+                                    required_attainment: "with_support" | "independent";
+                                } | null;
+                            }[];
+                        } | null;
+                        reviewed_submission: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            assignment_id: string;
+                            /** Format: uuid */
+                            student_id: string;
+                            answer_text: string;
+                            /** Format: uri */
+                            answer_url: string | null;
+                            /** Format: date-time */
+                            submitted_at: string;
+                            attempt_no: number;
+                            /** Format: uuid */
+                            revision_request_id: string | null;
+                            revision_instructions: string | null;
+                            /** Format: date-time */
+                            revision_due_at: string | null;
+                            /** Format: uuid */
+                            reviewer_id: string | null;
+                            /** Format: date-time */
+                            reviewed_at: string | null;
+                            score: number | null;
+                            feedback: string | null;
+                            version: number;
+                        } | null;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    AiPracticeController_recommendations: {
+        parameters: {
+            query: {
+                enrollment_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        enrollment_id: string;
+                        ai_enabled: boolean;
+                        /** @enum {string} */
+                        execution_mode: "fixture" | "live" | "disabled";
+                        /** @enum {string} */
+                        audio_mode: "browser_only" | "provider_audio";
+                        /** @enum {string} */
+                        onboarding_status: "not_applicable" | "awaiting_diagnostic" | "awaiting_plan" | "ready";
+                        /** @enum {string} */
+                        practice_access: "diagnostic_warmup" | "full" | "closed";
+                        resolved_rubric: {
+                            version: string;
+                            /** @enum {string} */
+                            program: "legacy_internal" | "general_communication" | "ielts_academic";
+                            title: string;
+                            scale_min: number;
+                            scale_max: number;
+                            step: number;
+                            unit_label: string;
+                            /** @enum {string} */
+                            aggregation_rule: "direct_skill" | "mean_integer" | "mean_half_band";
+                            /** @enum {string} */
+                            review_status: "legacy" | "pending_specialist_review" | "approved";
+                        };
+                        weakest_skills: {
+                            /** @enum {string} */
+                            skill: "listening" | "speaking" | "reading" | "writing";
+                            normalized_score: number | null;
+                            latest_score: number | null;
+                            scale_max: number | null;
+                            unit_label: string | null;
+                            rationale: string;
+                        }[];
+                        due_review_count: number;
+                        daily_limit: number;
+                        daily_used: number;
+                        recommendations: {
+                            recommendation_id: string;
+                            /** @enum {string} */
+                            skill: "listening" | "speaking" | "reading" | "writing";
+                            /** @enum {string} */
+                            mode: "diagnostic_warmup" | "error_drill" | "skill_practice" | "goal_rehearsal";
+                            /** @enum {string} */
+                            difficulty_band: "foundation" | "core" | "stretch";
+                            topic_title: string;
+                            rationale: string;
+                            /** Format: uuid */
+                            focus_goal_id: string | null;
+                            /** Format: uuid */
+                            source_lesson_error_id: string | null;
+                            /** Format: uuid */
+                            source_takeaway_id: string | null;
+                            /** @enum {string|null} */
+                            writing_task_type: "general_writing" | "ielts_writing_task1" | "ielts_writing_task2" | null;
+                            /** @enum {string|null} */
+                            speaking_part_kind?: "part1_interview" | "part2_cue_card" | "part3_discussion" | "roleplay_scenario" | null;
+                            runnable: boolean;
+                            /** @enum {string} */
+                            availability_status: "ready" | "ai_disabled" | "enrollment_closed";
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    AiPracticeController_listSessions: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string;
+                enrollment_id?: string;
+                skill?: "listening" | "speaking" | "reading" | "writing";
+                status?: "queued" | "ready" | "in_progress" | "completed" | "failed" | "expired";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            enrollment_id: string;
+                            /** Format: uuid */
+                            student_id: string;
+                            /** @enum {string} */
+                            skill: "listening" | "speaking" | "reading" | "writing";
+                            /** @enum {string} */
+                            mode: "diagnostic_warmup" | "error_drill" | "skill_practice" | "goal_rehearsal";
+                            rubric_version: string;
+                            resolved_rubric: {
+                                version: string;
+                                /** @enum {string} */
+                                program: "legacy_internal" | "general_communication" | "ielts_academic";
+                                title: string;
+                                scale_min: number;
+                                scale_max: number;
+                                step: number;
+                                unit_label: string;
+                                /** @enum {string} */
+                                aggregation_rule: "direct_skill" | "mean_integer" | "mean_half_band";
+                                /** @enum {string} */
+                                review_status: "legacy" | "pending_specialist_review" | "approved";
+                            };
+                            rubric_criteria: {
+                                /** Format: uuid */
+                                id: string;
+                                rubric_version: string;
+                                /** @enum {string} */
+                                skill: "listening" | "speaking" | "reading" | "writing";
+                                task_code: string;
+                                criterion_code: string;
+                                title: string;
+                                description: string;
+                                display_order: number;
+                                weight: number;
+                            }[];
+                            topic_title: string;
+                            /** Format: uuid */
+                            focus_goal_id: string | null;
+                            /** Format: uuid */
+                            source_lesson_error_id: string | null;
+                            /** Format: uuid */
+                            source_takeaway_id: string | null;
+                            /** @enum {string} */
+                            difficulty_band: "foundation" | "core" | "stretch";
+                            prompt_payload: ({
+                                /** @enum {string} */
+                                skill: "listening";
+                                topic_title: string;
+                                /** @enum {string} */
+                                difficulty_band: "foundation" | "core" | "stretch";
+                                instructions: string;
+                                scenario_title: string;
+                                context_preview: string;
+                                segments: {
+                                    speaker_label: string;
+                                    text: string;
+                                }[];
+                                audio_script?: string;
+                                questions: {
+                                    question_id: string;
+                                    prompt: string;
+                                    options: {
+                                        /** @enum {string} */
+                                        key: "A" | "B" | "C" | "D";
+                                        text: string;
+                                    }[];
+                                    /** @enum {string} */
+                                    correct_option?: "A" | "B" | "C" | "D";
+                                    explanation?: string;
+                                }[];
+                            } | {
+                                /** @enum {string} */
+                                skill: "speaking";
+                                topic_title: string;
+                                /** @enum {string} */
+                                difficulty_band: "foundation" | "core" | "stretch";
+                                /** @enum {string} */
+                                part_kind: "part1_interview" | "part2_cue_card" | "part3_discussion" | "roleplay_scenario";
+                                prompt_title: string;
+                                prompt_text: string;
+                                cue_points: string[];
+                                follow_up_questions: string[];
+                                prep_seconds: number;
+                                speaking_seconds: number;
+                                model_outline: string[];
+                            } | {
+                                /** @enum {string} */
+                                skill: "reading";
+                                topic_title: string;
+                                /** @enum {string} */
+                                difficulty_band: "foundation" | "core" | "stretch";
+                                instructions: string;
+                                passage_title: string;
+                                passage_text: string;
+                                questions: {
+                                    question_id: string;
+                                    prompt: string;
+                                    options: {
+                                        /** @enum {string} */
+                                        key: "A" | "B" | "C" | "D";
+                                        text: string;
+                                    }[];
+                                    /** @enum {string} */
+                                    correct_option?: "A" | "B" | "C" | "D";
+                                    explanation?: string;
+                                }[];
+                            } | {
+                                /** @enum {string} */
+                                skill: "writing";
+                                topic_title: string;
+                                /** @enum {string} */
+                                difficulty_band: "foundation" | "core" | "stretch";
+                                /** @enum {string} */
+                                writing_task_type: "general_writing" | "ielts_writing_task1" | "ielts_writing_task2";
+                                prompt_title: string;
+                                prompt_text: string;
+                                chart_notes: string | null;
+                                checklist_hints: string[];
+                                target_word_range: {
+                                    min: number;
+                                    max: number;
+                                };
+                            }) | null;
+                            /** @enum {string} */
+                            status: "queued" | "ready" | "in_progress" | "completed" | "failed" | "expired";
+                            /** @enum {string} */
+                            provider_name: "deterministic_fixture" | "openai_compatible" | "gemini_rest";
+                            model_name: string;
+                            prompt_version: string;
+                            source_context_hash: string;
+                            error_code: string | null;
+                            version: number;
+                            /** Format: date-time */
+                            created_at: string;
+                            /** Format: date-time */
+                            expires_at: string | null;
+                            attempts: {
+                                /** Format: uuid */
+                                id: string;
+                                /** Format: uuid */
+                                session_id: string;
+                                attempt_number: number;
+                                submission_payload: {
+                                    answers: {
+                                        question_id: string;
+                                        /** @enum {string} */
+                                        selected_option: "A" | "B" | "C" | "D";
+                                    }[];
+                                } | {
+                                    essay_text: string;
+                                    original_char_count: number;
+                                    truncated: boolean;
+                                } | {
+                                    transcript_text: string | null;
+                                    /** @enum {string} */
+                                    input_modality: "speech_recognition" | "typed_fallback" | "audio_upload";
+                                    duration_seconds: number | null;
+                                    audio_mime_type?: string | null;
+                                    audio_byte_length?: number | null;
+                                    original_char_count: number;
+                                    truncated: boolean;
+                                };
+                                transcript_text: string | null;
+                                ai_feedback_payload: ({
+                                    /** @enum {string} */
+                                    kind: "listening_feedback";
+                                    correct_count: number;
+                                    total_questions: number;
+                                    score_percent: number;
+                                    rubric_score: number;
+                                    unit_label: string;
+                                    scale_min: number;
+                                    scale_max: number;
+                                    audio_script: string;
+                                    question_results: {
+                                        question_id: string;
+                                        /** @enum {string} */
+                                        selected_option: "A" | "B" | "C" | "D";
+                                        is_correct: boolean;
+                                        explanation: string;
+                                        /** @enum {string|null} */
+                                        correct_option: "A" | "B" | "C" | "D" | null;
+                                    }[];
+                                    summary: string;
+                                    delta_from_previous: number | null;
+                                } | {
+                                    /** @enum {string} */
+                                    kind: "speaking_feedback";
+                                    rubric_version: string;
+                                    /** @enum {string} */
+                                    part_kind: "part1_interview" | "part2_cue_card" | "part3_discussion" | "roleplay_scenario";
+                                    /** @enum {string} */
+                                    grading_mode: "ai_partial_rubric" | "ai_rubric";
+                                    /** @enum {string} */
+                                    input_modality: "speech_recognition" | "typed_fallback" | "audio_upload";
+                                    pronunciation_evaluated: boolean;
+                                    pronunciation_disclaimer: string | null;
+                                    transcribed_text?: string | null;
+                                    criteria_evaluated: string[];
+                                    criteria_omitted: string[];
+                                    overall_score: number;
+                                    score_percent: number;
+                                    unit_label: string;
+                                    scale_min: number;
+                                    scale_max: number;
+                                    criterion_scores: {
+                                        criterion_code: string;
+                                        title: string;
+                                        score: number;
+                                        rationale: string;
+                                        evidence_quote: string;
+                                    }[];
+                                    strengths: string[];
+                                    errors: {
+                                        /** @enum {string} */
+                                        category: "pronunciation" | "grammar" | "vocabulary" | "fluency" | "comprehension" | "coherence";
+                                        quote: string;
+                                        correction: string;
+                                        explanation: string;
+                                    }[];
+                                    next_steps: string[];
+                                    overall_comment: string;
+                                    previous_score: number | null;
+                                    delta_from_previous: number | null;
+                                    usage: {
+                                        input_tokens: number;
+                                        output_tokens: number;
+                                        latency_ms: number;
+                                    };
+                                } | {
+                                    /** @enum {string} */
+                                    kind: "reading_feedback";
+                                    correct_count: number;
+                                    total_questions: number;
+                                    score_percent: number;
+                                    rubric_score: number;
+                                    unit_label: string;
+                                    scale_min: number;
+                                    scale_max: number;
+                                    question_results: {
+                                        question_id: string;
+                                        /** @enum {string} */
+                                        selected_option: "A" | "B" | "C" | "D";
+                                        is_correct: boolean;
+                                        explanation: string;
+                                        /** @enum {string|null} */
+                                        correct_option: "A" | "B" | "C" | "D" | null;
+                                    }[];
+                                    summary: string;
+                                    delta_from_previous: number | null;
+                                } | {
+                                    /** @enum {string} */
+                                    kind: "writing_feedback";
+                                    rubric_version: string;
+                                    /** @enum {string} */
+                                    writing_task_type: "general_writing" | "ielts_writing_task1" | "ielts_writing_task2";
+                                    overall_score: number;
+                                    score_percent: number;
+                                    unit_label: string;
+                                    scale_min: number;
+                                    scale_max: number;
+                                    criterion_scores: {
+                                        criterion_code: string;
+                                        title: string;
+                                        score: number;
+                                        rationale: string;
+                                        evidence_quote: string;
+                                    }[];
+                                    strengths: string[];
+                                    errors: {
+                                        /** @enum {string} */
+                                        category: "pronunciation" | "grammar" | "vocabulary" | "fluency" | "comprehension" | "coherence";
+                                        quote: string;
+                                        correction: string;
+                                        explanation: string;
+                                    }[];
+                                    next_steps: string[];
+                                    overall_comment: string;
+                                    previous_score: number | null;
+                                    delta_from_previous: number | null;
+                                    usage: {
+                                        input_tokens: number;
+                                        output_tokens: number;
+                                        latency_ms: number;
+                                    };
+                                }) | null;
+                                rubric_version: string | null;
+                                criteria_evaluated: string[] | null;
+                                criteria_omitted: string[] | null;
+                                overall_band_estimate: number | null;
+                                /** @enum {string} */
+                                grading_mode: "deterministic" | "ai_rubric" | "ai_partial_rubric" | "failed";
+                                /** @enum {string} */
+                                status: "queued" | "running" | "succeeded" | "failed";
+                                provider_name: string | null;
+                                model_name: string | null;
+                                error_code: string | null;
+                                /** Format: date-time */
+                                created_at: string;
+                                /** Format: date-time */
+                                completed_at: string | null;
+                            }[];
+                        }[];
+                        next_cursor: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    AiPracticeController_createSession: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    enrollment_id: string;
+                    /** @enum {string} */
+                    skill: "listening" | "speaking" | "reading" | "writing";
+                    /** @enum {string} */
+                    mode: "diagnostic_warmup" | "error_drill" | "skill_practice" | "goal_rehearsal";
+                    /** @enum {string} */
+                    difficulty_band?: "foundation" | "core" | "stretch";
+                    /** @enum {string} */
+                    writing_task_type?: "general_writing" | "ielts_writing_task1" | "ielts_writing_task2";
+                    /** @enum {string} */
+                    speaking_part_kind?: "part1_interview" | "part2_cue_card" | "part3_discussion" | "roleplay_scenario";
+                    /** Format: uuid */
+                    focus_goal_id?: string;
+                    /** Format: uuid */
+                    source_lesson_error_id?: string;
+                    /** Format: uuid */
+                    source_takeaway_id?: string;
+                    topic_hint?: string;
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        enrollment_id: string;
+                        /** Format: uuid */
+                        student_id: string;
+                        /** @enum {string} */
+                        skill: "listening" | "speaking" | "reading" | "writing";
+                        /** @enum {string} */
+                        mode: "diagnostic_warmup" | "error_drill" | "skill_practice" | "goal_rehearsal";
+                        rubric_version: string;
+                        resolved_rubric: {
+                            version: string;
+                            /** @enum {string} */
+                            program: "legacy_internal" | "general_communication" | "ielts_academic";
+                            title: string;
+                            scale_min: number;
+                            scale_max: number;
+                            step: number;
+                            unit_label: string;
+                            /** @enum {string} */
+                            aggregation_rule: "direct_skill" | "mean_integer" | "mean_half_band";
+                            /** @enum {string} */
+                            review_status: "legacy" | "pending_specialist_review" | "approved";
+                        };
+                        rubric_criteria: {
+                            /** Format: uuid */
+                            id: string;
+                            rubric_version: string;
+                            /** @enum {string} */
+                            skill: "listening" | "speaking" | "reading" | "writing";
+                            task_code: string;
+                            criterion_code: string;
+                            title: string;
+                            description: string;
+                            display_order: number;
+                            weight: number;
+                        }[];
+                        topic_title: string;
+                        /** Format: uuid */
+                        focus_goal_id: string | null;
+                        /** Format: uuid */
+                        source_lesson_error_id: string | null;
+                        /** Format: uuid */
+                        source_takeaway_id: string | null;
+                        /** @enum {string} */
+                        difficulty_band: "foundation" | "core" | "stretch";
+                        prompt_payload: ({
+                            /** @enum {string} */
+                            skill: "listening";
+                            topic_title: string;
+                            /** @enum {string} */
+                            difficulty_band: "foundation" | "core" | "stretch";
+                            instructions: string;
+                            scenario_title: string;
+                            context_preview: string;
+                            segments: {
+                                speaker_label: string;
+                                text: string;
+                            }[];
+                            audio_script?: string;
+                            questions: {
+                                question_id: string;
+                                prompt: string;
+                                options: {
+                                    /** @enum {string} */
+                                    key: "A" | "B" | "C" | "D";
+                                    text: string;
+                                }[];
+                                /** @enum {string} */
+                                correct_option?: "A" | "B" | "C" | "D";
+                                explanation?: string;
+                            }[];
+                        } | {
+                            /** @enum {string} */
+                            skill: "speaking";
+                            topic_title: string;
+                            /** @enum {string} */
+                            difficulty_band: "foundation" | "core" | "stretch";
+                            /** @enum {string} */
+                            part_kind: "part1_interview" | "part2_cue_card" | "part3_discussion" | "roleplay_scenario";
+                            prompt_title: string;
+                            prompt_text: string;
+                            cue_points: string[];
+                            follow_up_questions: string[];
+                            prep_seconds: number;
+                            speaking_seconds: number;
+                            model_outline: string[];
+                        } | {
+                            /** @enum {string} */
+                            skill: "reading";
+                            topic_title: string;
+                            /** @enum {string} */
+                            difficulty_band: "foundation" | "core" | "stretch";
+                            instructions: string;
+                            passage_title: string;
+                            passage_text: string;
+                            questions: {
+                                question_id: string;
+                                prompt: string;
+                                options: {
+                                    /** @enum {string} */
+                                    key: "A" | "B" | "C" | "D";
+                                    text: string;
+                                }[];
+                                /** @enum {string} */
+                                correct_option?: "A" | "B" | "C" | "D";
+                                explanation?: string;
+                            }[];
+                        } | {
+                            /** @enum {string} */
+                            skill: "writing";
+                            topic_title: string;
+                            /** @enum {string} */
+                            difficulty_band: "foundation" | "core" | "stretch";
+                            /** @enum {string} */
+                            writing_task_type: "general_writing" | "ielts_writing_task1" | "ielts_writing_task2";
+                            prompt_title: string;
+                            prompt_text: string;
+                            chart_notes: string | null;
+                            checklist_hints: string[];
+                            target_word_range: {
+                                min: number;
+                                max: number;
+                            };
+                        }) | null;
+                        /** @enum {string} */
+                        status: "queued" | "ready" | "in_progress" | "completed" | "failed" | "expired";
+                        /** @enum {string} */
+                        provider_name: "deterministic_fixture" | "openai_compatible" | "gemini_rest";
+                        model_name: string;
+                        prompt_version: string;
+                        source_context_hash: string;
+                        error_code: string | null;
+                        version: number;
+                        /** Format: date-time */
+                        created_at: string;
+                        /** Format: date-time */
+                        expires_at: string | null;
+                        attempts: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            session_id: string;
+                            attempt_number: number;
+                            submission_payload: {
+                                answers: {
+                                    question_id: string;
+                                    /** @enum {string} */
+                                    selected_option: "A" | "B" | "C" | "D";
+                                }[];
+                            } | {
+                                essay_text: string;
+                                original_char_count: number;
+                                truncated: boolean;
+                            } | {
+                                transcript_text: string | null;
+                                /** @enum {string} */
+                                input_modality: "speech_recognition" | "typed_fallback" | "audio_upload";
+                                duration_seconds: number | null;
+                                audio_mime_type?: string | null;
+                                audio_byte_length?: number | null;
+                                original_char_count: number;
+                                truncated: boolean;
+                            };
+                            transcript_text: string | null;
+                            ai_feedback_payload: ({
+                                /** @enum {string} */
+                                kind: "listening_feedback";
+                                correct_count: number;
+                                total_questions: number;
+                                score_percent: number;
+                                rubric_score: number;
+                                unit_label: string;
+                                scale_min: number;
+                                scale_max: number;
+                                audio_script: string;
+                                question_results: {
+                                    question_id: string;
+                                    /** @enum {string} */
+                                    selected_option: "A" | "B" | "C" | "D";
+                                    is_correct: boolean;
+                                    explanation: string;
+                                    /** @enum {string|null} */
+                                    correct_option: "A" | "B" | "C" | "D" | null;
+                                }[];
+                                summary: string;
+                                delta_from_previous: number | null;
+                            } | {
+                                /** @enum {string} */
+                                kind: "speaking_feedback";
+                                rubric_version: string;
+                                /** @enum {string} */
+                                part_kind: "part1_interview" | "part2_cue_card" | "part3_discussion" | "roleplay_scenario";
+                                /** @enum {string} */
+                                grading_mode: "ai_partial_rubric" | "ai_rubric";
+                                /** @enum {string} */
+                                input_modality: "speech_recognition" | "typed_fallback" | "audio_upload";
+                                pronunciation_evaluated: boolean;
+                                pronunciation_disclaimer: string | null;
+                                transcribed_text?: string | null;
+                                criteria_evaluated: string[];
+                                criteria_omitted: string[];
+                                overall_score: number;
+                                score_percent: number;
+                                unit_label: string;
+                                scale_min: number;
+                                scale_max: number;
+                                criterion_scores: {
+                                    criterion_code: string;
+                                    title: string;
+                                    score: number;
+                                    rationale: string;
+                                    evidence_quote: string;
+                                }[];
+                                strengths: string[];
+                                errors: {
+                                    /** @enum {string} */
+                                    category: "pronunciation" | "grammar" | "vocabulary" | "fluency" | "comprehension" | "coherence";
+                                    quote: string;
+                                    correction: string;
+                                    explanation: string;
+                                }[];
+                                next_steps: string[];
+                                overall_comment: string;
+                                previous_score: number | null;
+                                delta_from_previous: number | null;
+                                usage: {
+                                    input_tokens: number;
+                                    output_tokens: number;
+                                    latency_ms: number;
+                                };
+                            } | {
+                                /** @enum {string} */
+                                kind: "reading_feedback";
+                                correct_count: number;
+                                total_questions: number;
+                                score_percent: number;
+                                rubric_score: number;
+                                unit_label: string;
+                                scale_min: number;
+                                scale_max: number;
+                                question_results: {
+                                    question_id: string;
+                                    /** @enum {string} */
+                                    selected_option: "A" | "B" | "C" | "D";
+                                    is_correct: boolean;
+                                    explanation: string;
+                                    /** @enum {string|null} */
+                                    correct_option: "A" | "B" | "C" | "D" | null;
+                                }[];
+                                summary: string;
+                                delta_from_previous: number | null;
+                            } | {
+                                /** @enum {string} */
+                                kind: "writing_feedback";
+                                rubric_version: string;
+                                /** @enum {string} */
+                                writing_task_type: "general_writing" | "ielts_writing_task1" | "ielts_writing_task2";
+                                overall_score: number;
+                                score_percent: number;
+                                unit_label: string;
+                                scale_min: number;
+                                scale_max: number;
+                                criterion_scores: {
+                                    criterion_code: string;
+                                    title: string;
+                                    score: number;
+                                    rationale: string;
+                                    evidence_quote: string;
+                                }[];
+                                strengths: string[];
+                                errors: {
+                                    /** @enum {string} */
+                                    category: "pronunciation" | "grammar" | "vocabulary" | "fluency" | "comprehension" | "coherence";
+                                    quote: string;
+                                    correction: string;
+                                    explanation: string;
+                                }[];
+                                next_steps: string[];
+                                overall_comment: string;
+                                previous_score: number | null;
+                                delta_from_previous: number | null;
+                                usage: {
+                                    input_tokens: number;
+                                    output_tokens: number;
+                                    latency_ms: number;
+                                };
+                            }) | null;
+                            rubric_version: string | null;
+                            criteria_evaluated: string[] | null;
+                            criteria_omitted: string[] | null;
+                            overall_band_estimate: number | null;
+                            /** @enum {string} */
+                            grading_mode: "deterministic" | "ai_rubric" | "ai_partial_rubric" | "failed";
+                            /** @enum {string} */
+                            status: "queued" | "running" | "succeeded" | "failed";
+                            provider_name: string | null;
+                            model_name: string | null;
+                            error_code: string | null;
+                            /** Format: date-time */
+                            created_at: string;
+                            /** Format: date-time */
+                            completed_at: string | null;
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    AiPracticeController_getSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        enrollment_id: string;
+                        /** Format: uuid */
+                        student_id: string;
+                        /** @enum {string} */
+                        skill: "listening" | "speaking" | "reading" | "writing";
+                        /** @enum {string} */
+                        mode: "diagnostic_warmup" | "error_drill" | "skill_practice" | "goal_rehearsal";
+                        rubric_version: string;
+                        resolved_rubric: {
+                            version: string;
+                            /** @enum {string} */
+                            program: "legacy_internal" | "general_communication" | "ielts_academic";
+                            title: string;
+                            scale_min: number;
+                            scale_max: number;
+                            step: number;
+                            unit_label: string;
+                            /** @enum {string} */
+                            aggregation_rule: "direct_skill" | "mean_integer" | "mean_half_band";
+                            /** @enum {string} */
+                            review_status: "legacy" | "pending_specialist_review" | "approved";
+                        };
+                        rubric_criteria: {
+                            /** Format: uuid */
+                            id: string;
+                            rubric_version: string;
+                            /** @enum {string} */
+                            skill: "listening" | "speaking" | "reading" | "writing";
+                            task_code: string;
+                            criterion_code: string;
+                            title: string;
+                            description: string;
+                            display_order: number;
+                            weight: number;
+                        }[];
+                        topic_title: string;
+                        /** Format: uuid */
+                        focus_goal_id: string | null;
+                        /** Format: uuid */
+                        source_lesson_error_id: string | null;
+                        /** Format: uuid */
+                        source_takeaway_id: string | null;
+                        /** @enum {string} */
+                        difficulty_band: "foundation" | "core" | "stretch";
+                        prompt_payload: ({
+                            /** @enum {string} */
+                            skill: "listening";
+                            topic_title: string;
+                            /** @enum {string} */
+                            difficulty_band: "foundation" | "core" | "stretch";
+                            instructions: string;
+                            scenario_title: string;
+                            context_preview: string;
+                            segments: {
+                                speaker_label: string;
+                                text: string;
+                            }[];
+                            audio_script?: string;
+                            questions: {
+                                question_id: string;
+                                prompt: string;
+                                options: {
+                                    /** @enum {string} */
+                                    key: "A" | "B" | "C" | "D";
+                                    text: string;
+                                }[];
+                                /** @enum {string} */
+                                correct_option?: "A" | "B" | "C" | "D";
+                                explanation?: string;
+                            }[];
+                        } | {
+                            /** @enum {string} */
+                            skill: "speaking";
+                            topic_title: string;
+                            /** @enum {string} */
+                            difficulty_band: "foundation" | "core" | "stretch";
+                            /** @enum {string} */
+                            part_kind: "part1_interview" | "part2_cue_card" | "part3_discussion" | "roleplay_scenario";
+                            prompt_title: string;
+                            prompt_text: string;
+                            cue_points: string[];
+                            follow_up_questions: string[];
+                            prep_seconds: number;
+                            speaking_seconds: number;
+                            model_outline: string[];
+                        } | {
+                            /** @enum {string} */
+                            skill: "reading";
+                            topic_title: string;
+                            /** @enum {string} */
+                            difficulty_band: "foundation" | "core" | "stretch";
+                            instructions: string;
+                            passage_title: string;
+                            passage_text: string;
+                            questions: {
+                                question_id: string;
+                                prompt: string;
+                                options: {
+                                    /** @enum {string} */
+                                    key: "A" | "B" | "C" | "D";
+                                    text: string;
+                                }[];
+                                /** @enum {string} */
+                                correct_option?: "A" | "B" | "C" | "D";
+                                explanation?: string;
+                            }[];
+                        } | {
+                            /** @enum {string} */
+                            skill: "writing";
+                            topic_title: string;
+                            /** @enum {string} */
+                            difficulty_band: "foundation" | "core" | "stretch";
+                            /** @enum {string} */
+                            writing_task_type: "general_writing" | "ielts_writing_task1" | "ielts_writing_task2";
+                            prompt_title: string;
+                            prompt_text: string;
+                            chart_notes: string | null;
+                            checklist_hints: string[];
+                            target_word_range: {
+                                min: number;
+                                max: number;
+                            };
+                        }) | null;
+                        /** @enum {string} */
+                        status: "queued" | "ready" | "in_progress" | "completed" | "failed" | "expired";
+                        /** @enum {string} */
+                        provider_name: "deterministic_fixture" | "openai_compatible" | "gemini_rest";
+                        model_name: string;
+                        prompt_version: string;
+                        source_context_hash: string;
+                        error_code: string | null;
+                        version: number;
+                        /** Format: date-time */
+                        created_at: string;
+                        /** Format: date-time */
+                        expires_at: string | null;
+                        attempts: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            session_id: string;
+                            attempt_number: number;
+                            submission_payload: {
+                                answers: {
+                                    question_id: string;
+                                    /** @enum {string} */
+                                    selected_option: "A" | "B" | "C" | "D";
+                                }[];
+                            } | {
+                                essay_text: string;
+                                original_char_count: number;
+                                truncated: boolean;
+                            } | {
+                                transcript_text: string | null;
+                                /** @enum {string} */
+                                input_modality: "speech_recognition" | "typed_fallback" | "audio_upload";
+                                duration_seconds: number | null;
+                                audio_mime_type?: string | null;
+                                audio_byte_length?: number | null;
+                                original_char_count: number;
+                                truncated: boolean;
+                            };
+                            transcript_text: string | null;
+                            ai_feedback_payload: ({
+                                /** @enum {string} */
+                                kind: "listening_feedback";
+                                correct_count: number;
+                                total_questions: number;
+                                score_percent: number;
+                                rubric_score: number;
+                                unit_label: string;
+                                scale_min: number;
+                                scale_max: number;
+                                audio_script: string;
+                                question_results: {
+                                    question_id: string;
+                                    /** @enum {string} */
+                                    selected_option: "A" | "B" | "C" | "D";
+                                    is_correct: boolean;
+                                    explanation: string;
+                                    /** @enum {string|null} */
+                                    correct_option: "A" | "B" | "C" | "D" | null;
+                                }[];
+                                summary: string;
+                                delta_from_previous: number | null;
+                            } | {
+                                /** @enum {string} */
+                                kind: "speaking_feedback";
+                                rubric_version: string;
+                                /** @enum {string} */
+                                part_kind: "part1_interview" | "part2_cue_card" | "part3_discussion" | "roleplay_scenario";
+                                /** @enum {string} */
+                                grading_mode: "ai_partial_rubric" | "ai_rubric";
+                                /** @enum {string} */
+                                input_modality: "speech_recognition" | "typed_fallback" | "audio_upload";
+                                pronunciation_evaluated: boolean;
+                                pronunciation_disclaimer: string | null;
+                                transcribed_text?: string | null;
+                                criteria_evaluated: string[];
+                                criteria_omitted: string[];
+                                overall_score: number;
+                                score_percent: number;
+                                unit_label: string;
+                                scale_min: number;
+                                scale_max: number;
+                                criterion_scores: {
+                                    criterion_code: string;
+                                    title: string;
+                                    score: number;
+                                    rationale: string;
+                                    evidence_quote: string;
+                                }[];
+                                strengths: string[];
+                                errors: {
+                                    /** @enum {string} */
+                                    category: "pronunciation" | "grammar" | "vocabulary" | "fluency" | "comprehension" | "coherence";
+                                    quote: string;
+                                    correction: string;
+                                    explanation: string;
+                                }[];
+                                next_steps: string[];
+                                overall_comment: string;
+                                previous_score: number | null;
+                                delta_from_previous: number | null;
+                                usage: {
+                                    input_tokens: number;
+                                    output_tokens: number;
+                                    latency_ms: number;
+                                };
+                            } | {
+                                /** @enum {string} */
+                                kind: "reading_feedback";
+                                correct_count: number;
+                                total_questions: number;
+                                score_percent: number;
+                                rubric_score: number;
+                                unit_label: string;
+                                scale_min: number;
+                                scale_max: number;
+                                question_results: {
+                                    question_id: string;
+                                    /** @enum {string} */
+                                    selected_option: "A" | "B" | "C" | "D";
+                                    is_correct: boolean;
+                                    explanation: string;
+                                    /** @enum {string|null} */
+                                    correct_option: "A" | "B" | "C" | "D" | null;
+                                }[];
+                                summary: string;
+                                delta_from_previous: number | null;
+                            } | {
+                                /** @enum {string} */
+                                kind: "writing_feedback";
+                                rubric_version: string;
+                                /** @enum {string} */
+                                writing_task_type: "general_writing" | "ielts_writing_task1" | "ielts_writing_task2";
+                                overall_score: number;
+                                score_percent: number;
+                                unit_label: string;
+                                scale_min: number;
+                                scale_max: number;
+                                criterion_scores: {
+                                    criterion_code: string;
+                                    title: string;
+                                    score: number;
+                                    rationale: string;
+                                    evidence_quote: string;
+                                }[];
+                                strengths: string[];
+                                errors: {
+                                    /** @enum {string} */
+                                    category: "pronunciation" | "grammar" | "vocabulary" | "fluency" | "comprehension" | "coherence";
+                                    quote: string;
+                                    correction: string;
+                                    explanation: string;
+                                }[];
+                                next_steps: string[];
+                                overall_comment: string;
+                                previous_score: number | null;
+                                delta_from_previous: number | null;
+                                usage: {
+                                    input_tokens: number;
+                                    output_tokens: number;
+                                    latency_ms: number;
+                                };
+                            }) | null;
+                            rubric_version: string | null;
+                            criteria_evaluated: string[] | null;
+                            criteria_omitted: string[] | null;
+                            overall_band_estimate: number | null;
+                            /** @enum {string} */
+                            grading_mode: "deterministic" | "ai_rubric" | "ai_partial_rubric" | "failed";
+                            /** @enum {string} */
+                            status: "queued" | "running" | "succeeded" | "failed";
+                            provider_name: string | null;
+                            model_name: string | null;
+                            error_code: string | null;
+                            /** Format: date-time */
+                            created_at: string;
+                            /** Format: date-time */
+                            completed_at: string | null;
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    AiPracticeController_getSessionAudio: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        session_id: string;
+                        /** @enum {string} */
+                        mime_type: "audio/wav";
+                        audio_base64: string;
+                        byte_length: number;
+                        duration_seconds: number;
+                        segments_count: number;
+                        /** @enum {string} */
+                        provider_name: "deterministic_fixture" | "openai_compatible" | "gemini_rest";
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    AiPracticeController_submitAttempt: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    answers?: {
+                        question_id: string;
+                        /** @enum {string} */
+                        selected_option: "A" | "B" | "C" | "D";
+                    }[];
+                    essay_text?: string;
+                    transcript_text?: string;
+                    /** @enum {string} */
+                    input_modality?: "speech_recognition" | "typed_fallback";
+                    duration_seconds?: number;
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        session: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            enrollment_id: string;
+                            /** Format: uuid */
+                            student_id: string;
+                            /** @enum {string} */
+                            skill: "listening" | "speaking" | "reading" | "writing";
+                            /** @enum {string} */
+                            mode: "diagnostic_warmup" | "error_drill" | "skill_practice" | "goal_rehearsal";
+                            rubric_version: string;
+                            resolved_rubric: {
+                                version: string;
+                                /** @enum {string} */
+                                program: "legacy_internal" | "general_communication" | "ielts_academic";
+                                title: string;
+                                scale_min: number;
+                                scale_max: number;
+                                step: number;
+                                unit_label: string;
+                                /** @enum {string} */
+                                aggregation_rule: "direct_skill" | "mean_integer" | "mean_half_band";
+                                /** @enum {string} */
+                                review_status: "legacy" | "pending_specialist_review" | "approved";
+                            };
+                            rubric_criteria: {
+                                /** Format: uuid */
+                                id: string;
+                                rubric_version: string;
+                                /** @enum {string} */
+                                skill: "listening" | "speaking" | "reading" | "writing";
+                                task_code: string;
+                                criterion_code: string;
+                                title: string;
+                                description: string;
+                                display_order: number;
+                                weight: number;
+                            }[];
+                            topic_title: string;
+                            /** Format: uuid */
+                            focus_goal_id: string | null;
+                            /** Format: uuid */
+                            source_lesson_error_id: string | null;
+                            /** Format: uuid */
+                            source_takeaway_id: string | null;
+                            /** @enum {string} */
+                            difficulty_band: "foundation" | "core" | "stretch";
+                            prompt_payload: ({
+                                /** @enum {string} */
+                                skill: "listening";
+                                topic_title: string;
+                                /** @enum {string} */
+                                difficulty_band: "foundation" | "core" | "stretch";
+                                instructions: string;
+                                scenario_title: string;
+                                context_preview: string;
+                                segments: {
+                                    speaker_label: string;
+                                    text: string;
+                                }[];
+                                audio_script?: string;
+                                questions: {
+                                    question_id: string;
+                                    prompt: string;
+                                    options: {
+                                        /** @enum {string} */
+                                        key: "A" | "B" | "C" | "D";
+                                        text: string;
+                                    }[];
+                                    /** @enum {string} */
+                                    correct_option?: "A" | "B" | "C" | "D";
+                                    explanation?: string;
+                                }[];
+                            } | {
+                                /** @enum {string} */
+                                skill: "speaking";
+                                topic_title: string;
+                                /** @enum {string} */
+                                difficulty_band: "foundation" | "core" | "stretch";
+                                /** @enum {string} */
+                                part_kind: "part1_interview" | "part2_cue_card" | "part3_discussion" | "roleplay_scenario";
+                                prompt_title: string;
+                                prompt_text: string;
+                                cue_points: string[];
+                                follow_up_questions: string[];
+                                prep_seconds: number;
+                                speaking_seconds: number;
+                                model_outline: string[];
+                            } | {
+                                /** @enum {string} */
+                                skill: "reading";
+                                topic_title: string;
+                                /** @enum {string} */
+                                difficulty_band: "foundation" | "core" | "stretch";
+                                instructions: string;
+                                passage_title: string;
+                                passage_text: string;
+                                questions: {
+                                    question_id: string;
+                                    prompt: string;
+                                    options: {
+                                        /** @enum {string} */
+                                        key: "A" | "B" | "C" | "D";
+                                        text: string;
+                                    }[];
+                                    /** @enum {string} */
+                                    correct_option?: "A" | "B" | "C" | "D";
+                                    explanation?: string;
+                                }[];
+                            } | {
+                                /** @enum {string} */
+                                skill: "writing";
+                                topic_title: string;
+                                /** @enum {string} */
+                                difficulty_band: "foundation" | "core" | "stretch";
+                                /** @enum {string} */
+                                writing_task_type: "general_writing" | "ielts_writing_task1" | "ielts_writing_task2";
+                                prompt_title: string;
+                                prompt_text: string;
+                                chart_notes: string | null;
+                                checklist_hints: string[];
+                                target_word_range: {
+                                    min: number;
+                                    max: number;
+                                };
+                            }) | null;
+                            /** @enum {string} */
+                            status: "queued" | "ready" | "in_progress" | "completed" | "failed" | "expired";
+                            /** @enum {string} */
+                            provider_name: "deterministic_fixture" | "openai_compatible" | "gemini_rest";
+                            model_name: string;
+                            prompt_version: string;
+                            source_context_hash: string;
+                            error_code: string | null;
+                            version: number;
+                            /** Format: date-time */
+                            created_at: string;
+                            /** Format: date-time */
+                            expires_at: string | null;
+                            attempts: {
+                                /** Format: uuid */
+                                id: string;
+                                /** Format: uuid */
+                                session_id: string;
+                                attempt_number: number;
+                                submission_payload: {
+                                    answers: {
+                                        question_id: string;
+                                        /** @enum {string} */
+                                        selected_option: "A" | "B" | "C" | "D";
+                                    }[];
+                                } | {
+                                    essay_text: string;
+                                    original_char_count: number;
+                                    truncated: boolean;
+                                } | {
+                                    transcript_text: string | null;
+                                    /** @enum {string} */
+                                    input_modality: "speech_recognition" | "typed_fallback" | "audio_upload";
+                                    duration_seconds: number | null;
+                                    audio_mime_type?: string | null;
+                                    audio_byte_length?: number | null;
+                                    original_char_count: number;
+                                    truncated: boolean;
+                                };
+                                transcript_text: string | null;
+                                ai_feedback_payload: ({
+                                    /** @enum {string} */
+                                    kind: "listening_feedback";
+                                    correct_count: number;
+                                    total_questions: number;
+                                    score_percent: number;
+                                    rubric_score: number;
+                                    unit_label: string;
+                                    scale_min: number;
+                                    scale_max: number;
+                                    audio_script: string;
+                                    question_results: {
+                                        question_id: string;
+                                        /** @enum {string} */
+                                        selected_option: "A" | "B" | "C" | "D";
+                                        is_correct: boolean;
+                                        explanation: string;
+                                        /** @enum {string|null} */
+                                        correct_option: "A" | "B" | "C" | "D" | null;
+                                    }[];
+                                    summary: string;
+                                    delta_from_previous: number | null;
+                                } | {
+                                    /** @enum {string} */
+                                    kind: "speaking_feedback";
+                                    rubric_version: string;
+                                    /** @enum {string} */
+                                    part_kind: "part1_interview" | "part2_cue_card" | "part3_discussion" | "roleplay_scenario";
+                                    /** @enum {string} */
+                                    grading_mode: "ai_partial_rubric" | "ai_rubric";
+                                    /** @enum {string} */
+                                    input_modality: "speech_recognition" | "typed_fallback" | "audio_upload";
+                                    pronunciation_evaluated: boolean;
+                                    pronunciation_disclaimer: string | null;
+                                    transcribed_text?: string | null;
+                                    criteria_evaluated: string[];
+                                    criteria_omitted: string[];
+                                    overall_score: number;
+                                    score_percent: number;
+                                    unit_label: string;
+                                    scale_min: number;
+                                    scale_max: number;
+                                    criterion_scores: {
+                                        criterion_code: string;
+                                        title: string;
+                                        score: number;
+                                        rationale: string;
+                                        evidence_quote: string;
+                                    }[];
+                                    strengths: string[];
+                                    errors: {
+                                        /** @enum {string} */
+                                        category: "pronunciation" | "grammar" | "vocabulary" | "fluency" | "comprehension" | "coherence";
+                                        quote: string;
+                                        correction: string;
+                                        explanation: string;
+                                    }[];
+                                    next_steps: string[];
+                                    overall_comment: string;
+                                    previous_score: number | null;
+                                    delta_from_previous: number | null;
+                                    usage: {
+                                        input_tokens: number;
+                                        output_tokens: number;
+                                        latency_ms: number;
+                                    };
+                                } | {
+                                    /** @enum {string} */
+                                    kind: "reading_feedback";
+                                    correct_count: number;
+                                    total_questions: number;
+                                    score_percent: number;
+                                    rubric_score: number;
+                                    unit_label: string;
+                                    scale_min: number;
+                                    scale_max: number;
+                                    question_results: {
+                                        question_id: string;
+                                        /** @enum {string} */
+                                        selected_option: "A" | "B" | "C" | "D";
+                                        is_correct: boolean;
+                                        explanation: string;
+                                        /** @enum {string|null} */
+                                        correct_option: "A" | "B" | "C" | "D" | null;
+                                    }[];
+                                    summary: string;
+                                    delta_from_previous: number | null;
+                                } | {
+                                    /** @enum {string} */
+                                    kind: "writing_feedback";
+                                    rubric_version: string;
+                                    /** @enum {string} */
+                                    writing_task_type: "general_writing" | "ielts_writing_task1" | "ielts_writing_task2";
+                                    overall_score: number;
+                                    score_percent: number;
+                                    unit_label: string;
+                                    scale_min: number;
+                                    scale_max: number;
+                                    criterion_scores: {
+                                        criterion_code: string;
+                                        title: string;
+                                        score: number;
+                                        rationale: string;
+                                        evidence_quote: string;
+                                    }[];
+                                    strengths: string[];
+                                    errors: {
+                                        /** @enum {string} */
+                                        category: "pronunciation" | "grammar" | "vocabulary" | "fluency" | "comprehension" | "coherence";
+                                        quote: string;
+                                        correction: string;
+                                        explanation: string;
+                                    }[];
+                                    next_steps: string[];
+                                    overall_comment: string;
+                                    previous_score: number | null;
+                                    delta_from_previous: number | null;
+                                    usage: {
+                                        input_tokens: number;
+                                        output_tokens: number;
+                                        latency_ms: number;
+                                    };
+                                }) | null;
+                                rubric_version: string | null;
+                                criteria_evaluated: string[] | null;
+                                criteria_omitted: string[] | null;
+                                overall_band_estimate: number | null;
+                                /** @enum {string} */
+                                grading_mode: "deterministic" | "ai_rubric" | "ai_partial_rubric" | "failed";
+                                /** @enum {string} */
+                                status: "queued" | "running" | "succeeded" | "failed";
+                                provider_name: string | null;
+                                model_name: string | null;
+                                error_code: string | null;
+                                /** Format: date-time */
+                                created_at: string;
+                                /** Format: date-time */
+                                completed_at: string | null;
+                            }[];
+                        };
+                        attempt: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            session_id: string;
+                            attempt_number: number;
+                            submission_payload: {
+                                answers: {
+                                    question_id: string;
+                                    /** @enum {string} */
+                                    selected_option: "A" | "B" | "C" | "D";
+                                }[];
+                            } | {
+                                essay_text: string;
+                                original_char_count: number;
+                                truncated: boolean;
+                            } | {
+                                transcript_text: string | null;
+                                /** @enum {string} */
+                                input_modality: "speech_recognition" | "typed_fallback" | "audio_upload";
+                                duration_seconds: number | null;
+                                audio_mime_type?: string | null;
+                                audio_byte_length?: number | null;
+                                original_char_count: number;
+                                truncated: boolean;
+                            };
+                            transcript_text: string | null;
+                            ai_feedback_payload: ({
+                                /** @enum {string} */
+                                kind: "listening_feedback";
+                                correct_count: number;
+                                total_questions: number;
+                                score_percent: number;
+                                rubric_score: number;
+                                unit_label: string;
+                                scale_min: number;
+                                scale_max: number;
+                                audio_script: string;
+                                question_results: {
+                                    question_id: string;
+                                    /** @enum {string} */
+                                    selected_option: "A" | "B" | "C" | "D";
+                                    is_correct: boolean;
+                                    explanation: string;
+                                    /** @enum {string|null} */
+                                    correct_option: "A" | "B" | "C" | "D" | null;
+                                }[];
+                                summary: string;
+                                delta_from_previous: number | null;
+                            } | {
+                                /** @enum {string} */
+                                kind: "speaking_feedback";
+                                rubric_version: string;
+                                /** @enum {string} */
+                                part_kind: "part1_interview" | "part2_cue_card" | "part3_discussion" | "roleplay_scenario";
+                                /** @enum {string} */
+                                grading_mode: "ai_partial_rubric" | "ai_rubric";
+                                /** @enum {string} */
+                                input_modality: "speech_recognition" | "typed_fallback" | "audio_upload";
+                                pronunciation_evaluated: boolean;
+                                pronunciation_disclaimer: string | null;
+                                transcribed_text?: string | null;
+                                criteria_evaluated: string[];
+                                criteria_omitted: string[];
+                                overall_score: number;
+                                score_percent: number;
+                                unit_label: string;
+                                scale_min: number;
+                                scale_max: number;
+                                criterion_scores: {
+                                    criterion_code: string;
+                                    title: string;
+                                    score: number;
+                                    rationale: string;
+                                    evidence_quote: string;
+                                }[];
+                                strengths: string[];
+                                errors: {
+                                    /** @enum {string} */
+                                    category: "pronunciation" | "grammar" | "vocabulary" | "fluency" | "comprehension" | "coherence";
+                                    quote: string;
+                                    correction: string;
+                                    explanation: string;
+                                }[];
+                                next_steps: string[];
+                                overall_comment: string;
+                                previous_score: number | null;
+                                delta_from_previous: number | null;
+                                usage: {
+                                    input_tokens: number;
+                                    output_tokens: number;
+                                    latency_ms: number;
+                                };
+                            } | {
+                                /** @enum {string} */
+                                kind: "reading_feedback";
+                                correct_count: number;
+                                total_questions: number;
+                                score_percent: number;
+                                rubric_score: number;
+                                unit_label: string;
+                                scale_min: number;
+                                scale_max: number;
+                                question_results: {
+                                    question_id: string;
+                                    /** @enum {string} */
+                                    selected_option: "A" | "B" | "C" | "D";
+                                    is_correct: boolean;
+                                    explanation: string;
+                                    /** @enum {string|null} */
+                                    correct_option: "A" | "B" | "C" | "D" | null;
+                                }[];
+                                summary: string;
+                                delta_from_previous: number | null;
+                            } | {
+                                /** @enum {string} */
+                                kind: "writing_feedback";
+                                rubric_version: string;
+                                /** @enum {string} */
+                                writing_task_type: "general_writing" | "ielts_writing_task1" | "ielts_writing_task2";
+                                overall_score: number;
+                                score_percent: number;
+                                unit_label: string;
+                                scale_min: number;
+                                scale_max: number;
+                                criterion_scores: {
+                                    criterion_code: string;
+                                    title: string;
+                                    score: number;
+                                    rationale: string;
+                                    evidence_quote: string;
+                                }[];
+                                strengths: string[];
+                                errors: {
+                                    /** @enum {string} */
+                                    category: "pronunciation" | "grammar" | "vocabulary" | "fluency" | "comprehension" | "coherence";
+                                    quote: string;
+                                    correction: string;
+                                    explanation: string;
+                                }[];
+                                next_steps: string[];
+                                overall_comment: string;
+                                previous_score: number | null;
+                                delta_from_previous: number | null;
+                                usage: {
+                                    input_tokens: number;
+                                    output_tokens: number;
+                                    latency_ms: number;
+                                };
+                            }) | null;
+                            rubric_version: string | null;
+                            criteria_evaluated: string[] | null;
+                            criteria_omitted: string[] | null;
+                            overall_band_estimate: number | null;
+                            /** @enum {string} */
+                            grading_mode: "deterministic" | "ai_rubric" | "ai_partial_rubric" | "failed";
+                            /** @enum {string} */
+                            status: "queued" | "running" | "succeeded" | "failed";
+                            provider_name: string | null;
+                            model_name: string | null;
+                            error_code: string | null;
+                            /** Format: date-time */
+                            created_at: string;
+                            /** Format: date-time */
+                            completed_at: string | null;
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    AiPracticeController_submitAudioAttempt: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    audio: string;
+                    transcript_text?: string;
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        session: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            enrollment_id: string;
+                            /** Format: uuid */
+                            student_id: string;
+                            /** @enum {string} */
+                            skill: "listening" | "speaking" | "reading" | "writing";
+                            /** @enum {string} */
+                            mode: "diagnostic_warmup" | "error_drill" | "skill_practice" | "goal_rehearsal";
+                            rubric_version: string;
+                            resolved_rubric: {
+                                version: string;
+                                /** @enum {string} */
+                                program: "legacy_internal" | "general_communication" | "ielts_academic";
+                                title: string;
+                                scale_min: number;
+                                scale_max: number;
+                                step: number;
+                                unit_label: string;
+                                /** @enum {string} */
+                                aggregation_rule: "direct_skill" | "mean_integer" | "mean_half_band";
+                                /** @enum {string} */
+                                review_status: "legacy" | "pending_specialist_review" | "approved";
+                            };
+                            rubric_criteria: {
+                                /** Format: uuid */
+                                id: string;
+                                rubric_version: string;
+                                /** @enum {string} */
+                                skill: "listening" | "speaking" | "reading" | "writing";
+                                task_code: string;
+                                criterion_code: string;
+                                title: string;
+                                description: string;
+                                display_order: number;
+                                weight: number;
+                            }[];
+                            topic_title: string;
+                            /** Format: uuid */
+                            focus_goal_id: string | null;
+                            /** Format: uuid */
+                            source_lesson_error_id: string | null;
+                            /** Format: uuid */
+                            source_takeaway_id: string | null;
+                            /** @enum {string} */
+                            difficulty_band: "foundation" | "core" | "stretch";
+                            prompt_payload: ({
+                                /** @enum {string} */
+                                skill: "listening";
+                                topic_title: string;
+                                /** @enum {string} */
+                                difficulty_band: "foundation" | "core" | "stretch";
+                                instructions: string;
+                                scenario_title: string;
+                                context_preview: string;
+                                segments: {
+                                    speaker_label: string;
+                                    text: string;
+                                }[];
+                                audio_script?: string;
+                                questions: {
+                                    question_id: string;
+                                    prompt: string;
+                                    options: {
+                                        /** @enum {string} */
+                                        key: "A" | "B" | "C" | "D";
+                                        text: string;
+                                    }[];
+                                    /** @enum {string} */
+                                    correct_option?: "A" | "B" | "C" | "D";
+                                    explanation?: string;
+                                }[];
+                            } | {
+                                /** @enum {string} */
+                                skill: "speaking";
+                                topic_title: string;
+                                /** @enum {string} */
+                                difficulty_band: "foundation" | "core" | "stretch";
+                                /** @enum {string} */
+                                part_kind: "part1_interview" | "part2_cue_card" | "part3_discussion" | "roleplay_scenario";
+                                prompt_title: string;
+                                prompt_text: string;
+                                cue_points: string[];
+                                follow_up_questions: string[];
+                                prep_seconds: number;
+                                speaking_seconds: number;
+                                model_outline: string[];
+                            } | {
+                                /** @enum {string} */
+                                skill: "reading";
+                                topic_title: string;
+                                /** @enum {string} */
+                                difficulty_band: "foundation" | "core" | "stretch";
+                                instructions: string;
+                                passage_title: string;
+                                passage_text: string;
+                                questions: {
+                                    question_id: string;
+                                    prompt: string;
+                                    options: {
+                                        /** @enum {string} */
+                                        key: "A" | "B" | "C" | "D";
+                                        text: string;
+                                    }[];
+                                    /** @enum {string} */
+                                    correct_option?: "A" | "B" | "C" | "D";
+                                    explanation?: string;
+                                }[];
+                            } | {
+                                /** @enum {string} */
+                                skill: "writing";
+                                topic_title: string;
+                                /** @enum {string} */
+                                difficulty_band: "foundation" | "core" | "stretch";
+                                /** @enum {string} */
+                                writing_task_type: "general_writing" | "ielts_writing_task1" | "ielts_writing_task2";
+                                prompt_title: string;
+                                prompt_text: string;
+                                chart_notes: string | null;
+                                checklist_hints: string[];
+                                target_word_range: {
+                                    min: number;
+                                    max: number;
+                                };
+                            }) | null;
+                            /** @enum {string} */
+                            status: "queued" | "ready" | "in_progress" | "completed" | "failed" | "expired";
+                            /** @enum {string} */
+                            provider_name: "deterministic_fixture" | "openai_compatible" | "gemini_rest";
+                            model_name: string;
+                            prompt_version: string;
+                            source_context_hash: string;
+                            error_code: string | null;
+                            version: number;
+                            /** Format: date-time */
+                            created_at: string;
+                            /** Format: date-time */
+                            expires_at: string | null;
+                            attempts: {
+                                /** Format: uuid */
+                                id: string;
+                                /** Format: uuid */
+                                session_id: string;
+                                attempt_number: number;
+                                submission_payload: {
+                                    answers: {
+                                        question_id: string;
+                                        /** @enum {string} */
+                                        selected_option: "A" | "B" | "C" | "D";
+                                    }[];
+                                } | {
+                                    essay_text: string;
+                                    original_char_count: number;
+                                    truncated: boolean;
+                                } | {
+                                    transcript_text: string | null;
+                                    /** @enum {string} */
+                                    input_modality: "speech_recognition" | "typed_fallback" | "audio_upload";
+                                    duration_seconds: number | null;
+                                    audio_mime_type?: string | null;
+                                    audio_byte_length?: number | null;
+                                    original_char_count: number;
+                                    truncated: boolean;
+                                };
+                                transcript_text: string | null;
+                                ai_feedback_payload: ({
+                                    /** @enum {string} */
+                                    kind: "listening_feedback";
+                                    correct_count: number;
+                                    total_questions: number;
+                                    score_percent: number;
+                                    rubric_score: number;
+                                    unit_label: string;
+                                    scale_min: number;
+                                    scale_max: number;
+                                    audio_script: string;
+                                    question_results: {
+                                        question_id: string;
+                                        /** @enum {string} */
+                                        selected_option: "A" | "B" | "C" | "D";
+                                        is_correct: boolean;
+                                        explanation: string;
+                                        /** @enum {string|null} */
+                                        correct_option: "A" | "B" | "C" | "D" | null;
+                                    }[];
+                                    summary: string;
+                                    delta_from_previous: number | null;
+                                } | {
+                                    /** @enum {string} */
+                                    kind: "speaking_feedback";
+                                    rubric_version: string;
+                                    /** @enum {string} */
+                                    part_kind: "part1_interview" | "part2_cue_card" | "part3_discussion" | "roleplay_scenario";
+                                    /** @enum {string} */
+                                    grading_mode: "ai_partial_rubric" | "ai_rubric";
+                                    /** @enum {string} */
+                                    input_modality: "speech_recognition" | "typed_fallback" | "audio_upload";
+                                    pronunciation_evaluated: boolean;
+                                    pronunciation_disclaimer: string | null;
+                                    transcribed_text?: string | null;
+                                    criteria_evaluated: string[];
+                                    criteria_omitted: string[];
+                                    overall_score: number;
+                                    score_percent: number;
+                                    unit_label: string;
+                                    scale_min: number;
+                                    scale_max: number;
+                                    criterion_scores: {
+                                        criterion_code: string;
+                                        title: string;
+                                        score: number;
+                                        rationale: string;
+                                        evidence_quote: string;
+                                    }[];
+                                    strengths: string[];
+                                    errors: {
+                                        /** @enum {string} */
+                                        category: "pronunciation" | "grammar" | "vocabulary" | "fluency" | "comprehension" | "coherence";
+                                        quote: string;
+                                        correction: string;
+                                        explanation: string;
+                                    }[];
+                                    next_steps: string[];
+                                    overall_comment: string;
+                                    previous_score: number | null;
+                                    delta_from_previous: number | null;
+                                    usage: {
+                                        input_tokens: number;
+                                        output_tokens: number;
+                                        latency_ms: number;
+                                    };
+                                } | {
+                                    /** @enum {string} */
+                                    kind: "reading_feedback";
+                                    correct_count: number;
+                                    total_questions: number;
+                                    score_percent: number;
+                                    rubric_score: number;
+                                    unit_label: string;
+                                    scale_min: number;
+                                    scale_max: number;
+                                    question_results: {
+                                        question_id: string;
+                                        /** @enum {string} */
+                                        selected_option: "A" | "B" | "C" | "D";
+                                        is_correct: boolean;
+                                        explanation: string;
+                                        /** @enum {string|null} */
+                                        correct_option: "A" | "B" | "C" | "D" | null;
+                                    }[];
+                                    summary: string;
+                                    delta_from_previous: number | null;
+                                } | {
+                                    /** @enum {string} */
+                                    kind: "writing_feedback";
+                                    rubric_version: string;
+                                    /** @enum {string} */
+                                    writing_task_type: "general_writing" | "ielts_writing_task1" | "ielts_writing_task2";
+                                    overall_score: number;
+                                    score_percent: number;
+                                    unit_label: string;
+                                    scale_min: number;
+                                    scale_max: number;
+                                    criterion_scores: {
+                                        criterion_code: string;
+                                        title: string;
+                                        score: number;
+                                        rationale: string;
+                                        evidence_quote: string;
+                                    }[];
+                                    strengths: string[];
+                                    errors: {
+                                        /** @enum {string} */
+                                        category: "pronunciation" | "grammar" | "vocabulary" | "fluency" | "comprehension" | "coherence";
+                                        quote: string;
+                                        correction: string;
+                                        explanation: string;
+                                    }[];
+                                    next_steps: string[];
+                                    overall_comment: string;
+                                    previous_score: number | null;
+                                    delta_from_previous: number | null;
+                                    usage: {
+                                        input_tokens: number;
+                                        output_tokens: number;
+                                        latency_ms: number;
+                                    };
+                                }) | null;
+                                rubric_version: string | null;
+                                criteria_evaluated: string[] | null;
+                                criteria_omitted: string[] | null;
+                                overall_band_estimate: number | null;
+                                /** @enum {string} */
+                                grading_mode: "deterministic" | "ai_rubric" | "ai_partial_rubric" | "failed";
+                                /** @enum {string} */
+                                status: "queued" | "running" | "succeeded" | "failed";
+                                provider_name: string | null;
+                                model_name: string | null;
+                                error_code: string | null;
+                                /** Format: date-time */
+                                created_at: string;
+                                /** Format: date-time */
+                                completed_at: string | null;
+                            }[];
+                        };
+                        attempt: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            session_id: string;
+                            attempt_number: number;
+                            submission_payload: {
+                                answers: {
+                                    question_id: string;
+                                    /** @enum {string} */
+                                    selected_option: "A" | "B" | "C" | "D";
+                                }[];
+                            } | {
+                                essay_text: string;
+                                original_char_count: number;
+                                truncated: boolean;
+                            } | {
+                                transcript_text: string | null;
+                                /** @enum {string} */
+                                input_modality: "speech_recognition" | "typed_fallback" | "audio_upload";
+                                duration_seconds: number | null;
+                                audio_mime_type?: string | null;
+                                audio_byte_length?: number | null;
+                                original_char_count: number;
+                                truncated: boolean;
+                            };
+                            transcript_text: string | null;
+                            ai_feedback_payload: ({
+                                /** @enum {string} */
+                                kind: "listening_feedback";
+                                correct_count: number;
+                                total_questions: number;
+                                score_percent: number;
+                                rubric_score: number;
+                                unit_label: string;
+                                scale_min: number;
+                                scale_max: number;
+                                audio_script: string;
+                                question_results: {
+                                    question_id: string;
+                                    /** @enum {string} */
+                                    selected_option: "A" | "B" | "C" | "D";
+                                    is_correct: boolean;
+                                    explanation: string;
+                                    /** @enum {string|null} */
+                                    correct_option: "A" | "B" | "C" | "D" | null;
+                                }[];
+                                summary: string;
+                                delta_from_previous: number | null;
+                            } | {
+                                /** @enum {string} */
+                                kind: "speaking_feedback";
+                                rubric_version: string;
+                                /** @enum {string} */
+                                part_kind: "part1_interview" | "part2_cue_card" | "part3_discussion" | "roleplay_scenario";
+                                /** @enum {string} */
+                                grading_mode: "ai_partial_rubric" | "ai_rubric";
+                                /** @enum {string} */
+                                input_modality: "speech_recognition" | "typed_fallback" | "audio_upload";
+                                pronunciation_evaluated: boolean;
+                                pronunciation_disclaimer: string | null;
+                                transcribed_text?: string | null;
+                                criteria_evaluated: string[];
+                                criteria_omitted: string[];
+                                overall_score: number;
+                                score_percent: number;
+                                unit_label: string;
+                                scale_min: number;
+                                scale_max: number;
+                                criterion_scores: {
+                                    criterion_code: string;
+                                    title: string;
+                                    score: number;
+                                    rationale: string;
+                                    evidence_quote: string;
+                                }[];
+                                strengths: string[];
+                                errors: {
+                                    /** @enum {string} */
+                                    category: "pronunciation" | "grammar" | "vocabulary" | "fluency" | "comprehension" | "coherence";
+                                    quote: string;
+                                    correction: string;
+                                    explanation: string;
+                                }[];
+                                next_steps: string[];
+                                overall_comment: string;
+                                previous_score: number | null;
+                                delta_from_previous: number | null;
+                                usage: {
+                                    input_tokens: number;
+                                    output_tokens: number;
+                                    latency_ms: number;
+                                };
+                            } | {
+                                /** @enum {string} */
+                                kind: "reading_feedback";
+                                correct_count: number;
+                                total_questions: number;
+                                score_percent: number;
+                                rubric_score: number;
+                                unit_label: string;
+                                scale_min: number;
+                                scale_max: number;
+                                question_results: {
+                                    question_id: string;
+                                    /** @enum {string} */
+                                    selected_option: "A" | "B" | "C" | "D";
+                                    is_correct: boolean;
+                                    explanation: string;
+                                    /** @enum {string|null} */
+                                    correct_option: "A" | "B" | "C" | "D" | null;
+                                }[];
+                                summary: string;
+                                delta_from_previous: number | null;
+                            } | {
+                                /** @enum {string} */
+                                kind: "writing_feedback";
+                                rubric_version: string;
+                                /** @enum {string} */
+                                writing_task_type: "general_writing" | "ielts_writing_task1" | "ielts_writing_task2";
+                                overall_score: number;
+                                score_percent: number;
+                                unit_label: string;
+                                scale_min: number;
+                                scale_max: number;
+                                criterion_scores: {
+                                    criterion_code: string;
+                                    title: string;
+                                    score: number;
+                                    rationale: string;
+                                    evidence_quote: string;
+                                }[];
+                                strengths: string[];
+                                errors: {
+                                    /** @enum {string} */
+                                    category: "pronunciation" | "grammar" | "vocabulary" | "fluency" | "comprehension" | "coherence";
+                                    quote: string;
+                                    correction: string;
+                                    explanation: string;
+                                }[];
+                                next_steps: string[];
+                                overall_comment: string;
+                                previous_score: number | null;
+                                delta_from_previous: number | null;
+                                usage: {
+                                    input_tokens: number;
+                                    output_tokens: number;
+                                    latency_ms: number;
+                                };
+                            }) | null;
+                            rubric_version: string | null;
+                            criteria_evaluated: string[] | null;
+                            criteria_omitted: string[] | null;
+                            overall_band_estimate: number | null;
+                            /** @enum {string} */
+                            grading_mode: "deterministic" | "ai_rubric" | "ai_partial_rubric" | "failed";
+                            /** @enum {string} */
+                            status: "queued" | "running" | "succeeded" | "failed";
+                            provider_name: string | null;
+                            model_name: string | null;
+                            error_code: string | null;
+                            /** Format: date-time */
+                            created_at: string;
+                            /** Format: date-time */
+                            completed_at: string | null;
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    AiPracticeController_completeSession: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        enrollment_id: string;
+                        /** Format: uuid */
+                        student_id: string;
+                        /** @enum {string} */
+                        skill: "listening" | "speaking" | "reading" | "writing";
+                        /** @enum {string} */
+                        mode: "diagnostic_warmup" | "error_drill" | "skill_practice" | "goal_rehearsal";
+                        rubric_version: string;
+                        resolved_rubric: {
+                            version: string;
+                            /** @enum {string} */
+                            program: "legacy_internal" | "general_communication" | "ielts_academic";
+                            title: string;
+                            scale_min: number;
+                            scale_max: number;
+                            step: number;
+                            unit_label: string;
+                            /** @enum {string} */
+                            aggregation_rule: "direct_skill" | "mean_integer" | "mean_half_band";
+                            /** @enum {string} */
+                            review_status: "legacy" | "pending_specialist_review" | "approved";
+                        };
+                        rubric_criteria: {
+                            /** Format: uuid */
+                            id: string;
+                            rubric_version: string;
+                            /** @enum {string} */
+                            skill: "listening" | "speaking" | "reading" | "writing";
+                            task_code: string;
+                            criterion_code: string;
+                            title: string;
+                            description: string;
+                            display_order: number;
+                            weight: number;
+                        }[];
+                        topic_title: string;
+                        /** Format: uuid */
+                        focus_goal_id: string | null;
+                        /** Format: uuid */
+                        source_lesson_error_id: string | null;
+                        /** Format: uuid */
+                        source_takeaway_id: string | null;
+                        /** @enum {string} */
+                        difficulty_band: "foundation" | "core" | "stretch";
+                        prompt_payload: ({
+                            /** @enum {string} */
+                            skill: "listening";
+                            topic_title: string;
+                            /** @enum {string} */
+                            difficulty_band: "foundation" | "core" | "stretch";
+                            instructions: string;
+                            scenario_title: string;
+                            context_preview: string;
+                            segments: {
+                                speaker_label: string;
+                                text: string;
+                            }[];
+                            audio_script?: string;
+                            questions: {
+                                question_id: string;
+                                prompt: string;
+                                options: {
+                                    /** @enum {string} */
+                                    key: "A" | "B" | "C" | "D";
+                                    text: string;
+                                }[];
+                                /** @enum {string} */
+                                correct_option?: "A" | "B" | "C" | "D";
+                                explanation?: string;
+                            }[];
+                        } | {
+                            /** @enum {string} */
+                            skill: "speaking";
+                            topic_title: string;
+                            /** @enum {string} */
+                            difficulty_band: "foundation" | "core" | "stretch";
+                            /** @enum {string} */
+                            part_kind: "part1_interview" | "part2_cue_card" | "part3_discussion" | "roleplay_scenario";
+                            prompt_title: string;
+                            prompt_text: string;
+                            cue_points: string[];
+                            follow_up_questions: string[];
+                            prep_seconds: number;
+                            speaking_seconds: number;
+                            model_outline: string[];
+                        } | {
+                            /** @enum {string} */
+                            skill: "reading";
+                            topic_title: string;
+                            /** @enum {string} */
+                            difficulty_band: "foundation" | "core" | "stretch";
+                            instructions: string;
+                            passage_title: string;
+                            passage_text: string;
+                            questions: {
+                                question_id: string;
+                                prompt: string;
+                                options: {
+                                    /** @enum {string} */
+                                    key: "A" | "B" | "C" | "D";
+                                    text: string;
+                                }[];
+                                /** @enum {string} */
+                                correct_option?: "A" | "B" | "C" | "D";
+                                explanation?: string;
+                            }[];
+                        } | {
+                            /** @enum {string} */
+                            skill: "writing";
+                            topic_title: string;
+                            /** @enum {string} */
+                            difficulty_band: "foundation" | "core" | "stretch";
+                            /** @enum {string} */
+                            writing_task_type: "general_writing" | "ielts_writing_task1" | "ielts_writing_task2";
+                            prompt_title: string;
+                            prompt_text: string;
+                            chart_notes: string | null;
+                            checklist_hints: string[];
+                            target_word_range: {
+                                min: number;
+                                max: number;
+                            };
+                        }) | null;
+                        /** @enum {string} */
+                        status: "queued" | "ready" | "in_progress" | "completed" | "failed" | "expired";
+                        /** @enum {string} */
+                        provider_name: "deterministic_fixture" | "openai_compatible" | "gemini_rest";
+                        model_name: string;
+                        prompt_version: string;
+                        source_context_hash: string;
+                        error_code: string | null;
+                        version: number;
+                        /** Format: date-time */
+                        created_at: string;
+                        /** Format: date-time */
+                        expires_at: string | null;
+                        attempts: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            session_id: string;
+                            attempt_number: number;
+                            submission_payload: {
+                                answers: {
+                                    question_id: string;
+                                    /** @enum {string} */
+                                    selected_option: "A" | "B" | "C" | "D";
+                                }[];
+                            } | {
+                                essay_text: string;
+                                original_char_count: number;
+                                truncated: boolean;
+                            } | {
+                                transcript_text: string | null;
+                                /** @enum {string} */
+                                input_modality: "speech_recognition" | "typed_fallback" | "audio_upload";
+                                duration_seconds: number | null;
+                                audio_mime_type?: string | null;
+                                audio_byte_length?: number | null;
+                                original_char_count: number;
+                                truncated: boolean;
+                            };
+                            transcript_text: string | null;
+                            ai_feedback_payload: ({
+                                /** @enum {string} */
+                                kind: "listening_feedback";
+                                correct_count: number;
+                                total_questions: number;
+                                score_percent: number;
+                                rubric_score: number;
+                                unit_label: string;
+                                scale_min: number;
+                                scale_max: number;
+                                audio_script: string;
+                                question_results: {
+                                    question_id: string;
+                                    /** @enum {string} */
+                                    selected_option: "A" | "B" | "C" | "D";
+                                    is_correct: boolean;
+                                    explanation: string;
+                                    /** @enum {string|null} */
+                                    correct_option: "A" | "B" | "C" | "D" | null;
+                                }[];
+                                summary: string;
+                                delta_from_previous: number | null;
+                            } | {
+                                /** @enum {string} */
+                                kind: "speaking_feedback";
+                                rubric_version: string;
+                                /** @enum {string} */
+                                part_kind: "part1_interview" | "part2_cue_card" | "part3_discussion" | "roleplay_scenario";
+                                /** @enum {string} */
+                                grading_mode: "ai_partial_rubric" | "ai_rubric";
+                                /** @enum {string} */
+                                input_modality: "speech_recognition" | "typed_fallback" | "audio_upload";
+                                pronunciation_evaluated: boolean;
+                                pronunciation_disclaimer: string | null;
+                                transcribed_text?: string | null;
+                                criteria_evaluated: string[];
+                                criteria_omitted: string[];
+                                overall_score: number;
+                                score_percent: number;
+                                unit_label: string;
+                                scale_min: number;
+                                scale_max: number;
+                                criterion_scores: {
+                                    criterion_code: string;
+                                    title: string;
+                                    score: number;
+                                    rationale: string;
+                                    evidence_quote: string;
+                                }[];
+                                strengths: string[];
+                                errors: {
+                                    /** @enum {string} */
+                                    category: "pronunciation" | "grammar" | "vocabulary" | "fluency" | "comprehension" | "coherence";
+                                    quote: string;
+                                    correction: string;
+                                    explanation: string;
+                                }[];
+                                next_steps: string[];
+                                overall_comment: string;
+                                previous_score: number | null;
+                                delta_from_previous: number | null;
+                                usage: {
+                                    input_tokens: number;
+                                    output_tokens: number;
+                                    latency_ms: number;
+                                };
+                            } | {
+                                /** @enum {string} */
+                                kind: "reading_feedback";
+                                correct_count: number;
+                                total_questions: number;
+                                score_percent: number;
+                                rubric_score: number;
+                                unit_label: string;
+                                scale_min: number;
+                                scale_max: number;
+                                question_results: {
+                                    question_id: string;
+                                    /** @enum {string} */
+                                    selected_option: "A" | "B" | "C" | "D";
+                                    is_correct: boolean;
+                                    explanation: string;
+                                    /** @enum {string|null} */
+                                    correct_option: "A" | "B" | "C" | "D" | null;
+                                }[];
+                                summary: string;
+                                delta_from_previous: number | null;
+                            } | {
+                                /** @enum {string} */
+                                kind: "writing_feedback";
+                                rubric_version: string;
+                                /** @enum {string} */
+                                writing_task_type: "general_writing" | "ielts_writing_task1" | "ielts_writing_task2";
+                                overall_score: number;
+                                score_percent: number;
+                                unit_label: string;
+                                scale_min: number;
+                                scale_max: number;
+                                criterion_scores: {
+                                    criterion_code: string;
+                                    title: string;
+                                    score: number;
+                                    rationale: string;
+                                    evidence_quote: string;
+                                }[];
+                                strengths: string[];
+                                errors: {
+                                    /** @enum {string} */
+                                    category: "pronunciation" | "grammar" | "vocabulary" | "fluency" | "comprehension" | "coherence";
+                                    quote: string;
+                                    correction: string;
+                                    explanation: string;
+                                }[];
+                                next_steps: string[];
+                                overall_comment: string;
+                                previous_score: number | null;
+                                delta_from_previous: number | null;
+                                usage: {
+                                    input_tokens: number;
+                                    output_tokens: number;
+                                    latency_ms: number;
+                                };
+                            }) | null;
+                            rubric_version: string | null;
+                            criteria_evaluated: string[] | null;
+                            criteria_omitted: string[] | null;
+                            overall_band_estimate: number | null;
+                            /** @enum {string} */
+                            grading_mode: "deterministic" | "ai_rubric" | "ai_partial_rubric" | "failed";
+                            /** @enum {string} */
+                            status: "queued" | "running" | "succeeded" | "failed";
+                            provider_name: string | null;
+                            model_name: string | null;
+                            error_code: string | null;
+                            /** Format: date-time */
+                            created_at: string;
+                            /** Format: date-time */
+                            completed_at: string | null;
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    AiPracticeController_listReviewCards: {
+        parameters: {
+            query: {
+                limit?: number;
+                cursor?: string;
+                enrollment_id: string;
+                status?: "active" | "mastered" | "archived";
+                skill?: "listening" | "speaking" | "reading" | "writing";
+                due_only?: "true" | "false";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            enrollment_id: string;
+                            /** Format: uuid */
+                            student_id: string;
+                            /** @enum {string} */
+                            source_type: "lesson_error" | "lesson_takeaway" | "ai_practice_error";
+                            /** Format: uuid */
+                            source_id: string;
+                            /** @enum {string} */
+                            skill: "listening" | "speaking" | "reading" | "writing";
+                            /** @enum {string} */
+                            category: "pronunciation" | "grammar" | "vocabulary" | "fluency" | "comprehension" | "coherence";
+                            prompt_front: string;
+                            answer_back: string;
+                            example_sentence: string | null;
+                            leitner_box: number;
+                            /** Format: date-time */
+                            due_at: string;
+                            /** Format: date-time */
+                            last_reviewed_at: string | null;
+                            repetitions: number;
+                            lapses: number;
+                            /** @enum {string} */
+                            status: "active" | "mastered" | "archived";
+                            is_due: boolean;
+                            /** Format: date-time */
+                            created_at: string;
+                            /** Format: date-time */
+                            updated_at: string;
+                        }[];
+                        next_cursor: string | null;
+                        summary: {
+                            due_count: number;
+                            active_count: number;
+                            mastered_count: number;
+                            archived_count: number;
+                            box_counts: {
+                                box_1: number;
+                                box_2: number;
+                                box_3: number;
+                                box_4: number;
+                                box_5: number;
+                            };
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    AiPracticeController_reviewCard: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    rating: "again" | "hard" | "good" | "easy";
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        card: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            enrollment_id: string;
+                            /** Format: uuid */
+                            student_id: string;
+                            /** @enum {string} */
+                            source_type: "lesson_error" | "lesson_takeaway" | "ai_practice_error";
+                            /** Format: uuid */
+                            source_id: string;
+                            /** @enum {string} */
+                            skill: "listening" | "speaking" | "reading" | "writing";
+                            /** @enum {string} */
+                            category: "pronunciation" | "grammar" | "vocabulary" | "fluency" | "comprehension" | "coherence";
+                            prompt_front: string;
+                            answer_back: string;
+                            example_sentence: string | null;
+                            leitner_box: number;
+                            /** Format: date-time */
+                            due_at: string;
+                            /** Format: date-time */
+                            last_reviewed_at: string | null;
+                            repetitions: number;
+                            lapses: number;
+                            /** @enum {string} */
+                            status: "active" | "mastered" | "archived";
+                            is_due: boolean;
+                            /** Format: date-time */
+                            created_at: string;
+                            /** Format: date-time */
+                            updated_at: string;
+                        };
+                        previous_box: number;
+                        next_box: number;
+                        interval_days: number;
+                        summary: {
+                            due_count: number;
+                            active_count: number;
+                            mastered_count: number;
+                            archived_count: number;
+                            box_counts: {
+                                box_1: number;
+                                box_2: number;
+                                box_3: number;
+                                box_4: number;
+                                box_5: number;
+                            };
+                        };
                     };
                 };
             };
@@ -4225,11 +13356,34 @@ export interface operations {
                                 status?: string;
                                 roles?: string;
                                 version?: number;
+                                previous_version?: number;
+                                previous_status?: string;
+                                policy?: string;
+                                revision?: number;
+                                /** Format: uuid */
+                                source_plan_id?: string;
+                                shift_days?: number;
+                                /** Format: uuid */
+                                item_id?: string;
+                                /** Format: uuid */
+                                source_id?: string;
+                                source_kind?: string;
                                 /** Format: uuid */
                                 supersedes_id?: string;
                                 previous_score?: number | null;
                                 new_score?: number;
                                 attendance?: string;
+                                mode?: string;
+                                /** @enum {string} */
+                                focus_skill?: "listening" | "speaking" | "reading" | "writing";
+                                rubric_version?: string;
+                                difficulty_band?: string;
+                                /** Format: uuid */
+                                session_id?: string;
+                                attempt_number?: number;
+                                grading_mode?: string;
+                                leitner_box?: number;
+                                rating?: string;
                             };
                             /** Format: date-time */
                             created_at: string;
@@ -4279,7 +13433,7 @@ export interface operations {
                             actor_id: string | null;
                             actor_display_name: string | null;
                             /** @enum {string} */
-                            action: "learning_plan.created" | "learning_plan.updated" | "learning_plan.published" | "learning_plan.retired" | "learning_plan.stage_progress_updated" | "learning_plan.adapted" | "assessment.created" | "assessment.updated" | "assessment.published" | "assessment.correction_created" | "assignment.created" | "submission.updated" | "submission.reviewed" | "lesson.booked" | "lesson.cancelled" | "lesson.completed" | "lesson.meeting_updated" | "lesson_note.updated" | "lesson_note.completed";
+                            action: "learning_goal.links_updated" | "learning_goal.evidence_recorded" | "learning_plan.created" | "learning_plan.updated" | "learning_plan.published" | "learning_plan.retired" | "learning_plan.stage_progress_updated" | "learning_plan.adapted" | "assessment.created" | "assessment.updated" | "assessment.published" | "assessment.correction_created" | "assignment.created" | "submission.updated" | "submission.reviewed" | "submission.revision_requested" | "submission.revision_cancelled" | "reassessment.created" | "reassessment.completed" | "reassessment.cancelled" | "lesson.booked" | "lesson.cancelled" | "lesson.completed" | "lesson.meeting_updated" | "lesson_agenda.updated" | "lesson_note.updated" | "lesson_note.completed";
                             /** @enum {string} */
                             entity_type: "lesson" | "learning_plan" | "assessment" | "assignment" | "submission";
                             /** Format: uuid */
@@ -4301,7 +13455,11 @@ export interface operations {
                                 item_id?: string;
                                 /** Format: uuid */
                                 source_plan_id?: string;
+                                /** @enum {string} */
+                                mode?: "pace_delay" | "skill_gap" | "accelerated";
                                 shift_days?: number;
+                                /** @enum {string} */
+                                focus_skill?: "listening" | "speaking" | "reading" | "writing";
                                 /** @enum {string} */
                                 status?: "not_started" | "in_progress" | "completed";
                                 /** @enum {string} */
@@ -4311,6 +13469,200 @@ export interface operations {
                             created_at: string;
                         }[];
                         next_cursor: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    AdmissionsController_list: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string;
+                kind?: "student" | "tutor";
+                status?: "pending" | "needs_information" | "accepted" | "rejected";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            /** Format: uuid */
+                            id: string;
+                            /** @enum {string} */
+                            kind: "student" | "tutor";
+                            display_name: string;
+                            /** Format: email */
+                            email: string;
+                            motivation: string;
+                            availability: string;
+                            specialties: string | null;
+                            experience_years: number | null;
+                            profile_url: string | null;
+                            /** @enum {string} */
+                            status: "pending" | "needs_information" | "accepted" | "rejected";
+                            review_note: string | null;
+                            /** Format: uuid */
+                            user_id: string | null;
+                            version: number;
+                            /** Format: date-time */
+                            created_at: string;
+                            /** Format: date-time */
+                            reviewed_at: string | null;
+                        }[];
+                        next_cursor: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    AdmissionsController_submit: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    display_name: string;
+                    /** Format: email */
+                    email: string;
+                    motivation: string;
+                    availability: string;
+                    /** @enum {boolean} */
+                    consent: true;
+                    /** @enum {string} */
+                    kind: "student";
+                } | {
+                    display_name: string;
+                    /** Format: email */
+                    email: string;
+                    motivation: string;
+                    availability: string;
+                    /** @enum {boolean} */
+                    consent: true;
+                    /** @enum {string} */
+                    kind: "tutor";
+                    specialties: string;
+                    experience_years: number;
+                    /** Format: uri */
+                    profile_url?: string;
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        receipt_code: string;
+                        /** @enum {string} */
+                        status: "pending" | "needs_information" | "accepted" | "rejected";
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    AdmissionsController_decide: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    status: "accepted";
+                    version: number;
+                    note: string;
+                    temporary_password: string;
+                } | {
+                    /** @enum {string} */
+                    status: "needs_information" | "rejected";
+                    version: number;
+                    note: string;
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** @enum {string} */
+                        kind: "student" | "tutor";
+                        display_name: string;
+                        /** Format: email */
+                        email: string;
+                        motivation: string;
+                        availability: string;
+                        specialties: string | null;
+                        experience_years: number | null;
+                        profile_url: string | null;
+                        /** @enum {string} */
+                        status: "pending" | "needs_information" | "accepted" | "rejected";
+                        review_note: string | null;
+                        /** Format: uuid */
+                        user_id: string | null;
+                        version: number;
+                        /** Format: date-time */
+                        created_at: string;
+                        /** Format: date-time */
+                        reviewed_at: string | null;
                     };
                 };
             };

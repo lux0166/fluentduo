@@ -1,13 +1,19 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { z } from 'zod';
 import { Database } from '../../shared/database/database';
+import { Pagination } from '../../shared/database/pagination';
 import { Clock } from '../../shared/clock/clock';
 import type { Actor } from '../../shared/authorization/actor';
 import { isAdmin, requireRole } from '../../shared/authorization/actor';
-import { AppError, checkVersion } from '../../shared/errors/app-error';
+import { AppError, checkVersion, required } from '../../shared/errors/app-error';
 import { AvailabilityRepository } from './availability.repository';
-import { MAX_ADVANCE_MS, MIN_ADVANCE_MS } from './scheduling.policy';
-import type { availabilityInput, availabilityPatch, slotQuery } from './scheduling.dto';
+import { LESSON_MS, MAX_ADVANCE_MS, MIN_ADVANCE_MS } from './scheduling.policy';
+import type {
+  availabilityInput,
+  availabilityPatch,
+  availabilityQuery,
+  slotQuery,
+} from './scheduling.dto';
 
 @Injectable()
 export class AvailabilityService {
@@ -15,23 +21,61 @@ export class AvailabilityService {
     @Inject(Database) private readonly db: Database,
     @Inject(Clock) private readonly clock: Clock,
     @Inject(AvailabilityRepository) private readonly repo: AvailabilityRepository,
+    @Inject(Pagination) private readonly pages: Pagination,
   ) {}
-  private range(from: string, to: string): [Date, Date] {
+  private range(from: string, to: string, minMs = 1): [Date, Date] {
     const start = new Date(from),
       end = new Date(to);
-    if (end <= start || end.getTime() - start.getTime() > MAX_ADVANCE_MS)
-      throw new AppError(422, 'INVALID_TIME_RANGE');
+    const span = end.getTime() - start.getTime();
+    if (span < minMs || span > MAX_ADVANCE_MS) throw new AppError(422, 'INVALID_TIME_RANGE');
     return [start, end];
   }
-  create(actor: Actor, input: z.infer<typeof availabilityInput>) {
+  async create(actor: Actor, input: z.infer<typeof availabilityInput>) {
     requireRole(actor, 'admin', 'teacher');
     if (!isAdmin(actor) && actor.id !== input.teacher_id) throw new AppError(404, 'NOT_FOUND');
-    const [start, end] = this.range(input.starts_at, input.ends_at);
+    const [start, end] = this.range(input.starts_at, input.ends_at, LESSON_MS);
     return this.db.transaction((tx) => this.repo.create(tx, actor, input.teacher_id, start, end));
   }
-  patch(actor: Actor, id: string, input: z.infer<typeof availabilityPatch>) {
+  async get(actor: Actor, id: string) {
     requireRole(actor, 'admin', 'teacher');
-    const [start, end] = this.range(input.starts_at, input.ends_at);
+    const row = required(await this.repo.find(this.db, id));
+    this.repo.assertOwner(actor, row);
+    return row;
+  }
+  async list(actor: Actor, input: z.infer<typeof availabilityQuery>) {
+    requireRole(actor, 'admin', 'teacher');
+    const teacherId = input.teacher_id ?? (isAdmin(actor) ? null : actor.id);
+    if (!isAdmin(actor) && teacherId !== actor.id) throw new AppError(404, 'NOT_FOUND');
+    const [from, to] = this.range(input.from, input.to);
+    const scope = `availabilities:${actor.id}:${teacherId ?? ''}:${input.from}:${input.to}`;
+    const rows = await this.repo.list(
+      this.db,
+      teacherId,
+      from,
+      to,
+      input.limit + 1,
+      this.pages.read(input.cursor, scope),
+    );
+    // Availability has no created_at; the shared opaque cursor uses the full starts_at timestamp.
+    const page = this.pages.page(
+      rows.map((row) => ({ ...row, created_at: row.starts_at })),
+      input.limit,
+      scope,
+    );
+    return {
+      ...page,
+      items: page.items.map(({ id, teacher_id, starts_at, ends_at, version }) => ({
+        id,
+        teacher_id,
+        starts_at,
+        ends_at,
+        version,
+      })),
+    };
+  }
+  async patch(actor: Actor, id: string, input: z.infer<typeof availabilityPatch>) {
+    requireRole(actor, 'admin', 'teacher');
+    const [start, end] = this.range(input.starts_at, input.ends_at, LESSON_MS);
     return this.db.transaction(async (tx) => {
       const row = await this.repo.lock(tx, id);
       this.repo.assertOwner(actor, row);
@@ -39,7 +83,7 @@ export class AvailabilityService {
       return this.repo.patch(tx, actor, row, start, end);
     });
   }
-  remove(actor: Actor, id: string, version: number) {
+  async remove(actor: Actor, id: string, version: number) {
     requireRole(actor, 'admin', 'teacher');
     return this.db.transaction(async (tx) => {
       const row = await this.repo.lock(tx, id);
@@ -48,7 +92,7 @@ export class AvailabilityService {
       await this.repo.remove(tx, actor, row);
     });
   }
-  slots(actor: Actor, input: z.infer<typeof slotQuery>) {
+  async slots(actor: Actor, input: z.infer<typeof slotQuery>) {
     const [start, end] = this.range(input.from, input.to);
     const now = this.clock.now();
     return this.repo.slots(

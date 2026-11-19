@@ -1,0 +1,296 @@
+import { useEffect, useRef, useState } from 'react';
+import { cacheStudentProfile, request, timeoutSignal, useLoad } from './api';
+import type { Input, Output } from './api';
+import { errorMessage } from './copy';
+import { focusField, serverFields } from './setup-forms';
+import { RecordComparison, useRecordEdit } from './record-edit';
+import {
+  Field,
+  keepFocusedControlVisible,
+  LoadState,
+  Modal,
+  Notice,
+  useFormFocusVisibility,
+} from './ui';
+
+export type StudentProfileRecord = Output<'/api/v1/students/{id}'>;
+type Body = Input<'/api/v1/students/{id}', 'patch'>;
+const messages = {
+  contact: 'Thông tin liên hệ không được dài quá 300 ký tự.',
+  target_description: 'Mục tiêu học không được dài quá 2.000 ký tự.',
+};
+export function StudentProfileDetails({
+  profile,
+  showContact,
+}: {
+  profile: StudentProfileRecord;
+  showContact: boolean;
+}) {
+  return (
+    <dl className="detail-list">
+      {showContact && (
+        <div>
+          <dt>Thông tin liên hệ</dt>
+          <dd className="prose">{profile.contact || 'Chưa có thông tin liên hệ.'}</dd>
+        </div>
+      )}
+      <div>
+        <dt>Mục tiêu học</dt>
+        <dd className="prose">{profile.target_description || 'Chưa ghi mục tiêu học.'}</dd>
+      </div>
+    </dl>
+  );
+}
+export function StudentProfile({ studentId }: { studentId: string }) {
+  const { result, reload } = useLoad(studentId, async (signal) => {
+    const row = await request<StudentProfileRecord>('/students/' + studentId, { signal });
+    cacheStudentProfile(row);
+    return row;
+  });
+  const [saved, setSaved] = useState<StudentProfileRecord>();
+  const [editing, setEditing] = useState(false);
+  const [message, setMessage] = useState('');
+  const title = useRef<HTMLHeadingElement>(null);
+  const returnFocus = useRef(false);
+  useEffect(() => {
+    if (returnFocus.current && result.state !== 'loading') {
+      title.current?.focus();
+      if (title.current) keepFocusedControlVisible(title.current);
+      returnFocus.current = false;
+    }
+  }, [result.state]);
+  const profile =
+    saved?.user_id === studentId ? saved : result.state === 'ready' ? result.data : undefined;
+  return (
+    <section className="panel section-gap student-profile" aria-labelledby="student-profile-title">
+      <div className="panel-heading">
+        <div>
+          <h2 id="student-profile-title" ref={title} tabIndex={-1}>
+            Thông tin học viên
+          </h2>
+          {profile && <p className="muted">{profile.display_name}</p>}
+        </div>
+        {profile && (
+          <button
+            className="button secondary"
+            onClick={() => {
+              setMessage('');
+              setEditing(true);
+            }}
+          >
+            Sửa thông tin học viên
+          </button>
+        )}
+      </div>
+      {message && <Notice>{message}</Notice>}
+      {profile ? (
+        <>
+          <StudentProfileDetails profile={profile} showContact />
+          <p className="muted">
+            Thông tin liên hệ dành cho học viên và quản trị. Giáo viên xem được mục tiêu học.
+          </p>
+        </>
+      ) : (
+        <LoadState
+          {...(result.state === 'error' && {
+            message: result.message,
+            retry: () => {
+              returnFocus.current = true;
+              reload();
+            },
+          })}
+        />
+      )}
+      {editing && profile && (
+        <ProfileEdit
+          profile={profile}
+          current={setSaved}
+          close={() => setEditing(false)}
+          saved={(row) => {
+            setSaved(row);
+            setEditing(false);
+            setMessage('Đã cập nhật thông tin học viên. Lộ trình đã công bố giữ nguyên.');
+          }}
+        />
+      )}
+    </section>
+  );
+}
+function ProfileEdit({
+  profile,
+  current,
+  close,
+  saved,
+}: {
+  profile: StudentProfileRecord;
+  current: (row: StudentProfileRecord) => void;
+  close: () => void;
+  saved: (row: StudentProfileRecord) => void;
+}) {
+  const [baseline, setBaseline] = useState(profile);
+  const [values, setValues] = useState({
+    contact: profile.contact ?? '',
+    target_description: profile.target_description,
+  });
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [choice, setChoice] = useState('');
+  const form = useRef<HTMLFormElement>(null);
+  const visibility = useFormFocusVisibility();
+  const edit = useRecordEdit<StudentProfileRecord, Body>({
+    read: async () => {
+      const row = await request<StudentProfileRecord>('/students/' + profile.user_id, {
+        signal: timeoutSignal(),
+      });
+      cacheStudentProfile(row);
+      return row;
+    },
+    write: async (body) => {
+      const row = await request<StudentProfileRecord>('/students/' + profile.user_id, {
+        method: 'PATCH',
+        body,
+      });
+      cacheStudentProfile(row);
+      return row;
+    },
+    matches: (row, body) =>
+      (!Object.hasOwn(body, 'contact') || row.contact === body.contact) &&
+      (body.target_description === undefined || row.target_description === body.target_description),
+    saved,
+    current,
+  });
+  const locked = edit.busy || edit.mode !== 'ready';
+  useEffect(() => {
+    if (edit.busy) return;
+    if (Object.keys(errors).length) focusField('profile-', errors);
+    else if (edit.mode !== 'ready')
+      form.current
+        ?.querySelector<HTMLButtonElement>('.record-comparison button:not(:disabled)')
+        ?.focus();
+  }, [edit.busy, edit.mode, errors]);
+  function choose(load: boolean) {
+    if (!edit.latest || !edit.canChoose) return;
+    setBaseline(edit.latest);
+    if (load)
+      setValues({
+        contact: edit.latest.contact ?? '',
+        target_description: edit.latest.target_description,
+      });
+    setErrors({});
+    edit.resolve();
+    setChoice(
+      load
+        ? 'Đang dùng thông tin đã lưu.'
+        : 'Đã giữ nội dung đang nhập. Chọn Lưu thông tin học viên để gửi lại.',
+    );
+    requestAnimationFrame(() => {
+      const input = document.getElementById('profile-contact');
+      input?.focus();
+      if (input) keepFocusedControlVisible(input);
+    });
+  }
+  return (
+    <Modal
+      title="Sửa thông tin học viên"
+      initialFocusId="profile-contact"
+      busy={edit.busy}
+      close={close}
+    >
+      <form
+        ref={form}
+        className="record-modal-form"
+        noValidate
+        {...visibility}
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (locked) return;
+          const contact = values.contact.trim() || null,
+            target = values.target_description.trim();
+          const invalid: Record<string, string> = {};
+          if (values.contact.trim().length > 300) invalid.contact = messages.contact;
+          if (target.length > 2000) invalid.target_description = messages.target_description;
+          if (contact === baseline.contact && target === baseline.target_description)
+            invalid.target_description =
+              'Thông tin chưa thay đổi. Sửa nội dung cần cập nhật hoặc đóng form.';
+          setErrors(invalid);
+          focusField('profile-', invalid);
+          if (Object.keys(invalid).length) return;
+          const body: Body = {
+            version: baseline.version,
+            ...(contact !== baseline.contact && { contact }),
+            ...(target !== baseline.target_description && { target_description: target }),
+          };
+          setChoice('');
+          void edit.submit(body, (error) => {
+            const invalid = serverFields(error, messages);
+            setErrors(invalid);
+            return Object.keys(invalid).length ? '' : errorMessage(error);
+          });
+        }}
+      >
+        <Field
+          id="profile-contact"
+          label="Thông tin liên hệ"
+          help="Không bắt buộc. Số điện thoại hoặc cách liên hệ khác, tối đa 300 ký tự."
+          error={errors.contact}
+        >
+          <textarea
+            id="profile-contact"
+            rows={3}
+            maxLength={300}
+            disabled={locked}
+            value={values.contact}
+            onChange={(event) => setValues({ ...values, contact: event.target.value })}
+            aria-invalid={Boolean(errors.contact)}
+            aria-describedby={
+              'profile-contact-help' + (errors.contact ? ' profile-contact-error' : '')
+            }
+          />
+        </Field>
+        <Field
+          id="profile-target_description"
+          label="Mục tiêu học"
+          help="Không bắt buộc. Tối đa 2.000 ký tự."
+          error={errors.target_description}
+        >
+          <textarea
+            id="profile-target_description"
+            rows={5}
+            maxLength={2000}
+            disabled={locked}
+            value={values.target_description}
+            onChange={(event) => setValues({ ...values, target_description: event.target.value })}
+            aria-invalid={Boolean(errors.target_description)}
+            aria-describedby={
+              'profile-target_description-help' +
+              (errors.target_description ? ' profile-target_description-error' : '')
+            }
+          />
+        </Field>
+        <p className="muted">
+          Giáo viên xem được mục tiêu học. Thay đổi tại đây không tự sửa lộ trình đã công bố.
+        </p>
+        {choice && <p role="status">{choice}</p>}
+        {edit.error && <Notice error>{edit.error}</Notice>}
+        <RecordComparison
+          mode={edit.mode}
+          latest={Boolean(edit.latest)}
+          canChoose={edit.canChoose}
+          busy={edit.busy}
+          check={() => void edit.check()}
+          keep={() => choose(false)}
+          load={() => choose(true)}
+        >
+          {edit.latest && <StudentProfileDetails profile={edit.latest} showContact />}
+        </RecordComparison>
+        <div className="form-actions">
+          <button className="button secondary" type="button" disabled={edit.busy} onClick={close}>
+            Đóng
+          </button>
+          <button className="button primary" disabled={locked}>
+            {edit.busy ? 'Đang lưu…' : 'Lưu thông tin học viên'}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}

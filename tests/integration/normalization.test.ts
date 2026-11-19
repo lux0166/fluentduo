@@ -6,6 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { test } from 'node:test';
 import { Client, DatabaseError } from 'pg';
 import { migrate } from '../../database/migration-runner';
+import { expectedPostV5MigrationFiles, expectedPublicTables } from '../helpers/schema';
 
 const sqlCode = (code: string) => (error: unknown) =>
   error instanceof DatabaseError && error.code === code;
@@ -166,7 +167,15 @@ async function snapshot(db: Client, normalized: boolean) {
   for (const [oldName, view, key] of pairs)
     result[oldName] = (
       await db.query(
-        `SELECT to_jsonb(t) AS row FROM ${normalized ? view : oldName} t ORDER BY ${key}`,
+        `SELECT to_jsonb(t)${
+          normalized && oldName === 'submissions'
+            ? " - 'attempt_no' - 'revision_request_id' - 'revision_instructions' - 'revision_due_at'"
+            : normalized && oldName === 'lessons'
+              ? " - 'lesson_kind' - 'rescheduled_from_id' - 'reschedule_count' - 'series_id'"
+              : normalized && oldName === 'assignments'
+                ? " - 'focus_skill'"
+                : ''
+        } AS row FROM ${normalized ? view : oldName} t ORDER BY ${key}`,
       )
     ).rows;
   return result;
@@ -272,22 +281,39 @@ test('v5 to 3NF upgrade is lossless, rolls back bad legacy data and enforces nor
       5,
     );
     await db.query('UPDATE credit_entries SET available_delta=5 WHERE id=$1', [ids.grant]);
-    assert.deepEqual(await migrate(target.href), [
-      '0006_normalize_business_facts.sql',
-      '0007_learning_extensions.sql',
-    ]);
+    assert.deepEqual(await migrate(target.href), expectedPostV5MigrationFiles);
     assert.deepEqual(
       await snapshot(db, true),
       before,
       'All legacy event IDs, timestamps, notes, grades and API read shapes must survive',
     );
-    assert.equal(
+    const imported = await db.query<{
+      answer_text: string;
+      attempt_no: number;
+      imported: boolean;
+      score: string;
+      feedback: string;
+      review_imported: boolean;
+    }>(
+      `SELECT a.answer_text,a.attempt_no,a.imported,r.score,r.feedback,r.imported AS review_imported FROM submission_attempts a JOIN submission_attempt_reviews r ON r.attempt_id=a.id`,
+    );
+    assert.deepEqual(imported.rows, [
+      {
+        answer_text: 'Historical answer',
+        attempt_no: 1,
+        imported: true,
+        score: '70.00',
+        feedback: 'Historical review',
+        review_imported: true,
+      },
+    ]);
+    assert.deepEqual(
       (
-        await db.query<{ n: number }>(
-          "SELECT count(*)::int AS n FROM pg_tables WHERE schemaname='public'",
+        await db.query<{ tablename: string }>(
+          "SELECT tablename FROM pg_tables WHERE schemaname='public' ORDER BY tablename",
         )
-      ).rows[0]?.n,
-      27,
+      ).rows.map((row) => row.tablename),
+      expectedPublicTables,
     );
     const removed = await db.query(
       "SELECT column_name FROM information_schema.columns WHERE table_schema='public' AND ((table_name='lessons' AND column_name IN ('student_id','teacher_id','ends_at')) OR (table_name='credit_movements' AND column_name IN ('enrollment_id','kind','available_delta','reserved_delta','consumed_delta')) OR (table_name='assessments' AND column_name IN ('lesson_id','supersedes_id','correction_reason')) OR (table_name='assignments' AND column_name='lesson_id') OR (table_name='submissions' AND column_name='student_id') OR (table_name='lesson_notes' AND column_name='teacher_id'))",

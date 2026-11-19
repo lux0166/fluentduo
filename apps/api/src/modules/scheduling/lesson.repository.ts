@@ -1,8 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import type { SqlClient } from '../../shared/database/database';
-import type { Actor } from '../../shared/authorization/actor';
+import { isAdmin } from '../../shared/authorization/actor';
+import type { Actor, Role } from '../../shared/authorization/actor';
 import { required } from '../../shared/errors/app-error';
+import type { LessonKind } from '../academics/academics.public';
 import { LESSON_COLUMNS } from './scheduling.public';
 import type { Lesson } from './scheduling.public';
 
@@ -14,16 +16,20 @@ export class LessonRepository {
         .rows[0],
     );
   }
+  find(tx: SqlClient, id: string): Promise<Lesson> {
+    return this.projection(tx, id);
+  }
   async create(
     tx: SqlClient,
     enrollmentId: string,
     availabilityId: string,
     start: Date,
+    lessonKind: LessonKind = 'regular',
   ): Promise<Lesson> {
     const id = randomUUID();
     await tx.query(
-      'INSERT INTO lessons(id,enrollment_id,availability_id,starts_at) VALUES($1,$2,$3,$4)',
-      [id, enrollmentId, availabilityId, start],
+      'INSERT INTO lessons(id,enrollment_id,availability_id,starts_at,lesson_kind) VALUES($1,$2,$3,$4,$5)',
+      [id, enrollmentId, availabilityId, start, lessonKind],
     );
     return this.projection(tx, id);
   }
@@ -60,21 +66,39 @@ export class LessonRepository {
     ]);
     return this.projection(tx, row.id);
   }
-  async activeTeacher(tx: SqlClient, id: string): Promise<boolean> {
+  async activeUserWithRole(tx: SqlClient, id: string, role: Role): Promise<boolean> {
     return (
-      (await tx.query(`SELECT id FROM users WHERE id=$1 AND status='active'`, [id])).rowCount === 1
+      (
+        await tx.query(
+          `SELECT u.id FROM users u JOIN user_roles r ON r.user_id=u.id WHERE u.id=$1 AND u.status='active' AND r.role=$2`,
+          [id, role],
+        )
+      ).rowCount === 1
     );
   }
   async reference(
     tx: SqlClient,
     actor: Actor,
     id: string,
+    permission: 'read' | 'teach' | 'manage' = 'read',
   ): Promise<{ enrollment_id: string; availability_id: string }> {
     return required(
       (
         await tx.query<{ enrollment_id: string; availability_id: string }>(
-          `SELECT enrollment_id,availability_id FROM lesson_details WHERE id=$1 AND ($2 OR teacher_id=$3 OR student_id=$3)`,
-          [id, actor.roles.includes('admin'), actor.id],
+          `SELECT enrollment_id,availability_id FROM lesson_details
+           WHERE id=$1 AND (
+             ($2 AND $6<>'teach')
+             OR ($4 AND teacher_id=$3 AND student_id<>$3)
+             OR ($5 AND student_id=$3)
+           )`,
+          [
+            id,
+            isAdmin(actor),
+            actor.id,
+            actor.roles.includes('teacher'),
+            permission === 'read' && actor.roles.includes('student'),
+            permission,
+          ],
         )
       ).rows[0],
     );

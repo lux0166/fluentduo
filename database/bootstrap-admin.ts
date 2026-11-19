@@ -10,9 +10,17 @@ async function main(): Promise<void> {
   const input = z
     .object({
       MIGRATOR_DATABASE_URL: z.string().startsWith('postgresql://'),
-      BOOTSTRAP_ADMIN_EMAIL: z.email().transform((v) => v.trim().toLowerCase()),
+      BOOTSTRAP_ADMIN_EMAIL: z
+        .string()
+        .trim()
+        .pipe(z.email().max(254))
+        .transform((v) => v.toLowerCase()),
       BOOTSTRAP_ADMIN_NAME: z.string().trim().min(1).max(200),
-      BOOTSTRAP_ADMIN_PASSWORD: z.string().min(12).max(128),
+      BOOTSTRAP_ADMIN_PASSWORD: z
+        .string()
+        .min(12)
+        .max(128)
+        .refine((v) => v.trim().length > 0),
     })
     .parse(process.env);
   const hash = await new PasswordHasher().hash(input.BOOTSTRAP_ADMIN_PASSWORD);

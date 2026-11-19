@@ -34,7 +34,7 @@ export const qualityOutput = z
       })
       .strict(),
     completion_rate: z.number().min(0).max(1).nullable(),
-    feedback_count: z.number().int().nonnegative(),
+    feedback_count: z.number().int().nonnegative().nullable(),
     feedback_rate: z.number().min(0).max(1).nullable(),
     average_satisfaction: z.number().min(1).max(5).nullable(),
     average_content_fit: z.number().min(1).max(5).nullable(),

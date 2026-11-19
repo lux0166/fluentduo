@@ -3,11 +3,21 @@ import type { Actor } from '../../../shared/authorization/actor';
 import { Database } from '../../../shared/database/database';
 import type { Transaction } from '../../../shared/database/database';
 import { Clock } from '../../../shared/clock/clock';
-import { checkVersion, required } from '../../../shared/errors/app-error';
+import { AppError, checkVersion, required } from '../../../shared/errors/app-error';
 import { lessonFor } from '../../scheduling/scheduling.public';
+import type { Lesson } from '../../scheduling/scheduling.public';
 import { appendAudit } from '../../audit/audit.public';
+import {
+  cancelPendingSpacedReview,
+  scheduleSpacedReview,
+} from '../../notifications/notifications.public';
 import { NotesRepository } from '../infrastructure/notes.repository';
 import type { NoteInput } from '../presentation/learning-input';
+
+type PutNoteInput = Omit<NoteInput, 'error_items' | 'takeaways'> & {
+  error_items?: NoteInput['error_items'] | undefined;
+  takeaways?: NoteInput['takeaways'] | undefined;
+};
 
 @Injectable()
 export class LessonNotesService {
@@ -20,9 +30,20 @@ export class LessonNotesService {
     await lessonFor(this.db, actor, lessonId, 'read');
     return required(await this.notes.find(this.db, lessonId));
   }
-  async put(actor: Actor, lessonId: string, input: NoteInput) {
+  async put(actor: Actor, lessonId: string, input: PutNoteInput) {
     return this.db.transaction(async (tx) => {
-      await lessonFor(tx, actor, lessonId, 'teach', true);
+      const prior = await lessonFor(tx, actor, lessonId, 'teach');
+      const enrollment = required(
+        (
+          await tx.query<{ status: string }>(
+            'SELECT status FROM enrollments WHERE id=$1 FOR UPDATE',
+            [prior.enrollment_id],
+          )
+        ).rows[0],
+      );
+      const lesson = await lessonFor(tx, actor, lessonId, 'teach', true);
+      if (enrollment.status === 'closed' || lesson.status === 'cancelled')
+        throw new AppError(409, 'INVALID_STATE');
       const current = await this.notes.find(tx, lessonId, true);
       checkVersion(current?.version ?? 0, input.version);
       const note = await this.notes.put(
@@ -32,7 +53,14 @@ export class LessonNotesService {
         input.strengths,
         input.improvements,
         this.clock.now(),
+        input.error_items ?? [],
+        input.takeaways ?? [],
       );
+      if (lesson.status === 'completed') {
+        if (note.error_items.length > 0 || note.takeaways.length > 0)
+          await scheduleSpacedReview(tx, lesson);
+        else await cancelPendingSpacedReview(tx, lesson);
+      }
       await appendAudit(tx, actor, 'lesson_note.updated', 'lesson', lessonId, {
         previous_version: current?.version ?? 0,
         version: note.version,
@@ -40,8 +68,14 @@ export class LessonNotesService {
       return note;
     });
   }
-  async complete(tx: Transaction, actor: Actor, lessonId: string, summary: string): Promise<void> {
-    await lessonFor(tx, actor, lessonId, 'teach');
+  async complete(
+    tx: Transaction,
+    actor: Actor,
+    lessonId: string,
+    summary: string,
+    completedLesson?: Lesson,
+  ): Promise<void> {
+    const lesson = completedLesson ?? (await lessonFor(tx, actor, lessonId, 'teach'));
     const current = await this.notes.find(tx, lessonId, true);
     const note = await this.notes.put(
       tx,
@@ -51,6 +85,8 @@ export class LessonNotesService {
       current?.improvements ?? '',
       this.clock.now(),
     );
+    if (lesson.status === 'completed' && (note.error_items.length > 0 || note.takeaways.length > 0))
+      await scheduleSpacedReview(tx, lesson);
     await appendAudit(tx, actor, 'lesson_note.completed', 'lesson', lessonId, {
       previous_version: current?.version ?? 0,
       version: note.version,

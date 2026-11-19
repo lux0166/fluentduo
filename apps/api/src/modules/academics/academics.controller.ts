@@ -1,8 +1,22 @@
-import { Body, Controller, Get, Inject, Param, Patch, Post, Query, Req } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Headers,
+  Inject,
+  Param,
+  Patch,
+  Post,
+  Query,
+  Req,
+  Res,
+} from '@nestjs/common';
 import { ApiCookieAuth, ApiTags } from '@nestjs/swagger';
+import type { Response } from 'express';
 import { ApiInput, ApiOutput, ApiQueryInput, id, pageInput, parse } from '../../bootstrap/input';
 import { actorFrom } from '../../shared/authorization/actor';
 import type { AuthRequest } from '../../shared/authorization/actor';
+import { Idempotent } from '../../shared/http/idempotent.decorator';
 import {
   pageOf,
   courseOutput,
@@ -14,6 +28,7 @@ import {
 import { AcademicsService } from './academics.service';
 import {
   courseInput,
+  coursePatch,
   courseQuery,
   enrollmentInput,
   enrollmentPatch,
@@ -32,16 +47,35 @@ export class AcademicsController {
   ) {
     return this.service.createCourse(actorFrom(r), parse(courseInput, body));
   }
+  @Patch('courses/:id') @ApiInput(coursePatch) @ApiOutput(courseOutput) patchCourse(
+    @Req() r: AuthRequest,
+    @Param('id') raw: string,
+    @Body() body: unknown,
+  ) {
+    return this.service.patchCourse(actorFrom(r), parse(id, raw), parse(coursePatch, body));
+  }
   @Get('courses') @ApiQueryInput(courseQuery) @ApiOutput(pageOf(courseOutput)) courses(
     @Query() q: unknown,
   ) {
     return this.service.courses(parse(courseQuery, q));
   }
   @Post('enrollments')
+  @Idempotent()
   @ApiInput(enrollmentInput)
   @ApiOutput(enrollmentOutput, 201)
-  createEnrollment(@Req() r: AuthRequest, @Body() b: unknown) {
-    return this.service.createEnrollment(actorFrom(r), parse(enrollmentInput, b));
+  async createEnrollment(
+    @Req() r: AuthRequest,
+    @Body() b: unknown,
+    @Headers('idempotency-key') key: unknown,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const out = await this.service.createEnrollmentIdempotent(
+      actorFrom(r),
+      parse(enrollmentInput, b),
+      key,
+    );
+    res.status(out.status);
+    return out.body;
   }
   @Get('enrollments')
   @ApiQueryInput(enrollmentQuery)
