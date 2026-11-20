@@ -81,7 +81,7 @@ export function EnrollmentSetup() {
   return (
     <>
       <div className="setup-back">
-        <Link className="text-link" to="/admin">
+        <Link className="text-link" to="/admin/ho-so">
           Về hồ sơ học
         </Link>
       </div>
@@ -298,7 +298,7 @@ export function EnrollmentSetup() {
                   </button>
                 )}
                 {pending.matches.length > 1 && (
-                  <Link className="text-link" to="/admin">
+                  <Link className="text-link" to="/admin/ho-so">
                     Mở danh sách hồ sơ học
                   </Link>
                 )}

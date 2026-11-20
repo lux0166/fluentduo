@@ -19,7 +19,7 @@ export function LearningLinks({ role, enrollment }: { role: Role; enrollment: En
             ['/teacher/hoc-vien/lich-su', 'Nhật ký thay đổi'],
           ]
         : [
-            ['/admin', 'Hồ sơ học'],
+            ['/admin/ho-so', 'Hồ sơ học'],
             ['/admin/tien-bo', 'Tiến bộ'],
             ['/admin/lich-su', 'Nhật ký thay đổi'],
           ];

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { IconArrowRight } from '@tabler/icons-react';
-import { Link } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { collectPages, request, useAction, useLoad } from './api';
 import type { Input, Output } from './api';
 import { errorCode } from './copy';
@@ -18,8 +18,12 @@ const statusNames: Record<Admission['status'], string> = {
 };
 
 export function AdmissionsAdmin() {
+  const [search] = useSearchParams();
   const [kind, setKind] = useState('');
-  const [status, setStatus] = useState('pending');
+  const [status, setStatus] = useState(() => {
+    const value = search.get('trang-thai');
+    return value && Object.hasOwn(statusNames, value) ? value : 'pending';
+  });
   const [selected, setSelected] = useState<Admission>();
   const [decision, setDecision] = useState<'accepted' | 'needs_information' | 'rejected'>(
     'needs_information',

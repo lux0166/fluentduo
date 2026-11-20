@@ -16,6 +16,7 @@ import { LearningProgress } from './learning-progress';
 import { LearningLinks } from './learning-links';
 import { LearningHistory } from './learning-history';
 import { AccountsEntry } from './accounts-entry';
+import { AdminDashboard } from './admin-dashboard';
 import type { AccountsProps } from './accounts-data';
 
 const formatMoney = new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' });
@@ -412,6 +413,11 @@ function AdminFiles() {
   );
 }
 
+function AdminIndex() {
+  const { search } = useLocation();
+  return new URLSearchParams(search).has('ho-so') ? <AdminFiles /> : <AdminDashboard />;
+}
+
 export function AdminArea(props: AccountsProps) {
   return (
     <Routes>
@@ -435,7 +441,8 @@ export function AdminArea(props: AccountsProps) {
       <Route path="dang-ky" element={<AdmissionsAdmin />} />
       <Route path="khoa-hoc" element={<Courses />} />
       <Route path="ho-so-moi" element={<EnrollmentSetup />} />
-      <Route index element={<AdminFiles />} />
+      <Route path="ho-so" element={<AdminFiles />} />
+      <Route index element={<AdminIndex />} />
       <Route
         path="thanh-toan"
         element={
