@@ -6938,6 +6938,9 @@ export interface operations {
                                 /** @enum {string} */
                                 review_status: "legacy" | "pending_specialist_review" | "approved";
                             };
+                            overall_score?: number | null;
+                            /** @enum {string|null} */
+                            cefr_level?: "Pre-A1" | "A1" | "A2" | "B1" | "B2" | "C1" | "C2" | null;
                         }[];
                         next_cursor: string | null;
                     };
@@ -7053,6 +7056,9 @@ export interface operations {
                             /** @enum {string} */
                             review_status: "legacy" | "pending_specialist_review" | "approved";
                         };
+                        overall_score?: number | null;
+                        /** @enum {string|null} */
+                        cefr_level?: "Pre-A1" | "A1" | "A2" | "B1" | "B2" | "C1" | "C2" | null;
                     };
                 };
             };
@@ -7136,6 +7142,9 @@ export interface operations {
                             /** @enum {string} */
                             review_status: "legacy" | "pending_specialist_review" | "approved";
                         };
+                        overall_score?: number | null;
+                        /** @enum {string|null} */
+                        cefr_level?: "Pre-A1" | "A1" | "A2" | "B1" | "B2" | "C1" | "C2" | null;
                     };
                 };
             };
@@ -7244,6 +7253,9 @@ export interface operations {
                             /** @enum {string} */
                             review_status: "legacy" | "pending_specialist_review" | "approved";
                         };
+                        overall_score?: number | null;
+                        /** @enum {string|null} */
+                        cefr_level?: "Pre-A1" | "A1" | "A2" | "B1" | "B2" | "C1" | "C2" | null;
                     };
                 };
             };
@@ -7336,6 +7348,9 @@ export interface operations {
                             /** @enum {string} */
                             review_status: "legacy" | "pending_specialist_review" | "approved";
                         };
+                        overall_score?: number | null;
+                        /** @enum {string|null} */
+                        cefr_level?: "Pre-A1" | "A1" | "A2" | "B1" | "B2" | "C1" | "C2" | null;
                     };
                 };
             };
@@ -7444,6 +7459,9 @@ export interface operations {
                             /** @enum {string} */
                             review_status: "legacy" | "pending_specialist_review" | "approved";
                         };
+                        overall_score?: number | null;
+                        /** @enum {string|null} */
+                        cefr_level?: "Pre-A1" | "A1" | "A2" | "B1" | "B2" | "C1" | "C2" | null;
                     };
                 };
             };
@@ -8797,6 +8815,9 @@ export interface operations {
                                 /** @enum {string} */
                                 review_status: "legacy" | "pending_specialist_review" | "approved";
                             };
+                            overall_score?: number | null;
+                            /** @enum {string|null} */
+                            cefr_level?: "Pre-A1" | "A1" | "A2" | "B1" | "B2" | "C1" | "C2" | null;
                         } | null;
                         recent_lessons: {
                             /** Format: uuid */
@@ -8848,6 +8869,23 @@ export interface operations {
                                 latest_band_estimate: number | null;
                             }[];
                             recurring_error_categories: string[];
+                            recent_sessions: {
+                                /** Format: uuid */
+                                id: string;
+                                /** @enum {string} */
+                                skill: "listening" | "speaking" | "reading" | "writing";
+                                /** @enum {string} */
+                                mode: "diagnostic_warmup" | "error_drill" | "skill_practice" | "goal_rehearsal";
+                                /** @enum {string} */
+                                difficulty_band: "foundation" | "core" | "stretch";
+                                topic_title: string;
+                                /** @enum {string} */
+                                status: "queued" | "ready" | "in_progress" | "completed" | "failed" | "expired";
+                                attempts_count: number;
+                                latest_band_estimate: number | null;
+                                /** Format: date-time */
+                                created_at: string;
+                            }[];
                         };
                     };
                 };
@@ -10654,6 +10692,7 @@ export interface operations {
                         execution_mode: "fixture" | "live" | "disabled";
                         /** @enum {string} */
                         audio_mode: "browser_only" | "provider_audio";
+                        supported_audio_mimes: ("audio/wav" | "audio/webm" | "audio/ogg" | "audio/mpeg" | "audio/mp4")[];
                         /** @enum {string} */
                         onboarding_status: "not_applicable" | "awaiting_diagnostic" | "awaiting_plan" | "ready";
                         /** @enum {string} */
@@ -10805,6 +10844,8 @@ export interface operations {
                                     speaker_label: string;
                                     text: string;
                                 }[];
+                                segment_count?: number;
+                                speaker_labels?: string[];
                                 audio_script?: string;
                                 questions: {
                                     question_id: string;
@@ -10921,7 +10962,7 @@ export interface operations {
                                     unit_label: string;
                                     scale_min: number;
                                     scale_max: number;
-                                    audio_script: string;
+                                    audio_script: string | null;
                                     question_results: {
                                         question_id: string;
                                         /** @enum {string} */
@@ -11169,6 +11210,8 @@ export interface operations {
                                 speaker_label: string;
                                 text: string;
                             }[];
+                            segment_count?: number;
+                            speaker_labels?: string[];
                             audio_script?: string;
                             questions: {
                                 question_id: string;
@@ -11285,7 +11328,7 @@ export interface operations {
                                 unit_label: string;
                                 scale_min: number;
                                 scale_max: number;
-                                audio_script: string;
+                                audio_script: string | null;
                                 question_results: {
                                     question_id: string;
                                     /** @enum {string} */
@@ -11504,6 +11547,8 @@ export interface operations {
                                 speaker_label: string;
                                 text: string;
                             }[];
+                            segment_count?: number;
+                            speaker_labels?: string[];
                             audio_script?: string;
                             questions: {
                                 question_id: string;
@@ -11620,7 +11665,7 @@ export interface operations {
                                 unit_label: string;
                                 scale_min: number;
                                 scale_max: number;
-                                audio_script: string;
+                                audio_script: string | null;
                                 question_results: {
                                     question_id: string;
                                     /** @enum {string} */
@@ -11898,6 +11943,8 @@ export interface operations {
                                     speaker_label: string;
                                     text: string;
                                 }[];
+                                segment_count?: number;
+                                speaker_labels?: string[];
                                 audio_script?: string;
                                 questions: {
                                     question_id: string;
@@ -12014,7 +12061,7 @@ export interface operations {
                                     unit_label: string;
                                     scale_min: number;
                                     scale_max: number;
-                                    audio_script: string;
+                                    audio_script: string | null;
                                     question_results: {
                                         question_id: string;
                                         /** @enum {string} */
@@ -12181,7 +12228,7 @@ export interface operations {
                                 unit_label: string;
                                 scale_min: number;
                                 scale_max: number;
-                                audio_script: string;
+                                audio_script: string | null;
                                 question_results: {
                                     question_id: string;
                                     /** @enum {string} */
@@ -12412,6 +12459,8 @@ export interface operations {
                                     speaker_label: string;
                                     text: string;
                                 }[];
+                                segment_count?: number;
+                                speaker_labels?: string[];
                                 audio_script?: string;
                                 questions: {
                                     question_id: string;
@@ -12528,7 +12577,7 @@ export interface operations {
                                     unit_label: string;
                                     scale_min: number;
                                     scale_max: number;
-                                    audio_script: string;
+                                    audio_script: string | null;
                                     question_results: {
                                         question_id: string;
                                         /** @enum {string} */
@@ -12695,7 +12744,7 @@ export interface operations {
                                 unit_label: string;
                                 scale_min: number;
                                 scale_max: number;
-                                audio_script: string;
+                                audio_script: string | null;
                                 question_results: {
                                     question_id: string;
                                     /** @enum {string} */
@@ -12917,6 +12966,8 @@ export interface operations {
                                 speaker_label: string;
                                 text: string;
                             }[];
+                            segment_count?: number;
+                            speaker_labels?: string[];
                             audio_script?: string;
                             questions: {
                                 question_id: string;
@@ -13033,7 +13084,7 @@ export interface operations {
                                 unit_label: string;
                                 scale_min: number;
                                 scale_max: number;
-                                audio_script: string;
+                                audio_script: string | null;
                                 question_results: {
                                     question_id: string;
                                     /** @enum {string} */

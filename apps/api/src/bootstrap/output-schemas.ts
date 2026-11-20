@@ -201,6 +201,7 @@ export const ledgerEntryOutput = z
 export const ledgerOutput = pageOf(ledgerEntryOutput).extend({ totals: creditsOutput }).strict();
 
 export const skillScoreOutput = z.object({ skill, score, rationale: z.string() }).strict();
+export const cefrLevelOutput = z.enum(['Pre-A1', 'A1', 'A2', 'B1', 'B2', 'C1', 'C2']);
 export const assessmentOutput = z
   .object({
     id,
@@ -219,6 +220,8 @@ export const assessmentOutput = z
     scores: z.array(skillScoreOutput),
     criterion_scores: z.array(criterionScoreOutput).optional(),
     rubric: rubricMetadataOutput.optional(),
+    overall_score: score.nullable().optional(),
+    cefr_level: cefrLevelOutput.nullable().optional(),
   })
   .strict();
 export const planItemOutput = z

@@ -142,6 +142,7 @@ export class AiPracticeWorkerService implements OnModuleInit, OnModuleDestroy {
 
   async recoverPendingWork(): Promise<number> {
     if (this.shuttingDown) return 0;
+    await this.repo.expireStaleSessions(this.db, this.clock.now());
     const { sessionIds, attemptIds } = await this.repo.recoverInterruptedWork(this.db);
     for (const id of sessionIds) {
       if (this.shuttingDown) break;

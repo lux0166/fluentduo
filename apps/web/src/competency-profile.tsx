@@ -5,6 +5,7 @@ import { assessmentSkills, latestAssessment, loadAssessments, skillNames } from 
 import type { Assessment } from './assessment-data';
 import { calendarDate, fullDay, timeLabel } from './dates';
 import {
+  computeAssessmentOverallSummaryClient,
   formatCriterionScore,
   formatScaleSubtitle,
   resolveRubricMetadata,
@@ -30,6 +31,15 @@ export function AssessmentResult({
   const criterionSkills = assessmentSkills.filter((skill) =>
     criterionScores.some((item) => item.skill === skill),
   );
+  const computedOverall = computeAssessmentOverallSummaryClient(rubric, assessment.scores);
+  const overallScore =
+    assessment.overall_score !== undefined && assessment.overall_score !== null
+      ? assessment.overall_score
+      : (computedOverall?.overall_score ?? null);
+  const cefrLevel =
+    assessment.cefr_level !== undefined && assessment.cefr_level !== null
+      ? assessment.cefr_level
+      : (computedOverall?.cefr_level ?? null);
   return (
     <section className="panel assessment-result" aria-label="Kết quả đánh giá">
       <div className="panel-heading">
@@ -57,6 +67,26 @@ export function AssessmentResult({
         <p className="muted assessment-date">
           Công bố {fullDay(assessment.published_at)} lúc {timeLabel(assessment.published_at)}
         </p>
+      )}
+      {overallScore !== null && cefrLevel && (
+        <div
+          className="assessment-overall-summary"
+          data-testid="assessment-overall-summary"
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            gap: '0.75rem',
+            margin: '0.75rem 0',
+          }}
+        >
+          <strong>
+            {rubric.unit_label === 'band'
+              ? `Overall Band ${scoreFormat.format(overallScore)}/${scoreFormat.format(rubric.scale_max)}`
+              : `Tổng trung bình 4 kỹ năng: ${scoreFormat.format(overallScore)}/${scoreFormat.format(rubric.scale_max)}`}
+          </strong>
+          <span className="pill positive">CEFR {cefrLevel}</span>
+        </div>
       )}
       <dl className="assessment-scores">
         {assessmentSkills.map((skill) => {

@@ -915,3 +915,65 @@ test('AI plan_adaptation_suggestion scales within IELTS rubric bounds and reject
     [7.5, 9],
   );
 });
+
+test('AI writing_review rejects non-writing focus_skill assignments (speaking/listening/reading) while homework HTTPS answer_url persists', async () => {
+  const mentor = await harness.createActor('teacher', 'Mentor SpeakingGuard');
+  const student = await harness.createActor('student', 'Student SpeakingGuard');
+  const enrollmentId = await harness.seedEnrollment(mentor.id, student.id);
+
+  // Create Speaking assignment + submit with HTTPS answer_url (e.g. external recording link)
+  const speakingAssignment = await harness.assignments.create(mentor, {
+    enrollment_id: enrollmentId,
+    focus_skill: 'speaking',
+    title: 'IELTS Speaking Part 2 Voice Recording',
+    instructions: 'Record a 2-minute cue card response and paste your link.',
+    due_at: '2026-11-15T10:00:00Z',
+  });
+  const sub = await harness.assignments.submit(student, speakingAssignment.id, {
+    answer_text: 'Attached is my 2-minute cue card recording on workplace collaboration.',
+    answer_url: 'https://recordings.example.invalid/speaking-attempt-1',
+    version: 0,
+  });
+  assert.equal(sub.body.answer_url, 'https://recordings.example.invalid/speaking-attempt-1');
+
+  // AI writing_review MUST reject speaking/listening/reading assignments with 422 INVALID_RUBRIC_TASK_COMBINATION
+  await assert.rejects(
+    harness.aiService.createJob(
+      mentor,
+      {
+        task_kind: 'writing_review',
+        assignment_id: speakingAssignment.id,
+        rubric_version: 'general-comm-v1',
+        writing_task_type: 'general_writing',
+      },
+      randomUUID(),
+    ),
+    errCode('INVALID_RUBRIC_TASK_COMBINATION'),
+  );
+
+  // General (focus_skill = null) and explicit writing assignments remain allowed
+  const writingAssignment = await harness.assignments.create(mentor, {
+    enrollment_id: enrollmentId,
+    focus_skill: 'writing',
+    title: 'General Email Writing',
+    instructions: 'Write a short follow-up email to a project partner.',
+    due_at: '2026-11-15T10:00:00Z',
+  });
+  await harness.assignments.submit(student, writingAssignment.id, {
+    answer_text:
+      'Thank you for the productive meeting today. I have attached the updated schedule for next week.',
+    answer_url: null,
+    version: 0,
+  });
+  const okJob = await harness.aiService.createJob(
+    mentor,
+    {
+      task_kind: 'writing_review',
+      assignment_id: writingAssignment.id,
+      rubric_version: 'general-comm-v1',
+      writing_task_type: 'general_writing',
+    },
+    randomUUID(),
+  );
+  assert.equal(okJob.status, 201);
+});

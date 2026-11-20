@@ -7,7 +7,7 @@ import { errorCode } from './copy';
 import { AssessmentResult } from './competency-profile';
 import { StructuredNoteDetails } from './lesson-notes';
 import { PlanContent } from './plan-content';
-import { fullDay, timeRange } from './dates';
+import { fullDay, timeLabel, timeRange } from './dates';
 import { Empty, LoadState } from './ui';
 
 type Context = Output<'/api/v1/enrollments/{id}/teaching-context'>;
@@ -19,6 +19,15 @@ const PRACTICE_CATEGORY_LABELS: Record<string, string> = {
   fluency: 'Độ trôi chảy',
   comprehension: 'Hiểu nội dung',
   coherence: 'Mạch lạc',
+};
+
+const PRACTICE_SESSION_STATUS_LABELS: Record<string, string> = {
+  queued: 'Đang tạo đề',
+  ready: 'Sẵn sàng',
+  in_progress: 'Đang làm',
+  completed: 'Đã hoàn thành',
+  failed: 'Lỗi tạo đề',
+  expired: 'Hết hạn',
 };
 
 export function TeachingContext({
@@ -159,6 +168,27 @@ function ContextContent({ context }: { context: Context }) {
                     .map((cat) => PRACTICE_CATEGORY_LABELS[cat] ?? cat)
                     .join(' · ')}
                 </p>
+              </div>
+            )}
+            {practice.recent_sessions.length > 0 && (
+              <div>
+                <h4>Các phiên tự luyện gần nhất</h4>
+                <ul
+                  className="lesson-structured-list"
+                  data-testid="teaching-context-recent-sessions"
+                >
+                  {practice.recent_sessions.map((item) => (
+                    <li key={item.id}>
+                      <strong>{skillNames[item.skill]}</strong> · {item.topic_title} ·{' '}
+                      {PRACTICE_SESSION_STATUS_LABELS[item.status] ?? item.status} (
+                      {item.attempts_count}/3 lượt
+                      {item.latest_band_estimate !== null
+                        ? ` · ước tính ${item.latest_band_estimate}`
+                        : ''}
+                      ) · {fullDay(item.created_at)} {timeLabel(item.created_at)}
+                    </li>
+                  ))}
+                </ul>
               </div>
             )}
           </div>

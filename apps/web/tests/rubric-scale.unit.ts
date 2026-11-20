@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   aggregateCriterionScoresClient,
+  computeAssessmentOverallSummaryClient,
+  computeIeltsOverallBandClient,
+  computeWeightedIeltsWritingBandClient,
   FALLBACK_RUBRICS,
   formatCheckpointDelta,
   formatCheckpointScore,
@@ -9,6 +12,8 @@ import {
   formatScaleSubtitle,
   formatScoreWithUnit,
   hasCompleteCriteriaForAssessment,
+  mapGeneralScoreToCefrClient,
+  mapIeltsBandToCefrClient,
   validateScoreText,
 } from '../src/rubric-catalog';
 import type { AssessmentWithRubric, RubricDefinition } from '../src/rubric-catalog';
@@ -193,4 +198,41 @@ test('completeness check requires full criteria per skill for analytic rubrics',
     ),
     true,
   );
+});
+
+test('client IELTS Overall Band, CEFR, and Writing Task 1+2 weighted band helpers mirror official rules', () => {
+  const four = (l: number, s: number, r: number, w: number) => [
+    { skill: 'listening' as const, score: l },
+    { skill: 'speaking' as const, score: s },
+    { skill: 'reading' as const, score: r },
+    { skill: 'writing' as const, score: w },
+  ];
+
+  assert.equal(computeIeltsOverallBandClient(four(6.5, 6.0, 6.0, 6.0)), 6.0); // 6.125 -> 6.0
+  assert.equal(computeIeltsOverallBandClient(four(6.5, 6.5, 6.0, 6.0)), 6.5); // 6.25 -> 6.5
+  assert.equal(computeIeltsOverallBandClient(four(7.0, 6.5, 6.5, 6.5)), 6.5); // 6.625 -> 6.5
+  assert.equal(computeIeltsOverallBandClient(four(7.0, 7.0, 6.5, 6.5)), 7.0); // 6.75 -> 7.0
+  assert.equal(computeIeltsOverallBandClient([{ skill: 'listening', score: 7 }]), null);
+
+  assert.equal(mapIeltsBandToCefrClient(8.5), 'C2');
+  assert.equal(mapIeltsBandToCefrClient(7.0), 'C1');
+  assert.equal(mapIeltsBandToCefrClient(6.0), 'B2');
+  assert.equal(mapIeltsBandToCefrClient(4.5), 'B1');
+  assert.equal(mapIeltsBandToCefrClient(3.0), 'A2');
+  assert.equal(mapIeltsBandToCefrClient(2.0), 'A1');
+  assert.equal(mapIeltsBandToCefrClient(1.0), 'Pre-A1');
+  assert.equal(mapGeneralScoreToCefrClient(82), 'C1');
+
+  assert.equal(computeWeightedIeltsWritingBandClient(6.0, 7.0), 6.5);
+  assert.equal(computeWeightedIeltsWritingBandClient(6.5, 7.0), 7.0);
+  assert.equal(computeWeightedIeltsWritingBandClient(6.3, 7.0), null);
+
+  assert.deepEqual(computeAssessmentOverallSummaryClient(ielts, four(7.0, 6.5, 7.0, 6.5)), {
+    overall_score: 7.0,
+    cefr_level: 'C1',
+  });
+  assert.deepEqual(computeAssessmentOverallSummaryClient(general, four(70, 75, 80, 77)), {
+    overall_score: 76,
+    cefr_level: 'B2',
+  });
 });

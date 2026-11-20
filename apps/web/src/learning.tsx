@@ -115,6 +115,8 @@ function SubmissionForm({
 }) {
   const [submission, setSubmission] = useState(initial);
   const [answer, setAnswer] = useState(initial?.answer_text ?? '');
+  const [answerUrl, setAnswerUrl] = useState(initial?.answer_url ?? '');
+  const [answerUrlError, setAnswerUrlError] = useState('');
   const [score, setScore] = useState(initial?.score?.toString() ?? '');
   const [feedback, setFeedback] = useState(initial?.feedback ?? '');
   const [confirmation, setConfirmation] = useState('');
@@ -127,6 +129,13 @@ function SubmissionForm({
   const pastDue =
     deadlinePassed || Date.parse(submission?.revision_due_at ?? assignment.due_at) <= Date.now();
   const editable = student && !pastDue && (!reviewed || revisionRequested);
+  const supportsAiWritingReview = !assignment.focus_skill || assignment.focus_skill === 'writing';
+  const answerUrlHelp =
+    assignment.focus_skill === 'speaking'
+      ? 'Tùy chọn: dán liên kết HTTPS tới bản ghi âm/video bài nói (Google Drive, Loom, Vocaroo…).'
+      : assignment.focus_skill === 'listening'
+        ? 'Tùy chọn: dán liên kết HTTPS tới ghi chú hoặc phiếu nghe của bạn.'
+        : 'Tùy chọn: dán liên kết HTTPS tới tài liệu, bài viết hoặc bản ghi âm bổ sung.';
   const historyRevision =
     String(submission?.version ?? 0) + ':' + (submission?.revision_request_id ?? '');
   function refreshSubmission() {
@@ -167,7 +176,17 @@ function SubmissionForm({
           <>
             {pastDue && !reviewed && <p className="muted">Bài tập đã quá hạn nộp.</p>}
             {submission ? (
-              <p className="prose">{submission.answer_text}</p>
+              <>
+                <p className="prose">{submission.answer_text}</p>
+                {submission.answer_url && (
+                  <p className="muted" data-testid="submission-answer-url-display">
+                    Tệp / liên kết đính kèm:{' '}
+                    <a href={submission.answer_url} target="_blank" rel="noopener noreferrer">
+                      {submission.answer_url}
+                    </a>
+                  </p>
+                )}
+              </>
             ) : (
               <Empty>Bạn chưa nộp bài tập này.</Empty>
             )}
@@ -188,28 +207,59 @@ function SubmissionForm({
           </div>
         )}
         {!student && !submission && <Empty>Học viên chưa nộp bài.</Empty>}
-        {!student && submission && <p className="prose">{submission.answer_text}</p>}
+        {!student && submission && (
+          <>
+            <p className="prose">{submission.answer_text}</p>
+            {submission.answer_url && (
+              <p className="muted" data-testid="submission-answer-url-display">
+                Tệp / liên kết đính kèm học viên gửi:{' '}
+                <a href={submission.answer_url} target="_blank" rel="noopener noreferrer">
+                  {submission.answer_url}
+                </a>
+              </p>
+            )}
+          </>
+        )}
         {(editable || (!student && submission && canReview)) && (
           <form
             onSubmit={(event) => {
               event.preventDefault();
+              if (student) {
+                const trimmedUrl = answerUrl.trim();
+                if (trimmedUrl) {
+                  try {
+                    const parsed = new URL(trimmedUrl);
+                    if (parsed.protocol !== 'https:' || parsed.username || parsed.password) {
+                      setAnswerUrlError(
+                        'Liên kết đính kèm phải dùng giao thức https:// hợp lệ và không chứa thông tin đăng nhập.',
+                      );
+                      return;
+                    }
+                  } catch {
+                    setAnswerUrlError('Liên kết đính kèm phải bắt đầu bằng https:// hợp lệ.');
+                    return;
+                  }
+                }
+                setAnswerUrlError('');
+              }
               void action.run(
                 async () => {
                   if (student) {
+                    const trimmedUrl = answerUrl.trim();
                     const body: Input<'/api/v1/assignments/{id}/submission', 'put'> = {
                       answer_text: answer.trim(),
-                      answer_url: submission?.answer_url ?? null,
+                      answer_url: trimmedUrl ? trimmedUrl : null,
                       version: submission?.version ?? 0,
                     };
-                    setSubmission(
-                      await action.send<Submission>(
-                        '/assignments/' + assignment.id + '/submission',
-                        {
-                          method: 'PUT',
-                          body,
-                        },
-                      ),
+                    const savedSub = await action.send<Submission>(
+                      '/assignments/' + assignment.id + '/submission',
+                      {
+                        method: 'PUT',
+                        body,
+                      },
                     );
+                    setSubmission(savedSub);
+                    setAnswerUrl(savedSub.answer_url ?? '');
                     setConfirmation(
                       'Đã nộp bài. Bạn sẽ thấy điểm và nhận xét tại đây sau khi giáo viên chấm.',
                     );
@@ -241,16 +291,37 @@ function SubmissionForm({
             }}
           >
             {student ? (
-              <Field id="answer" label="Nội dung bài làm">
-                <textarea
-                  id="answer"
-                  rows={7}
-                  required
-                  maxLength={20000}
-                  value={answer}
-                  onChange={(event) => setAnswer(event.target.value)}
-                />
-              </Field>
+              <>
+                <Field id="answer" label="Nội dung bài làm">
+                  <textarea
+                    id="answer"
+                    rows={7}
+                    required
+                    maxLength={20000}
+                    value={answer}
+                    onChange={(event) => setAnswer(event.target.value)}
+                  />
+                </Field>
+                <Field
+                  id="answer-url"
+                  label="Liên kết đính kèm (HTTPS, không bắt buộc)"
+                  help={answerUrlHelp}
+                  error={answerUrlError}
+                >
+                  <input
+                    id="answer-url"
+                    type="url"
+                    maxLength={2000}
+                    placeholder="https://…"
+                    value={answerUrl}
+                    aria-invalid={Boolean(answerUrlError)}
+                    onChange={(event) => {
+                      setAnswerUrl(event.target.value);
+                      if (answerUrlError) setAnswerUrlError('');
+                    }}
+                  />
+                </Field>
+              </>
             ) : (
               <>
                 <Field id="score" label="Điểm (0–100)">
@@ -316,22 +387,31 @@ function SubmissionForm({
       </section>
       {!student && submission && canReview && (
         <div className="section-gap">
-          <AiWritingReviewPanel
-            assignmentId={assignment.id}
-            submission={submission}
-            assignmentInstructions={assignment.instructions}
-            canReview={canReview}
-            onApplyDraftToForm={({ score: s, feedback: f }) => {
-              setScore(String(s));
-              setFeedback(f);
-            }}
-            onApproved={(updated) => {
-              setSubmission(updated);
-              setScore(updated.score?.toString() ?? '');
-              setFeedback(updated.feedback ?? '');
-              setConfirmation('Đã duyệt và lưu điểm từ gợi ý AI.');
-            }}
-          />
+          {supportsAiWritingReview ? (
+            <AiWritingReviewPanel
+              assignmentId={assignment.id}
+              submission={submission}
+              assignmentInstructions={assignment.instructions}
+              canReview={canReview}
+              onApplyDraftToForm={({ score: s, feedback: f }) => {
+                setScore(String(s));
+                setFeedback(f);
+              }}
+              onApproved={(updated) => {
+                setSubmission(updated);
+                setScore(updated.score?.toString() ?? '');
+                setFeedback(updated.feedback ?? '');
+                setConfirmation('Đã duyệt và lưu điểm từ gợi ý AI.');
+              }}
+            />
+          ) : (
+            <Notice>
+              Trợ lý AI gợi ý chấm bài viết chỉ áp dụng cho bài tập kỹ năng Viết hoặc bài tập tổng
+              hợp. Với bài tập kỹ năng{' '}
+              {assignment.focus_skill ? skillNames[assignment.focus_skill] : ''}, vui lòng chấm điểm
+              và nhận xét trực tiếp ở biểu mẫu phía trên.
+            </Notice>
+          )}
         </div>
       )}
       {submission && (

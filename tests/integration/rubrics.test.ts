@@ -294,9 +294,22 @@ test('IELTS & General rubrics validate scale, task selection, criterion complete
   assert.equal(generalFetched.status, 200);
   assert.ok(
     z
-      .object({ scores: z.array(z.object({ score: z.literal(75) })).length(4) })
+      .object({
+        scores: z.array(z.object({ score: z.literal(75) })).length(4),
+        overall_score: z.literal(75),
+        cefr_level: z.literal('B2'),
+      })
       .parse(generalFetched.body),
   );
+  const ieltsFetched = await f.s.request('GET', `/api/v1/assessments/${secondIeltsId}`);
+  assert.equal(ieltsFetched.status, 200);
+  const parsedIeltsFetched = z
+    .object({
+      overall_score: z.number(),
+      cefr_level: z.enum(['Pre-A1', 'A1', 'A2', 'B1', 'B2', 'C1', 'C2']),
+    })
+    .parse(ieltsFetched.body);
+  assert.ok(parsedIeltsFetched.overall_score >= 0 && parsedIeltsFetched.overall_score <= 9);
 
   // Verify progress isolation per rubric_version
   const ieltsProgress = await f.s.request(

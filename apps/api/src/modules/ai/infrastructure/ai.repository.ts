@@ -44,6 +44,7 @@ export interface AssignmentAiRow extends RawAssignmentInput {
   enrollment_id: string;
   teacher_id: string;
   lesson_id: string | null;
+  focus_skill: Skill | null;
 }
 
 export interface SubmissionAiRow extends RawSubmissionInput {
@@ -362,10 +363,11 @@ export class AiRepository {
         enrollment_id: string;
         lesson_id: string | null;
         teacher_id: string;
+        focus_skill: Skill | null;
         title: string;
         instructions: string;
       }>(
-        'SELECT id,enrollment_id,lesson_id,teacher_id,title,instructions FROM assignment_details WHERE id=$1',
+        'SELECT id,enrollment_id,lesson_id,teacher_id,focus_skill,title,instructions FROM assignment_details WHERE id=$1',
         [assignmentId],
       )
     ).rows[0];

@@ -32,6 +32,7 @@ import type {
 import { listeningPromptStoredSchema } from '../ai-practice.dto';
 import { scrubSensitiveText } from '../domain/context-sanitizer';
 import {
+  buildObjectiveAttemptErrorsForReviewCards,
   buildRecommendationsList,
   computeLeitnerReviewTransition,
   computePracticeContextHash,
@@ -183,6 +184,7 @@ export class AiPracticeService {
         row.prompt_payload,
         row.status,
         hasSucceededAttempt,
+        this.config.env.AI_AUDIO_MODE,
       ),
       status: row.status,
       provider_name: row.provider_name,
@@ -230,6 +232,10 @@ export class AiPracticeService {
       const assessmentContext = await this.repo.findLatestAssessmentContext(tx, enrollmentId);
       const planSummary = await this.repo.findPublishedPlanSummary(tx, enrollmentId);
       const errorSignals = await this.repo.findLessonErrorSignals(tx, enrollmentId);
+      const recentPracticeScores =
+        practiceAccess === 'full'
+          ? await this.repo.findRecentPracticeSkillScores(tx, enrollmentId, actor.id)
+          : [];
 
       const rubricVersion = resolveAnalyticRubricVersion({
         latestAssessmentRubric: assessmentContext.rubric_version,
@@ -246,6 +252,7 @@ export class AiPracticeService {
         latestAssessmentScores: assessmentContext.scores,
         incompletePlanSkills: planSummary?.incomplete_items ?? [],
         lessonErrorCountBySkill: errorSignals.errorCountBySkill,
+        recentPracticeScores,
       });
 
       const dueReviewCount = await this.repo.countDueReviewCards(
@@ -284,6 +291,7 @@ export class AiPracticeService {
         ai_consent_version: aiConsentVersion,
         execution_mode: aiEnabled ? this.config.env.AI_EXECUTION_MODE : 'disabled',
         audio_mode: this.config.env.AI_AUDIO_MODE,
+        supported_audio_mimes: this.providers.supportedAudioUploadMimes(),
         onboarding_status: enrollment.onboarding_status,
         practice_access: practiceAccess,
         resolved_rubric: resolvedRubric,
@@ -821,6 +829,23 @@ export class AiPracticeService {
             nextSessionStatus,
           );
 
+          if (nextSessionStatus === 'completed') {
+            const objectiveErrors = buildObjectiveAttemptErrorsForReviewCards(
+              session.prompt_payload,
+              scored.feedback,
+            );
+            if (objectiveErrors.length > 0) {
+              await this.repo.upsertAttemptErrorReviewCards(tx, {
+                enrollment_id: session.enrollment_id,
+                student_id: session.student_id,
+                skill: 'reading',
+                attempt_id: attemptId,
+                errors: objectiveErrors,
+                now,
+              });
+            }
+          }
+
           await appendAudit(
             tx,
             actor,
@@ -899,6 +924,23 @@ export class AiPracticeService {
             ['ready', 'in_progress'],
             nextSessionStatus,
           );
+
+          if (nextSessionStatus === 'completed') {
+            const objectiveErrors = buildObjectiveAttemptErrorsForReviewCards(
+              session.prompt_payload,
+              scored.feedback,
+            );
+            if (objectiveErrors.length > 0) {
+              await this.repo.upsertAttemptErrorReviewCards(tx, {
+                enrollment_id: session.enrollment_id,
+                student_id: session.student_id,
+                skill: 'listening',
+                attempt_id: attemptId,
+                errors: objectiveErrors,
+                now,
+              });
+            }
+          }
 
           await appendAudit(
             tx,
@@ -1125,6 +1167,30 @@ export class AiPracticeService {
         }
 
         await this.repo.updateSessionStatus(tx, session.id, ['in_progress'], 'completed');
+        if (session.skill === 'reading' || session.skill === 'listening') {
+          const latestSucceeded = [...attempts].reverse().find((a) => a.status === 'succeeded');
+          const fb = latestSucceeded?.ai_feedback_payload;
+          if (
+            latestSucceeded &&
+            fb &&
+            (fb.kind === 'reading_feedback' || fb.kind === 'listening_feedback')
+          ) {
+            const objectiveErrors = buildObjectiveAttemptErrorsForReviewCards(
+              session.prompt_payload,
+              fb,
+            );
+            if (objectiveErrors.length > 0) {
+              await this.repo.upsertAttemptErrorReviewCards(tx, {
+                enrollment_id: session.enrollment_id,
+                student_id: session.student_id,
+                skill: session.skill,
+                attempt_id: latestSucceeded.id,
+                errors: objectiveErrors,
+                now: this.clock.now(),
+              });
+            }
+          }
+        }
         await appendAudit(
           tx,
           actor,
@@ -1348,6 +1414,14 @@ export class AiPracticeService {
       mimeType: payload.mimeType,
       maxAudioBytes: this.config.env.AI_MAX_AUDIO_BYTES,
     });
+    const supportedMimes = this.providers.supportedAudioUploadMimes();
+    if (!supportedMimes.includes(validatedAudio.normalizedMimeType)) {
+      throw new AppError(
+        422,
+        'INVALID_AUDIO_FORMAT',
+        `Current live AI provider only accepts ${supportedMimes.join(', ')} (received ${validatedAudio.normalizedMimeType})`,
+      );
+    }
 
     const sanitizedHint =
       payload.transcriptText && payload.transcriptText.trim().length > 0
@@ -1517,6 +1591,13 @@ export class AiPracticeService {
       if (
         session.skill !== 'listening' ||
         !['ready', 'in_progress', 'completed'].includes(session.status)
+      ) {
+        throw new AppError(409, 'INVALID_STATE');
+      }
+      if (
+        session.status !== 'completed' &&
+        session.expires_at &&
+        Date.parse(session.expires_at) <= this.clock.now().getTime()
       ) {
         throw new AppError(409, 'INVALID_STATE');
       }

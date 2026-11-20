@@ -244,6 +244,13 @@ export class AiService {
           if (enrollment.status === 'closed') {
             throw new AppError(409, 'ENROLLMENT_CLOSED');
           }
+          if (assignment.focus_skill && assignment.focus_skill !== 'writing') {
+            throw new AppError(
+              422,
+              'INVALID_RUBRIC_TASK_COMBINATION',
+              'AI writing review is only available for writing or general assignments',
+            );
+          }
 
           const submission = await this.repo.findSubmissionForAssignment(
             tx,

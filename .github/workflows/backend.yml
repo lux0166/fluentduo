@@ -3,6 +3,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 concurrency:
   group: backend-${{ github.ref }}
   cancel-in-progress: true
@@ -102,13 +103,38 @@ jobs:
             -e DATABASE_URL=postgresql://postgres:ci-fixture-only@127.0.0.1:5432/fluentduo_test \
             -e CSRF_SECRET=ephemeral-ci-fixture-signing-key-do-not-use-in-production \
             fluentduo-api
+          live_ok=0
           for i in $(seq 1 30); do
             code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/health/live || true)
             if [ "$code" = "200" ]; then
               echo "Health check passed on attempt $i"
-              exit 0
+              live_ok=1
+              break
             fi
             sleep 1
           done
-          echo "API container failed to become healthy within 30s"
-          exit 1
+          if [ "$live_ok" != "1" ]; then
+            echo "API container failed to become healthy within 30s"
+            exit 1
+          fi
+          ready_code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/health/ready || true)
+          if [ "$ready_code" != "503" ]; then
+            echo "Expected /health/ready to fail closed with 503 on unmigrated DB, got $ready_code"
+            exit 1
+          fi
+          csrf_body=$(curl -fsS http://127.0.0.1:3000/api/v1/auth/csrf)
+          echo "$csrf_body" | grep -q '"csrf_token"' || {
+            echo "Expected /api/v1/auth/csrf to return csrf_token"
+            exit 1
+          }
+          unauth_code=$(curl -s -o /dev/null -w '%{http_code}' 'http://127.0.0.1:3000/api/v1/ai-practice/recommendations?enrollment_id=00000000-0000-4000-8000-000000000000' || true)
+          if [ "$unauth_code" != "401" ]; then
+            echo "Expected unauthenticated /ai-practice/recommendations to return 401, got $unauth_code"
+            exit 1
+          fi
+          audio_unauth_code=$(curl -s -o /dev/null -w '%{http_code}' 'http://127.0.0.1:3000/api/v1/ai-practice/sessions/00000000-0000-4000-8000-000000000000/audio' || true)
+          if [ "$audio_unauth_code" != "401" ]; then
+            echo "Expected unauthenticated /ai-practice/sessions/:id/audio to return 401, got $audio_unauth_code"
+            exit 1
+          fi
+          echo "Container fail-closed readiness, CSRF, and auth smoke checks passed"

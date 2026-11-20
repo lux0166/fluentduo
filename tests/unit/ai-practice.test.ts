@@ -13,10 +13,12 @@ import {
   buildFixturePracticePrompt,
   buildFixtureSpeakingAttemptFeedback,
   buildFixtureWritingAttemptFeedback,
+  buildObjectiveAttemptErrorsForReviewCards,
   buildPracticePromptGenerationMessages,
   buildPracticeSpeakingGradingMessages,
   buildPracticeWritingGradingMessages,
   buildRecommendationsList,
+  calibrateObjectiveRubricScore,
   computeLeitnerReviewTransition,
   computeWeakestSkills,
   inspectAudioBuffer,
@@ -31,9 +33,17 @@ import {
   validatePracticeSpeakingFeedbackOutput,
   validatePracticeWritingFeedbackOutput,
 } from '../../apps/api/src/modules/ai/domain/practice-policy';
-import { wrapPcm16LeToWavBuffer } from '../../apps/api/src/modules/ai/domain/audio-inspector';
+import {
+  concatenateWavBuffersWithSilence,
+  wrapPcm16LeToWavBuffer,
+} from '../../apps/api/src/modules/ai/domain/audio-inspector';
 import { escapePromptDelimiters } from '../../apps/api/src/modules/ai/domain/prompt-builder';
-import { INJECTION_CLAUSE_PATTERN } from '../../apps/api/src/modules/ai/infrastructure/ai-provider';
+import {
+  AiProviderRegistry,
+  executeGeminiTtsAudio,
+  executeOpenAiTtsAudio,
+  INJECTION_CLAUSE_PATTERN,
+} from '../../apps/api/src/modules/ai/infrastructure/ai-provider';
 
 const BASE_ENV: NodeJS.ProcessEnv = {
   NODE_ENV: 'test',
@@ -347,13 +357,19 @@ test('scoreReadingAttempt scores deterministically, snaps to rubric step, masks 
   assert.equal(attempt1.feedback.correct_count, 2);
   assert.equal(attempt1.feedback.total_questions, 4);
   assert.equal(attempt1.feedback.score_percent, 50);
-  assert.equal(attempt1.feedback.rubric_score, 4.5);
+  // Difficulty-calibrated core IELTS score: 3.5 + 0.5*(7.5-3.5) = 5.5
+  assert.equal(attempt1.feedback.rubric_score, 5.5);
   assert.equal(attempt1.feedback.delta_from_previous, null);
   assert.ok(attempt1.feedback.question_results[0]?.correct_option !== null);
   assert.equal(attempt1.feedback.question_results[2]?.correct_option, null);
   assert.equal(attempt1.feedback.question_results[3]?.correct_option, null);
+  assert.ok(
+    !attempt1.feedback.question_results[2]?.explanation.includes(
+      readingPrompt.questions[2]?.explanation ?? '___',
+    ),
+  );
 
-  // Attempt 2: 3 correct -> 6.75 -> snaps to 7.0 on IELTS 0.5 step; delta = +2.5
+  // Attempt 2: 3 correct -> core IELTS 3.5 + 0.75*(7.5-3.5) = 6.5; delta = +1.0 (no 2.5-band cliff)
   const attempt2 = scoreReadingAttempt({
     rawPromptPayload: readingPrompt,
     answers: readingPrompt.questions.map((q, idx) => ({
@@ -366,12 +382,16 @@ test('scoreReadingAttempt scores deterministically, snaps to rubric step, masks 
   });
 
   assert.equal(attempt2.feedback.correct_count, 3);
-  assert.equal(attempt2.feedback.rubric_score, 7);
-  assert.equal(attempt2.feedback.delta_from_previous, 2.5);
-  // Final attempt reveals wrong answer's correct_option cleanly
+  assert.equal(attempt2.feedback.rubric_score, 6.5);
+  assert.equal(attempt2.feedback.delta_from_previous, 1);
+  // Final attempt reveals wrong answer's correct_option & authentic explanation cleanly
   assert.equal(
     attempt2.feedback.question_results[3]?.correct_option,
     readingPrompt.questions[3]?.correct_option,
+  );
+  assert.equal(
+    attempt2.feedback.question_results[3]?.explanation,
+    readingPrompt.questions[3]?.explanation,
   );
 
   // Incomplete answer list throws 422 VALIDATION_FAILED AppError
@@ -591,7 +611,7 @@ const IELTS_SPEAKING_CRITERIA = [
   },
 ];
 
-test('listening prompt masks audio_script and answer key until first succeeded attempt and scores deterministically', () => {
+test('listening prompt masks audio_script, provider_audio segments, and answer keys until completion or final attempt', () => {
   const listeningPrompt = buildFixturePracticePrompt({
     schema_version: 1,
     enrollment_id: randomUUID(),
@@ -611,38 +631,101 @@ test('listening prompt masks audio_script and answer key until first succeeded a
   });
   assert.equal(listeningPrompt.skill, 'listening');
 
-  // Pre-attempt: audio_script, correct_option, and explanation are masked
-  const readyMasked = maskPromptPayloadForLearner(listeningPrompt, 'ready', false);
-  assert.ok(readyMasked && readyMasked.skill === 'listening');
-  assert.equal(readyMasked.audio_script, undefined);
-  assert.ok(readyMasked.segments.length >= 4);
-  for (const q of readyMasked.questions) {
+  // Pre-attempt browser_only: audio_script, correct_option, and explanation are masked; segments available for Web Speech
+  const readyBrowserMasked = maskPromptPayloadForLearner(
+    listeningPrompt,
+    'ready',
+    false,
+    'browser_only',
+  );
+  assert.ok(readyBrowserMasked && readyBrowserMasked.skill === 'listening');
+  assert.equal(readyBrowserMasked.audio_script, undefined);
+  assert.ok(readyBrowserMasked.segments.length >= 4);
+  assert.equal(readyBrowserMasked.segment_count, listeningPrompt.segments.length);
+  for (const q of readyBrowserMasked.questions) {
     assert.equal(q.correct_option, undefined);
     assert.equal(q.explanation, undefined);
   }
 
-  // Score attempt deterministically
-  const scored = scoreListeningAttempt({
+  // Pre-attempt provider_audio: ZERO transcript leak — segments array is empty while metadata count/speakers preserved
+  const readyServerMasked = maskPromptPayloadForLearner(
+    listeningPrompt,
+    'ready',
+    false,
+    'provider_audio',
+  );
+  assert.ok(readyServerMasked && readyServerMasked.skill === 'listening');
+  assert.equal(readyServerMasked.audio_script, undefined);
+  assert.deepEqual(readyServerMasked.segments, []);
+  assert.equal(readyServerMasked.segment_count, listeningPrompt.segments.length);
+  assert.deepEqual(readyServerMasked.speaker_labels, ['Minh', 'Lan']);
+  assert.equal(JSON.stringify(readyServerMasked).includes('42 participants'), false);
+
+  // Attempt 1 with wrong answers (non-final): masks audio_script, wrong correct_option, and spoilery explanation
+  const wrongOpt = (c: 'A' | 'B' | 'C' | 'D'): 'A' | 'B' | 'C' | 'D' => (c === 'A' ? 'B' : 'A');
+  const attempt1Wrong = scoreListeningAttempt({
+    rawPromptPayload: listeningPrompt,
+    answers: listeningPrompt.questions.map((q, idx) => ({
+      question_id: q.question_id,
+      selected_option: idx < 2 ? q.correct_option : wrongOpt(q.correct_option),
+    })),
+    rubric: IELTS_RUBRIC,
+    previousRubricScore: null,
+    isFinalAttempt: false,
+  });
+  assert.equal(attempt1Wrong.feedback.kind, 'listening_feedback');
+  assert.equal(attempt1Wrong.feedback.correct_count, 2);
+  assert.equal(attempt1Wrong.feedback.rubric_score, 5.5);
+  assert.equal(attempt1Wrong.feedback.audio_script, null);
+  assert.equal(
+    attempt1Wrong.feedback.question_results[0]?.correct_option,
+    listeningPrompt.questions[0]?.correct_option,
+  );
+  assert.equal(attempt1Wrong.feedback.question_results[2]?.correct_option, null);
+  assert.equal(attempt1Wrong.feedback.question_results[3]?.correct_option, null);
+
+  // Still in_progress after attempt 1: session prompt_payload continues hiding transcript and keys
+  const stillMasked = maskPromptPayloadForLearner(
+    listeningPrompt,
+    'in_progress',
+    true,
+    'provider_audio',
+  );
+  assert.ok(stillMasked && stillMasked.skill === 'listening');
+  assert.equal(stillMasked.audio_script, undefined);
+  assert.deepEqual(stillMasked.segments, []);
+  for (const q of stillMasked.questions) {
+    assert.equal(q.correct_option, undefined);
+    assert.equal(q.explanation, undefined);
+  }
+
+  // Perfect 4/4 score on core difficulty -> calibrated Band 7.5 (not inflated 9.0) & unlocks transcript
+  const perfectAttempt = scoreListeningAttempt({
     rawPromptPayload: listeningPrompt,
     answers: listeningPrompt.questions.map((q) => ({
       question_id: q.question_id,
       selected_option: q.correct_option,
     })),
     rubric: IELTS_RUBRIC,
-    previousRubricScore: 6.0,
+    previousRubricScore: 5.5,
     isFinalAttempt: false,
   });
-  assert.equal(scored.feedback.kind, 'listening_feedback');
-  assert.equal(scored.feedback.correct_count, 4);
-  assert.equal(scored.feedback.rubric_score, 9);
-  assert.equal(scored.feedback.delta_from_previous, 3);
-  assert.equal(scored.feedback.audio_script, listeningPrompt.audio_script);
+  assert.equal(perfectAttempt.feedback.correct_count, 4);
+  assert.equal(perfectAttempt.feedback.rubric_score, 7.5);
+  assert.equal(perfectAttempt.feedback.delta_from_previous, 2);
+  assert.equal(perfectAttempt.feedback.audio_script, listeningPrompt.audio_script);
 
-  // Post-succeeded attempt: audio_script and answer keys revealed on session prompt_payload
-  const revealed = maskPromptPayloadForLearner(listeningPrompt, 'in_progress', true);
-  assert.ok(revealed && revealed.skill === 'listening');
-  assert.equal(revealed.audio_script, listeningPrompt.audio_script);
-  for (const q of revealed.questions) {
+  // Completed session reveals full segments, audio_script, correct_option, and explanation even in provider_audio
+  const completedRevealed = maskPromptPayloadForLearner(
+    listeningPrompt,
+    'completed',
+    true,
+    'provider_audio',
+  );
+  assert.ok(completedRevealed && completedRevealed.skill === 'listening');
+  assert.equal(completedRevealed.audio_script, listeningPrompt.audio_script);
+  assert.equal(completedRevealed.segments.length, listeningPrompt.segments.length);
+  for (const q of completedRevealed.questions) {
     assert.ok(['A', 'B', 'C', 'D'].includes(q.correct_option ?? ''));
     assert.ok((q.explanation ?? '').length > 0);
   }
@@ -1069,4 +1152,216 @@ test('inspectAudioBuffer parses real container magic bytes & durations across WA
   assert.equal(wav.buffer.subarray(8, 12).toString('ascii'), 'WAVE');
   assert.equal(wav.durationSeconds, parsedFixture.durationSeconds);
   assert.equal(wav.durationSeconds, 2);
+});
+
+test('calibrateObjectiveRubricScore calibrates foundation/core/stretch monotonically without Band 9 inflation on easy drills', () => {
+  // Zero correct always yields scale_min
+  assert.equal(calibrateObjectiveRubricScore(0, 4, 'foundation', IELTS_RUBRIC), 0);
+  assert.equal(calibrateObjectiveRubricScore(0, 4, 'stretch', IELTS_RUBRIC), 0);
+  assert.equal(calibrateObjectiveRubricScore(0, 4, 'core', GENERAL_RUBRIC), 0);
+
+  // IELTS ceilings: foundation 4/4 -> 6.0, core 4/4 -> 7.5, stretch 4/4 -> 9.0
+  assert.equal(calibrateObjectiveRubricScore(4, 4, 'foundation', IELTS_RUBRIC), 6.0);
+  assert.equal(calibrateObjectiveRubricScore(4, 4, 'core', IELTS_RUBRIC), 7.5);
+  assert.equal(calibrateObjectiveRubricScore(4, 4, 'stretch', IELTS_RUBRIC), 9.0);
+
+  // Monotonic across accuracy & difficulty for IELTS and General Comm
+  for (const rubric of [IELTS_RUBRIC, GENERAL_RUBRIC]) {
+    for (const diff of ['foundation', 'core', 'stretch'] as const) {
+      let prev = -1;
+      for (let correct = 0; correct <= 4; correct += 1) {
+        const val = calibrateObjectiveRubricScore(correct, 4, diff, rubric);
+        assert.ok(val >= prev, `Expected monotonic ${diff} ${correct}/4: ${val} >= ${prev}`);
+        prev = val;
+      }
+    }
+    for (let correct = 1; correct <= 4; correct += 1) {
+      const f = calibrateObjectiveRubricScore(correct, 4, 'foundation', rubric);
+      const c = calibrateObjectiveRubricScore(correct, 4, 'core', rubric);
+      const s = calibrateObjectiveRubricScore(correct, 4, 'stretch', rubric);
+      assert.ok(
+        f <= c && c <= s,
+        `Expected difficulty monotonicity at ${correct}/4: ${f} <= ${c} <= ${s}`,
+      );
+    }
+  }
+});
+
+test('buildObjectiveAttemptErrorsForReviewCards extracts wrong Reading/Listening items as comprehension cards', () => {
+  const prompt = buildFixturePracticePrompt({
+    schema_version: 1,
+    enrollment_id: randomUUID(),
+    skill: 'listening',
+    mode: 'skill_practice',
+    difficulty_band: 'core',
+    rubric_version: IELTS_RUBRIC.version,
+    rubric_meta: IELTS_RUBRIC,
+    rubric_criteria: [],
+    writing_task_type: null,
+    course_title: 'IELTS Listening',
+    target_description: 'Band 7.0',
+    topic_hint: null,
+    focus_goal: null,
+    lesson_error: null,
+    takeaway: null,
+  });
+  assert.equal(prompt.skill, 'listening');
+  const wrongOpt = (c: 'A' | 'B' | 'C' | 'D'): 'A' | 'B' | 'C' | 'D' => (c === 'A' ? 'B' : 'A');
+  const scored = scoreListeningAttempt({
+    rawPromptPayload: prompt,
+    answers: prompt.questions.map((q, idx) => ({
+      question_id: q.question_id,
+      selected_option: idx === 0 ? q.correct_option : wrongOpt(q.correct_option),
+    })),
+    rubric: IELTS_RUBRIC,
+    previousRubricScore: null,
+    isFinalAttempt: true,
+  });
+
+  const errors = buildObjectiveAttemptErrorsForReviewCards(prompt, scored.feedback);
+  assert.equal(errors.length, 3);
+  assert.ok(errors.every((e) => e.category === 'comprehension'));
+  assert.ok(errors[0]?.correction.startsWith(`${prompt.questions[1]?.correct_option}. `));
+});
+
+test('computeWeakestSkills incorporates recent AI self-practice scores as secondary signal across all 4 skills', () => {
+  const fromPracticeOnly = computeWeakestSkills({
+    enrollmentStatus: 'active',
+    onboardingStatus: 'not_applicable',
+    latestAssessmentScores: [],
+    incompletePlanSkills: [],
+    lessonErrorCountBySkill: {},
+    recentPracticeScores: [
+      { skill: 'listening', score: 4.5, scale_min: 0, scale_max: 9, unit_label: 'band' },
+      { skill: 'reading', score: 7.0, scale_min: 0, scale_max: 9, unit_label: 'band' },
+    ],
+  });
+  assert.equal(fromPracticeOnly.length, 2);
+  assert.equal(fromPracticeOnly[0]?.skill, 'listening');
+  assert.ok(fromPracticeOnly[0]?.rationale.includes('Điểm tự luyện AI gần nhất'));
+});
+
+test('multi-speaker TTS uses Gemini multiSpeakerVoiceConfig and OpenAI per-speaker voices + WAV stitching, and provider MIME list matches capabilities', async () => {
+  // 1. Provider supportedAudioUploadMimes
+  const liveOpenAiProviders = new AiProviderRegistry(
+    new AppConfig({
+      ...BASE_ENV,
+      AI_ENABLED: 'true',
+      AI_EXECUTION_MODE: 'live',
+      AI_PROVIDER: 'openai_compatible',
+      AI_API_KEY: 'test-key',
+    }),
+  );
+  assert.deepEqual(liveOpenAiProviders.supportedAudioUploadMimes(), ['audio/wav', 'audio/mpeg']);
+
+  const liveGeminiProviders = new AiProviderRegistry(
+    new AppConfig({
+      ...BASE_ENV,
+      AI_ENABLED: 'true',
+      AI_EXECUTION_MODE: 'live',
+      AI_PROVIDER: 'gemini_rest',
+      AI_API_KEY: 'test-key',
+    }),
+  );
+  assert.deepEqual(liveGeminiProviders.supportedAudioUploadMimes(), [
+    'audio/wav',
+    'audio/webm',
+    'audio/ogg',
+    'audio/mpeg',
+    'audio/mp4',
+  ]);
+
+  // 2. Gemini multiSpeakerVoiceConfig for 2-speaker dialogues
+  const segments = [
+    { speaker_label: 'Minh', text: 'Hello Lan, are we ready for Thursday?' },
+    { speaker_label: 'Lan', text: 'Yes, we moved to the third floor auditorium.' },
+    { speaker_label: 'Minh', text: 'Great, I will notify attendees.' },
+  ];
+  const sampleWav = buildToneWav(1, 16000, 7000);
+  const geminiBodies: Record<string, unknown>[] = [];
+  const geminiRes = await executeGeminiTtsAudio({
+    baseUrl: 'https://generativelanguage.googleapis.com',
+    apiKey: 'test-key',
+    model: 'gemini-2.5-flash-preview-tts',
+    voiceName: 'Kore',
+    scriptText: segments.map((s) => `${s.speaker_label}: ${s.text}`).join('\n'),
+    segments,
+    timeoutMs: 5000,
+    fetchFn: async (_url, init) => {
+      geminiBodies.push(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>);
+      return new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    inlineData: {
+                      mimeType: 'audio/wav',
+                      data: sampleWav.toString('base64'),
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    },
+  });
+  assert.equal(geminiRes.durationSeconds, 1);
+  const speechCfg = (
+    geminiBodies[0]?.['generationConfig'] as Record<string, unknown> | undefined
+  )?.['speechConfig'] as Record<string, unknown> | undefined;
+  const multiCfg = speechCfg?.['multiSpeakerVoiceConfig'] as
+    | {
+        speakerVoiceConfigs: Array<{
+          speaker: string;
+          voiceConfig: { prebuiltVoiceConfig: { voiceName: string } };
+        }>;
+      }
+    | undefined;
+  assert.ok(multiCfg, 'Gemini 2-speaker dialogue must use multiSpeakerVoiceConfig');
+  assert.equal(multiCfg.speakerVoiceConfigs.length, 2);
+  assert.equal(multiCfg.speakerVoiceConfigs[0]?.speaker, 'Minh');
+  assert.equal(multiCfg.speakerVoiceConfigs[1]?.speaker, 'Lan');
+  assert.notEqual(
+    multiCfg.speakerVoiceConfigs[0]?.voiceConfig.prebuiltVoiceConfig.voiceName,
+    multiCfg.speakerVoiceConfigs[1]?.voiceConfig.prebuiltVoiceConfig.voiceName,
+  );
+
+  // 3. OpenAI multi-speaker TTS calls distinct voices per speaker and concatenates PCM WAV with pause
+  const openAiCalls: Array<{ voice: string; input: string }> = [];
+  const openAiRes = await executeOpenAiTtsAudio({
+    ttsApiUrl: 'https://api.openai.com/v1/audio/speech',
+    apiKey: 'test-key',
+    model: 'gpt-4o-mini-tts',
+    voice: 'alloy',
+    scriptText: '',
+    segments,
+    timeoutMs: 5000,
+    fetchFn: async (_url, init) => {
+      const parsed = JSON.parse(String(init?.body ?? '{}')) as { voice: string; input: string };
+      openAiCalls.push({ voice: parsed.voice, input: parsed.input });
+      return new Response(new Uint8Array(sampleWav), {
+        status: 200,
+        headers: { 'Content-Type': 'audio/wav' },
+      });
+    },
+  });
+  assert.equal(openAiCalls.length, 3);
+  assert.equal(openAiCalls[0]?.voice, 'alloy');
+  assert.equal(openAiCalls[1]?.voice, 'nova');
+  assert.equal(openAiCalls[2]?.voice, 'alloy');
+  // Speaker labels must NOT be spoken aloud
+  assert.equal(openAiCalls[0]?.input, 'Hello Lan, are we ready for Thursday?');
+  // 3 * 1s + 2 * 0.3s pause = 3.6s -> rounds to 4s
+  assert.equal(openAiRes.durationSeconds, 4);
+
+  // 4. Direct WAV concatenation sanity check
+  const stitched = concatenateWavBuffersWithSilence([sampleWav, sampleWav], 500);
+  assert.ok(stitched);
+  const inspected = inspectAudioBuffer(stitched, 'audio/wav', { maxBytes: 5_242_880 });
+  assert.equal(Math.round(inspected.exactDurationSeconds * 10) / 10, 2.5);
 });

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { IconBolt, IconRefresh, IconSparkles } from '@tabler/icons-react';
 import { request, useAction, useLoad } from './api';
@@ -97,9 +97,37 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
   const [speakingPartKind, setSpeakingPartKind] = useState<SpeakingPartKind>('part2_cue_card');
   const [topicHint, setTopicHint] = useState('');
   const [attachedGoalId, setAttachedGoalId] = useState<string | undefined>(focusGoalIdParam);
+  const [speakingReplays, setSpeakingReplays] = useState<
+    Record<string, Record<number, { url: string; filename: string }>>
+  >({});
+  const speakingReplayUrlsRef = useRef<string[]>([]);
 
   const createAction = useAction();
   const consentAction = useAction();
+
+  useEffect(() => {
+    return () => {
+      for (const url of speakingReplayUrlsRef.current) {
+        URL.revokeObjectURL(url);
+      }
+      speakingReplayUrlsRef.current = [];
+    };
+  }, []);
+
+  function handleSpeakingAudioSaved(
+    sessionId: string,
+    attemptNumber: number,
+    audio: { url: string; filename: string },
+  ) {
+    speakingReplayUrlsRef.current.push(audio.url);
+    setSpeakingReplays((prev) => ({
+      ...prev,
+      [sessionId]: {
+        ...(prev[sessionId] ?? {}),
+        [attemptNumber]: audio,
+      },
+    }));
+  }
 
   useEffect(() => {
     setAttachedGoalId(focusGoalIdParam);
@@ -154,6 +182,12 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
       writingTaskType !== 'general_writing'
     ) {
       setWritingTaskType('general_writing');
+    }
+    if (
+      result.data.recs.resolved_rubric.version === 'general-comm-v1' &&
+      speakingPartKind === 'part2_cue_card'
+    ) {
+      setSpeakingPartKind('roleplay_scenario');
     }
   }, [
     result.state === 'ready' ? result.data.recs.practice_access : '',
@@ -620,13 +654,18 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
                     value={writingTaskType}
                     onChange={(event) => setWritingTaskType(event.target.value as WritingTaskType)}
                   >
-                    <option value="general_writing">{WRITING_TASK_LABELS.general_writing}</option>
-                    <option value="ielts_writing_task1">
-                      {WRITING_TASK_LABELS.ielts_writing_task1}
-                    </option>
-                    <option value="ielts_writing_task2">
-                      {WRITING_TASK_LABELS.ielts_writing_task2}
-                    </option>
+                    {result.data.recs.resolved_rubric.version === 'ielts-academic-v1' ? (
+                      <>
+                        <option value="ielts_writing_task1">
+                          {WRITING_TASK_LABELS.ielts_writing_task1}
+                        </option>
+                        <option value="ielts_writing_task2">
+                          {WRITING_TASK_LABELS.ielts_writing_task2}
+                        </option>
+                      </>
+                    ) : (
+                      <option value="general_writing">{WRITING_TASK_LABELS.general_writing}</option>
+                    )}
                   </select>
                 </Field>
               )}
@@ -722,6 +761,11 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
                 {activeSession.error_code ? ` (${activeSession.error_code})` : ''}. Vui lòng thử tạo
                 lại phiên khác.
               </Notice>
+            ) : activeSession.status === 'expired' ? (
+              <Notice>
+                Phiên tự luyện này đã hết hạn (sau 7 ngày không hoàn tất). Hãy chọn một bài gợi ý
+                hoặc tạo phiên mới để tiếp tục.
+              </Notice>
             ) : activeSession.skill === 'listening' ? (
               <PracticeListeningWorkspace
                 session={activeSession}
@@ -732,6 +776,9 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
               <PracticeSpeakingWorkspace
                 session={activeSession}
                 audioMode={result.data.recs.audio_mode}
+                supportedAudioMimes={result.data.recs.supported_audio_mimes}
+                attemptAudioReplays={speakingReplays[activeSession.id] ?? {}}
+                onAttemptAudioSaved={handleSpeakingAudioSaved}
                 onSessionUpdated={handleSessionUpdated}
               />
             ) : activeSession.skill === 'reading' ? (

@@ -20,6 +20,7 @@ import type {
 } from '../ai-practice.dto';
 import { scrubSensitiveText } from '../domain/context-sanitizer';
 import {
+  buildObjectiveAttemptErrorsForReviewCards,
   deterministicAttemptErrorSourceId,
   deterministicReviewCardId,
 } from '../domain/practice-policy';
@@ -410,9 +411,11 @@ export class AiPracticeRepository {
       await sql.query<{
         attempt_id: string;
         skill: Skill;
+        session_status: PracticeSessionStatus;
+        prompt_payload: unknown;
         ai_feedback_payload: PracticeFeedbackPayload | null;
       }>(
-        `SELECT a.id AS attempt_id,s.skill,a.ai_feedback_payload
+        `SELECT a.id AS attempt_id,s.skill,s.status AS session_status,s.prompt_payload,a.ai_feedback_payload
          FROM ai_practice_attempts a
          JOIN ai_practice_sessions s ON s.id=a.session_id
          WHERE s.enrollment_id=$1 AND s.student_id=$2 AND a.status='succeeded' AND a.ai_feedback_payload IS NOT NULL
@@ -434,6 +437,21 @@ export class AiPracticeRepository {
           errors: fb.errors,
           now,
         });
+      } else if (
+        (fb.kind === 'reading_feedback' || fb.kind === 'listening_feedback') &&
+        att.session_status === 'completed'
+      ) {
+        const objectiveErrors = buildObjectiveAttemptErrorsForReviewCards(att.prompt_payload, fb);
+        if (objectiveErrors.length > 0) {
+          await this.upsertAttemptErrorReviewCards(sql, {
+            enrollment_id: enrollmentId,
+            student_id: studentId,
+            skill: att.skill,
+            attempt_id: att.attempt_id,
+            errors: objectiveErrors,
+            now,
+          });
+        }
       }
     }
   }
@@ -723,6 +741,69 @@ export class AiPracticeRepository {
       latestError: errorRows[0] ?? null,
       latestTakeaway: takeawayRow ?? null,
     };
+  }
+
+  async findRecentPracticeSkillScores(
+    sql: SqlClient,
+    enrollmentId: string,
+    studentId: string,
+  ): Promise<
+    Array<{
+      skill: Skill;
+      score: number;
+      scale_min: number;
+      scale_max: number;
+      unit_label: string;
+    }>
+  > {
+    return (
+      await sql.query<{
+        skill: Skill;
+        score: number;
+        scale_min: number;
+        scale_max: number;
+        unit_label: string;
+      }>(
+        `SELECT DISTINCT ON (s.skill)
+           s.skill,
+           a.overall_band_estimate::float8 AS score,
+           d.scale_min::float8 AS scale_min,
+           d.scale_max::float8 AS scale_max,
+           d.unit_label
+         FROM ai_practice_attempts a
+         JOIN ai_practice_sessions s ON s.id=a.session_id
+         JOIN rubric_definitions d ON d.version=COALESCE(a.rubric_version, s.rubric_version)
+         WHERE s.enrollment_id=$1
+           AND s.student_id=$2
+           AND a.status='succeeded'
+           AND a.overall_band_estimate IS NOT NULL
+         ORDER BY s.skill, a.completed_at DESC NULLS LAST, a.created_at DESC, a.attempt_number DESC, a.id DESC`,
+        [enrollmentId, studentId],
+      )
+    ).rows;
+  }
+
+  async expireStaleSessions(sql: SqlClient, now: Date): Promise<number> {
+    const expired = await sql.query<{ id: string }>(
+      `UPDATE ai_practice_sessions
+       SET status='expired',version=version+1
+       WHERE status IN ('ready','in_progress')
+         AND expires_at IS NOT NULL
+         AND expires_at <= $1
+       RETURNING id`,
+      [now],
+    );
+    await sql.query(
+      `DELETE FROM ai_practice_listening_audio la
+       USING ai_practice_sessions s
+       WHERE la.session_id=s.id
+         AND (
+           s.status='expired'
+           OR (s.expires_at IS NOT NULL AND s.expires_at <= $1 AND s.status <> 'completed')
+         )`,
+      [now],
+    );
+    return expired.rowCount ?? 0;
   }
 
   async findRubricMetadata(sql: SqlClient, version: string): Promise<RubricMetadata | null> {

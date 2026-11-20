@@ -81,6 +81,8 @@ export function PracticeListeningWorkspace({
   const [serverAudioLoading, setServerAudioLoading] = useState(false);
   const [serverAudioError, setServerAudioError] = useState('');
   const playbackTimerRef = useRef<number | null>(null);
+  const startWatchdogRef = useRef<number | null>(null);
+  const playbackGenRef = useRef(0);
   const audioElRef = useRef<HTMLAudioElement | null>(null);
   const serverAudioUrlRef = useRef<string | null>(null);
 
@@ -92,11 +94,20 @@ export function PracticeListeningWorkspace({
     'speechSynthesis' in window &&
     typeof window.SpeechSynthesisUtterance === 'function';
 
-  function stopPlayback() {
+  function clearPlaybackTimers() {
     if (playbackTimerRef.current !== null) {
       window.clearTimeout(playbackTimerRef.current);
       playbackTimerRef.current = null;
     }
+    if (startWatchdogRef.current !== null) {
+      window.clearTimeout(startWatchdogRef.current);
+      startWatchdogRef.current = null;
+    }
+  }
+
+  function stopPlayback() {
+    playbackGenRef.current += 1;
+    clearPlaybackTimers();
     if (audioElRef.current) {
       audioElRef.current.pause();
       audioElRef.current.currentTime = 0;
@@ -151,10 +162,14 @@ export function PracticeListeningWorkspace({
       <Empty>
         {session.status === 'queued'
           ? 'Hệ thống đang chuẩn bị bài nghe và câu hỏi luyện tập…'
-          : 'Không tìm thấy nội dung bài nghe cho phiên này.'}
+          : session.status === 'expired'
+            ? 'Phiên luyện Nghe này đã hết hạn (quá 7 ngày). Hãy tạo phiên mới để tiếp tục luyện tập.'
+            : 'Không tìm thấy nội dung bài nghe cho phiên này.'}
       </Empty>
     );
   }
+
+  const totalSegmentsCount = prompt.segment_count ?? prompt.segments.length;
 
   const viewedAttempt: PracticeAttempt | undefined =
     attempts.find((a) => a.attempt_number === viewedAttemptNum) ?? latestAttempt;
@@ -235,10 +250,22 @@ export function PracticeListeningWorkspace({
     setActiveSegmentIdx(0);
 
     const segments = prompt.segments;
+    const gen = playbackGenRef.current;
     if (ttsSupported && segments.length > 0) {
       try {
+        const allVoices = window.speechSynthesis.getVoices?.() ?? [];
+        const enVoices = allVoices.filter((v) => v.lang.toLowerCase().startsWith('en'));
+        const speakerIndexMap = new Map<string, number>();
+        for (const seg of segments) {
+          if (!speakerIndexMap.has(seg.speaker_label)) {
+            speakerIndexMap.set(seg.speaker_label, speakerIndexMap.size);
+          }
+        }
+
         let idx = 0;
         const speakNext = () => {
+          if (playbackGenRef.current !== gen) return;
+          clearPlaybackTimers();
           const seg = segments[idx];
           if (!seg) {
             setIsPlaying(false);
@@ -246,12 +273,43 @@ export function PracticeListeningWorkspace({
             return;
           }
           setActiveSegmentIdx(idx);
-          const utterance = new window.SpeechSynthesisUtterance(
-            `${seg.speaker_label}: ${seg.text}`,
-          );
+          const speakerIdx = speakerIndexMap.get(seg.speaker_label) ?? 0;
+          const utterance = new window.SpeechSynthesisUtterance(seg.text);
           utterance.lang = 'en-US';
           utterance.rate = playbackRate;
+          if (enVoices.length >= 2) {
+            utterance.voice = enVoices[speakerIdx % enVoices.length] ?? null;
+          } else {
+            if (enVoices[0]) utterance.voice = enVoices[0];
+            utterance.pitch = speakerIdx % 2 === 0 ? 1.0 : 1.12;
+          }
+
+          let started = false;
+          utterance.onstart = () => {
+            if (playbackGenRef.current !== gen) return;
+            started = true;
+            if (startWatchdogRef.current !== null) {
+              window.clearTimeout(startWatchdogRef.current);
+              startWatchdogRef.current = null;
+            }
+            const estimatedMs = Math.max(
+              15000,
+              Math.round(((seg.text.length / 8) * 1000) / playbackRate) + 10000,
+            );
+            playbackTimerRef.current = window.setTimeout(() => {
+              if (playbackGenRef.current !== gen) return;
+              idx += 1;
+              if (idx < segments.length) {
+                speakNext();
+              } else {
+                setIsPlaying(false);
+                setActiveSegmentIdx(null);
+              }
+            }, estimatedMs);
+          };
           utterance.onend = () => {
+            if (playbackGenRef.current !== gen) return;
+            clearPlaybackTimers();
             idx += 1;
             if (idx < segments.length) {
               speakNext();
@@ -261,17 +319,27 @@ export function PracticeListeningWorkspace({
             }
           };
           utterance.onerror = () => {
+            if (playbackGenRef.current !== gen) return;
+            clearPlaybackTimers();
             setIsPlaying(false);
             setActiveSegmentIdx(null);
           };
+
+          // Watchdog if headless browser speechSynthesis never fires onstart
+          startWatchdogRef.current = window.setTimeout(() => {
+            if (playbackGenRef.current !== gen || started) return;
+            try {
+              window.speechSynthesis.cancel();
+            } catch {
+              // Ignore
+            }
+            setIsPlaying(false);
+            setActiveSegmentIdx(null);
+          }, 1500);
+
           window.speechSynthesis.speak(utterance);
         };
         speakNext();
-        // Safety fallback timer in case headless browser speechSynthesis never fires onend
-        playbackTimerRef.current = window.setTimeout(() => {
-          setIsPlaying(false);
-          setActiveSegmentIdx(null);
-        }, 4000);
         return;
       } catch {
         // Fallback to simulated timer below
@@ -279,6 +347,7 @@ export function PracticeListeningWorkspace({
     }
 
     playbackTimerRef.current = window.setTimeout(() => {
+      if (playbackGenRef.current !== gen) return;
       setIsPlaying(false);
       setActiveSegmentIdx(null);
     }, 1200);
@@ -311,8 +380,15 @@ export function PracticeListeningWorkspace({
         );
         onSessionUpdated(res.session);
         setViewedAttemptNum(res.attempt.attempt_number);
+        const fb =
+          res.attempt.ai_feedback_payload?.kind === 'listening_feedback'
+            ? res.attempt.ai_feedback_payload
+            : null;
+        const scriptUnlocked = Boolean(res.session.status === 'completed' || fb?.audio_script);
         setLocalNotice(
-          `Đã chấm lượt ${res.attempt.attempt_number}/3 và mở khóa bản lời thoại (transcript) cùng giải thích chi tiết.`,
+          scriptUnlocked
+            ? `Đã chấm lượt ${res.attempt.attempt_number}/3 và mở khóa bản lời thoại (transcript) cùng đáp án chi tiết.`
+            : `Đã chấm lượt ${res.attempt.attempt_number}/3. Bạn có thể nghe lại để cải thiện điểm, hoặc bấm Hoàn thành để mở khóa transcript và đáp án đầy đủ.`,
         );
       },
       (caught) => errorMessage(caught),
@@ -334,7 +410,7 @@ export function PracticeListeningWorkspace({
           true,
         );
         onSessionUpdated(updated);
-        setLocalNotice('Đã hoàn thành phiên luyện Nghe.');
+        setLocalNotice('Đã hoàn thành phiên luyện Nghe và mở khóa lời thoại cùng đáp án đầy đủ.');
       },
       (caught) => errorMessage(caught),
     );
@@ -371,7 +447,7 @@ export function PracticeListeningWorkspace({
         <div className="practice-workspace-header">
           <div className="practice-badge-row">
             <IconHeadphones size={20} aria-hidden="true" />
-            <strong>Trình phát giọng đọc hội thoại ({prompt.segments.length} lượt thoại)</strong>
+            <strong>Trình phát giọng đọc hội thoại ({totalSegmentsCount} lượt thoại)</strong>
           </div>
           <div className="practice-badge-row">
             <span className="pill">
@@ -464,10 +540,11 @@ export function PracticeListeningWorkspace({
           </div>
         )}
 
-        {!hasSucceededAttempt && (
+        {!revealedAudioScript && (
           <p className="muted" style={{ margin: 0, fontSize: 'var(--fd-text-xs)' }}>
-            Lời thoại nguyên văn (transcript) đang được ẩn trong lúc làm bài để đảm bảo tính khách
-            quan và sẽ tự động mở khóa ngay sau khi bạn nộp lượt đầu tiên.
+            Lời thoại nguyên văn (transcript) và đáp án các câu chưa đúng đang được ẩn trong lúc làm
+            bài để đảm bảo tính khách quan; sẽ tự động mở khóa khi bạn đúng toàn bộ, hoàn tất lượt
+            cuối (3/3) hoặc bấm Hoàn thành phiên.
           </p>
         )}
       </section>
@@ -596,7 +673,7 @@ export function PracticeListeningWorkspace({
                     )}
                   </div>
                   <p style={{ margin: 0 }}>
-                    {resultForQuestion?.explanation ?? question.explanation}
+                    {question.explanation ?? resultForQuestion?.explanation}
                   </p>
                 </div>
               )}
@@ -634,7 +711,9 @@ export function PracticeListeningWorkspace({
               onClick={handleComplete}
             >
               <IconCheck size={18} aria-hidden="true" />
-              <span>{completeAction.busy ? 'Đang hoàn tất…' : 'Hoàn thành phiên Nghe'}</span>
+              <span>
+                {completeAction.busy ? 'Đang hoàn tất…' : 'Hoàn thành & mở khóa transcript/đáp án'}
+              </span>
             </button>
           )}
         </div>

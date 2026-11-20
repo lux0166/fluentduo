@@ -140,6 +140,14 @@ export const practiceRecommendationItemOutput = z
   .strict();
 export type PracticeRecommendationItem = z.infer<typeof practiceRecommendationItemOutput>;
 
+export const CANONICAL_AUDIO_MIMES = [
+  'audio/wav',
+  'audio/webm',
+  'audio/ogg',
+  'audio/mpeg',
+  'audio/mp4',
+] as const;
+
 export const practiceRecommendationsOutput = z
   .object({
     enrollment_id: id,
@@ -148,6 +156,7 @@ export const practiceRecommendationsOutput = z
     ai_consent_version: z.number().int().nonnegative(),
     execution_mode: z.enum(AI_EXECUTION_MODES),
     audio_mode: z.enum(AUDIO_MODES),
+    supported_audio_mimes: z.array(z.enum(CANONICAL_AUDIO_MIMES)),
     onboarding_status: z.enum(ONBOARDING_STATUSES),
     practice_access: z.enum(PRACTICE_ACCESS_STATES),
     resolved_rubric: rubricMetadataOutput,
@@ -300,6 +309,8 @@ export const listeningPromptPublicOutput = z
     scenario_title: z.string(),
     context_preview: z.string(),
     segments: z.array(listeningSegmentSchema),
+    segment_count: z.number().int().nonnegative().optional(),
+    speaker_labels: z.array(z.string()).optional(),
     audio_script: z.string().optional(),
     questions: z.array(readingQuestionPublicSchema),
   })
@@ -516,7 +527,7 @@ export const listeningFeedbackPayloadOutput = z
     unit_label: z.string(),
     scale_min: z.number(),
     scale_max: z.number(),
-    audio_script: z.string(),
+    audio_script: z.string().nullable(),
     question_results: z.array(readingQuestionResultOutput),
     summary: z.string(),
     delta_from_previous: z.number().nullable(),

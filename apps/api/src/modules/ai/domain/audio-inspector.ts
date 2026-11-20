@@ -710,6 +710,108 @@ export function wrapPcm16LeToWavBuffer(pcmBytes: Buffer, sampleRate: number, cha
   return Buffer.concat([header, pcmBytes]);
 }
 
+export function extractPcm16LeFromWav(
+  buffer: Buffer,
+): { pcm: Buffer; sampleRate: number; channels: number } | null {
+  if (buffer.byteLength < 44) return null;
+  if (
+    buffer.subarray(0, 4).toString('ascii') !== 'RIFF' ||
+    buffer.subarray(8, 12).toString('ascii') !== 'WAVE'
+  ) {
+    return null;
+  }
+
+  let audioFormat = 0;
+  let channels = 0;
+  let sampleRate = 0;
+  let bitsPerSample = 0;
+  let hasFmt = false;
+  let dataOffset = -1;
+  let dataSize = 0;
+
+  let offset = 12;
+  let guard = 0;
+  while (offset + 8 <= buffer.byteLength && guard < 128) {
+    guard += 1;
+    const chunkId = buffer.subarray(offset, offset + 4).toString('ascii');
+    const chunkSize = buffer.readUInt32LE(offset + 4);
+    const payloadStart = offset + 8;
+    const available = Math.max(0, buffer.byteLength - payloadStart);
+    const effectiveSize = Math.min(chunkSize, available);
+
+    if (chunkId === 'fmt ') {
+      if (effectiveSize < 16) return null;
+      audioFormat = buffer.readUInt16LE(payloadStart);
+      channels = buffer.readUInt16LE(payloadStart + 2);
+      sampleRate = buffer.readUInt32LE(payloadStart + 4);
+      bitsPerSample = buffer.readUInt16LE(payloadStart + 14);
+      hasFmt = true;
+    } else if (chunkId === 'data') {
+      dataOffset = payloadStart;
+      dataSize = effectiveSize;
+      break;
+    }
+
+    const paddedSize = chunkSize + (chunkSize % 2);
+    if (paddedSize < 0) return null;
+    offset = payloadStart + paddedSize;
+  }
+
+  if (
+    !hasFmt ||
+    dataOffset < 0 ||
+    dataSize === 0 ||
+    audioFormat !== 1 ||
+    bitsPerSample !== 16 ||
+    channels < 1 ||
+    channels > 2 ||
+    sampleRate < 8000 ||
+    sampleRate > 192000
+  ) {
+    return null;
+  }
+
+  return {
+    pcm: buffer.subarray(dataOffset, dataOffset + dataSize),
+    sampleRate,
+    channels,
+  };
+}
+
+export function concatenateWavBuffersWithSilence(
+  buffers: readonly Buffer[],
+  pauseMs = 300,
+): Buffer | null {
+  if (buffers.length === 0) return null;
+  const parsed: Array<{ pcm: Buffer; sampleRate: number; channels: number }> = [];
+  for (const buf of buffers) {
+    const item = extractPcm16LeFromWav(buf);
+    if (!item) return null;
+    parsed.push(item);
+  }
+  const first = parsed[0];
+  if (!first) return null;
+  for (const item of parsed) {
+    if (item.sampleRate !== first.sampleRate || item.channels !== first.channels) {
+      return null;
+    }
+  }
+  const safePauseMs = Math.max(0, Math.min(2000, Math.trunc(pauseMs)));
+  const pauseSamples = Math.round((first.sampleRate * safePauseMs) / 1000);
+  const pauseBytes = pauseSamples > 0 ? Buffer.alloc(pauseSamples * first.channels * 2) : null;
+
+  const parts: Buffer[] = [];
+  for (let i = 0; i < parsed.length; i += 1) {
+    const item = parsed[i];
+    if (!item) continue;
+    parts.push(item.pcm);
+    if (pauseBytes && i < parsed.length - 1) {
+      parts.push(pauseBytes);
+    }
+  }
+  return wrapPcm16LeToWavBuffer(Buffer.concat(parts), first.sampleRate, first.channels);
+}
+
 export function buildFixtureListeningWavBuffer(
   sessionId: string,
   segmentsCount: number,

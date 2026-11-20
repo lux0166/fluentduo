@@ -834,12 +834,47 @@ test('Listening audio_script masking/reveal, Speaking Tier 1 3/4 partial rubric 
   assert.equal(listenAttempt1.body.attempt.grading_mode, 'deterministic');
   assert.equal(listenAttempt1.body.attempt.status, 'succeeded');
   assert.equal(listenAttempt1.body.attempt.ai_feedback_payload?.kind, 'listening_feedback');
+  // Anti-cheat: wrong answers on Attempt 1 (in_progress) MUST keep audio_script and wrong answer keys masked!
   if (listenAttempt1.body.attempt.ai_feedback_payload?.kind === 'listening_feedback') {
-    assert.ok(listenAttempt1.body.attempt.ai_feedback_payload.audio_script.length > 40);
+    assert.equal(listenAttempt1.body.attempt.ai_feedback_payload.audio_script, null);
+    assert.ok(
+      listenAttempt1.body.attempt.ai_feedback_payload.question_results.some(
+        (r) => !r.is_correct && r.correct_option === null,
+      ),
+    );
   }
   if (listenAttempt1.body.session.prompt_payload?.skill === 'listening') {
-    assert.ok((listenAttempt1.body.session.prompt_payload.audio_script ?? '').length > 40);
+    assert.equal(listenAttempt1.body.session.prompt_payload.audio_script, undefined);
   }
+  // Leitner deck MUST NOT leak Listening answer keys while session is still in_progress
+  const cardsBeforeComplete = await harness.practiceService.listReviewCards(student, {
+    enrollment_id: enrollmentId,
+    skill: 'listening',
+    limit: 20,
+  });
+  assert.equal(cardsBeforeComplete.items.length, 0);
+
+  // Completing Listening session unlocks transcript, full answer keys, AND syncs comprehension Leitner cards
+  const completedListening = await harness.practiceService.completeSession(
+    student,
+    readyListening.id,
+    randomUUID(),
+  );
+  assert.equal(completedListening.status, 200);
+  assert.equal(completedListening.body.status, 'completed');
+  if (completedListening.body.prompt_payload?.skill === 'listening') {
+    assert.ok((completedListening.body.prompt_payload.audio_script ?? '').length > 40);
+    for (const q of completedListening.body.prompt_payload.questions) {
+      assert.ok(['A', 'B', 'C', 'D'].includes(q.correct_option ?? ''));
+    }
+  }
+  const listeningCardsAfterComplete = await harness.practiceService.listReviewCards(student, {
+    enrollment_id: enrollmentId,
+    skill: 'listening',
+    limit: 20,
+  });
+  assert.ok(listeningCardsAfterComplete.items.length >= 1);
+  assert.ok(listeningCardsAfterComplete.items.every((c) => c.category === 'comprehension'));
 
   // 2. Speaking Tier 1: ai_partial_rubric evaluates 3/4 criteria and omits pronunciation
   const speakCreated = await harness.practiceService.createSession(
@@ -1002,11 +1037,23 @@ test('Listening audio_script masking/reveal, Speaking Tier 1 3/4 partial rubric 
     await offlineHarness.close();
   }
 
-  // 5. TeachingContext includes read-only recent_practice_summary for mentor without mutating official assessments
+  // 5. TeachingContext includes read-only recent_practice_summary (including recent_sessions) for mentor without mutating official assessments
   const contextForMentor = await harness.teachingContext.get(mentor, enrollmentId);
   assert.equal(contextForMentor.recent_practice_summary.total_sessions, 2);
+  assert.equal(contextForMentor.recent_practice_summary.completed_sessions, 1);
   assert.ok(contextForMentor.recent_practice_summary.mastered_review_count >= 1);
   assert.equal(contextForMentor.recent_practice_summary.skill_breakdown.length, 2);
+  assert.equal(contextForMentor.recent_practice_summary.recent_sessions.length, 2);
+  assert.ok(
+    contextForMentor.recent_practice_summary.recent_sessions.some(
+      (s) => s.skill === 'listening' && s.status === 'completed' && s.attempts_count === 1,
+    ),
+  );
+  assert.ok(
+    contextForMentor.recent_practice_summary.recent_sessions.some(
+      (s) => s.skill === 'speaking' && s.attempts_count === 2,
+    ),
+  );
   const speakingSummary = contextForMentor.recent_practice_summary.skill_breakdown.find(
     (s) => s.skill === 'speaking',
   );
@@ -1390,6 +1437,14 @@ test('Tier 2 Server Audio (AI_AUDIO_MODE=provider_audio) enforces pre-upload RBA
     assert.equal(ttsResult1.duration_seconds, 3);
     assert.equal(capturedRequests.length, 2);
     assert.ok(capturedRequests[1]?.url.includes('gemini-2.5-flash-preview-tts:generateContent'));
+    // Verify Gemini 2-speaker Listening dialogue used multiSpeakerVoiceConfig
+    const ttsGenCfg = capturedRequests[1]?.body['generationConfig'] as
+      Record<string, unknown> | undefined;
+    const ttsSpeechCfg = ttsGenCfg?.['speechConfig'] as Record<string, unknown> | undefined;
+    assert.ok(
+      ttsSpeechCfg?.['multiSpeakerVoiceConfig'],
+      'Live Gemini TTS must use multiSpeakerVoiceConfig for 2-speaker listening dialogues',
+    );
     const liveWavBytes = Buffer.from(ttsResult1.audio_base64, 'base64');
     assert.equal(liveWavBytes.subarray(0, 4).toString('ascii'), 'RIFF');
     assert.equal(liveWavBytes.subarray(8, 12).toString('ascii'), 'WAVE');
@@ -1418,5 +1473,219 @@ test('Tier 2 Server Audio (AI_AUDIO_MODE=provider_audio) enforces pre-upload RBA
     );
   } finally {
     await liveAudioHarness.close();
+  }
+});
+
+test('provider_audio zero-leak Listening, live OpenAI audio MIME pre-validation & multi-speaker TTS, and session expiration audio purge', async () => {
+  const mentor = await harness.createActor('teacher', 'Teacher Minh');
+  const student = await harness.createActor('student', 'Student Trang');
+
+  const enrollmentId = await harness.seedEnrollment({
+    mentorId: mentor.id,
+    studentId: student.id,
+    courseTitle: 'IELTS Critical Guard Track',
+    onboardingPolicy: 'flexible',
+  });
+
+  // 1. provider_audio Listening zero-leak pre-completion vs full reveal after completeSession
+  const providerAudioHarness = createHarness({
+    AI_ENABLED: 'true',
+    AI_EXECUTION_MODE: 'fixture',
+    AI_AUDIO_MODE: 'provider_audio',
+  });
+  try {
+    const listenCreate = await providerAudioHarness.practiceService.createSession(
+      student,
+      {
+        enrollment_id: enrollmentId,
+        skill: 'listening',
+        mode: 'skill_practice',
+        difficulty_band: 'foundation',
+      },
+      randomUUID(),
+    );
+    const readyListen = await providerAudioHarness.waitForSessionReady(
+      student,
+      listenCreate.body.id,
+    );
+    assert.equal(readyListen.prompt_payload?.skill, 'listening');
+    if (readyListen.prompt_payload?.skill === 'listening') {
+      // Zero transcript words leaked over wire in provider_audio mode!
+      assert.deepEqual(readyListen.prompt_payload.segments, []);
+      assert.ok((readyListen.prompt_payload.segment_count ?? 0) >= 4);
+      assert.equal(readyListen.prompt_payload.audio_script, undefined);
+      assert.equal(JSON.stringify(readyListen.prompt_payload).includes('42 participants'), false);
+    }
+
+    // Cache listening audio in DB so we can verify expiration purge on another session
+    await providerAudioHarness.practiceService.getListeningAudio(student, readyListen.id);
+    const cachedCount1 = await harness.fixtures.query<{ count: string }>(
+      'SELECT COUNT(*)::text AS count FROM ai_practice_listening_audio WHERE session_id=$1',
+      [readyListen.id],
+    );
+    assert.equal(Number(cachedCount1.rows[0]?.count ?? 0), 1);
+
+    // 2. Expire session in DB (backdate expires_at) -> getListeningAudio rejects 409, recoverPendingWork marks 'expired' & purges cached WAV
+    const pastExpiry = new Date(providerAudioHarness.clock.now().getTime() - 60_000);
+    await harness.fixtures.query('UPDATE ai_practice_sessions SET expires_at=$2 WHERE id=$1', [
+      readyListen.id,
+      pastExpiry,
+    ]);
+    await assert.rejects(
+      providerAudioHarness.practiceService.getListeningAudio(student, readyListen.id),
+      errCode('INVALID_STATE'),
+    );
+
+    await providerAudioHarness.practiceWorker.recoverPendingWork();
+    const expiredSession = await providerAudioHarness.practiceService.getSession(
+      student,
+      readyListen.id,
+    );
+    assert.equal(expiredSession.status, 'expired');
+    assert.equal(expiredSession.prompt_payload, null);
+    const cachedAfterPurge = await harness.fixtures.query<{ count: string }>(
+      'SELECT COUNT(*)::text AS count FROM ai_practice_listening_audio WHERE session_id=$1',
+      [readyListen.id],
+    );
+    assert.equal(Number(cachedAfterPurge.rows[0]?.count ?? 0), 0);
+
+    // Completed session must stay 'completed' even if expires_at passes
+    const keepSeed = await providerAudioHarness.practiceService.createSession(
+      student,
+      {
+        enrollment_id: enrollmentId,
+        skill: 'listening',
+        mode: 'skill_practice',
+        difficulty_band: 'core',
+      },
+      randomUUID(),
+    );
+    const keepReady = await providerAudioHarness.waitForSessionReady(student, keepSeed.body.id);
+    const keepQs =
+      keepReady.prompt_payload?.skill === 'listening' ? keepReady.prompt_payload.questions : [];
+    await providerAudioHarness.practiceService.submitAttempt(
+      student,
+      keepReady.id,
+      { answers: keepQs.map((q) => ({ question_id: q.question_id, selected_option: 'A' })) },
+      randomUUID(),
+    );
+    await providerAudioHarness.practiceService.completeSession(student, keepReady.id, randomUUID());
+    await harness.fixtures.query('UPDATE ai_practice_sessions SET expires_at=$2 WHERE id=$1', [
+      keepReady.id,
+      pastExpiry,
+    ]);
+    await providerAudioHarness.practiceWorker.recoverPendingWork();
+    const stillCompleted = await providerAudioHarness.practiceService.getSession(
+      student,
+      keepReady.id,
+    );
+    assert.equal(stillCompleted.status, 'completed');
+    assert.equal(stillCompleted.prompt_payload?.skill, 'listening');
+    if (stillCompleted.prompt_payload?.skill === 'listening') {
+      assert.ok((stillCompleted.prompt_payload.audio_script ?? '').length > 40);
+      assert.ok(stillCompleted.prompt_payload.segments.length >= 4);
+    }
+  } finally {
+    await providerAudioHarness.close();
+  }
+
+  // 3. Live OpenAI provider: supported_audio_mimes = ['audio/wav','audio/mpeg'], rejects WebM upfront with 422, multi-speaker TTS stitches WAV
+  const openAiVoices: string[] = [];
+  const segWav = buildIntegrationToneWav(1, 16000, 7000);
+  const mockOpenAiFetch: typeof fetch = async (input, init) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+    if (url.includes('/v1/audio/speech')) {
+      openAiVoices.push(String(body['voice'] ?? ''));
+      return new Response(new Uint8Array(segWav), {
+        status: 200,
+        headers: { 'Content-Type': 'audio/wav' },
+      });
+    }
+    return new Response(JSON.stringify({ error: 'unexpected endpoint' }), { status: 500 });
+  };
+
+  // Seed ready speaking and listening sessions via fixture harness first
+  const speakSeed = await harness.practiceService.createSession(
+    student,
+    { enrollment_id: enrollmentId, skill: 'speaking', mode: 'skill_practice' },
+    randomUUID(),
+  );
+  const readySpeak = await harness.waitForSessionReady(student, speakSeed.body.id);
+
+  const listenSeed = await harness.practiceService.createSession(
+    student,
+    { enrollment_id: enrollmentId, skill: 'listening', mode: 'skill_practice' },
+    randomUUID(),
+  );
+  const readyListenForTts = await harness.waitForSessionReady(student, listenSeed.body.id);
+
+  const openAiHarness = createHarness(
+    {
+      AI_ENABLED: 'true',
+      AI_EXECUTION_MODE: 'live',
+      AI_PROVIDER: 'openai_compatible',
+      AI_API_URL: 'https://api.openai.com/v1/chat/completions',
+      AI_API_KEY: 'test-openai-live-key',
+      AI_MODEL: 'gpt-4o-audio-preview',
+      AI_TTS_MODEL: 'gpt-4o-mini-tts',
+      AI_TTS_VOICE: 'alloy',
+      AI_AUDIO_MODE: 'provider_audio',
+    },
+    mockOpenAiFetch,
+  );
+  try {
+    const recs = await openAiHarness.practiceService.getRecommendations(student, enrollmentId);
+    assert.deepEqual(recs.supported_audio_mimes, ['audio/wav', 'audio/mpeg']);
+
+    // Build a valid 10s WebM buffer (accepted by Gemini, rejected upfront by live OpenAI)
+    const ebmlSize = (n: number) => Buffer.from([0x80 | n]);
+    const ebml = (idBytes: number[], payload: Buffer) =>
+      Buffer.concat([Buffer.from(idBytes), ebmlSize(payload.byteLength), payload]);
+    const tsScale = Buffer.alloc(4);
+    tsScale.writeUInt32BE(1_000_000, 0);
+    const dur = Buffer.alloc(4);
+    dur.writeFloatBE(10_000, 0);
+    const validWebm = Buffer.concat([
+      ebml([0x1a, 0x45, 0xdf, 0xa3], ebml([0x42, 0x82], Buffer.from('webm'))),
+      ebml(
+        [0x18, 0x53, 0x80, 0x67],
+        ebml(
+          [0x15, 0x49, 0xa9, 0x66],
+          Buffer.concat([ebml([0x2a, 0xd7, 0xb1], tsScale), ebml([0x44, 0x89], dur)]),
+        ),
+      ),
+    ]);
+
+    await assert.rejects(
+      openAiHarness.practiceService.submitAudioAttempt(
+        student,
+        readySpeak.id,
+        { buffer: validWebm, mimeType: 'audio/webm' },
+        randomUUID(),
+      ),
+      errCode('INVALID_AUDIO_FORMAT'),
+    );
+    // Ensure NO attempt row was created for the rejected WebM upload
+    const attemptsCount = await harness.fixtures.query<{ count: string }>(
+      'SELECT COUNT(*)::text AS count FROM ai_practice_attempts WHERE session_id=$1',
+      [readySpeak.id],
+    );
+    assert.equal(Number(attemptsCount.rows[0]?.count ?? 0), 0);
+
+    // Multi-speaker OpenAI Listening TTS calls distinct voices & stitches valid WAV
+    const openAiTts = await openAiHarness.practiceService.getListeningAudio(
+      student,
+      readyListenForTts.id,
+    );
+    assert.equal(openAiTts.provider_name, 'openai_compatible');
+    assert.equal(openAiTts.mime_type, 'audio/wav');
+    assert.ok(
+      new Set(openAiVoices).size >= 2,
+      'OpenAI multi-speaker TTS must use >= 2 distinct voices',
+    );
+    assert.ok(openAiTts.duration_seconds >= 6);
+  } finally {
+    await openAiHarness.close();
   }
 });
