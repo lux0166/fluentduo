@@ -41,6 +41,7 @@ import { BookingService } from './booking.service';
 import { LessonSeriesService } from './lesson-series.service';
 import { LessonStateService } from './lesson-state.service';
 import { LessonQueryService } from './lesson-query.service';
+import { LESSON_MS, MAX_ADVANCE_MS } from './scheduling.policy';
 import { RescheduleService } from './reschedule.service';
 import {
   availabilityDelete,
@@ -49,10 +50,13 @@ import {
   availabilityPatch,
   slotQuery,
   bookingInput,
+  bookingOptionsQuery,
+  bookingOptionsOutput,
   cancellationInput,
   completionInput,
   meetingInput,
   lessonQuery,
+  lessonDetailOutput,
   rescheduleInput,
   seriesPreviewInput,
   seriesBookInput,
@@ -74,6 +78,13 @@ export class SchedulingController {
     @Optional() @Inject(ThrottleStore) store: ThrottleStore = new MemoryThrottleStore(),
   ) {
     this.bookingRequests = new Throttle(store, 10, 60_000);
+  }
+  @Get('scheduling/limits')
+  @ApiOutput(
+    z.object({ min_availability_ms: z.number().int(), max_range_ms: z.number().int() }).strict(),
+  )
+  limits() {
+    return { min_availability_ms: LESSON_MS, max_range_ms: MAX_ADVANCE_MS };
   }
   @Get('teacher-availabilities')
   @ApiQueryInput(availabilityQuery)
@@ -115,6 +126,16 @@ export class SchedulingController {
   ) {
     return this.availabilities.slots(actorFrom(r), parse(slotQuery, q));
   }
+  @Get('enrollments/:id/booking-options')
+  @ApiQueryInput(bookingOptionsQuery)
+  @ApiOutput(bookingOptionsOutput)
+  bookingOptions(@Req() r: AuthRequest, @Param('id') raw: string, @Query() query: unknown) {
+    return this.booking.options(
+      actorFrom(r),
+      parse(id, raw),
+      parse(bookingOptionsQuery, query).teacher_id,
+    );
+  }
   @Post('lessons')
   @Idempotent()
   @ApiInput(bookingInput)
@@ -138,7 +159,7 @@ export class SchedulingController {
   ) {
     return this.lessons.list(actorFrom(r), parse(lessonQuery, q));
   }
-  @Get('lessons/:id') @ApiOutput(lessonOutput) detail(
+  @Get('lessons/:id') @ApiOutput(lessonDetailOutput) detail(
     @Req() r: AuthRequest,
     @Param('id') raw: string,
   ) {

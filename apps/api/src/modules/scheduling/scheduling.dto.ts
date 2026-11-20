@@ -1,5 +1,41 @@
 import { z } from 'zod';
 import { id, instant, pageInput, text, version } from '../../bootstrap/input';
+import { creditsOutput, lessonOutput } from '../../bootstrap/output-schemas';
+import { SERIES_MIN_WEEKS, SERIES_MAX_WEEKS } from './scheduling.policy';
+
+export const bookingOptionsQuery = z.object({ teacher_id: id }).strict();
+export const bookingOptionsOutput = z
+  .object({
+    earliest_slot: instant,
+    latest_slot: instant,
+    credits: creditsOutput,
+    lesson_kind: z.enum(['regular', 'diagnostic']).nullable(),
+    single_block: z.string().nullable(),
+    series_block: z.string().nullable(),
+    min_weeks: z.number().int(),
+    max_weeks: z.number().int(),
+    default_weeks: z.number().int(),
+    week_options: z.array(z.number().int()),
+  })
+  .strict();
+
+export const lessonDetailOutput = lessonOutput
+  .extend({
+    actions: z
+      .object({
+        cancellation: z.enum(['release', 'consume']).nullable(),
+        can_reschedule: z.boolean(),
+        reschedule_block: z.string().nullable(),
+        reschedule_limit: z.number().int().nullable(),
+        reschedule_notice_hours: z.number().nullable(),
+        reschedule_teacher_id: id.nullable(),
+        can_edit_meeting: z.boolean(),
+        earliest_slot: instant,
+        latest_slot: instant,
+      })
+      .strict(),
+  })
+  .strict();
 export const availabilityInput = z
   .object({ teacher_id: id, starts_at: instant, ends_at: instant })
   .strict();
@@ -40,18 +76,22 @@ export const seriesPreviewInput = z
     enrollment_id: id,
     teacher_id: id,
     anchor_starts_at: instant,
-    weeks: z.number().int().min(2).max(4).default(4),
+    weeks: z.number().int().min(SERIES_MIN_WEEKS).max(SERIES_MAX_WEEKS).default(SERIES_MAX_WEEKS),
   })
   .strict();
 export const seriesItemInput = z
-  .object({ week_index: z.number().int().min(1).max(4), availability_id: id, starts_at: instant })
+  .object({
+    week_index: z.number().int().min(1).max(SERIES_MAX_WEEKS),
+    availability_id: id,
+    starts_at: instant,
+  })
   .strict();
 export const seriesBookInput = z
   .object({
     enrollment_id: id,
     teacher_id: id,
     anchor_starts_at: instant,
-    weeks_requested: z.number().int().min(2).max(4),
-    items: z.array(seriesItemInput).min(2).max(4),
+    weeks_requested: z.number().int().min(SERIES_MIN_WEEKS).max(SERIES_MAX_WEEKS),
+    items: z.array(seriesItemInput).min(SERIES_MIN_WEEKS).max(SERIES_MAX_WEEKS),
   })
   .strict();

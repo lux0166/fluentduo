@@ -1,23 +1,91 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { z } from 'zod';
 import { Database } from '../../shared/database/database';
+import { Clock } from '../../shared/clock/clock';
 import { Pagination } from '../../shared/database/pagination';
 import type { Actor } from '../../shared/authorization/actor';
 import { isAdmin } from '../../shared/authorization/actor';
 import { AppError } from '../../shared/errors/app-error';
-import { LESSON_COLUMNS, lessonFor } from './scheduling.public';
+import { LessonRepository } from './lesson.repository';
+import { canManageLesson, LESSON_COLUMNS, lessonFor } from './scheduling.public';
 import type { Lesson } from './scheduling.public';
 import type { lessonQuery } from './scheduling.dto';
-import { MAX_ADVANCE_MS } from './scheduling.policy';
+import {
+  bookingWindow,
+  cancellationKind,
+  checkRescheduleAllowed,
+  HOUR_MS,
+  MAX_ADVANCE_MS,
+  MAX_STUDENT_RESCHEDULES,
+  RESCHEDULE_NOTICE_MS,
+} from './scheduling.policy';
 
 @Injectable()
 export class LessonQueryService {
   constructor(
     @Inject(Database) private readonly db: Database,
     @Inject(Pagination) private readonly pages: Pagination,
+    @Inject(Clock) private readonly clock: Clock,
+    @Inject(LessonRepository) private readonly lessons: LessonRepository,
   ) {}
-  detail(actor: Actor, id: string) {
-    return lessonFor(this.db, actor, id);
+  async detail(actor: Actor, id: string) {
+    return this.db.transaction(async (tx) => {
+      await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+      const lesson = await lessonFor(tx, actor, id);
+      const now = this.clock.now();
+      const staff = canManageLesson(actor, lesson);
+      const student = actor.roles.includes('student') && actor.id === lesson.student_id;
+      const scheduled = lesson.status === 'scheduled';
+      const enrollment = (
+        await tx.query<{ status: string; mentor_id: string }>(
+          'SELECT status,mentor_id FROM enrollments WHERE id=$1',
+          [lesson.enrollment_id],
+        )
+      ).rows[0];
+      let cancelMode: 'release' | 'consume' | null = null;
+      let rescheduleBlock: string | null = null;
+      if (scheduled && (staff || student)) {
+        try {
+          cancelMode = cancellationKind(!staff, new Date(lesson.starts_at), now, true);
+        } catch (error) {
+          if (!(error instanceof AppError)) throw error;
+        }
+        if (
+          enrollment?.status !== 'active' ||
+          !(await this.lessons.activeUserWithRole(tx, lesson.student_id, 'student'))
+        )
+          rescheduleBlock = 'INVALID_STATE';
+        else {
+          try {
+            checkRescheduleAllowed({
+              isStaff: staff,
+              oldStartsAt: new Date(lesson.starts_at),
+              now,
+              rescheduleCount: lesson.reschedule_count,
+            });
+          } catch (error) {
+            if (!(error instanceof AppError)) throw error;
+            rescheduleBlock = error.code;
+          }
+        }
+      }
+      const window = bookingWindow(now);
+      return {
+        ...lesson,
+        actions: {
+          cancellation: cancelMode,
+          can_reschedule: scheduled && (staff || student) && rescheduleBlock === null,
+          reschedule_block: rescheduleBlock,
+          reschedule_limit: staff ? null : MAX_STUDENT_RESCHEDULES,
+          reschedule_notice_hours: staff ? null : RESCHEDULE_NOTICE_MS / HOUR_MS,
+          reschedule_teacher_id:
+            lesson.lesson_kind === 'diagnostic' ? (enrollment?.mentor_id ?? null) : null,
+          can_edit_meeting: staff && scheduled,
+          earliest_slot: window.earliest.toISOString(),
+          latest_slot: window.latest.toISOString(),
+        },
+      };
+    });
   }
   async list(actor: Actor, input: z.infer<typeof lessonQuery>) {
     const start = new Date(input.from),

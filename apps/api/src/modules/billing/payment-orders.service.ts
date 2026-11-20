@@ -16,7 +16,13 @@ import type {
   paymentOrderOutput,
   paymentOrderQuery,
 } from './billing.dto';
-import { buildVietQrPayload, computeOrderAmountVnd } from './payment.policy';
+import {
+  buildVietQrPayload,
+  computeOrderAmountVnd,
+  DEFAULT_PAYMENT_ORDER_UNITS,
+  MAX_PAYMENT_ORDER_UNITS,
+  MIN_PAYMENT_ORDER_UNITS,
+} from './payment.policy';
 import { PaymentOrdersRepository } from './payment-orders.repository';
 import type { PaymentOrderRow } from './payment-orders.repository';
 
@@ -25,6 +31,7 @@ export type PaymentOrderDto = z.infer<typeof paymentOrderOutput>;
 export function toPaymentOrderDto(row: PaymentOrderRow): PaymentOrderDto {
   return {
     ...row,
+    can_cancel: row.status === 'pending',
     qr_payload: buildVietQrPayload({
       bankBin: row.bank_bin,
       accountNumber: row.account_number,
@@ -45,6 +52,34 @@ export class PaymentOrdersService {
     @Inject(AppConfig) private readonly config: AppConfig,
     @Inject(PaymentOrdersRepository) private readonly repo: PaymentOrdersRepository,
   ) {}
+
+  async quote(actor: Actor, enrollmentId: string, units?: number) {
+    requireRole(actor, 'admin', 'student');
+    const enrollment = await enrollmentFor(this.db, actor, enrollmentId, 'billing');
+    const creditUnits =
+      units ?? Math.min(DEFAULT_PAYMENT_ORDER_UNITS, enrollment.package_units_snapshot);
+    const limits = {
+      credit_units: creditUnits,
+      min_credit_units: MIN_PAYMENT_ORDER_UNITS,
+      max_credit_units: MAX_PAYMENT_ORDER_UNITS,
+    };
+    try {
+      if (enrollment.status === 'closed') throw new AppError(409, 'ENROLLMENT_CLOSED');
+      return {
+        ...limits,
+        available: true,
+        blocked_code: null,
+        amount_vnd: computeOrderAmountVnd(
+          enrollment.agreed_price_vnd,
+          enrollment.package_units_snapshot,
+          creditUnits,
+        ),
+      };
+    } catch (error) {
+      if (!(error instanceof AppError)) throw error;
+      return { ...limits, available: false, blocked_code: error.code, amount_vnd: null };
+    }
+  }
 
   create(actor: Actor, input: z.infer<typeof paymentOrderInput>, key: unknown) {
     requireRole(actor, 'admin', 'student');

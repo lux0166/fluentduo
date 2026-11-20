@@ -10,6 +10,24 @@ export const SERIES_MIN_WEEKS = 2;
 export const SERIES_MAX_WEEKS = 4;
 export const WEEK_MS = 7 * 24 * HOUR_MS;
 const VIETNAM_OFFSET_MS = 7 * HOUR_MS;
+export function bookingWindow(now: Date) {
+  return {
+    earliest: new Date(now.getTime() + MIN_ADVANCE_MS),
+    latest: new Date(now.getTime() + MAX_ADVANCE_MS),
+  };
+}
+
+export function weeklyBookingOptions() {
+  return {
+    min_weeks: SERIES_MIN_WEEKS,
+    max_weeks: SERIES_MAX_WEEKS,
+    default_weeks: SERIES_MAX_WEEKS,
+    week_options: Array.from(
+      { length: SERIES_MAX_WEEKS - SERIES_MIN_WEEKS + 1 },
+      (_, index) => SERIES_MIN_WEEKS + index,
+    ),
+  };
+}
 export function checkBookingTime(start: Date, now: Date): void {
   const delta = start.getTime() - now.getTime();
   if (delta < MIN_ADVANCE_MS || delta > MAX_ADVANCE_MS)

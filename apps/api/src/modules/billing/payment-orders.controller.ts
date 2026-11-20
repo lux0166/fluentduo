@@ -23,6 +23,8 @@ import {
   paymentOrderInput,
   paymentOrderOutput,
   paymentOrderQuery,
+  paymentOrderQuoteQuery,
+  paymentOrderQuoteOutput,
 } from './billing.dto';
 import { PaymentOrdersService } from './payment-orders.service';
 
@@ -31,6 +33,17 @@ import { PaymentOrdersService } from './payment-orders.service';
 @Controller()
 export class PaymentOrdersController {
   constructor(@Inject(PaymentOrdersService) private readonly service: PaymentOrdersService) {}
+
+  @Get('enrollments/:id/payment-order-quote')
+  @ApiQueryInput(paymentOrderQuoteQuery)
+  @ApiOutput(paymentOrderQuoteOutput)
+  quote(@Req() req: AuthRequest, @Param('id') rawId: string, @Query() query: unknown) {
+    return this.service.quote(
+      actorFrom(req),
+      parse(id, rawId),
+      parse(paymentOrderQuoteQuery, query).credit_units,
+    );
+  }
 
   @Post('payment-orders')
   @Idempotent()
