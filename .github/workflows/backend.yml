@@ -53,11 +53,14 @@ jobs:
         run: |
           if [ ! -x /usr/lib/postgresql/17/bin/pg_dump ]; then
             sudo install -d /usr/share/postgresql-common/pgdg
-            sudo curl --fail --silent --show-error --location https://www.postgresql.org/media/keys/ACCC4CF8.asc -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc
+            sudo curl --fail --silent --show-error --location --connect-timeout 20 --max-time 60 --retry 5 --retry-all-errors --retry-delay 2 https://www.postgresql.org/media/keys/ACCC4CF8.asc -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc
             . /etc/os-release
             printf '%s\n' "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list > /dev/null
-            sudo apt-get update
-            sudo apt-get install -y postgresql-client-17
+            for attempt in 1 2 3 4 5; do
+              sudo apt-get update && sudo apt-get install -y postgresql-client-17 && break
+              if [ "$attempt" -eq 5 ]; then exit 1; fi
+              sleep $((attempt * 2))
+            done
           fi
           echo "PG_BIN=/usr/lib/postgresql/17/bin" >> "$GITHUB_ENV"
       - run: npm run format:check
