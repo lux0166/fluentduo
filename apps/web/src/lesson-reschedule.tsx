@@ -1,0 +1,226 @@
+import { useState } from 'react';
+import { request, useAction, useLoad } from './api';
+import type { Input, Lesson, Output, Slot } from './api';
+import { WeekDayGrid } from './booking-calendar';
+import { errorCode, errorMessage } from './copy';
+import { dateKey, midnight, shiftDay, timeLabel, weekStart } from './dates';
+import { loadTeachers } from './enrollments';
+import { Empty, Field, LoadState, Modal, Notice, WeekControls } from './ui';
+import './scheduling.css';
+
+type RescheduledResult = Output<'/api/v1/lessons/{id}/reschedules', 'post', 201>;
+
+export function RescheduleModal({
+  lesson,
+  onClose,
+  onOutdated,
+  onRescheduled,
+}: {
+  lesson: Lesson;
+  onClose: () => void;
+  onOutdated?: () => void;
+  onRescheduled: (next: RescheduledResult) => void;
+}) {
+  const today = dateKey(lesson.actions?.earliest_slot);
+  const limit = dateKey(lesson.actions?.latest_slot);
+  const fixedTeacher = lesson.actions?.reschedule_teacher_id;
+  const lessonDay = dateKey(lesson.starts_at);
+  const initialDay = lessonDay >= today && lessonDay <= limit ? lessonDay : today;
+  const [teacherId, setTeacherId] = useState(fixedTeacher ?? lesson.teacher_id);
+  const [start, setStart] = useState(() => weekStart(initialDay));
+  const [day, setDay] = useState(initialDay);
+  const [selectedSlot, setSelectedSlot] = useState<Slot>();
+  const [reason, setReason] = useState('');
+  const action = useAction();
+  const teachers = useLoad('reschedule-teachers:' + lesson.id, loadTeachers);
+  const slots = useLoad(
+    'reschedule-slots:' + lesson.id + ':' + teacherId + ':' + start,
+    (signal) => {
+      const search = new URLSearchParams({
+        teacher_id: teacherId,
+        from: midnight(start),
+        to: midnight(shiftDay(start, 7)),
+      });
+      return request<Slot[]>('/lesson-slots?' + search.toString(), { signal });
+    },
+  );
+  const activeTeacher =
+    teachers.result.state === 'ready'
+      ? teachers.result.data.find((row) => row.id === teacherId)
+      : undefined;
+
+  return (
+    <Modal title="Đổi giờ học" busy={action.busy} close={onClose}>
+      <p className="muted">Số buổi đã giữ chỗ sẽ được cập nhật theo lịch mới.</p>
+      {teachers.result.state !== 'ready' ? (
+        <LoadState
+          {...(teachers.result.state === 'error' && {
+            message: teachers.result.message,
+            retry: teachers.reload,
+          })}
+        />
+      ) : (
+        <Field
+          id="reschedule-teacher"
+          label="Giáo viên mới"
+          help={
+            fixedTeacher
+              ? 'Buổi đánh giá đầu vào phải đặt với giáo viên phụ trách lộ trình.'
+              : undefined
+          }
+        >
+          <select
+            id="reschedule-teacher"
+            value={teacherId}
+            disabled={Boolean(fixedTeacher) || action.busy}
+            onChange={(event) => {
+              setSelectedSlot(undefined);
+              action.clearError();
+              setTeacherId(event.target.value);
+            }}
+          >
+            {!activeTeacher && (
+              <option value={teacherId} disabled>
+                Giáo viên hiện tại
+              </option>
+            )}
+            {teachers.result.data
+              .filter((row) => row.id !== lesson.student_id)
+              .map((row) => (
+                <option key={row.id} value={row.id}>
+                  {row.display_name}
+                </option>
+              ))}
+          </select>
+        </Field>
+      )}
+      <div className="reschedule-calendar">
+        <div className="panel-heading">
+          <strong>Chọn ngày mới</strong>
+          <WeekControls
+            start={start}
+            change={(next) => {
+              setSelectedSlot(undefined);
+              setStart(next);
+              setDay(next < today ? today : next);
+            }}
+            previousDisabled={start <= weekStart(today)}
+            nextDisabled={shiftDay(start, 7) > limit}
+          />
+        </div>
+        <WeekDayGrid
+          start={start}
+          day={day}
+          today={today}
+          limit={limit}
+          onSelect={(nextDay) => {
+            setSelectedSlot(undefined);
+            setDay(nextDay);
+          }}
+        />
+        {slots.result.state !== 'ready' ? (
+          <LoadState
+            {...(slots.result.state === 'error' && {
+              message: slots.result.message,
+              retry: slots.reload,
+            })}
+          />
+        ) : slots.result.data.some((time) => dateKey(time.starts_at) === day) ? (
+          <div className="time-grid" role="group" aria-label="Khung giờ đổi lịch">
+            {slots.result.data
+              .filter((time) => dateKey(time.starts_at) === day)
+              .map((time) => {
+                const chosen =
+                  selectedSlot?.availability_id === time.availability_id &&
+                  selectedSlot.starts_at === time.starts_at;
+                return (
+                  <button
+                    key={time.availability_id + time.starts_at}
+                    type="button"
+                    className={chosen ? 'button primary' : 'button secondary'}
+                    aria-pressed={chosen}
+                    onClick={() => {
+                      action.clearError();
+                      setSelectedSlot(time);
+                    }}
+                  >
+                    {timeLabel(time.starts_at)}
+                  </button>
+                );
+              })}
+          </div>
+        ) : (
+          <Empty>Ngày này chưa có khung giờ trống để đổi lịch.</Empty>
+        )}
+      </div>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!selectedSlot) return;
+          void action.run(
+            async () => {
+              const body: Input<'/api/v1/lessons/{id}/reschedules'> = {
+                availability_id: selectedSlot.availability_id,
+                starts_at: selectedSlot.starts_at,
+                version: lesson.version,
+                reason: reason.trim(),
+              };
+              const next = await action.send<RescheduledResult>(
+                '/lessons/' + lesson.id + '/reschedules',
+                { method: 'POST', body },
+                true,
+              );
+              onRescheduled(next);
+            },
+            (error) => {
+              const code = errorCode(error);
+              if (onOutdated && ['VERSION_CONFLICT', 'INVALID_STATE'].includes(code)) {
+                onOutdated();
+                return '';
+              }
+              if (
+                [
+                  'SLOT_CONFLICT',
+                  'OUTSIDE_AVAILABILITY',
+                  'INVALID_BOOKING_TIME',
+                  'TEACHER_UNAVAILABLE',
+                ].includes(code)
+              ) {
+                setSelectedSlot(undefined);
+                slots.reload();
+              }
+              return errorMessage(error);
+            },
+          );
+        }}
+      >
+        <Field id="reschedule-reason" label="Lý do đổi giờ">
+          <textarea
+            id="reschedule-reason"
+            required
+            maxLength={lesson.actions?.reason_max_length}
+            value={reason}
+            onChange={(event) => setReason(event.target.value)}
+          />
+        </Field>
+        {action.error && <Notice error>{action.error}</Notice>}
+        <div className="form-actions">
+          <button
+            type="button"
+            className="button secondary"
+            disabled={action.busy}
+            onClick={onClose}
+          >
+            Giữ lịch cũ
+          </button>
+          <button
+            className="button primary"
+            disabled={action.busy || !selectedSlot || !reason.trim()}
+          >
+            {action.busy ? 'Đang đổi giờ…' : 'Xác nhận đổi giờ'}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}

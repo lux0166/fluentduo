@@ -1,8 +1,8 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useEffectEvent, useMemo, useState } from 'react';
 import { IconCheck, IconCopy, IconQrcode, IconRefresh } from '@tabler/icons-react';
-import { collectPages, useAction, useLoad } from './api';
-import type { Enrollment } from './api';
-import { errorMessage } from './copy';
+import { ApiError, collectPages, request, timeoutSignal, useAction, useLoad } from './api';
+import type { Enrollment, Output } from './api';
+import { errorCode, errorMessage } from './copy';
 import { fullDay, timeLabel } from './dates';
 import { Empty, Field, LoadState, Modal, Notice } from './ui';
 import { bankNameFromBin, billingErrorMessage, formatVnd, generateQrMatrix } from './billing-types';
@@ -15,6 +15,8 @@ const ORDER_STATUS_LABELS: Record<PaymentOrderStatus, string> = {
   expired: 'Hết hạn',
   cancelled: 'Đã hủy',
 };
+const ORDER_POLL_MS = 5_000;
+type OrderQuote = Output<'/api/v1/enrollments/{id}/payment-order-quote'>;
 
 function CopyFieldButton({ value, label }: { value: string; label: string }) {
   const [copied, setCopied] = useState(false);
@@ -80,11 +82,14 @@ export function VietQrSvg({ payload, orderCode }: { payload: string; orderCode: 
 }
 
 export function VietQrCard({ order, onCancel }: { order: PaymentOrder; onCancel?: () => void }) {
+  const pending = order.status === 'pending';
   return (
-    <div className="qr-card" data-testid="vietqr-card">
-      <div className="qr-svg-wrap">
-        <VietQrSvg payload={order.qr_payload} orderCode={order.order_code} />
-      </div>
+    <div className={'qr-card' + (pending ? '' : ' qr-card-summary')} data-testid="vietqr-card">
+      {pending && (
+        <div className="qr-svg-wrap">
+          <VietQrSvg payload={order.qr_payload} orderCode={order.order_code} />
+        </div>
+      )}
       <div className="qr-meta">
         <div className="panel-heading">
           <div>
@@ -92,6 +97,8 @@ export function VietQrCard({ order, onCancel }: { order: PaymentOrder; onCancel?
             <h3>{order.order_code}</h3>
           </div>
           <span
+            aria-live="polite"
+            aria-atomic="true"
             className={
               'pill ' +
               (order.status === 'paid'
@@ -106,50 +113,57 @@ export function VietQrCard({ order, onCancel }: { order: PaymentOrder; onCancel?
         </div>
 
         <dl>
-          <div className="qr-field">
-            <div>
-              <dt>Ngân hàng</dt>
-              <dd className="qr-value">{bankNameFromBin(order.bank_bin)}</dd>
-            </div>
-          </div>
-          <div className="qr-field">
-            <div>
-              <dt>Số tài khoản</dt>
-              <dd className="qr-value">{order.account_number}</dd>
-            </div>
-            <CopyFieldButton value={order.account_number} label="số tài khoản" />
-          </div>
-          <div className="qr-field">
-            <div>
-              <dt>Chủ tài khoản</dt>
-              <dd className="qr-value">{order.account_name}</dd>
-            </div>
-          </div>
+          {pending && (
+            <>
+              <div className="qr-field">
+                <div>
+                  <dt>Ngân hàng</dt>
+                  <dd className="qr-value">{bankNameFromBin(order.bank_bin)}</dd>
+                </div>
+              </div>
+              <div className="qr-field">
+                <div>
+                  <dt>Số tài khoản</dt>
+                  <dd className="qr-value">{order.account_number}</dd>
+                </div>
+                <CopyFieldButton value={order.account_number} label="số tài khoản" />
+              </div>
+              <div className="qr-field">
+                <div>
+                  <dt>Chủ tài khoản</dt>
+                  <dd className="qr-value">{order.account_name}</dd>
+                </div>
+              </div>
+              <div className="qr-field">
+                <div>
+                  <dt>Nội dung chuyển khoản</dt>
+                  <dd className="qr-value">{order.transfer_content}</dd>
+                </div>
+                <CopyFieldButton value={order.transfer_content} label="nội dung chuyển khoản" />
+              </div>
+            </>
+          )}
           <div className="qr-field">
             <div>
               <dt>Số tiền</dt>
               <dd className="qr-value">{formatVnd(order.amount_vnd)}</dd>
             </div>
-            <CopyFieldButton value={String(order.amount_vnd)} label="số tiền" />
+            {pending && <CopyFieldButton value={String(order.amount_vnd)} label="số tiền" />}
           </div>
           <div className="qr-field">
             <div>
-              <dt>Nội dung chuyển khoản</dt>
-              <dd className="qr-value">{order.transfer_content}</dd>
-            </div>
-            <CopyFieldButton value={order.transfer_content} label="nội dung chuyển khoản" />
-          </div>
-          <div className="qr-field">
-            <div>
-              <dt>Số buổi nhận được</dt>
+              <dt>
+                {pending || order.status === 'paid' ? 'Số buổi nhận được' : 'Số buổi của lệnh'}
+              </dt>
               <dd className="qr-value">{order.credit_units} buổi</dd>
             </div>
           </div>
           <div className="qr-field">
             <div>
-              <dt>Hạn thanh toán</dt>
+              <dt>{order.paid_at ? 'Thời điểm thanh toán' : 'Hạn thanh toán'}</dt>
               <dd className="qr-value">
-                {fullDay(order.expires_at)} · {timeLabel(order.expires_at)}
+                {fullDay(order.paid_at ?? order.expires_at)} ·{' '}
+                {timeLabel(order.paid_at ?? order.expires_at)}
               </dd>
             </div>
           </div>
@@ -170,15 +184,21 @@ export function VietQrCard({ order, onCancel }: { order: PaymentOrder; onCancel?
 export function PaymentOrdersPanel({
   enrollment,
   onOrderPaid,
+  onOrdersChanged,
+  role = 'student',
 }: {
   enrollment: Enrollment;
   onOrderPaid?: () => void;
+  onOrdersChanged?: () => void;
+  role?: 'admin' | 'student';
 }) {
-  const [units, setUnits] = useState(Math.min(4, enrollment.package_units_snapshot));
+  const [units, setUnits] = useState<string>();
   const [selectedId, setSelectedId] = useState<string>();
   const [cancelTarget, setCancelTarget] = useState<PaymentOrder>();
   const [cancelReason, setCancelReason] = useState('');
   const [notice, setNotice] = useState('');
+  const [polledOrders, setPolledOrders] = useState<Record<string, PaymentOrder>>({});
+  const [failedPollId, setFailedPollId] = useState<string>();
   const createAction = useAction();
   const cancelAction = useAction();
 
@@ -186,26 +206,94 @@ export function PaymentOrdersPanel({
     collectPages<PaymentOrder>('/payment-orders', { enrollment_id: enrollment.id }, signal),
   );
 
-  const canCreate =
-    enrollment.status !== 'closed' &&
-    enrollment.agreed_price_vnd !== undefined &&
-    enrollment.agreed_price_vnd > 0;
+  const quotePath = '/enrollments/' + enrollment.id + '/payment-order-quote';
+  const defaults = useLoad(quotePath + ':' + enrollment.version, (signal) =>
+    request<OrderQuote>(quotePath, { signal }),
+  );
+  const initialQuote = defaults.result.state === 'ready' ? defaults.result.data : undefined;
+  const quantity = units === undefined ? initialQuote?.credit_units : Number(units);
+  const customQuantity =
+    initialQuote &&
+    quantity !== undefined &&
+    Number.isInteger(quantity) &&
+    quantity >= initialQuote.min_credit_units &&
+    quantity <= initialQuote.max_credit_units &&
+    quantity !== initialQuote.credit_units
+      ? quantity
+      : undefined;
+  const customQuote = useLoad(
+    quotePath + ':' + enrollment.version + ':' + customQuantity,
+    (signal) =>
+      customQuantity === undefined
+        ? Promise.resolve(null)
+        : request<OrderQuote>(quotePath + '?credit_units=' + customQuantity, { signal }),
+  );
+  const quote =
+    quantity === initialQuote?.credit_units
+      ? initialQuote
+      : customQuote.result.state === 'ready'
+        ? customQuote.result.data
+        : undefined;
 
-  const estimatedAmount = useMemo(() => {
-    if (!canCreate || enrollment.agreed_price_vnd === undefined) return 0;
-    return Math.round(
-      (enrollment.agreed_price_vnd * Math.max(1, units)) / enrollment.package_units_snapshot,
-    );
-  }, [canCreate, enrollment.agreed_price_vnd, enrollment.package_units_snapshot, units]);
-
-  const orders = result.state === 'ready' ? result.data : [];
+  const orders =
+    result.state === 'ready'
+      ? result.data.map((order) => {
+          const latest = polledOrders[order.id];
+          return latest && latest.version >= order.version ? latest : order;
+        })
+      : [];
   const activeOrder =
     orders.find((order) => order.id === selectedId) ??
     orders.find((order) => order.status === 'pending') ??
     orders[0];
+  const canCancelTarget = orders.some(
+    ({ id, can_cancel }) => id === cancelTarget?.id && can_cancel,
+  );
+  const pendingId = activeOrder?.status === 'pending' ? activeOrder.id : undefined;
+  const applyOrderStatus = useEffectEvent((order: PaymentOrder) => {
+    setPolledOrders((previous) => ({ ...previous, [order.id]: order }));
+    setSelectedId(order.id);
+    if (order.status === 'paid') onOrderPaid?.();
+  });
+
+  useEffect(() => {
+    if (!pendingId) return;
+    const controller = new AbortController();
+    let timer: number;
+    let delay = ORDER_POLL_MS;
+
+    async function checkStatus() {
+      if (!document.hidden) {
+        try {
+          const order = await request<PaymentOrder>('/payment-orders/' + pendingId, {
+            signal: AbortSignal.any([controller.signal, timeoutSignal()]),
+          });
+          if (controller.signal.aborted) return;
+          setFailedPollId(undefined);
+          if (order.status !== 'pending') {
+            applyOrderStatus(order);
+            return;
+          }
+          delay = ORDER_POLL_MS;
+        } catch {
+          if (controller.signal.aborted) return;
+          setFailedPollId(pendingId);
+          delay = Math.min(delay * 2, 30_000);
+        }
+      }
+      timer = window.setTimeout(() => void checkStatus(), delay);
+    }
+
+    timer = window.setTimeout(() => void checkStatus(), delay);
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  }, [pendingId]);
 
   function handleCreate(event: React.FormEvent) {
     event.preventDefault();
+    if (!quote?.available) return;
     setNotice('');
     void createAction.run(
       async () => {
@@ -213,12 +301,13 @@ export function PaymentOrdersPanel({
           '/payment-orders',
           {
             method: 'POST',
-            body: { enrollment_id: enrollment.id, credit_units: units },
+            body: { enrollment_id: enrollment.id, credit_units: quote.credit_units },
           },
           true,
         );
         setSelectedId(created.id);
         setNotice(`Đã tạo mã VietQR cho lệnh ${created.order_code}.`);
+        onOrdersChanged?.();
         reload();
       },
       (caught) => billingErrorMessage(caught, errorMessage),
@@ -227,7 +316,7 @@ export function PaymentOrdersPanel({
 
   function handleCancelSubmit(event: React.FormEvent) {
     event.preventDefault();
-    if (!cancelTarget) return;
+    if (!cancelTarget || !canCancelTarget) return;
     void cancelAction.run(
       async () => {
         await cancelAction.send(
@@ -241,19 +330,30 @@ export function PaymentOrdersPanel({
         setCancelTarget(undefined);
         setCancelReason('');
         setNotice('Đã hủy lệnh thanh toán.');
+        onOrdersChanged?.();
         reload();
       },
-      (caught) => billingErrorMessage(caught, errorMessage),
+      (caught) => {
+        if (['VERSION_CONFLICT', 'INVALID_STATE'].includes(errorCode(caught))) reload();
+        return billingErrorMessage(caught, errorMessage);
+      },
     );
   }
 
   return (
-    <section className="panel billing-stack" aria-label="Học phí và mã VietQR">
+    <section
+      className="panel billing-stack"
+      aria-label={role === 'admin' ? 'Lệnh thanh toán VietQR' : 'Học phí và mã VietQR'}
+    >
       <div className="panel-heading">
         <div>
           <p className="eyebrow">Thanh toán chuyển khoản</p>
-          <h2>Học phí &amp; VietQR</h2>
-          <p>Quét mã VietQR hoặc chuyển khoản đúng nội dung để hệ thống tự động cộng buổi học.</p>
+          <h2>{role === 'admin' ? 'Lệnh thanh toán VietQR' : 'Học phí & VietQR'}</h2>
+          <p>
+            {role === 'admin'
+              ? 'Theo dõi lệnh chuyển khoản của hồ sơ học này.'
+              : 'Quét mã VietQR hoặc chuyển khoản đúng nội dung để hệ thống tự động cộng buổi học.'}
+          </p>
         </div>
         <button
           type="button"
@@ -271,26 +371,37 @@ export function PaymentOrdersPanel({
       {notice && <Notice>{notice}</Notice>}
       {createAction.error && <Notice error>{createAction.error}</Notice>}
 
-      {canCreate ? (
+      {defaults.result.state !== 'ready' ? (
+        <LoadState
+          {...(defaults.result.state === 'error' && {
+            message: defaults.result.message,
+            retry: defaults.reload,
+          })}
+        />
+      ) : defaults.result.data.can_choose_credit_units ? (
         <form className="form-grid" onSubmit={handleCreate}>
           <Field
             id={`qr-units-${enrollment.id}`}
-            label="Số buổi muốn mua"
-            help={`Tạm tính: ${formatVnd(estimatedAmount)} (giá chính xác được tính trên máy chủ).`}
+            label={role === 'admin' ? 'Số buổi học viên muốn mua' : 'Số buổi muốn mua'}
+            help={quote?.amount_vnd != null ? 'Tạm tính ' + formatVnd(quote.amount_vnd) : undefined}
           >
             <input
               id={`qr-units-${enrollment.id}`}
               type="number"
-              min={1}
-              max={1000}
+              min={defaults.result.data.min_credit_units}
+              max={defaults.result.data.max_credit_units}
               step={1}
-              value={units}
-              onChange={(event) => setUnits(Math.max(1, Number(event.target.value) || 1))}
+              value={units ?? String(defaults.result.data.credit_units)}
+              onChange={(event) => setUnits(event.target.value)}
               required
             />
           </Field>
           <div className="form-actions">
-            <button type="submit" className="button primary" disabled={createAction.busy}>
+            <button
+              type="submit"
+              className="button primary"
+              disabled={createAction.busy || !quote?.available}
+            >
               <IconQrcode size={18} aria-hidden="true" />
               <span>{createAction.busy ? 'Đang tạo mã…' : 'Tạo mã VietQR thanh toán'}</span>
             </button>
@@ -298,9 +409,19 @@ export function PaymentOrdersPanel({
         </form>
       ) : (
         <Notice error>
-          {enrollment.status === 'closed'
-            ? 'Hồ sơ học đã kết thúc nên không thể tạo mã thanh toán mới.'
-            : 'Hồ sơ chưa có mức học phí hợp lệ để tạo mã VietQR.'}
+          {billingErrorMessage(
+            new ApiError(defaults.result.data.blocked_code ?? 'REQUEST_FAILED', 409),
+            errorMessage,
+          )}
+        </Notice>
+      )}
+
+      {customQuantity !== undefined && customQuote.result.state === 'error' && (
+        <LoadState message={customQuote.result.message} retry={customQuote.reload} />
+      )}
+      {initialQuote?.can_choose_credit_units && quote?.blocked_code && (
+        <Notice error>
+          {billingErrorMessage(new ApiError(quote.blocked_code, 422), errorMessage)}
         </Notice>
       )}
 
@@ -311,16 +432,25 @@ export function PaymentOrdersPanel({
       ) : (
         <div className="billing-stack">
           {activeOrder && (
-            <VietQrCard
-              order={activeOrder}
-              {...(activeOrder.status === 'pending' && {
-                onCancel: () => {
-                  cancelAction.clearError();
-                  setCancelReason('');
-                  setCancelTarget(activeOrder);
-                },
-              })}
-            />
+            <>
+              {pendingId && (
+                <p className="muted" role="status">
+                  {failedPollId === pendingId
+                    ? 'Chưa thể kiểm tra trạng thái. Hệ thống sẽ thử lại. Bạn cũng có thể bấm Làm mới.'
+                    : 'Trạng thái tự cập nhật trong khi bạn mở trang này.'}
+                </p>
+              )}
+              <VietQrCard
+                order={activeOrder}
+                {...(activeOrder.can_cancel && {
+                  onCancel: () => {
+                    cancelAction.clearError();
+                    setCancelReason('');
+                    setCancelTarget(activeOrder);
+                  },
+                })}
+              />
+            </>
           )}
 
           <div>
@@ -353,7 +483,7 @@ export function PaymentOrdersPanel({
                   className="button secondary"
                   onClick={() => setSelectedId(order.id)}
                 >
-                  Xem mã
+                  {order.status === 'pending' ? 'Xem mã' : 'Xem chi tiết'}
                 </button>
               </div>
             ))}
@@ -382,6 +512,11 @@ export function PaymentOrdersPanel({
                 onChange={(event) => setCancelReason(event.target.value)}
               />
             </Field>
+            {!canCancelTarget && result.state === 'ready' && (
+              <Notice error>
+                Lệnh đã thay đổi trạng thái. Kiểm tra chi tiết lệnh trước khi tiếp tục.
+              </Notice>
+            )}
             {cancelAction.error && <Notice error>{cancelAction.error}</Notice>}
             <div className="form-actions">
               <button
@@ -395,7 +530,7 @@ export function PaymentOrdersPanel({
               <button
                 type="submit"
                 className="button destructive"
-                disabled={cancelAction.busy || !cancelReason.trim()}
+                disabled={cancelAction.busy || !cancelReason.trim() || !canCancelTarget}
               >
                 {cancelAction.busy ? 'Đang hủy…' : 'Xác nhận hủy lệnh'}
               </button>

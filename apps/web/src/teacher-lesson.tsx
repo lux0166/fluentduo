@@ -10,6 +10,7 @@ import { CompletionForm } from './lesson-completion';
 import { LessonNotes } from './lesson-notes';
 import { ActivityGoals } from './activity-goals';
 import { TeachingContext } from './teaching-context';
+import { StaffLessonScheduleActions } from './staff-lesson-schedule';
 import {
   Heading,
   keepFocusedControlVisible,
@@ -129,7 +130,7 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
                     Chưa có liên kết phòng học. Thêm liên kết để học viên tham gia.
                   </p>
                 )}
-                {canTeach && (
+                {lesson.actions?.can_edit_meeting && (
                   <button
                     id="lesson-meeting-edit"
                     disabled={refresh.busy}
@@ -155,6 +156,16 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
           </div>
         )}
       </section>
+      {canTeach && (
+        <StaffLessonScheduleActions
+          lesson={lesson}
+          role="teacher"
+          actorId={user.id}
+          disabled={refresh.busy}
+          onChanged={setUpdated}
+          refresh={refreshLesson}
+        />
+      )}
       <LessonAgendaPanel lesson={lesson} revision={lesson.version} />
       <ActivityGoals
         kind="lesson"
@@ -261,6 +272,7 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
             setUpdated(row);
             setMessage(confirmation);
             setMeeting(false);
+            refreshLesson();
           }}
         />
       )}

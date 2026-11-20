@@ -20,6 +20,9 @@ export function LearningLinks({ role, enrollment }: { role: Role; enrollment: En
           ]
         : [
             ['/admin/ho-so', 'Hồ sơ học'],
+            ['/admin/danh-gia', 'Đánh giá'],
+            ['/admin/lo-trinh', 'Lộ trình'],
+            ['/admin/bai-tap', 'Bài tập'],
             ['/admin/tien-bo', 'Tiến bộ'],
             ['/admin/lich-su', 'Nhật ký thay đổi'],
           ];

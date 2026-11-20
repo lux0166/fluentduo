@@ -1,14 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, Route, Routes, useLocation } from 'react-router';
 import { IconArrowRight, IconReceipt, IconUser } from '@tabler/icons-react';
-import {
-  collectPages,
-  readStudentProfile,
-  request,
-  timeoutSignal,
-  useAction,
-  useLoad,
-} from './api';
+import { collectPages, readStudentProfile, request, useAction, useLoad } from './api';
 import type { Enrollment, Input, Output, Payment } from './api';
 import { copy, errorCode, errorMessage } from './copy';
 import { fullDay } from './dates';
@@ -24,9 +17,23 @@ import { LearningLinks } from './learning-links';
 import { LearningHistory } from './learning-history';
 import { AccountsEntry } from './accounts-entry';
 import { AdminDashboard } from './admin-dashboard';
+import { AdminAudit } from './admin-audit';
+import { AdminAcademics, AdminAssignmentDetail } from './admin-academics';
+import { AdminAiJobDetail, AdminAiJobs } from './admin-ai-jobs';
+import {
+  AdminAvailability,
+  AdminLesson,
+  AdminSchedule,
+  AdminScheduleBooking,
+} from './admin-schedule';
+import { AdminAiConsent } from './ai-consent';
 import type { AccountsProps } from './accounts-data';
 import { WebhookInboxPanel } from './billing-inbox';
+import { PaymentOrdersPanel } from './billing-orders';
 import { RefundsPanel } from './billing-refunds';
+import { CreditLedger } from './credit-ledger';
+import { AdminBillingQueue } from './billing-records';
+import { RubricDirectory } from './rubric-directory';
 
 const formatMoney = new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' });
 const paymentStatus: Record<Payment['status'], string> = {
@@ -100,6 +107,7 @@ function AdminFile({
           <Balance credits={result.data.credits} />
         </div>
       )}
+      <AdminAiConsent enrollment={enrollment} />
       <EnrollmentManagement enrollment={enrollment} updated={updated} />
       <StudentProfile key={enrollment.student_id} studentId={enrollment.student_id} />
     </>
@@ -207,15 +215,26 @@ function PaymentForm({
 }
 
 function Payments({ enrollment }: { enrollment: Enrollment }) {
+  const { hash, key } = useLocation();
+  const scrolledTo = useRef('');
   const [record, setRecord] = useState(false);
-  const [confirm, setConfirm] = useState<Payment>();
+  const [target, setTarget] = useState<{ payment: Payment; kind: 'confirm' | 'void' }>();
   const [reason, setReason] = useState('');
   const [message, setMessage] = useState('');
+  const [conflict, setConflict] = useState('');
   const [inboxSync, setInboxSync] = useState(0);
   const [refundSync, setRefundSync] = useState(0);
   const action = useAction();
-  const conflictController = useRef<AbortController | null>(null);
-  useEffect(() => () => conflictController.current?.abort(), []);
+  const voiding = target?.kind === 'void';
+  const actionTitle = voiding ? 'Hủy giao dịch' : 'Xác nhận thanh toán';
+
+  function openAction(payment: Payment, kind: 'confirm' | 'void') {
+    setReason('');
+    setMessage('');
+    setConflict('');
+    action.clearError();
+    setTarget({ payment, kind });
+  }
   const { result, reload } = useLoad(enrollment.id, async (signal) => {
     const [payments, credits, student] = await Promise.all([
       collectPages<Payment>('/payment-records', { enrollment_id: enrollment.id }, signal),
@@ -227,26 +246,40 @@ function Payments({ enrollment }: { enrollment: Enrollment }) {
     ]);
     return { payments, credits: credits.totals, student };
   });
+  useEffect(() => {
+    if (
+      result.state !== 'ready' ||
+      scrolledTo.current === key ||
+      !['#giao-dich', '#hoan-tien'].includes(hash)
+    )
+      return;
+    scrolledTo.current = key;
+    document.getElementById(hash.slice(1))?.scrollIntoView({ block: 'center' });
+  }, [hash, key, result.state]);
   return (
     <>
       <Heading
         title="Thanh toán"
         description="Ghi nhận giao dịch và theo dõi số buổi của học viên."
         aside={
-          enrollment.status !== 'closed' && (
-            <button className="button primary" onClick={() => setRecord(true)}>
-              Ghi nhận thanh toán
-              <IconArrowRight size={18} aria-hidden="true" />
-            </button>
-          )
+          <div className="form-actions">
+            <TextLink to="/admin/thanh-toan/cho-xu-ly">Học phí cần xử lý</TextLink>
+            {enrollment.can_record_payment && (
+              <button className="button primary" onClick={() => setRecord(true)}>
+                Ghi nhận thanh toán
+                <IconArrowRight size={18} aria-hidden="true" />
+              </button>
+            )}
+          </div>
         }
       />
       {message && <Notice>{message}</Notice>}
+      {conflict && <Notice error>{conflict}</Notice>}
       {result.state !== 'ready' ? (
         <LoadState {...(result.state === 'error' && { message: result.message, retry: reload })} />
       ) : (
         <div className="hero-grid payments-grid">
-          <section className="panel">
+          <section className="panel" id="giao-dich">
             <div className="panel-heading">
               <div>
                 <h2>Giao dịch</h2>
@@ -286,17 +319,25 @@ function Payments({ enrollment }: { enrollment: Enrollment }) {
                   >
                     {paymentStatus[payment.status]}
                   </span>
-                  {payment.status === 'pending' && (
-                    <button
-                      className="button secondary"
-                      onClick={() => {
-                        setReason('');
-                        action.clearError();
-                        setConfirm(payment);
-                      }}
-                    >
-                      Xác nhận thanh toán
-                    </button>
+                  {(payment.can_confirm || payment.can_void) && (
+                    <div className="form-actions payment-actions">
+                      {payment.can_confirm && (
+                        <button
+                          className="button secondary"
+                          onClick={() => openAction(payment, 'confirm')}
+                        >
+                          Xác nhận thanh toán
+                        </button>
+                      )}
+                      {payment.can_void && (
+                        <button
+                          className="button secondary"
+                          onClick={() => openAction(payment, 'void')}
+                        >
+                          Hủy giao dịch
+                        </button>
+                      )}
+                    </div>
                   )}
                 </div>
               ))
@@ -317,7 +358,7 @@ function Payments({ enrollment }: { enrollment: Enrollment }) {
           }}
         />
       </div>
-      <div className="section-gap">
+      <div className="section-gap" id="hoan-tien">
         <RefundsPanel
           key={enrollment.id + ':' + refundSync}
           enrollment={enrollment}
@@ -328,6 +369,19 @@ function Payments({ enrollment }: { enrollment: Enrollment }) {
           }}
         />
       </div>
+      <div className="section-gap">
+        <PaymentOrdersPanel
+          enrollment={enrollment}
+          role="admin"
+          onOrdersChanged={() => setInboxSync((n) => n + 1)}
+          onOrderPaid={() => {
+            reload();
+            setRefundSync((n) => n + 1);
+            setInboxSync((n) => n + 1);
+          }}
+        />
+      </div>
+      <CreditLedger enrollmentId={enrollment.id} role="admin" revision={refundSync + inboxSync} />
       {record && (
         <PaymentForm
           enrollment={enrollment}
@@ -340,11 +394,21 @@ function Payments({ enrollment }: { enrollment: Enrollment }) {
           }}
         />
       )}
-      {confirm && (
-        <Modal title="Xác nhận thanh toán" close={() => setConfirm(undefined)} busy={action.busy}>
+      {target && (
+        <Modal
+          title={actionTitle}
+          close={() => setTarget(undefined)}
+          busy={action.busy}
+          initialFocusId="payment-action-reason"
+        >
           <p>
-            Giao dịch {formatMoney.format(confirm.amount_vnd)} sẽ cộng {confirm.credit_units} buổi
-            cho học viên.
+            <strong>{target.payment.reference}</strong> ·{' '}
+            {formatMoney.format(target.payment.amount_vnd)} · {target.payment.credit_units} buổi
+          </p>
+          <p>
+            {voiding
+              ? 'Giao dịch sẽ chuyển sang Đã hủy. Số buổi của học viên giữ nguyên.'
+              : 'Xác nhận sẽ cộng số buổi này vào hồ sơ học viên.'}
           </p>
           <form
             onSubmit={(event) => {
@@ -352,42 +416,39 @@ function Payments({ enrollment }: { enrollment: Enrollment }) {
               void action.run(
                 async () => {
                   const body: Input<'/api/v1/payment-records/{id}/confirmations'> = {
-                    version: confirm.version,
+                    version: target.payment.version,
                     reason: reason.trim(),
                   };
                   await action.send(
-                    '/payment-records/' + confirm.id + '/confirmations',
+                    '/payment-records/' +
+                      target.payment.id +
+                      (voiding ? '/voids' : '/confirmations'),
                     { method: 'POST', body },
                     true,
                   );
-                  setConfirm(undefined);
-                  setMessage(copy.paymentConfirmed);
+                  setTarget(undefined);
+                  setMessage(voiding ? 'Đã hủy giao dịch.' : copy.paymentConfirmed);
                   reload();
                   setRefundSync((n) => n + 1);
                 },
                 (caught) => {
                   if (['VERSION_CONFLICT', 'INVALID_STATE'].includes(errorCode(caught))) {
-                    conflictController.current?.abort();
-                    const controller = new AbortController();
-                    conflictController.current = controller;
-                    void collectPages<Payment>(
-                      '/payment-records',
-                      { enrollment_id: enrollment.id },
-                      AbortSignal.any([controller.signal, timeoutSignal()]),
-                    ).then(
-                      (payments) => setConfirm(payments.find(({ id }) => id === confirm.id)),
-                      () => undefined,
+                    setTarget(undefined);
+                    setConflict(
+                      'Giao dịch đã thay đổi. Kiểm tra trạng thái mới trước khi thử lại.',
                     );
                     reload();
+                    setRefundSync((n) => n + 1);
+                    return '';
                   }
                   return errorMessage(caught);
                 },
               );
             }}
           >
-            <Field id="confirmation-reason" label="Lý do xác nhận">
+            <Field id="payment-action-reason" label={voiding ? 'Lý do hủy' : 'Lý do xác nhận'}>
               <textarea
-                id="confirmation-reason"
+                id="payment-action-reason"
                 value={reason}
                 maxLength={1000}
                 required
@@ -399,16 +460,22 @@ function Payments({ enrollment }: { enrollment: Enrollment }) {
               <button
                 type="button"
                 className="button secondary"
-                onClick={() => setConfirm(undefined)}
+                onClick={() => setTarget(undefined)}
                 disabled={action.busy}
               >
                 Quay lại
               </button>
               <button
-                className="button primary"
-                disabled={action.busy || !reason.trim() || confirm.status !== 'pending'}
+                className={'button ' + (voiding ? 'destructive' : 'primary')}
+                disabled={action.busy || !reason.trim()}
               >
-                {action.busy ? 'Đang xác nhận…' : 'Xác nhận thanh toán'}
+                {action.busy
+                  ? voiding
+                    ? 'Đang hủy…'
+                    : 'Đang xác nhận…'
+                  : voiding
+                    ? 'Xác nhận hủy giao dịch'
+                    : actionTitle}
               </button>
             </div>
           </form>
@@ -459,6 +526,28 @@ export function AdminArea(props: AccountsProps) {
   return (
     <Routes>
       <Route path="tai-khoan" element={<AccountsEntry {...props} />} />
+      <Route path="kiem-toan" element={<AdminAudit />} />
+      <Route
+        path="danh-gia"
+        element={<AdminAcademics key="assessments" view="assessments" actor={props.actor} />}
+      />
+      <Route
+        path="lo-trinh"
+        element={<AdminAcademics key="plans" view="plans" actor={props.actor} />}
+      />
+      <Route
+        path="bai-tap"
+        element={<AdminAcademics key="assignments" view="assignments" actor={props.actor} />}
+      />
+      <Route path="bai-tap/:id" element={<AdminAssignmentDetail />} />
+      <Route path="thang-danh-gia" element={<RubricDirectory role="admin" />} />
+      <Route path="tac-vu-ai" element={<AdminAiJobs />} />
+      <Route path="tac-vu-ai/:id" element={<AdminAiJobDetail />} />
+      <Route path="thanh-toan/cho-xu-ly" element={<AdminBillingQueue />} />
+      <Route path="lich-hoc" element={<AdminSchedule />} />
+      <Route path="lich-hoc/dat" element={<AdminScheduleBooking />} />
+      <Route path="gio-ranh" element={<AdminAvailability />} />
+      <Route path="buoi-hoc/:id" element={<AdminLesson actor={props.actor} />} />
       <Route
         path="lich-su"
         element={

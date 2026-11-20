@@ -42,8 +42,9 @@ export function EnrollmentArea({
 
   const items = enrollments.result.data.map((row) => {
     const saved = updates?.scope === scope ? updates.rows[row.id] : undefined;
-    return saved && saved.version >= row.version ? saved : row;
+    return saved && saved.version >= row.version ? { ...row, ...saved } : row;
   });
+  const staff = !scope.startsWith('student:');
   const selected = params.get('ho-so');
   const current =
     items.find(({ id }) => id === selected) ??
@@ -79,6 +80,7 @@ export function EnrollmentArea({
               )}
               {items.map((item) => (
                 <option key={item.id} value={item.id}>
+                  {staff && (item.student_display_name ?? 'Hồ sơ ' + item.id.slice(-8)) + ' · '}
                   {item.course_title_snapshot}
                 </option>
               ))}

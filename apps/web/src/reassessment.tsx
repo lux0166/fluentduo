@@ -75,7 +75,7 @@ export function ReassessmentCheckpoints({
   enrollmentId: string;
   revision?: string;
   onAssess?: (() => void) | undefined;
-  role: 'teacher' | 'student';
+  role: 'admin' | 'teacher' | 'student';
 }) {
   const [cursor, setCursor] = useState(''),
     [previous, setPrevious] = useState<string[]>([]),
@@ -97,7 +97,7 @@ export function ReassessmentCheckpoints({
     setCancelling(undefined);
     reload();
   }
-  const canManage = result.state === 'ready' && result.data.can_manage;
+  const canManage = role === 'teacher' && result.state === 'ready' && result.data.can_manage;
   return (
     <section className="panel section-gap" aria-label="Mốc tái đánh giá">
       <div className="panel-heading">
@@ -195,7 +195,7 @@ export function ReassessmentCheckpoints({
                   <Link
                     className="text-link"
                     to={
-                      (role === 'teacher' ? '/teacher/hoc-vien' : '/student/lo-trinh') +
+                      (role === 'teacher' ? '/teacher/hoc-vien' : '/' + role + '/lo-trinh') +
                       '?ho-so=' +
                       enrollmentId
                     }

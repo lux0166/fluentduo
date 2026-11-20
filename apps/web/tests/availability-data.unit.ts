@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { availabilityInput, localAvailabilityTime } from '../src/availability-data';
+import {
+  availabilityInput as parseAvailability,
+  localAvailabilityTime,
+} from '../src/availability-data';
+const availabilityInput = (values: Parameters<typeof parseAvailability>[0]) =>
+  parseAvailability(values, { min_availability_ms: 3_600_000, max_range_ms: 2_592_000_000 });
 test('availability input converts Vietnam time across dates without requiring future dates', () => {
   const result = availabilityInput({ starts_at: '2024-02-29T01:00', ends_at: '2024-02-29T02:00' });
   assert.deepEqual(result.errors, {});

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { id, instant, pageInput, text, version } from '../../bootstrap/input';
+import { MIN_PAYMENT_ORDER_UNITS, MAX_PAYMENT_ORDER_UNITS } from './payment.policy';
 
 const count = z.number().int().nonnegative();
 const money = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
@@ -14,13 +15,18 @@ export const paymentInput = z
   })
   .strict();
 export const paymentAction = z.object({ version, reason: text(1000) }).strict();
-export const paymentQuery = pageInput.extend({ enrollment_id: id.optional() }).strict();
+export const paymentQuery = pageInput
+  .extend({
+    enrollment_id: id.optional(),
+    status: z.enum(['pending', 'confirmed', 'voided']).optional(),
+  })
+  .strict();
 
 export const paymentOrderStatusSchema = z.enum(['pending', 'paid', 'expired', 'cancelled']);
 export const paymentOrderInput = z
   .object({
     enrollment_id: id,
-    credit_units: z.number().int().min(1).max(1000),
+    credit_units: z.number().int().min(MIN_PAYMENT_ORDER_UNITS).max(MAX_PAYMENT_ORDER_UNITS),
   })
   .strict();
 export const paymentOrderQuery = pageInput
@@ -30,6 +36,27 @@ export const paymentOrderQuery = pageInput
   })
   .strict();
 export const paymentOrderCancelInput = z.object({ version, reason: text(1000) }).strict();
+export const paymentOrderQuoteQuery = z
+  .object({
+    credit_units: z.coerce
+      .number()
+      .int()
+      .min(MIN_PAYMENT_ORDER_UNITS)
+      .max(MAX_PAYMENT_ORDER_UNITS)
+      .optional(),
+  })
+  .strict();
+export const paymentOrderQuoteOutput = z
+  .object({
+    available: z.boolean(),
+    can_choose_credit_units: z.boolean(),
+    blocked_code: z.string().nullable(),
+    amount_vnd: money.nullable(),
+    credit_units: count,
+    min_credit_units: count,
+    max_credit_units: count,
+  })
+  .strict();
 export const paymentOrderOutput = z
   .object({
     id,
@@ -43,6 +70,7 @@ export const paymentOrderOutput = z
     amount_vnd: money,
     credit_units: count,
     status: paymentOrderStatusSchema,
+    can_cancel: z.boolean().optional(),
     payment_id: id.nullable(),
     qr_payload: z.string(),
     transfer_content: z.string(),

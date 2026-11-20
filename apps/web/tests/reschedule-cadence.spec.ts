@@ -136,11 +136,35 @@ test('student previews weekly series with conflict detection, books remaining we
       await student.getByRole('button', { name: 'Tuần sau', exact: true }).click();
     await anchorDayBtn.click();
 
-    await student.locator('.time-grid button').first().click();
     const seriesDialog = student.getByRole('dialog', {
       name: 'Xác nhận lịch lặp hàng tuần',
       exact: true,
     });
+    let releasePreview = () => {};
+    const previewHeld = new Promise<void>((resolve) => {
+      releasePreview = resolve;
+    });
+    const previewStarted = student.waitForRequest('**/api/v1/lesson-series/preview');
+    const previewAborted = student.waitForEvent('requestfailed', (request) =>
+      request.url().endsWith('/api/v1/lesson-series/preview'),
+    );
+    await student.route(
+      '**/api/v1/lesson-series/preview',
+      async (route) => {
+        const response = await route.fetch();
+        await previewHeld;
+        await route.fulfill({ response }).catch(() => undefined);
+      },
+      { times: 1 },
+    );
+    await student.locator('.time-grid button').first().click();
+    await previewStarted;
+    await student.getByRole('button', { name: 'Đặt từng buổi', exact: true }).click();
+    releasePreview();
+    await previewAborted;
+    await expect(seriesDialog).toHaveCount(0);
+    await student.getByRole('button', { name: 'Lặp hàng tuần (2–4 tuần)', exact: true }).click();
+    await student.locator('.time-grid button').first().click();
     await expect(seriesDialog).toBeVisible();
     await expect(seriesDialog.locator('.series-preview-item')).toHaveCount(4);
     await expect(

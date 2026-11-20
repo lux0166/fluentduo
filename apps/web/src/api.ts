@@ -23,7 +23,9 @@ export type Input<
 export type User = Output<'/api/v1/auth/me'>;
 export type Role = User['roles'][number];
 export type Enrollment = Output<'/api/v1/enrollments'>['items'][number];
-export type Lesson = Output<'/api/v1/lessons/{id}'>;
+export type Lesson = Output<'/api/v1/lessons'>['items'][number] & {
+  actions?: Output<'/api/v1/lessons/{id}'>['actions'];
+};
 export type Slot = Output<'/api/v1/lesson-slots'>[number];
 export type Plan = Output<'/api/v1/enrollments/{id}/learning-plans'>['items'][number];
 export type Assignment = Output<'/api/v1/assignments/{id}'>;
@@ -327,7 +329,11 @@ export function sessionGateState(
   return { state: 'loading' };
 }
 
-export function useLoad<T>(key: string, loader: (signal: AbortSignal) => Promise<T>) {
+export function useLoad<T>(
+  key: string,
+  loader: (signal: AbortSignal) => Promise<T>,
+  { retainOnReload = false } = {},
+) {
   const run = useEffectEvent(loader);
   const [revision, setRevision] = useState(0);
   const [entry, setEntry] = useState<{ key: string; revision: number; result: Result<T> }>();
@@ -348,7 +354,10 @@ export function useLoad<T>(key: string, loader: (signal: AbortSignal) => Promise
   }, [key, revision]);
 
   const result: Result<T> =
-    entry?.key === key && entry.revision === revision ? entry.result : { state: 'loading' };
+    entry?.key === key &&
+    (entry.revision === revision || (retainOnReload && entry.result.state === 'ready'))
+      ? entry.result
+      : { state: 'loading' };
   return { result, reload: () => setRevision((value) => value + 1) };
 }
 

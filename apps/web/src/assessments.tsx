@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { readStudentProfile, useAction, useLoad } from './api';
 import type { Enrollment, User } from './api';
 import { completeAssessment, latestAssessment, loadAssessments } from './assessment-data';
@@ -12,7 +12,15 @@ import { LearningLinks } from './learning-links';
 import { ReassessmentCheckpoints } from './reassessment';
 import { loadRubrics } from './rubric-catalog';
 
-export function Assessments({ enrollment, user }: { enrollment: Enrollment; user: User }) {
+export function Assessments({
+  enrollment,
+  user,
+  role = 'teacher',
+}: {
+  enrollment: Enrollment;
+  user: User;
+  role?: 'admin' | 'teacher';
+}) {
   const [params, setParams] = useSearchParams();
   const [editing, setEditing] = useState<{ initial?: Assessment; correction?: boolean }>();
   const [publishing, setPublishing] = useState<Assessment>();
@@ -27,7 +35,8 @@ export function Assessments({ enrollment, user }: { enrollment: Enrollment; user
     ]);
     return { rows, profile, rubrics };
   });
-  const writable = user.roles.includes('teacher') && user.id === enrollment.mentor_id;
+  const writable =
+    role === 'teacher' && user.roles.includes('teacher') && user.id === enrollment.mentor_id;
   useEffect(() => {
     if (editing) wasEditing.current = true;
     else if (wasEditing.current && result.state === 'ready') {
@@ -68,24 +77,28 @@ export function Assessments({ enrollment, user }: { enrollment: Enrollment; user
             : 'Ghi nhận điểm và nhận xét cho từng kỹ năng.'
         }
         aside={
-          writable &&
-          !editing && (
-            <button
-              id="assessment-add"
-              className="button primary"
-              disabled={result.state !== 'ready'}
-              onClick={() => {
-                setMessage('');
-                setEditing({});
-              }}
-            >
-              Thêm đánh giá
-            </button>
-          )
+          <div className="form-actions">
+            <Link className="button secondary" to={'/' + role + '/thang-danh-gia'}>
+              Thang đánh giá
+            </Link>
+            {writable && !editing && (
+              <button
+                id="assessment-add"
+                className="button primary"
+                disabled={result.state !== 'ready'}
+                onClick={() => {
+                  setMessage('');
+                  setEditing({});
+                }}
+              >
+                Thêm đánh giá
+              </button>
+            )}
+          </div>
         }
       />
       {message && <Notice>{message}</Notice>}
-      <LearningLinks role="teacher" enrollment={enrollment} />
+      <LearningLinks role={role} enrollment={enrollment} />
       {action.error && !publishing && <Notice error>{action.error}</Notice>}
       {editing ? (
         <AssessmentEditor
@@ -192,7 +205,7 @@ export function Assessments({ enrollment, user }: { enrollment: Enrollment; user
       {!editing && result.state === 'ready' && (
         <ReassessmentCheckpoints
           enrollmentId={enrollment.id}
-          role="teacher"
+          role={role}
           revision={result.data.rows.map((row) => row.id + row.version).join()}
           onAssess={writable ? () => setEditing({}) : undefined}
         />

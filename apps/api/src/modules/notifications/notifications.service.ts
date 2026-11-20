@@ -40,14 +40,19 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
       this.running = false;
     }
   }
-  async list(actor: Actor, input: { limit: number; cursor?: string | undefined }) {
+  async list(
+    actor: Actor,
+    input: { limit: number; cursor?: string | undefined },
+    includeUnread = false,
+  ) {
     const scope = `notifications:${actor.id}`;
     const cursor = this.pagination.read(input.cursor, scope);
-    return this.pagination.page(
-      await this.repo.list(this.db, actor.id, input.limit + 1, cursor),
-      input.limit,
-      scope,
-    );
+    const [rows, unread] = await Promise.all([
+      this.repo.list(this.db, actor.id, input.limit + 1, cursor),
+      includeUnread ? this.repo.countUnread(this.db, actor.id) : undefined,
+    ]);
+    const page = this.pagination.page(rows, input.limit, scope);
+    return unread === undefined ? page : { ...page, unread_count: unread };
   }
   async read(actor: Actor, id: string): Promise<void> {
     if (!(await this.repo.markRead(this.db, actor.id, id, this.clock.now())))

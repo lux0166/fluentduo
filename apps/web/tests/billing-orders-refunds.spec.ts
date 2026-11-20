@@ -31,9 +31,49 @@ test('VietQR payment order, signed webhook settlement, admin inbox review, legac
 
   try {
     await signIn(studentPage, fixture.student);
+    await studentPage.route(
+      '**/payment-order-quote',
+      async (route) => {
+        const response = await route.fetch();
+        expect(response.ok()).toBe(true);
+        await route.fulfill({
+          response,
+          json: {
+            ...(await response.json()),
+            available: false,
+            blocked_code: 'INVALID_ORDER_AMOUNT',
+            amount_vnd: null,
+          },
+        });
+      },
+      { times: 1 },
+    );
     await openStudentBilling(studentPage, fixture.enrollmentId);
+    await expect(
+      studentPage.getByRole('button', { name: 'Tạo mã VietQR thanh toán' }),
+    ).toBeDisabled();
+
+    const quoteRoute = '**/payment-order-quote?credit_units=3';
+    await studentPage.route(
+      quoteRoute,
+      async (route) => {
+        const response = await route.fetch();
+        expect(response.ok()).toBe(true);
+        await route.fulfill({
+          response,
+          json: { ...(await response.json()), amount_vnd: 765_432 },
+        });
+      },
+      { times: 1 },
+    );
+    await studentPage.getByLabel('Số buổi muốn mua').fill('3');
+    await expect(studentPage.getByText(/Tạm tính 765\.432/)).toBeVisible();
+    await expect(
+      studentPage.getByRole('button', { name: 'Tạo mã VietQR thanh toán' }),
+    ).toBeEnabled();
 
     // 1. Student creates VietQR payment order
+    await openStudentBilling(studentPage, fixture.enrollmentId);
     await studentPage.getByLabel('Số buổi muốn mua').fill('4');
     await studentPage.getByRole('button', { name: 'Tạo mã VietQR thanh toán' }).click();
     const qrCard = studentPage.getByTestId('vietqr-card');
@@ -66,9 +106,9 @@ test('VietQR payment order, signed webhook settlement, admin inbox review, legac
     });
     expect(webhookResp.status()).toBe(200);
 
-    // Refresh student view -> order shows Đã thanh toán and balance shows 4 available
-    await studentPage.getByRole('button', { name: 'Làm mới' }).first().click();
-    await expect(qrCard).toContainText('Đã thanh toán');
+    // The open order updates after settlement and stops offering its QR for transfer.
+    await expect(qrCard).toContainText('Đã thanh toán', { timeout: 15_000 });
+    await expect(qrCard.getByRole('img', { name: /Mã VietQR cho lệnh FD/ })).toHaveCount(0);
     const refundsSection = studentPage.getByRole('region', { name: 'Hoàn tiền theo thứ tự FIFO' });
     await expect(refundsSection).toContainText('Buổi còn lại');
 
@@ -151,12 +191,33 @@ test('VietQR payment order, signed webhook settlement, admin inbox review, legac
       await dbClient.end();
     }
 
+    const otherEnrollment = await learningFixture(browser, baseURL);
+    const otherOrderResponse = await write(adminPage, '/payment-orders', {
+      enrollment_id: otherEnrollment.enrollmentId,
+      credit_units: 2,
+    });
+    expect(otherOrderResponse.status()).toBe(201);
+    const otherOrder = (await otherOrderResponse.json()) as { id: string; order_code: string };
+
     await adminPage.goto(`/admin/thanh-toan?ho-so=${fixture.enrollmentId}`);
     const inboxSection = adminPage.getByRole('region', { name: 'Hộp thư đối soát chuyển khoản' });
     const unmatchedRow = inboxSection.locator('.list-row', {
       hasText: unmatchedPayload.provider_tx_id,
     });
     await expect(unmatchedRow).toBeVisible();
+    await unmatchedRow.getByRole('button', { name: 'Đối soát với lệnh', exact: true }).click();
+    const reconcile = adminPage.getByRole('dialog', {
+      name: 'Đối soát giao dịch với lệnh thanh toán',
+    });
+    const orderSelect = reconcile.getByLabel('Lệnh thanh toán mục tiêu');
+    await expect(orderSelect).toHaveValue('');
+    await expect(
+      orderSelect.getByRole('option', { name: new RegExp(otherOrder.order_code) }),
+    ).toHaveCount(1);
+    await orderSelect.selectOption(otherOrder.id);
+    await expect(orderSelect).toHaveValue(otherOrder.id);
+    await reconcile.getByRole('button', { name: 'Quay lại' }).click();
+
     await unmatchedRow.getByRole('button', { name: 'Bỏ qua', exact: true }).click();
     const ignoreDialog = adminPage.getByRole('dialog', { name: 'Bỏ qua giao dịch webhook' });
     await ignoreDialog.getByLabel('Lý do bỏ qua').fill('Không thuộc học viên trên hệ thống.');

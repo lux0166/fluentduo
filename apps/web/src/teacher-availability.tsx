@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
 import { collectPages, request, useAction, useLoad } from './api';
-import type { User } from './api';
 import { AvailabilityForm } from './availability-form';
 import { availabilityTimeLabel } from './availability-data';
 import type { Availability } from './availability-data';
@@ -20,7 +20,17 @@ import {
 } from './ui';
 import './scheduling.css';
 
-export function TeacherAvailability({ user }: { user: User }) {
+export function TeacherAvailability({
+  teacherId,
+  teacherName,
+  scheduleHref = '/teacher',
+  selector,
+}: {
+  teacherId: string;
+  teacherName?: string;
+  scheduleHref?: string;
+  selector?: ReactNode;
+}) {
   const [params, setParams] = useSearchParams();
   const week = params.get('tuan');
   const validWeek =
@@ -45,10 +55,10 @@ export function TeacherAvailability({ user }: { user: User }) {
     setRemoving(undefined);
     reload();
   }
-  const { result, reload } = useLoad(user.id + ':' + start, async (signal) => {
+  const { result, reload } = useLoad(teacherId + ':' + start, async (signal) => {
     const rows = await collectPages<Availability>(
       '/teacher-availabilities',
-      { teacher_id: user.id, from: midnight(start), to: midnight(shiftDay(start, 7)) },
+      { teacher_id: teacherId, from: midnight(start), to: midnight(shiftDay(start, 7)) },
       signal,
     );
     return rows.sort((a, b) => a.starts_at.localeCompare(b.starts_at) || a.id.localeCompare(b.id));
@@ -68,7 +78,11 @@ export function TeacherAvailability({ user }: { user: User }) {
     <>
       <Heading
         title="Giờ rảnh"
-        description="Mở thời gian có thể nhận buổi học. Tất cả thời gian theo giờ Việt Nam."
+        description={
+          teacherName
+            ? 'Quản lý giờ nhận lịch của ' + teacherName + '. Thời gian theo giờ Việt Nam.'
+            : 'Mở thời gian có thể nhận buổi học. Tất cả thời gian theo giờ Việt Nam.'
+        }
         aside={
           <button
             id="availability-add"
@@ -83,6 +97,7 @@ export function TeacherAvailability({ user }: { user: User }) {
           </button>
         }
       />
+      {selector}
       {message && <Notice>{message}</Notice>}
       {action.error && !removing && <Notice error>{action.error}</Notice>}
       <section className="panel" aria-labelledby="availability-week-title">
@@ -153,11 +168,11 @@ export function TeacherAvailability({ user }: { user: User }) {
         )}
       </section>
       <div className="section-gap">
-        <TextLink to="/teacher">Xem lịch dạy đã đặt</TextLink>
+        <TextLink to={scheduleHref}>Xem lịch dạy đã đặt</TextLink>
       </div>
       {editing && (
         <AvailabilityForm
-          teacherId={user.id}
+          teacherId={teacherId}
           initial={editing.row}
           close={() => {
             returnFocus.current = editing.row

@@ -139,10 +139,12 @@ export function SubmissionHistory({
   assignmentId,
   revision,
   permissions,
+  alwaysShow = false,
 }: {
   assignmentId: string;
   revision: string;
   permissions: (value: boolean) => void;
+  alwaysShow?: boolean;
 }) {
   const [cursor, setCursor] = useState(''),
     [previous, setPrevious] = useState<string[]>([]),
@@ -161,6 +163,7 @@ export function SubmissionHistory({
     if (result.state === 'ready') permissions(result.data.can_review);
   }, [result, permissions]);
   if (
+    !alwaysShow &&
     result.state === 'ready' &&
     !previous.length &&
     !result.data.next_cursor &&

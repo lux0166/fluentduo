@@ -753,6 +753,38 @@ form {
   justify-content: flex-end;
   margin-top: 6px;
 }
+.payment-row {
+  flex-wrap: wrap;
+}
+.payment-row .payment-actions {
+  margin: 0;
+  flex-basis: 100%;
+}
+.audit-identifier {
+  overflow-wrap: anywhere;
+}
+.notification-link {
+  position: relative;
+}
+.notification-count {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 1.25rem;
+  padding: 2px 4px;
+  border-radius: var(--fd-radius-pill);
+  background: var(--fd-color-ink);
+  color: var(--fd-color-on-ink);
+  font-size: 0.68rem;
+  text-align: center;
+}
+.notification-count-description {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
 .enrollment-switch {
   margin: 0 0 20px;
   width: min(330px, 100%);

@@ -78,7 +78,11 @@ export class AcademicsService {
         const { agreed_price_vnd: price, ...educational } = row;
         const ownsPayment = actor.roles.includes('student') && actor.id === row.student_id;
         return isAdmin(actor) || ownsPayment
-          ? { ...educational, agreed_price_vnd: price }
+          ? {
+              ...educational,
+              agreed_price_vnd: price,
+              can_record_payment: isAdmin(actor) && row.status !== 'closed',
+            }
           : educational;
       }),
     };
