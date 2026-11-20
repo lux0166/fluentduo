@@ -83,6 +83,9 @@ export function AdminDashboard() {
         description="Theo dõi hoạt động và những việc cần xử lý."
         aside={
           <div className="form-actions">
+            <TextLink to="/admin/lich-hoc">Lịch học trung tâm</TextLink>
+            <TextLink to="/admin/tac-vu-ai">Giám sát AI</TextLink>
+            <TextLink to="/admin/kiem-toan">Nhật ký kiểm toán</TextLink>
             <TextLink to="/admin/chat-luong">Chất lượng giảng dạy</TextLink>
             <button
               className="button secondary"
@@ -282,6 +285,7 @@ export function AdminDashboard() {
                   count={data.pending_payments.count}
                   shown={data.pending_payments.items.length}
                 />
+                <TextLink to="/admin/thanh-toan/cho-xu-ly">Xem toàn bộ hàng đợi học phí</TextLink>
               </section>
               <section className="panel" aria-labelledby="dashboard-credits-title">
                 <h2 id="dashboard-credits-title">

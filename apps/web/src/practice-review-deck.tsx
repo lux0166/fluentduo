@@ -1,11 +1,13 @@
 import { useState } from 'react';
 import { IconCards, IconCheck, IconRefresh } from '@tabler/icons-react';
-import { request, useAction, useLoad } from './api';
+import { listPath, request, useAction, useLoad } from './api';
 import type { Output } from './api';
-import { skillNames } from './assessment-data';
+import { assessmentSkills, skillNames } from './assessment-data';
+import type { Skill } from './assessment-data';
+import { usePageCursor } from './cursor-history';
 import { errorMessage } from './copy';
 import { fullDay } from './dates';
-import { Empty, LoadState, Notice } from './ui';
+import { Empty, Field, LoadState, Notice, PageControls } from './ui';
 
 type ReviewCardListResponse = Output<'/api/v1/ai-practice/review-cards'>;
 type ReviewCard = ReviewCardListResponse['items'][number];
@@ -39,20 +41,25 @@ export function PracticeReviewDeck({
   onReviewed?: () => void;
 }) {
   const [dueOnly, setDueOnly] = useState(false);
+  const [skill, setSkill] = useState<Skill | ''>('');
+  const [status, setStatus] = useState<ReviewCard['status'] | ''>('');
+  const pages = usePageCursor();
   const [revealedIds, setRevealedIds] = useState<Record<string, boolean>>({});
   const [lastFeedback, setLastFeedback] = useState('');
   const reviewAction = useAction();
 
-  const { result, reload } = useLoad(
-    `review-cards:${enrollmentId}:${dueOnly ? 'due' : 'all'}`,
-    async (signal) =>
-      request<ReviewCardListResponse>(
-        `/ai-practice/review-cards?enrollment_id=${encodeURIComponent(enrollmentId)}&limit=20${
-          dueOnly ? '&due_only=true' : ''
-        }`,
-        { signal },
-      ),
+  const path = listPath('/ai-practice/review-cards', {
+    enrollment_id: enrollmentId,
+    limit: '20',
+    due_only: dueOnly ? 'true' : undefined,
+    skill: skill || undefined,
+    status: status || undefined,
+    cursor: pages.cursor,
+  });
+  const { result, reload } = useLoad(path, (signal) =>
+    request<ReviewCardListResponse>(path, { signal }),
   );
+  const nextCursor = result.state === 'ready' ? result.data.next_cursor : null;
 
   function toggleReveal(cardId: string) {
     setRevealedIds((prev) => ({ ...prev, [cardId]: !prev[cardId] }));
@@ -97,7 +104,10 @@ export function PracticeReviewDeck({
           <button
             type="button"
             className="button secondary"
-            onClick={() => setDueOnly((prev) => !prev)}
+            onClick={() => {
+              setDueOnly((prev) => !prev);
+              pages.reset();
+            }}
           >
             <span>{dueOnly ? 'Hiện tất cả thẻ' : 'Chỉ thẻ đến hạn'}</span>
           </button>
@@ -106,6 +116,40 @@ export function PracticeReviewDeck({
             <span>Đồng bộ thẻ</span>
           </button>
         </div>
+      </div>
+      <div className="form-grid">
+        <Field id="deck-skill" label="Kỹ năng của thẻ">
+          <select
+            id="deck-skill"
+            value={skill}
+            onChange={(event) => {
+              setSkill(event.target.value as Skill | '');
+              pages.reset();
+            }}
+          >
+            <option value="">Tất cả kỹ năng</option>
+            {assessmentSkills.map((value) => (
+              <option key={value} value={value}>
+                {skillNames[value]}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field id="deck-status" label="Trạng thái thẻ">
+          <select
+            id="deck-status"
+            value={status}
+            onChange={(event) => {
+              setStatus(event.target.value as ReviewCard['status'] | '');
+              pages.reset();
+            }}
+          >
+            <option value="">Tất cả trạng thái</option>
+            <option value="active">Đang ôn tập</option>
+            <option value="mastered">Thành thạo</option>
+            <option value="archived">Đã lưu trữ</option>
+          </select>
+        </Field>
       </div>
 
       {result.state !== 'ready' ? (
@@ -146,9 +190,11 @@ export function PracticeReviewDeck({
 
           {result.data.items.length === 0 ? (
             <Empty>
-              {dueOnly
-                ? 'Bạn đã hoàn thành toàn bộ thẻ ôn tập đến hạn hôm nay!'
-                : 'Chưa có thẻ ôn tập nào. Thẻ sẽ tự động đồng bộ từ lỗi buổi học, từ vựng cần nhớ và các phiên tự luyện AI.'}
+              {skill || status
+                ? 'Không có thẻ khớp với bộ lọc.'
+                : dueOnly
+                  ? 'Bạn đã hoàn thành toàn bộ thẻ ôn tập đến hạn hôm nay!'
+                  : 'Chưa có thẻ ôn tập nào. Thẻ sẽ tự động đồng bộ từ lỗi buổi học, từ vựng cần nhớ và các phiên tự luyện AI.'}
             </Empty>
           ) : (
             <div className="practice-rec-grid">
@@ -264,6 +310,11 @@ export function PracticeReviewDeck({
           )}
         </>
       )}
+      <PageControls
+        label="Trang bộ thẻ ôn tập"
+        previous={pages.previous}
+        next={nextCursor ? () => pages.next(nextCursor) : undefined}
+      />
     </section>
   );
 }

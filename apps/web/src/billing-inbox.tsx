@@ -58,11 +58,7 @@ export function WebhookInboxPanel({
         ),
         Promise.all(
           ['pending', 'expired'].map((status) =>
-            collectPages<PaymentOrder>(
-              '/payment-orders',
-              { status, ...(enrollment && { enrollment_id: enrollment.id }) },
-              signal,
-            ),
+            collectPages<PaymentOrder>('/payment-orders', { status }, signal),
           ),
         ).then((pages) =>
           [...new Map(pages.flat().map((order) => [order.id, order])).values()].sort(
@@ -86,11 +82,7 @@ export function WebhookInboxPanel({
     action.clearError();
     setReason('');
     if (result.state === 'ready') {
-      const matching = result.data.orders.find(
-        (order) =>
-          (order.id === event.order_id || order.amount_vnd === event.amount_vnd) &&
-          (order.status === 'pending' || order.status === 'expired'),
-      );
+      const matching = result.data.orders.find((order) => order.id === event.order_id);
       setSelectedOrderId(matching?.id ?? '');
     } else {
       setSelectedOrderId('');

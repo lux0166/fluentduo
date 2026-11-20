@@ -18,7 +18,15 @@ import {
 import './notifications.css';
 
 type NotificationPage = Output<'/api/v1/notifications'>;
-export function Notifications({ user, role }: { user: User; role: Role }) {
+export function Notifications({
+  user,
+  role,
+  onChanged,
+}: {
+  user: User;
+  role: Role;
+  onChanged: () => void;
+}) {
   const focusVisibility = useFormFocusVisibility();
   const [params, setParams] = useSearchParams();
   const cursor = params.get('sau') ?? '';
@@ -50,6 +58,7 @@ export function Notifications({ user, role }: { user: User; role: Role }) {
     action.clearError();
     setMessage('');
     reload();
+    onChanged();
   }
   function changePage(next: string, direction: 'next' | 'prev' | 'reset' = 'next') {
     if (direction === 'next') pushCursor(next);
@@ -59,8 +68,6 @@ export function Notifications({ user, role }: { user: User; role: Role }) {
     setMessage('');
     setParams(next ? { sau: next } : {});
   }
-  const lessonRole =
-    role === 'admin' ? user.roles.find((item) => item === 'student' || item === 'teacher') : role;
   return (
     <>
       <div id="notifications-title" tabIndex={-1}>
@@ -143,12 +150,12 @@ export function Notifications({ user, role }: { user: User; role: Role }) {
                       )}
                     </dl>
                     <div className="notification-actions">
-                      {row.lesson_id && lessonRole && (
+                      {row.lesson_id && (
                         <TextLink
                           to={
-                            lessonRole === 'student'
+                            role === 'student'
                               ? '/student/lich-hoc/' + row.lesson_id
-                              : '/teacher/buoi-hoc/' + row.lesson_id
+                              : '/' + role + '/buoi-hoc/' + row.lesson_id
                           }
                         >
                           Xem buổi học
@@ -169,6 +176,7 @@ export function Notifications({ user, role }: { user: User; role: Role }) {
                                 setMessage('Đã đánh dấu thông báo là đã đọc.');
                                 focusTarget.current = 'notification-title-' + row.id;
                                 reload();
+                                onChanged();
                               },
                               (caught) =>
                                 uncertainWrite(caught)

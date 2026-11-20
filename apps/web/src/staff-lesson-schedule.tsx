@@ -1,0 +1,172 @@
+import { useRef, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router';
+import { useAction } from './api';
+import type { Input, Lesson } from './api';
+import { errorCode, errorMessage } from './copy';
+import { RescheduleModal } from './lesson-reschedule';
+import { Field, Modal, Notice } from './ui';
+
+export function StaffLessonScheduleActions({
+  lesson,
+  role,
+  actorId,
+  disabled,
+  onChanged,
+  refresh,
+}: {
+  lesson: Lesson;
+  role: 'admin' | 'teacher';
+  actorId: string;
+  disabled?: boolean;
+  onChanged: (lesson: Lesson) => void;
+  refresh: () => void;
+}) {
+  const [dialog, setDialog] = useState<'cancel' | 'reschedule'>();
+  const [reason, setReason] = useState('');
+  const [message, setMessage] = useState('');
+  const navigate = useNavigate();
+  const { search, state } = useLocation();
+  const action = useAction();
+  const schedule = lesson.actions;
+  const focus = useRef<HTMLHeadingElement>(null);
+  function open(kind: 'cancel' | 'reschedule') {
+    action.clearError();
+    setReason('');
+    setMessage('');
+    setDialog(kind);
+  }
+  function reportChange() {
+    setDialog(undefined);
+    setMessage('Buổi học đã thay đổi. Kiểm tra lại lịch trước khi thao tác tiếp.');
+    refresh();
+    requestAnimationFrame(() => focus.current?.focus({ preventScroll: true }));
+  }
+  return (
+    <section className="panel section-gap" aria-label="Điều chỉnh lịch học">
+      <h2 tabIndex={-1} ref={focus}>
+        Điều chỉnh lịch học
+      </h2>
+      {message ? (
+        <Notice>{message}</Notice>
+      ) : (
+        state?.rescheduled === true && <Notice>Đã đổi giờ học sang lịch mới.</Notice>
+      )}
+      {schedule && (schedule.can_reschedule || schedule.cancellation) ? (
+        <div className="form-actions">
+          {schedule.can_reschedule && (
+            <button
+              className="button secondary"
+              disabled={disabled}
+              onClick={() => open('reschedule')}
+            >
+              Đổi giờ học
+            </button>
+          )}
+          {schedule.cancellation && (
+            <button className="button secondary" disabled={disabled} onClick={() => open('cancel')}>
+              Hủy buổi học
+            </button>
+          )}
+        </div>
+      ) : (
+        <p className="muted">Chỉ buổi đang được đặt mới có thể hủy hoặc đổi giờ.</p>
+      )}
+      {dialog === 'cancel' && schedule?.cancellation && (
+        <Modal
+          title="Hủy buổi học"
+          busy={action.busy}
+          close={() => setDialog(undefined)}
+          initialFocusId="staff-cancel-reason"
+        >
+          <p>
+            {schedule.cancellation === 'release'
+              ? 'Một buổi sẽ được trả lại vào số buổi còn lại của học viên.'
+              : 'Buổi này sẽ được tính là đã sử dụng.'}
+          </p>
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (!reason.trim()) return;
+              void action.run(
+                async () => {
+                  const body: Input<'/api/v1/lessons/{id}/cancellations'> = {
+                    reason: reason.trim(),
+                    version: lesson.version,
+                    accept_late_charge: schedule.cancellation === 'consume',
+                  };
+                  const next = await action.send<Lesson>(
+                    '/lessons/' + lesson.id + '/cancellations',
+                    { method: 'POST', body },
+                    true,
+                  );
+                  onChanged(next);
+                  setDialog(undefined);
+                  setMessage(
+                    next.cancellation_policy === 'refundable'
+                      ? 'Đã hủy buổi học và trả lại một buổi cho học viên.'
+                      : 'Đã hủy buổi học.',
+                  );
+                  requestAnimationFrame(() => focus.current?.focus({ preventScroll: true }));
+                },
+                (error) => {
+                  if (['VERSION_CONFLICT', 'INVALID_STATE'].includes(errorCode(error))) {
+                    reportChange();
+                    return '';
+                  }
+                  return errorMessage(error);
+                },
+              );
+            }}
+          >
+            <Field id="staff-cancel-reason" label="Lý do hủy">
+              <textarea
+                id="staff-cancel-reason"
+                maxLength={1000}
+                required
+                value={reason}
+                onChange={(event) => setReason(event.target.value)}
+              />
+            </Field>
+            {action.error && <Notice error>{action.error}</Notice>}
+            <div className="form-actions">
+              <button
+                type="button"
+                className="button secondary"
+                disabled={action.busy}
+                onClick={() => setDialog(undefined)}
+              >
+                Giữ lịch
+              </button>
+              <button
+                type="submit"
+                className="button destructive"
+                disabled={action.busy || !reason.trim()}
+              >
+                {action.busy ? 'Đang hủy…' : 'Xác nhận hủy buổi học'}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+      {dialog === 'reschedule' && schedule?.can_reschedule && (
+        <RescheduleModal
+          lesson={lesson}
+          onClose={() => setDialog(undefined)}
+          onOutdated={reportChange}
+          onRescheduled={(next) => {
+            setDialog(undefined);
+            if (role === 'admin' || next.teacher_id === actorId) {
+              void navigate('/' + role + '/buoi-hoc/' + next.id + search, {
+                state: { rescheduled: true },
+              });
+            } else {
+              setMessage('Đã đổi lịch và chuyển buổi học sang giáo viên đã chọn.');
+              refresh();
+              requestAnimationFrame(() => focus.current?.focus({ preventScroll: true }));
+            }
+          }}
+        />
+      )}
+    </section>
+  );
+}

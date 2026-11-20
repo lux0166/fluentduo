@@ -34,10 +34,11 @@ const errors: Record<string, string> = {
     'Khóa học này yêu cầu buổi đầu tiên (đánh giá đầu vào) phải đặt với giáo viên phụ trách lộ trình.',
   ONBOARDING_INCOMPLETE:
     'Hồ sơ cần hoàn thành đánh giá đầu vào và công bố lộ trình học trước khi đặt thêm buổi học mới.',
-  RESCHEDULE_WINDOW_CLOSED: 'Chỉ có thể đổi giờ học trước giờ bắt đầu ít nhất 12 giờ.',
+  RESCHEDULE_WINDOW_CLOSED: 'Đã qua thời hạn đổi giờ học.',
   RESCHEDULE_LIMIT_REACHED:
-    'Buổi học đã đạt giới hạn đổi giờ tối đa (2 lần). Hãy liên hệ giáo viên hoặc quản trị nếu cần hỗ trợ.',
-  INVALID_SERIES_CADENCE: 'Lịch lặp hàng tuần yêu cầu từ 2 đến 4 tuần liên tiếp cùng khung giờ.',
+    'Buổi học đã đạt giới hạn đổi giờ. Hãy liên hệ giáo viên hoặc quản trị nếu cần hỗ trợ.',
+  INVALID_SERIES_CADENCE: 'Số tuần hoặc khung giờ đã chọn không phù hợp với lịch lặp.',
+  INVALID_AUDIT_WINDOW: 'Khoảng ngày kiểm toán không hợp lệ hoặc vượt giới hạn.',
   REVISION_REQUIRES_REVIEW: 'Chấm bài trước khi gửi yêu cầu sửa bài.',
   REVISION_ALREADY_OPEN: 'Bài nộp đã có yêu cầu sửa. Tải lại để xem hướng dẫn và hạn sửa.',
   INVALID_REVISION_DEADLINE: 'Chọn hạn sửa sau thời điểm hiện tại.',
@@ -67,7 +68,7 @@ const errors: Record<string, string> = {
   UNAUTHENTICATED: 'Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại để tiếp tục.',
   CSRF_FAILED: 'Chưa xác nhận được thao tác. Hãy thử gửi lại.',
   PASSWORD_CHANGE_REQUIRED: 'Hãy đổi mật khẩu để tiếp tục.',
-  INVALID_BOOKING_TIME: 'Bạn có thể đặt buổi học trước ít nhất 2 giờ và tối đa 30 ngày.',
+  INVALID_BOOKING_TIME: 'Giờ đã chọn nằm ngoài khoảng thời gian được phép đặt. Hãy chọn giờ khác.',
   SLOT_CONFLICT: 'Khung giờ này không còn trống. Hãy chọn giờ khác.',
   OUTSIDE_AVAILABILITY: 'Khung giờ này không còn trống. Hãy chọn giờ khác.',
   SELF_BOOKING_NOT_ALLOWED: 'Học viên và giáo viên của buổi học phải là hai tài khoản khác nhau.',

@@ -59,6 +59,10 @@ test('Today separates unassigned, awaiting review, reviewed, mixed, overdue and 
       await route.fulfill({ json: { items: [enrollment], next_cursor: null } });
     else if (path === '/api/v1/lessons' || path === '/api/v1/teachers')
       await route.fulfill({ json: { items: [], next_cursor: null } });
+    else if (path === '/api/v1/scheduling/limits')
+      await route.fulfill({
+        json: { min_availability_ms: 3_600_000, max_range_ms: 2_592_000_000 },
+      });
     else if (path.endsWith('/credit-ledger'))
       await route.fulfill({
         json: { items: [], next_cursor: null, totals: { available: 10, reserved: 0, consumed: 0 } },

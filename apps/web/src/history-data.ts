@@ -42,7 +42,7 @@ export function defaultHistoryRange() {
   const to = dateKey();
   return { from: shiftDay(to, -29), to };
 }
-export function historyRange(from: string, to: string, maxDays: number) {
+export function historyRange(from: string, to: string, maxDays?: number) {
   const valid = (day: string) =>
     /^\d{4}-\d{2}-\d{2}$/.test(day) &&
     !day.startsWith('0000') &&
@@ -51,7 +51,7 @@ export function historyRange(from: string, to: string, maxDays: number) {
   if (!valid(from) || !valid(to)) return { error: 'Chọn đủ ngày bắt đầu và ngày kết thúc hợp lệ.' };
   const days = (Date.parse(to + 'T00:00:00Z') - Date.parse(from + 'T00:00:00Z')) / 86400000 + 1;
   if (days < 1) return { error: 'Ngày kết thúc phải cùng hoặc sau ngày bắt đầu.' };
-  if (days > maxDays)
+  if (maxDays !== undefined && days > maxDays)
     return {
       error: 'Chọn khoảng không quá ' + maxDays + ' ngày, tính cả ngày bắt đầu và kết thúc.',
     };
