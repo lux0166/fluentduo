@@ -101,11 +101,13 @@ test('a retry remains valid when cleanup removes its expired row between claim a
       ) => {
         const result = await query<T>(sql, values);
         if (!removed && sql.includes('INSERT INTO idempotency_records')) {
-          removed = true;
-          await ctx.fixtures.query(
-            'DELETE FROM idempotency_records WHERE actor_id=$1 AND request_scope=$2 AND key=$3',
+          assert.equal(result.rowCount, 0);
+          const deleted = await ctx.fixtures.query(
+            'DELETE FROM idempotency_records WHERE actor_id=$1 AND request_scope=$2 AND key=$3 AND expires_at<=CURRENT_TIMESTAMP',
             [actor.id, scope, key],
           );
+          assert.equal(deleted.rowCount, 1);
+          removed = true;
         }
         return result;
       };
@@ -117,12 +119,13 @@ test('a retry remains valid when cleanup removes its expired row between claim a
       executions++;
       return { status: 201, body: { receipt: 'once' } };
     };
-    const results = await Promise.all(
-      Array.from({ length: 4 }, () => idem.execute(actor, scope, key, {}, work, () => {})),
-    );
+    const execute = () => idem.execute(actor, scope, key, {}, work, () => {});
+    const first = await execute();
     assert.ok(removed);
+    const replays = await Promise.all(Array.from({ length: 3 }, execute));
     assert.equal(executions, 1);
-    assert.ok(results.every((row) => row.status === 201));
+    assert.deepEqual(first, { status: 201, body: { receipt: 'once' } });
+    assert.deepEqual(replays, [first, first, first]);
   } finally {
     ctx.db.transaction = transaction;
   }
