@@ -1552,6 +1552,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/dashboard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Admin-only snapshot. from/to are inclusive Vietnam calendar dates, at most 90 days. Receipts sum confirmed payments by confirmed_at and refunds sum paid refund requests by paid_at within [from_instant, to_exclusive). Other counts reflect as_of. pending_refunds includes requests awaiting approval, payout, or payout reconciliation. bank_exceptions counts bank events needing review. Today excludes cancelled lessons. Overdue means scheduled with end before as_of. Low credits means active enrollment with at most two available units, including zero. Active student/teacher counts refer to active accounts by role. */
+        get: operations["DashboardController_overview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -13776,6 +13793,143 @@ export interface operations {
                         created_at: string;
                         /** Format: date-time */
                         reviewed_at: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    DashboardController_overview: {
+        parameters: {
+            query: {
+                from: string;
+                to: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: date-time */
+                        as_of: string;
+                        /** Format: date */
+                        today: string;
+                        /** Format: date */
+                        from: string;
+                        /** Format: date */
+                        to: string;
+                        /** Format: date-time */
+                        from_instant: string;
+                        /** Format: date-time */
+                        to_exclusive: string;
+                        counts: {
+                            active_students: number;
+                            active_teachers: number;
+                            active_enrollments: number;
+                            active_courses: number;
+                        };
+                        receipts: {
+                            amount_vnd: number;
+                            count: number;
+                        };
+                        refunds: {
+                            amount_vnd: number;
+                            count: number;
+                        };
+                        bank_exceptions: number;
+                        pending_refunds: {
+                            count: number;
+                            items: {
+                                /** Format: uuid */
+                                id: string;
+                                /** Format: uuid */
+                                enrollment_id: string;
+                                student_name: string;
+                                amount_vnd: number;
+                                /** @enum {string} */
+                                status: "pending" | "approved" | "reconciliation_required";
+                                /** Format: date-time */
+                                created_at: string;
+                            }[];
+                        };
+                        lessons_today: {
+                            count: number;
+                            items: {
+                                /** Format: uuid */
+                                id: string;
+                                /** Format: uuid */
+                                enrollment_id: string;
+                                student_name: string;
+                                teacher_name: string;
+                                /** Format: date-time */
+                                starts_at: string;
+                                /** Format: date-time */
+                                ends_at: string;
+                                /** @enum {string} */
+                                status: "scheduled" | "completed" | "no_show";
+                            }[];
+                        };
+                        pending_payments: {
+                            count: number;
+                            items: {
+                                /** Format: uuid */
+                                id: string;
+                                /** Format: uuid */
+                                enrollment_id: string;
+                                student_name: string;
+                                amount_vnd: number;
+                                /** Format: date-time */
+                                created_at: string;
+                            }[];
+                        };
+                        admissions: {
+                            pending: number;
+                            needs_information: number;
+                        };
+                        overdue_lessons: {
+                            count: number;
+                            items: {
+                                /** Format: uuid */
+                                id: string;
+                                /** Format: uuid */
+                                enrollment_id: string;
+                                student_name: string;
+                                teacher_name: string;
+                                /** Format: date-time */
+                                starts_at: string;
+                                /** Format: date-time */
+                                ends_at: string;
+                                /** @enum {string} */
+                                status: "scheduled" | "completed" | "no_show";
+                            }[];
+                        };
+                        low_credits: {
+                            count: number;
+                            items: {
+                                /** Format: uuid */
+                                enrollment_id: string;
+                                student_name: string;
+                                course_title: string;
+                                available: number;
+                                reserved: number;
+                            }[];
+                        };
                     };
                 };
             };

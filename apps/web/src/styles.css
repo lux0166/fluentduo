@@ -933,23 +933,19 @@ form {
 }
 @media (min-width: 801px) and (max-width: 1150px) {
   .shell-header[data-role='student'],
-  .shell-header[data-role='teacher'],
-  .shell-header[data-role='admin'] {
+  .shell-header[data-role='teacher'] {
     grid-template-columns: auto 1fr auto;
     gap: 8px;
   }
   .shell-header[data-role='student'] .brand-logo,
-  .shell-header[data-role='teacher'] .brand-logo,
-  .shell-header[data-role='admin'] .brand-logo {
+  .shell-header[data-role='teacher'] .brand-logo {
     width: 135px;
   }
   .shell-header[data-role='student'] .account-meta,
-  .shell-header[data-role='teacher'] .account-meta,
-  .shell-header[data-role='admin'] .account-meta {
+  .shell-header[data-role='teacher'] .account-meta {
     display: none;
   }
   .nav-dock[data-role='student'],
-  .shell-header[data-role='admin'] .nav-dock,
   .nav-dock[data-role='teacher'] {
     justify-self: center;
   }
@@ -964,9 +960,40 @@ form {
   .shell-header[data-role='student'] .brand-logo {
     width: 120px;
   }
-  .shell-header[data-role='admin'] .nav-dock a,
   .nav-dock[data-role='teacher'] a {
     padding-inline: 10px;
+  }
+}
+@media (min-width: 801px) and (max-width: 1280px) {
+  .shell-header[data-role='admin'] {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: var(--fd-space-2);
+  }
+  .shell-header[data-role='admin'] .brand-logo {
+    width: 135px;
+  }
+  .shell-header[data-role='admin'] .account-meta {
+    display: none;
+  }
+  .nav-dock[data-role='admin'] {
+    justify-self: center;
+  }
+  .nav-dock[data-role='admin'] a {
+    gap: 5px;
+    padding-inline: 8px;
+    font-size: 0.78rem;
+  }
+}
+@media (min-width: 801px) and (max-width: 1000px) {
+  .shell-header[data-role='admin'] .brand-logo {
+    width: 115px;
+  }
+  .shell-header[data-role='admin'] .nav-dock a {
+    flex-direction: column;
+    gap: 2px;
+    min-height: 48px;
+    padding: 5px 7px;
+    font-size: 0.72rem;
   }
 }
 @media (min-width: 801px) and (max-width: 940px) {

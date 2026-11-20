@@ -289,6 +289,11 @@ test('unknown enrollment result never resubmits and preserves selections while c
 }) => {
   await signIn(page);
   await page.goto('/admin/ho-so-moi?hoc-vien=' + studentId);
+  const back = page.getByRole('link', { name: 'Về hồ sơ học', exact: true });
+  await expect(back).toHaveAttribute('href', '/admin/ho-so');
+  await back.click();
+  await expect(page.getByRole('heading', { name: 'Hồ sơ học', exact: true })).toBeVisible();
+  await page.goto('/admin/ho-so-moi?hoc-vien=' + studentId);
   await page.getByLabel('Khóa học', { exact: true }).selectOption(courseId);
   await page.getByLabel('Giáo viên phụ trách', { exact: true }).selectOption(teacherId);
   let posts = 0;
@@ -308,6 +313,26 @@ test('unknown enrollment result never resubmits and preserves selections while c
   ).toBeEnabled();
   await expect(page.getByLabel('Học viên', { exact: true })).toHaveValue(studentId);
   await expect(page.getByLabel('Khóa học', { exact: true })).toHaveValue(courseId);
+  expect(posts).toBe(1);
+  // A second session may create more than one matching file while the result is unknown.
+  await page.route('**/api/v1/enrollments?*', (route) =>
+    route.fulfill({
+      json: {
+        items: [randomUUID(), randomUUID()].map((id) => ({
+          id,
+          course_id: courseId,
+          mentor_id: teacherId,
+        })),
+        next_cursor: null,
+      },
+    }),
+  );
+  await page.getByRole('button', { name: 'Kiểm tra lại kết quả', exact: true }).click();
+  const list = page.getByRole('link', { name: 'Mở danh sách hồ sơ học', exact: true });
+  await expect(list).toHaveAttribute('href', '/admin/ho-so');
+  await page.unroute('**/api/v1/enrollments?*');
+  await list.click();
+  await expect(page.getByRole('heading', { name: 'Hồ sơ học', exact: true })).toBeVisible();
   expect(posts).toBe(1);
 });
 
