@@ -1559,7 +1559,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Admin-only snapshot. from/to are inclusive Vietnam calendar dates, at most 90 days. Only confirmed payments whose confirmation time falls in the half-open period count as cash receipts. Other counts and bounded oldest-first queues reflect as_of, independent of receipt period. Today excludes cancelled lessons; overdue means scheduled with end before as_of. Low credits means active enrollment with at most two available units, including zero. Active student/teacher counts refer to active accounts by role, not distinct enrolled learners. */
+        /** @description Admin-only snapshot. from/to are inclusive Vietnam calendar dates, at most 90 days. Receipts sum confirmed payments by confirmed_at and refunds sum paid refund requests by paid_at within [from_instant, to_exclusive). Other counts reflect as_of. pending_refunds includes requests awaiting approval, payout, or payout reconciliation. bank_exceptions counts bank events needing review. Today excludes cancelled lessons. Overdue means scheduled with end before as_of. Low credits means active enrollment with at most two available units, including zero. Active student/teacher counts refer to active accounts by role. */
         get: operations["DashboardController_overview"];
         put?: never;
         post?: never;

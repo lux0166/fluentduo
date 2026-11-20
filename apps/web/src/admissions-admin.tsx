@@ -18,12 +18,13 @@ const statusNames: Record<Admission['status'], string> = {
 };
 
 export function AdmissionsAdmin() {
-  const [search] = useSearchParams();
+  const [search, setSearch] = useSearchParams();
   const [kind, setKind] = useState('');
-  const [status, setStatus] = useState(() => {
-    const value = search.get('trang-thai');
-    return value && Object.hasOwn(statusNames, value) ? value : 'pending';
-  });
+  const requestedStatus = search.get('trang-thai') ?? 'pending';
+  const status =
+    requestedStatus === '' || Object.hasOwn(statusNames, requestedStatus)
+      ? requestedStatus
+      : 'pending';
   const [selected, setSelected] = useState<Admission>();
   const [decision, setDecision] = useState<'accepted' | 'needs_information' | 'rejected'>(
     'needs_information',
@@ -71,7 +72,12 @@ export function AdmissionsAdmin() {
           <select
             id="admission-status"
             value={status}
-            onChange={(event) => setStatus(event.target.value)}
+            onChange={(event) => {
+              const next = new URLSearchParams(search);
+              if (event.target.value === 'pending') next.delete('trang-thai');
+              else next.set('trang-thai', event.target.value);
+              setSearch(next);
+            }}
           >
             <option value="">Tất cả trạng thái</option>
             {Object.entries(statusNames).map(([key, label]) => (

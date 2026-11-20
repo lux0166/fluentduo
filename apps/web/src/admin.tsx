@@ -499,6 +499,7 @@ export function AdminArea(props: AccountsProps) {
             <Heading
               title="Đối soát chuyển khoản"
               description="Kiểm tra giao dịch chuyển khoản cần rà soát."
+              aside={<TextLink to="/admin">Về tổng quan</TextLink>}
             />
             <WebhookInboxPanel />
           </>

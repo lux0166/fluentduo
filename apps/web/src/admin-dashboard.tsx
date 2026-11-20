@@ -107,7 +107,10 @@ export function AdminDashboard() {
           onSubmit={(event) => {
             event.preventDefault();
             const fields = new FormData(event.currentTarget);
-            setParams({ tu: String(fields.get('from')), den: String(fields.get('to')) });
+            const nextFrom = String(fields.get('from'));
+            const nextTo = String(fields.get('to'));
+            if (nextFrom === from && nextTo === to) reload();
+            else setParams({ tu: nextFrom, den: nextTo });
           }}
         >
           <Field id="dashboard-from" label="Từ ngày">

@@ -56,10 +56,18 @@ export function WebhookInboxPanel({
           filter === 'all' ? {} : { status: filter },
           signal,
         ),
-        collectPages<PaymentOrder>(
-          '/payment-orders',
-          enrollment ? { enrollment_id: enrollment.id } : {},
-          signal,
+        Promise.all(
+          ['pending', 'expired'].map((status) =>
+            collectPages<PaymentOrder>(
+              '/payment-orders',
+              { status, ...(enrollment && { enrollment_id: enrollment.id }) },
+              signal,
+            ),
+          ),
+        ).then((pages) =>
+          [...new Map(pages.flat().map((order) => [order.id, order])).values()].sort(
+            (a, b) => b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id),
+          ),
         ),
         enrollment
           ? request<CreditLotsResponse>(`/enrollments/${enrollment.id}/credit-lots`, { signal })

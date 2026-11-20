@@ -96,10 +96,10 @@ const data = {
 test('admin overview consumes one aggregate and its period and drilldowns preserve detail routes', async ({
   page,
 }) => {
-  const calls: string[] = [];
+  const calls: URL[] = [];
   await page.route('**/api/v1/**', async (route) => {
     const url = new URL(route.request().url());
-    calls.push(url.pathname);
+    calls.push(url);
     if (url.pathname.endsWith('/auth/me')) return route.fulfill({ json: user });
     if (url.pathname.endsWith('/admin/dashboard')) return route.fulfill({ json: data });
     return route.fulfill({ json: { items: [], next_cursor: null } });
@@ -124,27 +124,40 @@ test('admin overview consumes one aggregate and its period and drilldowns preser
     page.getByRole('link', { name: 'Xem hồ sơ của Nguyễn Hà', exact: true }),
   ).toHaveAttribute('href', '/admin/ho-so?ho-so=' + id);
   expect(
-    calls.filter((path) =>
+    calls.filter(({ pathname }) =>
       [
         '/api/v1/enrollments',
         '/api/v1/users',
         '/api/v1/payment-records',
         '/api/v1/lessons',
-      ].includes(path),
+      ].includes(pathname),
     ),
   ).toEqual([]);
   await page.getByLabel('Từ ngày', { exact: true }).fill('2026-10-01');
   await page.getByLabel('Đến ngày', { exact: true }).fill('2026-10-07');
-  const request = page.waitForRequest((req) =>
-    req.url().includes('/admin/dashboard?from=2026-10-01&to=2026-10-07'),
+  const changedPeriod = page.waitForResponse((response) =>
+    response.url().includes('/admin/dashboard?from=2026-10-01&to=2026-10-07'),
   );
   await page.getByRole('button', { name: 'Xem theo kỳ', exact: true }).click();
-  await request;
+  expect((await changedPeriod).ok()).toBe(true);
   await expect(page).toHaveURL(/tu=2026-10-01&den=2026-10-07/);
+  const refreshed = page.waitForResponse((response) =>
+    response.url().includes('/admin/dashboard?from=2026-10-01&to=2026-10-07'),
+  );
+  await page.getByRole('button', { name: 'Xem theo kỳ', exact: true }).click();
+  expect((await refreshed).ok()).toBe(true);
   await page.getByRole('link', { name: 'Mở hộp thư đối soát' }).click();
   await expect(page.getByRole('heading', { name: 'Hộp thư đối soát chuyển khoản' })).toBeVisible();
   await expect(page.getByText('Không có sự kiện chuyển khoản nào trong mục này.')).toBeVisible();
-  expect(calls).toContain('/api/v1/billing/webhook-events');
+  expect(calls.some(({ pathname }) => pathname === '/api/v1/billing/webhook-events')).toBe(true);
+  expect(
+    calls
+      .filter(({ pathname }) => pathname === '/api/v1/payment-orders')
+      .map(({ searchParams }) => searchParams.get('status'))
+      .sort(),
+  ).toEqual(['expired', 'pending']);
+  await page.getByRole('link', { name: 'Về tổng quan' }).click();
+  await expect(page.getByRole('heading', { name: 'Tổng quan trung tâm' })).toBeVisible();
 });
 
 test('admin overview distinguishes loading, recoverable error, true zero data and invalid periods', async ({
@@ -194,24 +207,45 @@ test('admin overview distinguishes loading, recoverable error, true zero data an
     }),
   ).toBeVisible();
 });
-for (const width of [1440, 1024, 801, 768, 390, 320])
+for (const width of [1440, 1281, 1250, 1200, 1151, 1024, 1001, 801, 768, 390, 320])
   test(`admin dashboard and navigation fit ${width}px`, async ({ page }) => {
     await page.clock.setFixedTime(new Date(data.as_of));
     await page.setViewportSize({ width, height: 960 });
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.route('**/api/v1/**', async (route) =>
-      route.fulfill({ json: route.request().url().endsWith('/auth/me') ? user : data }),
+      route.fulfill({
+        json: route.request().url().endsWith('/auth/me')
+          ? { ...user, display_name: 'Nguyễn Thị Minh Anh - Quản trị viên trung tâm' }
+          : data,
+      }),
     );
     await page.goto('/admin');
     await expect(
       page.getByRole('heading', { name: 'Tổng quan trung tâm', exact: true }),
     ).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Tiền đã hoàn', exact: true })).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
     expect(
       await page.evaluate(
         () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
       ),
     ).toBe(true);
+    if (width > 800) {
+      const header = page.locator('.shell-header');
+      const frame = await header.boundingBox();
+      const brand = await header.locator('.brand-logo').boundingBox();
+      const nav = await header.locator('.nav-dock').boundingBox();
+      if (!frame || !brand || !nav) throw new Error('Admin header must be visible');
+      expect(brand.x + brand.width).toBeLessThanOrEqual(nav.x);
+      for (const control of await header
+        .locator('.notification-link, .account summary, .account-avatar, .account-meta:visible')
+        .all()) {
+        const box = await control.boundingBox();
+        if (!box) throw new Error('Admin header control must be visible');
+        expect(box.x).toBeGreaterThanOrEqual(nav.x + nav.width);
+        expect(box.x + box.width).toBeLessThanOrEqual(frame.x + frame.width);
+      }
+    }
     for (const link of await page.locator('.nav-dock a').all()) {
       await expect(link).toBeInViewport();
       const box = await link.boundingBox();
@@ -263,4 +297,20 @@ test('legacy enrollment links keep the file view and admission links select the 
   await page.goto('/admin/dang-ky?trang-thai=needs_information');
   await expect(page.getByLabel('Trạng thái', { exact: true })).toHaveValue('needs_information');
   await expect.poll(() => admissionCalls).toContain('needs_information');
+  const status = page.getByLabel('Trạng thái', { exact: true });
+  await page
+    .getByRole('navigation', { name: 'Điều hướng chính' })
+    .getByRole('link', { name: 'Hồ sơ đăng ký', exact: true })
+    .click();
+  await expect(status).toHaveValue('pending');
+  await expect.poll(() => admissionCalls.at(-1)).toBe('pending');
+  await page.goBack();
+  await expect(status).toHaveValue('needs_information');
+  await status.selectOption('');
+  await expect(page).toHaveURL(/trang-thai=$/);
+  await expect.poll(() => admissionCalls.at(-1)).toBe('');
+  await page.goBack();
+  await expect(status).toHaveValue('needs_information');
+  await page.goForward();
+  await expect(status).toHaveValue('');
 });
