@@ -23,6 +23,21 @@ const data = {
   to_exclusive: '2026-10-24T17:00:00Z',
   counts: { active_students: 125, active_teachers: 12, active_enrollments: 142, active_courses: 8 },
   receipts: { amount_vnd: 1800000, count: 2 },
+  refunds: { amount_vnd: 600000, count: 1 },
+  bank_exceptions: 2,
+  pending_refunds: {
+    count: 1,
+    items: [
+      {
+        id,
+        enrollment_id: id,
+        student_name: 'Nguyễn Hà',
+        amount_vnd: 300000,
+        status: 'approved',
+        created_at: '2026-10-24T09:00:00Z',
+      },
+    ],
+  },
   lessons_today: {
     count: 1,
     items: [
@@ -95,6 +110,13 @@ test('admin overview consumes one aggregate and its period and drilldowns preser
   ).toBeVisible();
   await expect(page.getByText('125', { exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Tiền đã thu', exact: true })).toBeVisible();
+  const refunds = page.getByRole('region', { name: 'Tiền đã hoàn', exact: true });
+  await expect(refunds.getByText(/600\.000/)).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Xem hồ sơ hoàn tiền' })).toHaveAttribute(
+    'href',
+    '/admin/thanh-toan?ho-so=' + id,
+  );
+  await expect(page.getByRole('heading', { name: 'Chuyển khoản cần rà soát · 2' })).toBeVisible();
   await expect(
     page.getByRole('link', { name: 'Xem thanh toán của Nguyễn Hà', exact: true }),
   ).toHaveAttribute('href', '/admin/thanh-toan?ho-so=' + id);
@@ -116,9 +138,13 @@ test('admin overview consumes one aggregate and its period and drilldowns preser
   const request = page.waitForRequest((req) =>
     req.url().includes('/admin/dashboard?from=2026-10-01&to=2026-10-07'),
   );
-  await page.getByRole('button', { name: 'Xem kỳ thu', exact: true }).click();
+  await page.getByRole('button', { name: 'Xem theo kỳ', exact: true }).click();
   await request;
   await expect(page).toHaveURL(/tu=2026-10-01&den=2026-10-07/);
+  await page.getByRole('link', { name: 'Mở hộp thư đối soát' }).click();
+  await expect(page.getByRole('heading', { name: 'Hộp thư đối soát chuyển khoản' })).toBeVisible();
+  await expect(page.getByText('Không có sự kiện chuyển khoản nào trong mục này.')).toBeVisible();
+  expect(calls).toContain('/api/v1/billing/webhook-events');
 });
 
 test('admin overview distinguishes loading, recoverable error, true zero data and invalid periods', async ({
@@ -140,6 +166,9 @@ test('admin overview distinguishes loading, recoverable error, true zero data an
             active_courses: 0,
           },
           receipts: { amount_vnd: 0, count: 0 },
+          refunds: { amount_vnd: 0, count: 0 },
+          bank_exceptions: 0,
+          pending_refunds: { count: 0, items: [] },
           lessons_today: { count: 0, items: [] },
           pending_payments: { count: 0, items: [] },
           admissions: { pending: 0, needs_information: 0 },
@@ -157,6 +186,7 @@ test('admin overview distinguishes loading, recoverable error, true zero data an
   await page.getByRole('button', { name: 'Thử lại', exact: true }).click();
   await expect(page.getByText('Hôm nay chưa có buổi học.', { exact: true })).toBeVisible();
   await expect(page.getByText('Không có thanh toán chờ xác nhận.', { exact: true })).toBeVisible();
+  await expect(page.getByText('Không có yêu cầu hoàn tiền đang chờ xử lý.')).toBeVisible();
   await page.goto('/admin?tu=2026-01-01&den=2026-04-01');
   await expect(
     page.getByText('Chọn khoảng không quá 90 ngày, tính cả ngày bắt đầu và kết thúc.', {
@@ -164,8 +194,9 @@ test('admin overview distinguishes loading, recoverable error, true zero data an
     }),
   ).toBeVisible();
 });
-for (const width of [1440, 1024, 768, 390, 320])
+for (const width of [1440, 1024, 801, 768, 390, 320])
   test(`admin dashboard and navigation fit ${width}px`, async ({ page }) => {
+    await page.clock.setFixedTime(new Date(data.as_of));
     await page.setViewportSize({ width, height: 960 });
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.route('**/api/v1/**', async (route) =>
@@ -175,6 +206,7 @@ for (const width of [1440, 1024, 768, 390, 320])
     await expect(
       page.getByRole('heading', { name: 'Tổng quan trung tâm', exact: true }),
     ).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Tiền đã hoàn', exact: true })).toBeVisible();
     expect(
       await page.evaluate(
         () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,

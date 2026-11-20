@@ -200,6 +200,10 @@ test('payment reference uniqueness, concurrent confirmation and immutable confir
   assert.equal(grants?.n, 1);
   await assert.rejects(
     billing.action(admin, id, { version: 2, reason: 'Attempt void' }, 'void', undefined),
+    fail('IDEMPOTENCY_KEY_REQUIRED'),
+  );
+  await assert.rejects(
+    billing.action(admin, id, { version: 2, reason: 'Attempt void' }, 'void', randomUUID()),
     fail('INVALID_STATE'),
   );
   await assert.rejects(billing.create(admin, input, randomUUID()));

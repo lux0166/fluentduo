@@ -25,17 +25,48 @@ export class AssignmentsService {
     @Inject(SubmissionCyclesRepository) private readonly cycles: SubmissionCyclesRepository,
   ) {}
   private async authorizeRead(sql: SqlClient, actor: Actor, assignment: Assignment) {
-    if (assignment.teacher_id === actor.id && actor.roles.includes('teacher')) return;
+    if (assignment.teacher_id === actor.id && actor.roles.includes('teacher')) {
+      const row = (
+        await sql.query<{ student_id: string }>('SELECT student_id FROM enrollments WHERE id=$1', [
+          assignment.enrollment_id,
+        ])
+      ).rows[0];
+      if (row && row.student_id !== actor.id) return;
+    }
     await enrollmentFor(sql, actor, assignment.enrollment_id);
   }
-  private async authorizeReview(sql: SqlClient, actor: Actor, assignment: Assignment) {
+  private async lockEnrollmentForReview(
+    sql: SqlClient,
+    actor: Actor,
+    assignment: Assignment,
+  ): Promise<{ status: string }> {
     requireRole(actor, 'teacher');
-    if (assignment.teacher_id !== actor.id)
-      await enrollmentFor(sql, actor, assignment.enrollment_id, 'mentor');
+    const enrollment = required(
+      (
+        await sql.query<{ student_id: string; mentor_id: string; status: string }>(
+          'SELECT student_id,mentor_id,status FROM enrollments WHERE id=$1 FOR UPDATE',
+          [assignment.enrollment_id],
+        )
+      ).rows[0],
+    );
+    if (
+      enrollment.student_id === actor.id ||
+      (actor.id !== enrollment.mentor_id && actor.id !== assignment.teacher_id)
+    )
+      throw new AppError(404, 'NOT_FOUND');
+    return enrollment;
   }
   async create(actor: Actor, input: AssignmentInput) {
     return this.db.transaction(async (tx) => {
       requireRole(actor, 'teacher');
+      const enrollment = required(
+        (
+          await tx.query<{ status: string; student_id: string; mentor_id: string }>(
+            'SELECT status,student_id,mentor_id FROM enrollments WHERE id=$1 FOR UPDATE',
+            [input.enrollment_id],
+          )
+        ).rows[0],
+      );
       if (input.lesson_id) {
         try {
           const lesson = await lessonFor(tx, actor, input.lesson_id, 'teach');
@@ -43,14 +74,24 @@ export class AssignmentsService {
             throw new AppError(422, 'LESSON_ENROLLMENT_MISMATCH');
         } catch (error) {
           if (!(error instanceof AppError) || error.code !== 'NOT_FOUND') throw error;
-          await enrollmentFor(tx, actor, input.enrollment_id, 'mentor');
+          if (actor.id !== enrollment.mentor_id || actor.id === enrollment.student_id)
+            throw new AppError(404, 'NOT_FOUND');
           await lessonInEnrollment(tx, input.enrollment_id, input.lesson_id);
         }
-      } else await enrollmentFor(tx, actor, input.enrollment_id, 'mentor');
+      } else if (actor.id !== enrollment.mentor_id || actor.id === enrollment.student_id) {
+        throw new AppError(404, 'NOT_FOUND');
+      }
+      if (enrollment.status === 'closed') throw new AppError(409, 'INVALID_STATE');
       const now = this.clock.now();
       if (new Date(input.due_at).getTime() <= now.getTime())
         throw new AppError(422, 'INVALID_DEADLINE');
-      const id = await this.repo.create(tx, input, actor.id, now);
+      const focusSkill =
+        input.focus_skill !== undefined
+          ? input.focus_skill
+          : input.lesson_id
+            ? await this.repo.derivedLessonSkill(tx, input.lesson_id)
+            : null;
+      const id = await this.repo.create(tx, { ...input, focus_skill: focusSkill }, actor.id, now);
       await appendAudit(tx, actor, 'assignment.created', 'assignment', id, { version: 1 });
       return required(await this.repo.find(tx, id, false, this.clock.now()));
     });
@@ -69,7 +110,7 @@ export class AssignmentsService {
         throw error;
       teacherId = actor.id;
     }
-    const scope = `assignments:${enrollmentId}:${teacherId ?? 'all'}`;
+    const scope = `assignments:${actor.id}:${enrollmentId}:${teacherId ?? 'all'}`;
     const after = this.pagination.read(cursor, scope);
     return this.pagination.page(
       await this.repo.list(
@@ -98,9 +139,17 @@ export class AssignmentsService {
   async submit(actor: Actor, id: string, input: SubmissionInput) {
     return this.db.transaction(async (tx) => {
       requireRole(actor, 'student');
-      const assignment = required(await this.repo.find(tx, id, true));
-      const enrollment = await enrollmentFor(tx, actor, assignment.enrollment_id);
+      const priorAssignment = required(await this.repo.find(tx, id));
+      const enrollment = await enrollmentFor(
+        tx,
+        actor,
+        priorAssignment.enrollment_id,
+        'read',
+        true,
+      );
       if (enrollment.student_id !== actor.id) throw new AppError(404, 'NOT_FOUND');
+      if (enrollment.status === 'closed') throw new AppError(409, 'INVALID_STATE');
+      const assignment = required(await this.repo.find(tx, id, true));
       const current = await this.repo.submission(tx, id, true);
       const revision = Boolean(current?.reviewed_at && current.revision_request_id);
       if (revision && current?.revision_due_at && current.revision_due_at <= this.clock.now()) {
@@ -138,8 +187,10 @@ export class AssignmentsService {
   async review(actor: Actor, id: string, input: ReviewInput) {
     return this.db.transaction(async (tx) => {
       const prior = required(await this.repo.submissionById(tx, id));
+      const priorAssignment = required(await this.repo.find(tx, prior.assignment_id));
+      const enrollment = await this.lockEnrollmentForReview(tx, actor, priorAssignment);
+      if (enrollment.status === 'closed') throw new AppError(409, 'INVALID_STATE');
       const assignment = required(await this.repo.find(tx, prior.assignment_id, true));
-      await this.authorizeReview(tx, actor, assignment);
       const current = required(await this.repo.submission(tx, assignment.id, true));
       checkVersion(current.version, input.version);
       await this.repo.review(tx, id, actor.id, input.score, input.feedback, this.clock.now());

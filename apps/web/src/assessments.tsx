@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
-import { request, useAction, useLoad } from './api';
-import type { Enrollment, Output, User } from './api';
+import { readStudentProfile, useAction, useLoad } from './api';
+import type { Enrollment, User } from './api';
 import { completeAssessment, latestAssessment, loadAssessments } from './assessment-data';
 import type { Assessment } from './assessment-data';
 import { AssessmentEditor } from './assessment-editor';
@@ -10,6 +10,7 @@ import { errorCode, errorMessage } from './copy';
 import { Empty, Heading, LoadState, Modal, Notice } from './ui';
 import { LearningLinks } from './learning-links';
 import { ReassessmentCheckpoints } from './reassessment';
+import { loadRubrics } from './rubric-catalog';
 
 export function Assessments({ enrollment, user }: { enrollment: Enrollment; user: User }) {
   const [params, setParams] = useSearchParams();
@@ -19,11 +20,12 @@ export function Assessments({ enrollment, user }: { enrollment: Enrollment; user
   const action = useAction();
   const wasEditing = useRef(false);
   const { result, reload } = useLoad(enrollment.id, async (signal) => {
-    const [rows, profile] = await Promise.all([
+    const [rows, profile, rubrics] = await Promise.all([
       loadAssessments(enrollment.id, signal),
-      request<Output<'/api/v1/students/{id}'>>('/students/' + enrollment.student_id, { signal }),
+      readStudentProfile(enrollment.student_id, signal),
+      loadRubrics(signal, true).catch(() => []),
     ]);
-    return { rows, profile };
+    return { rows, profile, rubrics };
   });
   const writable = user.roles.includes('teacher') && user.id === enrollment.mentor_id;
   useEffect(() => {
@@ -45,6 +47,11 @@ export function Assessments({ enrollment, user }: { enrollment: Enrollment; user
     result.state === 'ready'
       ? result.data.rows.find((row) => row.supersedes_id === current?.id)
       : undefined;
+  const currentRubric =
+    result.state === 'ready' && current
+      ? result.data.rubrics.find((item) => item.version === current.rubric_version)
+      : undefined;
+  const canPublishCurrent = current ? completeAssessment(current, currentRubric) : false;
   function choose(id: string) {
     const next = new URLSearchParams(params);
     next.set('ho-so', enrollment.id);
@@ -135,7 +142,7 @@ export function Assessments({ enrollment, user }: { enrollment: Enrollment; user
                       </button>
                       <button
                         className="button primary"
-                        disabled={!completeAssessment(current)}
+                        disabled={!canPublishCurrent}
                         onClick={() => {
                           action.clearError();
                           setPublishing(current);
@@ -143,8 +150,12 @@ export function Assessments({ enrollment, user }: { enrollment: Enrollment; user
                       >
                         Công bố đánh giá
                       </button>
-                      {!completeAssessment(current) && (
-                        <p className="muted">Cần có điểm cho đủ bốn kỹ năng trước khi công bố.</p>
+                      {!canPublishCurrent && (
+                        <p className="muted">
+                          {current.rubric_version === 'internal-v1'
+                            ? 'Cần có điểm cho đủ bốn kỹ năng trước khi công bố.'
+                            : 'Cần hoàn thành đủ bốn kỹ năng và toàn bộ tiêu chí chấm trước khi công bố.'}
+                        </p>
                       )}
                     </>
                   ) : successor ? (

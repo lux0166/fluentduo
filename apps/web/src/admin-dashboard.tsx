@@ -12,6 +12,11 @@ type Dashboard = Output<'/api/v1/admin/dashboard'>;
 const money = new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' });
 const number = new Intl.NumberFormat('vi-VN');
 const lessonStatus = { scheduled: 'Đã lên lịch', completed: 'Đã hoàn thành', no_show: 'Vắng mặt' };
+const refundStatus = {
+  pending: 'Chờ duyệt',
+  approved: 'Chờ chi trả',
+  reconciliation_required: 'Cần đối soát chi trả',
+};
 
 function LessonRows({
   items,
@@ -92,7 +97,7 @@ export function AdminDashboard() {
       />
       <section className="panel dashboard-period" aria-labelledby="dashboard-period-title">
         <div>
-          <h2 id="dashboard-period-title">Kỳ thu tiền</h2>
+          <h2 id="dashboard-period-title">Kỳ thu và hoàn tiền</h2>
           <p className="muted">
             Tính cả ngày đầu và ngày cuối, tối đa 90 ngày. Ngày giờ theo Việt Nam.
           </p>
@@ -112,7 +117,7 @@ export function AdminDashboard() {
             <input id="dashboard-to" name="to" type="date" required defaultValue={to} />
           </Field>
           <button className="button primary">
-            Xem kỳ thu
+            Xem theo kỳ
             <IconArrowRight size={18} aria-hidden="true" />
           </button>
         </form>
@@ -125,8 +130,8 @@ export function AdminDashboard() {
         data && (
           <>
             <p className="muted dashboard-updated">
-              Cập nhật {calendarDate(data.as_of)} · {timeLabel(data.as_of)} (giờ Việt Nam). Kỳ thu
-              chỉ áp dụng cho tiền đã thu; các số liệu khác là hiện tại.
+              Cập nhật {calendarDate(data.as_of)} · {timeLabel(data.as_of)} (giờ Việt Nam). Bộ lọc
+              ngày áp dụng cho tiền đã thu và đã hoàn.
             </p>
             <dl className="dashboard-metrics" aria-label="Quy mô đang hoạt động">
               {[
@@ -173,6 +178,21 @@ export function AdminDashboard() {
                 </p>
                 <TextLink to="/admin/thanh-toan">Xem thanh toán</TextLink>
               </section>
+              <section
+                className="panel dashboard-receipts"
+                aria-labelledby="dashboard-refunds-title"
+              >
+                <p className="eyebrow">
+                  {calendarDate(data.from)} – {calendarDate(data.to)}
+                </p>
+                <h2 id="dashboard-refunds-title">Tiền đã hoàn</h2>
+                <p className="dashboard-amount">{money.format(data.refunds.amount_vnd)}</p>
+                <p>{number.format(data.refunds.count)} yêu cầu đã chi trả trong kỳ.</p>
+                <p className="muted">Tính theo ngày xác nhận chi trả.</p>
+                <TextLink to="/admin/thanh-toan">Xem hoàn tiền theo hồ sơ</TextLink>
+              </section>
+            </div>
+            <div className="dashboard-columns dashboard-section">
               <section className="panel" aria-labelledby="dashboard-admissions-title">
                 <h2 id="dashboard-admissions-title">Hồ sơ đăng ký cần xem</h2>
                 <ul className="dashboard-list">
@@ -195,6 +215,15 @@ export function AdminDashboard() {
                     </TextLink>
                   </li>
                 </ul>
+              </section>
+              <section className="panel" aria-labelledby="dashboard-reconciliation-title">
+                <h2 id="dashboard-reconciliation-title">
+                  Chuyển khoản cần rà soát · {number.format(data.bank_exceptions)}
+                </h2>
+                <p className="muted">
+                  Kiểm tra các giao dịch chưa tự động khớp với lệnh thanh toán.
+                </p>
+                <TextLink to="/admin/thanh-toan/doi-soat">Mở hộp thư đối soát</TextLink>
               </section>
             </div>
             <section className="panel dashboard-section" aria-labelledby="dashboard-lessons-title">
@@ -287,6 +316,37 @@ export function AdminDashboard() {
                 />
               </section>
             </div>
+            <section
+              className="panel dashboard-section"
+              aria-labelledby="dashboard-refund-queue-title"
+            >
+              <h2 id="dashboard-refund-queue-title">
+                Yêu cầu hoàn tiền cần xử lý · {number.format(data.pending_refunds.count)}
+              </h2>
+              {data.pending_refunds.items.length ? (
+                <ul className="dashboard-list">
+                  {data.pending_refunds.items.map((refund) => (
+                    <li key={refund.id}>
+                      <div>
+                        <strong>{refund.student_name}</strong>
+                        <p className="muted">
+                          {money.format(refund.amount_vnd)} · {refundStatus[refund.status]}
+                        </p>
+                      </div>
+                      <TextLink to={'/admin/thanh-toan?ho-so=' + refund.enrollment_id}>
+                        Xem hồ sơ hoàn tiền
+                      </TextLink>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <Empty>Không có yêu cầu hoàn tiền đang chờ xử lý.</Empty>
+              )}
+              <PreviewCount
+                count={data.pending_refunds.count}
+                shown={data.pending_refunds.items.length}
+              />
+            </section>
             <section className="panel dashboard-section" aria-labelledby="dashboard-overdue-title">
               <h2 id="dashboard-overdue-title">
                 Buổi học quá giờ chưa có kết quả · {number.format(data.overdue_lessons.count)}

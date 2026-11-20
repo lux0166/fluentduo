@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import { Link, Route, Routes, useSearchParams } from 'react-router';
 import { IconChevronRight, IconClipboardText } from '@tabler/icons-react';
-import { collectPages, request, useAction, useLoad } from './api';
-import type { Assignment, Enrollment, Input, Lesson, Output, User } from './api';
-import { midnight, shiftDay, vietnamDateTime, weekStart } from './dates';
+import { collectPages, mapConcurrent, readStudentProfile, useLoad } from './api';
+import type { Assignment, Enrollment, Lesson, User } from './api';
+import { skillNames } from './assessment-data';
+import { midnight, shiftDay, weekStart } from './dates';
 import { EnrollmentArea } from './enrollments';
-import { AssignmentDetail } from './learning';
+import { AssignForm, AssignmentDetail } from './learning';
 import { Assessments } from './assessments';
 import { TeacherPlans } from './plan-workspace';
 import { TeacherAvailability } from './teacher-availability';
@@ -16,17 +17,8 @@ import { AssignmentState, assignmentDeadline } from './assignment-state';
 import { LearningLinks } from './learning-links';
 import { LearningHistory } from './learning-history';
 import { StudentProfileDetails } from './student-profile';
-import {
-  Empty,
-  Field,
-  Heading,
-  LessonRow,
-  LoadState,
-  Modal,
-  Notice,
-  TextLink,
-  WeekControls,
-} from './ui';
+import { AiAssignmentSuggestionPanel } from './ai-assistant';
+import { Empty, Heading, LessonRow, LoadState, Notice, TextLink, WeekControls } from './ui';
 
 function TeachingSchedule() {
   const [start, setStart] = useState(weekStart);
@@ -40,14 +32,10 @@ function TeachingSchedule() {
       collectPages<Enrollment>('/enrollments', {}, signal),
     ]);
     const ids = [...new Set(items.map((item) => item.student_id))];
-    const names = await Promise.all(
-      ids.map(async (id) => {
-        const student = await request<Output<'/api/v1/students/{id}'>>('/students/' + id, {
-          signal,
-        });
-        return [id, student.display_name] as const;
-      }),
-    );
+    const names = await mapConcurrent(ids, 4, async (id) => {
+      const student = await readStudentProfile(id, signal);
+      return [id, student.display_name] as const;
+    });
     return {
       items: items.sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at)),
       names: new Map(names),
@@ -103,85 +91,13 @@ function TeachingSchedule() {
   );
 }
 
-function AssignForm({
-  enrollment,
-  close,
-  saved,
-}: {
-  enrollment: Enrollment;
-  close: () => void;
-  saved: () => void;
-}) {
-  const action = useAction();
-  const [dueError, setDueError] = useState('');
-  return (
-    <Modal title="Giao bài tập" close={close} busy={action.busy}>
-      <form
-        onSubmit={(event) => {
-          event.preventDefault();
-          const fields = new FormData(event.currentTarget);
-          const due = vietnamDateTime(String(fields.get('due')) + ':00');
-          if (!Number.isFinite(due) || due <= Date.now()) {
-            setDueError('Hãy chọn hạn nộp sau thời điểm hiện tại.');
-            return;
-          }
-          const body: Input<'/api/v1/assignments'> = {
-            enrollment_id: enrollment.id,
-            title: String(fields.get('title')).trim(),
-            instructions: String(fields.get('instructions')).trim(),
-            due_at: new Date(due).toISOString(),
-          };
-          if (!body.title || !body.instructions) return;
-          void action.run(async () => {
-            await action.send('/assignments', { method: 'POST', body });
-            saved();
-          });
-        }}
-      >
-        <Field id="task-title" label="Tên bài tập">
-          <input id="task-title" name="title" required maxLength={250} />
-        </Field>
-        <Field id="task-instructions" label="Yêu cầu">
-          <textarea
-            id="task-instructions"
-            name="instructions"
-            rows={4}
-            required
-            maxLength={10000}
-          />
-        </Field>
-        <Field id="task-due" label="Hạn nộp" help="Giờ Việt Nam." error={dueError}>
-          <input
-            id="task-due"
-            name="due"
-            type="datetime-local"
-            required
-            aria-invalid={Boolean(dueError)}
-            aria-describedby={dueError ? 'task-due-error' : 'task-due-help'}
-            onChange={() => setDueError('')}
-          />
-        </Field>
-        {action.error && <Notice error>{action.error}</Notice>}
-        <div className="form-actions">
-          <button type="button" className="button secondary" onClick={close} disabled={action.busy}>
-            Quay lại
-          </button>
-          <button className="button primary" disabled={action.busy}>
-            {action.busy ? 'Đang giao…' : 'Giao bài tập'}
-          </button>
-        </div>
-      </form>
-    </Modal>
-  );
-}
-
 function StudentFile({ enrollment, user }: { enrollment: Enrollment; user: User }) {
   const [assign, setAssign] = useState(false);
   const [editingPlan, setEditingPlan] = useState(false);
   const [confirmation, setConfirmation] = useState('');
   const { result, reload } = useLoad(enrollment.id, async (signal) => {
     const [profile, tasks] = await Promise.all([
-      request<Output<'/api/v1/students/{id}'>>('/students/' + enrollment.student_id, { signal }),
+      readStudentProfile(enrollment.student_id, signal),
       collectPages<Assignment>('/assignments', { enrollment_id: enrollment.id }, signal),
     ]);
     return { profile, tasks };
@@ -239,7 +155,10 @@ function StudentFile({ enrollment, user }: { enrollment: Enrollment; user: User 
                     </span>
                     <span className="row-copy">
                       <strong>{task.title}</strong>
-                      <span>{assignmentDeadline(task)}</span>
+                      <span>
+                        {assignmentDeadline(task)}
+                        {task.focus_skill ? ' · ' + skillNames[task.focus_skill] : ''}
+                      </span>
                     </span>
                     <AssignmentState assignment={task} />
                     <IconChevronRight size={19} aria-hidden="true" />
@@ -252,9 +171,23 @@ function StudentFile({ enrollment, user }: { enrollment: Enrollment; user: User 
           )}
         </>
       )}
+      {!editingPlan &&
+        user.roles.includes('teacher') &&
+        user.id === enrollment.mentor_id &&
+        user.id !== enrollment.student_id &&
+        enrollment.status !== 'closed' && (
+          <div className="section-gap">
+            <AiAssignmentSuggestionPanel
+              enrollmentId={enrollment.id}
+              onCreated={() => {
+                reload();
+              }}
+            />
+          </div>
+        )}
       {assign && (
         <AssignForm
-          enrollment={enrollment}
+          enrollmentId={enrollment.id}
           close={() => setAssign(false)}
           saved={() => {
             setAssign(false);
@@ -274,7 +207,13 @@ export function TeacherArea({ user }: { user: User }) {
       <Route
         path="hoc-vien/lich-su"
         element={
-          <EnrollmentArea scope="teacher:history">
+          <EnrollmentArea
+            scope="teacher:history"
+            heading={{
+              title: 'Nhật ký thay đổi',
+              description: 'Theo dõi lịch sử lộ trình, đánh giá và bài tập.',
+            }}
+          >
             {(enrollment) => <LearningHistory enrollment={enrollment} role="teacher" />}
           </EnrollmentArea>
         }
@@ -282,7 +221,13 @@ export function TeacherArea({ user }: { user: User }) {
       <Route
         path="hoc-vien/tien-bo"
         element={
-          <EnrollmentArea scope="teacher:progress">
+          <EnrollmentArea
+            scope="teacher:progress"
+            heading={{
+              title: 'Tiến bộ học tập',
+              description: 'Theo dõi kết quả đánh giá và thay đổi qua từng giai đoạn.',
+            }}
+          >
             {(enrollment) => <LearningProgress enrollment={enrollment} role="teacher" />}
           </EnrollmentArea>
         }
@@ -293,7 +238,13 @@ export function TeacherArea({ user }: { user: User }) {
       <Route
         path="danh-gia"
         element={
-          <EnrollmentArea scope="teacher:assessments">
+          <EnrollmentArea
+            scope="teacher:assessments"
+            heading={{
+              title: 'Đánh giá năng lực',
+              description: 'Ghi nhận điểm kỹ năng, nhận xét và công bố kết quả cho học viên.',
+            }}
+          >
             {(enrollment) => <Assessments enrollment={enrollment} user={user} />}
           </EnrollmentArea>
         }
@@ -301,7 +252,13 @@ export function TeacherArea({ user }: { user: User }) {
       <Route
         path="hoc-vien"
         element={
-          <EnrollmentArea scope="teacher:files">
+          <EnrollmentArea
+            scope="teacher:files"
+            heading={{
+              title: 'Hồ sơ học viên',
+              description: 'Xem lộ trình và bài tập của học viên.',
+            }}
+          >
             {(enrollment) => <StudentFile enrollment={enrollment} user={user} />}
           </EnrollmentArea>
         }

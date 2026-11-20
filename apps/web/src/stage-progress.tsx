@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { request, timeoutSignal, useAction, useLoad } from './api';
 import type { Input, Plan } from './api';
-import { errorCode } from './copy';
+import { errorCode, errorMessage } from './copy';
 import { PlanContent } from './learning';
 import { GoalEvidence } from './goal-evidence';
 import { PlanAdaptation } from './plan-adaptation';
+import { attainmentRequirementLabel } from './rubric-catalog';
+import type { StageItemWithRequirement } from './rubric-catalog';
 import { focusField, serverFields, uncertainWrite } from './setup-forms';
 import { stageNames } from './stage-data';
-import type { StageItem, StageReport } from './stage-data';
+import type { AdaptationMode, StageItem, StageReport } from './stage-data';
 import { Field, keepFocusedControlVisible, LoadState, Modal, Notice } from './ui';
 import './stage-progress.css';
 
@@ -22,12 +24,14 @@ export function StageProgress({
   onPlanChanged,
   allowAdapt = false,
   onDraftCreated,
+  practiceHref,
 }: {
   plan: Plan;
   editable?: boolean;
   onPlanChanged?: (() => void) | undefined;
   allowAdapt?: boolean;
   onDraftCreated?: ((row: Plan, confirmation: string) => void) | undefined;
+  practiceHref?: ((item: Plan['items'][number]) => string | undefined) | undefined;
 }) {
   const { result, reload } = useLoad(plan.id + ':' + plan.version, (signal) =>
     loadStageReport(plan.id, signal),
@@ -35,11 +39,11 @@ export function StageProgress({
   const [evidenceBusy, setEvidenceBusy] = useState(false);
   const [evidenceItem, setEvidenceItem] = useState<string>();
   const [editing, setEditing] = useState<StageItem>();
-  const [adapting, setAdapting] = useState(false);
+  const [adaptState, setAdaptState] = useState<{ mode: AdaptationMode; triggerId: string }>();
   const [message, setMessage] = useState('');
   const returnFocus = useRef<string | undefined>(undefined);
   useEffect(() => {
-    if (!editing && !adapting && result.state === 'ready' && returnFocus.current) {
+    if (!editing && !adaptState && result.state === 'ready' && returnFocus.current) {
       const target =
         document.getElementById(returnFocus.current) ??
         document.getElementById('plan-section-title');
@@ -47,7 +51,7 @@ export function StageProgress({
       if (target) keepFocusedControlVisible(target);
       returnFocus.current = undefined;
     }
-  }, [editing, adapting, result.state]);
+  }, [editing, adaptState, result.state]);
   return (
     <>
       {message && <Notice>{message}</Notice>}
@@ -55,6 +59,7 @@ export function StageProgress({
         plan={plan}
         viewEvidence={setEvidenceItem}
         progress={result.state === 'ready' ? result.data : undefined}
+        practiceHref={practiceHref}
         updateStage={
           editable && plan.status === 'published' && result.state === 'ready'
             ? (item) => {
@@ -83,20 +88,42 @@ export function StageProgress({
             Tải lại tiến độ
           </button>
           {allowAdapt && onDraftCreated && (
-            <button
-              id={'plan-adapt-' + plan.id}
-              className="button secondary"
-              disabled={
-                result.data.summary.total > 0 &&
-                result.data.summary.completed === result.data.summary.total
-              }
-              onClick={() => {
-                setMessage('');
-                setAdapting(true);
-              }}
-            >
-              Gia hạn phần chưa hoàn thành
-            </button>
+            <>
+              <button
+                id={'plan-adapt-' + plan.id}
+                className="button secondary"
+                disabled={
+                  result.data.summary.total > 0 &&
+                  result.data.summary.completed === result.data.summary.total
+                }
+                onClick={() => {
+                  setMessage('');
+                  setAdaptState({
+                    mode: 'pace_delay',
+                    triggerId: 'plan-adapt-' + plan.id,
+                  });
+                }}
+              >
+                Gia hạn phần chưa hoàn thành
+              </button>
+              <button
+                id={'plan-adapt-multi-' + plan.id}
+                className="button secondary"
+                disabled={
+                  result.data.summary.total > 0 &&
+                  result.data.summary.completed === result.data.summary.total
+                }
+                onClick={() => {
+                  setMessage('');
+                  setAdaptState({
+                    mode: result.data.suggested_mode ?? 'skill_gap',
+                    triggerId: 'plan-adapt-multi-' + plan.id,
+                  });
+                }}
+              >
+                Điều chỉnh đa chế độ
+              </button>
+            </>
           )}
           {allowAdapt &&
             result.data.summary.total > 0 &&
@@ -137,18 +164,19 @@ export function StageProgress({
           }}
         />
       )}
-      {adapting && result.state === 'ready' && onDraftCreated && (
+      {adaptState && result.state === 'ready' && onDraftCreated && (
         <PlanAdaptation
           plan={plan}
           initial={result.data}
+          initialMode={adaptState.mode}
           close={() => {
-            returnFocus.current = 'plan-adapt-' + plan.id;
-            setAdapting(false);
+            returnFocus.current = adaptState.triggerId;
+            setAdaptState(undefined);
             reload();
             onPlanChanged?.();
           }}
           created={(row, confirmation) => {
-            setAdapting(false);
+            setAdaptState(undefined);
             onDraftCreated(row, confirmation);
           }}
         />
@@ -193,6 +221,8 @@ function StageForm({
       ),
     );
   }
+  const requirement = (initial as StageItemWithRequirement).goal_requirement ?? null;
+  const qualifyingCount = (initial as StageItemWithRequirement).qualifying_evidence_count ?? 0;
   return (
     <Modal
       title="Cập nhật trạng thái mục tiêu"
@@ -201,6 +231,27 @@ function StageForm({
       initialFocusId="stage-status"
     >
       <p className="stage-objective">{initial.objective}</p>
+      {requirement && (
+        <Notice>
+          {qualifyingCount >= requirement.min_evidence_count
+            ? 'Đã đủ ' +
+              qualifyingCount +
+              '/' +
+              requirement.min_evidence_count +
+              ' bằng chứng mức "' +
+              attainmentRequirementLabel(requirement.required_attainment) +
+              '" để hoàn thành mục tiêu.'
+            : 'Mục tiêu yêu cầu tối thiểu ' +
+              requirement.min_evidence_count +
+              ' bằng chứng mức "' +
+              attainmentRequirementLabel(requirement.required_attainment) +
+              '" (hiện có ' +
+              qualifyingCount +
+              '/' +
+              requirement.min_evidence_count +
+              ').'}
+        </Notice>
+      )}
       <details className="stage-evidence" open>
         <summary>Bằng chứng học tập</summary>
         <GoalEvidence itemId={initial.item_id} />
@@ -220,37 +271,43 @@ function StageForm({
           focusField('stage-', invalid);
           if (Object.keys(invalid).length) return;
           const body: StageBody = { status, reason: reason.trim(), version };
-          void action.run(async () => {
-            try {
-              await request('/learning-plans/' + plan.id + '/stage-progress/' + initial.item_id, {
-                method: 'PUT',
-                body,
-              });
-              saved('Đã cập nhật trạng thái mục tiêu.');
-            } catch (error) {
-              if (uncertainWrite(error)) {
-                setPending(body);
-                await reconcile(body);
-                return;
+          void action.run(
+            async () => {
+              try {
+                await request('/learning-plans/' + plan.id + '/stage-progress/' + initial.item_id, {
+                  method: 'PUT',
+                  body,
+                });
+                saved('Đã cập nhật trạng thái mục tiêu.');
+              } catch (error) {
+                if (uncertainWrite(error)) {
+                  setPending(body);
+                  await reconcile(body);
+                  return;
+                }
+                if (errorCode(error) === 'VERSION_CONFLICT') {
+                  setConflict(true);
+                  await compareLatest();
+                  return;
+                }
+                if (errorCode(error) === 'PLAN_NOT_CURRENT') {
+                  setObsolete(true);
+                  return;
+                }
+                const fields = serverFields(error, {
+                  reason: 'Nhập lý do cập nhật từ 1 đến 2.000 ký tự.',
+                  status: 'Chọn một trạng thái trong danh sách.',
+                });
+                setErrors(fields);
+                focusField('stage-', fields);
+                if (!Object.keys(fields).length) throw error;
               }
-              if (errorCode(error) === 'VERSION_CONFLICT') {
-                setConflict(true);
-                await compareLatest();
-                return;
-              }
-              if (errorCode(error) === 'PLAN_NOT_CURRENT') {
-                setObsolete(true);
-                return;
-              }
-              const fields = serverFields(error, {
-                reason: 'Nhập lý do cập nhật từ 1 đến 2.000 ký tự.',
-                status: 'Chọn một trạng thái trong danh sách.',
-              });
-              setErrors(fields);
-              focusField('stage-', fields);
-              if (!Object.keys(fields).length) throw error;
-            }
-          });
+            },
+            (error) =>
+              errorCode(error) === 'GOAL_EVIDENCE_REQUIRED'
+                ? 'Chưa đủ bằng chứng đạt yêu cầu để hoàn thành mục tiêu này. Hãy ghi thêm bằng chứng đạt mức yêu cầu trước khi đánh dấu Đã hoàn thành.'
+                : errorMessage(error),
+          );
         }}
       >
         <Field id="stage-status" label="Trạng thái" error={errors.status}>

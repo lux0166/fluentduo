@@ -34,21 +34,30 @@ export interface ResolvedMeasurement {
   assessed_at: Date;
   rubric_version: string;
 }
-const checkpointQuery = `WITH scoped AS (
+const checkpointQuery = `WITH base AS (
  SELECT c.id,c.enrollment_id,u.display_name AS student_name,e.course_title_snapshot AS course_title,c.baseline_assessment_id,b.assessed_at AS baseline_assessed_at,b.rubric_version,c.plan_id,
  c.trigger_kind,to_char(c.due_date,'YYYY-MM-DD') AS due_date,c.completed_lessons,c.baseline_completed_count,c.reason,
  to_char(c.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at,c.created_at AS sort_time,
  o.assessment_id AS completed_assessment_id,x.reason AS cancellation_reason,
- p.revision AS plan_revision,p.goal AS plan_goal,
- (SELECT count(*)::int FROM lessons l WHERE l.enrollment_id=c.enrollment_id AND l.status='completed') AS total_completed,
- (SELECT count(*)::int FROM learning_plan_items i WHERE i.plan_id=c.plan_id) AS plan_total,
- (SELECT count(*)::int FROM learning_plan_items i JOIN learning_stage_progress g ON g.item_id=i.id WHERE i.plan_id=c.plan_id AND g.status='completed') AS plan_completed
+ p.revision AS plan_revision,p.goal AS plan_goal
  FROM reassessment_checkpoints c JOIN enrollments e ON e.id=c.enrollment_id JOIN users u ON u.id=e.student_id JOIN assessments b ON b.id=c.baseline_assessment_id
  LEFT JOIN learning_plans p ON p.id=c.plan_id LEFT JOIN reassessment_checkpoint_outcomes o ON o.checkpoint_id=c.id LEFT JOIN reassessment_checkpoint_cancellations x ON x.checkpoint_id=c.id
- WHERE ($1::uuid IS NULL OR c.enrollment_id=$1) AND ($2 OR ($3 AND e.mentor_id=$4) OR ($5 AND e.student_id=$4))
+ WHERE ($1::uuid IS NULL OR c.enrollment_id=$1) AND ($2 OR ($3 AND e.mentor_id=$4 AND e.student_id<>$4) OR ($5 AND e.student_id=$4))
+), lesson_counts AS (
+ SELECT l.enrollment_id,count(*)::int AS total_completed
+ FROM lessons l
+ WHERE l.status='completed' AND l.enrollment_id IN (SELECT DISTINCT enrollment_id FROM base)
+ GROUP BY l.enrollment_id
+), plan_counts AS (
+ SELECT i.plan_id,count(*)::int AS plan_total,count(*) FILTER (WHERE g.status='completed')::int AS plan_completed
+ FROM learning_plan_items i LEFT JOIN learning_stage_progress g ON g.item_id=i.id
+ WHERE i.plan_id IN (SELECT DISTINCT plan_id FROM base WHERE plan_id IS NOT NULL)
+ GROUP BY i.plan_id
 ), states AS (
- SELECT scoped.*,CASE WHEN completed_assessment_id IS NOT NULL THEN 'completed' WHEN cancellation_reason IS NOT NULL THEN 'cancelled'
- WHEN (trigger_kind='date' AND due_date<=$6) OR (trigger_kind='completed_lessons' AND total_completed-baseline_completed_count>=completed_lessons) THEN 'due' ELSE 'upcoming' END AS status FROM scoped
+ SELECT base.*,COALESCE(lc.total_completed,0) AS total_completed,COALESCE(pc.plan_total,0) AS plan_total,COALESCE(pc.plan_completed,0) AS plan_completed,
+ CASE WHEN completed_assessment_id IS NOT NULL THEN 'completed' WHEN cancellation_reason IS NOT NULL THEN 'cancelled'
+ WHEN (trigger_kind='date' AND due_date<=$6) OR (trigger_kind='completed_lessons' AND COALESCE(lc.total_completed,0)-baseline_completed_count>=completed_lessons) THEN 'due' ELSE 'upcoming' END AS status
+ FROM base LEFT JOIN lesson_counts lc ON lc.enrollment_id=base.enrollment_id LEFT JOIN plan_counts pc ON pc.plan_id=base.plan_id
 )`;
 @Injectable()
 export class ReassessmentRepository {

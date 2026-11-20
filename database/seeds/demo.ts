@@ -165,15 +165,13 @@ export async function seedDemo(env: NodeJS.ProcessEnv, now = new Date()) {
       [randomUUID(), 1, 99, 'published', 'historical-demo-v0', null],
     ] as const) {
       await client.query(
-        `INSERT INTO assessments(id,enrollment_id,assessor_id,rubric_version,status,assessed_at,published_at,comment) VALUES($1,$2,$3,$4,$5,$6,$7,$8)`,
+        `INSERT INTO assessments(id,enrollment_id,assessor_id,rubric_version,status,assessed_at,published_at,comment) VALUES($1,$2,$3,$4,'draft',$5,NULL,$6)`,
         [
           id,
           main.id,
           accounts.teacher.id,
           rubric,
-          status,
           new Date(now.getTime() - daysAgo * DAY_MS),
-          status === 'published' ? now : null,
           'Synthetic demo assessment; no external certification claim',
         ],
       );
@@ -186,6 +184,11 @@ export async function seedDemo(env: NodeJS.ProcessEnv, now = new Date()) {
         await client.query(
           'INSERT INTO assessment_scores(assessment_id,skill,score,rationale) VALUES($1,$2,$3,$4)',
           [id, skill, score, 'Synthetic demo evidence'],
+        );
+      if (status === 'published')
+        await client.query(
+          `UPDATE assessments SET status='published',published_at=$2,version=version+1 WHERE id=$1`,
+          [id, now],
         );
     }
     await client.query(

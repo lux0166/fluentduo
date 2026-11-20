@@ -1,7 +1,8 @@
 import { collectPages } from './api';
-import type { Output } from './api';
+import type { AssessmentWithRubric, RubricDefinition } from './rubric-catalog';
+import { hasCompleteCriteriaForAssessment } from './rubric-catalog';
 
-export type Assessment = Output<'/api/v1/assessments/{id}'>;
+export type Assessment = AssessmentWithRubric;
 export type Skill = Assessment['scores'][number]['skill'];
 export const skillNames = { listening: 'Nghe', speaking: 'Nói', reading: 'Đọc', writing: 'Viết' };
 export const assessmentSkills = ['listening', 'speaking', 'reading', 'writing'] as const;
@@ -24,6 +25,6 @@ export function latestAssessment(rows: readonly Assessment[]) {
     )[0];
 }
 
-export function completeAssessment(row: Assessment) {
-  return assessmentSkills.every((skill) => row.scores.some((score) => score.skill === skill));
+export function completeAssessment(row: Assessment, rubric?: RubricDefinition) {
+  return hasCompleteCriteriaForAssessment(row, rubric);
 }

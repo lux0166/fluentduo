@@ -42,6 +42,10 @@ export class DashboardService {
           SELECT p.id,p.enrollment_id,s.display_name AS student_name,p.amount_vnd,p.created_at
           FROM payment_records p JOIN enrollments e ON e.id=p.enrollment_id JOIN users s ON s.id=e.student_id
           WHERE p.status='pending'
+        ), refund_queue AS MATERIALIZED (
+          SELECT r.id,r.enrollment_id,s.display_name AS student_name,r.amount_vnd,r.status,r.created_at
+          FROM refund_requests r JOIN enrollments e ON e.id=r.enrollment_id JOIN users s ON s.id=e.student_id
+          WHERE r.status IN ('pending','approved','reconciliation_required')
         ), credit_totals AS (
           SELECT enrollment_id,SUM(available_delta)::bigint AS available,SUM(reserved_delta)::bigint AS reserved
           FROM credit_entries GROUP BY enrollment_id
@@ -59,6 +63,10 @@ export class DashboardService {
             'active_courses',(SELECT COUNT(*) FROM courses WHERE active)),
           'receipts',(SELECT jsonb_build_object('amount_vnd',COALESCE(SUM(amount_vnd),0),'count',COUNT(*))
             FROM payment_records WHERE status='confirmed' AND confirmed_at >= $1 AND confirmed_at < $2),
+          'refunds',(SELECT jsonb_build_object('amount_vnd',COALESCE(SUM(amount_vnd),0),'count',COUNT(*))
+            FROM refund_requests WHERE status='paid' AND paid_at >= $1 AND paid_at < $2),
+          'bank_exceptions',(SELECT COUNT(*) FROM payment_webhook_events WHERE status='needs_review'),
+          'pending_refunds',jsonb_build_object('count',(SELECT COUNT(*) FROM refund_queue),'items',COALESCE((SELECT jsonb_agg(row_to_json(q) ORDER BY created_at,id) FROM (SELECT * FROM refund_queue ORDER BY created_at,id LIMIT 6) q),'[]')),
           'lessons_today',jsonb_build_object('count',(SELECT COUNT(*) FROM today),'items',COALESCE((SELECT jsonb_agg(row_to_json(q) ORDER BY starts_at,id) FROM (SELECT * FROM today ORDER BY starts_at,id LIMIT 12) q),'[]')),
           'overdue_lessons',jsonb_build_object('count',(SELECT COUNT(*) FROM overdue),'items',COALESCE((SELECT jsonb_agg(row_to_json(q) ORDER BY ends_at,id) FROM (SELECT * FROM overdue ORDER BY ends_at,id LIMIT 6) q),'[]')),
           'pending_payments',jsonb_build_object('count',(SELECT COUNT(*) FROM payments),'items',COALESCE((SELECT jsonb_agg(row_to_json(q) ORDER BY created_at,id) FROM (SELECT * FROM payments ORDER BY created_at,id LIMIT 6) q),'[]')),

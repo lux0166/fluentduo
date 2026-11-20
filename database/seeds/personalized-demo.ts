@@ -141,7 +141,7 @@ export async function seedPersonalizedDemo(env: NodeJS.ProcessEnv, now = new Dat
         ],
       );
     await db.query(
-      `INSERT INTO assessments(id,enrollment_id,assessor_id,rubric_version,status,assessed_at,published_at,comment) VALUES($1,$2,$3,'internal-v1','published',$4,$4,$5)`,
+      `INSERT INTO assessments(id,enrollment_id,assessor_id,rubric_version,status,assessed_at,published_at,comment) VALUES($1,$2,$3,'internal-v1','draft',$4,NULL,$5)`,
       [
         baseline,
         enrollment,
@@ -155,6 +155,10 @@ export async function seedPersonalizedDemo(env: NodeJS.ProcessEnv, now = new Dat
         'INSERT INTO assessment_scores(assessment_id,skill,score,rationale) VALUES($1,$2,40,$3)',
         [baseline, skill, 'Cần câu hỏi gợi ý để giải thích lý do và đưa ví dụ.'],
       );
+    await db.query(
+      `UPDATE assessments SET status='published',published_at=$2,version=version+1 WHERE id=$1`,
+      [baseline, weekAgo],
+    );
     const assignment = randomUUID(),
       submission = randomUUID();
     const created = new Date(now.getTime() - 3 * DAY),

@@ -6,6 +6,7 @@ import { Clock } from '../../../shared/clock/clock';
 import { AppError, required } from '../../../shared/errors/app-error';
 import { lessonFor } from '../../scheduling/scheduling.public';
 import { appendAudit } from '../../audit/audit.public';
+import { sendLowFitAlerts } from '../../notifications/notifications.public';
 import { QualityRepository } from '../infrastructure/quality.repository';
 import type { FeedbackInput, QualityQuery } from '../presentation/quality.contract';
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -23,7 +24,8 @@ export class QualityService {
   async getFeedback(actor: Actor, lessonId: string) {
     requireRole(actor, 'admin', 'student');
     return this.db.transaction(async (tx) => {
-      const lesson = await lessonFor(tx, actor, lessonId, 'read', true);
+      await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+      const lesson = await lessonFor(tx, actor, lessonId, 'read', false);
       if (!isAdmin(actor) && actor.id !== lesson.student_id) throw new AppError(404, 'NOT_FOUND');
       return required(await this.repo.feedback(tx, lessonId));
     });
@@ -57,6 +59,7 @@ export class QualityService {
           now,
         ),
       );
+      if (input.content_fit <= 2) await sendLowFitAlerts(tx, lesson, input.content_fit, now);
       await appendAudit(tx, actor, 'lesson.feedback_submitted', 'lesson', lessonId, {});
       return feedback;
     });

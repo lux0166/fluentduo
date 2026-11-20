@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router';
 import { request, timeoutSignal, useAction, useLoad } from './api';
 import type { Input, Output } from './api';
 import { errorCode } from './copy';
@@ -16,7 +17,16 @@ import './lesson-workbench.css';
 
 export type LessonNote = Output<'/api/v1/lessons/{id}/notes'>;
 type NoteBody = Input<'/api/v1/lessons/{id}/notes', 'put'>;
-type Values = Pick<LessonNote, 'summary' | 'strengths' | 'improvements'>;
+type ErrorItemValue = NonNullable<NoteBody['error_items']>[number];
+type TakeawayValue = NonNullable<NoteBody['takeaways']>[number];
+type TextValues = Pick<LessonNote, 'summary' | 'strengths' | 'improvements'>;
+
+export const errorCategoryLabels: Record<ErrorItemValue['category'], string> = {
+  pronunciation: 'Phát âm',
+  grammar: 'Ngữ pháp',
+  vocabulary: 'Từ vựng',
+  fluency: 'Độ trôi chảy',
+};
 const labels = {
   summary: 'Tổng kết buổi học',
   strengths: 'Điểm làm tốt',
@@ -27,11 +37,24 @@ const fields = {
   strengths: 'Điểm làm tốt không được dài quá 5.000 ký tự.',
   improvements: 'Phần cần luyện thêm không được dài quá 5.000 ký tự.',
 };
-const valuesOf = (note?: LessonNote | null): Values => ({
+const valuesOf = (note?: LessonNote | null): TextValues => ({
   summary: note?.summary ?? '',
   strengths: note?.strengths ?? '',
   improvements: note?.improvements ?? '',
 });
+const errorItemsOf = (note?: LessonNote | null): ErrorItemValue[] =>
+  (note?.error_items ?? []).map((item) => ({
+    category: item.category,
+    learner_expression: item.learner_expression,
+    corrected_expression: item.corrected_expression,
+    explanation: item.explanation,
+  }));
+const takeawaysOf = (note?: LessonNote | null): TakeawayValue[] =>
+  (note?.takeaways ?? []).map((item) => ({
+    phrase: item.phrase,
+    usage_note: item.usage_note,
+  }));
+
 export async function getLessonNote(id: string, signal?: AbortSignal) {
   try {
     return await request<LessonNote>('/lessons/' + id + '/notes', { ...(signal && { signal }) });
@@ -40,7 +63,95 @@ export async function getLessonNote(id: string, signal?: AbortSignal) {
     throw error;
   }
 }
-function NoteContent({ note }: { note: LessonNote }) {
+
+export function StructuredNoteDetails({
+  note,
+  studentEnrollmentId,
+}: {
+  note: Pick<LessonNote, 'error_items' | 'takeaways'>;
+  studentEnrollmentId?: string | undefined;
+}) {
+  const firstError = note.error_items[0];
+  const firstTakeaway = note.takeaways[0];
+  const practiceHref =
+    studentEnrollmentId && firstError
+      ? `/student/tu-luyen?ho-so=${encodeURIComponent(studentEnrollmentId)}&loi-buoi-hoc=${encodeURIComponent(firstError.id)}&ky-nang=${
+          firstError.category === 'pronunciation' || firstError.category === 'fluency'
+            ? 'speaking'
+            : 'writing'
+        }`
+      : studentEnrollmentId && firstTakeaway
+        ? `/student/tu-luyen?ho-so=${encodeURIComponent(studentEnrollmentId)}&ghi-nho=${encodeURIComponent(firstTakeaway.id)}&ky-nang=speaking`
+        : null;
+
+  return (
+    <>
+      {practiceHref && (
+        <div className="form-actions" data-testid="lesson-detail-ai-practice-cta">
+          <Link className="button secondary" to={practiceHref}>
+            Tự luyện lỗi buổi học với AI
+          </Link>
+        </div>
+      )}
+      {note.error_items.length > 0 && (
+        <div>
+          <h3>Lỗi cần sửa</h3>
+          <ul className="lesson-structured-list">
+            {note.error_items.map((item) => (
+              <li key={item.id}>
+                <div className="lesson-structured-head">
+                  <span className="pill">{errorCategoryLabels[item.category]}</span>
+                  {studentEnrollmentId && (
+                    <Link
+                      className="text-link"
+                      to={`/student/tu-luyen?ho-so=${encodeURIComponent(studentEnrollmentId)}&loi-buoi-hoc=${encodeURIComponent(item.id)}&ky-nang=${
+                        item.category === 'pronunciation' || item.category === 'fluency'
+                          ? 'speaking'
+                          : 'writing'
+                      }`}
+                    >
+                      Luyện sửa lỗi này với AI
+                    </Link>
+                  )}
+                </div>
+                <p>
+                  <strong>Nói/viết chưa chuẩn:</strong> <span>{item.learner_expression}</span>
+                </p>
+                <p>
+                  <strong>Diễn đạt đúng:</strong> <span>{item.corrected_expression}</span>
+                </p>
+                {item.explanation && <p className="muted">{item.explanation}</p>}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {note.takeaways.length > 0 && (
+        <div>
+          <h3>Cụm từ cần ghi nhớ</h3>
+          <ul className="lesson-structured-list">
+            {note.takeaways.map((item) => (
+              <li key={item.id}>
+                <p>
+                  <strong>{item.phrase}</strong>
+                </p>
+                {item.usage_note && <p className="muted">{item.usage_note}</p>}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </>
+  );
+}
+
+function NoteContent({
+  note,
+  studentEnrollmentId,
+}: {
+  note: LessonNote;
+  studentEnrollmentId?: string | undefined;
+}) {
   return (
     <div className="lesson-note-content">
       {(['summary', 'strengths', 'improvements'] as const).map(
@@ -52,20 +163,24 @@ function NoteContent({ note }: { note: LessonNote }) {
             </div>
           ),
       )}
+      <StructuredNoteDetails note={note} studentEnrollmentId={studentEnrollmentId} />
       <p className="muted lesson-note-time">
         Cập nhật {fullDay(note.updated_at)} · {timeLabel(note.updated_at)}
       </p>
     </div>
   );
 }
+
 export function LessonNotes({
   lessonId,
   canEdit,
   revision,
+  studentEnrollmentId,
 }: {
   lessonId: string;
   canEdit: boolean;
   revision: number;
+  studentEnrollmentId?: string | undefined;
 }) {
   const { result, reload } = useLoad(lessonId + ':' + revision, (signal) =>
     getLessonNote(lessonId, signal),
@@ -121,13 +236,25 @@ export function LessonNotes({
       ) : result.state !== 'ready' ? (
         <LoadState {...(result.state === 'error' && { message: result.message, retry: reload })} />
       ) : result.data ? (
-        <NoteContent note={result.data} />
+        <NoteContent note={result.data} studentEnrollmentId={studentEnrollmentId} />
       ) : (
         <Empty>Giáo viên chưa ghi nhận xét cho buổi học này.</Empty>
       )}
     </section>
   );
 }
+
+function sameStructured(
+  row: LessonNote,
+  errorItems: readonly ErrorItemValue[],
+  takeaways: readonly TakeawayValue[],
+) {
+  return (
+    JSON.stringify(errorItemsOf(row)) === JSON.stringify(errorItems) &&
+    JSON.stringify(takeawaysOf(row)) === JSON.stringify(takeaways)
+  );
+}
+
 function NoteForm({
   lessonId,
   initial,
@@ -140,6 +267,8 @@ function NoteForm({
   saved: (confirmation: string) => void;
 }) {
   const [values, setValues] = useState(valuesOf(initial));
+  const [errorItems, setErrorItems] = useState<ErrorItemValue[]>(errorItemsOf(initial));
+  const [takeaways, setTakeaways] = useState<TakeawayValue[]>(takeawaysOf(initial));
   const [version, setVersion] = useState(initial?.version ?? 0);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [choice, setChoice] = useState('');
@@ -167,7 +296,8 @@ function NoteForm({
         row.version > body.version &&
         row.summary === body.summary &&
         row.strengths === body.strengths &&
-        row.improvements === body.improvements,
+        row.improvements === body.improvements &&
+        sameStructured(row, body.error_items ?? [], body.takeaways ?? []),
       ),
     );
   }
@@ -180,15 +310,44 @@ function NoteForm({
         if (pending || conflict) return;
         const next = Object.fromEntries(
           Object.entries(values).map(([name, value]) => [name, value.trim()]),
-        ) as Values;
+        ) as TextValues;
+        const cleanErrors = errorItems.map((item) => ({
+          category: item.category,
+          learner_expression: item.learner_expression.trim(),
+          corrected_expression: item.corrected_expression.trim(),
+          explanation: (item.explanation ?? '').trim(),
+        }));
+        const cleanTakeaways = takeaways.map((item) => ({
+          phrase: item.phrase.trim(),
+          usage_note: (item.usage_note ?? '').trim(),
+        }));
         const invalid: Record<string, string> = {};
         for (const name of ['summary', 'strengths', 'improvements'] as const)
           if (next[name].length > 5000 || (name === 'summary' && !next.summary))
             invalid[name] = fields[name];
+        cleanErrors.forEach((item, index) => {
+          if (!item.learner_expression || item.learner_expression.length > 1000)
+            invalid[`error-${index}-learner`] = 'Nhập cách diễn đạt của học viên (1–1.000 ký tự).';
+          if (!item.corrected_expression || item.corrected_expression.length > 1000)
+            invalid[`error-${index}-corrected`] = 'Nhập cách diễn đạt đúng (1–1.000 ký tự).';
+          if (item.explanation.length > 2000)
+            invalid[`error-${index}-explanation`] = 'Giải thích tối đa 2.000 ký tự.';
+        });
+        cleanTakeaways.forEach((item, index) => {
+          if (!item.phrase || item.phrase.length > 1000)
+            invalid[`takeaway-${index}-phrase`] = 'Nhập cụm từ ghi nhớ (1–1.000 ký tự).';
+          if (item.usage_note.length > 2000)
+            invalid[`takeaway-${index}-usage`] = 'Ghi chú tối đa 2.000 ký tự.';
+        });
         setErrors(invalid);
         focusField('lesson-note-', invalid);
         if (Object.keys(invalid).length) return;
-        const body: NoteBody = { ...next, version };
+        const body: NoteBody = {
+          ...next,
+          error_items: cleanErrors,
+          takeaways: cleanTakeaways,
+          version,
+        };
         void action.run(async () => {
           try {
             await request<LessonNote>('/lessons/' + lessonId + '/notes', { method: 'PUT', body });
@@ -242,6 +401,199 @@ function NoteForm({
           />
         </Field>
       ))}
+      <section className="lesson-structured-editor" aria-label="Nhật ký lỗi cần sửa">
+        <div className="panel-heading">
+          <div>
+            <h3>Lỗi cần sửa</h3>
+            <p className="muted">
+              Tối đa 20 mục. Nếu có mục lỗi hoặc cụm từ ghi nhớ, học viên sẽ nhận nhắc ôn tập sau 24
+              giờ.
+            </p>
+          </div>
+          <button
+            type="button"
+            className="button secondary"
+            disabled={action.busy || Boolean(pending) || errorItems.length >= 20}
+            onClick={() =>
+              setErrorItems([
+                ...errorItems,
+                {
+                  category: 'grammar',
+                  learner_expression: '',
+                  corrected_expression: '',
+                  explanation: '',
+                },
+              ])
+            }
+          >
+            Thêm lỗi cần sửa
+          </button>
+        </div>
+        {errorItems.map((item, index) => (
+          <fieldset className="lesson-fieldset-row" key={index}>
+            <legend>Lỗi {index + 1}</legend>
+            <Field id={`lesson-note-error-${index}-category`} label="Phân loại lỗi">
+              <select
+                id={`lesson-note-error-${index}-category`}
+                value={item.category}
+                disabled={action.busy || Boolean(pending)}
+                onChange={(event) =>
+                  setErrorItems(
+                    errorItems.map((row, idx) =>
+                      idx === index
+                        ? { ...row, category: event.target.value as ErrorItemValue['category'] }
+                        : row,
+                    ),
+                  )
+                }
+              >
+                {Object.entries(errorCategoryLabels).map(([value, title]) => (
+                  <option key={value} value={value}>
+                    {title}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field
+              id={`lesson-note-error-${index}-learner`}
+              label="Cách học viên nói/viết"
+              error={errors[`error-${index}-learner`]}
+            >
+              <input
+                id={`lesson-note-error-${index}-learner`}
+                value={item.learner_expression}
+                maxLength={1000}
+                disabled={action.busy || Boolean(pending)}
+                aria-invalid={Boolean(errors[`error-${index}-learner`])}
+                onChange={(event) =>
+                  setErrorItems(
+                    errorItems.map((row, idx) =>
+                      idx === index ? { ...row, learner_expression: event.target.value } : row,
+                    ),
+                  )
+                }
+              />
+            </Field>
+            <Field
+              id={`lesson-note-error-${index}-corrected`}
+              label="Cách diễn đạt đúng"
+              error={errors[`error-${index}-corrected`]}
+            >
+              <input
+                id={`lesson-note-error-${index}-corrected`}
+                value={item.corrected_expression}
+                maxLength={1000}
+                disabled={action.busy || Boolean(pending)}
+                aria-invalid={Boolean(errors[`error-${index}-corrected`])}
+                onChange={(event) =>
+                  setErrorItems(
+                    errorItems.map((row, idx) =>
+                      idx === index ? { ...row, corrected_expression: event.target.value } : row,
+                    ),
+                  )
+                }
+              />
+            </Field>
+            <Field
+              id={`lesson-note-error-${index}-explanation`}
+              label="Giải thích (không bắt buộc)"
+              error={errors[`error-${index}-explanation`]}
+            >
+              <input
+                id={`lesson-note-error-${index}-explanation`}
+                value={item.explanation ?? ''}
+                maxLength={2000}
+                disabled={action.busy || Boolean(pending)}
+                aria-invalid={Boolean(errors[`error-${index}-explanation`])}
+                onChange={(event) =>
+                  setErrorItems(
+                    errorItems.map((row, idx) =>
+                      idx === index ? { ...row, explanation: event.target.value } : row,
+                    ),
+                  )
+                }
+              />
+            </Field>
+            <button
+              type="button"
+              className="button secondary"
+              disabled={action.busy || Boolean(pending)}
+              onClick={() => setErrorItems(errorItems.filter((_, idx) => idx !== index))}
+            >
+              Xóa lỗi {index + 1}
+            </button>
+          </fieldset>
+        ))}
+      </section>
+      <section className="lesson-structured-editor" aria-label="Cụm từ cần ghi nhớ">
+        <div className="panel-heading">
+          <div>
+            <h3>Cụm từ cần ghi nhớ</h3>
+            <p className="muted">Tối đa 20 mục.</p>
+          </div>
+          <button
+            type="button"
+            className="button secondary"
+            disabled={action.busy || Boolean(pending) || takeaways.length >= 20}
+            onClick={() => setTakeaways([...takeaways, { phrase: '', usage_note: '' }])}
+          >
+            Thêm cụm từ ghi nhớ
+          </button>
+        </div>
+        {takeaways.map((item, index) => (
+          <fieldset className="lesson-fieldset-row" key={index}>
+            <legend>Ghi nhớ {index + 1}</legend>
+            <Field
+              id={`lesson-note-takeaway-${index}-phrase`}
+              label="Cụm từ / mẫu câu"
+              error={errors[`takeaway-${index}-phrase`]}
+            >
+              <input
+                id={`lesson-note-takeaway-${index}-phrase`}
+                value={item.phrase}
+                maxLength={1000}
+                disabled={action.busy || Boolean(pending)}
+                aria-invalid={Boolean(errors[`takeaway-${index}-phrase`])}
+                onChange={(event) =>
+                  setTakeaways(
+                    takeaways.map((row, idx) =>
+                      idx === index ? { ...row, phrase: event.target.value } : row,
+                    ),
+                  )
+                }
+              />
+            </Field>
+            <Field
+              id={`lesson-note-takeaway-${index}-usage`}
+              label="Ghi chú cách dùng (không bắt buộc)"
+              error={errors[`takeaway-${index}-usage`]}
+            >
+              <input
+                id={`lesson-note-takeaway-${index}-usage`}
+                value={item.usage_note ?? ''}
+                maxLength={2000}
+                disabled={action.busy || Boolean(pending)}
+                aria-invalid={Boolean(errors[`takeaway-${index}-usage`])}
+                onChange={(event) =>
+                  setTakeaways(
+                    takeaways.map((row, idx) =>
+                      idx === index ? { ...row, usage_note: event.target.value } : row,
+                    ),
+                  )
+                }
+              />
+            </Field>
+            <button
+              type="button"
+              className="button secondary"
+              disabled={action.busy || Boolean(pending)}
+              onClick={() => setTakeaways(takeaways.filter((_, idx) => idx !== index))}
+            >
+              Xóa ghi nhớ {index + 1}
+            </button>
+          </fieldset>
+        ))}
+      </section>
       {action.error && <Notice error>{action.error}</Notice>}
       {choice && <Notice>{choice}</Notice>}
       {conflict && (
@@ -269,6 +621,8 @@ function NoteForm({
                 className="button secondary"
                 onClick={() => {
                   setValues(valuesOf(latest));
+                  setErrorItems(errorItemsOf(latest));
+                  setTakeaways(takeawaysOf(latest));
                   setVersion(latest.version);
                   setConflict(false);
                   setErrors({});

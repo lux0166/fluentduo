@@ -13,6 +13,7 @@ import { compareMeasurements, validateScores } from '../domain/learning-policy';
 import { AssessmentsRepository } from '../infrastructure/assessments.repository';
 import { ReassessmentRepository } from '../infrastructure/reassessment.repository';
 import type { CheckpointRow } from '../infrastructure/reassessment.repository';
+import { RubricsRepository } from '../infrastructure/rubrics.repository';
 import type { CheckpointInput } from '../presentation/learning-cycles.contract';
 
 @Injectable()
@@ -24,6 +25,8 @@ export class ReassessmentService {
     @Inject(Idempotency) private readonly idem: Idempotency,
     @Inject(AssessmentsRepository) private readonly assessments: AssessmentsRepository,
     @Inject(ReassessmentRepository) private readonly repo: ReassessmentRepository,
+    @Inject(RubricsRepository)
+    private readonly rubrics: RubricsRepository = new RubricsRepository(),
   ) {}
   private today() {
     return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' }).format(
@@ -31,6 +34,7 @@ export class ReassessmentService {
     );
   }
   private async project(sql: SqlClient, rows: CheckpointRow[]) {
+    if (!rows.length) return [];
     const ids = [
       ...new Set(
         rows.flatMap((row) => [
@@ -39,11 +43,17 @@ export class ReassessmentService {
         ]),
       ),
     ];
-    const resolved = await this.repo.resolved(sql, ids),
-      scores = await this.assessments.scoresFor(
+    const [resolved, rubricMap] = await Promise.all([
+      this.repo.resolved(sql, ids),
+      this.rubrics.findMany(
         sql,
-        resolved.map((row) => row.id),
-      );
+        rows.map((row) => row.rubric_version),
+      ),
+    ]);
+    const scores = await this.assessments.scoresFor(
+      sql,
+      resolved.map((row) => row.id),
+    );
     return rows.map((row) => {
       const {
         total_completed,
@@ -57,8 +67,10 @@ export class ReassessmentService {
       void sort_time;
       const baseline = resolved.find((item) => item.root === row.baseline_assessment_id),
         latest = resolved.find((item) => item.root === row.completed_assessment_id);
+      const rubric = required(rubricMap.get(row.rubric_version));
       return {
         ...data,
+        rubric,
         completed_since: Math.max(0, total_completed - row.baseline_completed_count),
         remaining_lessons:
           row.completed_lessons === null
@@ -76,13 +88,17 @@ export class ReassessmentService {
             : null,
         comparison:
           baseline && latest
-            ? compareMeasurements(
-                [baseline, latest].map((item) => ({
-                  id: item.id,
-                  assessed_at: item.assessed_at,
-                  scores: scores.get(item.id) ?? [],
-                })),
-              )
+            ? {
+                ...compareMeasurements(
+                  [baseline, latest].map((item) => ({
+                    id: item.id,
+                    assessed_at: item.assessed_at,
+                    scores: scores.get(item.id) ?? [],
+                  })),
+                  rubric.aggregation_rule,
+                ),
+                rubric,
+              }
             : null,
       };
     });
@@ -102,7 +118,10 @@ export class ReassessmentService {
         ...page,
         items: await this.project(tx, page.items),
         measurement_options: await this.repo.options(tx, enrollmentId),
-        can_manage: actor.roles.includes('teacher') && actor.id === enrollment.mentor_id,
+        can_manage:
+          actor.roles.includes('teacher') &&
+          actor.id === enrollment.mentor_id &&
+          actor.id !== enrollment.student_id,
       };
     });
   }
@@ -135,7 +154,8 @@ export class ReassessmentService {
       key,
       input,
       async (tx) => {
-        await enrollmentFor(tx, actor, enrollmentId, 'mentor', true);
+        const enrollment = await enrollmentFor(tx, actor, enrollmentId, 'mentor', true);
+        if (enrollment.status === 'closed') throw new AppError(409, 'INVALID_STATE');
         const base = required(await this.assessments.find(tx, input.baseline_assessment_id));
         if (base.enrollment_id !== enrollmentId) throw new AppError(404, 'NOT_FOUND');
         if (base.status !== 'published' || base.supersedes_id)
@@ -161,7 +181,8 @@ export class ReassessmentService {
       { assessment_id: assessmentId },
       async (tx) => {
         const prior = required(await this.repo.get(tx, id, this.today()));
-        await enrollmentFor(tx, actor, prior.enrollment_id, 'mentor', true);
+        const enrollment = await enrollmentFor(tx, actor, prior.enrollment_id, 'mentor', true);
+        if (enrollment.status === 'closed') throw new AppError(409, 'INVALID_STATE');
         const checkpoint = required(await this.repo.get(tx, id, this.today()));
         if (!['upcoming', 'due'].includes(checkpoint.status))
           throw new AppError(409, 'CHECKPOINT_ALREADY_ENDED');
@@ -197,7 +218,8 @@ export class ReassessmentService {
       { reason },
       async (tx) => {
         const prior = required(await this.repo.get(tx, id, this.today()));
-        await enrollmentFor(tx, actor, prior.enrollment_id, 'mentor', true);
+        const enrollment = await enrollmentFor(tx, actor, prior.enrollment_id, 'mentor', true);
+        if (enrollment.status === 'closed') throw new AppError(409, 'INVALID_STATE');
         const row = required(await this.repo.get(tx, id, this.today()));
         if (!['upcoming', 'due'].includes(row.status))
           throw new AppError(409, 'CHECKPOINT_ALREADY_ENDED');

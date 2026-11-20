@@ -39,6 +39,43 @@ async function databaseMigrations(env: NodeJS.ProcessEnv) {
     await db.end();
   }
 }
+function processAlive(pid: number): boolean {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return typeof error === 'object' && error !== null && Reflect.get(error, 'code') !== 'ESRCH';
+  }
+}
+export async function acquireBuildLock(lock: string, runId: string): Promise<void> {
+  const payload = JSON.stringify({ runId, pid: process.pid });
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      await writeFile(lock, payload, { flag: 'wx', mode: 0o600 });
+      return;
+    } catch (error) {
+      if (typeof error !== 'object' || error === null || Reflect.get(error, 'code') !== 'EEXIST')
+        throw error;
+      let existingPid = 0;
+      const raw = await readFile(lock, 'utf8').catch(() => '');
+      if (!raw) await delay(50);
+      const reread = raw || (await readFile(lock, 'utf8').catch(() => ''));
+      try {
+        const parsed = JSON.parse(reread) as { pid?: unknown };
+        if (typeof parsed.pid === 'number') existingPid = parsed.pid;
+      } catch {
+        existingPid = 0;
+      }
+      if (processAlive(existingPid)) {
+        throw new DemoFailure(`Another build is already in progress (pid ${existingPid}).`);
+      }
+      await unlink(lock).catch(() => undefined);
+    }
+  }
+  await writeFile(lock, payload, { flag: 'wx', mode: 0o600 });
+}
+
 export async function prepareRun(
   mode: 'qa' | 'preview',
   env: NodeJS.ProcessEnv,
@@ -115,7 +152,7 @@ export async function prepareRun(
     } else {
       // A single build owner avoids concurrent writes to workspace dist directories.
       const lock = resolve('.data/local-demo/build.lock');
-      await writeFile(lock, run.runId, { flag: 'wx', mode: 0o600 });
+      await acquireBuildLock(lock, run.runId);
       try {
         await command(
           process.execPath,
@@ -147,7 +184,15 @@ export async function prepareRun(
           force: false,
         });
       } finally {
-        if ((await readFile(lock, 'utf8')) === run.runId) await unlink(lock);
+        const current = await readFile(lock, 'utf8').catch(() => '');
+        let owner = current;
+        try {
+          const parsed = JSON.parse(current) as { runId?: unknown };
+          if (typeof parsed.runId === 'string') owner = parsed.runId;
+        } catch {
+          // Ignore legacy plain-text lock format.
+        }
+        if (owner === run.runId) await unlink(lock).catch(() => undefined);
       }
     }
     run.apiHash = await treeHash(resolve(directory, 'api'));

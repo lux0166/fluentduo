@@ -2,13 +2,24 @@ import { useId } from 'react';
 import './lesson-workbench.css';
 import { request, useLoad } from './api';
 import type { Output } from './api';
+import { skillNames } from './assessment-data';
 import { errorCode } from './copy';
 import { AssessmentResult } from './competency-profile';
+import { StructuredNoteDetails } from './lesson-notes';
 import { PlanContent } from './plan-content';
 import { fullDay, timeRange } from './dates';
 import { Empty, LoadState } from './ui';
 
 type Context = Output<'/api/v1/enrollments/{id}/teaching-context'>;
+
+const PRACTICE_CATEGORY_LABELS: Record<string, string> = {
+  pronunciation: 'Phát âm',
+  grammar: 'Ngữ pháp',
+  vocabulary: 'Từ vựng',
+  fluency: 'Độ trôi chảy',
+  comprehension: 'Hiểu nội dung',
+  coherence: 'Mạch lạc',
+};
 
 export function TeachingContext({
   enrollmentId,
@@ -49,6 +60,7 @@ export function TeachingContext({
 }
 
 function ContextContent({ context }: { context: Context }) {
+  const practice = context.recent_practice_summary;
   return (
     <>
       <div className="panel">
@@ -96,10 +108,60 @@ function ContextContent({ context }: { context: Context }) {
                   <p className="prose">{lesson.note.improvements}</p>
                 </>
               )}
+              <StructuredNoteDetails note={lesson.note} />
             </article>
           ))
         ) : (
           <Empty>Chưa có tổng kết từ buổi học đã hoàn thành.</Empty>
+        )}
+      </details>
+      <details
+        className="panel teaching-context-details"
+        data-testid="teaching-context-practice-summary"
+      >
+        <summary>Tóm tắt tự luyện AI của học viên</summary>
+        <p className="muted">
+          Tóm tắt chẩn đoán chỉ đọc từ hoạt động tự luyện giữa giờ — không tự động thay đổi điểm
+          đánh giá hay lộ trình chính thức.
+        </p>
+        {practice.total_sessions === 0 &&
+        practice.due_review_count === 0 &&
+        practice.mastered_review_count === 0 ? (
+          <Empty>Học viên chưa có phiên tự luyện AI hoặc thẻ ôn tập Leitner nào.</Empty>
+        ) : (
+          <div className="section-gap">
+            <p className="prose">
+              Tổng số phiên tự luyện: <strong>{practice.total_sessions}</strong> (đã hoàn thành{' '}
+              <strong>{practice.completed_sessions}</strong> phiên) · Thẻ Leitner đến hạn:{' '}
+              <strong>{practice.due_review_count}</strong> · Thẻ đã thành thạo:{' '}
+              <strong>{practice.mastered_review_count}</strong>.
+            </p>
+            {practice.skill_breakdown.length > 0 && (
+              <div>
+                <h4>Phân bổ tự luyện theo kỹ năng</h4>
+                <ul className="lesson-structured-list">
+                  {practice.skill_breakdown.map((row) => (
+                    <li key={row.skill}>
+                      <strong>{skillNames[row.skill]}:</strong> {row.session_count} phiên
+                      {row.latest_band_estimate !== null
+                        ? ` · điểm ước tính gần nhất: ${row.latest_band_estimate}`
+                        : ''}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {practice.recurring_error_categories.length > 0 && (
+              <div>
+                <h4>Nhóm lỗi đang ôn tập</h4>
+                <p className="prose">
+                  {practice.recurring_error_categories
+                    .map((cat) => PRACTICE_CATEGORY_LABELS[cat] ?? cat)
+                    .join(' · ')}
+                </p>
+              </div>
+            )}
+          </div>
         )}
       </details>
     </>

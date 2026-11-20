@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { after, before, test } from 'node:test';
-import { testApp, objectBody } from '../helpers/test-app';
+import { testApp, objectBody, valueId, valueVersion } from '../helpers/test-app';
 import { DashboardService } from '../../apps/api/src/modules/admin/dashboard.service';
 import { AppError } from '../../apps/api/src/shared/errors/app-error';
 
@@ -13,6 +13,124 @@ after(async () => {
   if (ctx) await ctx.close();
 });
 const path = '/api/v1/admin/dashboard?from=2026-10-24&to=2026-10-24';
+
+test('dashboard separates completed refunds by payout date from pending refunds and bank exceptions', async () => {
+  ctx.clock.instant = new Date('2026-10-23T16:59:59Z');
+  const admin = await ctx.actor('admin');
+  const student = await ctx.actor('student');
+  const teacher = await ctx.actor('teacher');
+  const client = await ctx.client(admin);
+  const learner = await ctx.client(student);
+  const baseline = objectBody((await client.request('GET', path)).body);
+  const priorRefunds = (baseline.refunds ?? { amount_vnd: 0, count: 0 }) as {
+    amount_vnd: number;
+    count: number;
+  };
+  const course = randomUUID();
+  const enrollment = randomUUID();
+  await ctx.fixtures.query(
+    "INSERT INTO courses(id,code,title,package_units,price_vnd) VALUES($1,$2,'Dashboard finance',6,1800000)",
+    [course, course],
+  );
+  await ctx.fixtures.query(
+    "INSERT INTO enrollments(id,student_id,mentor_id,course_id,course_title_snapshot,package_units_snapshot,agreed_price_vnd) VALUES($1,$2,$3,$4,'Dashboard finance',6,1800000)",
+    [enrollment, student.id, teacher.id, course],
+  );
+  const key = () => ({ 'Idempotency-Key': randomUUID() });
+  const payment = await client.request(
+    'POST',
+    '/api/v1/payment-records',
+    {
+      enrollment_id: enrollment,
+      amount_vnd: 1800000,
+      credit_units: 6,
+      method: 'bank_transfer',
+      reference: randomUUID(),
+    },
+    key(),
+  );
+  assert.equal(payment.status, 201);
+  const confirmed = await client.request(
+    'POST',
+    '/api/v1/payment-records/' + valueId(payment.body) + '/confirmations',
+    {
+      version: valueVersion(payment.body),
+      reason: 'Confirmed dashboard finance fixture',
+    },
+    key(),
+  );
+  assert.equal(confirmed.status, 200);
+  async function refund(units: number, settle: boolean) {
+    const requested = await learner.request(
+      'POST',
+      '/api/v1/refund-requests',
+      {
+        enrollment_id: enrollment,
+        units,
+        reason: 'Dashboard finance fixture',
+      },
+      key(),
+    );
+    assert.equal(requested.status, 201, JSON.stringify(requested.body));
+    const id = valueId(requested.body);
+    if (settle) {
+      const approved = await client.request(
+        'POST',
+        '/api/v1/refund-requests/' + id + '/approvals',
+        {
+          version: valueVersion(requested.body),
+          reason: 'Approved dashboard finance fixture',
+        },
+        key(),
+      );
+      assert.equal(approved.status, 200);
+      const paid = await client.request(
+        'POST',
+        '/api/v1/refund-requests/' + id + '/settlements',
+        {
+          version: valueVersion(approved.body),
+          payout_reference: randomUUID(),
+          reason: 'Paid dashboard finance fixture',
+        },
+        key(),
+      );
+      assert.equal(paid.status, 200);
+    }
+    return id;
+  }
+  await refund(1, true);
+  ctx.clock.instant = new Date('2026-10-23T17:00:00Z');
+  await refund(2, true);
+  const pending = await refund(1, false);
+  for (const status of ['received', 'needs_review']) {
+    const eventId = randomUUID();
+    await ctx.fixtures.query(
+      "INSERT INTO payment_webhook_events(id,provider,account_number,provider_tx_id,amount_vnd,occurred_at) VALUES($1,'vietqr_sandbox','0000123456789',$2,1000,$3)",
+      [eventId, randomUUID(), ctx.clock.instant],
+    );
+    if (status === 'needs_review')
+      await ctx.fixtures.query(
+        "UPDATE payment_webhook_events SET status='needs_review',version=2,exception_code='ORDER_NOT_FOUND' WHERE id=$1",
+        [eventId],
+      );
+  }
+  const response = await client.request('GET', path);
+  assert.equal(response.status, 200);
+  const data = objectBody(response.body);
+  assert.deepEqual(data.refunds, {
+    amount_vnd: priorRefunds.amount_vnd + 600000,
+    count: priorRefunds.count + 1,
+  });
+  assert.deepEqual(data.receipts, baseline.receipts);
+  assert.equal(data.bank_exceptions, Number(baseline.bank_exceptions) + 1);
+  const waiting = objectBody(data.pending_refunds);
+  assert.equal(waiting.count, Number(objectBody(baseline.pending_refunds).count) + 1);
+  assert.ok(
+    (waiting.items as Array<{ id: string; enrollment_id: string }>).some(
+      (row) => row.id === pending && row.enrollment_id === enrollment,
+    ),
+  );
+});
 
 test('dashboard requires admin, including mixed-role access and fresh revoked permission', async () => {
   assert.equal((await fetch(ctx.base + path)).status, 401);

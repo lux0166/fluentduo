@@ -32,10 +32,10 @@
   --fd-color-scrim: rgb(13 28 77 / 0.4);
 
   --fd-font-text: 'Be Vietnam Pro', system-ui, sans-serif;
-  --fd-text-xs: 12px;
-  --fd-text-sm: 14px;
-  --fd-text-body: 16px;
-  --fd-text-lead: 20px;
+  --fd-text-xs: 0.75rem;
+  --fd-text-sm: 0.875rem;
+  --fd-text-body: 1rem;
+  --fd-text-lead: 1.25rem;
   --fd-leading-body: 1.65;
   --fd-leading-heading: 1.2;
 

@@ -1,7 +1,14 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, Route, Routes, useLocation } from 'react-router';
 import { IconArrowRight, IconReceipt, IconUser } from '@tabler/icons-react';
-import { collectPages, request, useAction, useLoad } from './api';
+import {
+  collectPages,
+  readStudentProfile,
+  request,
+  timeoutSignal,
+  useAction,
+  useLoad,
+} from './api';
 import type { Enrollment, Input, Output, Payment } from './api';
 import { copy, errorCode, errorMessage } from './copy';
 import { fullDay } from './dates';
@@ -18,6 +25,8 @@ import { LearningHistory } from './learning-history';
 import { AccountsEntry } from './accounts-entry';
 import { AdminDashboard } from './admin-dashboard';
 import type { AccountsProps } from './accounts-data';
+import { WebhookInboxPanel } from './billing-inbox';
+import { RefundsPanel } from './billing-refunds';
 
 const formatMoney = new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' });
 const paymentStatus: Record<Payment['status'], string> = {
@@ -40,7 +49,7 @@ function AdminFile({
 }) {
   const { result, reload } = useLoad(enrollment.id + ':' + enrollment.version, async (signal) => {
     const [student, teachers, credits] = await Promise.all([
-      request<Output<'/api/v1/students/{id}'>>('/students/' + enrollment.student_id, { signal }),
+      readStudentProfile(enrollment.student_id, signal),
       collectPages<Output<'/api/v1/users'>['items'][number]>('/users', { role: 'teacher' }, signal),
       request<Output<'/api/v1/enrollments/{id}/credit-ledger'>>(
         '/enrollments/' + enrollment.id + '/credit-ledger?limit=1',
@@ -180,8 +189,6 @@ function PaymentForm({
             name="reference"
             maxLength={200}
             required
-            aria-invalid={Boolean(referenceError)}
-            aria-describedby={referenceError ? 'payment-reference-error' : undefined}
             onChange={() => setReferenceError('')}
           />
         </Field>
@@ -204,7 +211,11 @@ function Payments({ enrollment }: { enrollment: Enrollment }) {
   const [confirm, setConfirm] = useState<Payment>();
   const [reason, setReason] = useState('');
   const [message, setMessage] = useState('');
+  const [inboxSync, setInboxSync] = useState(0);
+  const [refundSync, setRefundSync] = useState(0);
   const action = useAction();
+  const conflictController = useRef<AbortController | null>(null);
+  useEffect(() => () => conflictController.current?.abort(), []);
   const { result, reload } = useLoad(enrollment.id, async (signal) => {
     const [payments, credits, student] = await Promise.all([
       collectPages<Payment>('/payment-records', { enrollment_id: enrollment.id }, signal),
@@ -212,7 +223,7 @@ function Payments({ enrollment }: { enrollment: Enrollment }) {
         '/enrollments/' + enrollment.id + '/credit-ledger?limit=1',
         { signal },
       ),
-      request<Output<'/api/v1/students/{id}'>>('/students/' + enrollment.student_id, { signal }),
+      readStudentProfile(enrollment.student_id, signal),
     ]);
     return { payments, credits: credits.totals, student };
   });
@@ -296,6 +307,27 @@ function Payments({ enrollment }: { enrollment: Enrollment }) {
           <Balance credits={result.data.credits} />
         </div>
       )}
+      <div className="section-gap">
+        <WebhookInboxPanel
+          key={enrollment.id + ':' + inboxSync}
+          enrollment={enrollment}
+          onChanged={() => {
+            reload();
+            setRefundSync((n) => n + 1);
+          }}
+        />
+      </div>
+      <div className="section-gap">
+        <RefundsPanel
+          key={enrollment.id + ':' + refundSync}
+          enrollment={enrollment}
+          role="admin"
+          onChanged={() => {
+            reload();
+            setInboxSync((n) => n + 1);
+          }}
+        />
+      </div>
       {record && (
         <PaymentForm
           enrollment={enrollment}
@@ -304,6 +336,7 @@ function Payments({ enrollment }: { enrollment: Enrollment }) {
             setRecord(false);
             setMessage('Đã ghi nhận thanh toán. Giao dịch đang chờ xác nhận.');
             reload();
+            setRefundSync((n) => n + 1);
           }}
         />
       )}
@@ -330,13 +363,17 @@ function Payments({ enrollment }: { enrollment: Enrollment }) {
                   setConfirm(undefined);
                   setMessage(copy.paymentConfirmed);
                   reload();
+                  setRefundSync((n) => n + 1);
                 },
                 (caught) => {
                   if (['VERSION_CONFLICT', 'INVALID_STATE'].includes(errorCode(caught))) {
+                    conflictController.current?.abort();
+                    const controller = new AbortController();
+                    conflictController.current = controller;
                     void collectPages<Payment>(
                       '/payment-records',
                       { enrollment_id: enrollment.id },
-                      new AbortController().signal,
+                      AbortSignal.any([controller.signal, timeoutSignal()]),
                     ).then(
                       (payments) => setConfirm(payments.find(({ id }) => id === confirm.id)),
                       () => undefined,
@@ -425,7 +462,13 @@ export function AdminArea(props: AccountsProps) {
       <Route
         path="lich-su"
         element={
-          <EnrollmentArea scope="admin:history">
+          <EnrollmentArea
+            scope="admin:history"
+            heading={{
+              title: 'Nhật ký thay đổi',
+              description: 'Theo dõi lịch sử lộ trình, đánh giá và bài tập.',
+            }}
+          >
             {(enrollment) => <LearningHistory enrollment={enrollment} role="admin" />}
           </EnrollmentArea>
         }
@@ -433,7 +476,13 @@ export function AdminArea(props: AccountsProps) {
       <Route
         path="tien-bo"
         element={
-          <EnrollmentArea scope="admin:progress">
+          <EnrollmentArea
+            scope="admin:progress"
+            heading={{
+              title: 'Tiến bộ học tập',
+              description: 'Theo dõi kết quả đánh giá và thay đổi qua từng giai đoạn.',
+            }}
+          >
             {(enrollment) => <LearningProgress enrollment={enrollment} role="admin" />}
           </EnrollmentArea>
         }
@@ -444,9 +493,27 @@ export function AdminArea(props: AccountsProps) {
       <Route path="ho-so" element={<AdminFiles />} />
       <Route index element={<AdminIndex />} />
       <Route
+        path="thanh-toan/doi-soat"
+        element={
+          <>
+            <Heading
+              title="Đối soát chuyển khoản"
+              description="Kiểm tra giao dịch chuyển khoản cần rà soát."
+            />
+            <WebhookInboxPanel />
+          </>
+        }
+      />
+      <Route
         path="thanh-toan"
         element={
-          <EnrollmentArea scope="admin:payments">
+          <EnrollmentArea
+            scope="admin:payments"
+            heading={{
+              title: 'Thanh toán',
+              description: 'Ghi nhận giao dịch và theo dõi số buổi của học viên.',
+            }}
+          >
             {(enrollment) => <Payments enrollment={enrollment} />}
           </EnrollmentArea>
         }

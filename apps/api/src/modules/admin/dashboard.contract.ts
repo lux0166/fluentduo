@@ -58,6 +58,21 @@ export const dashboardOutput = z
       })
       .strict(),
     receipts: z.object({ amount_vnd: money, count }).strict(),
+    refunds: z.object({ amount_vnd: money, count }).strict(),
+    bank_exceptions: count,
+    pending_refunds: preview(
+      z
+        .object({
+          id,
+          enrollment_id: id,
+          student_name: z.string(),
+          amount_vnd: money,
+          status: z.enum(['pending', 'approved', 'reconciliation_required']),
+          created_at: instant,
+        })
+        .strict(),
+      6,
+    ),
     lessons_today: preview(lesson, 12),
     pending_payments: preview(
       z

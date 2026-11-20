@@ -1,5 +1,14 @@
-import { useEffect, useId, useRef } from 'react';
-import type { FocusEvent, ReactNode } from 'react';
+import {
+  cloneElement,
+  createContext,
+  isValidElement,
+  useContext,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from 'react';
+import type { FocusEvent, InputHTMLAttributes, ReactNode } from 'react';
 import {
   IconArrowRight,
   IconCalendar,
@@ -7,6 +16,8 @@ import {
   IconChevronLeft,
   IconChevronRight,
   IconClipboardText,
+  IconEye,
+  IconEyeOff,
   IconHome,
   IconLayoutList,
   IconMap2,
@@ -16,6 +27,7 @@ import {
   IconChartBar,
   IconCalendarTime,
   IconBell,
+  IconSparkles,
   IconUsers,
 } from '@tabler/icons-react';
 import { Link, NavLink, useLocation } from 'react-router';
@@ -32,6 +44,7 @@ const navigation = {
     ['/student/lo-trinh', 'Lộ trình', IconMap2],
     ['/student/bai-tap', 'Bài tập', IconClipboardText],
     ['/student/nang-luc', 'Năng lực', IconChartBar],
+    ['/student/tu-luyen', 'Tự luyện AI', IconSparkles],
   ],
   teacher: [
     ['/teacher', 'Lịch dạy', IconCalendar],
@@ -61,6 +74,77 @@ export function Brand({ dark = false, compact = false }: { dark?: boolean; compa
       width={compact ? 32 : 176}
       height={compact ? 32 : 40}
     />
+  );
+}
+
+function AccountMenu({ name, role, account }: { name: string; role: Role; account: ReactNode }) {
+  const ref = useRef<HTMLDetailsElement>(null);
+  const pointerInside = useRef(false);
+  const { pathname } = useLocation();
+  useEffect(() => {
+    if (ref.current) ref.current.open = false;
+  }, [pathname]);
+  useEffect(() => {
+    function outside(event: PointerEvent) {
+      if (ref.current?.open && event.target instanceof Node && !ref.current.contains(event.target))
+        ref.current.open = false;
+    }
+    function resetPointer() {
+      pointerInside.current = false;
+    }
+    document.addEventListener('pointerdown', outside);
+    document.addEventListener('pointerup', resetPointer, true);
+    document.addEventListener('pointercancel', resetPointer, true);
+    return () => {
+      document.removeEventListener('pointerdown', outside);
+      document.removeEventListener('pointerup', resetPointer, true);
+      document.removeEventListener('pointercancel', resetPointer, true);
+    };
+  }, []);
+  return (
+    <details
+      ref={ref}
+      className="account"
+      onPointerDown={() => {
+        pointerInside.current = true;
+      }}
+      onBlur={(event) => {
+        if (!ref.current?.open) return;
+        const next = event.relatedTarget;
+        if (next instanceof Node) {
+          if (!event.currentTarget.contains(next)) event.currentTarget.open = false;
+          return;
+        }
+        if (!pointerInside.current) {
+          queueMicrotask(() => {
+            if (ref.current?.open && !ref.current.contains(document.activeElement))
+              ref.current.open = false;
+          });
+        }
+      }}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape' && ref.current?.open) {
+          event.preventDefault();
+          event.stopPropagation();
+          ref.current.open = false;
+          ref.current.querySelector('summary')?.focus();
+        }
+      }}
+    >
+      <summary aria-label={'Tài khoản ' + name}>
+        <span className="account-avatar" aria-hidden="true">
+          {name.trim().charAt(0).toUpperCase()}
+        </span>
+        <span className="account-meta">
+          <strong>{name}</strong>
+          <span>{roles[role]}</span>
+        </span>
+      </summary>
+      <div className="account-menu">
+        {account}
+        <MotionSettings />
+      </div>
+    </details>
   );
 }
 
@@ -109,7 +193,7 @@ export function Shell({
                 </Link>
               );
             return grouped ? (
-              <Link key={to} to={to} className="active" aria-current="page">
+              <Link key={to} to={to} aria-current="page">
                 {content}
               </Link>
             ) : (
@@ -127,21 +211,7 @@ export function Shell({
           >
             <IconBell size={21} stroke={1.75} aria-hidden="true" />
           </NavLink>
-          <details className="account">
-            <summary aria-label={'Tài khoản ' + name}>
-              <span className="account-avatar" aria-hidden="true">
-                {name.trim().charAt(0).toUpperCase()}
-              </span>
-              <span className="account-meta">
-                <strong>{name}</strong>
-                <span>{roles[role]}</span>
-              </span>
-            </summary>
-            <div className="account-menu">
-              {account}
-              <MotionSettings />
-            </div>
-          </details>
+          <AccountMenu name={name} role={role} account={account} />
         </div>
       </header>
       <main className="shell-main" id="main" tabIndex={-1}>
@@ -208,6 +278,53 @@ export function LoadState({ message, retry }: { message?: string; retry?: () => 
   );
 }
 
+const FieldMetaContext = createContext<{
+  describedBy?: string | undefined;
+  invalid?: boolean | undefined;
+}>({});
+
+export function PasswordInput({
+  show: controlledShow,
+  onToggle,
+  'aria-describedby': ariaDescribedBy,
+  'aria-invalid': ariaInvalid,
+  ...props
+}: Omit<InputHTMLAttributes<HTMLInputElement>, 'type' | 'onToggle'> & {
+  show?: boolean;
+  onToggle?: (next: boolean) => void;
+}) {
+  const [internalShow, setInternalShow] = useState(false);
+  const meta = useContext(FieldMetaContext);
+  const visible = controlledShow ?? internalShow;
+  return (
+    <div className="input-with-icon">
+      <input
+        {...props}
+        type={visible ? 'text' : 'password'}
+        aria-describedby={ariaDescribedBy ?? meta.describedBy}
+        aria-invalid={ariaInvalid ?? (meta.invalid ? true : undefined)}
+      />
+      <button
+        type="button"
+        className="icon-button"
+        disabled={props.disabled}
+        onClick={() => {
+          const next = !visible;
+          if (onToggle) onToggle(next);
+          else setInternalShow(next);
+        }}
+        aria-label={visible ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+      >
+        {visible ? (
+          <IconEyeOff size={20} aria-hidden="true" />
+        ) : (
+          <IconEye size={20} aria-hidden="true" />
+        )}
+      </button>
+    </div>
+  );
+}
+
 export function Field({
   id,
   label,
@@ -221,10 +338,27 @@ export function Field({
   error?: string | undefined;
   children: ReactNode;
 }) {
+  const describedBy =
+    [help ? id + '-help' : '', error ? id + '-error' : ''].filter(Boolean).join(' ') || undefined;
+  const invalid = Boolean(error);
+  const child =
+    isValidElement<{ 'aria-describedby'?: string; 'aria-invalid'?: boolean }>(children) &&
+    typeof children.type === 'string'
+      ? cloneElement(children, {
+          ...(children.props['aria-describedby'] === undefined && describedBy
+            ? { 'aria-describedby': describedBy }
+            : {}),
+          ...(children.props['aria-invalid'] === undefined && invalid
+            ? { 'aria-invalid': true }
+            : {}),
+        })
+      : children;
   return (
     <div className="field">
       <label htmlFor={id}>{label}</label>
-      {children}
+      <FieldMetaContext.Provider value={{ describedBy, invalid }}>
+        {child}
+      </FieldMetaContext.Provider>
       {help && <small id={id + '-help'}>{help}</small>}
       {error && (
         <small className="field-error" id={id + '-error'} role="alert">

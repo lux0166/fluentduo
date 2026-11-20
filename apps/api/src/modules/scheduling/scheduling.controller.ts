@@ -6,6 +6,7 @@ import {
   Headers,
   HttpCode,
   Inject,
+  Optional,
   Param,
   Patch,
   Post,
@@ -25,13 +26,22 @@ import {
   slotOutput,
   lessonOutput,
   lessonWithCreditsOutput,
+  seriesPreviewOutput,
+  seriesOutput,
 } from '../../bootstrap/output-schemas';
 import { Clock } from '../../shared/clock/clock';
-import { RequestThrottle } from '../../shared/authorization/request-throttle';
+import {
+  MemoryThrottleStore,
+  Throttle,
+  ThrottleStore,
+} from '../../shared/authorization/throttle-store';
+import { Idempotent } from '../../shared/http/idempotent.decorator';
 import { AvailabilityService } from './availability.service';
 import { BookingService } from './booking.service';
+import { LessonSeriesService } from './lesson-series.service';
 import { LessonStateService } from './lesson-state.service';
 import { LessonQueryService } from './lesson-query.service';
+import { RescheduleService } from './reschedule.service';
 import {
   availabilityDelete,
   availabilityQuery,
@@ -43,20 +53,28 @@ import {
   completionInput,
   meetingInput,
   lessonQuery,
+  rescheduleInput,
+  seriesPreviewInput,
+  seriesBookInput,
 } from './scheduling.dto';
 
 @ApiTags('Scheduling')
 @ApiCookieAuth()
 @Controller()
 export class SchedulingController {
-  private readonly bookingRequests = new RequestThrottle(10, 60_000);
+  private readonly bookingRequests: Throttle;
   constructor(
     @Inject(Clock) private readonly clock: Clock,
     @Inject(AvailabilityService) private readonly availabilities: AvailabilityService,
     @Inject(BookingService) private readonly booking: BookingService,
+    @Inject(RescheduleService) private readonly reschedules: RescheduleService,
+    @Inject(LessonSeriesService) private readonly series: LessonSeriesService,
     @Inject(LessonStateService) private readonly state: LessonStateService,
     @Inject(LessonQueryService) private readonly lessons: LessonQueryService,
-  ) {}
+    @Optional() @Inject(ThrottleStore) store: ThrottleStore = new MemoryThrottleStore(),
+  ) {
+    this.bookingRequests = new Throttle(store, 10, 60_000);
+  }
   @Get('teacher-availabilities')
   @ApiQueryInput(availabilityQuery)
   @ApiOutput(pageOf(availabilityOutput))
@@ -97,7 +115,11 @@ export class SchedulingController {
   ) {
     return this.availabilities.slots(actorFrom(r), parse(slotQuery, q));
   }
-  @Post('lessons') @ApiInput(bookingInput) @ApiOutput(lessonWithCreditsOutput, 201) async book(
+  @Post('lessons')
+  @Idempotent()
+  @ApiInput(bookingInput)
+  @ApiOutput(lessonWithCreditsOutput, 201)
+  async book(
     @Req() r: AuthRequest,
     @Body() b: unknown,
     @Headers('idempotency-key') key: unknown,
@@ -105,8 +127,7 @@ export class SchedulingController {
   ) {
     const actor = actorFrom(r);
     const now = this.clock.now().getTime();
-    this.bookingRequests.check(actor.id, now);
-    this.bookingRequests.record(actor.id, now);
+    await this.bookingRequests.hit(`booking:user:${actor.id}`, now);
     const out = await this.booking.book(actor, parse(bookingInput, b), key);
     res.status(out.status);
     return out.body;
@@ -124,6 +145,7 @@ export class SchedulingController {
     return this.lessons.detail(actorFrom(r), parse(id, raw));
   }
   @Post('lessons/:id/cancellations')
+  @Idempotent()
   @HttpCode(200)
   @ApiInput(cancellationInput)
   @ApiOutput(lessonWithCreditsOutput)
@@ -137,6 +159,7 @@ export class SchedulingController {
       .body;
   }
   @Post('lessons/:id/completions')
+  @Idempotent()
   @HttpCode(200)
   @ApiInput(completionInput)
   @ApiOutput(lessonWithCreditsOutput)
@@ -155,5 +178,52 @@ export class SchedulingController {
     @Body() b: unknown,
   ) {
     return this.state.meeting(actorFrom(r), parse(id, raw), parse(meetingInput, b));
+  }
+  @Post('lessons/:id/reschedules')
+  @Idempotent()
+  @ApiInput(rescheduleInput)
+  @ApiOutput(lessonWithCreditsOutput, 201)
+  async reschedule(
+    @Req() r: AuthRequest,
+    @Param('id') raw: string,
+    @Body() b: unknown,
+    @Headers('idempotency-key') key: unknown,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const actor = actorFrom(r);
+    const now = this.clock.now().getTime();
+    await this.bookingRequests.hit(`booking:user:${actor.id}`, now);
+    const out = await this.reschedules.reschedule(
+      actor,
+      parse(id, raw),
+      parse(rescheduleInput, b),
+      key,
+    );
+    res.status(out.status);
+    return out.body;
+  }
+  @Post('lesson-series/preview')
+  @HttpCode(200)
+  @ApiInput(seriesPreviewInput)
+  @ApiOutput(seriesPreviewOutput)
+  previewSeries(@Req() r: AuthRequest, @Body() b: unknown) {
+    return this.series.preview(actorFrom(r), parse(seriesPreviewInput, b));
+  }
+  @Post('lesson-series')
+  @Idempotent()
+  @ApiInput(seriesBookInput)
+  @ApiOutput(seriesOutput, 201)
+  async bookSeries(
+    @Req() r: AuthRequest,
+    @Body() b: unknown,
+    @Headers('idempotency-key') key: unknown,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const actor = actorFrom(r);
+    const now = this.clock.now().getTime();
+    await this.bookingRequests.hit(`booking:user:${actor.id}`, now);
+    const out = await this.series.book(actor, parse(seriesBookInput, b), key);
+    res.status(out.status);
+    return out.body;
   }
 }

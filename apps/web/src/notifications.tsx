@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router';
 import { listPath, request, useAction, useLoad } from './api';
 import type { Output, Role, User } from './api';
 import { errorCode, errorMessage } from './copy';
+import { useCursorHistory } from './cursor-history';
 import { fullDay, timeLabel } from './dates';
 import { uncertainWrite } from './setup-forms';
 import {
@@ -21,7 +22,10 @@ export function Notifications({ user, role }: { user: User; role: Role }) {
   const focusVisibility = useFormFocusVisibility();
   const [params, setParams] = useSearchParams();
   const cursor = params.get('sau') ?? '';
-  const [previous, setPrevious] = useState<string[]>([]);
+  const { previous, pushCursor, popCursor, clearHistory } = useCursorHistory(
+    'notifications:' + user.id,
+    cursor,
+  );
   const [message, setMessage] = useState('');
   const [marking, setMarking] = useState('');
   const action = useAction();
@@ -47,8 +51,9 @@ export function Notifications({ user, role }: { user: User; role: Role }) {
     setMessage('');
     reload();
   }
-  function changePage(next: string, back = false) {
-    if (!back) setPrevious((rows) => [...rows, cursor]);
+  function changePage(next: string, direction: 'next' | 'prev' | 'reset' = 'next') {
+    if (direction === 'next') pushCursor(next);
+    else if (direction === 'reset') clearHistory();
     focusTarget.current = 'notifications-title';
     action.clearError();
     setMessage('');
@@ -78,11 +83,7 @@ export function Notifications({ user, role }: { user: User; role: Role }) {
         (result.state !== 'ready' || !result.data.items.some((row) => row.id === marking)) && (
           <Notice error>{action.error}</Notice>
         )}
-      <section
-        className="panel notification-panel"
-        aria-label="Thông báo cá nhân"
-        {...focusVisibility}
-      >
+      <section className="panel" aria-label="Thông báo cá nhân" {...focusVisibility}>
         {result.state !== 'ready' ? (
           <LoadState
             {...(result.state === 'error' && { message: result.message, retry: refresh })}
@@ -210,12 +211,11 @@ export function Notifications({ user, role }: { user: User; role: Role }) {
                   className="button secondary"
                   disabled={action.busy}
                   onClick={() => {
-                    const next = previous.at(-1) ?? '';
-                    setPrevious((rows) => rows.slice(0, -1));
-                    changePage(next, true);
+                    const next = popCursor();
+                    changePage(next, 'prev');
                   }}
                 >
-                  {previous.length ? 'Trang trước' : 'Về trang đầu'}
+                  {previous.some(Boolean) ? 'Trang trước' : 'Về trang đầu'}
                 </button>
               )}
               {result.data.next_cursor && (
@@ -231,7 +231,7 @@ export function Notifications({ user, role }: { user: User; role: Role }) {
           </>
         )}
         {result.state === 'error' && cursor && (
-          <button className="button secondary" onClick={() => changePage('', true)}>
+          <button className="button secondary" onClick={() => changePage('', 'reset')}>
             Về trang đầu
           </button>
         )}

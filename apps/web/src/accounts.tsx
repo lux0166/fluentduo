@@ -5,6 +5,7 @@ import type { Output } from './api';
 import { accountStates, readAccount } from './accounts-data';
 import type { Account, AccountsProps } from './accounts-data';
 import { roles } from './copy';
+import { useCursorHistory } from './cursor-history';
 import { AccountSummary } from './account-summary';
 import { AccountEdit } from './account-edit';
 import { AccountReset } from './account-reset';
@@ -123,7 +124,7 @@ function AccountDetails({
           <p className="muted">
             Vai trò được gán khi tạo tài khoản. Hiện chưa thể thay đổi vai trò tại đây.
           </p>
-          <div className="form-actions account-detail-actions">
+          <div className="form-actions">
             {(['name', 'status', 'reset'] as const).map((action) => (
               <button
                 key={action}
@@ -158,7 +159,10 @@ export function Accounts(props: AccountsProps) {
     cursor = params.get('sau') ?? '',
     selected = params.get('tai-khoan') ?? '';
   const [values, setValues] = useState({ role, status });
-  const [previous, setPrevious] = useState<string[]>([]);
+  const { previous, pushCursor, popCursor, clearHistory } = useCursorHistory(
+    `accounts:${role}:${status}`,
+    cursor,
+  );
   const [creating, setCreating] = useState(false),
     [message, setMessage] = useState('');
   const focus = useRef('');
@@ -180,7 +184,6 @@ export function Accounts(props: AccountsProps) {
   );
   useEffect(() => {
     setValues({ role, status });
-    setPrevious([]);
   }, [role, status]);
   useEffect(() => {
     if (!selected && result.state !== 'loading' && focus.current) {
@@ -206,7 +209,7 @@ export function Accounts(props: AccountsProps) {
     const next = new URLSearchParams(params);
     next.delete('sau');
     next.delete('tai-khoan');
-    setPrevious([]);
+    clearHistory();
     focus.current = 'accounts-list-title';
     if (!cursor) reload();
     else setParams(next);
@@ -244,7 +247,7 @@ export function Accounts(props: AccountsProps) {
             const next = new URLSearchParams();
             if (values.role) next.set('vai-tro', values.role);
             if (values.status) next.set('trang-thai', values.status);
-            setPrevious([]);
+            clearHistory();
             focus.current = 'accounts-list-title';
             if (values.role === role && values.status === status && !cursor) reload();
             else setParams(next);
@@ -352,8 +355,7 @@ export function Accounts(props: AccountsProps) {
                       className="button secondary"
                       onClick={() => {
                         const next = new URLSearchParams(params),
-                          before = previous.at(-1) ?? '';
-                        setPrevious((rows) => rows.slice(0, -1));
+                          before = popCursor();
                         if (before) next.set('sau', before);
                         else next.delete('sau');
                         focus.current = 'accounts-list-title';
@@ -368,8 +370,9 @@ export function Accounts(props: AccountsProps) {
                       className="button secondary"
                       onClick={() => {
                         const next = new URLSearchParams(params);
-                        next.set('sau', result.data?.next_cursor ?? '');
-                        setPrevious((rows) => [...rows, cursor]);
+                        const nextCursor = result.data?.next_cursor ?? '';
+                        next.set('sau', nextCursor);
+                        pushCursor(nextCursor);
                         focus.current = 'accounts-list-title';
                         setParams(next);
                       }}
@@ -389,7 +392,7 @@ export function Accounts(props: AccountsProps) {
           saved={(row) => {
             setCreating(false);
             setMessage('Đã tạo tài khoản. Người dùng cần đổi mật khẩu khi đăng nhập.');
-            setPrevious([]);
+            clearHistory();
             setParams({ 'tai-khoan': row.id });
             reload();
           }}

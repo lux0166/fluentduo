@@ -20,15 +20,15 @@
 }
 .registration-intro > .lp-eyebrow {
   margin-top: 48px;
-  color: var(--brand-symbol-overlap);
+  color: var(--fd-color-accent-text);
 }
 .registration-page .registration-intro h1 {
-  font-size: clamp(36px, 4vw, 56px);
+  font-size: clamp(2.25rem, 4vw, 3.5rem);
   margin-block: 16px 20px;
   line-height: 1.2;
 }
 .registration-intro > p:not(.lp-eyebrow) {
-  color: var(--muted);
+  color: var(--fd-color-muted);
   max-width: 45ch;
 }
 .registration-steps {
@@ -40,23 +40,23 @@
   display: flex;
   gap: 18px;
   padding-block: 18px;
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--fd-color-line);
 }
 .registration-steps li > span {
-  color: var(--brand-symbol-overlap);
-  font-size: 12px;
+  color: var(--fd-color-accent-text);
+  font-size: 0.75rem;
   padding-top: 3px;
   font-variant-numeric: tabular-nums;
 }
 .registration-page .registration-steps h2 {
-  font-size: 16px;
+  font-size: 1rem;
   letter-spacing: -0.025em;
   font-weight: 600;
 }
 .registration-steps p {
-  font-size: 13px;
+  font-size: 0.8125rem;
   margin-top: 5px;
-  color: var(--muted);
+  color: var(--fd-color-muted);
 }
 .registration-aside-note {
   display: flex;
@@ -67,27 +67,27 @@
   border-radius: 18px;
 }
 .registration-aside-note p {
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 .registration-card {
   grid-area: form;
   min-width: 0;
   padding: clamp(24px, 3vw, 40px);
   border-radius: var(--fd-radius-large);
-  border: 1px solid var(--line);
+  border: 1px solid var(--fd-color-line);
   background: var(--fd-color-surface);
   box-shadow: var(--fd-shadow-panel);
 }
 .registration-page .registration-card > h2,
 .registration-page .registration-success h2 {
-  font-size: clamp(24px, 2.4vw, 34px);
+  font-size: clamp(1.5rem, 2.4vw, 2.125rem);
   margin-top: 12px;
   line-height: 1.3;
 }
 .registration-description {
-  font-size: 14px;
+  font-size: 0.875rem;
   margin-block: 14px 28px;
-  color: var(--muted);
+  color: var(--fd-color-muted);
 }
 .registration-card fieldset {
   border: 0;
@@ -102,8 +102,9 @@
 .registration-card .field {
   margin: 0;
 }
-.registration-card .field > label {
-  font-size: 13px;
+.registration-card .field > label,
+.registration-card .field > legend {
+  font-size: 0.8125rem;
 }
 .registration-card input:not([type='checkbox']),
 .registration-card textarea {
@@ -112,7 +113,7 @@
   border-radius: var(--fd-radius-control);
 }
 .registration-card small {
-  font-size: 12px;
+  font-size: 0.75rem;
   line-height: 1.6;
 }
 .registration-card .form-grid {
@@ -134,9 +135,9 @@
 }
 .registration-page .registration-consent label {
   font-weight: 400;
-  font-size: 12px;
+  font-size: 0.75rem;
   line-height: 1.7;
-  color: var(--muted);
+  color: var(--fd-color-muted);
 }
 .registration-submit {
   width: 100%;
@@ -144,10 +145,10 @@
   min-height: 52px;
 }
 .registration-signin {
-  font-size: 12px;
+  font-size: 0.75rem;
   margin-top: 22px;
   text-align: center;
-  color: var(--muted);
+  color: var(--fd-color-muted);
 }
 .registration-footer {
   width: min(calc(100% - 112px), 1180px);
@@ -156,14 +157,15 @@
   justify-content: space-between;
   gap: 20px;
   padding: 24px 0;
-  border-top: 1px solid var(--line);
-  font-size: 12px;
-  color: var(--muted);
+  border-top: 1px solid var(--fd-color-line);
+  font-size: 0.75rem;
+  color: var(--fd-color-muted);
 }
 .registration-footer a {
   display: flex;
   gap: 8px;
   align-items: center;
+  min-height: var(--fd-target-min);
 }
 .registration-success {
   padding-block: 26px;
@@ -180,7 +182,7 @@
 }
 .registration-success > p {
   margin-top: 20px;
-  font-size: 14px;
+  font-size: 0.875rem;
 }
 .registration-receipt {
   margin-block: 26px;
@@ -191,12 +193,12 @@
   gap: 8px;
 }
 .registration-receipt > span {
-  font-size: 12px;
-  color: var(--muted);
+  font-size: 0.75rem;
+  color: var(--fd-color-muted);
 }
 .registration-receipt code {
   overflow-wrap: anywhere;
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 .registration-success .button {
   margin-top: 24px;
@@ -222,7 +224,7 @@
   grid-template-columns: 120px minmax(0, 1fr);
 }
 .admission-card .prose {
-  font-size: 14px;
+  font-size: 0.875rem;
 }
 .admission-card .pill {
   white-space: nowrap;
@@ -276,11 +278,11 @@
     gap: 24px;
   }
   .registration-page .registration-intro h1 {
-    font-size: 30px;
+    font-size: 1.875rem;
     margin-block: 12px;
   }
   .registration-intro > p:not(.lp-eyebrow) {
-    font-size: 14px;
+    font-size: 0.875rem;
   }
   .registration-steps {
     grid-template-columns: 1fr;
@@ -291,7 +293,7 @@
     display: flex;
   }
   .registration-page .registration-steps h2 {
-    font-size: 15px;
+    font-size: 0.9375rem;
     line-height: 1.5;
     margin-top: 0;
   }
@@ -309,5 +311,11 @@
   .admission-card .detail-list div {
     grid-template-columns: 1fr;
     gap: 6px;
+  }
+}
+@media (prefers-contrast: more) {
+  .registration-intro > .lp-eyebrow,
+  .registration-steps li > span {
+    color: var(--fd-color-ink);
   }
 }

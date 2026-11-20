@@ -89,24 +89,6 @@
   align-items: center;
   font-weight: 600;
 }
-@media (min-width: 801px) and (max-width: 1150px) {
-  .shell-header[data-role='student'] {
-    grid-template-columns: auto 1fr auto;
-    gap: 8px;
-  }
-  .shell-header[data-role='student'] .brand-logo {
-    width: 135px;
-  }
-  .shell-header[data-role='student'] .account-meta {
-    display: none;
-  }
-  .nav-dock[data-role='student'] {
-    justify-self: center;
-  }
-  .nav-dock[data-role='student'] a {
-    padding-inline: 9px;
-  }
-}
 @media (max-width: 800px) {
   .assessment-context {
     grid-template-columns: minmax(0, 1fr);
@@ -119,19 +101,6 @@
   }
   .assessment-skill:nth-child(-n + 2) {
     border-bottom: 1px solid var(--fd-color-line);
-  }
-  .nav-dock[data-role='student'] {
-    width: calc(100% - 24px);
-  }
-  .nav-dock[data-role='student'] a {
-    min-width: 0;
-    flex: 1;
-    padding-inline: 3px;
-  }
-  .nav-dock[data-role='student'] a span {
-    white-space: normal;
-    text-align: center;
-    line-height: 1.3;
   }
 }
 @media (max-width: 480px) {

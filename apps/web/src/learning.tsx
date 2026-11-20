@@ -2,14 +2,107 @@ import { useState } from 'react';
 import { useParams } from 'react-router';
 import { getSubmission, request, timeoutSignal, useAction, useLoad } from './api';
 import type { Assignment, Input, Submission } from './api';
+import { assessmentSkills, skillNames } from './assessment-data';
+import type { Skill } from './assessment-data';
 import { ActivityGoals } from './activity-goals';
 import { TeachingContext } from './teaching-context';
 import { RevisionControls, SubmissionHistory } from './submission-history';
+import { AiWritingReviewPanel } from './ai-assistant';
 import { errorCode, errorMessage } from './copy';
-import { fullDay, timeLabel } from './dates';
-import { Empty, Field, Heading, LoadState, Notice, TextLink } from './ui';
+import { fullDay, timeLabel, vietnamDateTime } from './dates';
+import { Empty, Field, Heading, LoadState, Modal, Notice, TextLink } from './ui';
 
 export { PlanContent } from './plan-content';
+
+export function AssignForm({
+  enrollmentId,
+  lessonId,
+  close,
+  saved,
+}: {
+  enrollmentId: string;
+  lessonId?: string;
+  close: () => void;
+  saved: (assignment: Assignment) => void;
+}) {
+  const action = useAction();
+  const [dueError, setDueError] = useState('');
+  return (
+    <Modal title="Giao bài tập" close={close} busy={action.busy}>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          const fields = new FormData(event.currentTarget);
+          const due = vietnamDateTime(String(fields.get('due')) + ':00');
+          if (!Number.isFinite(due) || due <= Date.now()) {
+            setDueError('Hãy chọn hạn nộp sau thời điểm hiện tại.');
+            return;
+          }
+          const skill = String(fields.get('focus_skill') ?? '').trim();
+          const body: Input<'/api/v1/assignments'> = {
+            enrollment_id: enrollmentId,
+            ...(lessonId && { lesson_id: lessonId }),
+            ...(skill && { focus_skill: skill as Skill }),
+            title: String(fields.get('title')).trim(),
+            instructions: String(fields.get('instructions')).trim(),
+            due_at: new Date(due).toISOString(),
+          };
+          if (!body.title || !body.instructions) return;
+          void action.run(async () => {
+            const created = await action.send<Assignment>('/assignments', {
+              method: 'POST',
+              body,
+            });
+            saved(created);
+          });
+        }}
+      >
+        <Field id="task-title" label="Tên bài tập">
+          <input id="task-title" name="title" required maxLength={250} />
+        </Field>
+        <Field id="task-instructions" label="Yêu cầu">
+          <textarea
+            id="task-instructions"
+            name="instructions"
+            rows={4}
+            required
+            maxLength={10000}
+          />
+        </Field>
+        <Field id="task-focus-skill" label="Kỹ năng trọng tâm (không bắt buộc)">
+          <select id="task-focus-skill" name="focus_skill" defaultValue="">
+            <option value="">Không chọn (tự nhận theo mục tiêu nếu có)</option>
+            {assessmentSkills.map((skill) => (
+              <option key={skill} value={skill}>
+                {skillNames[skill]}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field id="task-due" label="Hạn nộp" help="Giờ Việt Nam." error={dueError}>
+          <input
+            id="task-due"
+            name="due"
+            type="datetime-local"
+            required
+            aria-invalid={Boolean(dueError)}
+            aria-describedby={dueError ? 'task-due-error' : 'task-due-help'}
+            onChange={() => setDueError('')}
+          />
+        </Field>
+        {action.error && <Notice error>{action.error}</Notice>}
+        <div className="form-actions">
+          <button type="button" className="button secondary" onClick={close} disabled={action.busy}>
+            Quay lại
+          </button>
+          <button className="button primary" disabled={action.busy}>
+            {action.busy ? 'Đang giao…' : 'Giao bài tập'}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
 
 function SubmissionForm({
   role,
@@ -221,6 +314,26 @@ function SubmissionForm({
           />
         )}
       </section>
+      {!student && submission && canReview && (
+        <div className="section-gap">
+          <AiWritingReviewPanel
+            assignmentId={assignment.id}
+            submission={submission}
+            assignmentInstructions={assignment.instructions}
+            canReview={canReview}
+            onApplyDraftToForm={({ score: s, feedback: f }) => {
+              setScore(String(s));
+              setFeedback(f);
+            }}
+            onApproved={(updated) => {
+              setSubmission(updated);
+              setScore(updated.score?.toString() ?? '');
+              setFeedback(updated.feedback ?? '');
+              setConfirmation('Đã duyệt và lưu điểm từ gợi ý AI.');
+            }}
+          />
+        </div>
+      )}
       {submission && (
         <SubmissionHistory
           key={historyRevision}
@@ -263,7 +376,14 @@ export function AssignmentDetail({ role, back }: { role: 'teacher' | 'student'; 
             }
           />
           <section className="panel instructions">
-            <h2>Yêu cầu bài tập</h2>
+            <div className="panel-heading">
+              <h2>Yêu cầu bài tập</h2>
+              {result.data.assignment.focus_skill && (
+                <span className="pill">
+                  Kỹ năng: {skillNames[result.data.assignment.focus_skill]}
+                </span>
+              )}
+            </div>
             <p className="prose">{result.data.assignment.instructions}</p>
           </section>
           <SubmissionForm

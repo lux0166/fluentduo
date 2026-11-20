@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router';
-import { request, timeoutSignal, useAction, useLoad } from './api';
-import type { Lesson, Output, User } from './api';
+import { readStudentProfile, request, timeoutSignal, useAction, useLoad } from './api';
+import type { Assignment, Lesson, User } from './api';
 import { fullDay, timeLabel, timeRange } from './dates';
+import { AssignForm } from './learning';
+import { LessonAgendaPanel, PreCompletionGoalPrompt } from './lesson-agenda';
 import { MeetingForm } from './lesson-meeting';
 import { CompletionForm } from './lesson-completion';
 import { LessonNotes } from './lesson-notes';
@@ -26,6 +28,8 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
   const [updated, setUpdated] = useState<Lesson>();
   const [meeting, setMeeting] = useState(false);
   const [completing, setCompleting] = useState(false);
+  const [assigning, setAssigning] = useState(false);
+  const [createdAssignment, setCreatedAssignment] = useState<Assignment>();
   const [message, setMessage] = useState('');
   const refresh = useAction();
   function refreshLesson() {
@@ -39,10 +43,7 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
   const [now, setNow] = useState(Date.now);
   const { result, reload } = useLoad(id, async (signal) => {
     const lesson = await request<Lesson>('/lessons/' + id, { signal });
-    const student = await request<Output<'/api/v1/students/{id}'>>(
-      '/students/' + lesson.student_id,
-      { signal },
-    );
+    const student = await readStudentProfile(lesson.student_id, signal);
     return { lesson, student };
   });
   const current = result.state === 'ready' ? result.data.lesson : undefined;
@@ -60,6 +61,7 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
     if (
       !meeting &&
       !completing &&
+      !assigning &&
       !refresh.busy &&
       result.state === 'ready' &&
       returnFocus.current
@@ -71,7 +73,7 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
       if (target) keepFocusedControlVisible(target);
       returnFocus.current = undefined;
     }
-  }, [meeting, completing, refresh.busy, result.state]);
+  }, [meeting, completing, assigning, refresh.busy, result.state]);
   if (result.state !== 'ready' || !lesson)
     return (
       <LoadState {...(result.state === 'error' && { message: result.message, retry: reload })} />
@@ -118,7 +120,7 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
                     className="button primary"
                     href={lesson.meeting_url}
                     target="_blank"
-                    rel="noreferrer"
+                    rel="noopener noreferrer"
                   >
                     Mở liên kết buổi học
                   </a>
@@ -153,6 +155,7 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
           </div>
         )}
       </section>
+      <LessonAgendaPanel lesson={lesson} revision={lesson.version} />
       <ActivityGoals
         kind="lesson"
         id={lesson.id}
@@ -174,6 +177,7 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
                 Nam).
               </p>
             )}
+            <PreCompletionGoalPrompt lessonId={lesson.id} revision={lesson.version} />
           </div>
           <button
             id="lesson-complete"
@@ -189,6 +193,61 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
         </section>
       )}
       <LessonNotes key={id} lessonId={id} canEdit={canTeach} revision={lesson.version} />
+      {canTeach && lesson.status !== 'cancelled' && (
+        <section
+          className="panel section-gap lesson-completion-panel"
+          aria-labelledby="lesson-assign-title"
+        >
+          <div>
+            <h2 id="lesson-assign-title">Bài tập sau buổi học</h2>
+            <p className="muted">
+              Giao nhanh bài tập gắn với buổi học và kỹ năng trọng tâm để học viên luyện tập.
+            </p>
+            {createdAssignment && (
+              <p className="lesson-goal-status">
+                Đã giao: <strong>{createdAssignment.title}</strong> ·{' '}
+                <TextLink
+                  to={
+                    '/teacher/hoc-vien/bai-tap/' +
+                    createdAssignment.id +
+                    '?ho-so=' +
+                    lesson.enrollment_id
+                  }
+                >
+                  Xem bài tập
+                </TextLink>
+              </p>
+            )}
+          </div>
+          <button
+            id="lesson-assign-homework"
+            className="button secondary"
+            disabled={refresh.busy}
+            onClick={() => {
+              setMessage('');
+              setAssigning(true);
+            }}
+          >
+            Giao bài tập cho buổi học
+          </button>
+        </section>
+      )}
+      {assigning && (
+        <AssignForm
+          enrollmentId={lesson.enrollment_id}
+          lessonId={lesson.id}
+          close={() => {
+            returnFocus.current = 'lesson-assign-homework';
+            setAssigning(false);
+          }}
+          saved={(assignment) => {
+            returnFocus.current = 'lesson-assign-homework';
+            setCreatedAssignment(assignment);
+            setMessage('Đã giao bài tập cho buổi học.');
+            setAssigning(false);
+          }}
+        />
+      )}
       {meeting && (
         <MeetingForm
           lesson={lesson}

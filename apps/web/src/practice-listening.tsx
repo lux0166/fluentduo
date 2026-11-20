@@ -1,0 +1,644 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  IconCheck,
+  IconHeadphones,
+  IconPlayerPlay,
+  IconPlayerStop,
+  IconVolume,
+} from '@tabler/icons-react';
+import { request, UPLOAD_TIMEOUT_MS, useAction } from './api';
+import type { Output } from './api';
+import { errorMessage } from './copy';
+import { Empty, Notice } from './ui';
+
+type PracticeSession = Output<'/api/v1/ai-practice/sessions/{id}'>;
+type PracticeAttempt = PracticeSession['attempts'][number];
+type AttemptSubmitResponse = Output<'/api/v1/ai-practice/sessions/{id}/attempts', 'post', 201>;
+type ListeningAudioResponse = Output<'/api/v1/ai-practice/sessions/{id}/audio'>;
+type OptionKey = 'A' | 'B' | 'C' | 'D';
+
+function base64ToBlobUrl(base64: string, mimeType: string): string {
+  const binary = window.atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return URL.createObjectURL(new Blob([bytes], { type: mimeType }));
+}
+
+const DIFFICULTY_LABELS: Record<PracticeSession['difficulty_band'], string> = {
+  foundation: 'Nền tảng',
+  core: 'Trọng tâm',
+  stretch: 'Mở rộng',
+};
+
+function formatDeltaBadge(
+  delta: number | null,
+  unitLabel: string,
+): {
+  text: string;
+  tone: 'positive' | 'neutral' | 'negative';
+} | null {
+  if (delta === null) return null;
+  if (delta > 0) {
+    return { text: `+${delta} ${unitLabel} so với lượt trước`, tone: 'positive' };
+  }
+  if (delta < 0) {
+    return { text: `${delta} ${unitLabel} so với lượt trước`, tone: 'negative' };
+  }
+  return { text: `Giữ nguyên (${delta} ${unitLabel}) so với lượt trước`, tone: 'neutral' };
+}
+
+export function PracticeListeningWorkspace({
+  session,
+  audioMode = 'browser_only',
+  onSessionUpdated,
+}: {
+  session: PracticeSession;
+  audioMode?: 'browser_only' | 'provider_audio';
+  onSessionUpdated: (next: PracticeSession) => void;
+}) {
+  const prompt = session.prompt_payload?.skill === 'listening' ? session.prompt_payload : null;
+  const attempts = useMemo(
+    () => [...session.attempts].sort((a, b) => a.attempt_number - b.attempt_number),
+    [session.attempts],
+  );
+  const latestAttempt = attempts[attempts.length - 1];
+  const [viewedAttemptNum, setViewedAttemptNum] = useState<number | null>(
+    latestAttempt?.attempt_number ?? null,
+  );
+  const [answers, setAnswers] = useState<Record<string, OptionKey>>({});
+  const [localNotice, setLocalNotice] = useState('');
+  const [playbackRate, setPlaybackRate] = useState<0.85 | 1.0>(1.0);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [playCount, setPlayCount] = useState(0);
+  const [activeSegmentIdx, setActiveSegmentIdx] = useState<number | null>(null);
+  const [serverAudio, setServerAudio] = useState<{
+    url: string;
+    durationSeconds: number;
+    providerName: ListeningAudioResponse['provider_name'];
+  } | null>(null);
+  const [serverAudioLoading, setServerAudioLoading] = useState(false);
+  const [serverAudioError, setServerAudioError] = useState('');
+  const playbackTimerRef = useRef<number | null>(null);
+  const audioElRef = useRef<HTMLAudioElement | null>(null);
+  const serverAudioUrlRef = useRef<string | null>(null);
+
+  const submitAction = useAction();
+  const completeAction = useAction();
+
+  const ttsSupported =
+    typeof window !== 'undefined' &&
+    'speechSynthesis' in window &&
+    typeof window.SpeechSynthesisUtterance === 'function';
+
+  function stopPlayback() {
+    if (playbackTimerRef.current !== null) {
+      window.clearTimeout(playbackTimerRef.current);
+      playbackTimerRef.current = null;
+    }
+    if (audioElRef.current) {
+      audioElRef.current.pause();
+      audioElRef.current.currentTime = 0;
+    }
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // Ignore browser speechSynthesis cancellation errors
+      }
+    }
+    setIsPlaying(false);
+    setActiveSegmentIdx(null);
+  }
+
+  useEffect(() => {
+    stopPlayback();
+    setAnswers({});
+    setLocalNotice('');
+    setPlayCount(0);
+    setServerAudioError('');
+    setServerAudioLoading(false);
+    if (serverAudioUrlRef.current) {
+      URL.revokeObjectURL(serverAudioUrlRef.current);
+      serverAudioUrlRef.current = null;
+    }
+    setServerAudio(null);
+    setViewedAttemptNum(latestAttempt?.attempt_number ?? null);
+    return () => {
+      stopPlayback();
+      if (serverAudioUrlRef.current) {
+        URL.revokeObjectURL(serverAudioUrlRef.current);
+        serverAudioUrlRef.current = null;
+      }
+    };
+  }, [session.id]);
+
+  useEffect(() => {
+    if (audioElRef.current) {
+      audioElRef.current.playbackRate = playbackRate;
+    }
+  }, [playbackRate]);
+
+  useEffect(() => {
+    if (latestAttempt) {
+      setViewedAttemptNum(latestAttempt.attempt_number);
+    }
+  }, [latestAttempt?.id]);
+
+  if (!prompt) {
+    return (
+      <Empty>
+        {session.status === 'queued'
+          ? 'Hệ thống đang chuẩn bị bài nghe và câu hỏi luyện tập…'
+          : 'Không tìm thấy nội dung bài nghe cho phiên này.'}
+      </Empty>
+    );
+  }
+
+  const viewedAttempt: PracticeAttempt | undefined =
+    attempts.find((a) => a.attempt_number === viewedAttemptNum) ?? latestAttempt;
+  const viewedFeedback =
+    viewedAttempt?.ai_feedback_payload?.kind === 'listening_feedback'
+      ? viewedAttempt.ai_feedback_payload
+      : null;
+
+  const hasSucceededAttempt = attempts.some((a) => a.status === 'succeeded');
+  const canSubmitAttempt =
+    (session.status === 'ready' || session.status === 'in_progress') && attempts.length < 3;
+  const canComplete = session.status === 'in_progress' && hasSucceededAttempt;
+
+  const answeredCount = prompt.questions.filter((q) => Boolean(answers[q.question_id])).length;
+  const allAnswered = prompt.questions.length > 0 && answeredCount === prompt.questions.length;
+
+  const revealedAudioScript = viewedFeedback?.audio_script ?? prompt.audio_script ?? null;
+
+  async function startServerAudioPlayback() {
+    if (!prompt || serverAudioLoading) return;
+    stopPlayback();
+    setServerAudioError('');
+    let audioUrl = serverAudio?.url ?? null;
+
+    if (!audioUrl) {
+      setServerAudioLoading(true);
+      try {
+        const res = await request<ListeningAudioResponse>(
+          `/ai-practice/sessions/${session.id}/audio`,
+          { signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS) },
+        );
+        const url = base64ToBlobUrl(res.audio_base64, res.mime_type);
+        if (serverAudioUrlRef.current) {
+          URL.revokeObjectURL(serverAudioUrlRef.current);
+        }
+        serverAudioUrlRef.current = url;
+        setServerAudio({
+          url,
+          durationSeconds: res.duration_seconds,
+          providerName: res.provider_name,
+        });
+        audioUrl = url;
+      } catch (caught) {
+        setServerAudioError(errorMessage(caught));
+        return;
+      } finally {
+        setServerAudioLoading(false);
+      }
+    }
+
+    setPlayCount((c) => c + 1);
+    setIsPlaying(true);
+
+    window.setTimeout(() => {
+      const el = audioElRef.current;
+      if (!el || !audioUrl) {
+        setIsPlaying(false);
+        return;
+      }
+      el.playbackRate = playbackRate;
+      el.currentTime = 0;
+      void el.play().catch(() => {
+        // Headless browsers or autoplay policies may block programmatic play; native <audio controls> remains available
+        setIsPlaying(false);
+      });
+    }, 0);
+  }
+
+  function startPlayback() {
+    if (!prompt) return;
+    if (audioMode === 'provider_audio') {
+      void startServerAudioPlayback();
+      return;
+    }
+    stopPlayback();
+    setIsPlaying(true);
+    setPlayCount((c) => c + 1);
+    setActiveSegmentIdx(0);
+
+    const segments = prompt.segments;
+    if (ttsSupported && segments.length > 0) {
+      try {
+        let idx = 0;
+        const speakNext = () => {
+          const seg = segments[idx];
+          if (!seg) {
+            setIsPlaying(false);
+            setActiveSegmentIdx(null);
+            return;
+          }
+          setActiveSegmentIdx(idx);
+          const utterance = new window.SpeechSynthesisUtterance(
+            `${seg.speaker_label}: ${seg.text}`,
+          );
+          utterance.lang = 'en-US';
+          utterance.rate = playbackRate;
+          utterance.onend = () => {
+            idx += 1;
+            if (idx < segments.length) {
+              speakNext();
+            } else {
+              setIsPlaying(false);
+              setActiveSegmentIdx(null);
+            }
+          };
+          utterance.onerror = () => {
+            setIsPlaying(false);
+            setActiveSegmentIdx(null);
+          };
+          window.speechSynthesis.speak(utterance);
+        };
+        speakNext();
+        // Safety fallback timer in case headless browser speechSynthesis never fires onend
+        playbackTimerRef.current = window.setTimeout(() => {
+          setIsPlaying(false);
+          setActiveSegmentIdx(null);
+        }, 4000);
+        return;
+      } catch {
+        // Fallback to simulated timer below
+      }
+    }
+
+    playbackTimerRef.current = window.setTimeout(() => {
+      setIsPlaying(false);
+      setActiveSegmentIdx(null);
+    }, 1200);
+  }
+
+  function handleSelect(questionId: string, key: OptionKey) {
+    setAnswers((prev) => ({ ...prev, [questionId]: key }));
+  }
+
+  function handleSubmit(event: React.FormEvent) {
+    event.preventDefault();
+    if (!prompt || !allAnswered || !canSubmitAttempt) return;
+    stopPlayback();
+    setLocalNotice('');
+    const payload = {
+      answers: prompt.questions.map((q) => ({
+        question_id: q.question_id,
+        selected_option: answers[q.question_id] as OptionKey,
+      })),
+    };
+    void submitAction.run(
+      async () => {
+        const res = await submitAction.send<AttemptSubmitResponse>(
+          `/ai-practice/sessions/${session.id}/attempts`,
+          {
+            method: 'POST',
+            body: payload,
+          },
+          true,
+        );
+        onSessionUpdated(res.session);
+        setViewedAttemptNum(res.attempt.attempt_number);
+        setLocalNotice(
+          `Đã chấm lượt ${res.attempt.attempt_number}/3 và mở khóa bản lời thoại (transcript) cùng giải thích chi tiết.`,
+        );
+      },
+      (caught) => errorMessage(caught),
+    );
+  }
+
+  function handleComplete() {
+    if (!canComplete) return;
+    stopPlayback();
+    setLocalNotice('');
+    void completeAction.run(
+      async () => {
+        const updated = await completeAction.send<PracticeSession>(
+          `/ai-practice/sessions/${session.id}/complete`,
+          {
+            method: 'POST',
+            body: {},
+          },
+          true,
+        );
+        onSessionUpdated(updated);
+        setLocalNotice('Đã hoàn thành phiên luyện Nghe.');
+      },
+      (caught) => errorMessage(caught),
+    );
+  }
+
+  const deltaBadge = viewedFeedback
+    ? formatDeltaBadge(viewedFeedback.delta_from_previous, viewedFeedback.unit_label)
+    : null;
+
+  return (
+    <div className="practice-writing-layout" data-testid="practice-listening-workspace">
+      <div className="practice-workspace-header">
+        <div>
+          <p className="eyebrow">Luyện Nghe · {DIFFICULTY_LABELS[prompt.difficulty_band]}</p>
+          <h3>{prompt.scenario_title}</h3>
+          <p className="muted">{prompt.instructions}</p>
+        </div>
+        <div className="practice-badge-row">
+          <span className="pill">{session.resolved_rubric.title}</span>
+          <span className="pill">Lượt {attempts.length}/3</span>
+          {session.status === 'completed' && <span className="pill positive">Đã hoàn thành</span>}
+        </div>
+      </div>
+
+      {localNotice && <Notice>{localNotice}</Notice>}
+      {submitAction.error && <Notice error>{submitAction.error}</Notice>}
+      {completeAction.error && <Notice error>{completeAction.error}</Notice>}
+
+      <section
+        className="practice-audio-card"
+        aria-label="Trình phát bài nghe AI"
+        data-testid="listening-audio-player"
+      >
+        <div className="practice-workspace-header">
+          <div className="practice-badge-row">
+            <IconHeadphones size={20} aria-hidden="true" />
+            <strong>Trình phát giọng đọc hội thoại ({prompt.segments.length} lượt thoại)</strong>
+          </div>
+          <div className="practice-badge-row">
+            <span className="pill">
+              {audioMode === 'provider_audio' ? 'Âm thanh máy chủ (WAV)' : 'Giọng đọc trình duyệt'}
+            </span>
+            <span className="pill">Đã phát: {playCount} lần</span>
+            <span className="pill">Tốc độ: {playbackRate}x</span>
+            {serverAudio && (
+              <span className="pill">Thời lượng: {serverAudio.durationSeconds}s</span>
+            )}
+          </div>
+        </div>
+
+        <p style={{ margin: 0 }}>{prompt.context_preview}</p>
+
+        {serverAudioError && <Notice error>{serverAudioError}</Notice>}
+
+        <div className="practice-audio-controls">
+          {!isPlaying ? (
+            <button
+              type="button"
+              className="button primary"
+              disabled={serverAudioLoading}
+              onClick={startPlayback}
+              data-testid="listening-play-btn"
+            >
+              <IconPlayerPlay size={18} aria-hidden="true" />
+              <span>
+                {serverAudioLoading
+                  ? 'Đang tải âm thanh máy chủ…'
+                  : playCount > 0
+                    ? 'Nghe lại đoạn hội thoại'
+                    : 'Phát bài nghe'}
+              </span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="button secondary"
+              onClick={stopPlayback}
+              data-testid="listening-stop-btn"
+            >
+              <IconPlayerStop size={18} aria-hidden="true" />
+              <span>Dừng phát</span>
+            </button>
+          )}
+
+          <div className="practice-speed-group" role="group" aria-label="Tốc độ phát giọng đọc">
+            <button
+              type="button"
+              className={'button secondary' + (playbackRate === 0.85 ? ' active-speed' : '')}
+              aria-pressed={playbackRate === 0.85}
+              onClick={() => setPlaybackRate(0.85)}
+            >
+              0.85x (Chậm rõ)
+            </button>
+            <button
+              type="button"
+              className={'button secondary' + (playbackRate === 1.0 ? ' active-speed' : '')}
+              aria-pressed={playbackRate === 1.0}
+              onClick={() => setPlaybackRate(1.0)}
+            >
+              1.0x (Chuẩn)
+            </button>
+          </div>
+        </div>
+
+        {audioMode === 'provider_audio' && serverAudio && (
+          <div>
+            <audio
+              ref={audioElRef}
+              controls
+              src={serverAudio.url}
+              data-testid="listening-server-audio"
+              onEnded={() => setIsPlaying(false)}
+              onPause={() => setIsPlaying(false)}
+              onPlay={() => setIsPlaying(true)}
+              style={{ width: '100%' }}
+            />
+          </div>
+        )}
+
+        {isPlaying && activeSegmentIdx !== null && prompt.segments[activeSegmentIdx] && (
+          <div className="practice-audio-live-status" role="status">
+            <IconVolume size={18} aria-hidden="true" />
+            <span>
+              Đang phát lượt thoại {activeSegmentIdx + 1}/{prompt.segments.length} (
+              {prompt.segments[activeSegmentIdx].speaker_label})…
+            </span>
+          </div>
+        )}
+
+        {!hasSucceededAttempt && (
+          <p className="muted" style={{ margin: 0, fontSize: 'var(--fd-text-xs)' }}>
+            Lời thoại nguyên văn (transcript) đang được ẩn trong lúc làm bài để đảm bảo tính khách
+            quan và sẽ tự động mở khóa ngay sau khi bạn nộp lượt đầu tiên.
+          </p>
+        )}
+      </section>
+
+      {attempts.length > 0 && (
+        <div className="practice-attempt-tabs" role="tablist" aria-label="Các lượt nộp bài Nghe">
+          {attempts.map((att) => (
+            <button
+              key={att.id}
+              type="button"
+              role="tab"
+              aria-selected={viewedAttempt?.attempt_number === att.attempt_number}
+              className={
+                'practice-attempt-tab' +
+                (viewedAttempt?.attempt_number === att.attempt_number ? ' active' : '')
+              }
+              onClick={() => setViewedAttemptNum(att.attempt_number)}
+            >
+              Lượt {att.attempt_number}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {viewedFeedback && (
+        <section className="ai-score-summary" aria-label="Kết quả lượt làm bài Nghe">
+          <div className="ai-score-highlight">
+            <strong>
+              {viewedFeedback.correct_count}/{viewedFeedback.total_questions} câu đúng
+            </strong>
+            <span>
+              ({viewedFeedback.score_percent}% · {viewedFeedback.rubric_score}{' '}
+              {viewedFeedback.unit_label})
+            </span>
+          </div>
+          {deltaBadge && (
+            <span className={`practice-delta-badge ${deltaBadge.tone}`}>{deltaBadge.text}</span>
+          )}
+          <p style={{ margin: 0, width: '100%' }}>{viewedFeedback.summary}</p>
+        </section>
+      )}
+
+      {revealedAudioScript && (
+        <article
+          className="practice-passage-card"
+          aria-label="Lời thoại đầy đủ (Transcript)"
+          data-testid="listening-transcript-revealed"
+        >
+          <div className="practice-badge-row">
+            <IconVolume size={18} aria-hidden="true" />
+            <strong>Lời thoại đầy đủ (Transcript mở khóa sau khi nộp bài)</strong>
+          </div>
+          <p className="practice-passage-text">{revealedAudioScript}</p>
+        </article>
+      )}
+
+      <form className="practice-question-list" onSubmit={handleSubmit}>
+        {prompt.questions.map((question, idx) => {
+          const selected = answers[question.question_id];
+          const resultForQuestion = viewedFeedback?.question_results.find(
+            (r) => r.question_id === question.question_id,
+          );
+          const revealedCorrectOption =
+            question.correct_option ?? resultForQuestion?.correct_option ?? null;
+
+          return (
+            <fieldset key={question.question_id} className="practice-question-card">
+              <legend>
+                Câu {idx + 1}: {question.prompt}
+              </legend>
+              <div className="practice-options-stack">
+                {question.options.map((opt) => {
+                  const isPickedInDraft = selected === opt.key;
+                  const isPickedInViewed = resultForQuestion?.selected_option === opt.key;
+                  const isCorrectOption = revealedCorrectOption === opt.key;
+                  const isWrongPick =
+                    resultForQuestion && isPickedInViewed && !resultForQuestion.is_correct;
+                  const isRightPick =
+                    (resultForQuestion && isPickedInViewed && resultForQuestion.is_correct) ||
+                    isCorrectOption;
+
+                  const stateClass = isRightPick
+                    ? ' correct'
+                    : isWrongPick
+                      ? ' incorrect'
+                      : isPickedInDraft
+                        ? ' selected'
+                        : '';
+
+                  return (
+                    <label
+                      key={opt.key}
+                      className={`practice-option-label${stateClass}`}
+                      htmlFor={`listen-q-${session.id}-${question.question_id}-${opt.key}`}
+                    >
+                      <input
+                        id={`listen-q-${session.id}-${question.question_id}-${opt.key}`}
+                        type="radio"
+                        name={`listen-q-${session.id}-${question.question_id}`}
+                        value={opt.key}
+                        checked={isPickedInDraft}
+                        disabled={!canSubmitAttempt || submitAction.busy}
+                        onChange={() => handleSelect(question.question_id, opt.key)}
+                      />
+                      <span>
+                        <strong>{opt.key}.</strong> {opt.text}
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+
+              {(resultForQuestion || question.explanation) && (
+                <div className="practice-question-explanation">
+                  <div className="practice-badge-row" style={{ marginBottom: 4 }}>
+                    {resultForQuestion && (
+                      <span
+                        className={'pill ' + (resultForQuestion.is_correct ? 'positive' : 'danger')}
+                      >
+                        {resultForQuestion.is_correct ? 'Chính xác' : 'Chưa đúng'} (Bạn chọn:{' '}
+                        {resultForQuestion.selected_option})
+                      </span>
+                    )}
+                    {revealedCorrectOption && (
+                      <span className="pill positive">Đáp án: {revealedCorrectOption}</span>
+                    )}
+                  </div>
+                  <p style={{ margin: 0 }}>
+                    {resultForQuestion?.explanation ?? question.explanation}
+                  </p>
+                </div>
+              )}
+            </fieldset>
+          );
+        })}
+
+        <div className="form-actions">
+          {canSubmitAttempt ? (
+            <button
+              type="submit"
+              className="button primary"
+              disabled={!allAnswered || submitAction.busy}
+            >
+              <IconHeadphones size={18} aria-hidden="true" />
+              <span>
+                {submitAction.busy
+                  ? 'Đang chấm bài…'
+                  : `Nộp bài Nghe (lượt ${attempts.length + 1}/3 · đã chọn ${answeredCount}/${prompt.questions.length})`}
+              </span>
+            </button>
+          ) : (
+            <span className="muted">
+              {session.status === 'completed'
+                ? 'Phiên luyện Nghe đã hoàn thành.'
+                : 'Bạn đã sử dụng tối đa 3 lượt trả lời cho bài nghe này.'}
+            </span>
+          )}
+
+          {canComplete && (
+            <button
+              type="button"
+              className="button secondary"
+              disabled={completeAction.busy}
+              onClick={handleComplete}
+            >
+              <IconCheck size={18} aria-hidden="true" />
+              <span>{completeAction.busy ? 'Đang hoàn tất…' : 'Hoàn thành phiên Nghe'}</span>
+            </button>
+          )}
+        </div>
+      </form>
+    </div>
+  );
+}

@@ -34,6 +34,7 @@ export class TeachingContextService {
       const assessment = assessmentId
         ? required(await this.assessments.find(tx, assessmentId))
         : null;
+      const now = this.clock.now();
       return {
         ...profile,
         current_plan: plan
@@ -41,7 +42,11 @@ export class TeachingContextService {
               plan: { ...plan, items: await this.plans.items(tx, plan.id) },
               progress: {
                 plan_id: plan.id,
-                ...summarizeStages(await this.stages.list(tx, plan.id), this.clock.now()),
+                ...summarizeStages(
+                  await this.stages.list(tx, plan.id),
+                  now,
+                  await this.stages.summaryContext(tx, enrollmentId, plan.id, plan.revision),
+                ),
               },
             }
           : null,
@@ -49,6 +54,11 @@ export class TeachingContextService {
           ? { ...assessment, scores: await this.assessments.scores(tx, assessment.id) }
           : null,
         recent_lessons: await this.context.recentLessons(tx, enrollmentId),
+        recent_practice_summary: await this.context.recentPracticeSummary(
+          tx,
+          enrollmentId,
+          now.toISOString(),
+        ),
       };
     });
   }

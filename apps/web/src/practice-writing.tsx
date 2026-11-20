@@ -1,0 +1,423 @@
+import { useEffect, useMemo, useState } from 'react';
+import { IconCheck, IconPencil, IconSparkles } from '@tabler/icons-react';
+import { useAction } from './api';
+import type { Output } from './api';
+import { errorMessage } from './copy';
+import { Empty, Field, Notice } from './ui';
+
+type PracticeSession = Output<'/api/v1/ai-practice/sessions/{id}'>;
+type PracticeAttempt = PracticeSession['attempts'][number];
+type AttemptSubmitResponse = Output<'/api/v1/ai-practice/sessions/{id}/attempts', 'post', 201>;
+type WritingFeedback = Extract<
+  NonNullable<PracticeAttempt['ai_feedback_payload']>,
+  { kind: 'writing_feedback' }
+>;
+type ErrorCategory = WritingFeedback['errors'][number]['category'];
+
+const DIFFICULTY_LABELS: Record<PracticeSession['difficulty_band'], string> = {
+  foundation: 'Nền tảng',
+  core: 'Trọng tâm',
+  stretch: 'Mở rộng',
+};
+
+const TASK_TYPE_LABELS: Record<
+  'general_writing' | 'ielts_writing_task1' | 'ielts_writing_task2',
+  string
+> = {
+  general_writing: 'Viết giao tiếp tổng quát',
+  ielts_writing_task1: 'IELTS Writing Task 1',
+  ielts_writing_task2: 'IELTS Writing Task 2',
+};
+
+const ERROR_CATEGORY_LABELS: Record<ErrorCategory, string> = {
+  pronunciation: 'Phát âm',
+  grammar: 'Ngữ pháp',
+  vocabulary: 'Từ vựng',
+  fluency: 'Độ trôi chảy',
+  comprehension: 'Hiểu nội dung',
+  coherence: 'Mạch lạc & liên kết',
+};
+
+function countWords(text: string): number {
+  const trimmed = text.trim();
+  if (!trimmed) return 0;
+  return trimmed.split(/\s+/).length;
+}
+
+function getLatestWritingEssay(attempts: readonly PracticeAttempt[]): string {
+  for (let i = attempts.length - 1; i >= 0; i -= 1) {
+    const sub = attempts[i]?.submission_payload;
+    if (sub && 'essay_text' in sub) {
+      return sub.essay_text;
+    }
+  }
+  return '';
+}
+
+function formatDeltaBadge(
+  delta: number | null,
+  unitLabel: string,
+): { text: string; tone: 'positive' | 'neutral' | 'negative' } | null {
+  if (delta === null) return null;
+  if (delta > 0) {
+    return { text: `+${delta} ${unitLabel} so với lượt trước`, tone: 'positive' };
+  }
+  if (delta < 0) {
+    return { text: `${delta} ${unitLabel} so với lượt trước`, tone: 'negative' };
+  }
+  return { text: `Giữ nguyên (${delta} ${unitLabel}) so với lượt trước`, tone: 'neutral' };
+}
+
+export function PracticeWritingWorkspace({
+  session,
+  onSessionUpdated,
+}: {
+  session: PracticeSession;
+  onSessionUpdated: (next: PracticeSession) => void;
+}) {
+  const prompt = session.prompt_payload?.skill === 'writing' ? session.prompt_payload : null;
+  const attempts = useMemo(
+    () => [...session.attempts].sort((a, b) => a.attempt_number - b.attempt_number),
+    [session.attempts],
+  );
+  const latestAttempt = attempts[attempts.length - 1];
+  const [viewedAttemptNum, setViewedAttemptNum] = useState<number | null>(
+    latestAttempt?.attempt_number ?? null,
+  );
+  const [essayText, setEssayText] = useState<string>(() => getLatestWritingEssay(attempts));
+  const [localNotice, setLocalNotice] = useState('');
+
+  const submitAction = useAction();
+  const completeAction = useAction();
+
+  useEffect(() => {
+    setEssayText(getLatestWritingEssay(attempts));
+    setLocalNotice('');
+    setViewedAttemptNum(latestAttempt?.attempt_number ?? null);
+  }, [session.id]);
+
+  useEffect(() => {
+    if (latestAttempt) {
+      setViewedAttemptNum(latestAttempt.attempt_number);
+    }
+  }, [latestAttempt?.id]);
+
+  if (!prompt) {
+    return (
+      <Empty>
+        {session.status === 'queued'
+          ? 'Hệ thống đang chuẩn bị đề bài luyện viết…'
+          : 'Không tìm thấy đề bài luyện viết cho phiên này.'}
+      </Empty>
+    );
+  }
+
+  const hasPendingAttempt = attempts.some(
+    (att) => att.status === 'queued' || att.status === 'running',
+  );
+  const hasSucceededAttempt = attempts.some((att) => att.status === 'succeeded');
+  const canSubmitAttempt =
+    (session.status === 'ready' || session.status === 'in_progress') &&
+    attempts.length < 3 &&
+    !hasPendingAttempt;
+  const canComplete = session.status === 'in_progress' && hasSucceededAttempt && !hasPendingAttempt;
+
+  const viewedAttempt =
+    attempts.find((a) => a.attempt_number === viewedAttemptNum) ?? latestAttempt;
+  const viewedFeedback =
+    viewedAttempt?.ai_feedback_payload?.kind === 'writing_feedback'
+      ? viewedAttempt.ai_feedback_payload
+      : null;
+
+  const words = countWords(essayText);
+  const inWordRange =
+    words >= prompt.target_word_range.min && words <= prompt.target_word_range.max;
+
+  const deltaBadge = viewedFeedback
+    ? formatDeltaBadge(viewedFeedback.delta_from_previous, viewedFeedback.unit_label)
+    : null;
+
+  function handleSubmit(event: React.FormEvent) {
+    event.preventDefault();
+    const trimmed = essayText.trim();
+    if (!trimmed || !canSubmitAttempt) return;
+    setLocalNotice('');
+    void submitAction.run(
+      async () => {
+        const res = await submitAction.send<AttemptSubmitResponse>(
+          `/ai-practice/sessions/${session.id}/attempts`,
+          {
+            method: 'POST',
+            body: { essay_text: trimmed },
+          },
+          true,
+        );
+        onSessionUpdated(res.session);
+        setViewedAttemptNum(res.attempt.attempt_number);
+        setLocalNotice(
+          res.attempt.status === 'queued' || res.attempt.status === 'running'
+            ? `Đã gửi bài viết lượt ${res.attempt.attempt_number}/3. Hệ thống đang chấm theo rubric…`
+            : `Đã nhận phản hồi cho lượt ${res.attempt.attempt_number}/3.`,
+        );
+      },
+      (caught) => errorMessage(caught),
+    );
+  }
+
+  function handleComplete() {
+    if (!canComplete) return;
+    setLocalNotice('');
+    void completeAction.run(
+      async () => {
+        const updated = await completeAction.send<PracticeSession>(
+          `/ai-practice/sessions/${session.id}/complete`,
+          {
+            method: 'POST',
+            body: {},
+          },
+          true,
+        );
+        onSessionUpdated(updated);
+        setLocalNotice('Đã hoàn thành phiên luyện Viết.');
+      },
+      (caught) => errorMessage(caught),
+    );
+  }
+
+  return (
+    <div className="practice-writing-layout" data-testid="practice-writing-workspace">
+      <div className="practice-workspace-header">
+        <div>
+          <p className="eyebrow">
+            Luyện Viết · {TASK_TYPE_LABELS[prompt.writing_task_type]} ·{' '}
+            {DIFFICULTY_LABELS[prompt.difficulty_band]}
+          </p>
+          <h3>{prompt.prompt_title}</h3>
+        </div>
+        <div className="practice-badge-row">
+          <span className="pill">{session.resolved_rubric.title}</span>
+          <span className="pill">Lượt {attempts.length}/3</span>
+          {session.status === 'completed' && <span className="pill positive">Đã hoàn thành</span>}
+        </div>
+      </div>
+
+      <section className="practice-prompt-box" aria-label="Đề bài luyện viết">
+        <p style={{ margin: 0 }}>{prompt.prompt_text}</p>
+        {prompt.chart_notes && (
+          <div className="ai-privacy-note">
+            <strong>Dữ liệu / Gợi ý biểu đồ</strong>
+            <p style={{ margin: '4px 0 0' }}>{prompt.chart_notes}</p>
+          </div>
+        )}
+        <div>
+          <strong style={{ display: 'block', marginBottom: 6 }}>
+            Gợi ý kiểm tra trước khi nộp
+          </strong>
+          <ul className="practice-checklist">
+            {prompt.checklist_hints.map((hint, idx) => (
+              <li key={idx}>{hint}</li>
+            ))}
+          </ul>
+        </div>
+      </section>
+
+      {localNotice && <Notice>{localNotice}</Notice>}
+      {submitAction.error && <Notice error>{submitAction.error}</Notice>}
+      {completeAction.error && <Notice error>{completeAction.error}</Notice>}
+      {hasPendingAttempt && (
+        <Notice>
+          AI đang chấm bài viết theo từng tiêu chí rubric. Kết quả sẽ hiển thị ngay khi hoàn tất.
+        </Notice>
+      )}
+      {viewedAttempt?.status === 'failed' && (
+        <Notice error>
+          Lần chấm bài thứ {viewedAttempt.attempt_number} không thành công
+          {viewedAttempt.error_code ? ` (${viewedAttempt.error_code})` : ''}. Bạn có thể thử nộp
+          lại.
+        </Notice>
+      )}
+
+      <form className="practice-writing-layout" onSubmit={handleSubmit}>
+        <Field
+          id={`writing-essay-${session.id}`}
+          label="Bài viết của bạn"
+          help={`Mục tiêu độ dài: ${prompt.target_word_range.min}–${prompt.target_word_range.max} từ. Bạn có tối đa 3 lượt nộp để sửa bài và theo dõi tiến bộ.`}
+        >
+          <textarea
+            id={`writing-essay-${session.id}`}
+            className="practice-essay-textarea"
+            value={essayText}
+            onChange={(event) => setEssayText(event.target.value)}
+            placeholder="Nhập hoặc chỉnh sửa bài viết tiếng Anh của bạn tại đây…"
+            disabled={!canSubmitAttempt || submitAction.busy}
+            rows={8}
+          />
+        </Field>
+
+        <div className="practice-word-row">
+          <span className={`practice-word-counter ${inWordRange ? 'in-range' : 'out-of-range'}`}>
+            Số từ hiện tại: {words} từ (gợi ý {prompt.target_word_range.min}–
+            {prompt.target_word_range.max} từ)
+          </span>
+          {latestAttempt &&
+            'essay_text' in latestAttempt.submission_payload &&
+            canSubmitAttempt && (
+              <button
+                type="button"
+                className="text-button"
+                onClick={() => {
+                  const sub = latestAttempt.submission_payload;
+                  if ('essay_text' in sub) {
+                    setEssayText(sub.essay_text);
+                  }
+                }}
+              >
+                Khôi phục bài lượt trước
+              </button>
+            )}
+        </div>
+
+        <div className="form-actions">
+          {canSubmitAttempt ? (
+            <button
+              type="submit"
+              className="button primary"
+              disabled={!essayText.trim() || submitAction.busy}
+            >
+              <IconPencil size={18} aria-hidden="true" />
+              <span>
+                {submitAction.busy
+                  ? 'Đang gửi bài…'
+                  : `Nộp bài Viết (lượt ${attempts.length + 1}/3)`}
+              </span>
+            </button>
+          ) : !hasPendingAttempt ? (
+            <span className="muted">
+              {session.status === 'completed'
+                ? 'Phiên luyện Viết đã hoàn thành.'
+                : 'Bạn đã dùng hết 3 lượt nộp trong phiên này.'}
+            </span>
+          ) : null}
+
+          {canComplete && (
+            <button
+              type="button"
+              className="button secondary"
+              disabled={completeAction.busy}
+              onClick={handleComplete}
+            >
+              <IconCheck size={18} aria-hidden="true" />
+              <span>{completeAction.busy ? 'Đang hoàn tất…' : 'Hoàn thành phiên'}</span>
+            </button>
+          )}
+        </div>
+      </form>
+
+      {attempts.length > 0 && (
+        <div className="practice-attempt-tabs" role="tablist" aria-label="Các lượt nộp bài Viết">
+          {attempts.map((att) => (
+            <button
+              key={att.id}
+              type="button"
+              role="tab"
+              aria-selected={viewedAttempt?.attempt_number === att.attempt_number}
+              className={
+                'practice-attempt-tab' +
+                (viewedAttempt?.attempt_number === att.attempt_number ? ' active' : '')
+              }
+              onClick={() => setViewedAttemptNum(att.attempt_number)}
+            >
+              Lượt {att.attempt_number}
+              {att.status === 'queued' || att.status === 'running' ? ' (đang chấm…)' : ''}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {viewedFeedback && (
+        <section className="practice-writing-layout" aria-label="Nhận xét bài viết theo rubric">
+          <div className="ai-score-summary">
+            <div className="ai-score-highlight">
+              <strong>
+                {viewedFeedback.overall_score} {viewedFeedback.unit_label}
+              </strong>
+              <span>
+                ({viewedFeedback.score_percent}% · thang {viewedFeedback.scale_min}–
+                {viewedFeedback.scale_max})
+              </span>
+            </div>
+            {deltaBadge && (
+              <span className={`practice-delta-badge ${deltaBadge.tone}`}>{deltaBadge.text}</span>
+            )}
+            <p style={{ margin: 0, width: '100%' }}>{viewedFeedback.overall_comment}</p>
+          </div>
+
+          <ul className="ai-criteria-list" aria-label="Điểm theo từng tiêu chí rubric">
+            {viewedFeedback.criterion_scores.map((criterion) => (
+              <li key={criterion.criterion_code} className="ai-criterion-card">
+                <div className="ai-criterion-top">
+                  <strong>{criterion.title}</strong>
+                  <span className="pill">
+                    {criterion.score} / {viewedFeedback.scale_max} {viewedFeedback.unit_label}
+                  </span>
+                </div>
+                <p style={{ margin: 0 }}>{criterion.rationale}</p>
+                <blockquote className="ai-quote">
+                  <span className="ai-quote-label">Trích dẫn trong bài viết</span>“
+                  {criterion.evidence_quote}”
+                </blockquote>
+              </li>
+            ))}
+          </ul>
+
+          <div className="ai-points-grid">
+            <div className="ai-points-card">
+              <div className="practice-badge-row">
+                <IconSparkles size={16} aria-hidden="true" />
+                <strong>Điểm làm tốt</strong>
+              </div>
+              <ul>
+                {viewedFeedback.strengths.map((item, idx) => (
+                  <li key={idx}>{item}</li>
+                ))}
+              </ul>
+            </div>
+
+            <div className="ai-points-card">
+              <strong>Bước cải thiện tiếp theo</strong>
+              <ul>
+                {viewedFeedback.next_steps.map((item, idx) => (
+                  <li key={idx}>{item}</li>
+                ))}
+              </ul>
+            </div>
+          </div>
+
+          {viewedFeedback.errors.length > 0 && (
+            <div>
+              <h4>Lỗi cần chỉnh sửa ({viewedFeedback.errors.length})</h4>
+              <ul className="practice-error-list">
+                {viewedFeedback.errors.map((err, idx) => (
+                  <li key={idx} className="practice-error-card">
+                    <div className="practice-badge-row">
+                      <span className="pill pending">{ERROR_CATEGORY_LABELS[err.category]}</span>
+                    </div>
+                    <div>
+                      <strong>Câu gốc:</strong> “{err.quote}”
+                    </div>
+                    <div>
+                      <strong>Gợi ý sửa:</strong> “{err.correction}”
+                    </div>
+                    <p style={{ margin: 0 }} className="muted">
+                      {err.explanation}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </section>
+      )}
+    </div>
+  );
+}

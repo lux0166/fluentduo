@@ -1,32 +1,30 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
-import { request, useLoad } from './api';
-import type { Enrollment, Output, Role } from './api';
-import { assessmentSkills, skillNames } from './assessment-data';
+import { readStudentProfile, request, useLoad } from './api';
+import type { Enrollment, Role } from './api';
+import { assessmentSkills, latestAssessment, loadAssessments, skillNames } from './assessment-data';
 import { fullDay, timeLabel } from './dates';
 import { LearningLinks } from './learning-links';
-import { Empty, Heading, keepFocusedControlVisible, LoadState } from './ui';
+import {
+  FALLBACK_RUBRICS,
+  formatDeltaWithUnit,
+  formatScaleSubtitle,
+  formatScoreWithUnit,
+  loadRubrics,
+  resolveRubricMetadata,
+} from './rubric-catalog';
+import type { ProgressWithRubric, RubricMetadata } from './rubric-catalog';
+import { Empty, Field, Heading, keepFocusedControlVisible, LoadState, Notice } from './ui';
 import './learning-progress.css';
+import './rubrics.css';
 
-type Progress = Output<'/api/v1/enrollments/{id}/progress'>;
-const points = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 });
-function score(value: number | null | undefined) {
-  return value == null ? 'Chưa có điểm' : points.format(value) + '/100';
-}
-function change(value: number | null | undefined) {
-  return value == null
-    ? 'Chưa có so sánh'
-    : value === 0
-      ? 'Không đổi'
-      : (value > 0 ? 'Tăng ' : 'Giảm ') + points.format(Math.abs(value)) + ' điểm';
-}
 function Measurement({
   value,
   label,
   href,
   journal = false,
 }: {
-  value: Progress['baseline'];
+  value: ProgressWithRubric['baseline'];
   label: string;
   href: string;
   journal?: boolean;
@@ -52,17 +50,53 @@ function Measurement({
     </div>
   );
 }
+
 export function LearningProgress({ enrollment, role }: { enrollment: Enrollment; role: Role }) {
   const focusResults = useRef(false);
-  const { result, reload } = useLoad(enrollment.id + ':progress', async (signal) => {
-    const [progress, profile] = await Promise.all([
-      request<Progress>('/enrollments/' + enrollment.id + '/progress?rubric_version=internal-v1', {
-        signal,
-      }),
-      request<Output<'/api/v1/students/{id}'>>('/students/' + enrollment.student_id, { signal }),
-    ]);
-    return { ...progress, studentName: profile.display_name };
-  });
+  const [selectedRubric, setSelectedRubric] = useState<string | null>(null);
+  const { result, reload } = useLoad(
+    enrollment.id + ':progress:' + (selectedRubric ?? 'auto'),
+    async (signal) => {
+      const requested = selectedRubric ?? 'internal-v1';
+      const [initialProgress, profile, rubrics, assessments] = await Promise.all([
+        request<ProgressWithRubric>(
+          '/enrollments/' +
+            enrollment.id +
+            '/progress?rubric_version=' +
+            encodeURIComponent(requested),
+          { signal },
+        ),
+        readStudentProfile(enrollment.student_id, signal),
+        loadRubrics(signal, true).catch(() => []),
+        loadAssessments(enrollment.id, signal).catch(() => []),
+      ]);
+      const published = assessments.filter((row) => row.status === 'published');
+      const latestPublished = latestAssessment(published);
+      const effectiveVersion =
+        selectedRubric ?? latestPublished?.rubric_version ?? initialProgress.rubric_version;
+      const progress =
+        effectiveVersion !== initialProgress.rubric_version
+          ? await request<ProgressWithRubric>(
+              '/enrollments/' +
+                enrollment.id +
+                '/progress?rubric_version=' +
+                encodeURIComponent(effectiveVersion),
+              { signal },
+            )
+          : initialProgress;
+      const publishedVersions = new Set(published.map((row) => row.rubric_version));
+      const availableRubrics: RubricMetadata[] = rubrics.length
+        ? rubrics.filter((item) => item.active || publishedVersions.has(item.version))
+        : Object.values(FALLBACK_RUBRICS).filter(
+            (item) => item.version !== 'historical-demo-v0' || publishedVersions.has(item.version),
+          );
+      return {
+        ...progress,
+        studentName: profile.display_name,
+        availableRubrics,
+      };
+    },
+  );
   useEffect(() => {
     if (focusResults.current && result.state !== 'loading') {
       const heading = document.getElementById('learning-progress-title');
@@ -77,6 +111,14 @@ export function LearningProgress({ enrollment, role }: { enrollment: Enrollment;
       : role === 'teacher'
         ? '/teacher/danh-gia'
         : '/admin/lich-su';
+  const rubricMeta =
+    result.state === 'ready'
+      ? resolveRubricMetadata(
+          result.data.rubric_version,
+          result.data.availableRubrics,
+          result.data.rubric,
+        )
+      : FALLBACK_RUBRICS['internal-v1'];
   return (
     <>
       <div id="learning-progress-title" tabIndex={-1}>
@@ -102,12 +144,30 @@ export function LearningProgress({ enrollment, role }: { enrollment: Enrollment;
       ) : (
         <>
           <section className="panel learning-comparison" aria-label="So sánh năng lực">
-            <div className="panel-heading">
+            <div className="rubric-progress-toolbar">
               <div>
                 <h2>Điểm theo kỹ năng</h2>
-                <p>Thang điểm nội bộ · 0–100</p>
+                <p>{rubricMeta ? formatScaleSubtitle(rubricMeta) : 'Thang điểm nội bộ · 0–100'}</p>
               </div>
+              <Field id="progress-rubric" label="Bộ tiêu chí so sánh">
+                <select
+                  id="progress-rubric"
+                  value={result.data.rubric_version}
+                  onChange={(event) => setSelectedRubric(event.target.value)}
+                >
+                  {result.data.availableRubrics.map((item) => (
+                    <option key={item.version} value={item.version}>
+                      {formatScaleSubtitle(item)}
+                    </option>
+                  ))}
+                </select>
+              </Field>
             </div>
+            {rubricMeta?.review_status === 'pending_specialist_review' && (
+              <Notice>
+                Bộ tiêu chí này đang chờ chuyên gia thẩm định nội dung trước khi áp dụng chính thức.
+              </Notice>
+            )}
             {!result.data.baseline ? (
               <Empty>Chưa có kết quả đánh giá được công bố.</Empty>
             ) : (
@@ -134,6 +194,7 @@ export function LearningProgress({ enrollment, role }: { enrollment: Enrollment;
                 <div className="learning-skills">
                   {assessmentSkills.map((skill) => {
                     const row = result.data.skills.find((item) => item.skill === skill);
+                    const scale = rubricMeta ?? FALLBACK_RUBRICS['internal-v1'];
                     return (
                       <section
                         className="learning-skill"
@@ -144,15 +205,28 @@ export function LearningProgress({ enrollment, role }: { enrollment: Enrollment;
                         <dl>
                           <div>
                             <dt>Lần đầu</dt>
-                            <dd>{score(row?.baseline)}</dd>
+                            <dd>
+                              {row?.baseline == null || !scale
+                                ? 'Chưa có điểm'
+                                : formatScoreWithUnit(row.baseline, scale)}
+                            </dd>
                           </div>
                           <div>
                             <dt>Gần nhất</dt>
-                            <dd>{score(row?.latest)}</dd>
+                            <dd>
+                              {row?.latest == null || !scale
+                                ? 'Chưa có điểm'
+                                : formatScoreWithUnit(row.latest, scale)}
+                            </dd>
                           </div>
                         </dl>
                         <p className="learning-delta">
-                          {change(result.data.comparison_available ? row?.delta : null)}
+                          {scale
+                            ? formatDeltaWithUnit(
+                                result.data.comparison_available ? row?.delta : null,
+                                scale,
+                              )
+                            : 'Chưa có so sánh'}
                         </p>
                       </section>
                     );

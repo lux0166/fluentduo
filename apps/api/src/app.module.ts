@@ -4,9 +4,10 @@ import { APP_GUARD } from '@nestjs/core';
 import { AppConfig } from './shared/config/app-config';
 import { Clock } from './shared/clock/clock';
 import { Database } from './shared/database/database';
+import { PostgresThrottleStore, ThrottleStore } from './shared/authorization/throttle-store';
 import { Pagination } from './shared/database/pagination';
 import { Idempotency } from './shared/idempotency/idempotency';
-import { SessionGuard } from './shared/authorization/session.guard';
+import { SessionGuard } from './modules/identity/identity.public';
 import { HealthController } from './bootstrap/health.controller';
 import { AuthController } from './modules/identity/presentation/auth.controller';
 import { UserController } from './modules/identity/presentation/user.controller';
@@ -19,16 +20,17 @@ import { UserRepository } from './modules/identity/infrastructure/user.repositor
 import { AcademicsController } from './modules/academics/academics.controller';
 import { AcademicsService } from './modules/academics/academics.service';
 import { AcademicsRepository } from './modules/academics/academics.repository';
-import { BillingController } from './modules/billing/billing.controller';
-import { BillingService } from './modules/billing/billing.service';
-import { BillingRepository } from './modules/billing/billing.repository';
+import { BILLING_CONTROLLERS, BILLING_PROVIDERS } from './modules/billing/billing.module';
+import { AI_CONTROLLERS, AI_PROVIDERS } from './modules/ai/ai.module';
 import { SchedulingController } from './modules/scheduling/scheduling.controller';
 import { AvailabilityService } from './modules/scheduling/availability.service';
 import { AvailabilityRepository } from './modules/scheduling/availability.repository';
 import { LessonRepository } from './modules/scheduling/lesson.repository';
 import { BookingService } from './modules/scheduling/booking.service';
+import { LessonSeriesService } from './modules/scheduling/lesson-series.service';
 import { LessonStateService } from './modules/scheduling/lesson-state.service';
 import { LessonQueryService } from './modules/scheduling/lesson-query.service';
+import { RescheduleService } from './modules/scheduling/reschedule.service';
 import { LEARNING_CONTROLLERS, LEARNING_PROVIDERS } from './modules/learning/learning.module';
 import { NotificationsController } from './modules/notifications/notifications.controller';
 import { NotificationsService } from './modules/notifications/notifications.service';
@@ -54,9 +56,10 @@ export class AppModule {
         AuthController,
         UserController,
         AcademicsController,
-        BillingController,
+        ...BILLING_CONTROLLERS,
         SchedulingController,
         ...LEARNING_CONTROLLERS,
+        ...AI_CONTROLLERS,
         NotificationsController,
         AuditController,
         LearningHistoryController,
@@ -67,6 +70,7 @@ export class AppModule {
         { provide: AppConfig, useValue: config },
         { provide: Clock, useValue: clock },
         Database,
+        { provide: ThrottleStore, useClass: PostgresThrottleStore },
         Pagination,
         Idempotency,
         PasswordHasher,
@@ -77,15 +81,17 @@ export class AppModule {
         UserService,
         AcademicsService,
         AcademicsRepository,
-        BillingService,
-        BillingRepository,
+        ...BILLING_PROVIDERS,
         AvailabilityService,
         AvailabilityRepository,
         LessonRepository,
         BookingService,
+        RescheduleService,
+        LessonSeriesService,
         LessonStateService,
         LessonQueryService,
         ...LEARNING_PROVIDERS,
+        ...AI_PROVIDERS,
         NotificationsService,
         NotificationsRepository,
         AuditService,

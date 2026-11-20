@@ -5,7 +5,7 @@ import { requireRole } from '../../shared/authorization/actor';
 import { Clock } from '../../shared/clock/clock';
 import { Idempotency } from '../../shared/idempotency/idempotency';
 import { AppError } from '../../shared/errors/app-error';
-import { enrollmentFor } from '../academics/academics.public';
+import { checkOnboardingBooking, enrollmentFor } from '../academics/academics.public';
 import { reserveCredit } from '../billing/billing.public';
 import { appendAudit } from '../audit/audit.public';
 import { scheduleLessonReminders } from '../notifications/notifications.public';
@@ -32,10 +32,12 @@ export class BookingService {
       async (tx) => {
         const enrollment = await enrollmentFor(tx, actor, input.enrollment_id, 'book', true);
         if (enrollment.status !== 'active') throw new AppError(409, 'INVALID_STATE');
+        if (!(await this.lessons.activeUserWithRole(tx, enrollment.student_id, 'student')))
+          throw new AppError(409, 'INVALID_STATE');
         const availability = await this.availabilities.lock(tx, input.availability_id);
         if (enrollment.student_id === availability.teacher_id)
           throw new AppError(422, 'SELF_BOOKING_NOT_ALLOWED');
-        if (!(await this.lessons.activeTeacher(tx, availability.teacher_id)))
+        if (!(await this.lessons.activeUserWithRole(tx, availability.teacher_id, 'teacher')))
           throw new AppError(409, 'TEACHER_UNAVAILABLE');
         const now = this.clock.now(),
           start = new Date(input.starts_at),
@@ -47,7 +49,18 @@ export class BookingService {
           new Date(availability.starts_at),
           new Date(availability.ends_at),
         );
-        const lesson = await this.lessons.create(tx, enrollment.id, availability.id, start);
+        const lessonKind = checkOnboardingBooking({
+          onboardingStatus: enrollment.onboarding_status,
+          mentorId: enrollment.mentor_id,
+          teacherId: availability.teacher_id,
+        });
+        const lesson = await this.lessons.create(
+          tx,
+          enrollment.id,
+          availability.id,
+          start,
+          lessonKind,
+        );
         const credits = await reserveCredit(tx, actor, enrollment.id, lesson.id);
         await scheduleLessonReminders(tx, lesson, now);
         await appendAudit(tx, actor, 'lesson.booked', 'lesson', lesson.id, {

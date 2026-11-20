@@ -27,6 +27,7 @@ export const LEARNING_HISTORY_ACTIONS = [
   'lesson.cancelled',
   'lesson.completed',
   'lesson.meeting_updated',
+  'lesson_agenda.updated',
   'lesson_note.updated',
   'lesson_note.completed',
 ] as const;
@@ -52,7 +53,9 @@ export const learningHistoryMetadata = z
     policy: z.enum(['refundable', 'late']).optional(),
     item_id: id.optional(),
     source_plan_id: id.optional(),
-    shift_days: z.number().int().min(1).max(365).optional(),
+    mode: z.enum(['pace_delay', 'skill_gap', 'accelerated']).optional(),
+    shift_days: z.number().int().min(-180).max(365).optional(),
+    focus_skill: z.enum(['listening', 'speaking', 'reading', 'writing']).optional(),
     status: z.enum(['not_started', 'in_progress', 'completed']).optional(),
     previous_status: z.enum(['not_started', 'in_progress', 'completed']).optional(),
   })

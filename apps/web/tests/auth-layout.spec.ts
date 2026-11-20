@@ -166,3 +166,26 @@ test('password-change validation, logout and the expired-session notice survive 
   await expect(page.getByLabel('Email', { exact: true })).toBeVisible();
   expect(writes).toEqual([]);
 });
+
+test('session bootstrap failure renders an error notice with retry and recovers on retry', async ({
+  page,
+}) => {
+  let calls = 0;
+  await page.route('**/api/v1/auth/me', async (route) => {
+    calls += 1;
+    if (calls === 1) {
+      await route.fulfill({ status: 503, json: { code: 'SERVICE_UNAVAILABLE' } });
+      return;
+    }
+    await route.fulfill({ status: 401, json: { code: 'UNAUTHENTICATED' } });
+  });
+  await page.goto('/student');
+  await expect(page.getByRole('alert')).toHaveText('Chưa thể hoàn tất yêu cầu. Hãy thử lại.');
+  await expect(page.getByText('Đang tải…')).not.toBeVisible();
+  const retry = page.getByRole('button', { name: 'Thử lại', exact: true });
+  await expect(retry).toBeVisible();
+  await retry.click();
+  await expect(page).toHaveURL(/\/dang-nhap$/);
+  await expect(page.getByLabel('Email', { exact: true })).toBeVisible();
+  expect(calls).toBe(2);
+});

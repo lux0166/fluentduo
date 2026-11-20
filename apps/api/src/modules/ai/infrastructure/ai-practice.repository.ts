@@ -1,0 +1,1338 @@
+import { randomUUID } from 'node:crypto';
+import { Injectable } from '@nestjs/common';
+import type { SqlClient } from '../../../shared/database/database';
+import type { OnboardingPolicy, OnboardingStatus } from '../../academics/onboarding.policy';
+import { ENROLLMENT_COLUMNS, ONBOARDING_STATUS_SQL } from '../../academics/academics.public';
+import type { RubricCriterion, RubricMetadata, Skill } from '../../learning/learning.public';
+import type { AiProviderName } from '../ai.dto';
+import type {
+  DifficultyBand,
+  PracticeAttemptStatus,
+  PracticeErrorCategory,
+  PracticeFeedbackPayload,
+  PracticeGradingMode,
+  PracticeMode,
+  PracticeSessionStatus,
+  PracticeSubmissionPayload,
+  ReviewCardSourceType,
+  ReviewCardStatus,
+  ReviewCardSummaryView,
+} from '../ai-practice.dto';
+import { scrubSensitiveText } from '../domain/context-sanitizer';
+import {
+  deterministicAttemptErrorSourceId,
+  deterministicReviewCardId,
+} from '../domain/practice-policy';
+
+export interface EnrollmentPracticeRow {
+  id: string;
+  student_id: string;
+  mentor_id: string;
+  course_id: string;
+  course_title_snapshot: string;
+  course_code: string;
+  status: 'active' | 'paused' | 'closed';
+  onboarding_policy_snapshot: OnboardingPolicy;
+  onboarding_status: OnboardingStatus;
+  target_description: string;
+}
+
+export interface PracticeSessionRow {
+  id: string;
+  enrollment_id: string;
+  student_id: string;
+  skill: Skill;
+  mode: PracticeMode;
+  rubric_version: string;
+  topic_title: string;
+  focus_goal_id: string | null;
+  source_lesson_error_id: string | null;
+  source_takeaway_id: string | null;
+  difficulty_band: DifficultyBand;
+  prompt_payload: unknown;
+  status: PracticeSessionStatus;
+  provider_name: AiProviderName;
+  model_name: string;
+  prompt_version: string;
+  source_context_hash: string;
+  error_code: string | null;
+  version: number;
+  created_at: string;
+  expires_at: string | null;
+}
+
+export interface PracticeAttemptRow {
+  id: string;
+  session_id: string;
+  attempt_number: number;
+  submission_payload: PracticeSubmissionPayload;
+  transcript_text: string | null;
+  ai_feedback_payload: PracticeFeedbackPayload | null;
+  rubric_version: string | null;
+  criteria_evaluated: string[] | null;
+  criteria_omitted: string[] | null;
+  overall_band_estimate: number | null;
+  grading_mode: PracticeGradingMode;
+  status: PracticeAttemptStatus;
+  provider_name: string | null;
+  model_name: string | null;
+  error_code: string | null;
+  retry_count: number;
+  created_at: string;
+  completed_at: string | null;
+}
+
+export interface PracticeAttemptAudioRow {
+  attempt_id: string;
+  mime_type: string;
+  audio_bytes: Buffer;
+  duration_seconds: number;
+  audio_sha256: string;
+  created_at: string;
+}
+
+export interface PracticeListeningAudioRow {
+  session_id: string;
+  mime_type: 'audio/wav';
+  audio_bytes: Buffer;
+  duration_seconds: number;
+  provider_name: AiProviderName;
+  model_name: string;
+  created_at: string;
+}
+
+export interface ReviewCardRow {
+  id: string;
+  enrollment_id: string;
+  student_id: string;
+  source_type: ReviewCardSourceType;
+  source_id: string;
+  skill: Skill;
+  category: PracticeErrorCategory;
+  prompt_front: string;
+  answer_back: string;
+  example_sentence: string | null;
+  leitner_box: number;
+  due_at: string;
+  last_reviewed_at: string | null;
+  repetitions: number;
+  lapses: number;
+  status: ReviewCardStatus;
+  created_at: string;
+  updated_at: string;
+}
+
+const TS = (column: string, alias: string) =>
+  `to_char(${column} AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS ${alias}`;
+
+const SESSION_COLUMNS = `s.id,s.enrollment_id,s.student_id,s.skill,s.mode,s.rubric_version,s.topic_title,s.focus_goal_id,s.source_lesson_error_id,s.source_takeaway_id,s.difficulty_band,s.prompt_payload,s.status,s.provider_name,s.model_name,s.prompt_version,s.source_context_hash,s.error_code,s.version,${TS('s.created_at', 'created_at')},${TS('s.expires_at', 'expires_at')}`;
+
+const ATTEMPT_COLUMNS = `a.id,a.session_id,a.attempt_number,a.submission_payload,a.transcript_text,a.ai_feedback_payload,a.rubric_version,a.criteria_evaluated,a.criteria_omitted,a.overall_band_estimate::float8 AS overall_band_estimate,a.grading_mode,a.status,a.provider_name,a.model_name,a.error_code,a.retry_count,${TS('a.created_at', 'created_at')},${TS('a.completed_at', 'completed_at')}`;
+
+const REVIEW_CARD_COLUMNS = `c.id,c.enrollment_id,c.student_id,c.source_type,c.source_id,c.skill,c.category,c.prompt_front,c.answer_back,c.example_sentence,c.leitner_box,${TS('c.due_at', 'due_at')},${TS('c.last_reviewed_at', 'last_reviewed_at')},c.repetitions,c.lapses,c.status,${TS('c.created_at', 'created_at')},${TS('c.updated_at', 'updated_at')}`;
+
+@Injectable()
+export class AiPracticeRepository {
+  async findEnrollment(
+    sql: SqlClient,
+    enrollmentId: string,
+    lockMode: 'none' | 'share' | 'update' = 'none',
+  ): Promise<EnrollmentPracticeRow | null> {
+    if (lockMode === 'update') {
+      const locked = await sql.query<{ id: string }>(
+        'SELECT id FROM enrollments WHERE id=$1 FOR UPDATE',
+        [enrollmentId],
+      );
+      if (!locked.rowCount) return null;
+    } else if (lockMode === 'share') {
+      const locked = await sql.query<{ id: string }>(
+        'SELECT id FROM enrollments WHERE id=$1 FOR SHARE',
+        [enrollmentId],
+      );
+      if (!locked.rowCount) return null;
+    }
+
+    const row = (
+      await sql.query<EnrollmentPracticeRow>(
+        `SELECT ${ENROLLMENT_COLUMNS},
+                c.code AS course_code,
+                (${ONBOARDING_STATUS_SQL}) AS onboarding_status,
+                COALESCE(sp.target_description,'') AS target_description
+         FROM enrollments e
+         JOIN courses c ON c.id=e.course_id
+         LEFT JOIN student_profiles sp ON sp.user_id=e.student_id
+         WHERE e.id=$1`,
+        [enrollmentId],
+      )
+    ).rows[0];
+    return row ?? null;
+  }
+
+  async findAiConsent(
+    sql: SqlClient,
+    enrollmentId: string,
+    lockMode: 'none' | 'share' | 'update' = 'none',
+  ): Promise<{ allowed: boolean; version: number } | null> {
+    const lock = lockMode === 'update' ? ' FOR UPDATE' : lockMode === 'share' ? ' FOR SHARE' : '';
+    return (
+      (
+        await sql.query<{ allowed: boolean; version: number }>(
+          `SELECT allowed,version FROM ai_consents WHERE enrollment_id=$1${lock}`,
+          [enrollmentId],
+        )
+      ).rows[0] ?? null
+    );
+  }
+
+  async lockStudentQuotaScope(sql: SqlClient, studentId: string): Promise<void> {
+    await sql.query('SELECT user_id FROM student_profiles WHERE user_id=$1 FOR UPDATE', [
+      studentId,
+    ]);
+  }
+
+  async countStudentSessionsSince(
+    sql: SqlClient,
+    studentId: string,
+    sinceIso: string,
+  ): Promise<number> {
+    const row = (
+      await sql.query<{ count: number }>(
+        'SELECT COUNT(*)::int AS count FROM ai_practice_sessions WHERE student_id=$1 AND created_at>=$2::timestamptz',
+        [studentId, sinceIso],
+      )
+    ).rows[0];
+    return row?.count ?? 0;
+  }
+
+  async countDueReviewCards(
+    sql: SqlClient,
+    enrollmentId: string,
+    studentId: string,
+    asOfIso: string,
+  ): Promise<number> {
+    const existingRow = (
+      await sql.query<{ count: number }>(
+        `SELECT COUNT(*)::int AS count
+         FROM ai_practice_review_cards
+         WHERE enrollment_id=$1 AND student_id=$2 AND status='active' AND due_at<=$3::timestamptz`,
+        [enrollmentId, studentId, asOfIso],
+      )
+    ).rows[0];
+
+    const unsyncedLessonErrorsRow = (
+      await sql.query<{ count: number }>(
+        `SELECT COUNT(*)::int AS count
+         FROM lesson_error_items ei
+         JOIN lesson_notes ln ON ln.lesson_id=ei.lesson_id
+         JOIN lessons l ON l.id=ln.lesson_id
+         WHERE l.enrollment_id=$1
+           AND NOT EXISTS (
+             SELECT 1 FROM ai_practice_review_cards c
+             WHERE c.enrollment_id=$1 AND c.source_type='lesson_error' AND c.source_id=ei.id
+           )`,
+        [enrollmentId],
+      )
+    ).rows[0];
+
+    const unsyncedTakeawaysRow = (
+      await sql.query<{ count: number }>(
+        `SELECT COUNT(*)::int AS count
+         FROM lesson_takeaways lt
+         JOIN lesson_notes ln ON ln.lesson_id=lt.lesson_id
+         JOIN lessons l ON l.id=ln.lesson_id
+         WHERE l.enrollment_id=$1
+           AND NOT EXISTS (
+             SELECT 1 FROM ai_practice_review_cards c
+             WHERE c.enrollment_id=$1 AND c.source_type='lesson_takeaway' AND c.source_id=lt.id
+           )`,
+        [enrollmentId],
+      )
+    ).rows[0];
+
+    return (
+      (existingRow?.count ?? 0) +
+      (unsyncedLessonErrorsRow?.count ?? 0) +
+      (unsyncedTakeawaysRow?.count ?? 0)
+    );
+  }
+
+  async upsertReviewCard(
+    sql: SqlClient,
+    data: {
+      enrollment_id: string;
+      student_id: string;
+      source_type: ReviewCardSourceType;
+      source_id: string;
+      skill: Skill;
+      category: PracticeErrorCategory;
+      prompt_front: string;
+      answer_back: string;
+      example_sentence: string | null;
+      now: Date;
+    },
+  ): Promise<void> {
+    const front = scrubSensitiveText(data.prompt_front).trim().slice(0, 500);
+    const back = scrubSensitiveText(data.answer_back).trim().slice(0, 1000);
+    if (!front || !back) return;
+    const example = data.example_sentence
+      ? scrubSensitiveText(data.example_sentence).trim().slice(0, 500) || null
+      : null;
+    const cardId = deterministicReviewCardId(data.enrollment_id, data.source_type, data.source_id);
+    await sql.query(
+      `INSERT INTO ai_practice_review_cards (
+         id,enrollment_id,student_id,source_type,source_id,skill,category,
+         prompt_front,answer_back,example_sentence,leitner_box,due_at,
+         repetitions,lapses,status,created_at,updated_at
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,1,$11,0,0,'active',$11,$11)
+       ON CONFLICT (enrollment_id,source_type,source_id) DO NOTHING`,
+      [
+        cardId,
+        data.enrollment_id,
+        data.student_id,
+        data.source_type,
+        data.source_id,
+        data.skill,
+        data.category,
+        front,
+        back,
+        example,
+        data.now,
+      ],
+    );
+  }
+
+  async upsertAttemptErrorReviewCards(
+    sql: SqlClient,
+    data: {
+      enrollment_id: string;
+      student_id: string;
+      skill: Skill;
+      attempt_id: string;
+      errors: ReadonlyArray<{
+        category: PracticeErrorCategory;
+        quote: string;
+        correction: string;
+        explanation: string;
+      }>;
+      now: Date;
+    },
+  ): Promise<void> {
+    for (let i = 0; i < data.errors.length; i++) {
+      const err = data.errors[i];
+      if (!err) continue;
+      const sourceId = deterministicAttemptErrorSourceId(data.attempt_id, i);
+      await this.upsertReviewCard(sql, {
+        enrollment_id: data.enrollment_id,
+        student_id: data.student_id,
+        source_type: 'ai_practice_error',
+        source_id: sourceId,
+        skill: data.skill,
+        category: err.category,
+        prompt_front: `Khắc phục lỗi tự luyện: "${err.quote}"`,
+        answer_back: `${err.correction} — ${err.explanation}`,
+        example_sentence: err.correction,
+        now: data.now,
+      });
+    }
+  }
+
+  async syncEnrollmentReviewCards(
+    sql: SqlClient,
+    enrollmentId: string,
+    studentId: string,
+    now: Date,
+  ): Promise<void> {
+    const errorRows = (
+      await sql.query<{
+        id: string;
+        category: 'pronunciation' | 'grammar' | 'vocabulary' | 'fluency';
+        learner_expression: string;
+        corrected_expression: string;
+        explanation: string;
+      }>(
+        `SELECT ei.id,ei.category,ei.learner_expression,ei.corrected_expression,ei.explanation
+         FROM lesson_error_items ei
+         JOIN lesson_notes ln ON ln.lesson_id=ei.lesson_id
+         JOIN lessons l ON l.id=ln.lesson_id
+         WHERE l.enrollment_id=$1
+         ORDER BY ln.updated_at DESC,ei.sequence_no ASC
+         LIMIT 100`,
+        [enrollmentId],
+      )
+    ).rows;
+
+    for (const err of errorRows) {
+      const mappedSkill: Skill =
+        err.category === 'pronunciation' || err.category === 'fluency' ? 'speaking' : 'writing';
+      await this.upsertReviewCard(sql, {
+        enrollment_id: enrollmentId,
+        student_id: studentId,
+        source_type: 'lesson_error',
+        source_id: err.id,
+        skill: mappedSkill,
+        category: err.category,
+        prompt_front: `Sửa lỗi buổi học (${err.category}): "${err.learner_expression}"`,
+        answer_back: `${err.corrected_expression}${err.explanation ? ` — ${err.explanation}` : ''}`,
+        example_sentence: err.corrected_expression,
+        now,
+      });
+    }
+
+    const takeawayRows = (
+      await sql.query<{ id: string; phrase: string; usage_note: string }>(
+        `SELECT lt.id,lt.phrase,lt.usage_note
+         FROM lesson_takeaways lt
+         JOIN lesson_notes ln ON ln.lesson_id=lt.lesson_id
+         JOIN lessons l ON l.id=ln.lesson_id
+         WHERE l.enrollment_id=$1
+         ORDER BY ln.updated_at DESC,lt.sequence_no ASC
+         LIMIT 100`,
+        [enrollmentId],
+      )
+    ).rows;
+
+    for (const item of takeawayRows) {
+      await this.upsertReviewCard(sql, {
+        enrollment_id: enrollmentId,
+        student_id: studentId,
+        source_type: 'lesson_takeaway',
+        source_id: item.id,
+        skill: 'speaking',
+        category: 'vocabulary',
+        prompt_front: `Ghi nhớ & đặt câu với cụm từ: "${item.phrase}"`,
+        answer_back: item.usage_note || item.phrase,
+        example_sentence: item.phrase,
+        now,
+      });
+    }
+
+    const attemptRows = (
+      await sql.query<{
+        attempt_id: string;
+        skill: Skill;
+        ai_feedback_payload: PracticeFeedbackPayload | null;
+      }>(
+        `SELECT a.id AS attempt_id,s.skill,a.ai_feedback_payload
+         FROM ai_practice_attempts a
+         JOIN ai_practice_sessions s ON s.id=a.session_id
+         WHERE s.enrollment_id=$1 AND s.student_id=$2 AND a.status='succeeded' AND a.ai_feedback_payload IS NOT NULL
+         ORDER BY a.created_at DESC,a.id DESC
+         LIMIT 50`,
+        [enrollmentId, studentId],
+      )
+    ).rows;
+
+    for (const att of attemptRows) {
+      const fb = att.ai_feedback_payload;
+      if (!fb) continue;
+      if (fb.kind === 'writing_feedback' || fb.kind === 'speaking_feedback') {
+        await this.upsertAttemptErrorReviewCards(sql, {
+          enrollment_id: enrollmentId,
+          student_id: studentId,
+          skill: att.skill,
+          attempt_id: att.attempt_id,
+          errors: fb.errors,
+          now,
+        });
+      }
+    }
+  }
+
+  async listReviewCards(
+    sql: SqlClient,
+    filter: {
+      enrollment_id: string;
+      student_id: string;
+      status?: ReviewCardStatus | undefined;
+      skill?: Skill | undefined;
+      due_only?: boolean | undefined;
+      as_of_iso: string;
+    },
+    limit: number,
+    before: { id: string; created_at: string } | null,
+  ): Promise<ReviewCardRow[]> {
+    return (
+      await sql.query<ReviewCardRow>(
+        `SELECT ${REVIEW_CARD_COLUMNS}
+         FROM ai_practice_review_cards c
+         WHERE c.enrollment_id=$1 AND c.student_id=$2
+           AND ($3::text IS NULL OR c.status=$3)
+           AND ($4::text IS NULL OR c.skill=$4)
+           AND (NOT $5::boolean OR (c.status='active' AND c.due_at<=$6::timestamptz))
+           AND ($7::timestamptz IS NULL OR (c.created_at,c.id)<($7::timestamptz,$8::uuid))
+         ORDER BY c.created_at DESC,c.id DESC
+         LIMIT $9`,
+        [
+          filter.enrollment_id,
+          filter.student_id,
+          filter.status ?? null,
+          filter.skill ?? null,
+          Boolean(filter.due_only),
+          filter.as_of_iso,
+          before?.created_at ?? null,
+          before?.id ?? null,
+          limit,
+        ],
+      )
+    ).rows;
+  }
+
+  async getReviewCardSummary(
+    sql: SqlClient,
+    enrollmentId: string,
+    studentId: string,
+    asOfIso: string,
+  ): Promise<ReviewCardSummaryView> {
+    const row = (
+      await sql.query<{
+        due_count: number;
+        active_count: number;
+        mastered_count: number;
+        archived_count: number;
+        box_1: number;
+        box_2: number;
+        box_3: number;
+        box_4: number;
+        box_5: number;
+      }>(
+        `SELECT
+           COUNT(*) FILTER (WHERE status='active' AND due_at<=$3::timestamptz)::int AS due_count,
+           COUNT(*) FILTER (WHERE status='active')::int AS active_count,
+           COUNT(*) FILTER (WHERE status='mastered')::int AS mastered_count,
+           COUNT(*) FILTER (WHERE status='archived')::int AS archived_count,
+           COUNT(*) FILTER (WHERE status='active' AND leitner_box=1)::int AS box_1,
+           COUNT(*) FILTER (WHERE status='active' AND leitner_box=2)::int AS box_2,
+           COUNT(*) FILTER (WHERE status='active' AND leitner_box=3)::int AS box_3,
+           COUNT(*) FILTER (WHERE status='active' AND leitner_box=4)::int AS box_4,
+           COUNT(*) FILTER (WHERE status IN ('active','mastered') AND leitner_box=5)::int AS box_5
+         FROM ai_practice_review_cards
+         WHERE enrollment_id=$1 AND student_id=$2`,
+        [enrollmentId, studentId, asOfIso],
+      )
+    ).rows[0];
+
+    return {
+      due_count: row?.due_count ?? 0,
+      active_count: row?.active_count ?? 0,
+      mastered_count: row?.mastered_count ?? 0,
+      archived_count: row?.archived_count ?? 0,
+      box_counts: {
+        box_1: row?.box_1 ?? 0,
+        box_2: row?.box_2 ?? 0,
+        box_3: row?.box_3 ?? 0,
+        box_4: row?.box_4 ?? 0,
+        box_5: row?.box_5 ?? 0,
+      },
+    };
+  }
+
+  async findReviewCardById(
+    sql: SqlClient,
+    cardId: string,
+    lockMode: 'none' | 'update' = 'none',
+  ): Promise<ReviewCardRow | null> {
+    const lockClause = lockMode === 'update' ? ' FOR UPDATE' : '';
+    return (
+      (
+        await sql.query<ReviewCardRow>(
+          `SELECT ${REVIEW_CARD_COLUMNS} FROM ai_practice_review_cards c WHERE c.id=$1${lockClause}`,
+          [cardId],
+        )
+      ).rows[0] ?? null
+    );
+  }
+
+  async updateReviewCardAfterReview(
+    sql: SqlClient,
+    cardId: string,
+    data: {
+      leitner_box: number;
+      due_at: Date;
+      last_reviewed_at: Date;
+      repetitions: number;
+      lapses: number;
+      status: ReviewCardStatus;
+    },
+  ): Promise<ReviewCardRow> {
+    await sql.query(
+      `UPDATE ai_practice_review_cards
+       SET leitner_box=$2,due_at=$3,last_reviewed_at=$4,repetitions=$5,lapses=$6,status=$7,updated_at=$4
+       WHERE id=$1`,
+      [
+        cardId,
+        data.leitner_box,
+        data.due_at,
+        data.last_reviewed_at,
+        data.repetitions,
+        data.lapses,
+        data.status,
+      ],
+    );
+    const updated = await this.findReviewCardById(sql, cardId);
+    if (!updated) throw new Error('Updated ai_practice_review_card missing');
+    return updated;
+  }
+
+  async findLatestAssessmentContext(
+    sql: SqlClient,
+    enrollmentId: string,
+  ): Promise<{
+    rubric_version: string | null;
+    scores: Array<{
+      skill: Skill;
+      score: number;
+      scale_min: number;
+      scale_max: number;
+      unit_label: string;
+    }>;
+  }> {
+    const latest = (
+      await sql.query<{
+        id: string;
+        rubric_version: string;
+        scale_min: number;
+        scale_max: number;
+        unit_label: string;
+      }>(
+        `SELECT a.id,a.rubric_version,d.scale_min::float8 AS scale_min,d.scale_max::float8 AS scale_max,d.unit_label
+         FROM assessment_details a
+         JOIN rubric_definitions d ON d.version=a.rubric_version
+         WHERE a.enrollment_id=$1 AND a.status='published'
+           AND NOT EXISTS (SELECT 1 FROM assessment_details r WHERE r.supersedes_id=a.id AND r.status='published')
+         ORDER BY a.assessed_at DESC,a.id DESC LIMIT 1`,
+        [enrollmentId],
+      )
+    ).rows[0];
+
+    if (!latest) {
+      return { rubric_version: null, scores: [] };
+    }
+
+    const scoreRows = (
+      await sql.query<{ skill: Skill; score: number }>(
+        'SELECT skill,score::float8 AS score FROM assessment_scores WHERE assessment_id=$1 ORDER BY skill',
+        [latest.id],
+      )
+    ).rows;
+
+    return {
+      rubric_version: latest.rubric_version,
+      scores: scoreRows.map((row) => ({
+        skill: row.skill,
+        score: row.score,
+        scale_min: latest.scale_min,
+        scale_max: latest.scale_max,
+        unit_label: latest.unit_label,
+      })),
+    };
+  }
+
+  async findPublishedPlanSummary(
+    sql: SqlClient,
+    enrollmentId: string,
+  ): Promise<{
+    plan_id: string;
+    goal: string;
+    incomplete_items: Array<{ id: string; skill: Skill; objective: string }>;
+  } | null> {
+    const plan = (
+      await sql.query<{ id: string; goal: string }>(
+        `SELECT id,goal FROM learning_plans WHERE enrollment_id=$1 AND status='published' LIMIT 1`,
+        [enrollmentId],
+      )
+    ).rows[0];
+    if (!plan) return null;
+
+    const items = (
+      await sql.query<{ id: string; skill: Skill; objective: string }>(
+        `SELECT i.id,i.skill,i.objective
+         FROM learning_plan_items i
+         LEFT JOIN learning_stage_progress sp ON sp.item_id=i.id
+         WHERE i.plan_id=$1 AND COALESCE(sp.status,'not_started') <> 'completed'
+         ORDER BY i.sequence_no ASC`,
+        [plan.id],
+      )
+    ).rows;
+
+    return {
+      plan_id: plan.id,
+      goal: plan.goal,
+      incomplete_items: items,
+    };
+  }
+
+  async findLessonErrorSignals(
+    sql: SqlClient,
+    enrollmentId: string,
+  ): Promise<{
+    errorCountBySkill: Partial<Record<Skill, number>>;
+    latestError: {
+      id: string;
+      category: string;
+      learner_expression: string;
+      corrected_expression: string;
+      explanation: string;
+    } | null;
+    latestTakeaway: {
+      id: string;
+      phrase: string;
+      usage_note: string;
+    } | null;
+  }> {
+    const errorRows = (
+      await sql.query<{
+        id: string;
+        category: string;
+        learner_expression: string;
+        corrected_expression: string;
+        explanation: string;
+      }>(
+        `SELECT ei.id,ei.category,ei.learner_expression,ei.corrected_expression,ei.explanation
+         FROM lesson_error_items ei
+         JOIN lesson_notes ln ON ln.lesson_id=ei.lesson_id
+         JOIN lessons l ON l.id=ln.lesson_id
+         WHERE l.enrollment_id=$1
+         ORDER BY ln.updated_at DESC,ei.sequence_no ASC
+         LIMIT 50`,
+        [enrollmentId],
+      )
+    ).rows;
+
+    const counts: Partial<Record<Skill, number>> = {};
+    for (const err of errorRows) {
+      const mappedSkill: Skill =
+        err.category === 'pronunciation' || err.category === 'fluency' ? 'speaking' : 'writing';
+      counts[mappedSkill] = (counts[mappedSkill] ?? 0) + 1;
+    }
+
+    const takeawayRow = (
+      await sql.query<{ id: string; phrase: string; usage_note: string }>(
+        `SELECT lt.id,lt.phrase,lt.usage_note
+         FROM lesson_takeaways lt
+         JOIN lesson_notes ln ON ln.lesson_id=lt.lesson_id
+         JOIN lessons l ON l.id=ln.lesson_id
+         WHERE l.enrollment_id=$1
+         ORDER BY ln.updated_at DESC,lt.sequence_no ASC
+         LIMIT 1`,
+        [enrollmentId],
+      )
+    ).rows[0];
+
+    return {
+      errorCountBySkill: counts,
+      latestError: errorRows[0] ?? null,
+      latestTakeaway: takeawayRow ?? null,
+    };
+  }
+
+  async findRubricMetadata(sql: SqlClient, version: string): Promise<RubricMetadata | null> {
+    return (
+      (
+        await sql.query<RubricMetadata>(
+          `SELECT version,program,title,scale_min::float8 AS scale_min,scale_max::float8 AS scale_max,step::float8 AS step,unit_label,aggregation_rule,review_status
+           FROM rubric_definitions
+           WHERE version=$1`,
+          [version],
+        )
+      ).rows[0] ?? null
+    );
+  }
+
+  async findRubricsMetadataMap(
+    sql: SqlClient,
+    versions: readonly string[],
+  ): Promise<Map<string, RubricMetadata>> {
+    const map = new Map<string, RubricMetadata>();
+    const unique = [...new Set(versions)];
+    if (!unique.length) return map;
+    const rows = (
+      await sql.query<RubricMetadata>(
+        `SELECT version,program,title,scale_min::float8 AS scale_min,scale_max::float8 AS scale_max,step::float8 AS step,unit_label,aggregation_rule,review_status
+         FROM rubric_definitions
+         WHERE version=ANY($1::text[])`,
+        [unique],
+      )
+    ).rows;
+    for (const row of rows) {
+      map.set(row.version, row);
+    }
+    return map;
+  }
+
+  async listRubricCriteria(
+    sql: SqlClient,
+    rubricVersion: string,
+    skill: Skill,
+    taskCode: string | null = null,
+  ): Promise<RubricCriterion[]> {
+    return (
+      await sql.query<RubricCriterion>(
+        `SELECT id,rubric_version,skill,task_code,criterion_code,title,description,display_order,weight::float8 AS weight
+         FROM rubric_criteria
+         WHERE rubric_version=$1 AND skill=$2 AND ($3::text IS NULL OR task_code=$3)
+         ORDER BY task_code ASC,display_order ASC`,
+        [rubricVersion, skill, taskCode],
+      )
+    ).rows;
+  }
+
+  async findGoalItemInEnrollment(
+    sql: SqlClient,
+    enrollmentId: string,
+    goalItemId: string,
+  ): Promise<{ id: string; skill: Skill; objective: string; plan_status: string } | null> {
+    return (
+      (
+        await sql.query<{ id: string; skill: Skill; objective: string; plan_status: string }>(
+          `SELECT i.id,i.skill,i.objective,p.status AS plan_status
+           FROM learning_plan_items i
+           JOIN learning_plans p ON p.id=i.plan_id
+           WHERE i.id=$1 AND p.enrollment_id=$2`,
+          [goalItemId, enrollmentId],
+        )
+      ).rows[0] ?? null
+    );
+  }
+
+  async findLessonErrorInEnrollment(
+    sql: SqlClient,
+    enrollmentId: string,
+    errorId: string,
+  ): Promise<{
+    id: string;
+    category: string;
+    learner_expression: string;
+    corrected_expression: string;
+    explanation: string;
+  } | null> {
+    return (
+      (
+        await sql.query<{
+          id: string;
+          category: string;
+          learner_expression: string;
+          corrected_expression: string;
+          explanation: string;
+        }>(
+          `SELECT ei.id,ei.category,ei.learner_expression,ei.corrected_expression,ei.explanation
+           FROM lesson_error_items ei
+           JOIN lesson_notes ln ON ln.lesson_id=ei.lesson_id
+           JOIN lessons l ON l.id=ln.lesson_id
+           WHERE ei.id=$1 AND l.enrollment_id=$2`,
+          [errorId, enrollmentId],
+        )
+      ).rows[0] ?? null
+    );
+  }
+
+  async findTakeawayInEnrollment(
+    sql: SqlClient,
+    enrollmentId: string,
+    takeawayId: string,
+  ): Promise<{ id: string; phrase: string; usage_note: string } | null> {
+    return (
+      (
+        await sql.query<{ id: string; phrase: string; usage_note: string }>(
+          `SELECT lt.id,lt.phrase,lt.usage_note
+           FROM lesson_takeaways lt
+           JOIN lesson_notes ln ON ln.lesson_id=lt.lesson_id
+           JOIN lessons l ON l.id=ln.lesson_id
+           WHERE lt.id=$1 AND l.enrollment_id=$2`,
+          [takeawayId, enrollmentId],
+        )
+      ).rows[0] ?? null
+    );
+  }
+
+  async insertSession(
+    sql: SqlClient,
+    data: {
+      id: string;
+      enrollment_id: string;
+      student_id: string;
+      skill: Skill;
+      mode: PracticeMode;
+      rubric_version: string;
+      topic_title: string;
+      focus_goal_id: string | null;
+      source_lesson_error_id: string | null;
+      source_takeaway_id: string | null;
+      difficulty_band: DifficultyBand;
+      prompt_payload: unknown;
+      provider_name: AiProviderName;
+      model_name: string;
+      prompt_version: string;
+      source_context_hash: string;
+      created_at: Date;
+      expires_at: Date;
+    },
+  ): Promise<PracticeSessionRow> {
+    await sql.query(
+      `INSERT INTO ai_practice_sessions (
+         id,enrollment_id,student_id,skill,mode,rubric_version,topic_title,
+         focus_goal_id,source_lesson_error_id,source_takeaway_id,difficulty_band,
+         prompt_payload,status,provider_name,model_name,prompt_version,source_context_hash,
+         created_at,expires_at
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,'queued',$13,$14,$15,$16,$17,$18)`,
+      [
+        data.id,
+        data.enrollment_id,
+        data.student_id,
+        data.skill,
+        data.mode,
+        data.rubric_version,
+        data.topic_title,
+        data.focus_goal_id,
+        data.source_lesson_error_id,
+        data.source_takeaway_id,
+        data.difficulty_band,
+        JSON.stringify(data.prompt_payload),
+        data.provider_name,
+        data.model_name,
+        data.prompt_version,
+        data.source_context_hash,
+        data.created_at,
+        data.expires_at,
+      ],
+    );
+    const created = await this.findSessionById(sql, data.id);
+    if (!created) throw new Error('Inserted ai_practice_session missing');
+    return created;
+  }
+
+  async findSessionById(
+    sql: SqlClient,
+    sessionId: string,
+    lockMode: 'none' | 'update' = 'none',
+  ): Promise<PracticeSessionRow | null> {
+    const lockClause = lockMode === 'update' ? ' FOR UPDATE' : '';
+    return (
+      (
+        await sql.query<PracticeSessionRow>(
+          `SELECT ${SESSION_COLUMNS} FROM ai_practice_sessions s WHERE s.id=$1${lockClause}`,
+          [sessionId],
+        )
+      ).rows[0] ?? null
+    );
+  }
+
+  async listAttemptsForSessions(
+    sql: SqlClient,
+    sessionIds: readonly string[],
+  ): Promise<Map<string, PracticeAttemptRow[]>> {
+    const grouped = new Map<string, PracticeAttemptRow[]>();
+    if (!sessionIds.length) return grouped;
+    const rows = (
+      await sql.query<PracticeAttemptRow>(
+        `SELECT ${ATTEMPT_COLUMNS}
+         FROM ai_practice_attempts a
+         WHERE a.session_id=ANY($1::uuid[])
+         ORDER BY a.session_id,a.attempt_number ASC`,
+        [sessionIds],
+      )
+    ).rows;
+    for (const row of rows) {
+      const list = grouped.get(row.session_id) ?? [];
+      list.push(row);
+      grouped.set(row.session_id, list);
+    }
+    return grouped;
+  }
+
+  async listSessionsForStudent(
+    sql: SqlClient,
+    filter: {
+      student_id: string;
+      enrollment_id?: string | undefined;
+      skill?: Skill | undefined;
+      status?: PracticeSessionStatus | undefined;
+    },
+    limit: number,
+    before: { id: string; created_at: string } | null,
+  ): Promise<PracticeSessionRow[]> {
+    return (
+      await sql.query<PracticeSessionRow>(
+        `SELECT ${SESSION_COLUMNS}
+         FROM ai_practice_sessions s
+         WHERE s.student_id=$1
+           AND ($2::uuid IS NULL OR s.enrollment_id=$2)
+           AND ($3::text IS NULL OR s.skill=$3)
+           AND ($4::text IS NULL OR s.status=$4)
+           AND ($5::timestamptz IS NULL OR (s.created_at,s.id)<($5::timestamptz,$6::uuid))
+         ORDER BY s.created_at DESC,s.id DESC
+         LIMIT $7`,
+        [
+          filter.student_id,
+          filter.enrollment_id ?? null,
+          filter.skill ?? null,
+          filter.status ?? null,
+          before?.created_at ?? null,
+          before?.id ?? null,
+          limit,
+        ],
+      )
+    ).rows;
+  }
+
+  async markSessionReady(
+    sql: SqlClient,
+    sessionId: string,
+    data: {
+      topic_title: string;
+      prompt_payload: unknown;
+      provider_name: AiProviderName;
+      model_name: string;
+    },
+  ): Promise<boolean> {
+    return (
+      (
+        await sql.query(
+          `UPDATE ai_practice_sessions
+           SET status='ready',topic_title=$2,prompt_payload=$3::jsonb,provider_name=$4,model_name=$5,error_code=NULL,version=version+1
+           WHERE id=$1 AND status='queued'`,
+          [
+            sessionId,
+            data.topic_title.slice(0, 200),
+            JSON.stringify(data.prompt_payload),
+            data.provider_name,
+            data.model_name,
+          ],
+        )
+      ).rowCount === 1
+    );
+  }
+
+  async markSessionFailed(sql: SqlClient, sessionId: string, errorCode: string): Promise<boolean> {
+    return (
+      (
+        await sql.query(
+          `UPDATE ai_practice_sessions
+           SET status='failed',error_code=$2,version=version+1
+           WHERE id=$1 AND status='queued'`,
+          [sessionId, errorCode],
+        )
+      ).rowCount === 1
+    );
+  }
+
+  async updateSessionStatus(
+    sql: SqlClient,
+    sessionId: string,
+    fromStatuses: readonly PracticeSessionStatus[],
+    nextStatus: PracticeSessionStatus,
+  ): Promise<boolean> {
+    return (
+      (
+        await sql.query(
+          `UPDATE ai_practice_sessions
+           SET status=$3,version=version+1
+           WHERE id=$1 AND status=ANY($2::text[])`,
+          [sessionId, fromStatuses, nextStatus],
+        )
+      ).rowCount === 1
+    );
+  }
+
+  async insertAttempt(
+    sql: SqlClient,
+    data: {
+      id?: string;
+      session_id: string;
+      attempt_number: number;
+      submission_payload: PracticeSubmissionPayload;
+      transcript_text: string | null;
+      ai_feedback_payload: PracticeFeedbackPayload | null;
+      rubric_version: string;
+      criteria_evaluated: string[] | null;
+      criteria_omitted: string[] | null;
+      overall_band_estimate: number | null;
+      grading_mode: PracticeGradingMode;
+      status: PracticeAttemptStatus;
+      provider_name: string | null;
+      model_name: string | null;
+      error_code: string | null;
+      created_at: Date;
+      completed_at: Date | null;
+    },
+  ): Promise<PracticeAttemptRow> {
+    const attemptId = data.id ?? randomUUID();
+    await sql.query(
+      `INSERT INTO ai_practice_attempts (
+         id,session_id,attempt_number,submission_payload,transcript_text,ai_feedback_payload,
+         rubric_version,criteria_evaluated,criteria_omitted,overall_band_estimate,
+         grading_mode,status,provider_name,model_name,error_code,created_at,completed_at
+       ) VALUES ($1,$2,$3,$4::jsonb,$5,$6::jsonb,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
+      [
+        attemptId,
+        data.session_id,
+        data.attempt_number,
+        JSON.stringify(data.submission_payload),
+        data.transcript_text,
+        data.ai_feedback_payload ? JSON.stringify(data.ai_feedback_payload) : null,
+        data.rubric_version,
+        data.criteria_evaluated,
+        data.criteria_omitted,
+        data.overall_band_estimate,
+        data.grading_mode,
+        data.status,
+        data.provider_name,
+        data.model_name,
+        data.error_code,
+        data.created_at,
+        data.completed_at,
+      ],
+    );
+    const saved = await this.findAttemptById(sql, attemptId);
+    if (!saved) throw new Error('Inserted ai_practice_attempt missing');
+    return saved;
+  }
+
+  async findAttemptById(sql: SqlClient, attemptId: string): Promise<PracticeAttemptRow | null> {
+    return (
+      (
+        await sql.query<PracticeAttemptRow>(
+          `SELECT ${ATTEMPT_COLUMNS} FROM ai_practice_attempts a WHERE a.id=$1`,
+          [attemptId],
+        )
+      ).rows[0] ?? null
+    );
+  }
+
+  async claimQueuedAttempt(
+    sql: SqlClient,
+    attemptId: string,
+    leaseSeconds = 60,
+  ): Promise<{ attempt: PracticeAttemptRow; leaseToken: string } | null> {
+    const leaseToken = randomUUID();
+    const claimed = (
+      await sql.query<{ id: string }>(
+        `UPDATE ai_practice_attempts
+         SET status='running',retry_count=retry_count+1,
+             lease_token=$2,lease_until=CURRENT_TIMESTAMP + ($3 || ' seconds')::interval
+         WHERE id=$1
+           AND retry_count < 2
+           AND (status='queued' OR (status='running' AND lease_until IS NOT NULL AND lease_until <= CURRENT_TIMESTAMP))
+         RETURNING id`,
+        [attemptId, leaseToken, String(leaseSeconds)],
+      )
+    ).rows[0];
+    if (!claimed) return null;
+    const attempt = await this.findAttemptById(sql, claimed.id);
+    if (!attempt) return null;
+    return { attempt, leaseToken };
+  }
+
+  async requeueAttemptForRetry(
+    sql: SqlClient,
+    attemptId: string,
+    leaseToken: string,
+    errorCode: string,
+  ): Promise<boolean> {
+    return (
+      (
+        await sql.query(
+          `UPDATE ai_practice_attempts
+           SET status='queued',error_code=$3,lease_token=NULL,lease_until=NULL
+           WHERE id=$1 AND status='running' AND lease_token=$2 AND retry_count < 2`,
+          [attemptId, leaseToken, errorCode],
+        )
+      ).rowCount === 1
+    );
+  }
+
+  async markAttemptSucceeded(
+    sql: SqlClient,
+    attemptId: string,
+    data: {
+      ai_feedback_payload: PracticeFeedbackPayload;
+      criteria_evaluated: string[];
+      criteria_omitted: string[];
+      overall_band_estimate: number;
+      grading_mode: PracticeGradingMode;
+      provider_name: string;
+      model_name: string;
+      completed_at: Date;
+      transcript_text?: string | null;
+      lease_token?: string;
+    },
+  ): Promise<boolean> {
+    return (
+      (
+        await sql.query(
+          `UPDATE ai_practice_attempts
+           SET status='succeeded',ai_feedback_payload=$2::jsonb,criteria_evaluated=$3,criteria_omitted=$4,
+               overall_band_estimate=$5,grading_mode=$6,provider_name=$7,model_name=$8,
+               error_code=NULL,lease_token=NULL,lease_until=NULL,
+               completed_at=$9,transcript_text=COALESCE($10, transcript_text)
+           WHERE id=$1 AND status='running' AND ($11::uuid IS NULL OR lease_token=$11)`,
+          [
+            attemptId,
+            JSON.stringify(data.ai_feedback_payload),
+            data.criteria_evaluated,
+            data.criteria_omitted,
+            data.overall_band_estimate,
+            data.grading_mode,
+            data.provider_name,
+            data.model_name,
+            data.completed_at,
+            data.transcript_text ?? null,
+            data.lease_token ?? null,
+          ],
+        )
+      ).rowCount === 1
+    );
+  }
+
+  async insertAttemptAudio(
+    sql: SqlClient,
+    data: {
+      attempt_id: string;
+      mime_type: string;
+      audio_bytes: Buffer;
+      duration_seconds: number;
+      audio_sha256: string;
+    },
+  ): Promise<void> {
+    await sql.query(
+      `INSERT INTO ai_practice_attempt_audio(attempt_id,mime_type,audio_bytes,duration_seconds,audio_sha256)
+       VALUES($1,$2,$3,$4,$5)
+       ON CONFLICT (attempt_id) DO NOTHING`,
+      [data.attempt_id, data.mime_type, data.audio_bytes, data.duration_seconds, data.audio_sha256],
+    );
+  }
+
+  async findAttemptAudio(
+    sql: SqlClient,
+    attemptId: string,
+  ): Promise<PracticeAttemptAudioRow | null> {
+    return (
+      (
+        await sql.query<PracticeAttemptAudioRow>(
+          `SELECT attempt_id,mime_type,audio_bytes,duration_seconds,audio_sha256,created_at::text
+           FROM ai_practice_attempt_audio
+           WHERE attempt_id=$1`,
+          [attemptId],
+        )
+      ).rows[0] ?? null
+    );
+  }
+
+  async deleteAttemptAudio(sql: SqlClient, attemptId: string): Promise<void> {
+    await sql.query(`DELETE FROM ai_practice_attempt_audio WHERE attempt_id=$1`, [attemptId]);
+  }
+
+  async findListeningAudio(
+    sql: SqlClient,
+    sessionId: string,
+  ): Promise<PracticeListeningAudioRow | null> {
+    return (
+      (
+        await sql.query<PracticeListeningAudioRow>(
+          `SELECT session_id,mime_type,audio_bytes,duration_seconds,provider_name,model_name,created_at::text
+           FROM ai_practice_listening_audio
+           WHERE session_id=$1`,
+          [sessionId],
+        )
+      ).rows[0] ?? null
+    );
+  }
+
+  async upsertListeningAudio(
+    sql: SqlClient,
+    data: {
+      session_id: string;
+      mime_type: 'audio/wav';
+      audio_bytes: Buffer;
+      duration_seconds: number;
+      provider_name: AiProviderName;
+      model_name: string;
+    },
+  ): Promise<void> {
+    await sql.query(
+      `INSERT INTO ai_practice_listening_audio(session_id,mime_type,audio_bytes,duration_seconds,provider_name,model_name)
+       VALUES($1,$2,$3,$4,$5,$6)
+       ON CONFLICT (session_id) DO NOTHING`,
+      [
+        data.session_id,
+        data.mime_type,
+        data.audio_bytes,
+        data.duration_seconds,
+        data.provider_name,
+        data.model_name,
+      ],
+    );
+  }
+
+  async markAttemptFailed(
+    sql: SqlClient,
+    attemptId: string,
+    errorCode: string,
+    completedAt: Date,
+    leaseToken?: string,
+  ): Promise<boolean> {
+    return (
+      (
+        await sql.query(
+          `UPDATE ai_practice_attempts
+           SET status='failed',grading_mode='failed',error_code=$2,
+               lease_token=NULL,lease_until=NULL,completed_at=$3
+           WHERE id=$1 AND status IN ('queued','running') AND ($4::uuid IS NULL OR lease_token=$4)`,
+          [attemptId, errorCode, completedAt, leaseToken ?? null],
+        )
+      ).rowCount === 1
+    );
+  }
+
+  async findPreviousSucceededScore(
+    sql: SqlClient,
+    sessionId: string,
+    beforeAttemptNumber: number,
+  ): Promise<number | null> {
+    const row = (
+      await sql.query<{ overall_band_estimate: number | null }>(
+        `SELECT overall_band_estimate::float8 AS overall_band_estimate
+         FROM ai_practice_attempts
+         WHERE session_id=$1 AND attempt_number<$2 AND status='succeeded' AND overall_band_estimate IS NOT NULL
+         ORDER BY attempt_number DESC LIMIT 1`,
+        [sessionId, beforeAttemptNumber],
+      )
+    ).rows[0];
+    return row?.overall_band_estimate ?? null;
+  }
+
+  async recoverInterruptedWork(sql: SqlClient): Promise<{
+    sessionIds: string[];
+    attemptIds: string[];
+  }> {
+    await sql.query(
+      `WITH failed_attempts AS (
+         UPDATE ai_practice_attempts
+         SET status='failed',grading_mode='failed',error_code='AI_PROVIDER_ERROR',
+             lease_token=NULL,lease_until=NULL,completed_at=CURRENT_TIMESTAMP
+         WHERE status='running' AND retry_count>=2 AND (lease_until IS NULL OR lease_until<=CURRENT_TIMESTAMP)
+         RETURNING id
+       )
+       DELETE FROM ai_practice_attempt_audio
+       WHERE attempt_id IN (SELECT id FROM failed_attempts)`,
+    );
+    await sql.query(
+      `UPDATE ai_practice_attempts
+       SET status='queued',lease_token=NULL,lease_until=NULL
+       WHERE status='running' AND retry_count<2 AND (lease_until IS NULL OR lease_until<=CURRENT_TIMESTAMP)`,
+    );
+    const sessionRows = (
+      await sql.query<{ id: string }>(
+        `SELECT id FROM ai_practice_sessions WHERE status='queued' ORDER BY created_at ASC,id ASC LIMIT 50`,
+      )
+    ).rows;
+    const attemptRows = (
+      await sql.query<{ id: string }>(
+        `SELECT id FROM ai_practice_attempts WHERE status='queued' ORDER BY created_at ASC,id ASC LIMIT 50`,
+      )
+    ).rows;
+    return {
+      sessionIds: sessionRows.map((r) => r.id),
+      attemptIds: attemptRows.map((r) => r.id),
+    };
+  }
+}

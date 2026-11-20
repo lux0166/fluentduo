@@ -8,16 +8,19 @@ import { GoalEvidenceService } from './application/goal-evidence.service';
 import { GoalEvidenceRepository } from './infrastructure/goal-evidence.repository';
 import { Module } from '@nestjs/common';
 import { LessonNotesService } from './application/lesson-notes.service';
+import { LessonAgendaService } from './application/lesson-agenda.service';
 import { AssessmentsService } from './application/assessments.service';
 import { PlansService } from './application/plans.service';
 import { AssignmentsService } from './application/assignments.service';
 import { ProgressService } from './application/progress.service';
 import { NotesRepository } from './infrastructure/notes.repository';
+import { AgendaRepository } from './infrastructure/agenda.repository';
 import { AssessmentsRepository } from './infrastructure/assessments.repository';
 import { PlansRepository } from './infrastructure/plans.repository';
 import { AssignmentsRepository } from './infrastructure/assignments.repository';
 import { ProgressRepository } from './infrastructure/progress.repository';
 import { NotesController } from './presentation/notes.controller';
+import { AgendaController } from './presentation/agenda.controller';
 import { AssessmentsController } from './presentation/assessments.controller';
 import { PlansController } from './presentation/plans.controller';
 import { AssignmentsController } from './presentation/assignments.controller';
@@ -31,10 +34,14 @@ import { QualityRepository } from './infrastructure/quality.repository';
 import { TeachingContextController } from './presentation/teaching-context.controller';
 import { TeachingContextService } from './application/teaching-context.service';
 import { TeachingContextRepository } from './infrastructure/teaching-context.repository';
+import { RubricsController } from './presentation/rubrics.controller';
+import { RubricsService } from './application/rubrics.service';
+import { RubricsRepository } from './infrastructure/rubrics.repository';
 
 export const LEARNING_CONTROLLERS = [
   LearningCyclesController,
   GoalEvidenceController,
+  AgendaController,
   NotesController,
   AssessmentsController,
   PlansController,
@@ -43,6 +50,7 @@ export const LEARNING_CONTROLLERS = [
   StageProgressController,
   QualityController,
   TeachingContextController,
+  RubricsController,
 ];
 export const LEARNING_PROVIDERS = [
   SubmissionCyclesService,
@@ -51,6 +59,8 @@ export const LEARNING_PROVIDERS = [
   ReassessmentRepository,
   GoalEvidenceService,
   GoalEvidenceRepository,
+  LessonAgendaService,
+  AgendaRepository,
   LessonNotesService,
   AssessmentsService,
   PlansService,
@@ -67,10 +77,12 @@ export const LEARNING_PROVIDERS = [
   QualityRepository,
   TeachingContextService,
   TeachingContextRepository,
+  RubricsService,
+  RubricsRepository,
 ];
 @Module({
   controllers: LEARNING_CONTROLLERS,
   providers: LEARNING_PROVIDERS,
-  exports: [LessonNotesService],
+  exports: [LessonNotesService, RubricsService],
 })
 export class LearningModule {}

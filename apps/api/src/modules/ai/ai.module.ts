@@ -1,0 +1,35 @@
+import { Module } from '@nestjs/common';
+import { AiPracticeService } from './application/ai-practice.service';
+import { AiPracticeWorkerService } from './application/ai-practice-worker.service';
+import { AiService } from './application/ai.service';
+import { AiWorkerService } from './application/ai-worker.service';
+import { AiPracticeRepository } from './infrastructure/ai-practice.repository';
+import { AiProviderRegistry } from './infrastructure/ai-provider';
+import { AiRepository } from './infrastructure/ai.repository';
+import { AiConsentController } from './presentation/ai-consent.controller';
+import { AiPracticeController } from './presentation/ai-practice.controller';
+import { AiController } from './presentation/ai.controller';
+
+export const AI_CONTROLLERS = [AiController, AiConsentController, AiPracticeController];
+export const AI_PROVIDERS = [
+  AiRepository,
+  AiPracticeRepository,
+  AiProviderRegistry,
+  AiWorkerService,
+  AiPracticeWorkerService,
+  AiService,
+  AiPracticeService,
+];
+
+@Module({
+  controllers: AI_CONTROLLERS,
+  providers: AI_PROVIDERS,
+  exports: [
+    AiService,
+    AiWorkerService,
+    AiPracticeService,
+    AiPracticeWorkerService,
+    AiProviderRegistry,
+  ],
+})
+export class AiModule {}

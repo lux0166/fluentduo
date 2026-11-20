@@ -1,5 +1,15 @@
 import { z } from 'zod';
-import { SKILLS } from '../modules/learning/learning.public';
+import { ERROR_CATEGORIES, SKILLS } from '../modules/learning/learning.public';
+import {
+  LESSON_KINDS,
+  ONBOARDING_POLICIES,
+  ONBOARDING_STATUSES,
+} from '../modules/academics/onboarding.policy';
+import {
+  criterionScoreOutput,
+  goalRequirementOutput,
+  rubricMetadataOutput,
+} from '../modules/learning/presentation/rubric.contract';
 import { id, instant, version } from './input';
 import { VALIDATION_CODES } from '../shared/errors/app-error';
 
@@ -8,6 +18,10 @@ const count = z.number().int().nonnegative();
 const money = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 const role = z.enum(['admin', 'teacher', 'student']);
 const skill = z.enum(SKILLS);
+const onboardingPolicy = z.enum(ONBOARDING_POLICIES);
+const onboardingStatus = z.enum(ONBOARDING_STATUSES);
+const lessonKind = z.enum(LESSON_KINDS);
+const errorCategory = z.enum(ERROR_CATEGORIES);
 export const pageOf = <T extends z.ZodType>(item: T) =>
   z.object({ items: z.array(item), next_cursor: z.string().nullable() }).strict();
 
@@ -53,6 +67,7 @@ export const courseOutput = z
     title: z.string(),
     package_units: count,
     price_vnd: money,
+    onboarding_policy: onboardingPolicy,
     active: z.boolean(),
     version,
     created_at: instant,
@@ -67,6 +82,8 @@ export const enrollmentOutput = z
     course_title_snapshot: z.string(),
     package_units_snapshot: count,
     agreed_price_vnd: money,
+    onboarding_policy_snapshot: onboardingPolicy,
+    onboarding_status: onboardingStatus,
     status: z.enum(['active', 'paused', 'closed']),
     version,
     created_at: instant,
@@ -94,6 +111,7 @@ export const lessonOutput = z
     starts_at: instant,
     ends_at: instant,
     status: z.enum(['scheduled', 'completed', 'no_show', 'cancelled']),
+    lesson_kind: lessonKind,
     meeting_url: z.url().nullable(),
     cancellation_policy: z.enum(['refundable', 'late']).nullable(),
     cancellation_reason: z.string().nullable(),
@@ -101,9 +119,49 @@ export const lessonOutput = z
     ended_at: instant.nullable(),
     version,
     created_at: instant,
+    rescheduled_from_id: id.nullable(),
+    reschedule_count: count,
+    series_id: id.nullable(),
   })
   .strict();
 export const lessonWithCreditsOutput = lessonOutput.extend({ credits: creditsOutput }).strict();
+export const seriesSlotPreviewOutput = z
+  .object({
+    week_index: z.number().int().min(1).max(4),
+    starts_at: instant,
+    ends_at: instant,
+    availability_id: id.nullable(),
+    status: z.enum(['available', 'conflict', 'outside_availability', 'outside_window']),
+    conflict_reason: z.string().nullable(),
+  })
+  .strict();
+export const seriesPreviewOutput = z
+  .object({
+    enrollment_id: id,
+    teacher_id: id,
+    anchor_starts_at: instant,
+    weekday: z.number().int().min(0).max(6),
+    local_time: z.string().regex(/^([01][0-9]|2[0-3]):[0-5][0-9]$/),
+    weeks_requested: z.number().int().min(2).max(4),
+    credits_available: count,
+    onboarding_status: onboardingStatus,
+    onboarding_blocked: z.boolean(),
+    slots: z.array(seriesSlotPreviewOutput),
+  })
+  .strict();
+export const seriesOutput = z
+  .object({
+    id,
+    enrollment_id: id,
+    teacher_id: id,
+    weekday: z.number().int().min(0).max(6),
+    local_time: z.string().regex(/^([01][0-9]|2[0-3]):[0-5][0-9]$/),
+    weeks_requested: z.number().int().min(2).max(4),
+    created_at: instant,
+    lessons: z.array(lessonOutput),
+    credits: creditsOutput,
+  })
+  .strict();
 export const paymentOutput = z
   .object({
     id,
@@ -125,7 +183,15 @@ export const ledgerEntryOutput = z
     id,
     lesson_id: id.nullable(),
     payment_id: id.nullable(),
-    kind: z.enum(['grant', 'reserve', 'release', 'consume']),
+    kind: z.enum([
+      'grant',
+      'reserve',
+      'release',
+      'consume',
+      'refund_hold',
+      'refund_release',
+      'refund_paid',
+    ]),
     available_delta: z.number().int(),
     reserved_delta: z.number().int(),
     consumed_delta: z.number().int(),
@@ -151,6 +217,8 @@ export const assessmentOutput = z
     version,
     created_at: instant,
     scores: z.array(skillScoreOutput),
+    criterion_scores: z.array(criterionScoreOutput).optional(),
+    rubric: rubricMetadataOutput.optional(),
   })
   .strict();
 export const planItemOutput = z
@@ -162,6 +230,7 @@ export const planItemOutput = z
     source_item_id: id.nullable(),
     target_score: score.nullable(),
     target_date: z.iso.date().nullable(),
+    goal_requirement: goalRequirementOutput.nullable().optional(),
   })
   .strict();
 export const planOutput = z
@@ -192,6 +261,7 @@ export const assignmentOutput = z
     enrollment_id: id,
     lesson_id: id.nullable(),
     teacher_id: id,
+    focus_skill: skill.nullable(),
     title: z.string(),
     instructions: z.string(),
     due_at: instant,
@@ -218,6 +288,36 @@ export const submissionOutput = z
     version,
   })
   .strict();
+export const agendaOutput = z
+  .object({
+    lesson_id: id,
+    focus_prompt: z.string(),
+    warmup_tasks: z.string(),
+    student_questions: z.string(),
+    can_edit_focus: z.boolean(),
+    can_edit_questions: z.boolean(),
+    version: z.number().int().min(0),
+    updated_at: instant.nullable(),
+  })
+  .strict();
+export const errorItemOutput = z
+  .object({
+    id,
+    sequence_no: z.number().int().positive(),
+    category: errorCategory,
+    learner_expression: z.string(),
+    corrected_expression: z.string(),
+    explanation: z.string(),
+  })
+  .strict();
+export const takeawayOutput = z
+  .object({
+    id,
+    sequence_no: z.number().int().positive(),
+    phrase: z.string(),
+    usage_note: z.string(),
+  })
+  .strict();
 export const noteOutput = z
   .object({
     lesson_id: id,
@@ -225,6 +325,8 @@ export const noteOutput = z
     summary: z.string(),
     strengths: z.string(),
     improvements: z.string(),
+    error_items: z.array(errorItemOutput).max(20),
+    takeaways: z.array(takeawayOutput).max(20),
     version,
     updated_at: instant,
   })
@@ -236,6 +338,7 @@ export const progressOutput = z
   .object({
     enrollment_id: id,
     rubric_version: z.string(),
+    rubric: rubricMetadataOutput.optional(),
     baseline: measurementOutput.nullable(),
     latest: measurementOutput.nullable(),
     comparison_available: z.boolean(),
@@ -282,10 +385,28 @@ export const auditOutput = z
         status: z.string().optional(),
         roles: z.string().optional(),
         version: z.number().optional(),
+        previous_version: z.number().int().nonnegative().optional(),
+        previous_status: z.string().optional(),
+        policy: z.string().optional(),
+        revision: version.optional(),
+        source_plan_id: id.optional(),
+        shift_days: z.number().int().optional(),
+        item_id: id.optional(),
+        source_id: id.optional(),
+        source_kind: z.string().optional(),
         supersedes_id: id.optional(),
         previous_score: score.nullable().optional(),
         new_score: score.optional(),
         attendance: z.string().optional(),
+        mode: z.string().optional(),
+        focus_skill: skill.optional(),
+        rubric_version: z.string().optional(),
+        difficulty_band: z.string().optional(),
+        session_id: id.optional(),
+        attempt_number: z.number().int().optional(),
+        grading_mode: z.string().optional(),
+        leitner_box: z.number().int().optional(),
+        rating: z.string().optional(),
       })
       .strict(),
     created_at: instant,

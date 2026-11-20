@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { request, timeoutSignal, useLoad } from './api';
+import { cacheStudentProfile, request, timeoutSignal, useLoad } from './api';
 import type { Input, Output } from './api';
 import { errorMessage } from './copy';
 import { focusField, serverFields } from './setup-forms';
@@ -42,9 +42,11 @@ export function StudentProfileDetails({
   );
 }
 export function StudentProfile({ studentId }: { studentId: string }) {
-  const { result, reload } = useLoad(studentId, (signal) =>
-    request<StudentProfileRecord>('/students/' + studentId, { signal }),
-  );
+  const { result, reload } = useLoad(studentId, async (signal) => {
+    const row = await request<StudentProfileRecord>('/students/' + studentId, { signal });
+    cacheStudentProfile(row);
+    return row;
+  });
   const [saved, setSaved] = useState<StudentProfileRecord>();
   const [editing, setEditing] = useState(false);
   const [message, setMessage] = useState('');
@@ -139,10 +141,17 @@ function ProfileEdit({
       const row = await request<StudentProfileRecord>('/students/' + profile.user_id, {
         signal: timeoutSignal(),
       });
+      cacheStudentProfile(row);
       return row;
     },
-    write: (body) =>
-      request<StudentProfileRecord>('/students/' + profile.user_id, { method: 'PATCH', body }),
+    write: async (body) => {
+      const row = await request<StudentProfileRecord>('/students/' + profile.user_id, {
+        method: 'PATCH',
+        body,
+      });
+      cacheStudentProfile(row);
+      return row;
+    },
     matches: (row, body) =>
       (!Object.hasOwn(body, 'contact') || row.contact === body.contact) &&
       (body.target_description === undefined || row.target_description === body.target_description),

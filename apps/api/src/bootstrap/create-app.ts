@@ -22,10 +22,16 @@ export async function createApplication(
   const app = await NestFactory.create<NestExpressApplication>(AppModule.register(config, clock), {
     logger: ['error', 'warn'],
     abortOnError: false,
+    rawBody: true,
   });
   app.disable('x-powered-by');
   app.setGlobalPrefix('api/v1', { exclude: ['health/live', 'health/ready'] });
   app.set('trust proxy', config.env.TRUST_PROXY_HOPS);
+  if (config.env.NODE_ENV === 'production' && config.env.TRUST_PROXY_HOPS === 0) {
+    console.warn(
+      'TRUST_PROXY_HOPS is 0 in production; ensure the API is not behind a reverse proxy',
+    );
+  }
   app.use((req: Request, res: Response, next: NextFunction) => {
     const traceId = randomUUID();
     res.setHeader('X-Trace-Id', traceId);
@@ -62,33 +68,28 @@ export function openApiDocument(app: NestExpressApplication) {
       if (!operation) continue;
       for (const code of ['400', '401', '403', '404', '409', '413', '422', '429', '500', '503'])
         operation.responses[code] ??= { $ref: '#/components/responses/Problem' };
-      const params = operation.parameters ?? [];
+      const params = [...(operation.parameters ?? [])];
       for (const parameter of params)
         if ('in' in parameter && parameter.in === 'path') {
           parameter.required = true;
-          parameter.schema = { type: 'string', format: 'uuid' };
+          if (parameter.name === 'provider') {
+            parameter.schema = { type: 'string', enum: ['vietqr_sepay', 'vietqr_sandbox'] };
+          } else if (!parameter.schema || ['id', 'itemId'].includes(parameter.name)) {
+            parameter.schema = { type: 'string', format: 'uuid' };
+          }
         }
-      if (['post', 'patch', 'put', 'delete'].includes(method) && path.startsWith('/api/v1/'))
+      if (
+        ['post', 'patch', 'put', 'delete'].includes(method) &&
+        path.startsWith('/api/v1/') &&
+        !params.some((p) => 'name' in p && p.name === 'X-CSRF-Token') &&
+        !path.startsWith('/api/v1/billing/webhooks/')
+      )
         params.push({
           in: 'header',
           name: 'X-CSRF-Token',
           required: true,
           schema: { type: 'string', minLength: 64, maxLength: 64 },
         });
-      if (
-        method === 'post' &&
-        (path === '/api/v1/lessons' ||
-          path === '/api/v1/payment-records' ||
-          /\/(?:cancellations|completions|confirmations|publications)$/.test(path))
-      ) {
-        if (!params.some((p) => 'name' in p && p.name === 'Idempotency-Key'))
-          params.push({
-            in: 'header',
-            name: 'Idempotency-Key',
-            required: true,
-            schema: { type: 'string', format: 'uuid' },
-          });
-      }
       operation.parameters = params;
     }
   }

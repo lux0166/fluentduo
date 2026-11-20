@@ -6,6 +6,7 @@ import { Pool } from 'pg';
 import { createApplication } from '../../apps/api/src/bootstrap/create-app';
 import { AppConfig } from '../../apps/api/src/shared/config/app-config';
 import { PasswordHasher } from '../../apps/api/src/modules/identity/application/password-hasher';
+import { hashToken } from '../../apps/api/src/modules/identity/domain/session-tokens';
 
 const database = process.env.TEST_DATABASE_URL;
 const migrator = process.env.TEST_MIGRATOR_DATABASE_URL;
@@ -56,8 +57,14 @@ async function submit(data = tutor) {
   assert.equal(response.status, 201);
   return ((await response.json()) as { receipt_code: string }).receipt_code;
 }
+async function clearTestThrottles() {
+  await sql?.query(
+    "DELETE FROM throttle_hits WHERE key LIKE 'admissions:%' OR key LIKE 'auth-fail:%' OR key LIKE 'csrf:%' OR key LIKE 'login:%'",
+  );
+}
 before(async () => {
   sql = new Pool({ connectionString: migrator });
+  await clearTestThrottles();
   const id = randomUUID();
   const email = `admin-${suffix}@example.invalid`;
   await sql.query(
@@ -87,6 +94,7 @@ before(async () => {
 });
 after(async () => {
   await app?.close();
+  await clearTestThrottles();
   await sql?.end();
 });
 
@@ -239,4 +247,140 @@ test('existing-email approval rolls back, and rejected applications cannot grant
     ).status,
     409,
   );
+});
+
+test('login revokes active previous session by token hash and tolerates fake session cookies on bad/locked logins', async () => {
+  const userId = randomUUID();
+  const userEmail = `session-rev-${suffix}@example.invalid`;
+  await sql.query(
+    'INSERT INTO users(id,email,display_name,password_hash,must_change_password) VALUES($1,$2,$3,$4,FALSE)',
+    [userId, userEmail, 'Session test user', await new PasswordHasher().hash(password)],
+  );
+  await sql.query("INSERT INTO user_roles(user_id,role) VALUES($1,'student')", [userId]);
+  try {
+    const firstHeaders = await token();
+    const firstLogin = await send('/auth/sessions', firstHeaders, { email: userEmail, password });
+    assert.equal(firstLogin.status, 201);
+    const firstCookie = firstLogin.headers
+      .getSetCookie()
+      .find((value) => value.startsWith('session='))
+      ?.split(';')[0];
+    assert.ok(firstCookie);
+    const firstToken = firstCookie.slice('session='.length);
+    assert.equal(
+      (await fetch(base + '/auth/me', { headers: { cookie: firstCookie } })).status,
+      200,
+    );
+
+    const secondHeaders = await token();
+    const secondLogin = await send(
+      '/auth/sessions',
+      { ...secondHeaders, cookie: `${secondHeaders.cookie}; ${firstCookie}` },
+      { email: userEmail, password },
+    );
+    assert.equal(secondLogin.status, 201);
+    const secondCookie = secondLogin.headers
+      .getSetCookie()
+      .find((value) => value.startsWith('session='))
+      ?.split(';')[0];
+    assert.ok(secondCookie);
+    assert.equal(
+      (await fetch(base + '/auth/me', { headers: { cookie: firstCookie } })).status,
+      401,
+    );
+    assert.equal(
+      (await fetch(base + '/auth/me', { headers: { cookie: secondCookie } })).status,
+      200,
+    );
+    const revokedRow = (
+      await sql.query<{ revoked_at: Date | null }>(
+        'SELECT revoked_at FROM sessions WHERE token_hash=$1',
+        [hashToken(firstToken)],
+      )
+    ).rows[0];
+    assert.ok(revokedRow?.revoked_at !== null && revokedRow?.revoked_at !== undefined);
+
+    const fakeCookie = `session=${'f'.repeat(64)}`;
+    for (let i = 0; i < 5; i++) {
+      const badHeaders = await token();
+      const badRes = await send(
+        '/auth/sessions',
+        { ...badHeaders, cookie: `${badHeaders.cookie}; ${fakeCookie}` },
+        { email: userEmail, password: 'wrong-password-012345' },
+      );
+      assert.equal(badRes.status, 401);
+    }
+    const lockedHeaders = await token();
+    const lockedRes = await send(
+      '/auth/sessions',
+      { ...lockedHeaders, cookie: `${lockedHeaders.cookie}; ${fakeCookie}` },
+      { email: userEmail, password: 'wrong-password-012345' },
+    );
+    assert.equal(lockedRes.status, 429);
+  } finally {
+    await sql.query("DELETE FROM throttle_hits WHERE key LIKE 'login:%'");
+    await sql.query('DELETE FROM sessions WHERE user_id=$1', [userId]);
+    await sql.query('DELETE FROM user_roles WHERE user_id=$1', [userId]);
+    await sql.query('DELETE FROM users WHERE id=$1', [userId]);
+  }
+});
+
+test('AdmissionsService.decide skips password hashing for missing, stale-version and closed admissions', async () => {
+  const hasher = app.get(PasswordHasher);
+  const origHash = hasher.hash.bind(hasher);
+  let hashCalls = 0;
+  hasher.hash = async (value: string) => {
+    hashCalls += 1;
+    return origHash(value);
+  };
+  try {
+    const missing = await send(`/admissions/${randomUUID()}/decisions`, admin, {
+      status: 'accepted',
+      version: 1,
+      note: 'Missing request',
+      temporary_password: password,
+    });
+    assert.equal(missing.status, 404);
+    assert.equal(hashCalls, 0);
+
+    const pendingId = await submit({ ...tutor, email: `l5-stale-${suffix}@example.invalid` });
+    const stale = await send(`/admissions/${pendingId}/decisions`, admin, {
+      status: 'accepted',
+      version: 2,
+      note: 'Stale version',
+      temporary_password: password,
+    });
+    assert.equal(stale.status, 409);
+    assert.equal(hashCalls, 0);
+
+    const rejectRes = await send(`/admissions/${pendingId}/decisions`, admin, {
+      status: 'rejected',
+      version: 1,
+      note: 'Rejected first',
+    });
+    assert.equal(rejectRes.status, 201);
+    assert.equal(hashCalls, 0);
+
+    const closed = await send(`/admissions/${pendingId}/decisions`, admin, {
+      status: 'accepted',
+      version: 2,
+      note: 'Already closed',
+      temporary_password: password,
+    });
+    assert.equal(closed.status, 409);
+    assert.equal(((await closed.json()) as { code: string }).code, 'ADMISSION_CLOSED');
+    assert.equal(hashCalls, 0);
+
+    const acceptId = await submit({ ...tutor, email: `l5-accept-${suffix}@example.invalid` });
+    const accepted = await send(`/admissions/${acceptId}/decisions`, admin, {
+      status: 'accepted',
+      version: 1,
+      note: 'Approve valid',
+      temporary_password: password,
+    });
+    assert.equal(accepted.status, 201);
+    assert.equal(hashCalls, 1);
+  } finally {
+    hasher.hash = origHash;
+  }
 });

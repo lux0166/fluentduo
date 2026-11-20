@@ -48,24 +48,26 @@ export const decisionInput = z.discriminatedUnion('status', [
     .object({ status: z.enum(['needs_information', 'rejected']), version, note: text(2000) })
     .strict(),
 ]);
-export const receiptOutput = z.object({ receipt_code: id, status: z.literal('pending') });
-export const admissionOutput = z.object({
-  id,
-  kind: z.enum(['student', 'tutor']),
-  display_name: z.string(),
-  email: z.email(),
-  motivation: z.string(),
-  availability: z.string(),
-  specialties: z.string().nullable(),
-  experience_years: z.number().nullable(),
-  profile_url: z.string().nullable(),
-  status: admissionStatus,
-  review_note: z.string().nullable(),
-  user_id: id.nullable(),
-  version,
-  created_at: z.iso.datetime(),
-  reviewed_at: z.iso.datetime().nullable(),
-});
+export const receiptOutput = z.object({ receipt_code: id, status: admissionStatus }).strict();
+export const admissionOutput = z
+  .object({
+    id,
+    kind: z.enum(['student', 'tutor']),
+    display_name: z.string(),
+    email: z.email(),
+    motivation: z.string(),
+    availability: z.string(),
+    specialties: z.string().nullable(),
+    experience_years: z.number().nullable(),
+    profile_url: z.string().nullable(),
+    status: admissionStatus,
+    review_note: z.string().nullable(),
+    user_id: id.nullable(),
+    version,
+    created_at: z.iso.datetime({ offset: true }),
+    reviewed_at: z.iso.datetime({ offset: true }).nullable(),
+  })
+  .strict();
 export type AdmissionInput = z.infer<typeof admissionInput>;
 export type Admission = z.infer<typeof admissionOutput>;
 export type AdmissionQuery = z.infer<typeof admissionQuery>;

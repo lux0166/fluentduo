@@ -8,10 +8,11 @@ import { isAdmin } from '../../shared/authorization/actor';
 import { Pagination } from '../../shared/database/pagination';
 import { AppError, checkVersion, required } from '../../shared/errors/app-error';
 import { appendAudit } from '../audit/audit.public';
-import { ENROLLMENT_COLUMNS } from './academics.public';
-import type { Enrollment } from './academics.public';
+import { ENROLLMENT_COLUMNS, ONBOARDING_STATUS_SQL } from './academics.public';
+import type { Enrollment, OnboardingPolicy } from './academics.public';
 import type {
   courseInput,
+  coursePatch,
   courseQuery,
   enrollmentInput,
   enrollmentPatch,
@@ -25,6 +26,7 @@ interface Course {
   title: string;
   package_units: number;
   price_vnd: number;
+  onboarding_policy: OnboardingPolicy;
   active: boolean;
   version: number;
   created_at: Date;
@@ -37,7 +39,8 @@ interface Profile {
   timezone: string;
   version: number;
 }
-const COURSE_COLUMNS = 'id,code,title,package_units,price_vnd,active,version,created_at';
+const COURSE_COLUMNS =
+  'id,code,title,package_units,price_vnd,onboarding_policy,active,version,created_at';
 
 @Injectable()
 export class AcademicsRepository {
@@ -45,21 +48,52 @@ export class AcademicsRepository {
     @Inject(Database) private readonly db: Database,
     @Inject(Pagination) private readonly pages: Pagination,
   ) {}
+  async course(sql: SqlClient, courseId: string, lock = false): Promise<Course> {
+    return required(
+      (
+        await sql.query<Course>(
+          `SELECT ${COURSE_COLUMNS} FROM courses WHERE id=$1${lock ? ' FOR UPDATE' : ''}`,
+          [courseId],
+        )
+      ).rows[0],
+    );
+  }
   async createCourse(
     tx: SqlClient,
     actor: Actor,
-    input: z.infer<typeof courseInput>,
+    input: z.input<typeof courseInput>,
   ): Promise<Course> {
     const row = required(
       (
         await tx.query<Course>(
-          `INSERT INTO courses(id,code,title,package_units,price_vnd) VALUES($1,$2,$3,$4,$5) RETURNING ${COURSE_COLUMNS}`,
-          [randomUUID(), input.code, input.title, input.package_units, input.price_vnd],
+          `INSERT INTO courses(id,code,title,package_units,price_vnd,onboarding_policy) VALUES($1,$2,$3,$4,$5,$6) RETURNING ${COURSE_COLUMNS}`,
+          [
+            randomUUID(),
+            input.code,
+            input.title,
+            input.package_units,
+            input.price_vnd,
+            input.onboarding_policy ?? 'flexible',
+          ],
         )
       ).rows[0],
     );
     await appendAudit(tx, actor, 'course.created', 'course', row.id);
     return row;
+  }
+  async updateCourse(
+    tx: SqlClient,
+    courseId: string,
+    input: z.infer<typeof coursePatch>,
+  ): Promise<Course> {
+    return required(
+      (
+        await tx.query<Course>(
+          `UPDATE courses SET onboarding_policy=COALESCE($2,onboarding_policy),active=COALESCE($3,active),version=version+1 WHERE id=$1 RETURNING ${COURSE_COLUMNS}`,
+          [courseId, input.onboarding_policy ?? null, input.active ?? null],
+        )
+      ).rows[0],
+    );
   }
   async courses(input: z.infer<typeof courseQuery>) {
     const scope = `courses:${input.status ?? ''}`;
@@ -79,19 +113,30 @@ export class AcademicsRepository {
   }
   async isActiveTeacher(sql: SqlClient, teacherId: string): Promise<boolean> {
     const teacher = await sql.query(
-      `SELECT p.user_id FROM teacher_profiles p JOIN users u ON p.user_id=u.id WHERE p.user_id=$1 AND u.status='active'`,
+      `SELECT p.user_id FROM teacher_profiles p JOIN users u ON p.user_id=u.id WHERE p.user_id=$1 AND u.status='active' AND EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role='teacher')`,
       [teacherId],
     );
     return teacher.rowCount === 1;
+  }
+  private async enrollmentById(sql: SqlClient, enrollmentId: string): Promise<Enrollment> {
+    return required(
+      (
+        await sql.query<Enrollment>(
+          `SELECT ${ENROLLMENT_COLUMNS}, (${ONBOARDING_STATUS_SQL}) AS onboarding_status FROM enrollments e WHERE e.id=$1`,
+          [enrollmentId],
+        )
+      ).rows[0],
+    );
   }
   async createEnrollment(
     tx: SqlClient,
     actor: Actor,
     input: z.infer<typeof enrollmentInput>,
   ): Promise<Enrollment> {
+    if (input.student_id === input.mentor_id) throw new AppError(422, 'SELF_MENTORING_NOT_ALLOWED');
     if (!(await this.isActiveTeacher(tx, input.mentor_id))) throw new AppError(404, 'NOT_FOUND');
     const student = await tx.query(
-      `SELECT p.user_id FROM student_profiles p JOIN users u ON u.id=p.user_id WHERE p.user_id=$1 AND u.status='active'`,
+      `SELECT p.user_id FROM student_profiles p JOIN users u ON u.id=p.user_id WHERE p.user_id=$1 AND u.status='active' AND EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role='student')`,
       [input.student_id],
     );
     if (!student.rowCount) throw new AppError(404, 'NOT_FOUND');
@@ -103,22 +148,22 @@ export class AcademicsRepository {
         )
       ).rows[0],
     );
-    const row = required(
-      (
-        await tx.query<Enrollment>(
-          `INSERT INTO enrollments(id,student_id,mentor_id,course_id,course_title_snapshot,package_units_snapshot,agreed_price_vnd) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING ${ENROLLMENT_COLUMNS}`,
-          [
-            randomUUID(),
-            input.student_id,
-            input.mentor_id,
-            input.course_id,
-            course.title,
-            course.package_units,
-            course.price_vnd,
-          ],
-        )
-      ).rows[0],
+    const id = randomUUID();
+    const policy = input.onboarding_policy ?? course.onboarding_policy;
+    await tx.query(
+      `INSERT INTO enrollments(id,student_id,mentor_id,course_id,course_title_snapshot,package_units_snapshot,agreed_price_vnd,onboarding_policy_snapshot) VALUES($1,$2,$3,$4,$5,$6,$7,$8)`,
+      [
+        id,
+        input.student_id,
+        input.mentor_id,
+        input.course_id,
+        course.title,
+        course.package_units,
+        course.price_vnd,
+        policy,
+      ],
     );
+    const row = await this.enrollmentById(tx, id);
     await appendAudit(tx, actor, 'enrollment.created', 'enrollment', row.id);
     return row;
   }
@@ -127,7 +172,7 @@ export class AcademicsRepository {
     const c = this.pages.read(input.cursor, scope);
     const rows = (
       await this.db.query<Enrollment>(
-        `SELECT ${ENROLLMENT_COLUMNS.replace('created_at', `to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at`)} FROM enrollments WHERE ($1 OR (student_id=$2 AND $3) OR (mentor_id=$2 AND $4)) AND ($5::uuid IS NULL OR student_id=$5) AND ($6::text IS NULL OR status=$6) AND ($7::timestamptz IS NULL OR (created_at,id)<($7::timestamptz,$8::uuid)) ORDER BY created_at DESC,id DESC LIMIT $9`,
+        `SELECT ${ENROLLMENT_COLUMNS.replace('e.created_at', `to_char(e.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at`)}, (${ONBOARDING_STATUS_SQL}) AS onboarding_status FROM enrollments e WHERE ($1 OR (e.student_id=$2 AND $3) OR (e.mentor_id=$2 AND e.student_id<>$2 AND $4)) AND ($5::uuid IS NULL OR e.student_id=$5) AND ($6::text IS NULL OR e.status=$6) AND ($7::timestamptz IS NULL OR (e.created_at,e.id)<($7::timestamptz,$8::uuid)) ORDER BY e.created_at DESC,e.id DESC LIMIT $9`,
         [
           isAdmin(actor),
           actor.id,
@@ -160,14 +205,16 @@ export class AcademicsRepository {
     enrollmentId: string,
     input: z.infer<typeof enrollmentPatch>,
   ) {
-    return required(
-      (
-        await tx.query<Enrollment>(
-          `UPDATE enrollments SET status=COALESCE($2,status),mentor_id=COALESCE($3,mentor_id),version=version+1 WHERE id=$1 RETURNING ${ENROLLMENT_COLUMNS}`,
-          [enrollmentId, input.status ?? null, input.mentor_id ?? null],
-        )
-      ).rows[0],
+    await tx.query(
+      `UPDATE enrollments SET status=COALESCE($2,status),mentor_id=COALESCE($3,mentor_id),onboarding_policy_snapshot=COALESCE($4,onboarding_policy_snapshot),version=version+1 WHERE id=$1`,
+      [
+        enrollmentId,
+        input.status ?? null,
+        input.mentor_id ?? null,
+        input.onboarding_policy ?? null,
+      ],
     );
+    return this.enrollmentById(tx, enrollmentId);
   }
   async student(sql: SqlClient, actor: Actor, studentId: string, lock = false): Promise<Profile> {
     const owner = actor.id === studentId && actor.roles.includes('student');
@@ -235,7 +282,7 @@ export class AcademicsRepository {
         timezone: string;
         created_at: Date;
       }>(
-        `SELECT u.id,u.display_name,p.bio,p.timezone,to_char(u.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at FROM teacher_profiles p JOIN users u ON p.user_id=u.id WHERE u.status='active' AND ($1::timestamptz IS NULL OR (u.created_at,u.id)<($1::timestamptz,$2::uuid)) ORDER BY u.created_at DESC,u.id DESC LIMIT $3`,
+        `SELECT u.id,u.display_name,p.bio,p.timezone,to_char(u.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at FROM teacher_profiles p JOIN users u ON p.user_id=u.id WHERE u.status='active' AND EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role='teacher') AND ($1::timestamptz IS NULL OR (u.created_at,u.id)<($1::timestamptz,$2::uuid)) ORDER BY u.created_at DESC,u.id DESC LIMIT $3`,
         [c?.created_at ?? null, c?.id ?? null, input.limit + 1],
       )
     ).rows;

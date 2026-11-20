@@ -1,43 +1,9 @@
 .landing {
-  --p-bg: var(--fd-color-canvas);
-  --p-surface: var(--fd-color-surface);
-  --p-ink: var(--fd-color-ink);
-  --p-muted: var(--fd-color-muted);
-  --p-accent: var(--brand-navy);
-  --p-accent-ink: #f7f8fb;
-  --p-action: var(--brand-navy);
-  --p-action-ink: #f7f8fb;
-  --p-inv-bg: #0d1c4d;
-  --p-inv-surface: #1d3269;
-  --p-inv-ink: #f7f8fb;
-  --p-inv-muted: #999fa7;
-  --p-inv-accent: #f7f8fb;
-  --p-inv-accent-ink: #0d1c4d;
-  --p-inv-action: #f7f8fb;
-  --p-inv-action-ink: #0d1c4d;
-  --ink: var(--p-ink);
-  --muted: var(--p-muted);
-  --accent: var(--p-accent);
-  --forest: var(--p-accent);
-  --line: var(--fd-color-line);
-  --surface: #fff;
-  --sage: #e9effb;
-  --focus: var(--p-accent);
-  --s-2: 8px;
-  --s-4: 20px;
-  --s-5: 28px;
-  --s-6: 36px;
-  --s-7: 48px;
-  --gutter: 56px;
-  --nav-h: 100px;
-  --r-md: var(--fd-radius-panel);
-  --font-text: var(--fd-font-text);
-  --t-lead: var(--fd-text-lead);
-  --ground-bg: #eef2f9;
-  background: var(--p-bg);
-  color: var(--ink);
-  font-family: var(--font-text);
-  font-size: 16px;
+  --fd-color-muted: #35516f;
+  background: var(--fd-color-canvas);
+  color: var(--fd-color-ink);
+  font-family: var(--fd-font-text);
+  font-size: 1rem;
   line-height: 1.65;
 }
 .landing h1,
@@ -47,15 +13,15 @@
   text-wrap: balance;
 }
 .landing h1 {
-  font-size: clamp(46px, 5vw, 76px);
+  font-size: clamp(2.875rem, 5vw, 4.75rem);
   line-height: 1.12;
 }
 .landing h2 {
-  font-size: clamp(34px, 3.9vw, 58px);
+  font-size: clamp(2.125rem, 3.9vw, 3.625rem);
   line-height: 1.18;
 }
 .landing h3 {
-  font-size: 19px;
+  font-size: 1.1875rem;
   font-weight: 600;
   letter-spacing: -0.025em;
   line-height: 1.45;
@@ -67,7 +33,7 @@
   margin: 0;
 }
 .landing :focus-visible {
-  outline: 3px solid var(--accent);
+  outline: 3px solid var(--fd-color-accent);
   outline-offset: 5px;
 }
 .lp-nowrap {
@@ -88,22 +54,22 @@
   scroll-margin-top: 100px;
 }
 .lp-section:focus-visible {
-  outline: 3px solid var(--focus);
+  outline: 3px solid var(--fd-color-focus);
   outline-offset: -4px;
 }
 .lp-eyebrow {
   display: block;
-  font-size: 11px;
+  font-size: 0.75rem;
   font-weight: 600;
   letter-spacing: 0.13em;
   text-transform: uppercase;
-  color: #a53520;
+  color: var(--fd-color-accent-text);
 }
 .lp-lead {
   margin-top: 24px;
   max-width: 48ch;
-  font-size: 17px;
-  color: var(--muted);
+  font-size: 1.0625rem;
+  color: var(--fd-color-muted);
 }
 .lp-header {
   position: fixed;
@@ -143,7 +109,7 @@
   gap: 8px;
   align-items: center;
   min-height: 44px;
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: 500;
 }
 .lp-desktop-nav a {
@@ -152,7 +118,7 @@
   transition: text-decoration-color var(--fd-duration-press) ease;
 }
 .lp-nav-login {
-  background: var(--accent);
+  background: var(--brand-navy);
   color: #fff;
   border-radius: var(--fd-radius-pill);
   padding: 10px 20px;
@@ -162,12 +128,12 @@
 .lp-menu-close {
   width: 44px;
   height: 44px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--fd-color-line);
   border-radius: 50%;
   background: white;
   display: inline-grid;
   place-items: center;
-  color: var(--ink);
+  color: var(--fd-color-ink);
   box-shadow: var(--fd-shadow-control);
 }
 .lp-menu-button {
@@ -178,11 +144,11 @@
   max-width: 540px;
   max-height: calc(100svh - 24px);
   margin: 12px auto auto;
-  border: 1px solid var(--line);
+  border: 1px solid var(--fd-color-line);
   border-radius: 26px;
   padding: 22px;
-  color: var(--ink);
-  background: var(--p-bg);
+  color: var(--fd-color-ink);
+  background: var(--fd-color-canvas);
   box-shadow: var(--fd-shadow-floating);
 }
 .lp-menu::backdrop {
@@ -203,8 +169,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  border-bottom: 1px solid var(--line);
-  font-size: 20px;
+  border-bottom: 1px solid var(--fd-color-line);
+  font-size: 1.25rem;
 }
 .lp-menu > .lp-button {
   width: 100%;
@@ -218,22 +184,22 @@
   gap: 10px;
   border: 1px solid transparent;
   border-radius: var(--fd-radius-pill);
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: 600;
   line-height: 1.4;
   transition:
-    transform var(--fd-duration-press) var(--ease-out),
+    transform var(--fd-duration-press) var(--fd-ease-out),
     background-color var(--fd-duration-control) ease,
     border-color var(--fd-duration-control) ease;
 }
 .lp-primary {
-  background: var(--accent);
+  background: var(--brand-navy);
   color: #fff;
   box-shadow: var(--fd-shadow-primary);
 }
 .lp-secondary {
   border-color: #bcc9df;
-  color: var(--ink);
+  color: var(--fd-color-ink);
   background: transparent;
 }
 .lp-actions {
@@ -273,7 +239,7 @@
   margin-top: 18px;
 }
 .lp-hero .lp-lead {
-  font-size: 16px;
+  font-size: 1rem;
   max-width: 44ch;
   margin-top: 22px;
 }
@@ -302,8 +268,8 @@
   flex-wrap: wrap;
   gap: 8px;
   margin-top: 25px;
-  color: var(--muted);
-  font-size: 11px;
+  color: var(--fd-color-muted);
+  font-size: 0.75rem;
 }
 .lp-hero-copy,
 .lp-hero-visual {
@@ -332,14 +298,14 @@
   margin-top: 16px;
 }
 .lp-faq .lp-lead {
-  font-size: 16px;
+  font-size: 1rem;
   max-width: 32ch;
 }
 .lp-faq-list details {
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--fd-color-line);
 }
 .lp-faq-list details:last-child {
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--fd-color-line);
 }
 .lp-faq-list summary {
   display: flex;
@@ -348,7 +314,7 @@
   min-height: 75px;
   gap: 18px;
   padding-block: 18px;
-  font-size: 16px;
+  font-size: 1rem;
   font-weight: 500;
   list-style: none;
 }
@@ -357,11 +323,11 @@
 }
 .lp-faq-list details p {
   padding: 0 38px 22px 0;
-  font-size: 14px;
-  color: var(--muted);
+  font-size: 0.875rem;
+  color: var(--fd-color-muted);
 }
 .lp-faq-list summary svg {
-  transition: transform var(--fd-duration-control) var(--ease-out);
+  transition: transform var(--fd-duration-control) var(--fd-ease-out);
 }
 .lp-faq-list details[open] summary svg {
   transform: rotate(180deg);
@@ -373,17 +339,17 @@
   align-items: flex-start;
   justify-content: center;
   padding-block: 90px;
-  color: var(--ink);
+  color: var(--fd-color-ink);
   background: transparent;
   text-align: left;
 }
 .lp-closing h2 {
-  font-size: clamp(32px, 4vw, 56px);
+  font-size: clamp(2rem, 4vw, 3.5rem);
   max-width: 850px;
   margin-block: 23px 30px;
 }
 .lp-closing .lp-eyebrow {
-  color: var(--muted);
+  color: var(--fd-color-muted);
 }
 .lp-footer {
   min-height: 100svh;
@@ -410,16 +376,13 @@
   align-items: center;
   gap: 5px;
   min-height: 44px;
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 .lp-footer .lp-button {
-  font-size: 13px;
-}
-.landing {
-  --muted: #35516f;
+  font-size: 0.8125rem;
 }
 .lp-closing .lp-button:focus-visible {
-  outline-color: var(--ink);
+  outline-color: var(--fd-color-ink);
 }
 .lp-faq-list summary:focus-visible svg {
   transition: none;
@@ -427,12 +390,12 @@
 .lp-footer-bottom {
   margin-top: 28px;
   padding-top: 14px;
-  border-top: 1px solid var(--line);
-  font-size: 10px;
-  color: var(--muted);
+  border-top: 1px solid var(--fd-color-line);
+  font-size: 0.75rem;
+  color: var(--fd-color-muted);
 }
 .lp-footer-bottom a {
-  font-size: 10px !important;
+  font-size: 0.75rem !important;
 }
 .lp-button:active:not(:focus-visible),
 .lp-nav-login:active:not(:focus-visible),
@@ -445,7 +408,7 @@
     transform: translateY(-1px);
   }
   .lp-secondary:hover {
-    border-color: var(--accent);
+    border-color: var(--brand-navy);
     background: #dce6f7;
   }
   .lp-desktop-nav a:hover,
@@ -465,7 +428,7 @@
     gap: 17px;
   }
   .lp-desktop-nav a {
-    font-size: 11px;
+    font-size: 0.75rem;
   }
   .lp-header {
     gap: 12px;
@@ -500,14 +463,14 @@
     padding-top: 120px;
   }
   .landing h1 {
-    font-size: clamp(38px, 5.7vw, 55px);
+    font-size: clamp(2.375rem, 5.7vw, 3.4375rem);
   }
   .lp-hero-visual {
     min-height: 390px;
     height: 55svh;
   }
   .lp-hero-fact {
-    font-size: 10px;
+    font-size: 0.75rem;
   }
   .lp-faq-grid {
     grid-template-columns: 1fr;
@@ -539,7 +502,7 @@
     gap: 8px;
   }
   .lp-nav-login {
-    font-size: 11px;
+    font-size: 0.75rem;
     padding: 10px 12px;
   }
   .lp-nav-login svg {
@@ -555,7 +518,7 @@
     padding: 0;
   }
   .landing h1 {
-    font-size: clamp(33px, 8.7vw, 46px);
+    font-size: clamp(2.0625rem, 8.7vw, 2.875rem);
     line-height: 1.14;
     letter-spacing: -0.055em;
   }
@@ -563,19 +526,19 @@
     margin-top: 13px;
   }
   .lp-hero .lp-lead {
-    font-size: 13px;
+    font-size: 0.8125rem;
     margin-top: 15px;
   }
   .lp-hero-copy > .lp-eyebrow {
-    font-size: 8px;
-    letter-spacing: 0.1em;
+    font-size: 0.75rem;
+    letter-spacing: 0.08em;
   }
   .lp-actions {
     margin-top: 19px;
     gap: 8px;
   }
   .lp-button {
-    font-size: 11px;
+    font-size: 0.75rem;
     padding: 11px 13px;
     min-height: 46px;
     gap: 6px;
@@ -587,7 +550,7 @@
   .lp-hero-fact {
     margin-top: 15px;
     gap: 6px;
-    font-size: 9px;
+    font-size: 0.75rem;
   }
   .lp-hero-visual {
     min-height: 0;
@@ -601,19 +564,19 @@
     padding-block: 95px 55px;
   }
   .landing h2 {
-    font-size: 33px;
+    font-size: 2.0625rem;
     line-height: 1.2;
     letter-spacing: -0.05em;
   }
   .lp-lead {
-    font-size: 15px;
+    font-size: 0.9375rem;
   }
   .lp-faq-list summary {
     min-height: 72px;
-    font-size: 15px;
+    font-size: 0.9375rem;
   }
   .lp-faq-list details p {
-    font-size: 14px;
+    font-size: 0.875rem;
     padding-right: 0;
   }
   .lp-closing {
@@ -621,11 +584,11 @@
     padding-block: 80px;
   }
   .lp-closing h2 {
-    font-size: 32px;
+    font-size: 2rem;
   }
   .lp-closing .lp-button {
     min-height: 48px;
-    font-size: 13px;
+    font-size: 0.8125rem;
   }
   .lp-footer {
     padding-block: 0 18px;
@@ -639,8 +602,11 @@
   }
 }
 @media (max-width: 379px) {
+  .lp-header .brand-logo {
+    width: 132px;
+  }
   .lp-nav-login {
-    font-size: 10px;
+    font-size: 0.75rem;
     padding-inline: 10px;
   }
 }
@@ -663,7 +629,7 @@
   .lp-header {
     background: var(--fd-color-surface);
     backdrop-filter: none;
-    border-color: var(--ink);
+    border-color: var(--fd-color-ink);
   }
   .landing .lp-heading-soft,
   .landing .lp-eyebrow,
@@ -671,6 +637,6 @@
     color: #293b5b;
   }
   .lp-closing .lp-eyebrow {
-    color: #fff;
+    color: var(--fd-color-ink);
   }
 }

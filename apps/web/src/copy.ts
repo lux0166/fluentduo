@@ -17,7 +17,27 @@ export const copy = {
   consumed: 'Buổi đã sử dụng',
 } as const;
 
+export const onboardingPolicies = {
+  flexible: 'Linh hoạt (đặt buổi ngay)',
+  diagnostic_required: 'Cần buổi đánh giá đầu vào',
+} as const;
+
+export const onboardingStatuses = {
+  not_applicable: 'Không bắt buộc đầu vào',
+  awaiting_diagnostic: 'Chờ đặt buổi đánh giá đầu vào',
+  awaiting_plan: 'Chờ hoàn tất đánh giá và lộ trình',
+  ready: 'Sẵn sàng học theo lộ trình',
+} as const;
+
 const errors: Record<string, string> = {
+  DIAGNOSTIC_REQUIRES_MENTOR:
+    'Khóa học này yêu cầu buổi đầu tiên (đánh giá đầu vào) phải đặt với giáo viên phụ trách lộ trình.',
+  ONBOARDING_INCOMPLETE:
+    'Hồ sơ cần hoàn thành đánh giá đầu vào và công bố lộ trình học trước khi đặt thêm buổi học mới.',
+  RESCHEDULE_WINDOW_CLOSED: 'Chỉ có thể đổi giờ học trước giờ bắt đầu ít nhất 12 giờ.',
+  RESCHEDULE_LIMIT_REACHED:
+    'Buổi học đã đạt giới hạn đổi giờ tối đa (2 lần). Hãy liên hệ giáo viên hoặc quản trị nếu cần hỗ trợ.',
+  INVALID_SERIES_CADENCE: 'Lịch lặp hàng tuần yêu cầu từ 2 đến 4 tuần liên tiếp cùng khung giờ.',
   REVISION_REQUIRES_REVIEW: 'Chấm bài trước khi gửi yêu cầu sửa bài.',
   REVISION_ALREADY_OPEN: 'Bài nộp đã có yêu cầu sửa. Tải lại để xem hướng dẫn và hạn sửa.',
   INVALID_REVISION_DEADLINE: 'Chọn hạn sửa sau thời điểm hiện tại.',
@@ -41,6 +61,7 @@ const errors: Record<string, string> = {
   EMAIL_EXISTS: 'Email đã có tài khoản. Hãy kiểm tra tài khoản hiện có trước khi cấp mới.',
   ADMISSION_CLOSED: 'Hồ sơ đã được xử lý. Hãy tải lại danh sách để xem kết quả.',
   IDEMPOTENCY_KEY_REUSED: 'Nội dung gửi lại đã thay đổi. Hãy kiểm tra thông tin rồi gửi lại.',
+  IDEMPOTENCY_MISMATCH: 'Nội dung gửi lại đã thay đổi. Hãy kiểm tra thông tin rồi gửi lại.',
   INVALID_CREDENTIALS: 'Email hoặc mật khẩu chưa đúng. Hãy kiểm tra và thử lại.',
   PASSWORD_UNCHANGED: 'Hãy chọn mật khẩu khác với mật khẩu hiện tại.',
   UNAUTHENTICATED: 'Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại để tiếp tục.',
@@ -69,6 +90,78 @@ const errors: Record<string, string> = {
   INVALID_REPORT_WINDOW:
     'Chọn khoảng không quá 90 ngày, với ngày kết thúc cùng hoặc sau ngày bắt đầu.',
   REPORT_NOT_FINAL: 'Báo cáo tháng này chưa thể xem vì cần đợi hơn 30 ngày sau khi kết thúc tháng.',
+  AGENDA_WINDOW_CLOSED: 'Đã quá thời hạn cập nhật chuẩn bị trước buổi học.',
+  INVALID_SPLIT_TARGET: 'Hãy chọn mục tiêu chưa hoàn thành trong lộ trình hiện tại để chia nhỏ.',
+  INVALID_SKILL_GAP_SPLIT: 'Hãy chọn mục tiêu chưa hoàn thành trong lộ trình hiện tại để chia nhỏ.',
+  SPLIT_TARGET_COMPLETED: 'Mục tiêu này đã hoàn thành nên không thể chia nhỏ.',
+  PLAN_TOO_LARGE: 'Tổng số mục tiêu sau khi chia nhỏ vượt quá giới hạn 100 mục tiêu.',
+  TARGET_DATE_OUT_OF_RANGE: 'Ngày dự kiến sau khi điều chỉnh vượt quá phạm vi cho phép.',
+  INVALID_RUBRIC: 'Thang đánh giá không hợp lệ hoặc đã ngừng sử dụng.',
+  INVALID_RUBRIC_SCORE: 'Điểm không hợp lệ theo bước điểm của thang đánh giá đã chọn.',
+  INVALID_TARGET_SCORE: 'Điểm mục tiêu không hợp lệ theo thang điểm cho phép.',
+  INVALID_CRITERION: 'Tiêu chí đánh giá không thuộc thang điểm đã chọn.',
+  DUPLICATE_CRITERION: 'Mỗi tiêu chí chỉ được nhập một điểm.',
+  INCOMPLETE_CRITERIA: 'Cần nhập đầy đủ điểm cho mọi tiêu chí của kỹ năng trước khi công bố.',
+  MIXED_RUBRIC_TASKS: 'Mỗi kỹ năng chỉ chọn một dạng bài thi trong cùng lần đánh giá.',
+  SKILL_SCORE_MISMATCH: 'Điểm tổng kỹ năng chưa khớp kết quả tổng hợp từ các tiêu chí.',
+  GOAL_EVIDENCE_REQUIRED:
+    'Chưa đủ bằng chứng đạt yêu cầu để hoàn thành mục tiêu này. Hãy ghi thêm bằng chứng đạt mức yêu cầu trước khi đánh dấu Đã hoàn thành.',
+  ENROLLMENT_CLOSED: 'Hồ sơ học đã kết thúc nên không thể thực hiện thao tác này.',
+  INVALID_ORDER_AMOUNT: 'Học phí hồ sơ chưa hợp lệ để tạo mã chuyển khoản.',
+  INVALID_BANK_BIN: 'Mã ngân hàng cấu hình không hợp lệ.',
+  INVALID_BANK_ACCOUNT: 'Số tài khoản nhận cấu hình không hợp lệ.',
+  PAYMENT_ORDER_CLOSED: 'Lệnh thanh toán đã đóng hoặc hồ sơ đã kết thúc.',
+  PAYMENT_ORDER_NOT_FOUND: 'Không tìm thấy lệnh thanh toán.',
+  PAYMENT_ORDER_EXPIRED: 'Lệnh thanh toán đã hết hạn. Hãy tạo mã VietQR mới.',
+  ORDER_EXPIRED: 'Lệnh thanh toán đã hết hạn. Hãy tạo mã VietQR mới.',
+  ORDER_ALREADY_PAID: 'Lệnh thanh toán này đã được ghi nhận thanh toán.',
+  ORDER_NOT_PENDING: 'Lệnh thanh toán không còn ở trạng thái chờ.',
+  AMOUNT_MISMATCH: 'Số tiền giao dịch không khớp với lệnh thanh toán đã chọn.',
+  INVALID_WEBHOOK_SIGNATURE: 'Chữ ký webhook không hợp lệ.',
+  LEGACY_LOT_RECONCILIATION_REQUIRED:
+    'Hồ sơ có giao dịch cũ chưa đối soát nguồn thu. Cần quản trị xác minh trước khi hoàn tiền.',
+  INSUFFICIENT_REFUNDABLE_CREDITS: 'Số buổi khả dụng không đủ để tạo yêu cầu hoàn tiền.',
+  PAYOUT_REFERENCE_EXISTS: 'Mã chi trả này đã được sử dụng cho một giao dịch hoàn tiền khác.',
+  AI_DISABLED: 'Trợ lý AI hiện đang tạm tắt. Giáo viên vẫn thao tác thủ công bình thường.',
+  AI_CONSENT_REQUIRED:
+    'Hồ sơ học này đang tắt quyền đồng thuận sử dụng AI. Học viên cần bật lại đồng thuận AI trong mục Tự luyện AI trước khi tiếp tục.',
+  AI_QUOTA_EXCEEDED:
+    'Bạn đã dùng hết lượt gợi ý AI trong ngày hôm nay. Vui lòng thử lại vào ngày mai hoặc thao tác thủ công.',
+  AI_JOB_ALREADY_ACTIVE:
+    'Đang có một yêu cầu AI giống hệt đang xử lý cho nội dung này. Vui lòng đợi hoàn tất.',
+  AI_JOB_NOT_READY: 'Gợi ý AI chưa sẵn sàng để phê duyệt.',
+  AI_DECISION_ALREADY_RECORDED: 'Gợi ý AI này đã được giáo viên quyết định trước đó.',
+  STALE_AI_SOURCE:
+    'Dữ liệu bài nộp, lộ trình hoặc giáo viên hướng dẫn đã thay đổi nên gợi ý AI này đã cũ. Hãy tạo gợi ý mới.',
+  INSUFFICIENT_TASK_CONTEXT:
+    'Vui lòng nhập mô tả biểu đồ / bảng số liệu (chart context) cho bài Task 1 để AI không tự bịa số liệu.',
+  AI_PROVIDER_TIMEOUT:
+    'Dịch vụ AI phản hồi quá thời gian cho phép. Bạn có thể thử lại hoặc thao tác thủ công.',
+  AI_INVALID_OUTPUT:
+    'Phản hồi AI không đạt kiểm tra cấu trúc hoặc trích dẫn nguyên văn nên đã bị chặn.',
+  AI_PROVIDER_ERROR: 'Dịch vụ AI tạm thời gặp lỗi kết nối. Bạn vẫn có thể thao tác thủ công.',
+  UNKNOWN_RUBRIC: 'Không tìm thấy thang đánh giá yêu cầu.',
+  INVALID_RUBRIC_TASK_COMBINATION: 'Dạng bài viết không phù hợp với thang đánh giá đã chọn.',
+  ASSIGNMENT_ENROLLMENT_MISMATCH: 'Bài tập không thuộc hồ sơ học đã chọn.',
+  LESSON_ENROLLMENT_MISMATCH: 'Buổi học không thuộc hồ sơ học đã chọn.',
+  SUBMISSION_REQUIRED: 'Học viên chưa nộp bài nên chưa thể tạo gợi ý chấm bài.',
+  SUBMISSION_ASSIGNMENT_MISMATCH: 'Bài nộp không thuộc bài tập đã chọn.',
+  PLAN_NOT_CURRENT: 'Cần có lộ trình đang áp dụng để thực hiện thao tác này.',
+  ONBOARDING_REQUIRED:
+    'Hồ sơ cần hoàn tất buổi đánh giá đầu vào và công bố lộ trình trước khi mở chế độ tự luyện cá nhân hóa. Bạn có thể dùng chế độ Khởi động chẩn đoán.',
+  MAX_ATTEMPTS_REACHED:
+    'Phiên luyện tập này đã đạt tối đa 3 lần thử. Hãy tạo phiên luyện tập mới để tiếp tục.',
+  RATE_LIMITED:
+    'Bạn đã đạt giới hạn lượt tự luyện AI trong ngày hôm nay. Vui lòng quay lại vào ngày mai.',
+  AUDIO_MODE_DISABLED:
+    'Máy chủ hiện đang ở chế độ âm thanh trình duyệt (AI_AUDIO_MODE=browser_only).',
+  INVALID_AUDIO_FORMAT:
+    'Định dạng tệp âm thanh không hợp lệ hoặc tệp bị lỗi. Vui lòng chọn tệp WAV, WebM, OGG, MP3 hoặc MP4 hợp lệ.',
+  AUDIO_SILENT:
+    'Bản thu âm không có tín hiệu âm thanh (im lặng). Vui lòng kiểm tra micro và thu lại.',
+  AUDIO_DURATION_EXCEEDED: 'Thời lượng bản thu âm vượt quá giới hạn cho phép (tối đa 180 giây).',
+  PAYLOAD_TOO_LARGE: 'Dung lượng tệp âm thanh vượt quá giới hạn tối đa cho phép (5MB).',
+  UNSUPPORTED_MEDIA_TYPE: 'Yêu cầu tải lên tệp âm thanh cần định dạng multipart/form-data.',
 };
 
 export function errorCode(error: unknown) {

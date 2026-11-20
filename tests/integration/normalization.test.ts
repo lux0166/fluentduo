@@ -6,7 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { test } from 'node:test';
 import { Client, DatabaseError } from 'pg';
 import { migrate } from '../../database/migration-runner';
-import { expectedPublicTables } from '../helpers/schema';
+import { expectedPostV5MigrationFiles, expectedPublicTables } from '../helpers/schema';
 
 const sqlCode = (code: string) => (error: unknown) =>
   error instanceof DatabaseError && error.code === code;
@@ -167,7 +167,15 @@ async function snapshot(db: Client, normalized: boolean) {
   for (const [oldName, view, key] of pairs)
     result[oldName] = (
       await db.query(
-        `SELECT to_jsonb(t)${normalized && oldName === 'submissions' ? " - 'attempt_no' - 'revision_request_id' - 'revision_instructions' - 'revision_due_at'" : ''} AS row FROM ${normalized ? view : oldName} t ORDER BY ${key}`,
+        `SELECT to_jsonb(t)${
+          normalized && oldName === 'submissions'
+            ? " - 'attempt_no' - 'revision_request_id' - 'revision_instructions' - 'revision_due_at'"
+            : normalized && oldName === 'lessons'
+              ? " - 'lesson_kind' - 'rescheduled_from_id' - 'reschedule_count' - 'series_id'"
+              : normalized && oldName === 'assignments'
+                ? " - 'focus_skill'"
+                : ''
+        } AS row FROM ${normalized ? view : oldName} t ORDER BY ${key}`,
       )
     ).rows;
   return result;
@@ -273,15 +281,7 @@ test('v5 to 3NF upgrade is lossless, rolls back bad legacy data and enforces nor
       5,
     );
     await db.query('UPDATE credit_entries SET available_delta=5 WHERE id=$1', [ids.grant]);
-    assert.deepEqual(await migrate(target.href), [
-      '0006_normalize_business_facts.sql',
-      '0007_learning_extensions.sql',
-      '0008_admissions.sql',
-      '0009_guard_credit_settlement.sql',
-      '0010_idempotency_retention.sql',
-      '0011_goal_evidence.sql',
-      '0012_learning_cycles.sql',
-    ]);
+    assert.deepEqual(await migrate(target.href), expectedPostV5MigrationFiles);
     assert.deepEqual(
       await snapshot(db, true),
       before,

@@ -105,7 +105,7 @@ export class UserRepository {
   ): Promise<SafeUser[]> {
     return (
       await this.db.query<SafeUser>(
-        `SELECT ${SAFE_COLUMNS.replace('u.created_at', 'u.created_at::text AS created_at')},${ROLES_COLUMN} FROM users u
+        `SELECT ${SAFE_COLUMNS.replace('u.created_at', `to_char(u.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at`)},${ROLES_COLUMN} FROM users u
       WHERE ($1::text IS NULL OR EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role=$1))
       AND ($2::text IS NULL OR u.status=$2)
       AND ($3::timestamptz IS NULL OR (u.created_at,u.id)<($3::timestamptz,$4::uuid))

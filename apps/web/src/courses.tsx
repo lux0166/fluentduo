@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { IconPlus } from '@tabler/icons-react';
 import { request, useAction, useLoad } from './api';
 import type { Input, Output } from './api';
-import { errorCode, errorMessage } from './copy';
+import { errorCode, errorMessage, onboardingPolicies } from './copy';
 import { focusField, serverFields, uncertainWrite, vnd } from './setup-forms';
 import { Empty, Field, Heading, LoadState, Modal, Notice } from './ui';
 import './setup.css';
@@ -16,7 +16,13 @@ const fieldCopy = {
 };
 
 function CourseForm({ close, saved }: { close: () => void; saved: () => void }) {
-  const [values, setValues] = useState({ code: '', title: '', package_units: '', price_vnd: '' });
+  const [values, setValues] = useState({
+    code: '',
+    title: '',
+    package_units: '',
+    price_vnd: '',
+    onboarding_policy: 'flexible' as Course['onboarding_policy'],
+  });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const action = useAction();
   return (
@@ -44,6 +50,7 @@ function CourseForm({ close, saved }: { close: () => void; saved: () => void }) 
             title: values.title.trim(),
             package_units: units,
             price_vnd: price,
+            onboarding_policy: values.onboarding_policy,
           };
           void action.run(
             async () => {
@@ -112,6 +119,27 @@ function CourseForm({ close, saved }: { close: () => void; saved: () => void }) 
             />
           </Field>
         ))}
+        <Field
+          id="course-onboarding_policy"
+          label="Chính sách đầu vào"
+          help="Áp dụng mặc định khi tạo hồ sơ học từ khóa học này."
+        >
+          <select
+            id="course-onboarding_policy"
+            value={values.onboarding_policy}
+            onChange={(event) =>
+              setValues({
+                ...values,
+                onboarding_policy: event.target.value as Course['onboarding_policy'],
+              })
+            }
+            disabled={action.busy}
+            aria-describedby="course-onboarding_policy-help"
+          >
+            <option value="flexible">{onboardingPolicies.flexible}</option>
+            <option value="diagnostic_required">{onboardingPolicies.diagnostic_required}</option>
+          </select>
+        </Field>
         {action.error && <Notice error>{action.error}</Notice>}
         <div className="form-actions">
           <button type="button" className="button secondary" disabled={action.busy} onClick={close}>
@@ -126,11 +154,106 @@ function CourseForm({ close, saved }: { close: () => void; saved: () => void }) 
   );
 }
 
+function CourseEditForm({
+  course,
+  close,
+  saved,
+}: {
+  course: Course;
+  close: () => void;
+  saved: () => void;
+}) {
+  const [policy, setPolicy] = useState<Course['onboarding_policy']>(course.onboarding_policy);
+  const [active, setActive] = useState(course.active);
+  const [reason, setReason] = useState('');
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const action = useAction();
+  return (
+    <Modal
+      title="Cập nhật khóa học"
+      close={close}
+      busy={action.busy}
+      initialFocusId="course-edit-policy"
+    >
+      <p className="muted">
+        {course.code} · {course.title}. Thay đổi chính sách đầu vào chỉ áp dụng cho hồ sơ mới tạo từ
+        khóa học này.
+      </p>
+      <form
+        noValidate
+        onSubmit={(event) => {
+          event.preventDefault();
+          const invalid: Record<string, string> = {};
+          if (policy === course.onboarding_policy && active === course.active)
+            invalid.onboarding_policy = 'Chọn chính sách đầu vào hoặc trạng thái khác hiện tại.';
+          if (!reason.trim() || reason.trim().length > 1000)
+            invalid.reason = 'Nhập lý do thay đổi từ 1 đến 1.000 ký tự.';
+          setErrors(invalid);
+          if (Object.keys(invalid).length) return;
+          const body: Input<'/api/v1/courses/{id}', 'patch'> = {
+            version: course.version,
+            reason: reason.trim(),
+            ...(policy !== course.onboarding_policy ? { onboarding_policy: policy } : {}),
+            ...(active !== course.active ? { active } : {}),
+          };
+          void action.run(async () => {
+            await request('/courses/' + course.id, { method: 'PATCH', body });
+            saved();
+          });
+        }}
+      >
+        <Field id="course-edit-policy" label="Chính sách đầu vào" error={errors.onboarding_policy}>
+          <select
+            id="course-edit-policy"
+            value={policy}
+            onChange={(event) => setPolicy(event.target.value as Course['onboarding_policy'])}
+            disabled={action.busy}
+          >
+            <option value="flexible">{onboardingPolicies.flexible}</option>
+            <option value="diagnostic_required">{onboardingPolicies.diagnostic_required}</option>
+          </select>
+        </Field>
+        <Field id="course-edit-active" label="Trạng thái khóa học">
+          <select
+            id="course-edit-active"
+            value={active ? 'active' : 'inactive'}
+            onChange={(event) => setActive(event.target.value === 'active')}
+            disabled={action.busy}
+          >
+            <option value="active">Đang áp dụng</option>
+            <option value="inactive">Ngừng áp dụng</option>
+          </select>
+        </Field>
+        <Field id="course-edit-reason" label="Lý do thay đổi" error={errors.reason}>
+          <textarea
+            id="course-edit-reason"
+            rows={3}
+            maxLength={1000}
+            value={reason}
+            onChange={(event) => setReason(event.target.value)}
+            disabled={action.busy}
+          />
+        </Field>
+        {action.error && <Notice error>{action.error}</Notice>}
+        <div className="form-actions">
+          <button type="button" className="button secondary" disabled={action.busy} onClick={close}>
+            Đóng
+          </button>
+          <button className="button primary" disabled={action.busy}>
+            {action.busy ? 'Đang lưu…' : 'Lưu khóa học'}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
 export function Courses() {
   const [status, setStatus] = useState('active');
   const [cursors, setCursors] = useState<(string | undefined)[]>([undefined]);
   const cursor = cursors.at(-1);
   const [creating, setCreating] = useState(false),
+    [editing, setEditing] = useState<Course>(),
     [message, setMessage] = useState('');
   const { result, reload } = useLoad(`courses:${status}:${cursor ?? ''}`, (signal) => {
     const query = new URLSearchParams({ limit: '20' });
@@ -202,6 +325,10 @@ export function Courses() {
                       <dd>{vnd.format(course.price_vnd)}</dd>
                     </div>
                     <div>
+                      <dt>Đầu vào</dt>
+                      <dd>{onboardingPolicies[course.onboarding_policy]}</dd>
+                    </div>
+                    <div>
                       <dt>Trạng thái</dt>
                       <dd>
                         <span className={'pill' + (course.active ? ' positive' : '')}>
@@ -210,6 +337,18 @@ export function Courses() {
                       </dd>
                     </div>
                   </dl>
+                  <div>
+                    <button
+                      type="button"
+                      className="button secondary"
+                      onClick={() => {
+                        setMessage('');
+                        setEditing(course);
+                      }}
+                    >
+                      Cập nhật khóa học
+                    </button>
+                  </div>
                 </article>
               ))
             )}
@@ -241,6 +380,17 @@ export function Courses() {
             setStatus('active');
             setCursors([undefined]);
             setMessage('Đã tạo khóa học. Bạn có thể chọn khóa học này khi tạo hồ sơ học.');
+            reload();
+          }}
+        />
+      )}
+      {editing && (
+        <CourseEditForm
+          course={editing}
+          close={() => setEditing(undefined)}
+          saved={() => {
+            setEditing(undefined);
+            setMessage('Đã cập nhật khóa học.');
             reload();
           }}
         />

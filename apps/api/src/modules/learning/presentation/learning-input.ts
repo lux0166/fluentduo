@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { httpsPublicUrl, id, instant, pageInput, text, version } from '../../../bootstrap/input';
-import { CURRENT_RUBRIC, SKILLS } from '../domain/learning-policy';
+import { CURRENT_RUBRIC, ERROR_CATEGORIES, SKILLS } from '../domain/learning-policy';
+import { goalRequirementOutput } from './rubric.contract';
 
 const score = z.number().min(0).max(100).multipleOf(0.01);
 const scores = z
@@ -10,11 +11,44 @@ const scores = z
       .strict(),
   )
   .max(4);
+export const errorItemInput = z
+  .object({
+    category: z.enum(ERROR_CATEGORIES),
+    learner_expression: text(1000),
+    corrected_expression: text(1000),
+    explanation: z.string().trim().max(2000).default(''),
+  })
+  .strict();
+export const takeawayInput = z
+  .object({
+    phrase: text(1000),
+    usage_note: z.string().trim().max(2000).default(''),
+  })
+  .strict();
+export const agendaInput = z
+  .object({
+    focus_prompt: z.string().trim().max(2000).optional(),
+    warmup_tasks: z.string().trim().max(2000).optional(),
+    student_questions: z.string().trim().max(2000).optional(),
+    version: z.number().int().min(0).max(2147483647),
+  })
+  .strict();
+const criterionScoreInput = z
+  .object({
+    criterion_id: id,
+    score,
+    rationale: z.string().trim().max(2000).default(''),
+  })
+  .strict();
+const criterionScores = z.array(criterionScoreInput).max(64).optional();
+export const ACTIVE_RUBRICS = ['internal-v1', 'general-comm-v1', 'ielts-academic-v1'] as const;
 export const noteInput = z
   .object({
     summary: text(5000),
     strengths: z.string().trim().max(5000).default(''),
     improvements: z.string().trim().max(5000).default(''),
+    error_items: z.array(errorItemInput).max(20).default([]),
+    takeaways: z.array(takeawayInput).max(20).default([]),
     version: z.number().int().min(0).max(2147483647),
   })
   .strict();
@@ -22,16 +56,27 @@ export const assessmentInput = z
   .object({
     enrollment_id: id,
     lesson_id: id.optional(),
-    rubric_version: z.literal(CURRENT_RUBRIC),
-    scores,
+    rubric_version: z.enum(ACTIVE_RUBRICS),
+    scores: scores.default([]),
+    criterion_scores: criterionScores,
     comment: z.string().trim().max(5000).default(''),
   })
   .strict();
 export const assessmentEdit = z
-  .object({ scores, comment: z.string().trim().max(5000).default(''), version })
+  .object({
+    scores: scores.default([]),
+    criterion_scores: criterionScores,
+    comment: z.string().trim().max(5000).default(''),
+    version,
+  })
   .strict();
 export const correctionInput = z
-  .object({ reason: text(2000), scores, comment: z.string().trim().max(5000).default('') })
+  .object({
+    reason: text(2000),
+    scores: scores.default([]),
+    criterion_scores: criterionScores,
+    comment: z.string().trim().max(5000).default(''),
+  })
   .strict();
 export const publicationInput = z.object({ version }).strict();
 const planItem = z
@@ -41,6 +86,13 @@ const planItem = z
     source_item_id: id.nullable().optional(),
     target_score: score.nullable().default(null),
     target_date: z.iso.date().nullable().default(null),
+    goal_requirement: goalRequirementOutput
+      .extend({
+        required_attainment: z.enum(['with_support', 'independent']).default('independent'),
+      })
+      .strict()
+      .nullable()
+      .optional(),
   })
   .strict();
 export const planInput = z
@@ -59,6 +111,7 @@ export const assignmentInput = z
   .object({
     enrollment_id: id,
     lesson_id: id.optional(),
+    focus_skill: z.enum(SKILLS).nullable().optional(),
     title: text(250),
     instructions: text(10000),
     due_at: instant,
@@ -81,8 +134,11 @@ export const enrollmentQuery = z
   .strict();
 export const planQuery = pageInput.extend({ status: z.string().max(30).optional() }).strict();
 export const progressQuery = z
-  .object({ rubric_version: z.literal(CURRENT_RUBRIC).default(CURRENT_RUBRIC) })
+  .object({ rubric_version: z.string().trim().min(1).max(64).default(CURRENT_RUBRIC) })
   .strict();
+export type AgendaInput = z.infer<typeof agendaInput>;
+export type ErrorItemInput = z.infer<typeof errorItemInput>;
+export type TakeawayInput = z.infer<typeof takeawayInput>;
 export type NoteInput = z.infer<typeof noteInput>;
 export type AssessmentInput = z.infer<typeof assessmentInput>;
 export type AssessmentEdit = z.infer<typeof assessmentEdit>;

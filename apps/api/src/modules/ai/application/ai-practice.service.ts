@@ -1,0 +1,1588 @@
+import { randomUUID } from 'node:crypto';
+import { Inject, Injectable } from '@nestjs/common';
+import type { Actor } from '../../../shared/authorization/actor';
+import { requireRole } from '../../../shared/authorization/actor';
+import { Clock } from '../../../shared/clock/clock';
+import { AppConfig } from '../../../shared/config/app-config';
+import { Database } from '../../../shared/database/database';
+import type { SqlClient } from '../../../shared/database/database';
+import { Pagination } from '../../../shared/database/pagination';
+import { AppError, required } from '../../../shared/errors/app-error';
+import { Idempotency } from '../../../shared/idempotency/idempotency';
+import { appendAudit } from '../../audit/audit.public';
+import type { RubricCriterion, RubricMetadata } from '../../learning/learning.public';
+import type { WritingTaskType } from '../ai.dto';
+import type {
+  CreatePracticeAttemptInput,
+  CreatePracticeSessionInput,
+  ListeningAudioSynthesisView,
+  ListPracticeSessionsQuery,
+  ListReviewCardsQuery,
+  PracticeAttemptSubmitView,
+  PracticeAttemptView,
+  PracticeRecommendationsView,
+  PracticeSessionListView,
+  PracticeSessionView,
+  ReviewCardDecisionInput,
+  ReviewCardDecisionView,
+  ReviewCardListView,
+  ReviewCardView,
+  SpeakingPartKind,
+} from '../ai-practice.dto';
+import { listeningPromptStoredSchema } from '../ai-practice.dto';
+import { scrubSensitiveText } from '../domain/context-sanitizer';
+import {
+  buildRecommendationsList,
+  computeLeitnerReviewTransition,
+  computePracticeContextHash,
+  computeWeakestSkills,
+  maskPromptPayloadForLearner,
+  PRACTICE_PROMPT_VERSION,
+  resolveAnalyticRubricVersion,
+  resolvePracticeAccess,
+  sanitizeEssayText,
+  scoreListeningAttempt,
+  scoreReadingAttempt,
+  validateAudioAttemptPayload,
+} from '../domain/practice-policy';
+import type { PracticeGenerationContext } from '../domain/practice-policy';
+import { AiProviderException, AiProviderRegistry } from '../infrastructure/ai-provider';
+import { AiPracticeRepository } from '../infrastructure/ai-practice.repository';
+import type {
+  PracticeAttemptRow,
+  PracticeSessionRow,
+  ReviewCardRow,
+} from '../infrastructure/ai-practice.repository';
+import { AiPracticeWorkerService } from './ai-practice-worker.service';
+
+const VN_DATE_FORMAT = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Ho_Chi_Minh',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+
+function startOfVnDayIso(now: Date): string {
+  const day = VN_DATE_FORMAT.format(now);
+  return new Date(`${day}T00:00:00+07:00`).toISOString();
+}
+
+function mapAttemptRow(row: PracticeAttemptRow): PracticeAttemptView {
+  return {
+    id: row.id,
+    session_id: row.session_id,
+    attempt_number: row.attempt_number,
+    submission_payload: row.submission_payload,
+    transcript_text: row.transcript_text,
+    ai_feedback_payload: row.ai_feedback_payload,
+    rubric_version: row.rubric_version,
+    criteria_evaluated: row.criteria_evaluated,
+    criteria_omitted: row.criteria_omitted,
+    overall_band_estimate: row.overall_band_estimate,
+    grading_mode: row.grading_mode,
+    status: row.status,
+    provider_name: row.provider_name,
+    model_name: row.model_name,
+    error_code: row.error_code,
+    created_at: row.created_at,
+    completed_at: row.completed_at,
+  };
+}
+
+function mapReviewCardRow(row: ReviewCardRow, nowMs: number): ReviewCardView {
+  return {
+    id: row.id,
+    enrollment_id: row.enrollment_id,
+    student_id: row.student_id,
+    source_type: row.source_type,
+    source_id: row.source_id,
+    skill: row.skill,
+    category: row.category,
+    prompt_front: row.prompt_front,
+    answer_back: row.answer_back,
+    example_sentence: row.example_sentence,
+    leitner_box: row.leitner_box,
+    due_at: row.due_at,
+    last_reviewed_at: row.last_reviewed_at,
+    repetitions: row.repetitions,
+    lapses: row.lapses,
+    status: row.status,
+    is_due: row.status === 'active' && Date.parse(row.due_at) <= nowMs,
+    created_at: row.created_at,
+    updated_at: row.updated_at,
+  };
+}
+
+function resolveWritingTaskCode(promptPayload: unknown): WritingTaskType | null {
+  if (typeof promptPayload !== 'object' || promptPayload === null) return null;
+  const raw = Reflect.get(promptPayload, 'writing_task_type');
+  if (raw === 'general_writing' || raw === 'ielts_writing_task1' || raw === 'ielts_writing_task2') {
+    return raw;
+  }
+  const ctx = Reflect.get(promptPayload, '_context');
+  if (typeof ctx === 'object' && ctx !== null) {
+    const ctxType = Reflect.get(ctx, 'writing_task_type');
+    if (
+      ctxType === 'general_writing' ||
+      ctxType === 'ielts_writing_task1' ||
+      ctxType === 'ielts_writing_task2'
+    ) {
+      return ctxType;
+    }
+  }
+  return null;
+}
+
+@Injectable()
+export class AiPracticeService {
+  constructor(
+    @Inject(Database) private readonly db: Database,
+    @Inject(AppConfig) private readonly config: AppConfig,
+    @Inject(Clock) private readonly clock: Clock,
+    @Inject(Pagination) private readonly pagination: Pagination,
+    @Inject(Idempotency) private readonly idem: Idempotency,
+    @Inject(AiPracticeRepository) private readonly repo: AiPracticeRepository,
+    @Inject(AiProviderRegistry) private readonly providers: AiProviderRegistry,
+    @Inject(AiPracticeWorkerService) private readonly worker: AiPracticeWorkerService,
+  ) {}
+
+  private async assertEnrollmentAiConsent(
+    sql: SqlClient,
+    enrollmentId: string,
+    lockMode: 'none' | 'share' = 'share',
+  ): Promise<void> {
+    const consent = await this.repo.findAiConsent(sql, enrollmentId, lockMode);
+    const allowed = consent ? consent.allowed : this.config.env.AI_CONSENT_DEFAULT === 'allowed';
+    if (!allowed) {
+      throw new AppError(409, 'AI_CONSENT_REQUIRED');
+    }
+  }
+
+  private toSessionView(
+    row: PracticeSessionRow,
+    attempts: readonly PracticeAttemptRow[],
+    rubric: RubricMetadata,
+    criteria: readonly RubricCriterion[],
+  ): PracticeSessionView {
+    const hasSucceededAttempt = attempts.some((a) => a.status === 'succeeded');
+    return {
+      id: row.id,
+      enrollment_id: row.enrollment_id,
+      student_id: row.student_id,
+      skill: row.skill,
+      mode: row.mode,
+      rubric_version: row.rubric_version,
+      resolved_rubric: rubric,
+      rubric_criteria: [...criteria],
+      topic_title: row.topic_title,
+      focus_goal_id: row.focus_goal_id,
+      source_lesson_error_id: row.source_lesson_error_id,
+      source_takeaway_id: row.source_takeaway_id,
+      difficulty_band: row.difficulty_band,
+      prompt_payload: maskPromptPayloadForLearner(
+        row.prompt_payload,
+        row.status,
+        hasSucceededAttempt,
+      ),
+      status: row.status,
+      provider_name: row.provider_name,
+      model_name: row.model_name,
+      prompt_version: row.prompt_version,
+      source_context_hash: row.source_context_hash,
+      error_code: row.error_code,
+      version: row.version,
+      created_at: row.created_at,
+      expires_at: row.expires_at,
+      attempts: attempts.map(mapAttemptRow),
+    };
+  }
+
+  private async loadSessionView(
+    sql: SqlClient,
+    row: PracticeSessionRow,
+  ): Promise<PracticeSessionView> {
+    const attemptsMap = await this.repo.listAttemptsForSessions(sql, [row.id]);
+    const rubric = required(await this.repo.findRubricMetadata(sql, row.rubric_version));
+    const taskCode = row.skill === 'writing' ? resolveWritingTaskCode(row.prompt_payload) : null;
+    const criteria = await this.repo.listRubricCriteria(
+      sql,
+      row.rubric_version,
+      row.skill,
+      taskCode,
+    );
+    return this.toSessionView(row, attemptsMap.get(row.id) ?? [], rubric, criteria);
+  }
+
+  async getRecommendations(
+    actor: Actor,
+    enrollmentId: string,
+  ): Promise<PracticeRecommendationsView> {
+    requireRole(actor, 'student');
+    return this.db.transaction(async (tx) => {
+      await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+      const enrollment = await this.repo.findEnrollment(tx, enrollmentId);
+      if (!enrollment || enrollment.student_id !== actor.id) {
+        throw new AppError(404, 'NOT_FOUND');
+      }
+
+      const now = this.clock.now();
+      const practiceAccess = resolvePracticeAccess(enrollment.status, enrollment.onboarding_status);
+      const assessmentContext = await this.repo.findLatestAssessmentContext(tx, enrollmentId);
+      const planSummary = await this.repo.findPublishedPlanSummary(tx, enrollmentId);
+      const errorSignals = await this.repo.findLessonErrorSignals(tx, enrollmentId);
+
+      const rubricVersion = resolveAnalyticRubricVersion({
+        latestAssessmentRubric: assessmentContext.rubric_version,
+        courseTitle: enrollment.course_title_snapshot,
+        courseCode: enrollment.course_code,
+        targetDescription: enrollment.target_description,
+        planGoal: planSummary?.goal ?? null,
+      });
+      const resolvedRubric = required(await this.repo.findRubricMetadata(tx, rubricVersion));
+
+      const weakestSkills = computeWeakestSkills({
+        enrollmentStatus: enrollment.status,
+        onboardingStatus: enrollment.onboarding_status,
+        latestAssessmentScores: assessmentContext.scores,
+        incompletePlanSkills: planSummary?.incomplete_items ?? [],
+        lessonErrorCountBySkill: errorSignals.errorCountBySkill,
+      });
+
+      const dueReviewCount = await this.repo.countDueReviewCards(
+        tx,
+        enrollmentId,
+        actor.id,
+        now.toISOString(),
+      );
+      const dailyUsed = await this.repo.countStudentSessionsSince(
+        tx,
+        actor.id,
+        startOfVnDayIso(now),
+      );
+      const aiEnabled = this.providers.isEnabled();
+      const consent = await this.repo.findAiConsent(tx, enrollmentId);
+      const aiConsentAllowed = consent
+        ? consent.allowed
+        : this.config.env.AI_CONSENT_DEFAULT === 'allowed';
+      const aiConsentVersion = consent ? consent.version : 0;
+
+      const recommendations = buildRecommendationsList({
+        aiEnabled,
+        aiConsentAllowed,
+        practiceAccess,
+        rubricVersion,
+        weakestSkills,
+        incompleteGoals: planSummary?.incomplete_items ?? [],
+        latestError: errorSignals.latestError,
+        latestTakeaway: errorSignals.latestTakeaway,
+      });
+
+      return {
+        enrollment_id: enrollment.id,
+        ai_enabled: aiEnabled,
+        ai_consent_allowed: aiConsentAllowed,
+        ai_consent_version: aiConsentVersion,
+        execution_mode: aiEnabled ? this.config.env.AI_EXECUTION_MODE : 'disabled',
+        audio_mode: this.config.env.AI_AUDIO_MODE,
+        onboarding_status: enrollment.onboarding_status,
+        practice_access: practiceAccess,
+        resolved_rubric: resolvedRubric,
+        weakest_skills: weakestSkills,
+        due_review_count: dueReviewCount,
+        daily_limit: this.config.env.AI_LEARNER_DAILY_LIMIT,
+        daily_used: dailyUsed,
+        recommendations,
+      };
+    });
+  }
+
+  async createSession(
+    actor: Actor,
+    input: CreatePracticeSessionInput,
+    idempotencyKey: unknown,
+  ): Promise<{ status: number; body: PracticeSessionView }> {
+    requireRole(actor, 'student');
+    if (!this.providers.isEnabled()) {
+      throw new AppError(503, 'AI_DISABLED');
+    }
+
+    let sessionIdToEnqueue: string | null = null;
+
+    const result = await this.idem.execute(
+      actor,
+      'POST /ai-practice/sessions',
+      idempotencyKey,
+      input,
+      async (tx) => {
+        const enrollment = await this.repo.findEnrollment(tx, input.enrollment_id, 'update');
+        if (!enrollment || enrollment.student_id !== actor.id) {
+          throw new AppError(404, 'NOT_FOUND');
+        }
+        if (enrollment.status === 'closed') {
+          throw new AppError(409, 'ENROLLMENT_CLOSED');
+        }
+        if (enrollment.status !== 'active') {
+          throw new AppError(409, 'INVALID_STATE');
+        }
+        await this.assertEnrollmentAiConsent(tx, enrollment.id, 'share');
+
+        if (
+          (enrollment.onboarding_status === 'awaiting_diagnostic' ||
+            enrollment.onboarding_status === 'awaiting_plan') &&
+          input.mode !== 'diagnostic_warmup'
+        ) {
+          throw new AppError(409, 'ONBOARDING_REQUIRED');
+        }
+
+        let focusGoal: {
+          id: string;
+          skill: 'listening' | 'speaking' | 'reading' | 'writing';
+          objective: string;
+        } | null = null;
+        if (input.focus_goal_id) {
+          const foundGoal = await this.repo.findGoalItemInEnrollment(
+            tx,
+            enrollment.id,
+            input.focus_goal_id,
+          );
+          if (!foundGoal) {
+            throw new AppError(404, 'NOT_FOUND');
+          }
+          if (foundGoal.plan_status !== 'published') {
+            throw new AppError(422, 'GOAL_NOT_CURRENT');
+          }
+          focusGoal = {
+            id: foundGoal.id,
+            skill: foundGoal.skill,
+            objective: foundGoal.objective,
+          };
+        }
+
+        let lessonError: {
+          id: string;
+          category: string;
+          learner_expression: string;
+          corrected_expression: string;
+          explanation: string;
+        } | null = null;
+        if (input.source_lesson_error_id) {
+          lessonError = await this.repo.findLessonErrorInEnrollment(
+            tx,
+            enrollment.id,
+            input.source_lesson_error_id,
+          );
+          if (!lessonError) {
+            throw new AppError(404, 'NOT_FOUND');
+          }
+        }
+
+        let takeaway: { id: string; phrase: string; usage_note: string } | null = null;
+        if (input.source_takeaway_id) {
+          takeaway = await this.repo.findTakeawayInEnrollment(
+            tx,
+            enrollment.id,
+            input.source_takeaway_id,
+          );
+          if (!takeaway) {
+            throw new AppError(404, 'NOT_FOUND');
+          }
+        }
+
+        const assessmentContext = await this.repo.findLatestAssessmentContext(tx, enrollment.id);
+        const planSummary = await this.repo.findPublishedPlanSummary(tx, enrollment.id);
+
+        if (input.mode === 'goal_rehearsal' && !focusGoal && planSummary) {
+          const matching =
+            planSummary.incomplete_items.find((item) => item.skill === input.skill) ??
+            planSummary.incomplete_items[0] ??
+            null;
+          if (matching) {
+            focusGoal = {
+              id: matching.id,
+              skill: matching.skill,
+              objective: matching.objective,
+            };
+          }
+        }
+
+        if (input.mode === 'error_drill' && !lessonError && !takeaway) {
+          const signals = await this.repo.findLessonErrorSignals(tx, enrollment.id);
+          lessonError = signals.latestError;
+          takeaway = signals.latestTakeaway;
+        }
+
+        const rubricVersion = resolveAnalyticRubricVersion({
+          latestAssessmentRubric: assessmentContext.rubric_version,
+          courseTitle: enrollment.course_title_snapshot,
+          courseCode: enrollment.course_code,
+          targetDescription: enrollment.target_description,
+          planGoal: planSummary?.goal ?? null,
+        });
+        const rubric = required(await this.repo.findRubricMetadata(tx, rubricVersion));
+
+        const writingTaskType: WritingTaskType | null =
+          input.skill === 'writing'
+            ? (input.writing_task_type ??
+              (rubricVersion === 'ielts-academic-v1' ? 'ielts_writing_task2' : 'general_writing'))
+            : null;
+
+        const speakingPartKind: SpeakingPartKind | null =
+          input.skill === 'speaking'
+            ? (input.speaking_part_kind ??
+              (input.mode === 'diagnostic_warmup'
+                ? 'part1_interview'
+                : rubricVersion === 'ielts-academic-v1'
+                  ? 'part2_cue_card'
+                  : 'roleplay_scenario'))
+            : null;
+
+        if (
+          input.skill === 'writing' &&
+          rubricVersion === 'general-comm-v1' &&
+          writingTaskType !== 'general_writing'
+        ) {
+          throw new AppError(422, 'INVALID_RUBRIC_TASK_COMBINATION');
+        }
+        if (
+          input.skill === 'writing' &&
+          rubricVersion === 'ielts-academic-v1' &&
+          writingTaskType === 'general_writing'
+        ) {
+          throw new AppError(422, 'INVALID_RUBRIC_TASK_COMBINATION');
+        }
+
+        const criteria = await this.repo.listRubricCriteria(
+          tx,
+          rubricVersion,
+          input.skill,
+          writingTaskType,
+        );
+
+        await this.repo.lockStudentQuotaScope(tx, actor.id);
+        const now = this.clock.now();
+        const usedToday = await this.repo.countStudentSessionsSince(
+          tx,
+          actor.id,
+          startOfVnDayIso(now),
+        );
+        if (usedToday >= this.config.env.AI_LEARNER_DAILY_LIMIT) {
+          throw new AppError(429, 'RATE_LIMITED');
+        }
+
+        const difficultyBand =
+          input.difficulty_band ?? (input.mode === 'diagnostic_warmup' ? 'foundation' : 'core');
+
+        const sanitizedTopicHint = input.topic_hint
+          ? scrubSensitiveText(input.topic_hint).trim().slice(0, 200)
+          : null;
+
+        const context: PracticeGenerationContext = {
+          schema_version: 1,
+          enrollment_id: enrollment.id,
+          skill: input.skill,
+          mode: input.mode,
+          difficulty_band: difficultyBand,
+          rubric_version: rubric.version,
+          rubric_meta: {
+            title: rubric.title,
+            program: rubric.program,
+            scale_min: rubric.scale_min,
+            scale_max: rubric.scale_max,
+            step: rubric.step,
+            unit_label: rubric.unit_label,
+            aggregation_rule: rubric.aggregation_rule,
+          },
+          rubric_criteria: criteria.map((c) => ({
+            criterion_code: c.criterion_code,
+            title: c.title,
+            description: scrubSensitiveText(c.description).slice(0, 500),
+          })),
+          writing_task_type: writingTaskType,
+          speaking_part_kind: speakingPartKind,
+          course_title: scrubSensitiveText(enrollment.course_title_snapshot).slice(0, 200),
+          target_description:
+            input.mode === 'diagnostic_warmup'
+              ? ''
+              : scrubSensitiveText(enrollment.target_description).slice(0, 500),
+          topic_hint: sanitizedTopicHint,
+          focus_goal:
+            input.mode === 'diagnostic_warmup' || !focusGoal
+              ? null
+              : {
+                  id: focusGoal.id,
+                  skill: focusGoal.skill,
+                  objective: scrubSensitiveText(focusGoal.objective).slice(0, 500),
+                },
+          lesson_error:
+            input.mode === 'diagnostic_warmup' || !lessonError
+              ? null
+              : {
+                  id: lessonError.id,
+                  category: lessonError.category,
+                  learner_expression: scrubSensitiveText(lessonError.learner_expression).slice(
+                    0,
+                    500,
+                  ),
+                  corrected_expression: scrubSensitiveText(lessonError.corrected_expression).slice(
+                    0,
+                    500,
+                  ),
+                  explanation: scrubSensitiveText(lessonError.explanation).slice(0, 500),
+                },
+          takeaway:
+            input.mode === 'diagnostic_warmup' || !takeaway
+              ? null
+              : {
+                  id: takeaway.id,
+                  phrase: scrubSensitiveText(takeaway.phrase).slice(0, 500),
+                  usage_note: scrubSensitiveText(takeaway.usage_note).slice(0, 500),
+                },
+        };
+
+        const contextHash = computePracticeContextHash(context);
+        const adapter = this.providers.resolveAdapter();
+        const providerName = adapter?.provider ?? this.config.env.AI_PROVIDER;
+        const modelName = adapter?.model ?? this.config.env.AI_MODEL;
+
+        const defaultSkillTitle: Record<typeof input.skill, string> = {
+          reading:
+            input.mode === 'diagnostic_warmup'
+              ? 'Khởi động Đọc hiểu tổng quát'
+              : 'Luyện Đọc hiểu AI',
+          writing:
+            input.mode === 'diagnostic_warmup' ? 'Khởi động Viết diễn đạt ngắn' : 'Luyện Viết AI',
+          listening:
+            input.mode === 'diagnostic_warmup'
+              ? 'Khởi động Nghe hiểu hội thoại'
+              : 'Luyện Nghe hiểu AI',
+          speaking:
+            input.mode === 'diagnostic_warmup'
+              ? 'Khởi động Nói phản xạ theo chủ đề'
+              : 'Luyện Nói AI',
+        };
+
+        const provisionalTopic =
+          (sanitizedTopicHint && sanitizedTopicHint.length > 0
+            ? sanitizedTopicHint
+            : input.mode !== 'diagnostic_warmup' && focusGoal?.objective
+              ? scrubSensitiveText(focusGoal.objective).slice(0, 200)
+              : defaultSkillTitle[input.skill]) || 'Tự luyện AI';
+
+        const sessionId = randomUUID();
+        const inserted = await this.repo.insertSession(tx, {
+          id: sessionId,
+          enrollment_id: enrollment.id,
+          student_id: actor.id,
+          skill: input.skill,
+          mode: input.mode,
+          rubric_version: rubric.version,
+          topic_title: provisionalTopic.slice(0, 200),
+          focus_goal_id: focusGoal?.id ?? null,
+          source_lesson_error_id: lessonError?.id ?? null,
+          source_takeaway_id: takeaway?.id ?? null,
+          difficulty_band: difficultyBand,
+          prompt_payload: { _context: context },
+          provider_name: providerName,
+          model_name: modelName,
+          prompt_version: PRACTICE_PROMPT_VERSION,
+          source_context_hash: contextHash,
+          created_at: now,
+          expires_at: new Date(now.getTime() + 7 * 86_400_000),
+        });
+
+        await appendAudit(
+          tx,
+          actor,
+          'ai_practice_session.created',
+          'ai_practice_session',
+          sessionId,
+          {
+            mode: input.mode,
+            focus_skill: input.skill,
+            rubric_version: rubric.version,
+            difficulty_band: difficultyBand,
+          },
+        );
+
+        sessionIdToEnqueue = sessionId;
+        const view = this.toSessionView(inserted, [], rubric, criteria);
+        return { status: 201, body: view };
+      },
+      async (tx) => {
+        requireRole(actor, 'student');
+        const enrollment = await this.repo.findEnrollment(tx, input.enrollment_id);
+        if (!enrollment || enrollment.student_id !== actor.id) {
+          throw new AppError(404, 'NOT_FOUND');
+        }
+      },
+    );
+
+    if (sessionIdToEnqueue) {
+      this.worker.enqueueSession(sessionIdToEnqueue);
+    }
+
+    return {
+      status: result.status,
+      body: result.body as PracticeSessionView,
+    };
+  }
+
+  async listSessions(
+    actor: Actor,
+    query: ListPracticeSessionsQuery,
+  ): Promise<PracticeSessionListView> {
+    requireRole(actor, 'student');
+    return this.db.transaction(async (tx) => {
+      await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+
+      if (query.enrollment_id) {
+        const enrollment = await this.repo.findEnrollment(tx, query.enrollment_id);
+        if (!enrollment || enrollment.student_id !== actor.id) {
+          throw new AppError(404, 'NOT_FOUND');
+        }
+      }
+
+      const scope = JSON.stringify([
+        'ai-practice-sessions',
+        actor.id,
+        query.enrollment_id ?? null,
+        query.skill ?? null,
+        query.status ?? null,
+      ]);
+      const after = this.pagination.read(query.cursor, scope);
+      const rows = await this.repo.listSessionsForStudent(
+        tx,
+        {
+          student_id: actor.id,
+          enrollment_id: query.enrollment_id,
+          skill: query.skill,
+          status: query.status,
+        },
+        query.limit + 1,
+        after,
+      );
+      const page = this.pagination.page(rows, query.limit, scope);
+      const sessionIds = page.items.map((item) => item.id);
+      const attemptsMap = await this.repo.listAttemptsForSessions(tx, sessionIds);
+      const rubricMap = await this.repo.findRubricsMetadataMap(
+        tx,
+        page.items.map((item) => item.rubric_version),
+      );
+
+      const items: PracticeSessionView[] = [];
+      for (const row of page.items) {
+        const rubric = required(rubricMap.get(row.rubric_version));
+        const taskCode =
+          row.skill === 'writing' ? resolveWritingTaskCode(row.prompt_payload) : null;
+        const criteria = await this.repo.listRubricCriteria(
+          tx,
+          row.rubric_version,
+          row.skill,
+          taskCode,
+        );
+        items.push(this.toSessionView(row, attemptsMap.get(row.id) ?? [], rubric, criteria));
+      }
+
+      return {
+        items,
+        next_cursor: page.next_cursor,
+      };
+    });
+  }
+
+  async getSession(actor: Actor, sessionId: string): Promise<PracticeSessionView> {
+    requireRole(actor, 'student');
+    return this.db.transaction(async (tx) => {
+      await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+      const row = required(await this.repo.findSessionById(tx, sessionId));
+      if (row.student_id !== actor.id) {
+        throw new AppError(404, 'NOT_FOUND');
+      }
+      const enrollment = await this.repo.findEnrollment(tx, row.enrollment_id);
+      if (!enrollment || enrollment.student_id !== actor.id) {
+        throw new AppError(404, 'NOT_FOUND');
+      }
+      return this.loadSessionView(tx, row);
+    });
+  }
+
+  async submitAttempt(
+    actor: Actor,
+    sessionId: string,
+    input: CreatePracticeAttemptInput,
+    idempotencyKey: unknown,
+  ): Promise<{ status: number; body: PracticeAttemptSubmitView }> {
+    requireRole(actor, 'student');
+
+    let attemptIdToEnqueue: string | null = null;
+
+    const result = await this.idem.execute(
+      actor,
+      `POST /ai-practice/sessions/${sessionId}/attempts`,
+      idempotencyKey,
+      input,
+      async (tx) => {
+        // Lock enrollments -> ai_consents -> ai_practice_sessions in canonical parent-to-child order.
+        const sessionRef = required(await this.repo.findSessionById(tx, sessionId, 'none'));
+        if (sessionRef.student_id !== actor.id) {
+          throw new AppError(404, 'NOT_FOUND');
+        }
+        const enrollment = required(
+          await this.repo.findEnrollment(tx, sessionRef.enrollment_id, 'share'),
+        );
+        if (enrollment.student_id !== actor.id) {
+          throw new AppError(404, 'NOT_FOUND');
+        }
+        if (enrollment.status === 'closed') {
+          throw new AppError(409, 'ENROLLMENT_CLOSED');
+        }
+        if (enrollment.status !== 'active') {
+          throw new AppError(409, 'INVALID_STATE');
+        }
+        if (sessionRef.skill === 'speaking' || sessionRef.skill === 'writing') {
+          await this.repo.findAiConsent(tx, enrollment.id, 'share');
+        }
+        const session = required(await this.repo.findSessionById(tx, sessionId, 'update'));
+
+        const now = this.clock.now();
+        if (['queued', 'failed', 'expired'].includes(session.status)) {
+          throw new AppError(409, 'INVALID_STATE');
+        }
+        if (session.expires_at && Date.parse(session.expires_at) <= now.getTime()) {
+          throw new AppError(409, 'INVALID_STATE');
+        }
+
+        const existingAttempts =
+          (await this.repo.listAttemptsForSessions(tx, [session.id])).get(session.id) ?? [];
+
+        if (existingAttempts.some((a) => a.status === 'queued' || a.status === 'running')) {
+          throw new AppError(409, 'REQUEST_IN_PROGRESS');
+        }
+        if (existingAttempts.length >= 3) {
+          throw new AppError(409, 'MAX_ATTEMPTS_REACHED');
+        }
+        if (session.status === 'completed') {
+          throw new AppError(409, 'INVALID_STATE');
+        }
+
+        const attemptNumber = existingAttempts.length + 1;
+        const rubric = required(await this.repo.findRubricMetadata(tx, session.rubric_version));
+
+        if (session.skill === 'reading') {
+          if (!input.answers) {
+            throw new AppError(422, 'VALIDATION_FAILED');
+          }
+          const criteria = await this.repo.listRubricCriteria(
+            tx,
+            session.rubric_version,
+            'reading',
+            null,
+          );
+          const previousScore = await this.repo.findPreviousSucceededScore(
+            tx,
+            session.id,
+            attemptNumber,
+          );
+          const isFinalAttempt = attemptNumber >= 3;
+          const scored = scoreReadingAttempt({
+            rawPromptPayload: session.prompt_payload,
+            answers: input.answers,
+            rubric,
+            previousRubricScore: previousScore,
+            isFinalAttempt,
+          });
+
+          const attemptId = randomUUID();
+          const savedAttempt = await this.repo.insertAttempt(tx, {
+            id: attemptId,
+            session_id: session.id,
+            attempt_number: attemptNumber,
+            submission_payload: { answers: input.answers },
+            transcript_text: null,
+            ai_feedback_payload: scored.feedback,
+            rubric_version: session.rubric_version,
+            criteria_evaluated: criteria.map((c) => c.criterion_code),
+            criteria_omitted: [],
+            overall_band_estimate: scored.overallBandEstimate,
+            grading_mode: 'deterministic',
+            status: 'succeeded',
+            provider_name: 'deterministic_fixture',
+            model_name: 'deterministic-reading-scorer-v1',
+            error_code: null,
+            created_at: now,
+            completed_at: now,
+          });
+
+          const nextSessionStatus = isFinalAttempt ? 'completed' : 'in_progress';
+          await this.repo.updateSessionStatus(
+            tx,
+            session.id,
+            ['ready', 'in_progress'],
+            nextSessionStatus,
+          );
+
+          await appendAudit(
+            tx,
+            actor,
+            'ai_practice_attempt.submitted',
+            'ai_practice_attempt',
+            attemptId,
+            {
+              session_id: session.id,
+              attempt_number: attemptNumber,
+              grading_mode: 'deterministic',
+              focus_skill: 'reading',
+              new_score: scored.overallBandEstimate,
+            },
+          );
+
+          const updatedRow = required(await this.repo.findSessionById(tx, session.id));
+          const updatedView = await this.loadSessionView(tx, updatedRow);
+          return {
+            status: 201,
+            body: {
+              session: updatedView,
+              attempt: mapAttemptRow(savedAttempt),
+            },
+          };
+        }
+
+        if (session.skill === 'listening') {
+          if (!input.answers) {
+            throw new AppError(422, 'VALIDATION_FAILED');
+          }
+          const criteria = await this.repo.listRubricCriteria(
+            tx,
+            session.rubric_version,
+            'listening',
+            null,
+          );
+          const previousScore = await this.repo.findPreviousSucceededScore(
+            tx,
+            session.id,
+            attemptNumber,
+          );
+          const isFinalAttempt = attemptNumber >= 3;
+          const scored = scoreListeningAttempt({
+            rawPromptPayload: session.prompt_payload,
+            answers: input.answers,
+            rubric,
+            previousRubricScore: previousScore,
+            isFinalAttempt,
+          });
+
+          const attemptId = randomUUID();
+          const savedAttempt = await this.repo.insertAttempt(tx, {
+            id: attemptId,
+            session_id: session.id,
+            attempt_number: attemptNumber,
+            submission_payload: { answers: input.answers },
+            transcript_text: null,
+            ai_feedback_payload: scored.feedback,
+            rubric_version: session.rubric_version,
+            criteria_evaluated: criteria.map((c) => c.criterion_code),
+            criteria_omitted: [],
+            overall_band_estimate: scored.overallBandEstimate,
+            grading_mode: 'deterministic',
+            status: 'succeeded',
+            provider_name: 'deterministic_fixture',
+            model_name: 'deterministic-listening-scorer-v1',
+            error_code: null,
+            created_at: now,
+            completed_at: now,
+          });
+
+          const nextSessionStatus = isFinalAttempt ? 'completed' : 'in_progress';
+          await this.repo.updateSessionStatus(
+            tx,
+            session.id,
+            ['ready', 'in_progress'],
+            nextSessionStatus,
+          );
+
+          await appendAudit(
+            tx,
+            actor,
+            'ai_practice_attempt.submitted',
+            'ai_practice_attempt',
+            attemptId,
+            {
+              session_id: session.id,
+              attempt_number: attemptNumber,
+              grading_mode: 'deterministic',
+              focus_skill: 'listening',
+              new_score: scored.overallBandEstimate,
+            },
+          );
+
+          const updatedRow = required(await this.repo.findSessionById(tx, session.id));
+          const updatedView = await this.loadSessionView(tx, updatedRow);
+          return {
+            status: 201,
+            body: {
+              session: updatedView,
+              attempt: mapAttemptRow(savedAttempt),
+            },
+          };
+        }
+
+        if (session.skill === 'speaking') {
+          if (!input.transcript_text) {
+            throw new AppError(422, 'VALIDATION_FAILED');
+          }
+          if (!this.providers.isEnabled()) {
+            throw new AppError(503, 'AI_DISABLED');
+          }
+          await this.assertEnrollmentAiConsent(tx, enrollment.id, 'share');
+
+          const sanitized = sanitizeEssayText(
+            input.transcript_text,
+            this.config.env.AI_MAX_INPUT_CHARS,
+          );
+          if (!sanitized.text) {
+            throw new AppError(422, 'VALIDATION_FAILED');
+          }
+
+          const inputModality = input.input_modality ?? 'typed_fallback';
+          const attemptId = randomUUID();
+          const savedAttempt = await this.repo.insertAttempt(tx, {
+            id: attemptId,
+            session_id: session.id,
+            attempt_number: attemptNumber,
+            submission_payload: {
+              transcript_text: sanitized.text,
+              input_modality: inputModality,
+              duration_seconds: input.duration_seconds ?? null,
+              original_char_count: sanitized.originalCharCount,
+              truncated: sanitized.truncated,
+            },
+            transcript_text: sanitized.text,
+            ai_feedback_payload: null,
+            rubric_version: session.rubric_version,
+            criteria_evaluated: null,
+            criteria_omitted: null,
+            overall_band_estimate: null,
+            grading_mode: 'ai_partial_rubric',
+            status: 'queued',
+            provider_name: null,
+            model_name: null,
+            error_code: null,
+            created_at: now,
+            completed_at: null,
+          });
+
+          if (session.status === 'ready') {
+            await this.repo.updateSessionStatus(tx, session.id, ['ready'], 'in_progress');
+          }
+
+          await appendAudit(
+            tx,
+            actor,
+            'ai_practice_attempt.submitted',
+            'ai_practice_attempt',
+            attemptId,
+            {
+              session_id: session.id,
+              attempt_number: attemptNumber,
+              grading_mode: 'ai_partial_rubric',
+              focus_skill: 'speaking',
+            },
+          );
+
+          attemptIdToEnqueue = attemptId;
+          const updatedRow = required(await this.repo.findSessionById(tx, session.id));
+          const updatedView = await this.loadSessionView(tx, updatedRow);
+          return {
+            status: 201,
+            body: {
+              session: updatedView,
+              attempt: mapAttemptRow(savedAttempt),
+            },
+          };
+        }
+
+        if (session.skill !== 'writing' || !input.essay_text) {
+          throw new AppError(422, 'VALIDATION_FAILED');
+        }
+        if (!this.providers.isEnabled()) {
+          throw new AppError(503, 'AI_DISABLED');
+        }
+        await this.assertEnrollmentAiConsent(tx, enrollment.id, 'share');
+
+        const sanitized = sanitizeEssayText(input.essay_text, this.config.env.AI_MAX_INPUT_CHARS);
+        if (!sanitized.text) {
+          throw new AppError(422, 'VALIDATION_FAILED');
+        }
+
+        const attemptId = randomUUID();
+        const savedAttempt = await this.repo.insertAttempt(tx, {
+          id: attemptId,
+          session_id: session.id,
+          attempt_number: attemptNumber,
+          submission_payload: {
+            essay_text: sanitized.text,
+            original_char_count: sanitized.originalCharCount,
+            truncated: sanitized.truncated,
+          },
+          transcript_text: null,
+          ai_feedback_payload: null,
+          rubric_version: session.rubric_version,
+          criteria_evaluated: null,
+          criteria_omitted: null,
+          overall_band_estimate: null,
+          grading_mode: 'ai_rubric',
+          status: 'queued',
+          provider_name: null,
+          model_name: null,
+          error_code: null,
+          created_at: now,
+          completed_at: null,
+        });
+
+        if (session.status === 'ready') {
+          await this.repo.updateSessionStatus(tx, session.id, ['ready'], 'in_progress');
+        }
+
+        await appendAudit(
+          tx,
+          actor,
+          'ai_practice_attempt.submitted',
+          'ai_practice_attempt',
+          attemptId,
+          {
+            session_id: session.id,
+            attempt_number: attemptNumber,
+            grading_mode: 'ai_rubric',
+            focus_skill: 'writing',
+          },
+        );
+
+        attemptIdToEnqueue = attemptId;
+        const updatedRow = required(await this.repo.findSessionById(tx, session.id));
+        const updatedView = await this.loadSessionView(tx, updatedRow);
+        return {
+          status: 201,
+          body: {
+            session: updatedView,
+            attempt: mapAttemptRow(savedAttempt),
+          },
+        };
+      },
+      async (tx) => {
+        requireRole(actor, 'student');
+        const session = required(await this.repo.findSessionById(tx, sessionId));
+        if (session.student_id !== actor.id) {
+          throw new AppError(404, 'NOT_FOUND');
+        }
+      },
+    );
+
+    if (attemptIdToEnqueue) {
+      this.worker.enqueueAttempt(attemptIdToEnqueue);
+    }
+
+    return {
+      status: result.status,
+      body: result.body as PracticeAttemptSubmitView,
+    };
+  }
+
+  async completeSession(
+    actor: Actor,
+    sessionId: string,
+    idempotencyKey: unknown,
+  ): Promise<{ status: number; body: PracticeSessionView }> {
+    requireRole(actor, 'student');
+    const result = await this.idem.execute(
+      actor,
+      `POST /ai-practice/sessions/${sessionId}/complete`,
+      idempotencyKey,
+      { session_id: sessionId },
+      async (tx) => {
+        const session = required(await this.repo.findSessionById(tx, sessionId, 'update'));
+        if (session.student_id !== actor.id) {
+          throw new AppError(404, 'NOT_FOUND');
+        }
+        const enrollment = required(
+          await this.repo.findEnrollment(tx, session.enrollment_id, 'share'),
+        );
+        if (enrollment.student_id !== actor.id) {
+          throw new AppError(404, 'NOT_FOUND');
+        }
+        if (session.status === 'completed') {
+          return { status: 200, body: await this.loadSessionView(tx, session) };
+        }
+        if (session.status !== 'in_progress') {
+          throw new AppError(409, 'INVALID_STATE');
+        }
+        const attempts =
+          (await this.repo.listAttemptsForSessions(tx, [session.id])).get(session.id) ?? [];
+        if (attempts.some((a) => a.status === 'queued' || a.status === 'running')) {
+          throw new AppError(409, 'REQUEST_IN_PROGRESS');
+        }
+        if (!attempts.some((a) => a.status === 'succeeded')) {
+          throw new AppError(409, 'INVALID_STATE');
+        }
+
+        await this.repo.updateSessionStatus(tx, session.id, ['in_progress'], 'completed');
+        await appendAudit(
+          tx,
+          actor,
+          'ai_practice_session.completed',
+          'ai_practice_session',
+          session.id,
+          {
+            status: 'completed',
+            focus_skill: session.skill,
+          },
+        );
+
+        const updatedRow = required(await this.repo.findSessionById(tx, session.id));
+        return { status: 200, body: await this.loadSessionView(tx, updatedRow) };
+      },
+      async (tx) => {
+        requireRole(actor, 'student');
+        const session = required(await this.repo.findSessionById(tx, sessionId));
+        if (session.student_id !== actor.id) {
+          throw new AppError(404, 'NOT_FOUND');
+        }
+      },
+    );
+
+    return {
+      status: result.status,
+      body: result.body as PracticeSessionView,
+    };
+  }
+
+  async listReviewCards(actor: Actor, query: ListReviewCardsQuery): Promise<ReviewCardListView> {
+    requireRole(actor, 'student');
+    return this.db.transaction(async (tx) => {
+      const enrollment = await this.repo.findEnrollment(tx, query.enrollment_id);
+      if (!enrollment || enrollment.student_id !== actor.id) {
+        throw new AppError(404, 'NOT_FOUND');
+      }
+
+      const now = this.clock.now();
+      const nowIso = now.toISOString();
+      const nowMs = now.getTime();
+
+      if (enrollment.status === 'active') {
+        await this.repo.syncEnrollmentReviewCards(tx, enrollment.id, actor.id, now);
+      }
+
+      const scope = JSON.stringify([
+        'ai-practice-review-cards',
+        actor.id,
+        query.enrollment_id,
+        query.status ?? null,
+        query.skill ?? null,
+        Boolean(query.due_only),
+      ]);
+      const after = this.pagination.read(query.cursor, scope);
+      const rows = await this.repo.listReviewCards(
+        tx,
+        {
+          enrollment_id: query.enrollment_id,
+          student_id: actor.id,
+          status: query.status,
+          skill: query.skill,
+          due_only: query.due_only,
+          as_of_iso: nowIso,
+        },
+        query.limit + 1,
+        after,
+      );
+      const page = this.pagination.page(rows, query.limit, scope);
+      const summary = await this.repo.getReviewCardSummary(
+        tx,
+        query.enrollment_id,
+        actor.id,
+        nowIso,
+      );
+
+      return {
+        items: page.items.map((row) => mapReviewCardRow(row, nowMs)),
+        next_cursor: page.next_cursor,
+        summary,
+      };
+    });
+  }
+
+  async reviewCard(
+    actor: Actor,
+    cardId: string,
+    input: ReviewCardDecisionInput,
+    idempotencyKey: unknown,
+  ): Promise<{ status: number; body: ReviewCardDecisionView }> {
+    requireRole(actor, 'student');
+    const result = await this.idem.execute(
+      actor,
+      `POST /ai-practice/review-cards/${cardId}/reviews`,
+      idempotencyKey,
+      input,
+      async (tx) => {
+        const card = required(await this.repo.findReviewCardById(tx, cardId, 'update'));
+        if (card.student_id !== actor.id) {
+          throw new AppError(404, 'NOT_FOUND');
+        }
+        const enrollment = required(
+          await this.repo.findEnrollment(tx, card.enrollment_id, 'share'),
+        );
+        if (enrollment.student_id !== actor.id) {
+          throw new AppError(404, 'NOT_FOUND');
+        }
+        if (enrollment.status === 'closed') {
+          throw new AppError(409, 'ENROLLMENT_CLOSED');
+        }
+        if (enrollment.status !== 'active' || card.status === 'archived') {
+          throw new AppError(409, 'INVALID_STATE');
+        }
+
+        const now = this.clock.now();
+        const transition = computeLeitnerReviewTransition(card, input.rating, now);
+        const updated = await this.repo.updateReviewCardAfterReview(tx, card.id, {
+          leitner_box: transition.next_box,
+          due_at: transition.due_at,
+          last_reviewed_at: now,
+          repetitions: transition.repetitions,
+          lapses: transition.lapses,
+          status: transition.status,
+        });
+
+        await appendAudit(
+          tx,
+          actor,
+          'ai_practice_review_card.reviewed',
+          'ai_practice_review_card',
+          card.id,
+          {
+            focus_skill: card.skill,
+            status: transition.status,
+            leitner_box: transition.next_box,
+            rating: input.rating,
+          },
+        );
+
+        const summary = await this.repo.getReviewCardSummary(
+          tx,
+          card.enrollment_id,
+          actor.id,
+          now.toISOString(),
+        );
+
+        return {
+          status: 200,
+          body: {
+            card: mapReviewCardRow(updated, now.getTime()),
+            previous_box: transition.previous_box,
+            next_box: transition.next_box,
+            interval_days: transition.interval_days,
+            summary,
+          },
+        };
+      },
+      async (tx) => {
+        requireRole(actor, 'student');
+        const card = required(await this.repo.findReviewCardById(tx, cardId));
+        if (card.student_id !== actor.id) {
+          throw new AppError(404, 'NOT_FOUND');
+        }
+      },
+    );
+
+    return {
+      status: result.status,
+      body: result.body as ReviewCardDecisionView,
+    };
+  }
+
+  async assertCanUploadAudioAttempt(actor: Actor, sessionId: string): Promise<void> {
+    requireRole(actor, 'student');
+    if (this.config.env.AI_AUDIO_MODE !== 'provider_audio') {
+      throw new AppError(409, 'AUDIO_MODE_DISABLED');
+    }
+    if (!this.providers.isEnabled()) {
+      throw new AppError(503, 'AI_DISABLED');
+    }
+    await this.db.transaction(async (tx) => {
+      await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+      const session = required(await this.repo.findSessionById(tx, sessionId));
+      if (session.student_id !== actor.id) {
+        throw new AppError(404, 'NOT_FOUND');
+      }
+      const enrollment = required(await this.repo.findEnrollment(tx, session.enrollment_id));
+      if (enrollment.student_id !== actor.id) {
+        throw new AppError(404, 'NOT_FOUND');
+      }
+      if (enrollment.status === 'closed') {
+        throw new AppError(409, 'ENROLLMENT_CLOSED');
+      }
+      if (enrollment.status !== 'active' || session.skill !== 'speaking') {
+        throw new AppError(409, 'INVALID_STATE');
+      }
+      await this.assertEnrollmentAiConsent(tx, enrollment.id, 'none');
+    });
+  }
+
+  async submitAudioAttempt(
+    actor: Actor,
+    sessionId: string,
+    payload: {
+      buffer: Buffer;
+      mimeType: string;
+      transcriptText?: string | undefined;
+    },
+    idempotencyKey: unknown,
+  ): Promise<{ status: number; body: PracticeAttemptSubmitView }> {
+    requireRole(actor, 'student');
+    if (this.config.env.AI_AUDIO_MODE !== 'provider_audio') {
+      throw new AppError(409, 'AUDIO_MODE_DISABLED');
+    }
+    if (!this.providers.isEnabled()) {
+      throw new AppError(503, 'AI_DISABLED');
+    }
+
+    const validatedAudio = validateAudioAttemptPayload({
+      buffer: payload.buffer,
+      mimeType: payload.mimeType,
+      maxAudioBytes: this.config.env.AI_MAX_AUDIO_BYTES,
+    });
+
+    const sanitizedHint =
+      payload.transcriptText && payload.transcriptText.trim().length > 0
+        ? sanitizeEssayText(payload.transcriptText, this.config.env.AI_MAX_INPUT_CHARS)
+        : null;
+    const normalizedHintText = sanitizedHint && sanitizedHint.text ? sanitizedHint.text : null;
+
+    let attemptIdToEnqueue: string | null = null;
+    const idemPayload = {
+      session_id: sessionId,
+      audio_sha256: validatedAudio.audioSha256,
+      mime_type: validatedAudio.normalizedMimeType,
+      byte_length: validatedAudio.byteLength,
+      duration_seconds: validatedAudio.durationSeconds,
+      transcript_text: normalizedHintText,
+    };
+
+    const result = await this.idem.execute(
+      actor,
+      `POST /ai-practice/sessions/${sessionId}/attempts/audio`,
+      idempotencyKey,
+      idemPayload,
+      async (tx) => {
+        // Lock enrollments -> ai_consents -> ai_practice_sessions in canonical parent-to-child order.
+        const sessionRef = required(await this.repo.findSessionById(tx, sessionId, 'none'));
+        if (sessionRef.student_id !== actor.id) {
+          throw new AppError(404, 'NOT_FOUND');
+        }
+        const enrollment = required(
+          await this.repo.findEnrollment(tx, sessionRef.enrollment_id, 'share'),
+        );
+        if (enrollment.student_id !== actor.id) {
+          throw new AppError(404, 'NOT_FOUND');
+        }
+        if (enrollment.status === 'closed') {
+          throw new AppError(409, 'ENROLLMENT_CLOSED');
+        }
+        if (enrollment.status !== 'active' || sessionRef.skill !== 'speaking') {
+          throw new AppError(409, 'INVALID_STATE');
+        }
+        await this.assertEnrollmentAiConsent(tx, enrollment.id, 'share');
+        const session = required(await this.repo.findSessionById(tx, sessionId, 'update'));
+
+        const now = this.clock.now();
+        if (['queued', 'failed', 'expired', 'completed'].includes(session.status)) {
+          throw new AppError(409, 'INVALID_STATE');
+        }
+        if (session.expires_at && Date.parse(session.expires_at) <= now.getTime()) {
+          throw new AppError(409, 'INVALID_STATE');
+        }
+
+        const existingAttempts =
+          (await this.repo.listAttemptsForSessions(tx, [session.id])).get(session.id) ?? [];
+        if (existingAttempts.some((a) => a.status === 'queued' || a.status === 'running')) {
+          throw new AppError(409, 'REQUEST_IN_PROGRESS');
+        }
+        if (existingAttempts.length >= 3) {
+          throw new AppError(409, 'MAX_ATTEMPTS_REACHED');
+        }
+
+        const attemptNumber = existingAttempts.length + 1;
+        const attemptId = randomUUID();
+        const savedAttempt = await this.repo.insertAttempt(tx, {
+          id: attemptId,
+          session_id: session.id,
+          attempt_number: attemptNumber,
+          submission_payload: {
+            transcript_text: normalizedHintText,
+            input_modality: 'audio_upload',
+            duration_seconds: validatedAudio.durationSeconds,
+            audio_mime_type: validatedAudio.normalizedMimeType,
+            audio_byte_length: validatedAudio.byteLength,
+            original_char_count: sanitizedHint?.originalCharCount ?? 0,
+            truncated: sanitizedHint?.truncated ?? false,
+          },
+          transcript_text: normalizedHintText,
+          ai_feedback_payload: null,
+          rubric_version: session.rubric_version,
+          criteria_evaluated: null,
+          criteria_omitted: null,
+          overall_band_estimate: null,
+          grading_mode: 'ai_rubric',
+          status: 'queued',
+          provider_name: null,
+          model_name: null,
+          error_code: null,
+          created_at: now,
+          completed_at: null,
+        });
+
+        await this.repo.insertAttemptAudio(tx, {
+          attempt_id: attemptId,
+          mime_type: validatedAudio.normalizedMimeType,
+          audio_bytes: payload.buffer,
+          duration_seconds: validatedAudio.durationSeconds,
+          audio_sha256: validatedAudio.audioSha256,
+        });
+
+        if (session.status === 'ready') {
+          await this.repo.updateSessionStatus(tx, session.id, ['ready'], 'in_progress');
+        }
+
+        await appendAudit(
+          tx,
+          actor,
+          'ai_practice_attempt.submitted',
+          'ai_practice_attempt',
+          attemptId,
+          {
+            session_id: session.id,
+            attempt_number: attemptNumber,
+            grading_mode: 'ai_rubric',
+            focus_skill: 'speaking',
+          },
+        );
+
+        attemptIdToEnqueue = attemptId;
+        const updatedRow = required(await this.repo.findSessionById(tx, session.id));
+        const updatedView = await this.loadSessionView(tx, updatedRow);
+        return {
+          status: 201,
+          body: {
+            session: updatedView,
+            attempt: mapAttemptRow(savedAttempt),
+          },
+        };
+      },
+      async (tx) => {
+        requireRole(actor, 'student');
+        const session = required(await this.repo.findSessionById(tx, sessionId));
+        if (session.student_id !== actor.id) {
+          throw new AppError(404, 'NOT_FOUND');
+        }
+      },
+    );
+
+    if (attemptIdToEnqueue) {
+      this.worker.enqueueAttempt(attemptIdToEnqueue);
+    }
+
+    return {
+      status: result.status,
+      body: result.body as PracticeAttemptSubmitView,
+    };
+  }
+
+  async getListeningAudio(actor: Actor, sessionId: string): Promise<ListeningAudioSynthesisView> {
+    requireRole(actor, 'student');
+    if (this.config.env.AI_AUDIO_MODE !== 'provider_audio') {
+      throw new AppError(409, 'AUDIO_MODE_DISABLED');
+    }
+    if (!this.providers.isEnabled()) {
+      throw new AppError(503, 'AI_DISABLED');
+    }
+
+    const loaded = await this.db.transaction(async (tx) => {
+      await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+      const session = required(await this.repo.findSessionById(tx, sessionId));
+      if (session.student_id !== actor.id) {
+        throw new AppError(404, 'NOT_FOUND');
+      }
+      const enrollment = await this.repo.findEnrollment(tx, session.enrollment_id);
+      if (!enrollment || enrollment.student_id !== actor.id) {
+        throw new AppError(404, 'NOT_FOUND');
+      }
+      await this.assertEnrollmentAiConsent(tx, enrollment.id, 'none');
+      if (
+        session.skill !== 'listening' ||
+        !['ready', 'in_progress', 'completed'].includes(session.status)
+      ) {
+        throw new AppError(409, 'INVALID_STATE');
+      }
+      const parsed = listeningPromptStoredSchema.safeParse(session.prompt_payload);
+      if (!parsed.success) {
+        throw new AppError(409, 'INVALID_STATE');
+      }
+      const cached = await this.repo.findListeningAudio(tx, session.id);
+      return {
+        enrollmentId: enrollment.id,
+        sessionId: session.id,
+        audioScript: parsed.data.audio_script,
+        segments: parsed.data.segments,
+        cached,
+      };
+    });
+
+    if (loaded.cached) {
+      return {
+        session_id: loaded.sessionId,
+        mime_type: loaded.cached.mime_type,
+        audio_base64: loaded.cached.audio_bytes.toString('base64'),
+        byte_length: loaded.cached.audio_bytes.byteLength,
+        duration_seconds: loaded.cached.duration_seconds,
+        segments_count: loaded.segments.length,
+        provider_name: loaded.cached.provider_name,
+      };
+    }
+
+    let synthesized;
+    try {
+      synthesized = await this.providers.synthesizeListeningAudio({
+        sessionId: loaded.sessionId,
+        audioScript: loaded.audioScript,
+        segments: loaded.segments,
+      });
+    } catch (error) {
+      if (error instanceof AiProviderException) {
+        const status =
+          error.code === 'AI_DISABLED' ? 503 : error.code === 'AI_PROVIDER_TIMEOUT' ? 504 : 502;
+        throw new AppError(status, error.code, error.message);
+      }
+      throw new AppError(502, 'AI_PROVIDER_ERROR');
+    }
+
+    await this.db.transaction(async (tx) => {
+      await this.repo.findEnrollment(tx, loaded.enrollmentId, 'share');
+      await this.assertEnrollmentAiConsent(tx, loaded.enrollmentId, 'share');
+      await this.repo.upsertListeningAudio(tx, {
+        session_id: loaded.sessionId,
+        mime_type: synthesized.mimeType,
+        audio_bytes: synthesized.buffer,
+        duration_seconds: synthesized.durationSeconds,
+        provider_name: synthesized.provider,
+        model_name: synthesized.model,
+      });
+    });
+
+    return {
+      session_id: loaded.sessionId,
+      mime_type: synthesized.mimeType,
+      audio_base64: synthesized.buffer.toString('base64'),
+      byte_length: synthesized.buffer.byteLength,
+      duration_seconds: synthesized.durationSeconds,
+      segments_count: loaded.segments.length,
+      provider_name: synthesized.provider,
+    };
+  }
+}

@@ -1,0 +1,274 @@
+import { randomUUID } from 'node:crypto';
+import { Inject, Injectable } from '@nestjs/common';
+import type { z } from 'zod';
+import type { Actor } from '../../shared/authorization/actor';
+import { requireRole } from '../../shared/authorization/actor';
+import { Clock } from '../../shared/clock/clock';
+import { Database } from '../../shared/database/database';
+import { AppError, required } from '../../shared/errors/app-error';
+import { Idempotency } from '../../shared/idempotency/idempotency';
+import { enrollmentFor } from '../academics/academics.public';
+import { appendAudit } from '../audit/audit.public';
+import { creditBalance, reserveCredit } from '../billing/billing.public';
+import { scheduleLessonReminders } from '../notifications/notifications.public';
+import { AvailabilityRepository } from './availability.repository';
+import type { Availability } from './availability.repository';
+import { LessonRepository } from './lesson.repository';
+import type { seriesBookInput, seriesPreviewInput } from './scheduling.dto';
+import {
+  buildWeeklySeriesDates,
+  checkAvailabilitySlot,
+  LESSON_MS,
+  MAX_ADVANCE_MS,
+  MIN_ADVANCE_MS,
+  SERIES_MAX_WEEKS,
+  validateWeeklySeriesItems,
+  vietnamDateTimeParts,
+} from './scheduling.policy';
+import type { Lesson } from './scheduling.public';
+
+type PreviewStatus = 'available' | 'conflict' | 'outside_availability' | 'outside_window';
+
+@Injectable()
+export class LessonSeriesService {
+  constructor(
+    @Inject(Database) private readonly db: Database,
+    @Inject(Idempotency) private readonly idem: Idempotency,
+    @Inject(Clock) private readonly clock: Clock,
+    @Inject(AvailabilityRepository) private readonly availabilities: AvailabilityRepository,
+    @Inject(LessonRepository) private readonly lessons: LessonRepository,
+  ) {}
+
+  async preview(actor: Actor, input: z.input<typeof seriesPreviewInput>) {
+    requireRole(actor, 'admin', 'student');
+    const now = this.clock.now();
+    const anchor = new Date(input.anchor_starts_at);
+    const weeks = input.weeks ?? SERIES_MAX_WEEKS;
+    const dates = buildWeeklySeriesDates(anchor, weeks);
+    const firstStart = dates[0]?.startsAt ?? anchor;
+    const lastEnd = dates.at(-1)?.endsAt ?? anchor;
+
+    const { enrollment, credits, availRows, busyRows } = await this.db.transaction(async (tx) => {
+      await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+      const enrollment = await enrollmentFor(tx, actor, input.enrollment_id, 'book', false);
+      if (enrollment.student_id === input.teacher_id)
+        throw new AppError(422, 'SELF_BOOKING_NOT_ALLOWED');
+      if (!(await this.lessons.activeUserWithRole(tx, enrollment.student_id, 'student')))
+        throw new AppError(409, 'INVALID_STATE');
+
+      const teacherProfile = (
+        await tx.query<{ user_id: string }>(
+          'SELECT user_id FROM teacher_profiles WHERE user_id=$1',
+          [input.teacher_id],
+        )
+      ).rows[0];
+      if (!teacherProfile) throw new AppError(404, 'NOT_FOUND');
+      if (!(await this.lessons.activeUserWithRole(tx, input.teacher_id, 'teacher')))
+        throw new AppError(409, 'TEACHER_UNAVAILABLE');
+
+      const credits = await creditBalance(tx, enrollment.id);
+      const availRows = await tx.query<{ id: string; starts_at: Date; ends_at: Date }>(
+        'SELECT id,starts_at,ends_at FROM teacher_availabilities WHERE teacher_id=$1 AND ends_at>$2 AND starts_at<$3 ORDER BY starts_at,id',
+        [input.teacher_id, firstStart, lastEnd],
+      );
+      const busyRows = await tx.query<{ starts_at: Date; ends_at: Date }>(
+        `SELECT starts_at,ends_at FROM lesson_details WHERE status<>'cancelled' AND (teacher_id=$1 OR student_id=$2) AND ends_at>$3 AND starts_at<$4`,
+        [input.teacher_id, enrollment.student_id, firstStart, lastEnd],
+      );
+      return { enrollment, credits, availRows, busyRows };
+    });
+
+    const slots = dates.map(({ weekIndex, startsAt, endsAt }) => {
+      const delta = startsAt.getTime() - now.getTime();
+      if (delta < MIN_ADVANCE_MS || delta > MAX_ADVANCE_MS) {
+        return {
+          week_index: weekIndex,
+          starts_at: startsAt.toISOString(),
+          ends_at: endsAt.toISOString(),
+          availability_id: null,
+          status: 'outside_window' as PreviewStatus,
+          conflict_reason: 'INVALID_BOOKING_TIME',
+        };
+      }
+      const matchingAvail = availRows.rows.find((row) => {
+        const wStart = new Date(row.starts_at),
+          wEnd = new Date(row.ends_at);
+        return (
+          startsAt >= wStart &&
+          endsAt <= wEnd &&
+          (startsAt.getTime() - wStart.getTime()) % LESSON_MS === 0
+        );
+      });
+      if (!matchingAvail) {
+        return {
+          week_index: weekIndex,
+          starts_at: startsAt.toISOString(),
+          ends_at: endsAt.toISOString(),
+          availability_id: null,
+          status: 'outside_availability' as PreviewStatus,
+          conflict_reason: 'OUTSIDE_AVAILABILITY',
+        };
+      }
+      const hasOverlap = busyRows.rows.some(
+        (busy) => new Date(busy.starts_at) < endsAt && new Date(busy.ends_at) > startsAt,
+      );
+      if (hasOverlap) {
+        return {
+          week_index: weekIndex,
+          starts_at: startsAt.toISOString(),
+          ends_at: endsAt.toISOString(),
+          availability_id: matchingAvail.id,
+          status: 'conflict' as PreviewStatus,
+          conflict_reason: 'SLOT_CONFLICT',
+        };
+      }
+      return {
+        week_index: weekIndex,
+        starts_at: startsAt.toISOString(),
+        ends_at: endsAt.toISOString(),
+        availability_id: matchingAvail.id,
+        status: 'available' as PreviewStatus,
+        conflict_reason: null,
+      };
+    });
+
+    const { weekday, localTime } = vietnamDateTimeParts(anchor);
+    return {
+      enrollment_id: enrollment.id,
+      teacher_id: input.teacher_id,
+      anchor_starts_at: anchor.toISOString(),
+      weekday,
+      local_time: localTime,
+      weeks_requested: weeks,
+      credits_available: credits.available,
+      onboarding_status: enrollment.onboarding_status,
+      onboarding_blocked:
+        enrollment.onboarding_status !== 'not_applicable' &&
+        enrollment.onboarding_status !== 'ready',
+      slots,
+    };
+  }
+
+  book(actor: Actor, input: z.infer<typeof seriesBookInput>, key: unknown) {
+    requireRole(actor, 'admin', 'student');
+    return this.idem.execute(
+      actor,
+      'POST /lesson-series',
+      key,
+      input,
+      async (tx) => {
+        const enrollment = await enrollmentFor(tx, actor, input.enrollment_id, 'book', true);
+        if (enrollment.status !== 'active') throw new AppError(409, 'INVALID_STATE');
+        if (
+          enrollment.onboarding_status !== 'not_applicable' &&
+          enrollment.onboarding_status !== 'ready'
+        )
+          throw new AppError(409, 'ONBOARDING_INCOMPLETE');
+
+        if (enrollment.student_id === input.teacher_id)
+          throw new AppError(422, 'SELF_BOOKING_NOT_ALLOWED');
+        if (!(await this.lessons.activeUserWithRole(tx, enrollment.student_id, 'student')))
+          throw new AppError(409, 'INVALID_STATE');
+        if (!(await this.lessons.activeUserWithRole(tx, input.teacher_id, 'teacher')))
+          throw new AppError(409, 'TEACHER_UNAVAILABLE');
+
+        const now = this.clock.now();
+        const anchor = new Date(input.anchor_starts_at);
+        validateWeeklySeriesItems(anchor, input.weeks_requested, input.items, now);
+
+        const sortedItems = [...input.items].sort((a, b) => a.week_index - b.week_index);
+        const availIds = [...new Set(sortedItems.map((item) => item.availability_id))].sort();
+        const availMap = new Map<string, Availability>();
+        for (const availId of availIds) {
+          availMap.set(availId, await this.availabilities.lock(tx, availId));
+        }
+
+        for (const item of sortedItems) {
+          const avail = required(availMap.get(item.availability_id));
+          if (avail.teacher_id !== input.teacher_id)
+            throw new AppError(422, 'OUTSIDE_AVAILABILITY');
+          const start = new Date(item.starts_at),
+            end = new Date(start.getTime() + LESSON_MS);
+          checkAvailabilitySlot(start, end, new Date(avail.starts_at), new Date(avail.ends_at));
+        }
+
+        const balance = await creditBalance(tx, enrollment.id);
+        if (balance.available < sortedItems.length) throw new AppError(409, 'INSUFFICIENT_CREDITS');
+
+        const { weekday, localTime } = vietnamDateTimeParts(anchor);
+        const seriesId = randomUUID();
+        const seriesRow = required(
+          (
+            await tx.query<{
+              id: string;
+              enrollment_id: string;
+              teacher_id: string;
+              weekday: number;
+              local_time: string;
+              weeks_requested: number;
+              created_at: Date;
+            }>(
+              `INSERT INTO booking_series(id,enrollment_id,teacher_id,weekday,local_time,weeks_requested,created_by,created_at)
+               VALUES($1,$2,$3,$4,$5,$6,$7,$8)
+               RETURNING id,enrollment_id,teacher_id,weekday,local_time,weeks_requested,created_at`,
+              [
+                seriesId,
+                enrollment.id,
+                input.teacher_id,
+                weekday,
+                localTime,
+                input.weeks_requested,
+                actor.id,
+                now,
+              ],
+            )
+          ).rows[0],
+        );
+
+        const lessonIds: string[] = [];
+        for (const item of sortedItems) {
+          const created = await this.lessons.create(
+            tx,
+            enrollment.id,
+            item.availability_id,
+            new Date(item.starts_at),
+            'regular',
+          );
+          await reserveCredit(tx, actor, enrollment.id, created.id);
+          await tx.query(
+            `INSERT INTO lesson_series_items(lesson_id,series_id,week_index,created_at) VALUES($1,$2,$3,$4)`,
+            [created.id, seriesId, item.week_index, now],
+          );
+          await scheduleLessonReminders(tx, created, now);
+          lessonIds.push(created.id);
+        }
+
+        const lessons: Lesson[] = [];
+        for (const lessonId of lessonIds) {
+          lessons.push(await this.lessons.find(tx, lessonId));
+        }
+        const credits = await creditBalance(tx, enrollment.id);
+        await appendAudit(tx, actor, 'lesson_series.booked', 'booking_series', seriesId, {
+          version: 1,
+        });
+        return {
+          status: 201,
+          body: {
+            id: seriesRow.id,
+            enrollment_id: seriesRow.enrollment_id,
+            teacher_id: seriesRow.teacher_id,
+            weekday: seriesRow.weekday,
+            local_time: seriesRow.local_time,
+            weeks_requested: seriesRow.weeks_requested,
+            created_at: seriesRow.created_at,
+            lessons,
+            credits,
+          },
+        };
+      },
+      async (tx) => {
+        await enrollmentFor(tx, actor, input.enrollment_id, 'book', true);
+      },
+    );
+  }
+}

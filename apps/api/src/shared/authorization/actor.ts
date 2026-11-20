@@ -10,6 +10,7 @@ export interface Actor {
   must_change_password: boolean;
   session_id: string;
   csrf_token_hash: string;
+  csrf_nonce?: string | null;
 }
 export interface AuthRequest extends Request {
   actor?: Actor;

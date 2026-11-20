@@ -86,7 +86,7 @@ export function LandingNavigation() {
     close();
   }
   return (
-    <header className="lp-header wrap">
+    <header className="lp-header">
       <Link to="/" className="lp-brand" aria-label="FluentDuo, trang giới thiệu">
         <Brand />
       </Link>
@@ -176,9 +176,9 @@ export function Landing() {
       </a>
       <LandingNavigation />
       <main id="landing-main" tabIndex={-1}>
-        <section className="lp-hero lp-hero-cinema hero" data-enter aria-labelledby="landing-title">
-          <div className="lp-wrap wrap lp-hero-content">
-            <div className="lp-hero-composition">
+        <section className="lp-hero lp-hero-cinema" data-enter aria-labelledby="landing-title">
+          <div className="lp-wrap lp-hero-content">
+            <div>
               <div className="lp-hero-copy">
                 <p className="lp-eyebrow">Tiếng Anh trực tuyến · Học 1–1 cùng giáo viên</p>
                 <h1 id="landing-title">
@@ -223,7 +223,7 @@ export function Landing() {
           aria-labelledby="faq-title"
           tabIndex={-1}
         >
-          <div className="lp-wrap wrap lp-faq-grid">
+          <div className="lp-wrap lp-faq-grid">
             <div>
               <h2 id="faq-title" data-reveal>
                 Câu hỏi thường gặp
@@ -243,8 +243,8 @@ export function Landing() {
           </div>
         </section>
       </main>
-      <footer className="lp-footer closing" aria-labelledby="closing-title">
-        <div className="lp-wrap wrap">
+      <footer className="lp-footer" aria-labelledby="closing-title">
+        <div className="lp-wrap">
           <div className="lp-closing">
             <h2 id="closing-title" data-reveal>
               Bắt đầu bằng đánh giá đầu vào.

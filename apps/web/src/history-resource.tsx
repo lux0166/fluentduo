@@ -53,17 +53,57 @@ async function loadResource(enrollment: Enrollment, type: string, id: string, si
       { enrollment_id: enrollment.id },
       signal,
     );
-    for (const row of assignments) {
-      const candidate = await getSubmission(row.id, signal);
-      if (candidate?.id === id) {
-        assignment = row;
-        submission = candidate;
-        break;
-      }
+    const found = await findAssignmentBySubmission(assignments, id, signal);
+    if (found) {
+      assignment = found.assignment;
+      submission = found.submission;
     }
   }
   if (!assignment) throw new ApiError('NOT_FOUND', 404);
   return { type: 'assignment' as const, assignment, submission };
+}
+
+async function findAssignmentBySubmission(
+  assignments: readonly Assignment[],
+  submissionId: string,
+  signal: AbortSignal,
+): Promise<{ assignment: Assignment; submission: Submission } | undefined> {
+  if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
+  const controller = new AbortController();
+  const onAbort = () => controller.abort();
+  signal.addEventListener('abort', onAbort, { once: true });
+  let match: { assignment: Assignment; submission: Submission } | undefined;
+  const BATCH_SIZE = 6;
+  try {
+    for (let index = 0; index < assignments.length && !match; index += BATCH_SIZE) {
+      const chunk = assignments.slice(index, index + BATCH_SIZE);
+      await Promise.all(
+        chunk.map(async (row) => {
+          if (match || controller.signal.aborted) return;
+          try {
+            const candidate = await getSubmission(row.id, controller.signal);
+            if (candidate?.id === submissionId && !match) {
+              match = { assignment: row, submission: candidate };
+              controller.abort();
+            }
+          } catch (error) {
+            if (
+              match &&
+              !signal.aborted &&
+              error instanceof DOMException &&
+              error.name === 'AbortError'
+            ) {
+              return;
+            }
+            throw error;
+          }
+        }),
+      );
+    }
+    return match;
+  } finally {
+    signal.removeEventListener('abort', onAbort);
+  }
 }
 export function HistoryResource({
   enrollment,
@@ -135,7 +175,7 @@ export function HistoryResource({
               className="text-link"
               href={data.submission.answer_url}
               target="_blank"
-              rel="noreferrer"
+              rel="noopener noreferrer"
             >
               Mở liên kết bài nộp
             </a>
