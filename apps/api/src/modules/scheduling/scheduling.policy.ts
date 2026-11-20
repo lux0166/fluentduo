@@ -8,6 +8,7 @@ export const RESCHEDULE_NOTICE_MS = REFUND_NOTICE_MS;
 export const MAX_STUDENT_RESCHEDULES = 2;
 export const SERIES_MIN_WEEKS = 2;
 export const SERIES_MAX_WEEKS = 4;
+export const LESSON_REASON_MAX_LENGTH = 1000;
 export const WEEK_MS = 7 * 24 * HOUR_MS;
 const VIETNAM_OFFSET_MS = 7 * HOUR_MS;
 export function bookingWindow(now: Date) {
@@ -27,6 +28,9 @@ export function weeklyBookingOptions() {
       (_, index) => SERIES_MIN_WEEKS + index,
     ),
   };
+}
+export function maxBookableSeriesItems(creditsAvailable: number, weeks: number) {
+  return Math.min(creditsAvailable, weeks);
 }
 export function checkBookingTime(start: Date, now: Date): void {
   const delta = start.getTime() - now.getTime();

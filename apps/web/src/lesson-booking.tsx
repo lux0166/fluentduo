@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { ApiError, collectPages, request, timeoutSignal, useAction, useLoad } from './api';
 import type { Enrollment, Input, Output, Slot } from './api';
@@ -48,7 +48,8 @@ export function LessonBooking({
   const [start, setStart] = useState(weekStart);
   const [day, setDay] = useState(dateKey);
   const [slot, setSlot] = useState<Slot>();
-  const [seriesPreview, setSeriesPreview] = useState<SeriesPreview>();
+  const [seriesResult, setSeriesPreview] = useState<{ scope: string; preview: SeriesPreview }>();
+  const previewRequest = useRef<{ scope: string; controller: AbortController }>(undefined);
   const [selectedWeeks, setSelectedWeeks] = useState<number[]>([]);
   const [confirmation, setConfirmation] = useState('');
   const action = useAction();
@@ -96,6 +97,16 @@ export function LessonBooking({
   const seriesWeeks = requestedWeeks ?? options?.default_weeks;
   const seriesMinimum = options?.min_weeks;
   const bookingBlock = options?.[mode === 'weekly' ? 'series_block' : 'single_block'];
+  const previewScope = JSON.stringify([enrollment.id, teacherId, start, day, mode, seriesWeeks]);
+  const seriesPreview = seriesResult?.scope === previewScope ? seriesResult.preview : undefined;
+
+  useEffect(
+    () => () => {
+      const active = previewRequest.current;
+      if (active?.scope === previewScope) active.controller.abort();
+    },
+    [previewScope],
+  );
 
   useEffect(() => {
     if (start < weekStart(today)) setStart(weekStart(today));
@@ -129,19 +140,31 @@ export function LessonBooking({
     action.clearError();
     setConfirmation('');
     void action.run(async () => {
-      const preview = await action.send<SeriesPreview>('/lesson-series/preview', {
-        method: 'POST',
-        body: {
-          enrollment_id: enrollment.id,
-          teacher_id: anchorSlot.teacher_id,
-          anchor_starts_at: anchorSlot.starts_at,
-          ...(seriesWeeks !== undefined && { weeks: seriesWeeks }),
-        },
-      });
-      setSeriesPreview(preview);
-      setSelectedWeeks(
-        preview.slots.filter((item) => item.status === 'available').map((item) => item.week_index),
-      );
+      const controller = new AbortController();
+      previewRequest.current = { scope: previewScope, controller };
+      try {
+        const preview = await action.send<SeriesPreview>('/lesson-series/preview', {
+          method: 'POST',
+          signal: AbortSignal.any([controller.signal, timeoutSignal()]),
+          body: {
+            enrollment_id: enrollment.id,
+            teacher_id: anchorSlot.teacher_id,
+            anchor_starts_at: anchorSlot.starts_at,
+            ...(seriesWeeks !== undefined && { weeks: seriesWeeks }),
+          },
+        });
+        if (controller.signal.aborted) return;
+        setSeriesPreview({ scope: previewScope, preview });
+        setSelectedWeeks(
+          preview.slots
+            .filter((item) => item.status === 'available')
+            .map((item) => item.week_index),
+        );
+      } catch (error) {
+        if (!controller.signal.aborted) throw error;
+      } finally {
+        previewRequest.current = undefined;
+      }
     });
   }
 
@@ -477,13 +500,16 @@ export function LessonBooking({
               );
             })}
           </div>
+          {seriesPreview.onboarding_blocked && (
+            <Notice error>{errorMessage(new ApiError('ONBOARDING_INCOMPLETE', 409))}</Notice>
+          )}
           {selectedSeriesItems.length < seriesMinimum && (
             <Notice error>
               Chọn ít nhất {seriesMinimum} tuần còn trống để tạo chuỗi lịch hàng tuần.
             </Notice>
           )}
           {selectedSeriesItems.length >= seriesMinimum &&
-            seriesPreview.credits_available < selectedSeriesItems.length && (
+            seriesPreview.max_bookable_items < selectedSeriesItems.length && (
               <Notice error>Số buổi còn lại không đủ cho số tuần đã chọn.</Notice>
             )}
           {action.error && <Notice error>{action.error}</Notice>}
@@ -502,7 +528,8 @@ export function LessonBooking({
               disabled={
                 action.busy ||
                 selectedSeriesItems.length < seriesMinimum ||
-                seriesPreview.credits_available < selectedSeriesItems.length
+                seriesPreview.onboarding_blocked ||
+                seriesPreview.max_bookable_items < selectedSeriesItems.length
               }
               onClick={() =>
                 void action.run(async () => {

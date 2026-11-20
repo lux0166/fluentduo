@@ -3667,6 +3667,9 @@
                     "available": {
                       "type": "boolean"
                     },
+                    "can_choose_credit_units": {
+                      "type": "boolean"
+                    },
                     "blocked_code": {
                       "nullable": true,
                       "type": "string"
@@ -3695,6 +3698,7 @@
                   },
                   "required": [
                     "available",
+                    "can_choose_credit_units",
                     "blocked_code",
                     "amount_vnd",
                     "credit_units",
@@ -8967,6 +8971,16 @@
             }
           },
           {
+            "name": "teacher_id",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
             "name": "status",
             "required": false,
             "in": "query",
@@ -9337,6 +9351,12 @@
                         "can_edit_meeting": {
                           "type": "boolean"
                         },
+                        "reason_max_length": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "exclusiveMinimum": true,
+                          "maximum": 9007199254740991
+                        },
                         "earliest_slot": {
                           "type": "string",
                           "format": "date-time",
@@ -9356,6 +9376,7 @@
                         "reschedule_notice_hours",
                         "reschedule_teacher_id",
                         "can_edit_meeting",
+                        "reason_max_length",
                         "earliest_slot",
                         "latest_slot"
                       ],
@@ -10558,6 +10579,11 @@
                       "minimum": 0,
                       "maximum": 9007199254740991
                     },
+                    "max_bookable_items": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
                     "onboarding_status": {
                       "type": "string",
                       "enum": [
@@ -10630,6 +10656,7 @@
                     "local_time",
                     "weeks_requested",
                     "credits_available",
+                    "max_bookable_items",
                     "onboarding_status",
                     "onboarding_blocked",
                     "slots"

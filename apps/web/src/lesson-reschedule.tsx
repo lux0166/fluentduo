@@ -198,7 +198,7 @@ export function RescheduleModal({
           <textarea
             id="reschedule-reason"
             required
-            maxLength={1000}
+            maxLength={lesson.actions?.reason_max_length}
             value={reason}
             onChange={(event) => setReason(event.target.value)}
           />

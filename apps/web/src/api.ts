@@ -329,7 +329,11 @@ export function sessionGateState(
   return { state: 'loading' };
 }
 
-export function useLoad<T>(key: string, loader: (signal: AbortSignal) => Promise<T>) {
+export function useLoad<T>(
+  key: string,
+  loader: (signal: AbortSignal) => Promise<T>,
+  { retainOnReload = false } = {},
+) {
   const run = useEffectEvent(loader);
   const [revision, setRevision] = useState(0);
   const [entry, setEntry] = useState<{ key: string; revision: number; result: Result<T> }>();
@@ -350,7 +354,10 @@ export function useLoad<T>(key: string, loader: (signal: AbortSignal) => Promise
   }, [key, revision]);
 
   const result: Result<T> =
-    entry?.key === key && entry.revision === revision ? entry.result : { state: 'loading' };
+    entry?.key === key &&
+    (entry.revision === revision || (retainOnReload && entry.result.state === 'ready'))
+      ? entry.result
+      : { state: 'loading' };
   return { result, reload: () => setRevision((value) => value + 1) };
 }
 

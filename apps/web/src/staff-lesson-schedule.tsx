@@ -121,7 +121,7 @@ export function StaffLessonScheduleActions({
             <Field id="staff-cancel-reason" label="Lý do hủy">
               <textarea
                 id="staff-cancel-reason"
-                maxLength={1000}
+                maxLength={schedule.reason_max_length}
                 required
                 value={reason}
                 onChange={(event) => setReason(event.target.value)}

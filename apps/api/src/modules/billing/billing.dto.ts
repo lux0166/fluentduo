@@ -49,6 +49,7 @@ export const paymentOrderQuoteQuery = z
 export const paymentOrderQuoteOutput = z
   .object({
     available: z.boolean(),
+    can_choose_credit_units: z.boolean(),
     blocked_code: z.string().nullable(),
     amount_vnd: money.nullable(),
     credit_units: count,

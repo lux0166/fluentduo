@@ -605,7 +605,7 @@ function LessonDetail({ user }: { user: User }) {
               <textarea
                 id="cancel-reason"
                 required
-                maxLength={1000}
+                maxLength={policy?.reason_max_length}
                 value={reason}
                 onChange={(event) => setReason(event.target.value)}
               />

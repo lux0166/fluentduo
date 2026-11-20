@@ -378,7 +378,7 @@ export function PaymentOrdersPanel({
             retry: defaults.reload,
           })}
         />
-      ) : defaults.result.data.available ? (
+      ) : defaults.result.data.can_choose_credit_units ? (
         <form className="form-grid" onSubmit={handleCreate}>
           <Field
             id={`qr-units-${enrollment.id}`}
@@ -419,7 +419,7 @@ export function PaymentOrdersPanel({
       {customQuantity !== undefined && customQuote.result.state === 'error' && (
         <LoadState message={customQuote.result.message} retry={customQuote.reload} />
       )}
-      {customQuantity !== undefined && quote?.blocked_code && (
+      {initialQuote?.can_choose_credit_units && quote?.blocked_code && (
         <Notice error>
           {billingErrorMessage(new ApiError(quote.blocked_code, 422), errorMessage)}
         </Notice>

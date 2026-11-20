@@ -62,9 +62,10 @@ export class PaymentOrdersService {
       credit_units: creditUnits,
       min_credit_units: MIN_PAYMENT_ORDER_UNITS,
       max_credit_units: MAX_PAYMENT_ORDER_UNITS,
+      can_choose_credit_units: enrollment.status !== 'closed',
     };
     try {
-      if (enrollment.status === 'closed') throw new AppError(409, 'ENROLLMENT_CLOSED');
+      if (!limits.can_choose_credit_units) throw new AppError(409, 'ENROLLMENT_CLOSED');
       return {
         ...limits,
         available: true,

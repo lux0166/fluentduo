@@ -6,7 +6,11 @@ import { Clock } from '../../shared/clock/clock';
 import { Database } from '../../shared/database/database';
 import { Idempotency } from '../../shared/idempotency/idempotency';
 import { AppError } from '../../shared/errors/app-error';
-import { checkOnboardingBooking, enrollmentFor } from '../academics/academics.public';
+import {
+  canBookRegularLesson,
+  checkOnboardingBooking,
+  enrollmentFor,
+} from '../academics/academics.public';
 import { creditBalance, reserveCredit } from '../billing/billing.public';
 import { appendAudit } from '../audit/audit.public';
 import { scheduleLessonReminders } from '../notifications/notifications.public';
@@ -66,12 +70,11 @@ export class BookingService {
         lesson_kind: lessonKind,
         single_block: eligibilityBlock ?? (credits.available < 1 ? 'INSUFFICIENT_CREDITS' : null),
         series_block:
-          eligibilityBlock ??
-          (lessonKind !== 'regular'
+          !canBookRegularLesson(enrollment.onboarding_status) &&
+          eligibilityBlock !== 'INVALID_STATE'
             ? 'ONBOARDING_INCOMPLETE'
-            : credits.available < SERIES_MIN_WEEKS
-              ? 'INSUFFICIENT_CREDITS'
-              : null),
+            : (eligibilityBlock ??
+              (credits.available < SERIES_MIN_WEEKS ? 'INSUFFICIENT_CREDITS' : null)),
         ...weeklyBookingOptions(),
       };
     });

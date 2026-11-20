@@ -2903,6 +2903,7 @@ export interface operations {
                 content: {
                     "application/json": {
                         available: boolean;
+                        can_choose_credit_units: boolean;
                         blocked_code: string | null;
                         amount_vnd: number | null;
                         credit_units: number;
@@ -4459,6 +4460,7 @@ export interface operations {
                 cursor?: string;
                 from: string;
                 to: string;
+                teacher_id?: string;
                 status?: "scheduled" | "completed" | "no_show" | "cancelled";
             };
             header?: never;
@@ -4670,6 +4672,7 @@ export interface operations {
                             /** Format: uuid */
                             reschedule_teacher_id: string | null;
                             can_edit_meeting: boolean;
+                            reason_max_length: number;
                             /** Format: date-time */
                             earliest_slot: string;
                             /** Format: date-time */
@@ -5053,6 +5056,7 @@ export interface operations {
                         local_time: string;
                         weeks_requested: number;
                         credits_available: number;
+                        max_bookable_items: number;
                         /** @enum {string} */
                         onboarding_status: "not_applicable" | "awaiting_diagnostic" | "awaiting_plan" | "ready";
                         onboarding_blocked: boolean;

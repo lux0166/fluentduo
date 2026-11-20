@@ -84,10 +84,13 @@ function Workspace({
   const { pathname, state } = useLocation();
   const navigate = useNavigate();
   const action = useAction();
-  const notifications = useLoad('unread-notifications:' + user.id, (signal) =>
-    request<Output<'/api/v1/notifications'>>('/notifications?limit=1&include_unread=true', {
-      signal,
-    }),
+  const notifications = useLoad(
+    'unread-notifications:' + user.id,
+    (signal) =>
+      request<Output<'/api/v1/notifications'>>('/notifications?limit=1&include_unread=true', {
+        signal,
+      }),
+    { retainOnReload: true },
   );
   const refreshUnread = useEffectEvent(() => notifications.reload());
   useEffect(() => {

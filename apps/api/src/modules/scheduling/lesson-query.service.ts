@@ -15,6 +15,7 @@ import {
   cancellationKind,
   checkRescheduleAllowed,
   HOUR_MS,
+  LESSON_REASON_MAX_LENGTH,
   MAX_ADVANCE_MS,
   MAX_STUDENT_RESCHEDULES,
   RESCHEDULE_NOTICE_MS,
@@ -81,6 +82,7 @@ export class LessonQueryService {
           reschedule_teacher_id:
             lesson.lesson_kind === 'diagnostic' ? (enrollment?.mentor_id ?? null) : null,
           can_edit_meeting: staff && scheduled,
+          reason_max_length: LESSON_REASON_MAX_LENGTH,
           earliest_slot: window.earliest.toISOString(),
           latest_slot: window.latest.toISOString(),
         },
@@ -92,7 +94,7 @@ export class LessonQueryService {
       end = new Date(input.to);
     if (end <= start || end.getTime() - start.getTime() > MAX_ADVANCE_MS)
       throw new AppError(422, 'INVALID_TIME_RANGE');
-    const scope = `lessons:${actor.id}:${input.from}:${input.to}:${input.status ?? ''}`;
+    const scope = `lessons:${actor.id}:${input.from}:${input.to}:${input.status ?? ''}${input.teacher_id ? ':' + input.teacher_id : ''}`;
     const c = this.pages.read(input.cursor, scope);
     const columns = LESSON_COLUMNS.replace(
       'created_at',
@@ -100,7 +102,7 @@ export class LessonQueryService {
     );
     const rows = (
       await this.db.query<Lesson>(
-        `SELECT ${columns} FROM lesson_details WHERE ($1 OR (teacher_id=$2 AND $3) OR (student_id=$2 AND $4)) AND starts_at<$6 AND ends_at>$5 AND ($7::text IS NULL OR status=$7) AND ($8::timestamptz IS NULL OR (created_at,id)<($8::timestamptz,$9::uuid)) ORDER BY created_at DESC,id DESC LIMIT $10`,
+        `SELECT ${columns} FROM lesson_details WHERE ($1 OR (teacher_id=$2 AND $3) OR (student_id=$2 AND $4)) AND starts_at<$6 AND ends_at>$5 AND ($7::text IS NULL OR status=$7) AND ($8::timestamptz IS NULL OR (created_at,id)<($8::timestamptz,$9::uuid)) AND ($10::uuid IS NULL OR teacher_id=$10) ORDER BY created_at DESC,id DESC LIMIT $11`,
         [
           isAdmin(actor),
           actor.id,
@@ -111,6 +113,7 @@ export class LessonQueryService {
           input.status ?? null,
           c?.created_at ?? null,
           c?.id ?? null,
+          input.teacher_id ?? null,
           input.limit + 1,
         ],
       )

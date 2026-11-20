@@ -148,6 +148,7 @@ export const seriesPreviewOutput = z
     local_time: z.string().regex(/^([01][0-9]|2[0-3]):[0-5][0-9]$/),
     weeks_requested: z.number().int().min(2).max(4),
     credits_available: count,
+    max_bookable_items: count,
     onboarding_status: onboardingStatus,
     onboarding_blocked: z.boolean(),
     slots: z.array(seriesSlotPreviewOutput),

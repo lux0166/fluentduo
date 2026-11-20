@@ -89,20 +89,20 @@ test('student attachments and four-skill practice are visible alongside admin ac
     expect(hrefs.some((href) => href?.includes('ky-nang=speaking'))).toBe(true);
     await practiceLinks.first().click();
     await expect(student.getByRole('heading', { name: 'Tự luyện AI', exact: true })).toBeVisible();
-    const sessions = student.waitForRequest(
-      (request) =>
-        request.url().includes('/ai-practice/sessions?') &&
-        new URL(request.url()).searchParams.get('skill') === 'speaking',
+    const sessions = student.waitForResponse(
+      (response) =>
+        response.url().includes('/ai-practice/sessions?') &&
+        new URL(response.url()).searchParams.get('skill') === 'speaking',
     );
     await student.getByLabel('Kỹ năng của phiên').selectOption('speaking');
-    await sessions;
-    const cards = student.waitForRequest(
-      (request) =>
-        request.url().includes('/ai-practice/review-cards?') &&
-        new URL(request.url()).searchParams.get('status') === 'mastered',
+    expect((await sessions).ok()).toBe(true);
+    const cards = student.waitForResponse(
+      (response) =>
+        response.url().includes('/ai-practice/review-cards?') &&
+        new URL(response.url()).searchParams.get('status') === 'mastered',
     );
     await student.getByLabel('Trạng thái thẻ').selectOption('mastered');
-    await cards;
+    expect((await cards).ok()).toBe(true);
 
     const jobResponse = await write(teacher, '/ai-jobs', {
       enrollment_id: f.enrollmentId,
@@ -219,6 +219,20 @@ test('admin books and manages lessons and availability, teacher can reschedule a
     expect(booked).toHaveLength(3);
     const [first, second] = booked;
     if (!first || !second) throw new Error('Expected booked lessons');
+
+    await admin.goto('/admin/lich-hoc?tuan=' + day);
+    const filtered = admin.waitForResponse((response) => {
+      const url = new URL(response.url());
+      return (
+        url.pathname === '/api/v1/lessons' && url.searchParams.get('teacher_id') === f.teacher.id
+      );
+    });
+    await admin.getByLabel('Giáo viên', { exact: true }).selectOption(f.teacher.id);
+    const teacherLessons = await filtered;
+    expect(teacherLessons.ok()).toBe(true);
+    const teacherRows = ((await teacherLessons.json()) as { items: Lesson[] }).items;
+    expect(teacherRows.map((row) => row.id)).toContain(first.id);
+    expect(teacherRows.every((row) => row.teacher_id === f.teacher.id)).toBe(true);
 
     const db = new Client({ connectionString: required('MIGRATOR_DATABASE_URL') });
     await db.connect();

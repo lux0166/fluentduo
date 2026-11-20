@@ -201,6 +201,7 @@ export function Notifications({
                             setMessage('');
                             focusTarget.current = 'notification-title-' + row.id;
                             reload();
+                            onChanged();
                           }}
                         >
                           Kiểm tra trạng thái

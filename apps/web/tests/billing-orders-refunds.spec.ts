@@ -31,7 +31,27 @@ test('VietQR payment order, signed webhook settlement, admin inbox review, legac
 
   try {
     await signIn(studentPage, fixture.student);
+    await studentPage.route(
+      '**/payment-order-quote',
+      async (route) => {
+        const response = await route.fetch();
+        expect(response.ok()).toBe(true);
+        await route.fulfill({
+          response,
+          json: {
+            ...(await response.json()),
+            available: false,
+            blocked_code: 'INVALID_ORDER_AMOUNT',
+            amount_vnd: null,
+          },
+        });
+      },
+      { times: 1 },
+    );
     await openStudentBilling(studentPage, fixture.enrollmentId);
+    await expect(
+      studentPage.getByRole('button', { name: 'Tạo mã VietQR thanh toán' }),
+    ).toBeDisabled();
 
     const quoteRoute = '**/payment-order-quote?credit_units=3';
     await studentPage.route(
@@ -48,8 +68,12 @@ test('VietQR payment order, signed webhook settlement, admin inbox review, legac
     );
     await studentPage.getByLabel('Số buổi muốn mua').fill('3');
     await expect(studentPage.getByText(/Tạm tính 765\.432/)).toBeVisible();
+    await expect(
+      studentPage.getByRole('button', { name: 'Tạo mã VietQR thanh toán' }),
+    ).toBeEnabled();
 
     // 1. Student creates VietQR payment order
+    await openStudentBilling(studentPage, fixture.enrollmentId);
     await studentPage.getByLabel('Số buổi muốn mua').fill('4');
     await studentPage.getByRole('button', { name: 'Tạo mã VietQR thanh toán' }).click();
     const qrCard = studentPage.getByTestId('vietqr-card');

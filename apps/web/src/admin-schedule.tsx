@@ -37,16 +37,16 @@ export function AdminSchedule() {
   const { result, reload } = useLoad(
     JSON.stringify([start, teacherId, selectedStatus]),
     async (signal) => {
-      const rows = await collectPages<Lesson>(
+      const lessons = await collectPages<Lesson>(
         '/lessons',
         {
           from: midnight(start),
           to: midnight(shiftDay(start, 7)),
           ...(selectedStatus && { status: selectedStatus }),
+          ...(teacherId && { teacher_id: teacherId }),
         },
         signal,
       );
-      const lessons = rows.filter((lesson) => !teacherId || lesson.teacher_id === teacherId);
       const ids = [...new Set(lessons.map((lesson) => lesson.student_id))];
       const studentNames = await mapConcurrent(ids, 4, async (id) => {
         const profile = await readStudentProfile(id, signal);

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { id, instant, pageInput, text, version } from '../../bootstrap/input';
 import { creditsOutput, lessonOutput } from '../../bootstrap/output-schemas';
-import { SERIES_MIN_WEEKS, SERIES_MAX_WEEKS } from './scheduling.policy';
+import { LESSON_REASON_MAX_LENGTH, SERIES_MIN_WEEKS, SERIES_MAX_WEEKS } from './scheduling.policy';
 
 export const bookingOptionsQuery = z.object({ teacher_id: id }).strict();
 export const bookingOptionsOutput = z
@@ -30,6 +30,7 @@ export const lessonDetailOutput = lessonOutput
         reschedule_notice_hours: z.number().nullable(),
         reschedule_teacher_id: id.nullable(),
         can_edit_meeting: z.boolean(),
+        reason_max_length: z.number().int().positive(),
         earliest_slot: instant,
         latest_slot: instant,
       })
@@ -55,7 +56,11 @@ export const bookingInput = z
   .object({ enrollment_id: id, availability_id: id, starts_at: instant })
   .strict();
 export const cancellationInput = z
-  .object({ reason: text(1000), version, accept_late_charge: z.boolean().default(false) })
+  .object({
+    reason: text(LESSON_REASON_MAX_LENGTH),
+    version,
+    accept_late_charge: z.boolean().default(false),
+  })
   .strict();
 export const completionInput = z
   .object({ attendance: z.enum(['attended', 'no_show']), summary: text(5000), version })
@@ -65,11 +70,17 @@ export const lessonQuery = pageInput
   .extend({
     from: instant,
     to: instant,
+    teacher_id: id.optional(),
     status: z.enum(['scheduled', 'completed', 'no_show', 'cancelled']).optional(),
   })
   .strict();
 export const rescheduleInput = z
-  .object({ availability_id: id, starts_at: instant, version, reason: text(1000) })
+  .object({
+    availability_id: id,
+    starts_at: instant,
+    version,
+    reason: text(LESSON_REASON_MAX_LENGTH),
+  })
   .strict();
 export const seriesPreviewInput = z
   .object({
