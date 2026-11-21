@@ -787,6 +787,7 @@ test('Per-enrollment ai_consents (default=required + revocation staleness + Leit
   });
   try {
     const mentor = await strictHarness.createActor('teacher', 'Consent Mentor');
+    const administrator = await strictHarness.createActor('admin', 'Consent Administrator');
     const student = await strictHarness.createActor('student', 'Consent Student');
     const outsiderStudent = await strictHarness.createActor('student', 'Outsider Student');
     const enrollmentId = await strictHarness.seedEnrollment(mentor.id, student.id);
@@ -833,9 +834,16 @@ test('Per-enrollment ai_consents (default=required + revocation staleness + Leit
     assert.equal(initialConsent.explicitly_set, false);
     assert.equal(initialConsent.version, 0);
     assert.equal(initialConsent.default_policy, 'required');
+    assert.equal(initialConsent.can_update, true);
+    assert.equal(
+      (await strictHarness.aiService.getConsent(administrator, enrollmentId)).can_update,
+      true,
+    );
 
     // Mentor can read consent status, outsider student cannot
-    assert.equal((await strictHarness.aiService.getConsent(mentor, enrollmentId)).allowed, false);
+    const mentorConsent = await strictHarness.aiService.getConsent(mentor, enrollmentId);
+    assert.equal(mentorConsent.allowed, false);
+    assert.equal(mentorConsent.can_update, false);
     await assert.rejects(
       strictHarness.aiService.getConsent(outsiderStudent, enrollmentId),
       errCode('NOT_FOUND'),

@@ -32206,6 +32206,9 @@
                     "explicitly_set": {
                       "type": "boolean"
                     },
+                    "can_update": {
+                      "type": "boolean"
+                    },
                     "version": {
                       "type": "integer",
                       "minimum": 0,
@@ -32347,6 +32350,9 @@
                       "type": "boolean"
                     },
                     "explicitly_set": {
+                      "type": "boolean"
+                    },
+                    "can_update": {
                       "type": "boolean"
                     },
                     "version": {
@@ -45327,6 +45333,18 @@
               "type": "string",
               "maxLength": 1500
             }
+          },
+          {
+            "name": "include_unread",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            }
           }
         ],
         "responses": {
@@ -45406,6 +45424,11 @@
                     "next_cursor": {
                       "nullable": true,
                       "type": "string"
+                    },
+                    "unread_count": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
                     }
                   },
                   "required": [

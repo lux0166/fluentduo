@@ -10,6 +10,7 @@ import { RevisionControls, SubmissionHistory } from './submission-history';
 import { AiWritingReviewPanel } from './ai-assistant';
 import { errorCode, errorMessage } from './copy';
 import { fullDay, timeLabel, vietnamDateTime } from './dates';
+import { focusField, serverFields } from './setup-forms';
 import { Empty, Field, Heading, LoadState, Modal, Notice, TextLink } from './ui';
 
 export { PlanContent } from './plan-content';
@@ -109,17 +110,20 @@ function SubmissionForm({
   assignment,
   initial,
 }: {
-  role: 'student' | 'teacher';
+  role: 'admin' | 'student' | 'teacher';
   assignment: Assignment;
   initial: Submission | null;
 }) {
   const [submission, setSubmission] = useState(initial);
   const [answer, setAnswer] = useState(initial?.answer_text ?? '');
+  const [answerUrl, setAnswerUrl] = useState(initial?.answer_url ?? '');
+  const [answerUrlError, setAnswerUrlError] = useState('');
   const [score, setScore] = useState(initial?.score?.toString() ?? '');
   const [feedback, setFeedback] = useState(initial?.feedback ?? '');
   const [confirmation, setConfirmation] = useState('');
   const [deadlinePassed, setDeadlinePassed] = useState(false);
-  const [canReview, setCanReview] = useState(false);
+  const [reviewPermission, setReviewPermission] = useState(false);
+  const canReview = role === 'teacher' && reviewPermission;
   const action = useAction();
   const reviewed = Boolean(submission?.reviewed_at);
   const student = role === 'student';
@@ -132,6 +136,9 @@ function SubmissionForm({
   function refreshSubmission() {
     void getSubmission(assignment.id, timeoutSignal()).then(
       (latest) => {
+        setAnswerUrl((previous) =>
+          previous === (submission?.answer_url ?? '') ? (latest?.answer_url ?? '') : previous,
+        );
         setScore((previous) =>
           previous === (submission?.score?.toString() ?? '')
             ? (latest?.score?.toString() ?? '')
@@ -180,7 +187,7 @@ function SubmissionForm({
             )}
           </>
         )}
-        {student && reviewed && (
+        {(student || role === 'admin') && reviewed && (
           <div className="review-box">
             <h3>{revisionRequested ? 'Điểm và nhận xét trước khi sửa' : 'Điểm và nhận xét'}</h3>
             <strong>{submission?.score}/100</strong>
@@ -189,16 +196,30 @@ function SubmissionForm({
         )}
         {!student && !submission && <Empty>Học viên chưa nộp bài.</Empty>}
         {!student && submission && <p className="prose">{submission.answer_text}</p>}
+        {submission?.answer_url && (
+          <p>
+            <a
+              className="text-link"
+              href={submission.answer_url}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Mở liên kết bài làm
+            </a>
+          </p>
+        )}
         {(editable || (!student && submission && canReview)) && (
           <form
             onSubmit={(event) => {
               event.preventDefault();
+              const trimmedUrl = answerUrl.trim();
+              setAnswerUrlError('');
               void action.run(
                 async () => {
                   if (student) {
                     const body: Input<'/api/v1/assignments/{id}/submission', 'put'> = {
                       answer_text: answer.trim(),
-                      answer_url: submission?.answer_url ?? null,
+                      answer_url: trimmedUrl || null,
                       version: submission?.version ?? 0,
                     };
                     setSubmission(
@@ -230,6 +251,15 @@ function SubmissionForm({
                 },
                 (caught) => {
                   const code = errorCode(caught);
+                  const urlError = serverFields(caught, {
+                    answer_url:
+                      'Nhập liên kết HTTPS hợp lệ và bỏ thông tin đăng nhập trong địa chỉ.',
+                  }).answer_url;
+                  if (urlError) {
+                    setAnswerUrlError(urlError);
+                    focusField('answer-', { url: urlError });
+                    return '';
+                  }
                   if (code === 'DEADLINE_PASSED' || code === 'REVISION_DEADLINE_PASSED')
                     setDeadlinePassed(true);
                   if (code === 'VERSION_CONFLICT' || code === 'SUBMISSION_ALREADY_REVIEWED') {
@@ -241,16 +271,34 @@ function SubmissionForm({
             }}
           >
             {student ? (
-              <Field id="answer" label="Nội dung bài làm">
-                <textarea
-                  id="answer"
-                  rows={7}
-                  required
-                  maxLength={20000}
-                  value={answer}
-                  onChange={(event) => setAnswer(event.target.value)}
-                />
-              </Field>
+              <>
+                <Field id="answer" label="Nội dung bài làm">
+                  <textarea
+                    id="answer"
+                    rows={7}
+                    required
+                    maxLength={20000}
+                    value={answer}
+                    onChange={(event) => setAnswer(event.target.value)}
+                  />
+                </Field>
+                <Field
+                  id="answer-url"
+                  label="Liên kết bài làm (không bắt buộc)"
+                  help="Dán liên kết bắt đầu bằng https:// và cấp quyền xem cho giáo viên."
+                  error={answerUrlError}
+                >
+                  <input
+                    id="answer-url"
+                    type="url"
+                    value={answerUrl}
+                    onChange={(event) => {
+                      setAnswerUrl(event.target.value);
+                      setAnswerUrlError('');
+                    }}
+                  />
+                </Field>
+              </>
             ) : (
               <>
                 <Field id="score" label="Điểm (0–100)">
@@ -318,6 +366,7 @@ function SubmissionForm({
         <div className="section-gap">
           <AiWritingReviewPanel
             assignmentId={assignment.id}
+            enrollmentId={assignment.enrollment_id}
             submission={submission}
             assignmentInstructions={assignment.instructions}
             canReview={canReview}
@@ -339,11 +388,17 @@ function SubmissionForm({
           key={historyRevision}
           assignmentId={assignment.id}
           revision={historyRevision}
-          permissions={setCanReview}
+          permissions={setReviewPermission}
+          alwaysShow={role === 'admin'}
         />
       )}
-      <ActivityGoals kind="assignment" id={assignment.id} revision={submission?.version ?? 0} />
-      {!student && (
+      <ActivityGoals
+        kind="assignment"
+        id={assignment.id}
+        revision={submission?.version ?? 0}
+        readOnly={role === 'admin'}
+      />
+      {role === 'teacher' && (
         <TeachingContext
           enrollmentId={assignment.enrollment_id}
           revision={submission?.version ?? 0}
@@ -353,7 +408,13 @@ function SubmissionForm({
   );
 }
 
-export function AssignmentDetail({ role, back }: { role: 'teacher' | 'student'; back: string }) {
+export function AssignmentDetail({
+  role,
+  back,
+}: {
+  role: 'admin' | 'teacher' | 'student';
+  back: string;
+}) {
   const id = useParams().id ?? '';
   const { result, reload } = useLoad(id, async (signal) => {
     const assignment = await request<Assignment>('/assignments/' + encodeURIComponent(id), {
