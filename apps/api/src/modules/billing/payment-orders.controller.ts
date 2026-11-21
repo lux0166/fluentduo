@@ -11,7 +11,7 @@ import {
   Req,
   Res,
 } from '@nestjs/common';
-import { ApiCookieAuth, ApiTags } from '@nestjs/swagger';
+import { ApiCookieAuth, ApiParam, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { ApiInput, ApiOutput, ApiQueryInput, id, parse } from '../../bootstrap/input';
 import { pageOf } from '../../bootstrap/output-schemas';
@@ -23,6 +23,8 @@ import {
   paymentOrderInput,
   paymentOrderOutput,
   paymentOrderQuery,
+  paymentOrderQuoteQuery,
+  paymentOrderQuoteOutput,
 } from './billing.dto';
 import { PaymentOrdersService } from './payment-orders.service';
 
@@ -31,6 +33,18 @@ import { PaymentOrdersService } from './payment-orders.service';
 @Controller()
 export class PaymentOrdersController {
   constructor(@Inject(PaymentOrdersService) private readonly service: PaymentOrdersService) {}
+
+  @Get('enrollments/:id/payment-order-quote')
+  @ApiParam({ name: 'id', required: true, schema: { type: 'string', format: 'uuid' } })
+  @ApiQueryInput(paymentOrderQuoteQuery)
+  @ApiOutput(paymentOrderQuoteOutput)
+  quote(@Req() req: AuthRequest, @Param('id') rawId: string, @Query() query: unknown) {
+    return this.service.quote(
+      actorFrom(req),
+      parse(id, rawId),
+      parse(paymentOrderQuoteQuery, query).credit_units,
+    );
+  }
 
   @Post('payment-orders')
   @Idempotent()

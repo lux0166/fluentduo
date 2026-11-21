@@ -47,6 +47,8 @@ import { LearningLinks } from './learning-links';
 import { LearningJournal } from './learning-journal';
 import { PaymentOrdersPanel } from './billing-orders';
 import { RefundsPanel } from './billing-refunds';
+import { CreditLedger } from './credit-ledger';
+import { StudentPaymentRecords } from './billing-records';
 import { pendingAssignments, taskStatus } from './today-tasks';
 import { ReassessmentReminder } from './reassessment';
 import { AssignmentState, assignmentDeadline } from './assignment-state';
@@ -851,6 +853,7 @@ function StudentAssignments({ enrollment }: { enrollment: Enrollment }) {
 
 function StudentBilling({ enrollment }: { enrollment: Enrollment }) {
   const [refundSync, setRefundSync] = useState(0);
+  const [ledgerSync, setLedgerSync] = useState(0);
   const { result, reload } = useLoad(enrollment.id + ':billing', (signal) =>
     ledger(enrollment.id, signal),
   );
@@ -885,6 +888,7 @@ function StudentBilling({ enrollment }: { enrollment: Enrollment }) {
           enrollment={enrollment}
           onOrderPaid={() => {
             reload();
+            setLedgerSync((n) => n + 1);
             setRefundSync((n) => n + 1);
           }}
         />
@@ -894,9 +898,14 @@ function StudentBilling({ enrollment }: { enrollment: Enrollment }) {
           key={enrollment.id + ':' + refundSync}
           enrollment={enrollment}
           role="student"
-          onChanged={reload}
+          onChanged={() => {
+            reload();
+            setLedgerSync((n) => n + 1);
+          }}
         />
       </div>
+      <CreditLedger enrollmentId={enrollment.id} role="student" revision={ledgerSync} />
+      <StudentPaymentRecords enrollmentId={enrollment.id} revision={ledgerSync} />
     </>
   );
 }

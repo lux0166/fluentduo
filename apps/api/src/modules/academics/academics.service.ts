@@ -26,6 +26,7 @@ function enrollmentRead(actor: Actor, row: Enrollment & { student_display_name?:
   return {
     ...educational,
     ...((admin || ownsPayment) && { agreed_price_vnd: price }),
+    ...(admin && { can_record_payment: row.status !== 'closed' }),
     ...(admin && name !== undefined && { student_display_name: name }),
   };
 }

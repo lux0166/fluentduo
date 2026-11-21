@@ -262,6 +262,32 @@ export function Notice({ error, children }: { error?: boolean; children: ReactNo
   );
 }
 
+export function PageControls({
+  label,
+  previous,
+  next,
+}: {
+  label: string;
+  previous?: (() => void) | undefined;
+  next?: (() => void) | undefined;
+}) {
+  if (!previous && !next) return null;
+  return (
+    <nav className="form-actions" aria-label={label}>
+      {previous && (
+        <button type="button" className="button secondary" onClick={previous}>
+          Trang trước
+        </button>
+      )}
+      {next && (
+        <button type="button" className="button secondary" onClick={next}>
+          Trang sau
+        </button>
+      )}
+    </nav>
+  );
+}
+
 export function LoadState({ message, retry }: { message?: string; retry?: () => void }) {
   return message ? (
     <div className="load-state">
