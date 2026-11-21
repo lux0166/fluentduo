@@ -38,6 +38,7 @@ export function RescheduleModal({
     (signal) => {
       const search = new URLSearchParams({
         teacher_id: teacherId,
+        lesson_id: lesson.id,
         from: midnight(start),
         to: midnight(shiftDay(start, 7)),
       });

@@ -45,8 +45,15 @@ export const availabilityPatch = z
   .strict();
 export const availabilityDelete = z.object({ version }).strict();
 export const slotQuery = z
-  .object({ teacher_id: id, enrollment_id: id.optional(), from: instant, to: instant })
-  .strict();
+  .object({
+    teacher_id: id,
+    enrollment_id: id.optional(),
+    lesson_id: id.optional(),
+    from: instant,
+    to: instant,
+  })
+  .strict()
+  .refine(({ enrollment_id, lesson_id }) => !enrollment_id || !lesson_id);
 export const availabilityQuery = pageInput
   .extend({
     teacher_id: id.optional(),

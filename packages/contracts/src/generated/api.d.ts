@@ -4360,6 +4360,7 @@ export interface operations {
             query: {
                 teacher_id: string;
                 enrollment_id?: string;
+                lesson_id?: string;
                 from: string;
                 to: string;
             };
