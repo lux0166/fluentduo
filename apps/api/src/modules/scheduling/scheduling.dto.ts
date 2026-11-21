@@ -44,7 +44,9 @@ export const availabilityPatch = z
   .object({ starts_at: instant, ends_at: instant, version })
   .strict();
 export const availabilityDelete = z.object({ version }).strict();
-export const slotQuery = z.object({ teacher_id: id, from: instant, to: instant }).strict();
+export const slotQuery = z
+  .object({ teacher_id: id, enrollment_id: id.optional(), from: instant, to: instant })
+  .strict();
 export const availabilityQuery = pageInput
   .extend({
     teacher_id: id.optional(),

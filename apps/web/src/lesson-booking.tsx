@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { ApiError, collectPages, request, timeoutSignal, useAction, useLoad } from './api';
+import { ApiError, request, timeoutSignal, useAction, useLoad } from './api';
 import type { Enrollment, Input, Output, Slot } from './api';
 import { WeekDayGrid } from './booking-calendar';
 import { copy, errorCode, errorMessage } from './copy';
@@ -67,6 +67,7 @@ export function LessonBooking({
     async (signal) => {
       const search = new URLSearchParams({
         teacher_id: teacherId,
+        enrollment_id: enrollment.id,
         from: midnight(start),
         to: midnight(shiftDay(start, 7)),
       });
@@ -119,13 +120,8 @@ export function LessonBooking({
   }
 
   async function refreshEnrollment() {
-    const rows = await collectPages<Enrollment>(
-      '/enrollments',
-      { student_id: enrollment.student_id },
-      timeoutSignal(),
-    );
-    const fresh = rows.find((row) => row.id === enrollment.id);
-    if (fresh) onEnrollmentUpdated(fresh);
+    const fresh = await request<Enrollment>('/enrollments/' + enrollment.id);
+    onEnrollmentUpdated(fresh);
   }
 
   const selectedSeriesItems =

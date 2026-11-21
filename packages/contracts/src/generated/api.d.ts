@@ -4359,6 +4359,7 @@ export interface operations {
         parameters: {
             query: {
                 teacher_id: string;
+                enrollment_id?: string;
                 from: string;
                 to: string;
             };

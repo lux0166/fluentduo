@@ -6,6 +6,7 @@ import { Clock } from '../../shared/clock/clock';
 import type { Actor } from '../../shared/authorization/actor';
 import { isAdmin, requireRole } from '../../shared/authorization/actor';
 import { AppError, checkVersion, required } from '../../shared/errors/app-error';
+import { enrollmentFor } from '../academics/academics.public';
 import { AvailabilityRepository } from './availability.repository';
 import { LESSON_MS, MAX_ADVANCE_MS, MIN_ADVANCE_MS } from './scheduling.policy';
 import type {
@@ -94,10 +95,15 @@ export class AvailabilityService {
   }
   async slots(actor: Actor, input: z.infer<typeof slotQuery>) {
     const [start, end] = this.range(input.from, input.to);
+    const studentId = input.enrollment_id
+      ? (await enrollmentFor(this.db, actor, input.enrollment_id, 'book')).student_id
+      : actor.roles.includes('student')
+        ? actor.id
+        : null;
     const now = this.clock.now();
     return this.repo.slots(
       this.db,
-      actor,
+      studentId,
       input.teacher_id,
       start,
       end,
