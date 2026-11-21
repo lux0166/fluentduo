@@ -30,6 +30,7 @@ export function AdminAcademics({ view, actor }: { view: View; actor: User }) {
     <EnrollmentArea
       scope={'admin:' + view}
       heading={{ title: title[view], description: 'Chọn hồ sơ học để tra cứu.' }}
+      resetParamsOnEnrollmentChange={view === 'plans' ? ['lo-trinh'] : undefined}
     >
       {(enrollment) =>
         view === 'assessments' ? (

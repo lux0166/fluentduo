@@ -82,8 +82,7 @@ export function PracticeReviewDeck({
             ? `Đã hoàn tất thẻ ở Hộp 5 (Thành thạo)!`
             : `Đã cập nhật thẻ: Hộp ${res.previous_box} → Hộp ${res.next_box} (ôn lại sau ${res.interval_days} ngày).`,
         );
-        if (pages.cursor) pages.reset();
-        else reload();
+        reload();
         onReviewed?.();
       },
       (caught) => errorMessage(caught),

@@ -16,10 +16,12 @@ export function loadTeachers(signal: AbortSignal) {
 export function EnrollmentArea({
   scope,
   heading,
+  resetParamsOnEnrollmentChange = [],
   children,
 }: {
   scope: string;
   heading?: { title: string; description: string };
+  resetParamsOnEnrollmentChange?: string[] | undefined;
   children: (enrollment: Enrollment, updated: (row: Enrollment) => void) => ReactNode;
 }) {
   const [params, setParams] = useSearchParams();
@@ -128,6 +130,7 @@ export function EnrollmentArea({
               onChange={(event) => {
                 const next = new URLSearchParams(params);
                 next.set('ho-so', event.target.value);
+                for (const key of resetParamsOnEnrollmentChange) next.delete(key);
                 setParams(next);
               }}
             >

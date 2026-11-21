@@ -47,6 +47,27 @@ const submitted = {
   score: 8,
   feedback: 'Bài làm rõ ràng.',
 };
+const reviewCard = (number: number, prompt: string) => ({
+  id: id(number),
+  enrollment_id: enrollment.id,
+  student_id: account.id,
+  source_type: 'lesson_error',
+  source_id: id(number + 100),
+  skill: 'writing',
+  category: 'grammar',
+  prompt_front: prompt,
+  answer_back: 'Câu trả lời.',
+  example_sentence: null,
+  leitner_box: 1,
+  due_at: time,
+  last_reviewed_at: null,
+  repetitions: 0,
+  lapses: 0,
+  status: 'active',
+  is_due: true,
+  created_at: time,
+  updated_at: time,
+});
 
 async function mockApi(
   page: Page,
@@ -94,6 +115,59 @@ test('admin opens a reviewed assignment from the selected enrollment in read-onl
   );
 });
 
+test('admin clears the selected plan when switching enrollment but preserves invalid direct links', async ({
+  page,
+}) => {
+  const nextEnrollment = {
+    ...enrollment,
+    id: id(20),
+    student_display_name: 'Lan',
+  };
+  const plans: Record<
+    string,
+    {
+      items: { id: string; revision: number; status: 'draft'; goal: string; items: never[] }[];
+      next_cursor: null;
+    }
+  > = {
+    [enrollment.id]: {
+      items: [{ id: id(21), revision: 1, status: 'draft', goal: 'Lộ trình hồ sơ Minh', items: [] }],
+      next_cursor: null,
+    },
+    [nextEnrollment.id]: {
+      items: [{ id: id(22), revision: 1, status: 'draft', goal: 'Lộ trình hồ sơ Lan', items: [] }],
+      next_cursor: null,
+    },
+  };
+  const initialPlanId = plans[enrollment.id]?.items[0]?.id;
+  if (!initialPlanId) throw new Error('Plan fixture is missing');
+  await page.route('**/api/v1/**', (route) => {
+    const path = new URL(route.request().url()).pathname.replace('/api/v1', '');
+    if (path === '/auth/me') return route.fulfill({ json: { ...account, roles: ['admin'] } });
+    if (path === '/auth/csrf') return route.fulfill({ json: { csrf_token: 'fixture' } });
+    if (path === '/enrollments')
+      return route.fulfill({ json: { ...empty, items: [enrollment, nextEnrollment] } });
+    if (path === '/enrollments/' + enrollment.id) return route.fulfill({ json: enrollment });
+    if (path === '/enrollments/' + nextEnrollment.id)
+      return route.fulfill({ json: nextEnrollment });
+    if (path.endsWith('/learning-plans')) {
+      const selectedEnrollment = path.includes(nextEnrollment.id) ? nextEnrollment : enrollment;
+      return route.fulfill({ json: plans[selectedEnrollment.id] });
+    }
+    return route.fulfill({ status: 404, json: { code: 'NOT_FOUND' } });
+  });
+
+  await page.goto('/admin/lo-trinh?ho-so=' + enrollment.id + '&lo-trinh=' + initialPlanId);
+  await expect(page.getByText('Lộ trình hồ sơ Minh')).toBeVisible();
+  await page.getByLabel('Hồ sơ học', { exact: true }).selectOption(nextEnrollment.id);
+  await expect(page.getByText('Lộ trình hồ sơ Lan')).toBeVisible();
+  await expect.poll(() => new URL(page.url()).searchParams.has('lo-trinh')).toBe(false);
+  await expect(page.getByText('Phiên bản đã chọn không có trong hồ sơ này.')).toHaveCount(0);
+
+  await page.goto('/admin/lo-trinh?ho-so=' + nextEnrollment.id + '&lo-trinh=' + id(99));
+  await expect(page.getByText('Phiên bản đã chọn không có trong hồ sơ này.')).toBeVisible();
+});
+
 test('student preserves the draft after an attachment validation error and submits the HTTPS link', async ({
   page,
 }) => {
@@ -135,6 +209,118 @@ test('student preserves the draft after an attachment validation error and submi
     answerUrl,
   );
   expect(savedBody).toEqual({ answer_text: 'My draft answer.', answer_url: answerUrl, version: 0 });
+});
+
+async function checkReviewRefreshAfterPageChange(page: Page, beginOnSecondPage: boolean) {
+  const firstCard = reviewCard(30, 'Thẻ ở trang một');
+  const secondCard = reviewCard(31, 'Thẻ ở trang hai');
+  const listCursors: (string | null)[] = [];
+  let resolveReviewStarted: (() => void) | undefined;
+  let finishReview: (() => void) | undefined;
+  const reviewStarted = new Promise<void>((resolve) => {
+    resolveReviewStarted = resolve;
+  });
+
+  await page.route('**/api/v1/**', async (route) => {
+    const url = new URL(route.request().url());
+    const path = url.pathname.replace('/api/v1', '');
+    if (path === '/auth/me') return route.fulfill({ json: { ...account, roles: ['student'] } });
+    if (path === '/auth/csrf') return route.fulfill({ json: { csrf_token: 'fixture' } });
+    if (path === '/enrollments') return route.fulfill({ json: { ...empty, items: [enrollment] } });
+    if (path === '/enrollments/' + enrollment.id) return route.fulfill({ json: enrollment });
+    if (path.endsWith('/ai-consent'))
+      return route.fulfill({ json: { allowed: true, can_update: true, version: 1 } });
+    if (path.endsWith('/recommendations')) {
+      return route.fulfill({
+        json: {
+          audio_mode: 'browser_only',
+          ai_enabled: true,
+          ai_consent_allowed: true,
+          ai_consent_version: 1,
+          practice_access: 'full',
+          execution_mode: 'provider',
+          resolved_rubric: { version: 'general-comm-v1', title: 'Giao tiếp' },
+          daily_limit: 10,
+          daily_used: 0,
+          due_review_count: 2,
+          recommendations: [],
+          weakest_skills: [],
+        },
+      });
+    }
+    if (path.endsWith('/review-cards')) {
+      const cursor = url.searchParams.get('cursor');
+      listCursors.push(cursor);
+      return route.fulfill({
+        json: {
+          items: cursor ? [secondCard] : [firstCard],
+          next_cursor: cursor ? null : 'review-page-two',
+          summary: {
+            due_count: 2,
+            active_count: 2,
+            mastered_count: 0,
+            box_counts: { box_1: 2, box_2: 0, box_3: 0, box_4: 0, box_5: 0 },
+          },
+        },
+      });
+    }
+    const reviewedCard = beginOnSecondPage ? secondCard : firstCard;
+    if (path.endsWith('/review-cards/' + reviewedCard.id + '/reviews')) {
+      resolveReviewStarted?.();
+      await new Promise<void>((resolve) => {
+        finishReview = resolve;
+      });
+      return route.fulfill({
+        json: {
+          card: reviewedCard,
+          previous_box: 1,
+          next_box: 2,
+          interval_days: 3,
+        },
+      });
+    }
+    if (path.endsWith('/sessions')) return route.fulfill({ json: empty });
+    return route.fulfill({ status: 404, json: { code: 'NOT_FOUND' } });
+  });
+
+  await page.goto('/student/tu-luyen?ho-so=' + enrollment.id);
+  const deck = page.getByTestId('practice-review-deck');
+  const navigation = deck.getByRole('navigation', { name: 'Trang bộ thẻ ôn tập' });
+  if (beginOnSecondPage) {
+    await navigation.getByRole('button', { name: 'Trang sau' }).click();
+    await expect(deck.getByText(secondCard.prompt_front)).toBeVisible();
+  }
+  await deck.getByRole('button', { name: 'Lật xem đáp án' }).click();
+  await deck.getByRole('button', { name: 'Đã nhớ (Tăng hộp)' }).click();
+  await reviewStarted;
+
+  if (beginOnSecondPage) {
+    await navigation.getByRole('button', { name: 'Trang trước' }).click();
+    await expect(deck.getByText(firstCard.prompt_front)).toBeVisible();
+  } else {
+    await navigation.getByRole('button', { name: 'Trang sau' }).click();
+    await expect(deck.getByText(secondCard.prompt_front)).toBeVisible();
+  }
+
+  const displayedCursor = beginOnSecondPage ? null : 'review-page-two';
+  const previousReads = listCursors.filter((cursor) => cursor === displayedCursor).length;
+  if (!finishReview) throw new Error('Review request did not start');
+  finishReview();
+  await expect
+    .poll(() => listCursors.filter((cursor) => cursor === displayedCursor).length)
+    .toBe(previousReads + 1);
+}
+
+test('review completion refreshes page one when navigation returns there during the request', async ({
+  page,
+}) => {
+  await checkReviewRefreshAfterPageChange(page, true);
+});
+
+test('review completion refreshes page two when navigation moves there during the request', async ({
+  page,
+}) => {
+  await checkReviewRefreshAfterPageChange(page, false);
 });
 
 test('teacher can change their password and browse previous rubric versions', async ({ page }) => {
