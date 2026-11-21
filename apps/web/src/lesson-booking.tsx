@@ -101,13 +101,19 @@ export function LessonBooking({
   const seriesWeeks = requestedWeeks ?? options?.default_weeks;
   const seriesMinimum = options?.min_weeks;
   const bookingBlock = options?.[mode === 'weekly' ? 'series_block' : 'single_block'];
-  const studentBlock =
-    role === 'student' &&
-    (options?.single_block === 'INSUFFICIENT_CREDITS' ||
-      options?.single_block === 'ONBOARDING_INCOMPLETE' ||
-      options?.single_block === 'INVALID_STATE')
-      ? options.single_block
-      : undefined;
+  let studentBlock: 'INVALID_STATE' | 'ONBOARDING_INCOMPLETE' | 'INSUFFICIENT_CREDITS' | undefined;
+  if (role === 'student') {
+    if (enrollment.status !== 'active' || options?.single_block === 'INVALID_STATE') {
+      studentBlock = 'INVALID_STATE';
+    } else if (
+      enrollment.onboarding_status === 'awaiting_plan' ||
+      options?.single_block === 'ONBOARDING_INCOMPLETE'
+    ) {
+      studentBlock = 'ONBOARDING_INCOMPLETE';
+    } else if (options && options.credits.available < 1) {
+      studentBlock = 'INSUFFICIENT_CREDITS';
+    }
+  }
   const slotCounts = new Map<string, number>();
   if (slots.result.state === 'ready') {
     for (const slot of slots.result.data.times) {
@@ -226,9 +232,9 @@ export function LessonBooking({
             retry: teachers.reload,
           })}
         />
-      ) : role === 'student' && !options ? null : (
+      ) : (
         <section className="panel booking-teacher">
-          <div className="booking-mode-bar" hidden={diagnostic}>
+          <div className="booking-mode-bar" hidden={diagnostic || (role === 'student' && !options)}>
             <div className="booking-mode-tabs" role="group" aria-label="Chế độ đặt lịch">
               <button
                 type="button"

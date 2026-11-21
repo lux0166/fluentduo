@@ -378,11 +378,25 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
     startSession(body);
   }
 
-  const creationUnavailable =
-    result.state === 'ready' &&
-    (result.data.recs.practice_access === 'closed' || !result.data.recs.ai_enabled);
+  let creationBlock: string | undefined;
+  if (result.state === 'ready') {
+    const { practice_access, ai_enabled, daily_limit, daily_used } = result.data.recs;
+    if (practice_access === 'closed') {
+      creationBlock =
+        enrollment.status === 'paused'
+          ? 'Hồ sơ đang tạm dừng. Bạn vẫn có thể xem bài đã làm và ôn thẻ.'
+          : 'Hồ sơ đã kết thúc. Bạn vẫn có thể xem bài đã làm và ôn thẻ.';
+    } else if (!ai_enabled) {
+      creationBlock =
+        'Hiện chưa thể tạo bài tự luyện AI mới. Bạn vẫn có thể xem bài đã làm và ôn thẻ.';
+    } else if (daily_used >= daily_limit) {
+      creationBlock =
+        'Bạn đã dùng hết lượt tạo bài hôm nay. Bạn vẫn có thể xem bài đã làm và ôn thẻ.';
+    }
+  }
+  const creationUnavailable = Boolean(creationBlock);
   const showReviewLinks =
-    result.state === 'ready' && (creationUnavailable || consentState?.allowed === false);
+    result.state === 'ready' && (creationUnavailable || !consentState?.allowed);
 
   return (
     <div className="practice-shell">
@@ -419,11 +433,9 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
         <LoadState {...(result.state === 'error' && { message: result.message, retry: reload })} />
       ) : (
         <>
-          {creationUnavailable && (
+          {creationBlock && (
             <p className="practice-disclaimer" role="status">
-              {result.data.recs.practice_access === 'closed'
-                ? 'Hồ sơ đã kết thúc. Bạn vẫn có thể xem bài đã làm và ôn thẻ.'
-                : 'Hiện chưa thể tạo bài tự luyện AI mới. Bạn vẫn có thể xem bài đã làm và ôn thẻ.'}
+              {creationBlock}
             </p>
           )}
           {showReviewLinks && (
