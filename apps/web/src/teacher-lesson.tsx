@@ -10,6 +10,7 @@ import { CompletionForm } from './lesson-completion';
 import { LessonNotes } from './lesson-notes';
 import { ActivityGoals } from './activity-goals';
 import { TeachingContext } from './teaching-context';
+import { StaffLessonScheduleActions } from './staff-lesson-schedule';
 import {
   Heading,
   keepFocusedControlVisible,
@@ -129,10 +130,10 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
                     Chưa có liên kết phòng học. Thêm liên kết để học viên tham gia.
                   </p>
                 )}
-                {canTeach && (
+                {lesson.actions?.can_edit_meeting && (
                   <button
                     id="lesson-meeting-edit"
-                    disabled={refresh.busy}
+                    disabled={refresh.busy || Boolean(refresh.error)}
                     className="button secondary"
                     onClick={() => {
                       setMessage('');
@@ -155,6 +156,16 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
           </div>
         )}
       </section>
+      {canTeach && (
+        <StaffLessonScheduleActions
+          lesson={lesson}
+          role="teacher"
+          actorId={user.id}
+          disabled={refresh.busy || Boolean(refresh.error)}
+          onChanged={setUpdated}
+          refresh={refreshLesson}
+        />
+      )}
       <LessonAgendaPanel lesson={lesson} revision={lesson.version} />
       <ActivityGoals
         kind="lesson"
@@ -258,9 +269,10 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
           }}
           saved={(row, confirmation) => {
             returnFocus.current = 'lesson-meeting-edit';
-            setUpdated(row);
+            setUpdated({ ...row, ...(lesson.actions && { actions: lesson.actions }) });
             setMessage(confirmation);
             setMeeting(false);
+            refreshLesson();
           }}
         />
       )}

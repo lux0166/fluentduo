@@ -104,12 +104,13 @@ export class AvailabilityRepository {
   }
   async slots(
     sql: SqlClient,
-    actor: Actor,
+    studentId: string | null,
     teacherId: string,
     from: Date,
     to: Date,
     earliest: Date,
     latest: Date,
+    reschedulingLessonId: string | null,
   ) {
     return (
       await sql.query<{
@@ -118,8 +119,8 @@ export class AvailabilityRepository {
         starts_at: Date;
         ends_at: Date;
       }>(
-        `SELECT a.id AS availability_id,a.teacher_id,s AS starts_at,s+INTERVAL '60 minutes' AS ends_at FROM teacher_availabilities a CROSS JOIN LATERAL generate_series(a.starts_at,a.ends_at-INTERVAL '60 minutes',INTERVAL '60 minutes') s WHERE a.teacher_id=$1 AND (NOT $7 OR a.teacher_id<>$6) AND a.ends_at>$2 AND a.starts_at<$3 AND s >= $2 AND s+INTERVAL '60 minutes'<=$3 AND s>=$4 AND s<=$5 AND EXISTS(SELECT 1 FROM users u JOIN user_roles r ON r.user_id=u.id WHERE u.id=a.teacher_id AND u.status='active' AND r.role='teacher') AND NOT EXISTS(SELECT 1 FROM lesson_details l WHERE l.status<>'cancelled' AND (l.teacher_id=$1 OR (l.student_id=$6 AND $7)) AND tstzrange(l.starts_at,l.ends_at,'[)') && tstzrange(s,s+INTERVAL '60 minutes','[)')) ORDER BY s,a.id LIMIT 1000`,
-        [teacherId, from, to, earliest, latest, actor.id, actor.roles.includes('student')],
+        `SELECT a.id AS availability_id,a.teacher_id,s AS starts_at,s+INTERVAL '60 minutes' AS ends_at FROM teacher_availabilities a CROSS JOIN LATERAL generate_series(a.starts_at,a.ends_at-INTERVAL '60 minutes',INTERVAL '60 minutes') s WHERE a.teacher_id=$1 AND ($6::uuid IS NULL OR a.teacher_id<>$6) AND a.ends_at>$2 AND a.starts_at<$3 AND s >= $2 AND s+INTERVAL '60 minutes'<=$3 AND s>=$4 AND s<=$5 AND EXISTS(SELECT 1 FROM users u JOIN user_roles r ON r.user_id=u.id WHERE u.id=a.teacher_id AND u.status='active' AND r.role='teacher') AND NOT EXISTS(SELECT 1 FROM lesson_details l WHERE l.status<>'cancelled' AND (l.teacher_id=$1 OR (l.student_id=$6 AND l.id IS DISTINCT FROM $7::uuid)) AND tstzrange(l.starts_at,l.ends_at,'[)') && tstzrange(s,s+INTERVAL '60 minutes','[)')) ORDER BY s,a.id LIMIT 1000`,
+        [teacherId, from, to, earliest, latest, studentId, reschedulingLessonId],
       )
     ).rows;
   }

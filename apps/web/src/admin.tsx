@@ -24,6 +24,12 @@ import { LearningLinks } from './learning-links';
 import { LearningHistory } from './learning-history';
 import { AccountsEntry } from './accounts-entry';
 import { AdminDashboard } from './admin-dashboard';
+import {
+  AdminAvailability,
+  AdminLesson,
+  AdminSchedule,
+  AdminScheduleBooking,
+} from './admin-schedule';
 import type { AccountsProps } from './accounts-data';
 import { WebhookInboxPanel } from './billing-inbox';
 import { RefundsPanel } from './billing-refunds';
@@ -476,6 +482,10 @@ export function AdminArea(props: AccountsProps) {
   return (
     <Routes>
       <Route path="tai-khoan" element={<AccountsEntry {...props} />} />
+      <Route path="lich-hoc" element={<AdminSchedule />} />
+      <Route path="lich-hoc/dat" element={<AdminScheduleBooking />} />
+      <Route path="gio-ranh" element={<AdminAvailability />} />
+      <Route path="buoi-hoc/:id" element={<AdminLesson actor={props.actor} />} />
       <Route
         path="lich-su"
         element={

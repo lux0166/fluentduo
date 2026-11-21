@@ -320,3 +320,68 @@ test('legacy enrollment links keep the file view and admission links select the 
   await page.goForward();
   await expect(status).toHaveValue('');
 });
+
+test('center schedule remains usable with slow names and a concurrent lesson change', async ({
+  page,
+}) => {
+  const lesson = {
+    ...data.lessons_today.items[0],
+    student_id: '00000000-0000-4000-8000-000000000002',
+    teacher_id: id,
+    version: 1,
+  };
+  const filters: (string | null)[] = [];
+  let lessonChanged = false;
+  let finishLookup = () => {};
+  const nameLookup = new Promise<void>((resolve) => {
+    finishLookup = resolve;
+  });
+  await page.route('**/api/v1/**', async (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname === '/api/v1/auth/me') return route.fulfill({ json: user });
+    if (url.pathname === '/api/v1/lessons') {
+      const status = url.searchParams.get('status');
+      filters.push(status);
+      return route.fulfill({ json: { items: status ? [] : [lesson], next_cursor: null } });
+    }
+    if (url.pathname === '/api/v1/auth/csrf')
+      return route.fulfill({ json: { csrf_token: 'test' } });
+    if (url.pathname === '/api/v1/lessons/' + id) {
+      return route.fulfill({
+        json: lessonChanged
+          ? { ...lesson, version: 2, status: 'cancelled' }
+          : {
+              ...lesson,
+              actions: { cancellation: 'release', can_reschedule: true, reason_max_length: 100 },
+            },
+      });
+    }
+    if (url.pathname === '/api/v1/lessons/' + id + '/cancellations') {
+      lessonChanged = true;
+      return route.fulfill({ status: 409, json: { code: 'VERSION_CONFLICT' } });
+    }
+    if (url.pathname.startsWith('/api/v1/students/')) {
+      await nameLookup;
+      return route.fulfill({ status: 503, json: { code: 'SERVICE_UNAVAILABLE' } });
+    }
+    return route.fulfill({ json: { items: [], next_cursor: null } });
+  });
+  await page.goto('/admin/lich-hoc?tuan=2026-10-19');
+  await expect(page.getByRole('link', { name: 'Xem buổi học' })).toBeVisible();
+  await page.getByLabel('Trạng thái').selectOption('completed');
+  await expect.poll(() => filters.at(-1)).toBe('completed');
+  await expect(page.getByRole('link', { name: 'Xem buổi học' })).toHaveCount(0);
+  await page.getByLabel('Trạng thái').selectOption('');
+  await page.getByRole('link', { name: 'Xem buổi học' }).click();
+  await expect(page.getByRole('heading', { name: 'Chi tiết buổi học' })).toBeVisible();
+  await expect(page.getByText(/^Học viên · /)).toBeVisible();
+  finishLookup();
+  await page.getByRole('button', { name: 'Hủy buổi học' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Hủy buổi học' });
+  await dialog.getByLabel('Lý do hủy').fill('Học viên cần đổi lịch');
+  await dialog.getByRole('button', { name: 'Xác nhận hủy buổi học' }).click();
+  await expect(
+    page.getByText('Buổi học đã thay đổi. Kiểm tra lại lịch trước khi thao tác tiếp.'),
+  ).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Hủy buổi học' })).toHaveCount(0);
+});
