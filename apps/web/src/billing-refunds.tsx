@@ -186,11 +186,8 @@ export function RefundsPanel({
     <section className="panel billing-stack" aria-label="Hoàn tiền theo thứ tự FIFO">
       <div className="panel-heading">
         <div>
-          <p className="eyebrow">Quản lý hoàn tiền</p>
           <h2>Hoàn tiền &amp; Phân bổ FIFO</h2>
-          <p>
-            Tính hoàn tiền theo từng lô thanh toán từ cũ đến mới để bảo toàn chính xác từng đồng.
-          </p>
+          <p>Hoàn tiền theo thứ tự thanh toán, từ cũ đến mới.</p>
         </div>
         <button type="button" className="button secondary" onClick={refreshAll}>
           <IconRefresh size={18} aria-hidden="true" />

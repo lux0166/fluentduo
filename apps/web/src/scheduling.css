@@ -60,6 +60,9 @@
   gap: var(--fd-space-4);
   margin-bottom: var(--fd-space-5);
 }
+.booking-mode-bar[hidden] {
+  display: none;
+}
 .booking-mode-tabs {
   display: flex;
   flex-wrap: wrap;

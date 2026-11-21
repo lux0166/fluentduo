@@ -295,17 +295,7 @@ p {
   text-transform: uppercase;
 }
 .lesson-hero .eyebrow {
-  display: flex;
-  align-items: center;
-  gap: 8px;
   color: var(--fd-color-accent-soft);
-}
-.signal {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: currentColor;
-  flex: none;
 }
 .lesson-hero h2 {
   margin-top: 14px;

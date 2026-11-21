@@ -161,7 +161,6 @@ export function WebhookInboxPanel({
     <section className="panel billing-stack" aria-label="Hộp thư đối soát chuyển khoản">
       <div className="panel-heading">
         <div>
-          <p className="eyebrow">Webhook &amp; Đối soát</p>
           <h2>Hộp thư đối soát chuyển khoản</h2>
           <p>Theo dõi giao dịch ngân hàng tự động và xử lý các ngoại lệ cần đối soát.</p>
         </div>

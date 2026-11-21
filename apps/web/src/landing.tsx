@@ -197,6 +197,9 @@ export function Landing() {
                     <IconArrowDownRight size={19} aria-hidden="true" />
                   </a>
                 </div>
+                <p className="lp-hero-fact">
+                  Gửi đăng ký chưa phát sinh học phí. FluentDuo sẽ gửi email để hẹn đánh giá.
+                </p>
                 <div className="lp-hero-fact">
                   <IconClock size={19} aria-hidden="true" />
                   <span>Mỗi buổi học 60 phút</span>

@@ -4,6 +4,10 @@
   min-width: 0;
 }
 
+.practice-jump-target {
+  scroll-margin-top: 128px;
+}
+
 .practice-disclaimer {
   display: flex;
   flex-wrap: wrap;

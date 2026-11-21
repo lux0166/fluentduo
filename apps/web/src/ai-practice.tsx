@@ -77,6 +77,9 @@ function isSessionPending(session: PracticeSession | undefined): boolean {
   return session.attempts.some((att) => att.status === 'queued' || att.status === 'running');
 }
 
+export const aiPracticeDescription =
+  'Luyện nghe, nói, đọc và viết với phản hồi theo thang đánh giá và thẻ ôn tập Leitner.';
+
 export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const initialSessionId = searchParams.get('phien') ?? undefined;
@@ -375,11 +378,17 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
     startSession(body);
   }
 
+  const creationUnavailable =
+    result.state === 'ready' &&
+    (result.data.recs.practice_access === 'closed' || !result.data.recs.ai_enabled);
+  const showReviewLinks =
+    result.state === 'ready' && (creationUnavailable || consentState?.allowed === false);
+
   return (
     <div className="practice-shell">
       <Heading
         title="Tự luyện AI"
-        description="Luyện tập đủ 4 kỹ năng Nghe, Nói, Đọc, Viết có phản hồi theo thang đánh giá và thẻ ôn tập Leitner."
+        description={aiPracticeDescription}
         aside={
           <button
             type="button"
@@ -404,18 +413,28 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
             và lộ trình chính thức luôn do giáo viên chấm và công bố.
           </span>
         </div>
-        <span className="pill">4 Kỹ năng &amp; Leitner</span>
       </div>
 
       {result.state !== 'ready' ? (
         <LoadState {...(result.state === 'error' && { message: result.message, retry: reload })} />
       ) : (
         <>
-          {!result.data.recs.ai_enabled && (
-            <Notice error>
-              Tính năng tạo phiên Tự luyện AI hiện đang tắt trên máy chủ (`AI_ENABLED=false`). Bạn
-              vẫn có thể xem lại các phiên đã tạo và ôn tập bộ thẻ Leitner bên dưới.
-            </Notice>
+          {creationUnavailable && (
+            <p className="practice-disclaimer" role="status">
+              {result.data.recs.practice_access === 'closed'
+                ? 'Hồ sơ đã kết thúc. Bạn vẫn có thể xem bài đã làm và ôn thẻ.'
+                : 'Hiện chưa thể tạo bài tự luyện AI mới. Bạn vẫn có thể xem bài đã làm và ôn thẻ.'}
+            </p>
+          )}
+          {showReviewLinks && (
+            <nav className="form-actions" aria-label="Xem lại bài tự luyện">
+              <a href="#practice-review-deck" className="button primary">
+                Ôn thẻ
+              </a>
+              <a href="#practice-history" className="button secondary">
+                Lịch sử tự luyện
+              </a>
+            </nav>
           )}
 
           {consentState ? (
@@ -432,14 +451,20 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
                 </strong>
                 <span>
                   {consentState.allowed
-                    ? 'Cho phép dùng AI cho phiên Tự luyện 4 kỹ năng và gợi ý giảng dạy của giáo viên trên hồ sơ này (dữ liệu đã ẩn PII). Bạn có thể tắt bất cứ lúc nào.'
-                    : 'Mọi yêu cầu tạo phiên tự luyện AI mới và gợi ý AI của giáo viên đều đang bị chặn. Bạn vẫn có thể ôn tập bộ thẻ Leitner ngoại tuyến và xem lịch sử bài đã làm.'}
+                    ? 'AI hỗ trợ bài tự luyện và gợi ý giảng dạy cho giáo viên trên hồ sơ này. Thông tin nhận dạng cá nhân được ẩn.'
+                    : creationUnavailable
+                      ? 'Bạn có thể xem bài đã làm và ôn thẻ mà không cần bật quyền dùng AI.'
+                      : 'Bật quyền dùng AI để tạo bài mới và cho phép gợi ý giảng dạy cho giáo viên.'}
                 </span>
                 {consentAction.error && <Notice error>{consentAction.error}</Notice>}
               </div>
               <button
                 type="button"
-                className={consentState.allowed ? 'button secondary' : 'button primary'}
+                className={
+                  consentState.allowed || creationUnavailable
+                    ? 'button secondary'
+                    : 'button primary'
+                }
                 data-testid="ai-consent-toggle-btn"
                 disabled={!consentState.can_update || consentAction.busy}
                 onClick={() => toggleConsent(!consentState.allowed, consentState.version)}
@@ -460,13 +485,6 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
             />
           )}
 
-          {consentState?.allowed === false && (
-            <Notice error>
-              Hồ sơ học này đang tắt quyền đồng thuận sử dụng AI. Bật lại đồng thuận ở mục trên để
-              tạo phiên luyện tập mới; bộ thẻ ôn tập Leitner bên dưới vẫn hoạt động bình thường.
-            </Notice>
-          )}
-
           {result.data.recs.practice_access === 'diagnostic_warmup' && (
             <section
               className="practice-warmup-banner"
@@ -484,13 +502,6 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
             </section>
           )}
 
-          {result.data.recs.practice_access === 'closed' && (
-            <Notice error>
-              Hồ sơ học này đã kết thúc nên không thể mở phiên tự luyện mới. Bạn vẫn có thể xem lịch
-              sử bài đã làm bên dưới.
-            </Notice>
-          )}
-
           <div className="practice-stats-strip">
             <div className="practice-stat-card">
               <span className="practice-stat-label">Lượt tạo hôm nay</span>
@@ -500,8 +511,7 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
             </div>
             <div className="practice-stat-card">
               <span className="practice-stat-label">Thang đánh giá áp dụng</span>
-              <span className="practice-stat-value">{result.data.recs.resolved_rubric.title}</span>
-              <span className="muted" style={{ fontSize: 'var(--fd-text-xs)' }}>
+              <span className="practice-stat-value">
                 {formatScaleSubtitle(result.data.recs.resolved_rubric)}
               </span>
             </div>
@@ -548,17 +558,14 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
               </section>
             )}
 
-          <section className="panel" aria-label="Gợi ý bài tự luyện">
+          <section className="panel" hidden={creationUnavailable} aria-label="Gợi ý bài tự luyện">
             <div className="panel-heading">
-              <div>
-                <p className="eyebrow">Đề xuất nhanh</p>
-                <h2>Bài luyện tập gợi ý</h2>
-              </div>
+              <h2>Bài luyện tập gợi ý</h2>
               <span className={'ai-mode-pill ' + result.data.recs.execution_mode}>
                 {result.data.recs.execution_mode === 'live'
                   ? 'AI trực tiếp'
                   : result.data.recs.execution_mode === 'fixture'
-                    ? 'AI mô phỏng chuẩn'
+                    ? 'AI mô phỏng'
                     : 'AI đang tắt'}
               </span>
             </div>
@@ -624,12 +631,13 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
             )}
           </section>
 
-          <section className="panel" aria-label="Tự chọn cấu hình phiên luyện tập">
+          <section
+            className="panel"
+            hidden={creationUnavailable}
+            aria-label="Tự chọn cấu hình phiên luyện tập"
+          >
             <div className="panel-heading">
-              <div>
-                <p className="eyebrow">Tùy chỉnh</p>
-                <h2>Tạo phiên luyện tập theo nhu cầu</h2>
-              </div>
+              <h2>Tạo bài tự luyện</h2>
             </div>
 
             {attachedGoalId && result.data.recs.practice_access !== 'diagnostic_warmup' && (
@@ -769,14 +777,11 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
 
           <section className="panel" aria-label="Không gian làm bài tự luyện">
             <div className="panel-heading">
-              <div>
-                <p className="eyebrow">Phiên làm bài hiện tại</p>
-                <h2>
-                  {activeSession
-                    ? `${skillNames[activeSession.skill]} · ${activeSession.topic_title}`
-                    : 'Chưa chọn phiên luyện tập'}
-                </h2>
-              </div>
+              <h2>
+                {activeSession
+                  ? `${skillNames[activeSession.skill]} · ${activeSession.topic_title}`
+                  : 'Chưa chọn bài tự luyện'}
+              </h2>
               {activeSession && (
                 <div className="practice-badge-row">
                   <span className="pill">{MODE_LABELS[activeSession.mode]}</span>
@@ -799,7 +804,13 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
             {sessionLoadError && <Notice error>{sessionLoadError}</Notice>}
 
             {!activeSession ? (
-              <Empty>Chọn một bài gợi ý hoặc tạo phiên mới ở phía trên để bắt đầu luyện tập.</Empty>
+              <Empty>
+                {showReviewLinks
+                  ? history.result.state === 'ready' && history.result.data.items.length > 0
+                    ? 'Chọn một bài trong lịch sử để mở lại.'
+                    : 'Chưa có bài tự luyện để mở.'
+                  : 'Chọn bài gợi ý hoặc tạo bài mới để bắt đầu.'}
+              </Empty>
             ) : activeSession.status === 'queued' ? (
               <Notice>Hệ thống đang chuẩn bị nội dung bài tập cho phiên này…</Notice>
             ) : activeSession.status === 'failed' ? (
@@ -845,12 +856,14 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
 
           <PracticeReviewDeck enrollmentId={enrollment.id} />
 
-          <section className="panel" aria-label="Lịch sử phiên tự luyện">
+          <section
+            className="panel practice-jump-target"
+            id="practice-history"
+            tabIndex={-1}
+            aria-label="Lịch sử phiên tự luyện"
+          >
             <div className="panel-heading">
-              <div>
-                <p className="eyebrow">Các phiên gần đây</p>
-                <h2>Lịch sử tự luyện</h2>
-              </div>
+              <h2>Lịch sử tự luyện</h2>
             </div>
 
             <div className="form-grid">
