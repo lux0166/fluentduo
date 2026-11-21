@@ -59,6 +59,10 @@ test('Today separates unassigned, awaiting review, reviewed, mixed, overdue and 
       await route.fulfill({ json: { items: [enrollment], next_cursor: null } });
     else if (path === '/api/v1/lessons' || path === '/api/v1/teachers')
       await route.fulfill({ json: { items: [], next_cursor: null } });
+    else if (path === '/api/v1/scheduling/limits')
+      await route.fulfill({
+        json: { min_availability_ms: 3_600_000, max_range_ms: 2_592_000_000 },
+      });
     else if (path.endsWith('/credit-ledger'))
       await route.fulfill({
         json: { items: [], next_cursor: null, totals: { available: 10, reserved: 0, consumed: 0 } },
@@ -148,4 +152,52 @@ test('Today separates unassigned, awaiting review, reviewed, mixed, overdue and 
   await page.getByRole('button', { name: 'Thử lại' }).click();
   await expect(tasks).toHaveCount(2);
   expect(writes).toEqual([]);
+});
+
+test('student refreshes the reschedule policy before opening the slot picker', async ({ page }) => {
+  const id = '00000000-0000-4000-8000-000000000001';
+  const lessonPath = '/api/v1/lessons/' + id;
+  let detailReads = 0;
+  let cutoffPassed = false;
+  let slotReads = 0;
+  await page.route('**/api/v1/**', async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith('/auth/me'))
+      return route.fulfill({
+        json: { id, roles: ['student'], display_name: 'Học viên', must_change_password: false },
+      });
+    if (path === lessonPath) {
+      detailReads++;
+      return route.fulfill({
+        json: {
+          id,
+          teacher_id: id,
+          student_id: id,
+          enrollment_id: id,
+          status: 'scheduled',
+          version: 1,
+          starts_at: '2026-10-25T10:00:00Z',
+          ends_at: '2026-10-25T11:00:00Z',
+          actions: {
+            can_reschedule: !cutoffPassed,
+            reschedule_block: !cutoffPassed ? null : 'RESCHEDULE_WINDOW_CLOSED',
+            reschedule_notice_hours: 12,
+            cancellation: !cutoffPassed ? 'release' : 'consume',
+          },
+        },
+      });
+    }
+    if (path.endsWith('/lesson-slots')) slotReads++;
+    return route.fulfill({ status: 404, json: { code: 'NOT_FOUND' } });
+  });
+  await page.goto('/student/lich-hoc/' + id);
+  const reschedule = page.getByRole('button', { name: 'Đổi giờ học' });
+  await expect(reschedule).toBeEnabled();
+  const before = detailReads;
+  cutoffPassed = true;
+  await reschedule.click();
+  await expect(page.getByText(/Cần đổi giờ trước giờ bắt đầu ít nhất 12 giờ/)).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(detailReads).toBe(before + 1);
+  expect(slotReads).toBe(0);
 });

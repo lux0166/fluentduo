@@ -83,6 +83,7 @@ export function AdminDashboard() {
         description="Theo dõi hoạt động và những việc cần xử lý."
         aside={
           <div className="form-actions">
+            <TextLink to="/admin/lich-hoc">Lịch học trung tâm</TextLink>
             <TextLink to="/admin/chat-luong">Chất lượng giảng dạy</TextLink>
             <button
               className="button secondary"

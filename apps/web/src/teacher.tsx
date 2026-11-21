@@ -233,7 +233,7 @@ export function TeacherArea({ user }: { user: User }) {
         }
       />
       <Route index element={<TeachingSchedule />} />
-      <Route path="gio-ranh" element={<TeacherAvailability user={user} />} />
+      <Route path="gio-ranh" element={<TeacherAvailability teacherId={user.id} />} />
       <Route path="buoi-hoc/:id" element={<TeacherLesson user={user} />} />
       <Route
         path="danh-gia"

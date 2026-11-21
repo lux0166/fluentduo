@@ -1,15 +1,16 @@
 import { useState } from 'react';
-import { collectPages, request, timeoutSignal, useAction } from './api';
+import { collectPages, request, timeoutSignal, useAction, useLoad } from './api';
 import {
   availabilityFields,
   availabilityInput,
   availabilityTimeLabel,
+  loadScheduleLimits,
   localAvailabilityTime,
 } from './availability-data';
 import type { Availability } from './availability-data';
 import { errorCode } from './copy';
 import { focusField, serverFields, uncertainWrite } from './setup-forms';
-import { Field, Modal, Notice } from './ui';
+import { Field, LoadState, Modal, Notice } from './ui';
 
 export function AvailabilityForm({
   teacherId,
@@ -34,6 +35,7 @@ export function AvailabilityForm({
     [match, setMatch] = useState<Availability>();
   const [message, setMessage] = useState('');
   const action = useAction();
+  const limits = useLoad('scheduling-limits', loadScheduleLimits);
   const locked = action.busy || Boolean(pending);
   async function compareLatest() {
     if (!initial) return;
@@ -75,14 +77,23 @@ export function AvailabilityForm({
       busy={action.busy}
       initialFocusId="availability-starts_at"
     >
-      <p className="muted">Giờ Việt Nam. Mỗi buổi học cần 60 phút liên tục trong giờ rảnh.</p>
+      <p className="muted">
+        Giờ Việt Nam.
+        {limits.result.state === 'ready' &&
+          ' Mỗi buổi học cần ' +
+            limits.result.data.min_availability_ms / 60_000 +
+            ' phút liên tục trong giờ rảnh.'}
+      </p>
+      {limits.result.state === 'error' && (
+        <LoadState message={limits.result.message} retry={limits.reload} />
+      )}
       <form
         className="availability-form"
         noValidate
         onSubmit={(event) => {
           event.preventDefault();
-          if (pending || conflict) return;
-          const input = availabilityInput(values, initial);
+          if (pending || conflict || limits.result.state !== 'ready') return;
+          const input = availabilityInput(values, limits.result.data, initial);
           setErrors(input.errors);
           focusField('availability-', input.errors);
           const body = input.body;
@@ -243,7 +254,10 @@ export function AvailabilityForm({
           <button className="button secondary" type="button" disabled={action.busy} onClick={close}>
             Về giờ rảnh
           </button>
-          <button className="button primary" disabled={locked || conflict}>
+          <button
+            className="button primary"
+            disabled={locked || conflict || limits.result.state !== 'ready'}
+          >
             {action.busy ? 'Đang lưu…' : 'Lưu giờ rảnh'}
           </button>
         </div>

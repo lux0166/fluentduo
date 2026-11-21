@@ -320,3 +320,35 @@ test('legacy enrollment links keep the file view and admission links select the 
   await page.goForward();
   await expect(status).toHaveValue('');
 });
+
+test('center schedule stays usable when a student name lookup fails', async ({ page }) => {
+  const lesson = {
+    ...data.lessons_today.items[0],
+    student_id: '00000000-0000-4000-8000-000000000002',
+    teacher_id: id,
+    version: 1,
+  };
+  const filters: (string | null)[] = [];
+  await page.route('**/api/v1/**', async (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname === '/api/v1/auth/me') return route.fulfill({ json: user });
+    if (url.pathname === '/api/v1/lessons') {
+      const status = url.searchParams.get('status');
+      filters.push(status);
+      return route.fulfill({ json: { items: status ? [] : [lesson], next_cursor: null } });
+    }
+    if (url.pathname === '/api/v1/lessons/' + id) return route.fulfill({ json: lesson });
+    if (url.pathname.startsWith('/api/v1/students/'))
+      return route.fulfill({ status: 503, json: { code: 'SERVICE_UNAVAILABLE' } });
+    return route.fulfill({ json: { items: [], next_cursor: null } });
+  });
+  await page.goto('/admin/lich-hoc?tuan=2026-10-19');
+  await expect(page.getByRole('link', { name: 'Xem buổi học' })).toBeVisible();
+  await page.getByLabel('Trạng thái').selectOption('completed');
+  await expect.poll(() => filters.at(-1)).toBe('completed');
+  await expect(page.getByRole('link', { name: 'Xem buổi học' })).toHaveCount(0);
+  await page.getByLabel('Trạng thái').selectOption('');
+  await page.getByRole('link', { name: 'Xem buổi học' }).click();
+  await expect(page.getByRole('heading', { name: 'Chi tiết buổi học' })).toBeVisible();
+  await expect(page.getByText(/^Học viên · /)).toBeVisible();
+});
