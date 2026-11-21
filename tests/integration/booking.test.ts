@@ -175,6 +175,99 @@ test('database schedule guard protects student overlap across different teachers
   );
   assert.equal(results.filter((r) => r.status === 'fulfilled').length, 1);
 });
+test('staff slot lookup filters conflicts for the authorized enrollment or lesson student', async () => {
+  const assignedTeacher = await ctx.actor('teacher');
+  const candidateTeacher = await ctx.actor('teacher');
+  const learner = await ctx.actor('student');
+  const staffLearner = await ctx.actor('student');
+  await ctx.fixtures.query("INSERT INTO user_roles(user_id,role) VALUES($1,'admin')", [
+    staffLearner.id,
+  ]);
+  const selectedEnrollment = await enroll(learner, assignedTeacher);
+  const staffEnrollment = await enroll(staffLearner, assignedTeacher);
+  const from = '2026-10-26T08:00:00Z';
+  const to = '2026-10-26T11:00:00Z';
+  const assigned = await availability.create(assignedTeacher, {
+    teacher_id: assignedTeacher.id,
+    starts_at: from,
+    ends_at: to,
+  });
+  await availability.create(candidateTeacher, {
+    teacher_id: candidateTeacher.id,
+    starts_at: from,
+    ends_at: to,
+  });
+  const current = await booking.book(
+    learner,
+    {
+      enrollment_id: selectedEnrollment,
+      availability_id: assigned.id,
+      starts_at: from,
+    },
+    randomUUID(),
+  );
+  const secondSlot = '2026-10-26T09:00:00Z';
+  await booking.book(
+    staffLearner,
+    {
+      enrollment_id: staffEnrollment,
+      availability_id: assigned.id,
+      starts_at: secondSlot,
+    },
+    randomUUID(),
+  );
+
+  const thirdSlot = '2026-10-26T10:00:00Z';
+  await booking.book(
+    learner,
+    { enrollment_id: selectedEnrollment, availability_id: assigned.id, starts_at: thirdSlot },
+    randomUUID(),
+  );
+
+  const path =
+    '/api/v1/lesson-slots?' +
+    new URLSearchParams({
+      teacher_id: candidateTeacher.id,
+      from,
+      to,
+    });
+  const scopedPath = path + '&enrollment_id=' + selectedEnrollment;
+  const slots = z.array(z.object({ starts_at: z.string() }));
+  for (const applicant of [admin, staffLearner, learner]) {
+    const client = await ctx.client(applicant);
+    const response = await client.request('GET', scopedPath);
+    assert.equal(response.status, 200);
+    assert.deepEqual(
+      slots.parse(response.body).map((slot) => Date.parse(slot.starts_at)),
+      [Date.parse(secondSlot)],
+    );
+  }
+  const staffClient = await ctx.client(staffLearner);
+  const unscoped = await staffClient.request('GET', path);
+  assert.equal(unscoped.status, 200);
+  assert.deepEqual(
+    slots.parse(unscoped.body).map((slot) => Date.parse(slot.starts_at)),
+    [Date.parse(from), Date.parse(thirdSlot)],
+  );
+  const reschedulePath = path + '&lesson_id=' + valueId(current.body);
+  for (const actor of [admin, staffLearner, assignedTeacher, learner]) {
+    const client = await ctx.client(actor);
+    const response = await client.request('GET', reschedulePath);
+    assert.equal(response.status, 200);
+    assert.deepEqual(
+      slots.parse(response.body).map((slot) => Date.parse(slot.starts_at)),
+      [Date.parse(from), Date.parse(secondSlot)],
+    );
+  }
+  assert.equal(
+    (await staffClient.request('GET', scopedPath + '&lesson_id=' + valueId(current.body))).status,
+    422,
+  );
+  const outsider = await ctx.client(other);
+  assert.equal((await outsider.request('GET', scopedPath)).status, 404);
+  assert.equal((await outsider.request('GET', reschedulePath)).status, 404);
+});
+
 test('payment reference uniqueness, concurrent confirmation and immutable confirmed ledger', async () => {
   const input = {
     enrollment_id: enrollmentId,

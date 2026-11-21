@@ -90,7 +90,11 @@ export const enrollmentOutput = z
   })
   .strict();
 export const enrollmentReadOutput = enrollmentOutput
-  .extend({ agreed_price_vnd: money.optional(), student_display_name: z.string().optional() })
+  .extend({
+    agreed_price_vnd: money.optional(),
+    student_display_name: z.string().optional(),
+    can_record_payment: z.boolean().optional(),
+  })
   .strict();
 export const availabilityOutput = z
   .object({ id, teacher_id: id, starts_at: instant, ends_at: instant, version })
@@ -144,6 +148,7 @@ export const seriesPreviewOutput = z
     local_time: z.string().regex(/^([01][0-9]|2[0-3]):[0-5][0-9]$/),
     weeks_requested: z.number().int().min(2).max(4),
     credits_available: count,
+    max_bookable_items: count,
     onboarding_status: onboardingStatus,
     onboarding_blocked: z.boolean(),
     slots: z.array(seriesSlotPreviewOutput),

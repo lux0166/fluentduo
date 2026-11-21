@@ -319,6 +319,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/enrollments/{id}/payment-order-quote": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PaymentOrdersController_quote"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/payment-orders": {
         parameters: {
             query?: never;
@@ -559,6 +575,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/scheduling/limits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["SchedulingController_limits"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/teacher-availabilities": {
         parameters: {
             query?: never;
@@ -599,6 +631,22 @@ export interface paths {
             cookie?: never;
         };
         get: operations["SchedulingController_slots"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/enrollments/{id}/booking-options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["SchedulingController_bookingOptions"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2261,6 +2309,7 @@ export interface operations {
                             /** Format: date-time */
                             created_at: string;
                             student_display_name?: string;
+                            can_record_payment?: boolean;
                         }[];
                         next_cursor: string | null;
                     };
@@ -2382,6 +2431,7 @@ export interface operations {
                         /** Format: date-time */
                         created_at: string;
                         student_display_name?: string;
+                        can_record_payment?: boolean;
                     };
                 };
             };
@@ -2597,6 +2647,7 @@ export interface operations {
                 limit?: number;
                 cursor?: string;
                 enrollment_id?: string;
+                status?: "pending" | "confirmed" | "voided";
             };
             header?: never;
             path?: never;
@@ -2629,6 +2680,8 @@ export interface operations {
                             version: number;
                             /** Format: date-time */
                             created_at: string;
+                            can_confirm?: boolean;
+                            can_void?: boolean;
                         }[];
                         next_cursor: string | null;
                     };
@@ -2889,6 +2942,47 @@ export interface operations {
             503: components["responses"]["Problem"];
         };
     };
+    PaymentOrdersController_quote: {
+        parameters: {
+            query?: {
+                credit_units?: number;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        available: boolean;
+                        can_choose_credit_units: boolean;
+                        blocked_code: string | null;
+                        amount_vnd: number | null;
+                        credit_units: number;
+                        min_credit_units: number;
+                        max_credit_units: number;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
     PaymentOrdersController_list: {
         parameters: {
             query?: {
@@ -2925,6 +3019,7 @@ export interface operations {
                             credit_units: number;
                             /** @enum {string} */
                             status: "pending" | "paid" | "expired" | "cancelled";
+                            can_cancel?: boolean;
                             /** Format: uuid */
                             payment_id: string | null;
                             qr_payload: string;
@@ -2996,6 +3091,7 @@ export interface operations {
                         credit_units: number;
                         /** @enum {string} */
                         status: "pending" | "paid" | "expired" | "cancelled";
+                        can_cancel?: boolean;
                         /** Format: uuid */
                         payment_id: string | null;
                         qr_payload: string;
@@ -3054,6 +3150,7 @@ export interface operations {
                         credit_units: number;
                         /** @enum {string} */
                         status: "pending" | "paid" | "expired" | "cancelled";
+                        can_cancel?: boolean;
                         /** Format: uuid */
                         payment_id: string | null;
                         qr_payload: string;
@@ -3122,6 +3219,7 @@ export interface operations {
                         credit_units: number;
                         /** @enum {string} */
                         status: "pending" | "paid" | "expired" | "cancelled";
+                        can_cancel?: boolean;
                         /** Format: uuid */
                         payment_id: string | null;
                         qr_payload: string;
@@ -4066,6 +4164,38 @@ export interface operations {
             503: components["responses"]["Problem"];
         };
     };
+    SchedulingController_limits: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        min_availability_ms: number;
+                        max_range_ms: number;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
     SchedulingController_availabilitiesList: {
         parameters: {
             query: {
@@ -4295,6 +4425,8 @@ export interface operations {
         parameters: {
             query: {
                 teacher_id: string;
+                enrollment_id?: string;
+                lesson_id?: string;
                 from: string;
                 to: string;
             };
@@ -4333,6 +4465,57 @@ export interface operations {
             503: components["responses"]["Problem"];
         };
     };
+    SchedulingController_bookingOptions: {
+        parameters: {
+            query: {
+                teacher_id: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: date-time */
+                        earliest_slot: string;
+                        /** Format: date-time */
+                        latest_slot: string;
+                        credits: {
+                            available: number;
+                            reserved: number;
+                            consumed: number;
+                        };
+                        /** @enum {string|null} */
+                        lesson_kind: "regular" | "diagnostic" | null;
+                        single_block: string | null;
+                        series_block: string | null;
+                        min_weeks: number;
+                        max_weeks: number;
+                        default_weeks: number;
+                        week_options: number[];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
     SchedulingController_list: {
         parameters: {
             query: {
@@ -4340,6 +4523,7 @@ export interface operations {
                 cursor?: string;
                 from: string;
                 to: string;
+                teacher_id?: string;
                 status?: "scheduled" | "completed" | "no_show" | "cancelled";
             };
             header?: never;
@@ -4495,7 +4679,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody?: never;
@@ -4541,6 +4727,22 @@ export interface operations {
                         reschedule_count: number;
                         /** Format: uuid */
                         series_id: string | null;
+                        actions: {
+                            /** @enum {string|null} */
+                            cancellation: "release" | "consume" | null;
+                            can_reschedule: boolean;
+                            reschedule_block: string | null;
+                            reschedule_limit: number | null;
+                            reschedule_notice_hours: number | null;
+                            /** Format: uuid */
+                            reschedule_teacher_id: string | null;
+                            can_edit_meeting: boolean;
+                            reason_max_length: number;
+                            /** Format: date-time */
+                            earliest_slot: string;
+                            /** Format: date-time */
+                            latest_slot: string;
+                        };
                     };
                 };
             };
@@ -4919,6 +5121,7 @@ export interface operations {
                         local_time: string;
                         weeks_requested: number;
                         credits_available: number;
+                        max_bookable_items: number;
                         /** @enum {string} */
                         onboarding_status: "not_applicable" | "awaiting_diagnostic" | "awaiting_plan" | "ready";
                         onboarding_blocked: boolean;

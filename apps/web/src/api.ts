@@ -23,7 +23,9 @@ export type Input<
 export type User = Output<'/api/v1/auth/me'>;
 export type Role = User['roles'][number];
 export type Enrollment = Output<'/api/v1/enrollments'>['items'][number];
-export type Lesson = Output<'/api/v1/lessons/{id}'>;
+export type Lesson = Output<'/api/v1/lessons'>['items'][number] & {
+  actions?: Output<'/api/v1/lessons/{id}'>['actions'];
+};
 export type Slot = Output<'/api/v1/lesson-slots'>[number];
 export type Plan = Output<'/api/v1/enrollments/{id}/learning-plans'>['items'][number];
 export type Assignment = Output<'/api/v1/assignments/{id}'>;

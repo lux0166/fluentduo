@@ -14,6 +14,10 @@ export type OnboardingStatus = (typeof ONBOARDING_STATUSES)[number];
 export const LESSON_KINDS = ['diagnostic', 'regular'] as const;
 export type LessonKind = (typeof LESSON_KINDS)[number];
 
+export function canBookRegularLesson(status: OnboardingStatus): boolean {
+  return status === 'not_applicable' || status === 'ready';
+}
+
 export function deriveOnboardingStatus(input: {
   policy: OnboardingPolicy;
   hasEffectivePublishedAssessment: boolean;
@@ -31,7 +35,7 @@ export function checkOnboardingBooking(input: {
   mentorId: string;
   teacherId: string;
 }): LessonKind {
-  if (input.onboardingStatus === 'not_applicable' || input.onboardingStatus === 'ready') {
+  if (canBookRegularLesson(input.onboardingStatus)) {
     return 'regular';
   }
   if (input.onboardingStatus === 'awaiting_plan') {
