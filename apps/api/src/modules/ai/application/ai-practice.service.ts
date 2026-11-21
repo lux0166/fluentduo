@@ -523,7 +523,7 @@ export class AiPracticeService {
               : scrubSensitiveText(enrollment.target_description).slice(0, 500),
           topic_hint: sanitizedTopicHint,
           focus_goal:
-            input.mode === 'diagnostic_warmup' || !focusGoal
+            input.mode !== 'goal_rehearsal' || !focusGoal
               ? null
               : {
                   id: focusGoal.id,

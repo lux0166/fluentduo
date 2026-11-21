@@ -1500,3 +1500,117 @@ test('fixture writing fallback avoids double discourse markers like "In addition
   assert.ok(!/^In addition,\s+(?:for example|however|in addition)\b/i.test(correction), correction);
   assert.notEqual(correction, feedback.errors[0]?.quote);
 });
+
+test('buildPracticePromptGenerationMessages includes focus_goal only for goal_rehearsal', () => {
+  const goalObjective = 'Goal objective must only appear in rehearsal';
+  const sharedContext = {
+    schema_version: 1 as const,
+    enrollment_id: randomUUID(),
+    skill: 'writing' as const,
+    difficulty_band: 'core' as const,
+    rubric_version: GENERAL_RUBRIC.version,
+    rubric_meta: GENERAL_RUBRIC,
+    rubric_criteria: GENERAL_WRITING_CRITERIA,
+    writing_task_type: 'general_writing' as const,
+    speaking_part_kind: null,
+    course_title: 'English Core',
+    target_description: 'Improve written clarity',
+    topic_hint: null,
+    focus_goal: {
+      id: randomUUID(),
+      skill: 'writing' as const,
+      objective: goalObjective,
+    },
+    lesson_error: null,
+    takeaway: null,
+  };
+
+  for (const mode of ['skill_practice', 'error_drill', 'diagnostic_warmup'] as const) {
+    const messages = buildPracticePromptGenerationMessages({
+      ...sharedContext,
+      mode,
+    });
+    assert.ok(
+      !messages.user.includes(goalObjective),
+      `Unexpected focus_goal objective leaked in ${mode}: ${messages.user}`,
+    );
+  }
+
+  const goalMessages = buildPracticePromptGenerationMessages({
+    ...sharedContext,
+    mode: 'goal_rehearsal',
+  });
+  assert.ok(goalMessages.user.includes(goalObjective));
+});
+
+test('fixture writing and speaking feedback preserve proper nouns, acronyms, and typographic-apostrophe I contractions', () => {
+  const speakingCriteria = [
+    { criterion_code: 'fluency_coherence', title: 'Độ trôi chảy', description: 'Mạch lạc.' },
+    { criterion_code: 'lexical_resource', title: 'Từ vựng', description: 'Đa dạng.' },
+    { criterion_code: 'grammar_accuracy', title: 'Ngữ pháp', description: 'Chính xác.' },
+    { criterion_code: 'pronunciation', title: 'Phát âm', description: 'Rõ ràng.' },
+  ];
+  const openingSentence =
+    'Regular daily study habits make structured communication noticeably easier over several months.';
+  const cases = [
+    {
+      label: 'proper noun London',
+      continuation: 'London offers several quiet libraries for focused weekend study.',
+      expectedCorrection:
+        'In addition, London offers several quiet libraries for focused weekend study.',
+    },
+    {
+      label: 'typographic apostrophe I’m',
+      continuation: 'I\u2019m convinced regular feedback helps learners speak more clearly.',
+      expectedCorrection:
+        'In addition, I\u2019m convinced regular feedback helps learners speak more clearly.',
+    },
+    {
+      label: 'typographic apostrophe I’ve',
+      continuation: 'I\u2019ve practiced this exact paragraph pattern every morning this week.',
+      expectedCorrection:
+        'In addition, I\u2019ve practiced this exact paragraph pattern every morning this week.',
+    },
+    {
+      label: 'acronym IELTS',
+      continuation: 'IELTS writing tasks require clear organization across multiple paragraphs.',
+      expectedCorrection:
+        'In addition, IELTS writing tasks require clear organization across multiple paragraphs.',
+    },
+    {
+      label: 'common sentence starter This',
+      continuation: 'This routine helps learners retain useful vocabulary much more effectively.',
+      expectedCorrection:
+        'In addition, this routine helps learners retain useful vocabulary much more effectively.',
+    },
+  ];
+
+  for (const item of cases) {
+    const text = `${openingSentence} ${item.continuation}`;
+    const writingFeedback = buildFixtureWritingAttemptFeedback({
+      essayText: text,
+      writingTaskType: 'general_writing',
+      rubric: GENERAL_RUBRIC,
+      criteria: GENERAL_WRITING_CRITERIA,
+      previousScore: null,
+      usage: { input_tokens: 100, output_tokens: 100, latency_ms: 10 },
+    });
+    assert.equal(writingFeedback.errors.length, 1, item.label);
+    assert.equal(writingFeedback.errors[0]?.quote, item.continuation, item.label);
+    assert.equal(writingFeedback.errors[0]?.correction, item.expectedCorrection, item.label);
+
+    const speakingFeedback = buildFixtureSpeakingAttemptFeedback({
+      transcriptText: text,
+      partKind: 'roleplay_scenario',
+      inputModality: 'typed_fallback',
+      rubric: GENERAL_RUBRIC,
+      allSpeakingCriteria: speakingCriteria,
+      evaluatePronunciation: false,
+      previousScore: null,
+      usage: { input_tokens: 100, output_tokens: 100, latency_ms: 10 },
+    });
+    assert.equal(speakingFeedback.errors.length, 1, item.label);
+    assert.equal(speakingFeedback.errors[0]?.quote, item.continuation, item.label);
+    assert.equal(speakingFeedback.errors[0]?.correction, item.expectedCorrection, item.label);
+  }
+});

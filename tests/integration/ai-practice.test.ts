@@ -1618,3 +1618,110 @@ test('SEC-002, SEC-008 & SEC-015: TTS coalescing/eligibility, pre-upload guards,
     await secHarness.close();
   }
 });
+
+test('skill_practice omits focus_goal from stored generation context, topic_title, and live prompt while goal_rehearsal keeps it', async () => {
+  const mentor = await harness.createActor('teacher', 'Focus Gate Mentor');
+  const student = await harness.createActor('student', 'Focus Gate Student');
+  const enrollmentId = await harness.seedEnrollment({
+    mentorId: mentor.id,
+    studentId: student.id,
+    onboardingPolicy: 'flexible',
+  });
+
+  const goalObjective = 'Compare renewable energy policies concisely';
+  const plan = await harness.plans.create(mentor, enrollmentId, {
+    goal: 'IELTS Band 7.0 Writing & Reading',
+    items: [
+      {
+        skill: 'writing',
+        objective: goalObjective,
+        target_score: 75,
+        target_date: '2026-12-20',
+        goal_requirement: null,
+      },
+    ],
+    base_plan_id: null,
+    base_version: 0,
+  });
+  await harness.plans.publish(mentor, plan.id, { version: plan.version }, randomUUID());
+  const focusGoalId = plan.items[0]?.id;
+  assert.ok(focusGoalId);
+
+  const capturedPayloads: string[] = [];
+  const captureFetch: typeof fetch = async (_input, init) => {
+    capturedPayloads.push(typeof init?.body === 'string' ? init.body : '');
+    return new Response(JSON.stringify({ error: { message: 'stop after capture' } }), {
+      status: 400,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  };
+
+  const liveCaptureHarness = createHarness(
+    {
+      AI_ENABLED: 'true',
+      AI_EXECUTION_MODE: 'live',
+      AI_PROVIDER: 'openai_compatible',
+      AI_API_URL: 'https://api.example.invalid/v1/chat/completions',
+      AI_API_KEY: 'sk-live-test-key-1234',
+      AI_MODEL: 'gpt-4o-mini',
+    },
+    captureFetch,
+  );
+  try {
+    const queuedIds: string[] = [];
+    liveCaptureHarness.practiceWorker.enqueueSession = (sessionId: string) => {
+      queuedIds.push(sessionId);
+    };
+
+    const skillRes = await liveCaptureHarness.practiceService.createSession(
+      student,
+      {
+        enrollment_id: enrollmentId,
+        skill: 'writing',
+        mode: 'skill_practice',
+        focus_goal_id: focusGoalId,
+      },
+      randomUUID(),
+    );
+    const goalRes = await liveCaptureHarness.practiceService.createSession(
+      student,
+      {
+        enrollment_id: enrollmentId,
+        skill: 'writing',
+        mode: 'goal_rehearsal',
+        focus_goal_id: focusGoalId,
+      },
+      randomUUID(),
+    );
+
+    assert.equal(skillRes.body.topic_title, 'Luyện Viết AI');
+    assert.ok(!skillRes.body.topic_title.includes(goalObjective));
+    assert.ok(goalRes.body.topic_title.includes(goalObjective));
+
+    const ctxResult = await harness.fixtures.query<{
+      id: string;
+      focus_goal: Record<string, unknown> | null;
+    }>(
+      `SELECT id, prompt_payload->'_context'->'focus_goal' AS focus_goal
+         FROM ai_practice_sessions
+        WHERE id = ANY($1::uuid[])`,
+      [[skillRes.body.id, goalRes.body.id]],
+    );
+    const byId = new Map(ctxResult.rows.map((r) => [r.id, r.focus_goal]));
+    assert.equal(byId.get(skillRes.body.id), null);
+    assert.equal(
+      (byId.get(goalRes.body.id) as { objective?: string } | null)?.objective,
+      goalObjective,
+    );
+
+    assert.equal(queuedIds.length, 2);
+    await liveCaptureHarness.practiceWorker.processSession(skillRes.body.id);
+    await liveCaptureHarness.practiceWorker.processSession(goalRes.body.id);
+
+    assert.equal(capturedPayloads.length, 2);
+    assert.ok(!capturedPayloads[0]?.includes(goalObjective));
+    assert.ok(capturedPayloads[1]?.includes(goalObjective));
+  } finally {
+    await liveCaptureHarness.close();
+  }
+});
