@@ -97,9 +97,9 @@ function withEnrollment(path: string, enrollment: Enrollment) {
 }
 
 function Today({ enrollment }: { enrollment: Enrollment }) {
-  const { result, reload } = useLoad(enrollment.id + ':today', async (signal) => {
+  const upcoming = useLoad(enrollment.id + ':upcoming', async (signal) => {
     const now = new Date();
-    const [lessons, teachers, credits, plans, assignments] = await Promise.all([
+    const [lessons, teachers] = await Promise.all([
       loadScheduleLimits(signal).then((limits) =>
         lessonList(
           signal,
@@ -109,9 +109,6 @@ function Today({ enrollment }: { enrollment: Enrollment }) {
         ),
       ),
       loadTeachers(signal),
-      ledger(enrollment.id, signal),
-      publishedPlan(enrollment.id, signal),
-      collectPages<Assignment>('/assignments', { enrollment_id: enrollment.id }, signal),
     ]);
     const next = lessons
       .filter(
@@ -119,10 +116,19 @@ function Today({ enrollment }: { enrollment: Enrollment }) {
           lesson.enrollment_id === enrollment.id && Date.parse(lesson.ends_at) > now.getTime(),
       )
       .sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at))[0];
-    const tasks = pendingAssignments(assignments);
     return {
       next,
       teacher: teachers.find((teacher) => teacher.id === next?.teacher_id)?.display_name,
+    };
+  });
+  const { result, reload } = useLoad(enrollment.id + ':today', async (signal) => {
+    const [credits, plans, assignments] = await Promise.all([
+      ledger(enrollment.id, signal),
+      publishedPlan(enrollment.id, signal),
+      collectPages<Assignment>('/assignments', { enrollment_id: enrollment.id }, signal),
+    ]);
+    const tasks = pendingAssignments(assignments);
+    return {
       credits: credits.totals,
       plan: plans[0],
       tasks,
@@ -131,6 +137,9 @@ function Today({ enrollment }: { enrollment: Enrollment }) {
       hasReviewedAssignments: assignments.some((row) => row.submission_state === 'reviewed'),
     };
   });
+  const upcomingLesson = upcoming.result.state === 'ready' ? upcoming.result.data : undefined;
+  const next = upcomingLesson?.next;
+  const teacher = upcomingLesson?.teacher;
   const schedule = withEnrollment('/student/lich-hoc', enrollment) + '&dat=1';
 
   return (
@@ -188,56 +197,67 @@ function Today({ enrollment }: { enrollment: Enrollment }) {
         <>
           <div className="hero-grid">
             <section className="lesson-hero" aria-labelledby="lesson-hero-title">
-              <div className="hero-copy">
-                <p className="eyebrow">
-                  <span className="signal" />{' '}
-                  {result.data.next ? 'Buổi học tiếp theo' : 'Lịch học 1–1'}
-                </p>
-                <h2 id="lesson-hero-title">
-                  {result.data.next ? (
-                    <>
-                      Tiếng Anh <span className="keep-together">1–1</span>
-                      {result.data.teacher && ' với ' + result.data.teacher}
-                    </>
+              {upcoming.result.state === 'ready' ? (
+                <>
+                  <div className="hero-copy">
+                    <p className="eyebrow">
+                      <span className="signal" /> {next ? 'Buổi học tiếp theo' : 'Lịch học 1–1'}
+                    </p>
+                    <h2 id="lesson-hero-title">
+                      {next ? (
+                        <>
+                          Tiếng Anh <span className="keep-together">1–1</span>
+                          {teacher && ' với ' + teacher}
+                        </>
+                      ) : (
+                        'Bạn chưa có buổi học sắp tới.'
+                      )}
+                    </h2>
+                    <p className="hero-detail">
+                      {next ? (
+                        <>
+                          <IconClock size={21} aria-hidden="true" />{' '}
+                          <span>
+                            {dayWithWeekday(next.starts_at)} ·{' '}
+                            <span className="keep-together">
+                              {timeRange(next.starts_at, next.ends_at)}
+                            </span>
+                          </span>
+                        </>
+                      ) : (
+                        'Chọn giáo viên và giờ còn trống để đặt buổi học.'
+                      )}
+                    </p>
+                    <Link
+                      className="button hero-button"
+                      to={
+                        next ? withEnrollment('/student/lich-hoc/' + next.id, enrollment) : schedule
+                      }
+                    >
+                      {next ? 'Xem buổi học' : copy.book}
+                      <IconArrowRight size={20} aria-hidden="true" />
+                    </Link>
+                  </div>
+                  {next ? (
+                    <div className="hero-date" aria-hidden="true">
+                      <span>{dateKey(next.starts_at).slice(8)}</span>
+                      <small>THÁNG {Number(dateKey(next.starts_at).slice(5, 7))}</small>
+                    </div>
                   ) : (
-                    'Bạn chưa có buổi học sắp tới.'
+                    <div className="hero-date hero-calendar" aria-hidden="true">
+                      <IconCalendar size={78} stroke={1.15} />
+                    </div>
                   )}
-                </h2>
-                <p className="hero-detail">
-                  {result.data.next ? (
-                    <>
-                      <IconClock size={21} aria-hidden="true" />{' '}
-                      <span>
-                        {dayWithWeekday(result.data.next.starts_at)} ·{' '}
-                        <span className="keep-together">
-                          {timeRange(result.data.next.starts_at, result.data.next.ends_at)}
-                        </span>
-                      </span>
-                    </>
-                  ) : (
-                    'Chọn giáo viên và giờ còn trống để đặt buổi học.'
-                  )}
-                </p>
-                <Link
-                  className="button hero-button"
-                  to={
-                    result.data.next
-                      ? withEnrollment('/student/lich-hoc/' + result.data.next.id, enrollment)
-                      : schedule
-                  }
-                >
-                  {result.data.next ? 'Xem buổi học' : copy.book}
-                  <IconArrowRight size={20} aria-hidden="true" />
-                </Link>
-              </div>
-              {result.data.next ? (
-                <div className="hero-date" aria-hidden="true">
-                  <span>{dateKey(result.data.next.starts_at).slice(8)}</span>
-                  <small>THÁNG {Number(dateKey(result.data.next.starts_at).slice(5, 7))}</small>
-                </div>
+                </>
               ) : (
-                <div className="hero-date hero-calendar" aria-hidden="true">
-                  <IconCalendar size={78} stroke={1.15} />
+                <div className="hero-copy">
+                  <h2 id="lesson-hero-title">Lịch học 1–1</h2>
+                  <LoadState
+                    {...(upcoming.result.state === 'error' && {
+                      message: 'Không tải được buổi học sắp tới. ' + upcoming.result.message,
+                      retry: upcoming.reload,
+                    })}
+                  />
                 </div>
               )}
             </section>
@@ -245,7 +265,7 @@ function Today({ enrollment }: { enrollment: Enrollment }) {
               credits={result.data.credits}
               action={
                 <>
-                  {result.data.next && (
+                  {next && (
                     <Link className="button secondary" to={schedule}>
                       {copy.book}
                       <IconArrowRight size={18} aria-hidden="true" />

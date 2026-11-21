@@ -104,8 +104,8 @@ export function RescheduleModal({
               setStart(next);
               setDay(next < today ? today : next);
             }}
-            previousDisabled={start <= weekStart(today)}
-            nextDisabled={shiftDay(start, 7) > limit}
+            previousDisabled={action.busy || start <= weekStart(today)}
+            nextDisabled={action.busy || shiftDay(start, 7) > limit}
           />
         </div>
         <WeekDayGrid
@@ -113,6 +113,7 @@ export function RescheduleModal({
           day={day}
           today={today}
           limit={limit}
+          disabled={action.busy}
           onSelect={(nextDay) => {
             setSelectedSlot(undefined);
             setDay(nextDay);
@@ -139,6 +140,7 @@ export function RescheduleModal({
                     type="button"
                     className={chosen ? 'button primary' : 'button secondary'}
                     aria-pressed={chosen}
+                    disabled={action.busy}
                     onClick={() => {
                       action.clearError();
                       setSelectedSlot(time);
@@ -174,7 +176,15 @@ export function RescheduleModal({
             },
             (error) => {
               const code = errorCode(error);
-              if (onOutdated && ['VERSION_CONFLICT', 'INVALID_STATE'].includes(code)) {
+              if (
+                onOutdated &&
+                [
+                  'VERSION_CONFLICT',
+                  'INVALID_STATE',
+                  'RESCHEDULE_WINDOW_CLOSED',
+                  'DIAGNOSTIC_REQUIRES_MENTOR',
+                ].includes(code)
+              ) {
                 onOutdated();
                 return '';
               }
@@ -188,6 +198,7 @@ export function RescheduleModal({
               ) {
                 setSelectedSlot(undefined);
                 slots.reload();
+                if (code === 'TEACHER_UNAVAILABLE') teachers.reload();
               }
               return errorMessage(error);
             },
@@ -200,6 +211,7 @@ export function RescheduleModal({
             required
             maxLength={lesson.actions?.reason_max_length}
             value={reason}
+            disabled={action.busy}
             onChange={(event) => setReason(event.target.value)}
           />
         </Field>

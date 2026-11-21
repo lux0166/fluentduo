@@ -133,7 +133,7 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
                 {lesson.actions?.can_edit_meeting && (
                   <button
                     id="lesson-meeting-edit"
-                    disabled={refresh.busy}
+                    disabled={refresh.busy || Boolean(refresh.error)}
                     className="button secondary"
                     onClick={() => {
                       setMessage('');
@@ -161,7 +161,7 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
           lesson={lesson}
           role="teacher"
           actorId={user.id}
-          disabled={refresh.busy}
+          disabled={refresh.busy || Boolean(refresh.error)}
           onChanged={setUpdated}
           refresh={refreshLesson}
         />
@@ -269,7 +269,7 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
           }}
           saved={(row, confirmation) => {
             returnFocus.current = 'lesson-meeting-edit';
-            setUpdated(row);
+            setUpdated({ ...row, ...(lesson.actions && { actions: lesson.actions }) });
             setMessage(confirmation);
             setMeeting(false);
             refreshLesson();

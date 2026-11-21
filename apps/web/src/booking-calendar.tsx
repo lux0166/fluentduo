@@ -6,12 +6,14 @@ export function WeekDayGrid({
   today,
   limit,
   onSelect,
+  disabled = false,
 }: {
   start: string;
   day: string;
   today: string;
   limit: string;
   onSelect: (nextDay: string) => void;
+  disabled?: boolean;
 }) {
   return (
     <div className="day-grid" aria-label="Ngày học">
@@ -22,7 +24,7 @@ export function WeekDayGrid({
             key={value}
             type="button"
             className="day-button"
-            disabled={value < today || value > limit}
+            disabled={disabled || value < today || value > limit}
             aria-label={fullDay(value)}
             aria-pressed={day === value}
             onClick={() => onSelect(value)}

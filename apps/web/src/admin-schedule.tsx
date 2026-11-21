@@ -1,6 +1,13 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
-import { collectPages, mapConcurrent, readStudentProfile, request, useLoad } from './api';
+import {
+  collectPages,
+  mapConcurrent,
+  readStudentProfile,
+  request,
+  useAction,
+  useLoad,
+} from './api';
 import type { Lesson, User } from './api';
 import { dateKey, fullDay, midnight, shiftDay, timeRange, weekStart } from './dates';
 import { EnrollmentArea } from './enrollments';
@@ -56,18 +63,28 @@ export function AdminSchedule() {
         },
         signal,
       );
-      const ids = [...new Set(lessons.map((lesson) => lesson.student_id))];
-      const studentNames = await mapConcurrent(
-        ids,
-        4,
-        async (id) => [id, await scheduleStudentName(id, signal)] as const,
-      );
-      return {
-        lessons: lessons.sort((a, b) => a.starts_at.localeCompare(b.starts_at)),
-        studentNames: new Map(studentNames),
-      };
+      return lessons.sort((a, b) => a.starts_at.localeCompare(b.starts_at));
     },
   );
+  const lessons = result.state === 'ready' ? result.data : undefined;
+  const [names, setNames] = useState<{ lessons: Lesson[]; values: Map<string, string> }>();
+  useEffect(() => {
+    if (!lessons?.length) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const ids = [...new Set(lessons.map((lesson) => lesson.student_id))];
+    void mapConcurrent(ids, 4, async (id) => {
+      signal.throwIfAborted();
+      const name = await scheduleStudentName(id, signal);
+      if (signal.aborted) return;
+      setNames((previous) => {
+        const values = new Map(previous?.lessons === lessons ? previous.values : undefined);
+        values.set(id, name);
+        return { lessons, values };
+      });
+    }).catch(() => undefined);
+    return () => controller.abort();
+  }, [lessons]);
   function change(key: string, value: string) {
     const next = new URLSearchParams(params);
     if (value) next.set(key, value);
@@ -142,14 +159,16 @@ export function AdminSchedule() {
           <LoadState
             {...(result.state === 'error' && { message: result.message, retry: reload })}
           />
-        ) : result.data.lessons.length ? (
-          result.data.lessons.map((lesson) => {
+        ) : result.data.length ? (
+          result.data.map((lesson) => {
             const teacherName =
               teachers.result.state === 'ready'
                 ? teachers.result.data.find((teacher) => teacher.id === lesson.teacher_id)
                     ?.display_name
                 : undefined;
-            const studentName = result.data.studentNames.get(lesson.student_id) ?? 'Học viên';
+            const studentName =
+              (names?.lessons === lessons ? names?.values.get(lesson.student_id) : undefined) ??
+              'Học viên';
             return (
               <LessonRow
                 key={lesson.id}
@@ -246,17 +265,23 @@ function AdminLessonDetail({ id, actor }: { id: string; actor: User }) {
   const [updated, setUpdated] = useState<Lesson>();
   const [meeting, setMeeting] = useState(false);
   const [message, setMessage] = useState('');
-  const { result, reload } = useLoad('admin-lesson:' + id, async (signal) => {
-    const lesson = await request<Lesson>('/lessons/' + id, { signal });
-    const studentName = await scheduleStudentName(lesson.student_id, signal);
-    return { lesson, studentName };
-  });
+  const refresh = useAction();
+  const { result, reload } = useLoad('admin-lesson:' + id, (signal) =>
+    request<Lesson>('/lessons/' + id, { signal }),
+  );
+  const studentId = result.state === 'ready' ? result.data.student_id : undefined;
+  const profile = useLoad(studentId ?? '', (signal) =>
+    studentId ? scheduleStudentName(studentId, signal) : Promise.resolve('Học viên'),
+  );
+  function refreshLesson() {
+    void refresh.run(async () => setUpdated(await request<Lesson>('/lessons/' + id)));
+  }
   if (result.state !== 'ready')
     return (
       <LoadState {...(result.state === 'error' && { message: result.message, retry: reload })} />
     );
-  const lesson =
-    updated && updated.version > result.data.lesson.version ? updated : result.data.lesson;
+  const lesson = updated && updated.version >= result.data.version ? updated : result.data;
+  const studentName = profile.result.state === 'ready' ? profile.result.data : 'Học viên';
   return (
     <>
       <TextLink to={'/admin/lich-hoc' + (params.size ? '?' + params.toString() : '')}>
@@ -264,9 +289,10 @@ function AdminLessonDetail({ id, actor }: { id: string; actor: User }) {
       </TextLink>
       <Heading
         title="Chi tiết buổi học"
-        description={result.data.studentName + ' · ' + fullDay(lesson.starts_at)}
+        description={studentName + ' · ' + fullDay(lesson.starts_at)}
       />
       {message && <Notice>{message}</Notice>}
+      {refresh.error && <LoadState message={refresh.error} retry={refreshLesson} />}
       <section className="panel" aria-labelledby="admin-lesson-time">
         <div className="panel-heading">
           <div>
@@ -290,6 +316,7 @@ function AdminLessonDetail({ id, actor }: { id: string; actor: User }) {
           {lesson.actions?.can_edit_meeting && (
             <button
               className="button secondary"
+              disabled={refresh.busy || Boolean(refresh.error)}
               onClick={() => {
                 setMessage('');
                 setMeeting(true);
@@ -305,20 +332,21 @@ function AdminLessonDetail({ id, actor }: { id: string; actor: User }) {
         role="admin"
         actorId={actor.id}
         onChanged={setUpdated}
-        refresh={reload}
+        refresh={refreshLesson}
+        disabled={refresh.busy || Boolean(refresh.error)}
       />
       {meeting && (
         <MeetingForm
           lesson={lesson}
           close={() => {
             setMeeting(false);
-            reload();
+            refreshLesson();
           }}
           saved={(row, confirmation) => {
-            setUpdated(row);
+            setUpdated({ ...row, ...(lesson.actions && { actions: lesson.actions }) });
             setMeeting(false);
             setMessage(confirmation);
-            reload();
+            refreshLesson();
           }}
         />
       )}

@@ -560,18 +560,22 @@ export function LessonBooking({
                     slots.reload();
                   },
                   (caught) => {
+                    const code = errorCode(caught);
                     if (
                       [
                         'SLOT_CONFLICT',
                         'OUTSIDE_AVAILABILITY',
                         'INSUFFICIENT_CREDITS',
                         'ONBOARDING_INCOMPLETE',
-                      ].includes(errorCode(caught))
+                        'INVALID_STATE',
+                        'INVALID_BOOKING_TIME',
+                        'TEACHER_UNAVAILABLE',
+                      ].includes(code)
                     ) {
                       setSeriesPreview(undefined);
                       void refreshEnrollment().catch(() => undefined);
                       slots.reload();
-                      return errorMessage(caught);
+                      if (code === 'TEACHER_UNAVAILABLE') teachers.reload();
                     }
                     return errorMessage(caught);
                   },

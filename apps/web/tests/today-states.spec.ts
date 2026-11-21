@@ -42,6 +42,7 @@ test('Today separates unassigned, awaiting review, reviewed, mixed, overdue and 
     version: 1,
     created_at: user.created_at,
   }));
+  let limitsFail = false;
   let state: 'none' | 'submitted' | 'reviewed' | 'mixed' | 'pending' | 'failed' = 'none';
   const writes: string[] = [],
     submissionReads: string[] = [];
@@ -59,6 +60,8 @@ test('Today separates unassigned, awaiting review, reviewed, mixed, overdue and 
       await route.fulfill({ json: { items: [enrollment], next_cursor: null } });
     else if (path === '/api/v1/lessons' || path === '/api/v1/teachers')
       await route.fulfill({ json: { items: [], next_cursor: null } });
+    else if (path === '/api/v1/scheduling/limits' && limitsFail)
+      await route.fulfill({ status: 503, json: { code: 'SERVICE_UNAVAILABLE' } });
     else if (path === '/api/v1/scheduling/limits')
       await route.fulfill({
         json: { min_availability_ms: 3_600_000, max_range_ms: 2_592_000_000 },
@@ -151,6 +154,15 @@ test('Today separates unassigned, awaiting review, reviewed, mixed, overdue and 
   state = 'pending';
   await page.getByRole('button', { name: 'Thử lại' }).click();
   await expect(tasks).toHaveCount(2);
+  limitsFail = true;
+  await page.reload();
+  await expect(page.getByText(/Không tải được buổi học sắp tới/)).toBeVisible();
+  await expect(page.locator('.task-link')).toHaveCount(2);
+  await expect(page.getByRole('link', { name: 'Học phí & hoàn buổi' })).toBeVisible();
+  await expect(page.getByText('Bạn chưa có buổi học sắp tới.')).toHaveCount(0);
+  limitsFail = false;
+  await page.getByRole('button', { name: 'Thử lại' }).click();
+  await expect(page.getByText('Bạn chưa có buổi học sắp tới.')).toBeVisible();
   expect(writes).toEqual([]);
 });
 
