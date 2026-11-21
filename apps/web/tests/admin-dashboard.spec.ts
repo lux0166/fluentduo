@@ -282,12 +282,18 @@ test('legacy enrollment links keep the file view and admission links select the 
       dashboards++;
       return route.fulfill({ json: data });
     }
+    if (url.pathname === '/api/v1/enrollments/' + id) {
+      return route.fulfill({ status: 404, json: { code: 'NOT_FOUND' } });
+    }
     if (url.pathname.endsWith('/admissions'))
       admissionCalls.push(url.searchParams.get('status') ?? '');
     return route.fulfill({ json: { items: [], next_cursor: null } });
   });
   await page.goto('/admin?ho-so=' + id);
   await expect(page.getByRole('heading', { name: 'Hồ sơ học', exact: true })).toBeVisible();
+  await expect(
+    page.getByText('Hồ sơ này không có trong danh sách của bạn.', { exact: false }),
+  ).toBeVisible();
   expect(dashboards).toBe(0);
   await expect(
     page

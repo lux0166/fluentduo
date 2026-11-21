@@ -12,6 +12,7 @@
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
     "test:e2e": "playwright test",
+    "test:ci": "playwright test --config playwright.ci.config.ts",
     "test:unit": "node --import tsx --test tests/*.unit.ts"
   },
   "dependencies": {
