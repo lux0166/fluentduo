@@ -19,6 +19,7 @@ type SpeakingFeedback = Extract<
   { kind: 'speaking_feedback' }
 >;
 type ErrorCategory = SpeakingFeedback['errors'][number]['category'];
+type SpeechCapture = { controller: AbortController; recorder?: MediaRecorder };
 
 const DIFFICULTY_LABELS: Record<PracticeSession['difficulty_band'], string> = {
   foundation: 'Nền tảng',
@@ -113,13 +114,14 @@ export function PracticeSpeakingWorkspace({
   const [timerMode, setTimerMode] = useState<'idle' | 'prep' | 'speaking'>('idle');
   const [remainingSeconds, setRemainingSeconds] = useState<number>(0);
   const [isCapturing, setIsCapturing] = useState(false);
+  const [isFinalizing, setIsFinalizing] = useState(false);
   const [attachedAudio, setAttachedAudio] = useState<{
     blob: Blob;
     filename: string;
     url: string;
   } | null>(null);
 
-  const captureRef = useRef<AbortController | null>(null);
+  const captureRef = useRef<SpeechCapture | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const submitAction = useAction();
   const completeAction = useAction();
@@ -135,13 +137,14 @@ export function PracticeSpeakingWorkspace({
     setTimerMode('idle');
     setRemainingSeconds(0);
     setIsCapturing(false);
+    setIsFinalizing(false);
     replaceAttachedAudio(null);
     if (fileInputRef.current) fileInputRef.current.value = '';
     setViewedAttemptNum(latestAttempt?.attempt_number ?? null);
     return () => {
       const capture = captureRef.current;
       captureRef.current = null;
-      capture?.abort();
+      capture?.controller.abort();
     };
   }, [session.id]);
 
@@ -205,7 +208,7 @@ export function PracticeSpeakingWorkspace({
     : null;
 
   function startSpeechCapture() {
-    if (captureRef.current && !captureRef.current.signal.aborted) return;
+    if (captureRef.current) return;
     setLocalNotice('');
     const mediaDevices = navigator.mediaDevices;
     const canRecord =
@@ -233,7 +236,8 @@ export function PracticeSpeakingWorkspace({
       return;
     }
 
-    const capture = new AbortController();
+    const capture: SpeechCapture = { controller: new AbortController() };
+    const { controller } = capture;
     captureRef.current = capture;
     setIsCapturing(true);
     let recognizing = false;
@@ -244,7 +248,7 @@ export function PracticeSpeakingWorkspace({
         rec.continuous = true;
         rec.interimResults = true;
         rec.onresult = (event) => {
-          if (capture.signal.aborted) return;
+          if (controller.signal.aborted) return;
           const chunks: string[] = [];
           for (let i = 0; i < event.results.length; i += 1) {
             const item = event.results[i]?.[0];
@@ -257,11 +261,11 @@ export function PracticeSpeakingWorkspace({
         };
         rec.onend = rec.onerror = () => {
           recognizing = false;
-          if (!canRecord && !capture.signal.aborted) stopSpeechCapture();
+          if (!canRecord && !controller.signal.aborted) stopSpeechCapture();
         };
         rec.start();
         recognizing = true;
-        capture.signal.addEventListener(
+        controller.signal.addEventListener(
           'abort',
           () => {
             rec.onresult = rec.onend = rec.onerror = null;
@@ -283,7 +287,7 @@ export function PracticeSpeakingWorkspace({
         .getUserMedia({ audio: true })
         .then((stream) => {
           const stopTracks = () => stream.getTracks().forEach((track) => track.stop());
-          if (capture.signal.aborted) {
+          if (controller.signal.aborted) {
             stopTracks();
             return;
           }
@@ -299,18 +303,21 @@ export function PracticeSpeakingWorkspace({
             if (e.data.size > 0) chunks.push(e.data);
           };
           recorder.onstop = () => {
-            if (!capture.signal.aborted && captureRef.current === capture) stopSpeechCapture();
-            if (captureRef.current === capture && chunks.length > 0) {
+            if (captureRef.current !== capture) return;
+            stopSpeechCapture(false);
+            if (chunks.length > 0) {
               const mime = recorder.mimeType || 'audio/webm';
               const ext = mime.includes('ogg') ? 'ogg' : mime.includes('mp4') ? 'm4a' : 'webm';
               const blob = new Blob(chunks, { type: mime });
               replaceAttachedAudio({ blob, filename: `speaking-recording.${ext}` });
+            } else {
+              setLocalNotice('Không thu được âm thanh. Bạn có thể thu lại hoặc nhập lời nói.');
             }
           };
           recorder.onerror = () => {
             if (captureRef.current === capture) stopSpeechCapture(false);
           };
-          capture.signal.addEventListener(
+          controller.signal.addEventListener(
             'abort',
             () => {
               try {
@@ -322,9 +329,10 @@ export function PracticeSpeakingWorkspace({
             { once: true },
           );
           recorder.start();
+          capture.recorder = recorder;
         })
         .catch(() => {
-          if (capture.signal.aborted || captureRef.current !== capture) return;
+          if (controller.signal.aborted || captureRef.current !== capture) return;
           stopSpeechCapture(false);
           setLocalNotice('Không thể thu âm. Bạn có thể nhập lời nói hoặc chọn tệp âm thanh.');
         });
@@ -333,11 +341,14 @@ export function PracticeSpeakingWorkspace({
 
   function stopSpeechCapture(keepRecording = true) {
     const capture = captureRef.current;
-    if (!keepRecording) captureRef.current = null;
-    capture?.abort();
+    const finalizing = Boolean(keepRecording && capture?.recorder);
+    if (!finalizing) captureRef.current = null;
     setIsCapturing(false);
+    setIsFinalizing(finalizing);
+    capture?.controller.abort();
   }
 
+  const waitingForAudio = audioMode === 'provider_audio' && (isCapturing || isFinalizing);
   const canSubmitWithAudio = audioMode === 'provider_audio' && attachedAudio !== null;
 
   function handleAudioFileSelected(event: React.ChangeEvent<HTMLInputElement>) {
@@ -353,7 +364,7 @@ export function PracticeSpeakingWorkspace({
   function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
     const trimmed = transcriptText.trim();
-    if (!canSubmitAttempt) return;
+    if (!canSubmitAttempt || waitingForAudio) return;
     if (!canSubmitWithAudio && !trimmed) return;
     stopSpeechCapture(false);
     setLocalNotice('');
@@ -402,7 +413,7 @@ export function PracticeSpeakingWorkspace({
   }
 
   function handleComplete() {
-    if (!canComplete) return;
+    if (!canComplete || waitingForAudio) return;
     stopSpeechCapture(false);
     setLocalNotice('');
     void completeAction.run(
@@ -545,7 +556,7 @@ export function PracticeSpeakingWorkspace({
             <button
               type="button"
               className="button secondary"
-              disabled={!canSubmitAttempt}
+              disabled={!canSubmitAttempt || isFinalizing}
               onClick={startSpeechCapture}
               data-testid="speaking-start-rec-btn"
             >
@@ -579,7 +590,7 @@ export function PracticeSpeakingWorkspace({
               id={`speaking-audio-file-${session.id}`}
               type="file"
               accept="audio/wav,audio/x-wav,audio/webm,audio/ogg,audio/mpeg,audio/mp4"
-              disabled={!canSubmitAttempt || submitAction.busy}
+              disabled={!canSubmitAttempt || submitAction.busy || waitingForAudio}
               onChange={handleAudioFileSelected}
               data-testid="speaking-audio-file-input"
               style={{ maxWidth: '100%' }}
@@ -616,6 +627,11 @@ export function PracticeSpeakingWorkspace({
       </section>
 
       {localNotice && <Notice>{localNotice}</Notice>}
+      {waitingForAudio && (
+        <p className="muted" role="status">
+          {isFinalizing ? 'Đang hoàn tất bản thu âm…' : 'Dừng thu âm trước khi nộp bài.'}
+        </p>
+      )}
       {submitAction.error && <Notice error>{submitAction.error}</Notice>}
       {completeAction.error && <Notice error>{completeAction.error}</Notice>}
       {hasPendingAttempt && (
@@ -658,7 +674,11 @@ export function PracticeSpeakingWorkspace({
             <button
               type="submit"
               className="button primary"
-              disabled={(!canSubmitWithAudio && !transcriptText.trim()) || submitAction.busy}
+              disabled={
+                waitingForAudio ||
+                (!canSubmitWithAudio && !transcriptText.trim()) ||
+                submitAction.busy
+              }
               data-testid="speaking-submit-btn"
             >
               <IconMicrophone size={18} aria-hidden="true" />
@@ -682,7 +702,7 @@ export function PracticeSpeakingWorkspace({
             <button
               type="button"
               className="button secondary"
-              disabled={completeAction.busy}
+              disabled={completeAction.busy || waitingForAudio}
               onClick={handleComplete}
             >
               <IconCheck size={18} aria-hidden="true" />

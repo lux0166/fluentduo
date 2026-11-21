@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { IconBolt, IconRefresh, IconSparkles } from '@tabler/icons-react';
 import { ApiError, request, useAction, useLoad } from './api';
@@ -85,7 +85,9 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
   const initialSkillParam = searchParams.get('ky-nang');
 
   const [selectedSessionId, setSelectedSessionId] = useState<string | undefined>(initialSessionId);
-  const [sessionSnapshot, setActiveSession] = useState<PracticeSession | undefined>();
+  const [sessionSnapshot, setSessionSnapshot] = useState<PracticeSession | undefined>();
+  const selectedSessionRef = useRef(initialSessionId);
+  const snapshotRef = useRef<PracticeSession | undefined>(undefined);
   const activeSession = sessionSnapshot?.id === selectedSessionId ? sessionSnapshot : undefined;
   const [sessionLoadError, setSessionLoadError] = useState('');
   const [sessionRevision, setSessionRevision] = useState(0);
@@ -103,6 +105,19 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
   const createAction = useAction();
   const consentAction = useAction();
 
+  function chooseSession(sessionId: string) {
+    selectedSessionRef.current = sessionId;
+    setSelectedSessionId(sessionId);
+  }
+
+  function retainSnapshot(candidate: PracticeSession) {
+    const previous = snapshotRef.current;
+    if (previous?.id === candidate.id && previous.version > candidate.version) return previous;
+    snapshotRef.current = candidate;
+    setSessionSnapshot(candidate);
+    return candidate;
+  }
+
   useEffect(() => {
     setAttachedGoalId(focusGoalIdParam);
     if (focusGoalIdParam) {
@@ -117,7 +132,7 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
 
   useEffect(() => {
     if (initialSessionId && initialSessionId !== selectedSessionId) {
-      setSelectedSessionId(initialSessionId);
+      chooseSession(initialSessionId);
     }
   }, [initialSessionId]);
 
@@ -135,7 +150,6 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
     return { recs, sessions: list.items };
   });
   const reloadOverview = useEffectEvent(reload);
-  const selectedSessionPending = useEffectEvent(() => isSessionPending(activeSession));
 
   useEffect(() => {
     if (result.state !== 'ready') return;
@@ -171,13 +185,13 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
     if (!selectedSessionId && result.data.sessions.length > 0 && !activeSession) {
       const first = result.data.sessions[0];
       if (first) {
-        setSelectedSessionId(first.id);
-        setActiveSession(first);
+        chooseSession(first.id);
+        retainSnapshot(first);
       }
     } else if (selectedSessionId && !activeSession) {
       const matched = result.data.sessions.find((item) => item.id === selectedSessionId);
       if (matched) {
-        setActiveSession(matched);
+        retainSnapshot(matched);
       }
     }
   }, [result.state === 'ready' ? result.data.sessions : null, selectedSessionId]);
@@ -193,17 +207,16 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
     async function readSession() {
       try {
         const fresh = await request<PracticeSession>(path, { signal: controller.signal });
-        if (controller.signal.aborted) return;
-        const wasPending = selectedSessionPending();
-        setActiveSession((current) =>
-          current?.id === fresh.id && current.version > fresh.version ? current : fresh,
-        );
+        if (controller.signal.aborted || selectedSessionRef.current !== selectedSessionId) return;
+        const previous = snapshotRef.current;
+        const wasPending = previous?.id === selectedSessionId && isSessionPending(previous);
+        const retained = retainSnapshot(fresh);
         setSessionLoadError('');
         retryDelay = 500;
-        if (isSessionPending(fresh)) timer = window.setTimeout(readSession, 500);
+        if (isSessionPending(retained)) timer = window.setTimeout(readSession, 500);
         else if (wasPending) reloadOverview();
       } catch (caught) {
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted || selectedSessionRef.current !== selectedSessionId) return;
         setSessionLoadError(errorMessage(caught));
         if (!(caught instanceof ApiError) || caught.status === 429 || caught.status >= 500) {
           timer = window.setTimeout(readSession, retryDelay);
@@ -220,20 +233,18 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
   }, [selectedSessionId, sessionRevision]);
 
   function selectSession(session: PracticeSession) {
-    setSelectedSessionId(session.id);
-    setActiveSession(session);
+    chooseSession(session.id);
+    if (snapshotRef.current?.id !== session.id) retainSnapshot(session);
+    setSessionRevision((revision) => revision + 1);
     const next = new URLSearchParams(searchParams);
     next.set('phien', session.id);
     setSearchParams(next, { replace: true });
   }
 
   function handleSessionUpdated(nextSession: PracticeSession) {
-    setActiveSession((current) =>
-      current?.id === nextSession.id && current.version <= nextSession.version
-        ? nextSession
-        : current,
-    );
-    if (isSessionPending(nextSession)) setSessionRevision((revision) => revision + 1);
+    if (selectedSessionRef.current !== nextSession.id) return;
+    if (isSessionPending(retainSnapshot(nextSession)))
+      setSessionRevision((revision) => revision + 1);
     else reload();
   }
 

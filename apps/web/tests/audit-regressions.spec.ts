@@ -121,7 +121,7 @@ async function mockPractice(
 async function installMicrophoneFixture(page: Page) {
   await mockPractice(page, [speaking], () => speaking);
   await page.addInitScript(() => {
-    type AudioFixture = { grant?: () => void; starts: number; stops: number };
+    type AudioFixture = { grant?: () => void; finish?: () => void; starts: number; stops: number };
     const fixture: AudioFixture = { starts: 0, stops: 0 };
     Object.assign(window, {
       audioFixture: fixture,
@@ -136,14 +136,49 @@ async function installMicrophoneFixture(page: Page) {
     Object.assign(window, {
       MediaRecorder: class {
         state = 'inactive';
+        ondataavailable?: (event: { data: Blob }) => void;
+        onstop?: () => void;
         start() {
           fixture.starts++;
           this.state = 'recording';
+        }
+        stop() {
+          this.state = 'inactive';
+          fixture.finish = () => {
+            this.ondataavailable?.({ data: new Blob(['recording'], { type: 'audio/webm' }) });
+            this.onstop?.();
+          };
         }
       },
     });
   });
 }
+
+test('speaking waits for final recording data before sending an audio attempt', async ({
+  page,
+}) => {
+  await installMicrophoneFixture(page);
+  await page.route('**/auth/csrf', (route) => route.fulfill({ json: { csrf_token: 'test' } }));
+  await page.route('**/attempts/audio', (route) =>
+    route.fulfill({ status: 422, json: { code: 'VALIDATION_FAILED' } }),
+  );
+  await page.goto('/student/tu-luyen?phien=' + speaking.id);
+  await page.getByLabel(/Nội dung bài nói/).fill('I am practising my spoken English.');
+  const submit = page.getByTestId('speaking-submit-btn');
+  await expect(submit).toBeEnabled();
+  await page.getByTestId('speaking-start-rec-btn').click();
+  await page.evaluate(() => Reflect.get(window, 'audioFixture').grant());
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'audioFixture').starts)).toBe(1);
+  await expect(submit).toBeDisabled();
+  await page.getByTestId('speaking-stop-rec-btn').click();
+  await expect(page.getByText('Đang hoàn tất bản thu âm…')).toBeVisible();
+  await expect(submit).toBeDisabled();
+  await page.evaluate(() => Reflect.get(window, 'audioFixture').finish());
+  await expect(page.getByTestId('speaking-recorded-audio')).toBeVisible();
+  const request = page.waitForRequest('**/attempts/audio');
+  await submit.click();
+  expect((await request).headers()['content-type']).toMatch(/^multipart\/form-data/);
+});
 
 for (const action of ['stop', 'leave'] as const) {
   test(`a late microphone grant releases the stream after ${action}`, async ({ page }) => {
@@ -198,6 +233,47 @@ test('practice detects scoring completion even when the session version is uncha
   await expect(page.getByRole('button', { name: 'Hoàn thành phiên Nói' })).toBeVisible();
   await expect(page.getByRole('tab', { name: 'Lượt 1', exact: true })).toBeVisible();
   expect(reads).toBe(3);
+});
+
+test('practice keeps polling when an old terminal response follows a newer pending snapshot', async ({
+  page,
+}) => {
+  const attempt = { id: id(8), attempt_number: 1, status: 'running' };
+  const grading = { ...speaking, status: 'in_progress', attempts: [attempt], version: 2 };
+  await mockPractice(page, [grading], () => grading);
+  let release = () => {};
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let reads = 0;
+  await page.route('**/sessions/' + speaking.id, async (route) => {
+    if (++reads === 1) {
+      await pending;
+      return route.fulfill({ json: speaking });
+    }
+    return route.fulfill({
+      json: { ...grading, attempts: [{ ...attempt, status: 'succeeded' }], version: 3 },
+    });
+  });
+  await page.goto('/student/tu-luyen?phien=' + speaking.id);
+  await expect(page.getByRole('tab', { name: /đang chấm/ })).toBeVisible();
+  release();
+  await expect(page.getByRole('button', { name: 'Hoàn thành phiên Nói' })).toBeVisible();
+  expect(reads).toBe(2);
+});
+
+test('selecting the open practice session reloads its details', async ({ page }) => {
+  const queued = { ...speaking, status: 'queued', prompt_payload: null };
+  let reads = 0;
+  await mockPractice(page, [queued], () => ({
+    ...speaking,
+    version: 2,
+    prompt_payload: { ...speaking.prompt_payload, prompt_title: 'Speaking prompt ' + ++reads },
+  }));
+  await page.goto('/student/tu-luyen?phien=' + speaking.id);
+  await expect(page.getByRole('heading', { name: 'Speaking prompt 1' })).toBeVisible();
+  await page.getByRole('button', { name: 'Đang mở', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Speaking prompt 2' })).toBeVisible();
 });
 
 test('switching listening sessions discards audio arriving from the previous session', async ({
