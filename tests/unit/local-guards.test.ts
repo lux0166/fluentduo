@@ -94,45 +94,77 @@ test('SEC-007: chunked AEAD backup envelope round-trips, rejects tampering/trunc
 });
 
 test('SEC-014: remote backup PostgreSQL connections default to verify-full and refuse unverified sslmode', () => {
-  const local = postgresConnection('postgresql://user:pass@127.0.0.1:5432/fluentduo');
-  assert.equal(local.env.PGSSLMODE, 'prefer');
-
-  const remoteDefault = postgresConnection('postgresql://user:pass@db.example.com:5432/fluentduo');
-  assert.equal(remoteDefault.env.PGSSLMODE, 'verify-full');
-  assert.equal(new URL(remoteDefault.connectionString).searchParams.get('sslmode'), 'verify-full');
-
-  const remoteVerifyFull = postgresConnection(
-    'postgresql://user:pass@db.example.com:5432/fluentduo?sslmode=verify-full',
-  );
-  assert.equal(remoteVerifyFull.env.PGSSLMODE, 'verify-full');
-  assert.equal(
-    new URL(remoteVerifyFull.connectionString).searchParams.get('sslmode'),
-    'verify-full',
-  );
-
-  for (const weak of ['disable', 'allow', 'prefer', 'require', 'verify-ca']) {
-    assert.throws(() =>
-      postgresConnection(`postgresql://user:pass@db.example.com:5432/fluentduo?sslmode=${weak}`),
-    );
-  }
-
-  for (const bypass of [
-    'postgresql://user:pass@localhost:5432/fluentduo?host=db.example.com&sslmode=disable',
-    'postgresql://user:pass@127.0.0.1:5432/fluentduo?hostaddr=198.51.100.10&sslmode=disable',
-    'postgresql://user:pass@db.example.com:5432/fluentduo?sslmode=verify-full&sslmode=disable',
-    'postgresql://user:pass@db.example.com:5432/fluentduo?ssl=0',
-    'postgresql://user:pass@db.example.com:5432/fluentduo?sslrootcert=',
-    'postgresql://user:pass@127.0.0.1:5432/fluentduo?sslmode=prefer&sslrootcert=system',
-  ]) {
-    assert.throws(() => postgresConnection(bypass));
-  }
-
   const prevRootCert = process.env.PGSSLROOTCERT;
   try {
+    delete process.env.PGSSLROOTCERT;
+
+    const local = postgresConnection('postgresql://user:pass@127.0.0.1:5432/fluentduo');
+    assert.equal(local.env.PGSSLMODE, 'prefer');
+
+    // Remote and explicit verify-full connections without a CA file must fail closed so libpq and Node pg.Client never diverge
+    assert.throws(() => postgresConnection('postgresql://user:pass@db.example.com:5432/fluentduo'));
+    assert.throws(() =>
+      postgresConnection(
+        'postgresql://user:pass@db.example.com:5432/fluentduo?sslmode=verify-full',
+      ),
+    );
+    assert.throws(() =>
+      postgresConnection('postgresql://user:pass@127.0.0.1:5432/fluentduo?sslmode=verify-full'),
+    );
+
+    const remoteDefaultWithParam = postgresConnection(
+      'postgresql://user:pass@db.example.com:5432/fluentduo?sslrootcert=certs/explicit-root.pem',
+    );
+    assert.equal(remoteDefaultWithParam.env.PGSSLMODE, 'verify-full');
+    assert.equal(remoteDefaultWithParam.env.PGSSLROOTCERT, resolve('certs/explicit-root.pem'));
+    assert.equal(
+      new URL(remoteDefaultWithParam.connectionString).searchParams.get('sslmode'),
+      'verify-full',
+    );
+    assert.equal(
+      new URL(remoteDefaultWithParam.connectionString).searchParams.get('sslrootcert'),
+      resolve('certs/explicit-root.pem'),
+    );
+
+    const remoteVerifyFull = postgresConnection(
+      'postgresql://user:pass@db.example.com:5432/fluentduo?sslmode=verify-full&sslrootcert=certs/explicit-root.pem',
+    );
+    assert.equal(remoteVerifyFull.env.PGSSLMODE, 'verify-full');
+    assert.equal(
+      new URL(remoteVerifyFull.connectionString).searchParams.get('sslmode'),
+      'verify-full',
+    );
+    assert.equal(
+      new URL(remoteVerifyFull.connectionString).searchParams.get('sslrootcert'),
+      resolve('certs/explicit-root.pem'),
+    );
+
+    for (const weak of ['disable', 'allow', 'prefer', 'require', 'verify-ca']) {
+      assert.throws(() =>
+        postgresConnection(
+          `postgresql://user:pass@db.example.com:5432/fluentduo?sslmode=${weak}&sslrootcert=certs/explicit-root.pem`,
+        ),
+      );
+    }
+
+    for (const bypass of [
+      'postgresql://user:pass@localhost:5432/fluentduo?host=db.example.com&sslmode=disable',
+      'postgresql://user:pass@127.0.0.1:5432/fluentduo?hostaddr=198.51.100.10&sslmode=disable',
+      'postgresql://user:pass@db.example.com:5432/fluentduo?sslmode=verify-full&sslmode=disable&sslrootcert=certs/ca.pem',
+      'postgresql://user:pass@db.example.com:5432/fluentduo?ssl=0',
+      'postgresql://user:pass@db.example.com:5432/fluentduo?sslrootcert=',
+      'postgresql://user:pass@127.0.0.1:5432/fluentduo?sslmode=verify-ca&sslrootcert=certs/ca.pem',
+      'postgresql://user:pass@127.0.0.1:5432/fluentduo?sslmode=prefer&sslrootcert=system',
+      'postgresql://user:pass@db.example.com:5432/fluentduo?sslrootcert=system',
+    ]) {
+      assert.throws(() => postgresConnection(bypass));
+    }
+
     process.env.PGSSLROOTCERT = 'certs/env-root.pem';
     const remoteFromEnv = postgresConnection(
       'postgresql://user:pass@db.example.com:5432/fluentduo',
     );
+    assert.equal(remoteFromEnv.env.PGSSLMODE, 'verify-full');
     assert.equal(remoteFromEnv.env.PGSSLROOTCERT, resolve('certs/env-root.pem'));
     assert.equal(
       new URL(remoteFromEnv.connectionString).searchParams.get('sslrootcert'),
@@ -155,11 +187,6 @@ test('SEC-014: remote backup PostgreSQL connections default to verify-full and r
     process.env.PGSSLROOTCERT = 'system';
     assert.throws(() => postgresConnection('postgresql://user:pass@db.example.com:5432/fluentduo'));
     assert.throws(() => postgresConnection('postgresql://user:pass@127.0.0.1:5432/fluentduo'));
-
-    delete process.env.PGSSLROOTCERT;
-    assert.throws(() =>
-      postgresConnection('postgresql://user:pass@db.example.com:5432/fluentduo?sslrootcert=system'),
-    );
   } finally {
     if (prevRootCert === undefined) {
       delete process.env.PGSSLROOTCERT;

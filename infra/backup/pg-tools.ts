@@ -30,7 +30,7 @@ export function postgresConnection(value: string): {
     const host = url.hostname.replace(/^\[|\]$/g, '');
     const isLoopback = ['127.0.0.1', 'localhost', '::1'].includes(host.toLowerCase());
     const sslmode = url.searchParams.get('sslmode') ?? (isLoopback ? 'prefer' : 'verify-full');
-    if (!['disable', 'allow', 'prefer', 'require', 'verify-ca', 'verify-full'].includes(sslmode))
+    if (!['disable', 'allow', 'prefer', 'require', 'verify-full'].includes(sslmode))
       throw new Error('Invalid SSL mode');
     // Remote backups require verify-full so both libpq (pg_dump/pg_restore) and pg-connection-string
     // enforce identical CA-chain and hostname verification.
@@ -59,6 +59,13 @@ export function postgresConnection(value: string): {
     if (rawSslRootCert === 'system')
       throw new Error('sslrootcert=system is unsupported; specify a CA certificate file path');
     const resolvedSslRootCertFile = rawSslRootCert ? resolve(rawSslRootCert) : undefined;
+    const requiresVerifiedRootCert = !isLoopback || sslmode === 'verify-full';
+    // Require an explicit CA file whenever verify-full is active so libpq (~/.postgresql/root.crt)
+    // and Node pg.Client (bundled Mozilla CAs) always verify against the exact same root certificates.
+    if (requiresVerifiedRootCert && !resolvedSslRootCertFile)
+      throw new Error(
+        'Verified PostgreSQL backup TLS requires an explicit sslrootcert or PGSSLROOTCERT file path',
+      );
     if (resolvedSslRootCertFile) {
       env.PGSSLROOTCERT = resolvedSslRootCertFile;
     }
@@ -76,10 +83,7 @@ export function postgresConnection(value: string): {
     if (!isLoopback || url.searchParams.has('sslmode')) {
       effectiveUrl.searchParams.set('sslmode', sslmode);
     }
-    if (
-      resolvedSslRootCertFile &&
-      (hasSslRootCertParam || !isLoopback || ['verify-ca', 'verify-full'].includes(sslmode))
-    ) {
+    if (resolvedSslRootCertFile && (hasSslRootCertParam || requiresVerifiedRootCert)) {
       effectiveUrl.searchParams.set('sslrootcert', resolvedSslRootCertFile);
     }
     return { database, env, connectionString: effectiveUrl.href };
