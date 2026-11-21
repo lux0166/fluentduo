@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { request, timeoutSignal, useAction, useLoad } from './api';
 import type { Input, Lesson, Output } from './api';
-import { errorCode } from './copy';
+import { errorCode, formatLinkedGoalSummary } from './copy';
 import { fullDay, timeLabel } from './dates';
 import { focusField, serverFields, uncertainWrite } from './setup-forms';
 import {
@@ -413,8 +413,7 @@ export function PreCompletionGoalPrompt({
   if (result.data.items.length > 0) {
     return (
       <p className="muted lesson-goal-status">
-        Đã gắn {result.data.items.length} mục tiêu lộ trình:{' '}
-        {result.data.items.map((item) => item.objective).join(', ')}.
+        {formatLinkedGoalSummary(result.data.items.map((item) => item.objective))}
       </p>
     );
   }

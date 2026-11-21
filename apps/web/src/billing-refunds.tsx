@@ -9,7 +9,7 @@ import {
 } from '@tabler/icons-react';
 import { collectPages, request, useAction, useLoad } from './api';
 import type { Enrollment } from './api';
-import { errorMessage } from './copy';
+import { errorMessage, legacyBlockedNotice } from './copy';
 import { fullDay } from './dates';
 import { Empty, Field, LoadState, Modal, Notice } from './ui';
 import { billingErrorMessage, formatVnd } from './billing-types';
@@ -235,9 +235,12 @@ export function RefundsPanel({
           {baseLoad.result.data.lotsData.legacy_blocked && (
             <Notice error>
               Hồ sơ có giao dịch cũ chưa đối soát nguồn thu nên tạm khóa tạo yêu cầu hoàn tiền.
-              {role === 'admin'
-                ? ' Hãy xác minh các lô dữ liệu cũ bên dưới trước khi tiếp tục.'
-                : ' Vui lòng liên hệ quản trị viên để xác minh nguồn thu.'}
+              {legacyBlockedNotice(
+                role,
+                baseLoad.result.data.lotsData.lots.some(
+                  (lot) => lot.lot_source === 'legacy_unreconciled',
+                ),
+              )}
             </Notice>
           )}
 

@@ -680,7 +680,7 @@ function NoteForm({
       )}
       <div className="form-actions">
         <button type="button" className="button secondary" disabled={action.busy} onClick={close}>
-          Về nhận xét
+          Hủy chỉnh sửa
         </button>
         <button className="button primary" disabled={action.busy || Boolean(pending) || conflict}>
           {action.busy ? 'Đang lưu…' : 'Lưu nhận xét'}

@@ -581,7 +581,7 @@ export class AiPracticeService {
         const provisionalTopic =
           (sanitizedTopicHint && sanitizedTopicHint.length > 0
             ? sanitizedTopicHint
-            : input.mode !== 'diagnostic_warmup' && focusGoal?.objective
+            : input.mode === 'goal_rehearsal' && focusGoal?.objective
               ? scrubSensitiveText(focusGoal.objective).slice(0, 200)
               : defaultSkillTitle[input.skill]) || 'Tự luyện AI';
 

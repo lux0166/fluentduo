@@ -821,3 +821,50 @@ test('SEC-010 & SEC-015: prompt isolates student target_description, escapes pla
   assert.equal(badTitleValidation.ok, false);
   assert.equal(badTitleValidation.errorCode, 'AI_INVALID_OUTPUT');
 });
+
+test('fixture assignment suggestion avoids double periods when objectives or guidance end with a period', async () => {
+  const context = buildSanitizedAiContext(
+    makeIeltsContextInput({
+      task_kind: 'assignment_suggestion',
+      focus_skill: 'writing',
+      student_target_description: 'Trình bày đề xuất và giải thích lý do trong công việc.',
+      teacher_guidance: 'Tập trung vào email trao đổi với khách hàng.',
+      plan_snapshot: {
+        plan_id: SAMPLE_IDS.plan,
+        revision: 1,
+        version: 1,
+        status: 'published',
+        goal: 'Giao tiếp công việc',
+        items: [
+          {
+            item_id: SAMPLE_IDS.item1,
+            skill: 'writing',
+            objective: 'Trình bày đề xuất kèm lý do và ví dụ.',
+            target_score: 7.0,
+            target_date: '2026-12-15',
+            stage_status: 'in_progress',
+            goal_requirement: null,
+          },
+        ],
+      },
+    }),
+  );
+
+  const adapter = new DeterministicFixtureAdapter('fluentduo-fixture-v1');
+  const generated = await adapter.generate(context);
+  assert.equal(generated.task_kind, 'assignment_suggestion');
+  assert.ok(!generated.instructions.includes('..'), generated.instructions);
+  assert.ok(
+    generated.instructions.includes('Mục tiêu trọng tâm: Trình bày đề xuất kèm lý do và ví dụ.'),
+  );
+  assert.ok(
+    generated.instructions.includes(
+      'Bối cảnh học viên: Trình bày đề xuất và giải thích lý do trong công việc.',
+    ),
+  );
+  assert.ok(
+    generated.instructions.includes(
+      'Định hướng giáo viên: Tập trung vào email trao đổi với khách hàng.',
+    ),
+  );
+});

@@ -8,7 +8,7 @@ import { ActivityGoals } from './activity-goals';
 import { TeachingContext } from './teaching-context';
 import { RevisionControls, SubmissionHistory } from './submission-history';
 import { AiWritingReviewPanel } from './ai-assistant';
-import { errorCode, errorMessage } from './copy';
+import { closedSubmissionNotice, errorCode, errorMessage } from './copy';
 import { fullDay, timeLabel, vietnamDateTime } from './dates';
 import { Empty, Field, Heading, LoadState, Modal, Notice, TextLink } from './ui';
 
@@ -127,6 +127,7 @@ function SubmissionForm({
   const pastDue =
     deadlinePassed || Date.parse(submission?.revision_due_at ?? assignment.due_at) <= Date.now();
   const editable = student && !pastDue && (!reviewed || revisionRequested);
+  const closedNotice = closedSubmissionNotice(pastDue, reviewed, Boolean(submission));
   const historyRevision =
     String(submission?.version ?? 0) + ':' + (submission?.revision_request_id ?? '');
   function refreshSubmission() {
@@ -165,7 +166,7 @@ function SubmissionForm({
         )}
         {student && !editable && (
           <>
-            {pastDue && !reviewed && <p className="muted">Bài tập đã quá hạn nộp.</p>}
+            {closedNotice && <p className="muted">{closedNotice}</p>}
             {submission ? (
               <p className="prose">{submission.answer_text}</p>
             ) : (
@@ -363,7 +364,9 @@ export function AssignmentDetail({ role, back }: { role: 'teacher' | 'student'; 
   });
   return (
     <>
-      <TextLink to={back}>{role === 'teacher' ? 'Về hồ sơ học viên' : 'Về bài tập'}</TextLink>
+      <TextLink back to={back}>
+        {role === 'teacher' ? 'Về hồ sơ học viên' : 'Về bài tập'}
+      </TextLink>
       {result.state !== 'ready' ? (
         <LoadState {...(result.state === 'error' && { message: result.message, retry: reload })} />
       ) : (

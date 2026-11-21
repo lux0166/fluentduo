@@ -490,6 +490,12 @@ export function buildRecommendationsList(input: {
   const speakingGoal = input.incompleteGoals.find((g) => g.skill === 'speaking') ?? null;
 
   if (input.latestError) {
+    const ERROR_CATEGORY_VI: Record<string, string> = {
+      grammar: 'ngữ pháp',
+      pronunciation: 'phát âm',
+      vocabulary: 'từ vựng',
+      fluency: 'độ trôi chảy',
+    };
     const isSpeakingErr =
       input.latestError.category === 'pronunciation' || input.latestError.category === 'fluency';
     items.push({
@@ -497,7 +503,7 @@ export function buildRecommendationsList(input: {
       skill: isSpeakingErr ? 'speaking' : 'writing',
       mode: 'error_drill',
       difficulty_band: 'core',
-      topic_title: `Sửa lỗi ${input.latestError.category}: ${scrubSensitiveText(input.latestError.learner_expression).slice(0, 70)}`,
+      topic_title: `Sửa lỗi ${ERROR_CATEGORY_VI[input.latestError.category] ?? input.latestError.category}: ${scrubSensitiveText(input.latestError.learner_expression).slice(0, 70)}`,
       rationale: 'Ôn tập và đặt câu mới khắc phục trực tiếp lỗi đã ghi nhận trong buổi học.',
       focus_goal_id: null,
       source_lesson_error_id: input.latestError.id,
@@ -984,9 +990,10 @@ export function buildFixturePracticePrompt(
     context.mode === 'diagnostic_warmup'
       ? null
       : (context.topic_hint ??
-        context.focus_goal?.objective ??
-        context.lesson_error?.learner_expression ??
-        context.takeaway?.phrase ??
+        (context.mode === 'goal_rehearsal' ? context.focus_goal?.objective : null) ??
+        (context.mode === 'error_drill'
+          ? (context.lesson_error?.learner_expression ?? context.takeaway?.phrase)
+          : null) ??
         null);
 
   if (context.skill === 'listening') {
@@ -1105,7 +1112,7 @@ export function buildFixturePracticePrompt(
       context.mode === 'error_drill' && context.lesson_error
         ? ` Hãy chú ý sử dụng đúng cấu trúc "${context.lesson_error.corrected_expression}" thay cho "${context.lesson_error.learner_expression}".`
         : context.mode === 'goal_rehearsal' && context.focus_goal
-          ? ` Bám sát mục tiêu lộ trình: ${context.focus_goal.objective.slice(0, 120)}.`
+          ? ` Bám sát mục tiêu lộ trình: ${stripTrailingPeriods(context.focus_goal.objective.slice(0, 120))}.`
           : '';
 
     return {
@@ -1451,7 +1458,7 @@ export function buildFixturePracticePrompt(
     context.mode === 'error_drill' && context.lesson_error
       ? ` Hãy chú ý áp dụng cách diễn đạt đúng ("${context.lesson_error.corrected_expression}") trong bài viết.`
       : context.mode === 'goal_rehearsal' && context.focus_goal
-        ? ` Bám sát mục tiêu: ${context.focus_goal.objective.slice(0, 140)}.`
+        ? ` Bám sát mục tiêu: ${stripTrailingPeriods(context.focus_goal.objective.slice(0, 140))}.`
         : '';
 
   return {
@@ -1478,6 +1485,25 @@ export function buildFixturePracticePrompt(
           ? { min: 130, max: 190 }
           : { min: 170, max: 240 },
   };
+}
+
+function stripTrailingPeriods(text: string): string {
+  return text.trim().replace(/\.+$/, '');
+}
+
+function formatQuotedExcerpt(text: string, maxLength: number): string {
+  const normalized = text.trim();
+  if (normalized.length <= maxLength) return normalized;
+  const budget = Math.max(1, maxLength - 1);
+  const sliced = normalized.slice(0, budget);
+  const lastSpace = sliced.lastIndexOf(' ');
+  const boundary = lastSpace >= Math.floor(budget * 0.5) ? sliced.slice(0, lastSpace) : sliced;
+  return `${boundary.replace(/[\s,;:-]+$/, '')}…`;
+}
+
+function lowerLeadingCharPreservingPronounI(text: string): string {
+  if (/^I(?:\s|'|$)/.test(text)) return text;
+  return `${text.charAt(0).toLowerCase()}${text.slice(1)}`;
 }
 
 function buildConcreteWritingErrors(normalizedEssay: string): WritingFeedbackPayload['errors'] {
@@ -1517,15 +1543,43 @@ function buildConcreteWritingErrors(normalizedEssay: string): WritingFeedbackPay
   }
 
   if (errors.length === 0) {
-    const fallbackQuotes = extractVerbatimQuotes(normalizedEssay, 1);
-    const quote = fallbackQuotes[0];
-    if (quote && quote.length >= 3 && normalizedEssay.includes(quote)) {
+    const LEADING_DISCOURSE_MARKER =
+      /^(?:in addition|furthermore|moreover|for example|for instance|however|nevertheless|therefore|consequently|firstly|secondly|finally|besides|meanwhile|as a result|on the other hand|in conclusion|overall|to sum up|also)\b/i;
+    const fallbackQuotes = extractVerbatimQuotes(normalizedEssay, 5);
+    const distinctQuotes = [...new Set(fallbackQuotes)].filter(
+      (quote) => quote.length >= 3 && normalizedEssay.includes(quote),
+    );
+    const continuationQuote = distinctQuotes
+      .slice(1)
+      .find((quote) => !LEADING_DISCOURSE_MARKER.test(quote));
+    const openingQuote = distinctQuotes[0];
+
+    if (continuationQuote) {
       errors.push({
         category: 'vocabulary',
-        quote,
-        correction: `In addition, ${quote.charAt(0).toLowerCase()}${quote.slice(1)}`,
+        quote: continuationQuote,
+        correction: `In addition, ${lowerLeadingCharPreservingPronounI(continuationQuote)}`,
         explanation: 'Có thể bổ sung từ nối chuyển ý ở đầu câu để mạch lập luận mượt mà hơn.',
       });
+    } else if (openingQuote && !LEADING_DISCOURSE_MARKER.test(openingQuote)) {
+      errors.push({
+        category: 'vocabulary',
+        quote: openingQuote,
+        correction: `From my perspective, ${lowerLeadingCharPreservingPronounI(openingQuote)}`,
+        explanation:
+          'Có thể bổ sung cụm dẫn nhập lập trường ở câu mở đầu để bài viết tự nhiên và rõ quan điểm hơn.',
+      });
+    } else {
+      const expandQuote = distinctQuotes[1] ?? openingQuote;
+      if (expandQuote) {
+        errors.push({
+          category: 'coherence',
+          quote: expandQuote,
+          correction: `${expandQuote.replace(/[.!?]+$/, '')}, which makes the explanation more concrete and persuasive.`,
+          explanation:
+            'Có thể mở rộng thêm mệnh đề giải thích tác động để câu lập luận thuyết phục hơn.',
+        });
+      }
     }
   }
 
@@ -1599,7 +1653,7 @@ export function buildFixtureWritingAttemptFeedback(input: {
     criterion_scores: criterionScores,
     strengths: [
       leadQuote
-        ? `Ý chính được diễn đạt trực tiếp trong câu "${leadQuote.slice(0, 120)}".`
+        ? `Ý chính được diễn đạt trực tiếp trong câu "${formatQuotedExcerpt(leadQuote, 120)}".`
         : 'Bài viết trình bày được thông điệp bám sát yêu cầu đề bài.',
     ],
     errors: buildConcreteWritingErrors(normalizedEssay),
@@ -1742,7 +1796,7 @@ export function buildFixtureSpeakingAttemptFeedback(input: {
     criterion_scores: criterionScores,
     strengths: [
       leadQuote
-        ? `Triển khai ý nói tự nhiên ở câu "${leadQuote.slice(0, 120)}".`
+        ? `Triển khai ý nói tự nhiên ở câu "${formatQuotedExcerpt(leadQuote, 120)}".`
         : 'Bài nói phản hồi đúng trọng tâm câu hỏi và giữ được mạch trình bày.',
     ],
     errors: providedTranscript ? buildConcreteWritingErrors(providedTranscript) : [],

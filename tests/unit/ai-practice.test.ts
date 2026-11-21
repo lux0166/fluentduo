@@ -1231,3 +1231,272 @@ test('SEC-005: audio speaking feedback validator never falls back to untrusted c
   });
   assert.equal(result.ok, false);
 });
+
+test('fixture goal-rehearsal prompts strip trailing periods to avoid double dots', () => {
+  const focusGoal = {
+    id: randomUUID(),
+    skill: 'writing' as const,
+    objective: 'Viết email nêu đề xuất và lý do.',
+  };
+  const baseContext = {
+    schema_version: 1 as const,
+    enrollment_id: randomUUID(),
+    mode: 'goal_rehearsal' as const,
+    difficulty_band: 'core' as const,
+    rubric_version: GENERAL_RUBRIC.version,
+    rubric_meta: {
+      title: GENERAL_RUBRIC.title,
+      program: GENERAL_RUBRIC.program,
+      scale_min: GENERAL_RUBRIC.scale_min,
+      scale_max: GENERAL_RUBRIC.scale_max,
+      step: GENERAL_RUBRIC.step,
+      unit_label: GENERAL_RUBRIC.unit_label,
+      aggregation_rule: GENERAL_RUBRIC.aggregation_rule,
+    },
+    rubric_criteria: GENERAL_WRITING_CRITERIA,
+    course_title: 'Tiếng Anh giao tiếp trong công việc',
+    target_description: 'Trình bày đề xuất trong công việc.',
+    topic_hint: null,
+    lesson_error: null,
+    takeaway: null,
+  };
+
+  const writingPrompt = buildFixturePracticePrompt({
+    ...baseContext,
+    skill: 'writing',
+    writing_task_type: 'general_writing',
+    speaking_part_kind: null,
+    focus_goal: focusGoal,
+  });
+  assert.equal(writingPrompt.skill, 'writing');
+  assert.ok(!writingPrompt.prompt_text.includes('..'), writingPrompt.prompt_text);
+  assert.ok(writingPrompt.prompt_text.endsWith('Viết email nêu đề xuất và lý do.'));
+
+  const speakingPrompt = buildFixturePracticePrompt({
+    ...baseContext,
+    skill: 'speaking',
+    writing_task_type: null,
+    speaking_part_kind: 'roleplay_scenario',
+    focus_goal: { ...focusGoal, skill: 'speaking' },
+  });
+  assert.equal(speakingPrompt.skill, 'speaking');
+  assert.ok(!speakingPrompt.prompt_text.includes('..'), speakingPrompt.prompt_text);
+  assert.ok(speakingPrompt.prompt_text.endsWith('Viết email nêu đề xuất và lý do.'));
+});
+
+test('fixture writing and speaking feedback truncate long lead quotes cleanly at word boundaries with ellipsis', () => {
+  const longSentence =
+    'Implementing a structured asynchronous Monday check-in thread helps distributed engineering and product teams coordinate weekly priorities without blocking deep work.';
+  const secondSentence =
+    'I also recommend setting a short Friday summary so every teammate knows which tasks are completed.';
+  const essay = `${longSentence} ${secondSentence}`;
+
+  const writingFeedback = buildFixtureWritingAttemptFeedback({
+    essayText: essay,
+    writingTaskType: 'general_writing',
+    rubric: GENERAL_RUBRIC,
+    criteria: GENERAL_WRITING_CRITERIA,
+    previousScore: null,
+    usage: { input_tokens: 100, output_tokens: 100, latency_ms: 10 },
+  });
+  const writingStrength = writingFeedback.strengths[0] ?? '';
+  const writingMatch = /"([^"]+)"/.exec(writingStrength);
+  assert.ok(writingMatch, writingStrength);
+  const writingQuoted = writingMatch[1] ?? '';
+  assert.ok(writingQuoted.endsWith('…'), `expected ellipsis: ${writingQuoted}`);
+  assert.ok(!/\s…$/.test(writingQuoted), `unexpected space before ellipsis: ${writingQuoted}`);
+  assert.ok(writingQuoted.length <= 120, `quote length ${writingQuoted.length} > 120`);
+
+  const speakingFeedback = buildFixtureSpeakingAttemptFeedback({
+    transcriptText: essay,
+    partKind: 'roleplay_scenario',
+    inputModality: 'typed_fallback',
+    rubric: GENERAL_RUBRIC,
+    allSpeakingCriteria: [
+      { criterion_code: 'fluency_coherence', title: 'Độ trôi chảy', description: 'Mạch lạc.' },
+      { criterion_code: 'lexical_resource', title: 'Từ vựng', description: 'Đa dạng.' },
+      { criterion_code: 'grammar_accuracy', title: 'Ngữ pháp', description: 'Chính xác.' },
+      { criterion_code: 'pronunciation', title: 'Phát âm', description: 'Rõ ràng.' },
+    ],
+    evaluatePronunciation: false,
+    previousScore: null,
+    usage: { input_tokens: 100, output_tokens: 100, latency_ms: 10 },
+  });
+  const speakingStrength = speakingFeedback.strengths[0] ?? '';
+  const speakingMatch = /"([^"]+)"/.exec(speakingStrength);
+  assert.ok(speakingMatch, speakingStrength);
+  const speakingQuoted = speakingMatch[1] ?? '';
+  assert.ok(speakingQuoted.endsWith('…'), `expected ellipsis: ${speakingQuoted}`);
+  assert.ok(!/\s…$/.test(speakingQuoted), `unexpected space before ellipsis: ${speakingQuoted}`);
+  assert.ok(speakingQuoted.length <= 120, `quote length ${speakingQuoted.length} > 120`);
+});
+
+test('fixture writing fallback suggestion does not prepend "In addition," to opening sentence and keeps uppercase pronoun I', () => {
+  const openingSentence =
+    'Our team should adopt a shared Monday update thread to reduce unnecessary status meetings.';
+  const continuationSentence =
+    'I believe this habit gives teammates more uninterrupted focus time during the morning.';
+  const multiSentenceFeedback = buildFixtureWritingAttemptFeedback({
+    essayText: `${openingSentence} ${continuationSentence}`,
+    writingTaskType: 'general_writing',
+    rubric: GENERAL_RUBRIC,
+    criteria: GENERAL_WRITING_CRITERIA,
+    previousScore: null,
+    usage: { input_tokens: 100, output_tokens: 100, latency_ms: 10 },
+  });
+  assert.equal(multiSentenceFeedback.errors.length, 1);
+  assert.equal(multiSentenceFeedback.errors[0]?.quote, continuationSentence);
+  assert.equal(multiSentenceFeedback.errors[0]?.correction, `In addition, ${continuationSentence}`);
+
+  const singleSentenceFeedback = buildFixtureWritingAttemptFeedback({
+    essayText: openingSentence,
+    writingTaskType: 'general_writing',
+    rubric: GENERAL_RUBRIC,
+    criteria: GENERAL_WRITING_CRITERIA,
+    previousScore: null,
+    usage: { input_tokens: 100, output_tokens: 100, latency_ms: 10 },
+  });
+  assert.equal(singleSentenceFeedback.errors.length, 1);
+  assert.ok(
+    !singleSentenceFeedback.errors[0]?.correction.startsWith('In addition,'),
+    singleSentenceFeedback.errors[0]?.correction,
+  );
+});
+
+test('fixture skill_practice prompts do not leak lesson_error or focus_goal into topic_title', () => {
+  const baseContext = {
+    schema_version: 1 as const,
+    enrollment_id: randomUUID(),
+    mode: 'skill_practice' as const,
+    difficulty_band: 'core' as const,
+    rubric_version: GENERAL_RUBRIC.version,
+    rubric_meta: {
+      title: GENERAL_RUBRIC.title,
+      program: GENERAL_RUBRIC.program,
+      scale_min: GENERAL_RUBRIC.scale_min,
+      scale_max: GENERAL_RUBRIC.scale_max,
+      step: GENERAL_RUBRIC.step,
+      unit_label: GENERAL_RUBRIC.unit_label,
+      aggregation_rule: GENERAL_RUBRIC.aggregation_rule,
+    },
+    rubric_criteria: GENERAL_WRITING_CRITERIA,
+    course_title: 'Tiếng Anh giao tiếp trong công việc',
+    target_description: 'Trình bày đề xuất trong công việc.',
+    topic_hint: null,
+    focus_goal: {
+      id: randomUUID(),
+      skill: 'writing' as const,
+      objective: 'Viết email nêu đề xuất và lý do.',
+    },
+    lesson_error: {
+      id: randomUUID(),
+      category: 'grammar',
+      learner_expression: 'I suggest moving the meeting',
+      corrected_expression: 'I would like to propose rescheduling the meeting',
+      explanation: 'Dùng cấu trúc lịch sự hơn.',
+    },
+    takeaway: null,
+  };
+
+  const readingPrompt = buildFixturePracticePrompt({
+    ...baseContext,
+    skill: 'reading',
+    writing_task_type: null,
+    speaking_part_kind: null,
+  });
+  assert.ok(
+    !readingPrompt.topic_title.includes('I suggest moving the meeting'),
+    readingPrompt.topic_title,
+  );
+  assert.ok(
+    !readingPrompt.topic_title.includes('Viết email nêu đề xuất'),
+    readingPrompt.topic_title,
+  );
+
+  const listeningPrompt = buildFixturePracticePrompt({
+    ...baseContext,
+    skill: 'listening',
+    writing_task_type: null,
+    speaking_part_kind: null,
+  });
+  assert.ok(
+    !listeningPrompt.topic_title.includes('I suggest moving the meeting'),
+    listeningPrompt.topic_title,
+  );
+
+  const speakingPrompt = buildFixturePracticePrompt({
+    ...baseContext,
+    skill: 'speaking',
+    writing_task_type: null,
+    speaking_part_kind: 'roleplay_scenario',
+  });
+  assert.ok(
+    !speakingPrompt.topic_title.includes('I suggest moving the meeting'),
+    speakingPrompt.topic_title,
+  );
+});
+
+test('error drill recommendation titles localize category names to Vietnamese instead of raw English enums', () => {
+  const categories = [
+    ['grammar', 'ngữ pháp'],
+    ['pronunciation', 'phát âm'],
+    ['vocabulary', 'từ vựng'],
+    ['fluency', 'độ trôi chảy'],
+  ] as const;
+
+  for (const [category, vietnamese] of categories) {
+    const recs = buildRecommendationsList({
+      aiEnabled: true,
+      practiceAccess: 'full',
+      rubricVersion: 'general-comm-v1',
+      weakestSkills: [
+        {
+          skill: 'writing',
+          normalized_score: 40,
+          latest_score: 40,
+          scale_max: 100,
+          unit_label: 'điểm',
+          rationale: 'Cần luyện thêm.',
+        },
+      ],
+      incompleteGoals: [],
+      latestError: {
+        id: randomUUID(),
+        category,
+        learner_expression: 'I suggest moving the meeting',
+      },
+      latestTakeaway: null,
+    });
+    const drill = recs.find((item) => item.mode === 'error_drill');
+    assert.ok(drill, `Expected error_drill for ${category}`);
+    assert.ok(
+      drill.topic_title.toLowerCase().includes(vietnamese),
+      `Expected Vietnamese "${vietnamese}" in: ${drill.topic_title}`,
+    );
+    assert.ok(
+      !drill.topic_title.toLowerCase().includes(category),
+      `Unexpected raw English "${category}" in: ${drill.topic_title}`,
+    );
+  }
+});
+
+test('fixture writing fallback avoids double discourse markers like "In addition, for example"', () => {
+  const s1 = 'Our remote team adopted a short Monday written update to cut redundant status calls.';
+  const s2 =
+    'For example, engineers now share project blockers in one channel before ten every Monday morning.';
+  const s3 =
+    'However, some new members still needed a simple template to keep their messages brief and clear.';
+
+  const feedback = buildFixtureWritingAttemptFeedback({
+    essayText: `${s1} ${s2} ${s3}`,
+    writingTaskType: 'general_writing',
+    rubric: GENERAL_RUBRIC,
+    criteria: GENERAL_WRITING_CRITERIA,
+    previousScore: null,
+    usage: { input_tokens: 100, output_tokens: 100, latency_ms: 10 },
+  });
+  assert.equal(feedback.errors.length, 1);
+  const correction = feedback.errors[0]?.correction ?? '';
+  assert.ok(!/^In addition,\s+(?:for example|however|in addition)\b/i.test(correction), correction);
+  assert.notEqual(correction, feedback.errors[0]?.quote);
+});

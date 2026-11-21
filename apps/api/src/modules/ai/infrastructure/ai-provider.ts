@@ -254,9 +254,10 @@ export class DeterministicFixtureAdapter implements AiProviderAdapter {
 
     const linkedItems = prioritized.slice(0, 2);
     const targetSkill = context.focus_skill ?? linkedItems[0]?.skill ?? 'writing';
+    const stripTrailingPeriods = (value: string) => value.trim().replace(/\.+$/, '');
     const objectiveSummary =
-      linkedItems.map((item) => item.objective).join('; ') ||
-      context.student_target_description ||
+      linkedItems.map((item) => stripTrailingPeriods(item.objective)).join('; ') ||
+      stripTrailingPeriods(context.student_target_description ?? '') ||
       'Luyện tập kỹ năng giao tiếp và diễn đạt mạch lạc';
 
     const writingTaskType: WritingTaskType | null =
@@ -270,11 +271,13 @@ export class DeterministicFixtureAdapter implements AiProviderAdapter {
       task_kind: 'assignment_suggestion',
       title: `Bài luyện tập ${targetSkill}: ${objectiveSummary.slice(0, 80)}`,
       instructions: [
-        `Mục tiêu trọng tâm: ${objectiveSummary}.`,
+        `Mục tiêu trọng tâm: ${stripTrailingPeriods(objectiveSummary)}.`,
         context.student_target_description
-          ? `Bối cảnh học viên: ${context.student_target_description}.`
+          ? `Bối cảnh học viên: ${stripTrailingPeriods(context.student_target_description)}.`
           : '',
-        context.teacher_guidance ? `Định hướng giáo viên: ${context.teacher_guidance}.` : '',
+        context.teacher_guidance
+          ? `Định hướng giáo viên: ${stripTrailingPeriods(context.teacher_guidance)}.`
+          : '',
         'Yêu cầu: Viết tối thiểu 180–250 từ (hoặc hoàn thành đầy đủ các ý chính), nêu rõ lập luận và 2 ví dụ minh họa thực tế.',
       ]
         .filter(Boolean)

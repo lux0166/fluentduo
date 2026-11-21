@@ -493,7 +493,9 @@ function StudentLessonDetail({ id, user }: { id: string; user: User }) {
   }
   return (
     <>
-      <TextLink to={'/student/lich-hoc?' + params.toString()}>Về lịch học</TextLink>
+      <TextLink back to={'/student/lich-hoc?' + params.toString()}>
+        Về lịch học
+      </TextLink>
       <Heading
         title="Chi tiết buổi học"
         description={
@@ -1082,7 +1084,13 @@ export function StudentArea({ user }: { user: User }) {
       <Route
         path="*"
         element={
-          <Empty action={<TextLink to="/student">Về trang chính</TextLink>}>
+          <Empty
+            action={
+              <TextLink back to="/student">
+                Về trang chính
+              </TextLink>
+            }
+          >
             Không tìm thấy trang này.
           </Empty>
         }

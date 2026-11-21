@@ -8,7 +8,7 @@ import {
 } from '@tabler/icons-react';
 import { useAction } from './api';
 import type { Output } from './api';
-import { errorMessage } from './copy';
+import { errorMessage, formatOmittedCriterionLabel } from './copy';
 import { Empty, Field, Notice } from './ui';
 
 type PracticeSession = Output<'/api/v1/ai-practice/sessions/{id}'>;
@@ -808,7 +808,7 @@ export function PracticeSpeakingWorkspace({
                 data-testid="speaking-omitted-criterion"
               >
                 <div className="ai-criterion-top">
-                  <strong>Phát âm (Pronunciation · {omittedCode})</strong>
+                  <strong>{formatOmittedCriterionLabel(omittedCode)}</strong>
                   <span className="pill pending">Chưa chấm ở chế độ văn bản/trình duyệt</span>
                 </div>
                 <p className="muted" style={{ margin: 0 }}>
