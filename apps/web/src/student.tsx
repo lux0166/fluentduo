@@ -17,7 +17,7 @@ import {
   IconMap2,
   IconSparkles,
 } from '@tabler/icons-react';
-import { collectPages, request, useAction, useLoad } from './api';
+import { collectPages, request, safeHttpsUrl, useAction, useLoad } from './api';
 import type { Assignment, Enrollment, Input, Lesson, Output, Plan } from './api';
 import { copy, errorCode, errorMessage } from './copy';
 import {
@@ -463,7 +463,9 @@ function StudentLessonDetail({ id, user }: { id: string; user: User }) {
     setRescheduling(false);
     setConfirmation(state?.confirmation ?? '');
   }, [id, location.state]);
-  const { result, reload } = useLoad(id, (signal) => request<Lesson>('/lessons/' + id, { signal }));
+  const { result, reload } = useLoad(id, (signal) =>
+    request<Lesson>('/lessons/' + encodeURIComponent(id), { signal }),
+  );
   if (result.state !== 'ready')
     return (
       <LoadState {...(result.state === 'error' && { message: result.message, retry: reload })} />
@@ -516,17 +518,27 @@ function StudentLessonDetail({ id, user }: { id: string; user: User }) {
           {lesson.series_id && <span className="pill">Lịch hàng tuần</span>}
         </LessonRow>
         <div className="form-actions">
-          {lesson.meeting_url && lesson.status === 'scheduled' && (
-            <a
-              className="button primary"
-              href={lesson.meeting_url}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Mở liên kết buổi học
-            </a>
-          )}
-          {!lesson.meeting_url && lesson.status === 'scheduled' && (
+          {(() => {
+            const meetingLink =
+              lesson.status === 'scheduled' ? safeHttpsUrl(lesson.meeting_url) : null;
+            return (
+              meetingLink && (
+                <>
+                  <a
+                    className="button primary"
+                    href={meetingLink.href}
+                    title={meetingLink.host}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    Mở liên kết buổi học
+                  </a>
+                  <span className="muted">({meetingLink.host})</span>
+                </>
+              )
+            );
+          })()}
+          {!safeHttpsUrl(lesson.meeting_url) && lesson.status === 'scheduled' && (
             <p className="muted">Giáo viên chưa thêm liên kết cho buổi học này.</p>
           )}
           {canReschedule && (
@@ -617,7 +629,7 @@ function StudentLessonDetail({ id, user }: { id: string; user: User }) {
                   };
                   setUpdated(
                     await action.send<Lesson>(
-                      '/lessons/' + id + '/cancellations',
+                      '/lessons/' + encodeURIComponent(id) + '/cancellations',
                       { method: 'POST', body },
                       true,
                     ),
@@ -632,7 +644,10 @@ function StudentLessonDetail({ id, user }: { id: string; user: User }) {
                     return '';
                   }
                   if (code === 'VERSION_CONFLICT' || code === 'INVALID_STATE') {
-                    void request<Lesson>('/lessons/' + id).then(setUpdated, () => undefined);
+                    void request<Lesson>('/lessons/' + encodeURIComponent(id)).then(
+                      setUpdated,
+                      () => undefined,
+                    );
                   }
                   return errorMessage(caught);
                 },

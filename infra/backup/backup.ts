@@ -71,7 +71,7 @@ export async function createBackup(options: {
   const destination = resolve(options.destination);
   const executable = await pgBinary(options.pgBin, 'pg_dump');
   const connection = postgresConnection(options.connectionString);
-  const client = clientFor(options.connectionString);
+  const client = clientFor(connection.connectionString);
   await client.connect();
   let ownedDestination = false;
   try {
@@ -136,7 +136,7 @@ export async function restoreBackup(options: {
     );
   // Authentication finishes before connecting to or invoking pg_restore on the target.
   const clear = await decryptAuthenticated(options.source, options.key, options.stagingRoot);
-  const client = clientFor(options.connectionString);
+  const client = clientFor(connection.connectionString);
   let locked = false;
   try {
     const executable = await pgBinary(options.pgBin, 'pg_restore');

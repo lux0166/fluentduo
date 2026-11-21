@@ -41,14 +41,22 @@ function extractGenerationContext(rawPayload: unknown): PracticeGenerationContex
   return candidate as PracticeGenerationContext;
 }
 
+const MAX_CONCURRENT_PRACTICE_TASKS = 4;
+const PRACTICE_LEASE_REAP_INTERVAL_MS = 30_000;
+
+type PracticeWorkItem = { kind: 'session'; id: string } | { kind: 'attempt'; id: string };
+
 @Injectable()
 export class AiPracticeWorkerService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(AiPracticeWorkerService.name);
   private readonly inFlight = new Set<Promise<void>>();
   private readonly activeSessionIds = new Set<string>();
   private readonly activeAttemptIds = new Set<string>();
+  private readonly pendingQueue: PracticeWorkItem[] = [];
   private readonly retryTimers = new Set<ReturnType<typeof setTimeout>>();
   private recoveryTimer: ReturnType<typeof setTimeout> | undefined;
+  private reaperInterval: ReturnType<typeof setInterval> | undefined;
+  private recovering = false;
   private shuttingDown = false;
 
   constructor(
@@ -70,13 +78,29 @@ export class AiPracticeWorkerService implements OnModuleInit, OnModuleDestroy {
       }
     }, 50);
     this.recoveryTimer.unref();
+
+    this.reaperInterval = setInterval(() => {
+      if (!this.shuttingDown) {
+        void this.recoverPendingWork().catch(() => {
+          if (!this.shuttingDown) {
+            this.logger.warn('Periodic AI self-practice lease recovery failed');
+          }
+        });
+      }
+    }, PRACTICE_LEASE_REAP_INTERVAL_MS);
+    this.reaperInterval.unref();
   }
 
   async onModuleDestroy(): Promise<void> {
     this.shuttingDown = true;
+    this.pendingQueue.length = 0;
     if (this.recoveryTimer) {
       clearTimeout(this.recoveryTimer);
       this.recoveryTimer = undefined;
+    }
+    if (this.reaperInterval) {
+      clearInterval(this.reaperInterval);
+      this.reaperInterval = undefined;
     }
     for (const timer of this.retryTimers) {
       clearTimeout(timer);
@@ -104,69 +128,103 @@ export class AiPracticeWorkerService implements OnModuleInit, OnModuleDestroy {
     return consent ? consent.allowed : this.providers.consentDefault() === 'allowed';
   }
 
+  private async failAttemptWithAudioCleanup(
+    attemptId: string,
+    errorCode: string,
+    leaseToken: string,
+  ): Promise<void> {
+    await this.db.transaction(async (tx) => {
+      const failed = await this.repo.markAttemptFailed(
+        tx,
+        attemptId,
+        errorCode,
+        this.clock.now(),
+        leaseToken,
+      );
+      if (failed) {
+        await this.repo.deleteAttemptAudio(tx, attemptId);
+      }
+    });
+  }
+
   enqueueSession(sessionId: string): void {
     if (this.shuttingDown || this.activeSessionIds.has(sessionId)) return;
     this.activeSessionIds.add(sessionId);
-    const task = this.processSession(sessionId)
-      .catch((error) => {
-        if (!this.shuttingDown) {
-          this.logger.error(
-            `AI practice session worker error: ${error instanceof Error ? error.message : 'unknown'}`,
-          );
-        }
-      })
-      .finally(() => {
-        this.activeSessionIds.delete(sessionId);
-        this.inFlight.delete(task);
-      });
-    this.inFlight.add(task);
+    this.pendingQueue.push({ kind: 'session', id: sessionId });
+    this.drainQueue();
   }
 
   enqueueAttempt(attemptId: string): void {
     if (this.shuttingDown || this.activeAttemptIds.has(attemptId)) return;
     this.activeAttemptIds.add(attemptId);
-    const task = this.processAttempt(attemptId)
-      .catch((error) => {
-        if (!this.shuttingDown) {
-          this.logger.error(
-            `AI practice attempt worker error: ${error instanceof Error ? error.message : 'unknown'}`,
-          );
-        }
-      })
-      .finally(() => {
-        this.activeAttemptIds.delete(attemptId);
-        this.inFlight.delete(task);
-      });
-    this.inFlight.add(task);
+    this.pendingQueue.push({ kind: 'attempt', id: attemptId });
+    this.drainQueue();
+  }
+
+  private drainQueue(): void {
+    while (!this.shuttingDown && this.inFlight.size < MAX_CONCURRENT_PRACTICE_TASKS) {
+      const next = this.pendingQueue.shift();
+      if (!next) break;
+      const task = (
+        next.kind === 'session' ? this.processSession(next.id) : this.processAttempt(next.id)
+      )
+        .catch((error) => {
+          if (!this.shuttingDown) {
+            this.logger.error(
+              `AI practice ${next.kind} worker error: ${error instanceof Error ? error.message : 'unknown'}`,
+            );
+          }
+        })
+        .finally(() => {
+          if (next.kind === 'session') {
+            this.activeSessionIds.delete(next.id);
+          } else {
+            this.activeAttemptIds.delete(next.id);
+          }
+          this.inFlight.delete(task);
+          this.drainQueue();
+        });
+      this.inFlight.add(task);
+    }
   }
 
   async recoverPendingWork(): Promise<number> {
-    if (this.shuttingDown) return 0;
-    const { sessionIds, attemptIds } = await this.repo.recoverInterruptedWork(this.db);
-    for (const id of sessionIds) {
-      if (this.shuttingDown) break;
-      this.enqueueSession(id);
+    if (this.shuttingDown || this.recovering) return 0;
+    this.recovering = true;
+    try {
+      const { sessionIds, attemptIds } = await this.repo.recoverInterruptedWork(this.db);
+      for (const id of sessionIds) {
+        if (this.shuttingDown) break;
+        this.enqueueSession(id);
+      }
+      for (const id of attemptIds) {
+        if (this.shuttingDown) break;
+        this.enqueueAttempt(id);
+      }
+      return sessionIds.length + attemptIds.length;
+    } finally {
+      this.recovering = false;
     }
-    for (const id of attemptIds) {
-      if (this.shuttingDown) break;
-      this.enqueueAttempt(id);
-    }
-    return sessionIds.length + attemptIds.length;
   }
 
   async processSession(sessionId: string): Promise<void> {
     if (this.shuttingDown) return;
-    const session = await this.repo.findSessionById(this.db, sessionId);
-    if (!session || session.status !== 'queued' || this.shuttingDown) return;
+    const claimed = await this.repo.claimQueuedSession(
+      this.db,
+      sessionId,
+      this.providers.workerLeaseSeconds(),
+    );
+    if (!claimed || this.shuttingDown) return;
+    const { session, leaseToken } = claimed;
 
     const context = extractGenerationContext(session.prompt_payload);
     if (!context) {
-      await this.repo.markSessionFailed(this.db, sessionId, 'AI_INVALID_OUTPUT');
+      await this.repo.markSessionFailed(this.db, sessionId, 'AI_INVALID_OUTPUT', leaseToken);
       return;
     }
 
     if (!(await this.isConsentAllowed(session.enrollment_id))) {
-      await this.repo.markSessionFailed(this.db, sessionId, 'AI_CONSENT_REQUIRED');
+      await this.repo.markSessionFailed(this.db, sessionId, 'AI_CONSENT_REQUIRED', leaseToken);
       return;
     }
 
@@ -191,7 +249,7 @@ export class AiPracticeWorkerService implements OnModuleInit, OnModuleDestroy {
     } catch (error) {
       if (this.shuttingDown) return;
       const code = error instanceof AiProviderException ? error.code : 'AI_PROVIDER_ERROR';
-      await this.repo.markSessionFailed(this.db, sessionId, code);
+      await this.repo.markSessionFailed(this.db, sessionId, code, leaseToken);
       return;
     }
 
@@ -209,7 +267,7 @@ export class AiPracticeWorkerService implements OnModuleInit, OnModuleDestroy {
       const locked = await this.repo.findSessionById(tx, sessionId, 'update');
       if (!locked || locked.status !== 'queued') return;
       if (!consentAllowed) {
-        await this.repo.markSessionFailed(tx, sessionId, 'AI_CONSENT_REQUIRED');
+        await this.repo.markSessionFailed(tx, sessionId, 'AI_CONSENT_REQUIRED', leaseToken);
         return;
       }
       await this.repo.markSessionReady(tx, sessionId, {
@@ -217,6 +275,7 @@ export class AiPracticeWorkerService implements OnModuleInit, OnModuleDestroy {
         prompt_payload: generated.data,
         provider_name: generated.provider,
         model_name: generated.model,
+        lease_token: leaseToken,
       });
     });
   }
@@ -233,39 +292,18 @@ export class AiPracticeWorkerService implements OnModuleInit, OnModuleDestroy {
 
     const session = await this.repo.findSessionById(this.db, claimed.session_id);
     if (!session || (session.skill !== 'writing' && session.skill !== 'speaking')) {
-      await this.repo.markAttemptFailed(
-        this.db,
-        attemptId,
-        'AI_INVALID_OUTPUT',
-        this.clock.now(),
-        leaseToken,
-      );
+      await this.failAttemptWithAudioCleanup(attemptId, 'AI_INVALID_OUTPUT', leaseToken);
       return;
     }
 
     if (!(await this.isConsentAllowed(session.enrollment_id))) {
-      const failed = await this.repo.markAttemptFailed(
-        this.db,
-        attemptId,
-        'AI_CONSENT_REQUIRED',
-        this.clock.now(),
-        leaseToken,
-      );
-      if (failed) {
-        await this.repo.deleteAttemptAudio(this.db, attemptId);
-      }
+      await this.failAttemptWithAudioCleanup(attemptId, 'AI_CONSENT_REQUIRED', leaseToken);
       return;
     }
 
     const rubric = await this.repo.findRubricMetadata(this.db, session.rubric_version);
     if (!rubric) {
-      await this.repo.markAttemptFailed(
-        this.db,
-        attemptId,
-        'UNKNOWN_RUBRIC',
-        this.clock.now(),
-        leaseToken,
-      );
+      await this.failAttemptWithAudioCleanup(attemptId, 'UNKNOWN_RUBRIC', leaseToken);
       return;
     }
 
@@ -278,13 +316,7 @@ export class AiPracticeWorkerService implements OnModuleInit, OnModuleDestroy {
     if (session.skill === 'speaking') {
       const parsedPrompt = speakingPromptStoredSchema.safeParse(session.prompt_payload);
       if (!parsedPrompt.success) {
-        await this.repo.markAttemptFailed(
-          this.db,
-          attemptId,
-          'AI_INVALID_OUTPUT',
-          this.clock.now(),
-          leaseToken,
-        );
+        await this.failAttemptWithAudioCleanup(attemptId, 'AI_INVALID_OUTPUT', leaseToken);
         return;
       }
       const promptPayload = parsedPrompt.data;
@@ -305,13 +337,7 @@ export class AiPracticeWorkerService implements OnModuleInit, OnModuleDestroy {
           : null;
 
       if (!evaluatePronunciation && (!rawTranscript || rawTranscript.trim().length === 0)) {
-        await this.repo.markAttemptFailed(
-          this.db,
-          attemptId,
-          'AI_INVALID_OUTPUT',
-          this.clock.now(),
-          leaseToken,
-        );
+        await this.failAttemptWithAudioCleanup(attemptId, 'AI_INVALID_OUTPUT', leaseToken);
         return;
       }
 
@@ -321,13 +347,7 @@ export class AiPracticeWorkerService implements OnModuleInit, OnModuleDestroy {
       if (evaluatePronunciation) {
         const audioRow = await this.repo.findAttemptAudio(this.db, attemptId);
         if (!audioRow || audioRow.audio_bytes.byteLength === 0) {
-          await this.repo.markAttemptFailed(
-            this.db,
-            attemptId,
-            'AI_INVALID_OUTPUT',
-            this.clock.now(),
-            leaseToken,
-          );
+          await this.failAttemptWithAudioCleanup(attemptId, 'AI_INVALID_OUTPUT', leaseToken);
           return;
         }
         audioInput = {
@@ -351,16 +371,7 @@ export class AiPracticeWorkerService implements OnModuleInit, OnModuleDestroy {
         null,
       );
       if (allCriteria.length === 0) {
-        const failed = await this.repo.markAttemptFailed(
-          this.db,
-          attemptId,
-          'UNKNOWN_RUBRIC',
-          this.clock.now(),
-          leaseToken,
-        );
-        if (failed && evaluatePronunciation) {
-          await this.repo.deleteAttemptAudio(this.db, attemptId);
-        }
+        await this.failAttemptWithAudioCleanup(attemptId, 'UNKNOWN_RUBRIC', leaseToken);
         return;
       }
 
@@ -431,16 +442,7 @@ export class AiPracticeWorkerService implements OnModuleInit, OnModuleDestroy {
             return;
           }
         }
-        const failed = await this.repo.markAttemptFailed(
-          this.db,
-          attemptId,
-          code,
-          this.clock.now(),
-          leaseToken,
-        );
-        if (failed && evaluatePronunciation) {
-          await this.repo.deleteAttemptAudio(this.db, attemptId);
-        }
+        await this.failAttemptWithAudioCleanup(attemptId, code, leaseToken);
         return;
       }
 

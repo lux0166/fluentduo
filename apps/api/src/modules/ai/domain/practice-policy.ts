@@ -2429,8 +2429,11 @@ export function validatePracticeSpeakingFeedbackOutput(input: {
     }
   }
 
-  const effectiveTranscript =
-    modelTranscript ?? (input.transcriptText ? normalizeWhitespace(input.transcriptText) : '');
+  const effectiveTranscript = input.evaluatePronunciation
+    ? (modelTranscript ?? '')
+    : input.transcriptText
+      ? normalizeWhitespace(input.transcriptText)
+      : '';
   if (!effectiveTranscript) {
     return {
       ok: false,
