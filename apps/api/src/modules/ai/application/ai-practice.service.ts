@@ -166,6 +166,11 @@ export class AiPracticeService {
     criteria: readonly RubricCriterion[],
   ): PracticeSessionView {
     const hasSucceededAttempt = attempts.some((a) => a.status === 'succeeded');
+    const isEffectivelyExpired =
+      (row.status === 'ready' || row.status === 'in_progress') &&
+      row.expires_at !== null &&
+      Date.parse(row.expires_at) <= this.clock.now().getTime();
+    const effectiveStatus = isEffectivelyExpired ? 'expired' : row.status;
     return {
       id: row.id,
       enrollment_id: row.enrollment_id,
@@ -182,11 +187,11 @@ export class AiPracticeService {
       difficulty_band: row.difficulty_band,
       prompt_payload: maskPromptPayloadForLearner(
         row.prompt_payload,
-        row.status,
+        effectiveStatus,
         hasSucceededAttempt,
         this.config.env.AI_AUDIO_MODE,
       ),
-      status: row.status,
+      status: effectiveStatus,
       provider_name: row.provider_name,
       model_name: row.model_name,
       prompt_version: row.prompt_version,
@@ -821,7 +826,10 @@ export class AiPracticeService {
             completed_at: now,
           });
 
-          const nextSessionStatus = isFinalAttempt ? 'completed' : 'in_progress';
+          const nextSessionStatus =
+            isFinalAttempt || scored.feedback.correct_count === scored.feedback.total_questions
+              ? 'completed'
+              : 'in_progress';
           await this.repo.updateSessionStatus(
             tx,
             session.id,
@@ -917,7 +925,10 @@ export class AiPracticeService {
             completed_at: now,
           });
 
-          const nextSessionStatus = isFinalAttempt ? 'completed' : 'in_progress';
+          const nextSessionStatus =
+            isFinalAttempt || scored.feedback.correct_count === scored.feedback.total_questions
+              ? 'completed'
+              : 'in_progress';
           await this.repo.updateSessionStatus(
             tx,
             session.id,
@@ -1141,20 +1152,26 @@ export class AiPracticeService {
       idempotencyKey,
       { session_id: sessionId },
       async (tx) => {
-        const session = required(await this.repo.findSessionById(tx, sessionId, 'update'));
-        if (session.student_id !== actor.id) {
+        // Lock enrollments -> ai_practice_sessions in canonical parent-to-child order to avoid AB-BA deadlocks.
+        const sessionRef = required(await this.repo.findSessionById(tx, sessionId, 'none'));
+        if (sessionRef.student_id !== actor.id) {
           throw new AppError(404, 'NOT_FOUND');
         }
         const enrollment = required(
-          await this.repo.findEnrollment(tx, session.enrollment_id, 'share'),
+          await this.repo.findEnrollment(tx, sessionRef.enrollment_id, 'share'),
         );
         if (enrollment.student_id !== actor.id) {
           throw new AppError(404, 'NOT_FOUND');
         }
+        const session = required(await this.repo.findSessionById(tx, sessionId, 'update'));
         if (session.status === 'completed') {
           return { status: 200, body: await this.loadSessionView(tx, session) };
         }
         if (session.status !== 'in_progress') {
+          throw new AppError(409, 'INVALID_STATE');
+        }
+        const now = this.clock.now();
+        if (session.expires_at && Date.parse(session.expires_at) <= now.getTime()) {
           throw new AppError(409, 'INVALID_STATE');
         }
         const attempts =
@@ -1186,7 +1203,7 @@ export class AiPracticeService {
                 skill: session.skill,
                 attempt_id: latestSucceeded.id,
                 errors: objectiveErrors,
-                now: this.clock.now(),
+                now,
               });
             }
           }
@@ -1384,7 +1401,13 @@ export class AiPracticeService {
       if (enrollment.status === 'closed') {
         throw new AppError(409, 'ENROLLMENT_CLOSED');
       }
-      if (enrollment.status !== 'active' || session.skill !== 'speaking') {
+      if (
+        enrollment.status !== 'active' ||
+        session.skill !== 'speaking' ||
+        ['queued', 'failed', 'expired', 'completed'].includes(session.status) ||
+        (session.expires_at !== null &&
+          Date.parse(session.expires_at) <= this.clock.now().getTime())
+      ) {
         throw new AppError(409, 'INVALID_STATE');
       }
       await this.assertEnrollmentAiConsent(tx, enrollment.id, 'none');

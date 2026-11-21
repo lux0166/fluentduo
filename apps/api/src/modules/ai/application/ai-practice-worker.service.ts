@@ -49,6 +49,7 @@ export class AiPracticeWorkerService implements OnModuleInit, OnModuleDestroy {
   private readonly activeAttemptIds = new Set<string>();
   private readonly retryTimers = new Set<ReturnType<typeof setTimeout>>();
   private recoveryTimer: ReturnType<typeof setTimeout> | undefined;
+  private expirationTimer: ReturnType<typeof setInterval> | undefined;
   private shuttingDown = false;
 
   constructor(
@@ -70,6 +71,27 @@ export class AiPracticeWorkerService implements OnModuleInit, OnModuleDestroy {
       }
     }, 50);
     this.recoveryTimer.unref();
+
+    // Periodic sweep (every 6h) so long-running processes purge expired sessions and cached listening WAV blobs.
+    this.expirationTimer = setInterval(
+      () => {
+        if (this.shuttingDown) return;
+        const sweep = this.repo
+          .expireStaleSessions(this.db, this.clock.now())
+          .then(() => undefined)
+          .catch(() => {
+            if (!this.shuttingDown) {
+              this.logger.warn('Periodic AI practice session expiration sweep failed');
+            }
+          })
+          .finally(() => {
+            this.inFlight.delete(sweep);
+          });
+        this.inFlight.add(sweep);
+      },
+      6 * 60 * 60 * 1000,
+    );
+    this.expirationTimer.unref();
   }
 
   async onModuleDestroy(): Promise<void> {
@@ -77,6 +99,10 @@ export class AiPracticeWorkerService implements OnModuleInit, OnModuleDestroy {
     if (this.recoveryTimer) {
       clearTimeout(this.recoveryTimer);
       this.recoveryTimer = undefined;
+    }
+    if (this.expirationTimer) {
+      clearInterval(this.expirationTimer);
+      this.expirationTimer = undefined;
     }
     for (const timer of this.retryTimers) {
       clearTimeout(timer);

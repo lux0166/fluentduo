@@ -83,6 +83,7 @@ export function PracticeListeningWorkspace({
   const playbackTimerRef = useRef<number | null>(null);
   const startWatchdogRef = useRef<number | null>(null);
   const playbackGenRef = useRef(0);
+  const utteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
   const audioElRef = useRef<HTMLAudioElement | null>(null);
   const serverAudioUrlRef = useRef<string | null>(null);
 
@@ -108,6 +109,7 @@ export function PracticeListeningWorkspace({
   function stopPlayback() {
     playbackGenRef.current += 1;
     clearPlaybackTimers();
+    utteranceRef.current = null;
     if (audioElRef.current) {
       audioElRef.current.pause();
       audioElRef.current.currentTime = 0;
@@ -191,6 +193,7 @@ export function PracticeListeningWorkspace({
   async function startServerAudioPlayback() {
     if (!prompt || serverAudioLoading) return;
     stopPlayback();
+    const gen = playbackGenRef.current;
     setServerAudioError('');
     let audioUrl = serverAudio?.url ?? null;
 
@@ -201,6 +204,9 @@ export function PracticeListeningWorkspace({
           `/ai-practice/sessions/${session.id}/audio`,
           { signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS) },
         );
+        if (playbackGenRef.current !== gen) {
+          return;
+        }
         const url = base64ToBlobUrl(res.audio_base64, res.mime_type);
         if (serverAudioUrlRef.current) {
           URL.revokeObjectURL(serverAudioUrlRef.current);
@@ -213,17 +219,23 @@ export function PracticeListeningWorkspace({
         });
         audioUrl = url;
       } catch (caught) {
-        setServerAudioError(errorMessage(caught));
+        if (playbackGenRef.current === gen) {
+          setServerAudioError(errorMessage(caught));
+        }
         return;
       } finally {
-        setServerAudioLoading(false);
+        if (playbackGenRef.current === gen) {
+          setServerAudioLoading(false);
+        }
       }
     }
 
+    if (playbackGenRef.current !== gen) return;
     setPlayCount((c) => c + 1);
     setIsPlaying(true);
 
     window.setTimeout(() => {
+      if (playbackGenRef.current !== gen) return;
       const el = audioElRef.current;
       if (!el || !audioUrl) {
         setIsPlaying(false);
@@ -233,7 +245,9 @@ export function PracticeListeningWorkspace({
       el.currentTime = 0;
       void el.play().catch(() => {
         // Headless browsers or autoplay policies may block programmatic play; native <audio controls> remains available
-        setIsPlaying(false);
+        if (playbackGenRef.current === gen) {
+          setIsPlaying(false);
+        }
       });
     }, 0);
   }
@@ -328,6 +342,7 @@ export function PracticeListeningWorkspace({
           // Watchdog if headless browser speechSynthesis never fires onstart
           startWatchdogRef.current = window.setTimeout(() => {
             if (playbackGenRef.current !== gen || started) return;
+            utteranceRef.current = null;
             try {
               window.speechSynthesis.cancel();
             } catch {
@@ -335,8 +350,9 @@ export function PracticeListeningWorkspace({
             }
             setIsPlaying(false);
             setActiveSegmentIdx(null);
-          }, 1500);
+          }, 3500);
 
+          utteranceRef.current = utterance;
           window.speechSynthesis.speak(utterance);
         };
         speakNext();

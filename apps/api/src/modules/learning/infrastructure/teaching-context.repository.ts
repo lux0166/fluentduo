@@ -154,7 +154,13 @@ export class TeachingContextRepository {
            s.mode,
            s.difficulty_band,
            s.topic_title,
-           s.status,
+           CASE
+             WHEN s.status IN ('ready','in_progress')
+               AND s.expires_at IS NOT NULL
+               AND s.expires_at <= CURRENT_TIMESTAMP
+             THEN 'expired'
+             ELSE s.status
+           END AS status,
            (
              SELECT COUNT(*)::int
              FROM ai_practice_attempts a

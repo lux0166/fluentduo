@@ -107,7 +107,9 @@ export function PracticeWritingWorkspace({
       <Empty>
         {session.status === 'queued'
           ? 'Hệ thống đang chuẩn bị đề bài luyện viết…'
-          : 'Không tìm thấy đề bài luyện viết cho phiên này.'}
+          : session.status === 'expired'
+            ? 'Phiên luyện Viết này đã hết hạn (quá 7 ngày). Hãy tạo phiên mới để tiếp tục luyện tập.'
+            : 'Không tìm thấy đề bài luyện viết cho phiên này.'}
       </Empty>
     );
   }

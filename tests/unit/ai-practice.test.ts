@@ -1365,3 +1365,157 @@ test('multi-speaker TTS uses Gemini multiSpeakerVoiceConfig and OpenAI per-speak
   const inspected = inspectAudioBuffer(stitched, 'audio/wav', { maxBytes: 5_242_880 });
   assert.equal(Math.round(inspected.exactDurationSeconds * 10) / 10, 2.5);
 });
+
+test('Gemini single-speaker TTS strips speaker labels, padded 2-speaker labels trim cleanly, and OpenAI TTS deduplicates voices case-insensitively with ordered concurrency and shared deadline', async () => {
+  const wavA = buildToneWav(1, 16000, 5000);
+  const wavB = buildToneWav(2, 16000, 9000);
+
+  // 1. Gemini single-speaker monologue must NOT read "Lecturer:" aloud
+  const geminiSingleBodies: Array<Record<string, unknown>> = [];
+  await executeGeminiTtsAudio({
+    baseUrl: 'https://generativelanguage.googleapis.com',
+    apiKey: 'test-key',
+    model: 'gemini-2.5-flash-preview-tts',
+    voiceName: 'Kore',
+    scriptText: 'Lecturer: Fallback text',
+    segments: [
+      { speaker_label: 'Lecturer', text: 'Urban forestry reduces summer heat islands.' },
+      { speaker_label: 'Lecturer', text: 'Native trees also improve stormwater retention.' },
+    ],
+    timeoutMs: 5000,
+    fetchFn: async (_url, init) => {
+      geminiSingleBodies.push(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>);
+      return new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [{ inlineData: { mimeType: 'audio/wav', data: wavA.toString('base64') } }],
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    },
+  });
+  const singlePrompt = String(
+    (
+      (geminiSingleBodies[0]?.['contents'] as Array<Record<string, unknown>> | undefined)?.[0]?.[
+        'parts'
+      ] as Array<Record<string, unknown>> | undefined
+    )?.[0]?.['text'] ?? '',
+  );
+  assert.equal(singlePrompt.includes('Lecturer:'), false);
+  assert.ok(singlePrompt.includes('Urban forestry reduces summer heat islands.'));
+
+  // 2. Gemini 2-speaker dialogue trims padded speaker_labels identically in config and script body
+  const geminiPaddedBodies: Array<Record<string, unknown>> = [];
+  await executeGeminiTtsAudio({
+    baseUrl: 'https://generativelanguage.googleapis.com',
+    apiKey: 'test-key',
+    model: 'gemini-2.5-flash-preview-tts',
+    voiceName: 'Kore',
+    scriptText: ' Minh : Hello\n Lan : Hi there',
+    segments: [
+      { speaker_label: ' Minh ', text: 'Hello there.' },
+      { speaker_label: ' Lan ', text: 'Hi Minh.' },
+    ],
+    timeoutMs: 5000,
+    fetchFn: async (_url, init) => {
+      geminiPaddedBodies.push(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>);
+      return new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [{ inlineData: { mimeType: 'audio/wav', data: wavA.toString('base64') } }],
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    },
+  });
+  const paddedPrompt = String(
+    (
+      (geminiPaddedBodies[0]?.['contents'] as Array<Record<string, unknown>> | undefined)?.[0]?.[
+        'parts'
+      ] as Array<Record<string, unknown>> | undefined
+    )?.[0]?.['text'] ?? '',
+  );
+  assert.ok(paddedPrompt.includes('Minh: Hello there.'));
+  assert.ok(paddedPrompt.includes('Lan: Hi Minh.'));
+  assert.equal(paddedPrompt.includes(' Minh :'), false);
+
+  // 3. OpenAI case-insensitive voice de-duplication ('Nova' != 'nova') + out-of-order response ordering preserved
+  const assignedVoices: string[] = [];
+  const openAiOut = await executeOpenAiTtsAudio({
+    ttsApiUrl: 'https://api.openai.com/v1/audio/speech',
+    apiKey: 'test-key',
+    model: 'gpt-4o-mini-tts',
+    voice: 'Nova',
+    scriptText: '',
+    segments: [
+      { speaker_label: 'Minh', text: 'First segment slower' },
+      { speaker_label: 'Lan', text: 'Second segment faster' },
+    ],
+    timeoutMs: 5000,
+    fetchFn: async (_url, init) => {
+      const parsed = JSON.parse(String(init?.body ?? '{}')) as { voice: string; input: string };
+      assignedVoices.push(parsed.voice);
+      if (parsed.input.includes('First')) {
+        await new Promise((r) => setTimeout(r, 30));
+        return new Response(new Uint8Array(wavA), {
+          status: 200,
+          headers: { 'Content-Type': 'audio/wav' },
+        });
+      }
+      return new Response(new Uint8Array(wavB), {
+        status: 200,
+        headers: { 'Content-Type': 'audio/wav' },
+      });
+    },
+  });
+  assert.equal(assignedVoices.length, 2);
+  assert.notEqual(
+    assignedVoices[0]?.toLowerCase(),
+    assignedVoices[1]?.toLowerCase(),
+    'Capitalized primary voice must never collide case-insensitively with secondary speaker voice',
+  );
+  // 1s + 0.3s + 2s = 3.3s -> rounds to 3s
+  assert.equal(openAiOut.durationSeconds, 3);
+
+  // 4. OpenAI multi-speaker shared deadline budget rejects cleanly with AI_PROVIDER_TIMEOUT
+  await assert.rejects(
+    executeOpenAiTtsAudio({
+      ttsApiUrl: 'https://api.openai.com/v1/audio/speech',
+      apiKey: 'test-key',
+      model: 'gpt-4o-mini-tts',
+      voice: 'alloy',
+      scriptText: '',
+      segments: [
+        { speaker_label: 'Minh', text: 'One' },
+        { speaker_label: 'Lan', text: 'Two' },
+        { speaker_label: 'Minh', text: 'Three' },
+        { speaker_label: 'Lan', text: 'Four' },
+      ],
+      timeoutMs: 40,
+      fetchFn: async (_url, init) => {
+        await new Promise((resolve, reject) => {
+          const timer = setTimeout(resolve, 120);
+          init?.signal?.addEventListener('abort', () => {
+            clearTimeout(timer);
+            reject(Object.assign(new Error('Aborted'), { name: 'TimeoutError' }));
+          });
+        });
+        return new Response(new Uint8Array(wavA), {
+          status: 200,
+          headers: { 'Content-Type': 'audio/wav' },
+        });
+      },
+    }),
+    (err: unknown) => err instanceof Error && 'code' in err && err.code === 'AI_PROVIDER_TIMEOUT',
+  );
+});

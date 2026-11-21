@@ -728,12 +728,15 @@ export async function executeGeminiStructuredJson(params: {
 function formatListeningScriptForTts(
   segments: ReadonlyArray<{ speaker_label: string; text: string }>,
   fallbackScript: string,
+  includeSpeakerLabels = true,
 ): string {
   if (segments.length === 0) {
     return fallbackScript.trim();
   }
   return segments
-    .map((seg) => `${seg.speaker_label}: ${seg.text}`)
+    .map((seg) =>
+      includeSpeakerLabels ? `${seg.speaker_label.trim()}: ${seg.text.trim()}` : seg.text.trim(),
+    )
     .join('\n')
     .slice(0, 8000);
 }
@@ -806,9 +809,18 @@ export async function executeGeminiTtsAudio(params: {
         },
       };
 
+  const ttsBodyText =
+    params.segments && params.segments.length > 0
+      ? useMultiSpeaker
+        ? formatListeningScriptForTts(params.segments, params.scriptText, true)
+        : speakers.length <= 1
+          ? formatListeningScriptForTts(params.segments, params.scriptText, false)
+          : formatListeningScriptForTts(params.segments, params.scriptText, true)
+      : params.scriptText;
+
   const promptText = useMultiSpeaker
-    ? `TTS the following English listening conversation between ${speakers[0]} and ${speakers[1]} clearly and naturally at a moderate exam pace:\n\n${params.scriptText}`
-    : `Read the following English listening passage clearly and naturally at a moderate exam pace:\n\n${params.scriptText}`;
+    ? `TTS the following English listening conversation between ${speakers[0]} and ${speakers[1]} clearly and naturally at a moderate exam pace:\n\n${ttsBodyText}`
+    : `Read the following English listening passage clearly and naturally at a moderate exam pace:\n\n${ttsBodyText}`;
 
   let response: Response;
   try {
@@ -981,33 +993,51 @@ export async function executeOpenAiTtsAudio(params: {
 
   let wavBuffer: Buffer;
   if (params.segments && params.segments.length > 1 && speakers.length >= 2) {
-    const startIdx = Math.max(
-      0,
-      OPENAI_TTS_VOICES.findIndex((v) => v === params.voice),
-    );
+    const segments = params.segments;
+    const normalizedPrimary = params.voice.trim().toLowerCase();
+    const primaryIdx = OPENAI_TTS_VOICES.findIndex((v) => v.toLowerCase() === normalizedPrimary);
+    const secondaryPool = OPENAI_TTS_VOICES.filter((v) => v.toLowerCase() !== normalizedPrimary);
+    const baseOffset = primaryIdx >= 0 ? primaryIdx : 0;
     const voiceBySpeaker = new Map<string, string>();
     speakers.forEach((speaker, idx) => {
       const assigned =
         idx === 0
           ? params.voice
-          : (OPENAI_TTS_VOICES[(startIdx + idx) % OPENAI_TTS_VOICES.length] ?? 'nova');
+          : (secondaryPool[(baseOffset + idx - 1) % secondaryPool.length] ?? 'nova');
       voiceBySpeaker.set(speaker, assigned);
     });
 
-    const segmentWavs: Buffer[] = [];
-    for (const seg of params.segments) {
-      const voice = voiceBySpeaker.get(seg.speaker_label.trim()) ?? params.voice;
-      const segWav = await fetchOpenAiTtsSingleWav({
-        endpoint,
-        apiKey: params.apiKey,
-        model: params.model,
-        voice,
-        inputText: seg.text,
-        timeoutMs: params.timeoutMs,
-        fetchFn: params.fetchFn,
-      });
-      segmentWavs.push(segWav);
-    }
+    const deadlineMs = Date.now() + params.timeoutMs;
+    const segmentWavs = new Array<Buffer>(segments.length);
+    const concurrency = Math.min(3, segments.length);
+    let nextIdx = 0;
+
+    const runWorker = async (): Promise<void> => {
+      while (nextIdx < segments.length) {
+        const idx = nextIdx;
+        nextIdx += 1;
+        const seg = segments[idx];
+        if (!seg) continue;
+        const remainingMs = deadlineMs - Date.now();
+        if (remainingMs <= 0) {
+          throw new AiProviderException(
+            'AI_PROVIDER_TIMEOUT',
+            'Live OpenAI TTS multi-speaker synthesis exceeded overall timeout budget',
+          );
+        }
+        const voice = voiceBySpeaker.get(seg.speaker_label.trim()) ?? params.voice;
+        segmentWavs[idx] = await fetchOpenAiTtsSingleWav({
+          endpoint,
+          apiKey: params.apiKey,
+          model: params.model,
+          voice,
+          inputText: seg.text,
+          timeoutMs: remainingMs,
+          fetchFn: params.fetchFn,
+        });
+      }
+    };
+    await Promise.all(Array.from({ length: concurrency }, () => runWorker()));
 
     const merged = concatenateWavBuffersWithSilence(segmentWavs, 300);
     if (!merged) {

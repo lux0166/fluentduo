@@ -1689,3 +1689,173 @@ test('provider_audio zero-leak Listening, live OpenAI audio MIME pre-validation 
     await openAiHarness.close();
   }
 });
+
+test('objective Leitner sync skips resolved retries and deduplicates across attempts; 100% score auto-completes; expired sessions fail closed on read, complete, and audio upload preflight', async () => {
+  const mentor = await harness.createActor('teacher', 'Teacher Khoi');
+  const student = await harness.createActor('student', 'Student Hanh');
+
+  const enrollmentId = await harness.seedEnrollment({
+    mentorId: mentor.id,
+    studentId: student.id,
+    courseTitle: 'IELTS Closed-Loop Integrity Track',
+    onboardingPolicy: 'flexible',
+  });
+
+  // 1. Listening Attempt 1 wrong -> Attempt 2 100% correct -> auto-completes immediately AND listReviewCards creates ZERO stale cards!
+  const s1Create = await harness.practiceService.createSession(
+    student,
+    { enrollment_id: enrollmentId, skill: 'listening', mode: 'skill_practice' },
+    randomUUID(),
+  );
+  const s1Ready = await harness.waitForSessionReady(student, s1Create.body.id);
+  const rawStored = (
+    await harness.fixtures.query<{
+      prompt_payload: {
+        questions: Array<{ question_id: string; correct_option: 'A' | 'B' | 'C' | 'D' }>;
+      };
+    }>('SELECT prompt_payload FROM ai_practice_sessions WHERE id=$1', [s1Ready.id])
+  ).rows[0];
+  assert.ok(rawStored);
+  const storedQs = rawStored.prompt_payload.questions;
+  const wrongAnswers = storedQs.map((q) => ({
+    question_id: q.question_id,
+    selected_option: (q.correct_option === 'A' ? 'B' : 'A') as 'A' | 'B' | 'C' | 'D',
+  }));
+  const perfectAnswers = storedQs.map((q) => ({
+    question_id: q.question_id,
+    selected_option: q.correct_option,
+  }));
+
+  const s1Att1 = await harness.practiceService.submitAttempt(
+    student,
+    s1Ready.id,
+    { answers: wrongAnswers },
+    randomUUID(),
+  );
+  assert.equal(s1Att1.body.session.status, 'in_progress');
+
+  const s1Att2 = await harness.practiceService.submitAttempt(
+    student,
+    s1Ready.id,
+    { answers: perfectAnswers },
+    randomUUID(),
+  );
+  // 100% score immediately transitions session to 'completed' and keeps prompt_payload consistent with attempt feedback!
+  assert.equal(s1Att2.body.session.status, 'completed');
+  assert.equal(s1Att2.body.session.prompt_payload?.skill, 'listening');
+  if (s1Att2.body.session.prompt_payload?.skill === 'listening') {
+    assert.ok((s1Att2.body.session.prompt_payload.audio_script ?? '').length > 40);
+  }
+  await assert.rejects(
+    harness.practiceService.submitAttempt(
+      student,
+      s1Ready.id,
+      { answers: wrongAnswers },
+      randomUUID(),
+    ),
+    errCode('INVALID_STATE'),
+  );
+
+  // Syncing review deck after mastering on Attempt 2 MUST NOT create bogus cards from Attempt 1!
+  const cardsAfterMastery = await harness.practiceService.listReviewCards(student, {
+    enrollment_id: enrollmentId,
+    skill: 'listening',
+    limit: 50,
+  });
+  assert.equal(
+    cardsAfterMastery.items.length,
+    0,
+    'Resolved Attempt 1 mistakes must not leak into Leitner deck after 100% Attempt 2 completion',
+  );
+
+  // 2. Repeated wrong answers across Attempts 1, 2, 3 (auto-completes on Attempt 3) -> listReviewCards produces ONLY Attempt 3's cards (ZERO duplicates across retries!)
+  const s2Create = await harness.practiceService.createSession(
+    student,
+    { enrollment_id: enrollmentId, skill: 'listening', mode: 'skill_practice' },
+    randomUUID(),
+  );
+  const s2Ready = await harness.waitForSessionReady(student, s2Create.body.id);
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    const res = await harness.practiceService.submitAttempt(
+      student,
+      s2Ready.id,
+      { answers: wrongAnswers },
+      randomUUID(),
+    );
+    assert.equal(res.body.session.status, attempt === 3 ? 'completed' : 'in_progress');
+  }
+  const cardsAfter3Wrong = await harness.practiceService.listReviewCards(student, {
+    enrollment_id: enrollmentId,
+    skill: 'listening',
+    limit: 50,
+  });
+  // Exactly 4 questions missed on final Attempt 3 -> exactly 4 cards (NOT 12 duplicates!)
+  assert.equal(cardsAfter3Wrong.items.length, storedQs.length);
+  const cardsSecondSync = await harness.practiceService.listReviewCards(student, {
+    enrollment_id: enrollmentId,
+    skill: 'listening',
+    limit: 50,
+  });
+  assert.equal(cardsSecondSync.items.length, storedQs.length);
+
+  // 3. Expired in_progress session fails closed on getSession, completeSession, TeachingContext, and Speaking audio preflight BEFORE sweeper runs
+  const providerHarness = createHarness({
+    AI_ENABLED: 'true',
+    AI_EXECUTION_MODE: 'fixture',
+    AI_AUDIO_MODE: 'provider_audio',
+  });
+  try {
+    const expListenCreate = await providerHarness.practiceService.createSession(
+      student,
+      { enrollment_id: enrollmentId, skill: 'listening', mode: 'skill_practice' },
+      randomUUID(),
+    );
+    const expListen = await providerHarness.waitForSessionReady(student, expListenCreate.body.id);
+    await providerHarness.practiceService.submitAttempt(
+      student,
+      expListen.id,
+      { answers: wrongAnswers },
+      randomUUID(),
+    );
+
+    const expSpeakCreate = await providerHarness.practiceService.createSession(
+      student,
+      { enrollment_id: enrollmentId, skill: 'speaking', mode: 'skill_practice' },
+      randomUUID(),
+    );
+    const expSpeak = await providerHarness.waitForSessionReady(student, expSpeakCreate.body.id);
+
+    const pastExpiry = new Date(providerHarness.clock.now().getTime() - 120_000);
+    await harness.fixtures.query(
+      'UPDATE ai_practice_sessions SET expires_at=$2 WHERE id IN ($1,$3)',
+      [expListen.id, pastExpiry, expSpeak.id],
+    );
+
+    // Before expireStaleSessions runs: getSession immediately hides prompt and reports 'expired'
+    const expView = await providerHarness.practiceService.getSession(student, expListen.id);
+    assert.equal(expView.status, 'expired');
+    assert.equal(expView.prompt_payload, null);
+
+    // completeSession MUST reject expired in_progress session (cannot revive!)
+    await assert.rejects(
+      providerHarness.practiceService.completeSession(student, expListen.id, randomUUID()),
+      errCode('INVALID_STATE'),
+    );
+
+    // assertCanUploadAudioAttempt MUST reject expired speaking session before buffering upload
+    await assert.rejects(
+      providerHarness.practiceService.assertCanUploadAudioAttempt(student, expSpeak.id),
+      errCode('INVALID_STATE'),
+    );
+
+    // Teacher TeachingContext immediately reflects 'expired' status
+    const ctx = await harness.teachingContext.get(mentor, enrollmentId);
+    const expRecent = ctx.recent_practice_summary.recent_sessions.find(
+      (s) => s.id === expListen.id,
+    );
+    assert.ok(expRecent);
+    assert.equal(expRecent.status, 'expired');
+  } finally {
+    await providerHarness.close();
+  }
+});

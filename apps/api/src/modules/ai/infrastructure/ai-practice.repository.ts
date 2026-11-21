@@ -412,10 +412,19 @@ export class AiPracticeRepository {
         attempt_id: string;
         skill: Skill;
         session_status: PracticeSessionStatus;
+        session_attempt_rank: number;
         prompt_payload: unknown;
         ai_feedback_payload: PracticeFeedbackPayload | null;
       }>(
-        `SELECT a.id AS attempt_id,s.skill,s.status AS session_status,s.prompt_payload,a.ai_feedback_payload
+        `SELECT a.id AS attempt_id,
+                s.skill,
+                s.status AS session_status,
+                ROW_NUMBER() OVER (
+                  PARTITION BY a.session_id
+                  ORDER BY a.attempt_number DESC, a.id DESC
+                )::int AS session_attempt_rank,
+                s.prompt_payload,
+                a.ai_feedback_payload
          FROM ai_practice_attempts a
          JOIN ai_practice_sessions s ON s.id=a.session_id
          WHERE s.enrollment_id=$1 AND s.student_id=$2 AND a.status='succeeded' AND a.ai_feedback_payload IS NOT NULL
@@ -439,7 +448,8 @@ export class AiPracticeRepository {
         });
       } else if (
         (fb.kind === 'reading_feedback' || fb.kind === 'listening_feedback') &&
-        att.session_status === 'completed'
+        att.session_status === 'completed' &&
+        att.session_attempt_rank === 1
       ) {
         const objectiveErrors = buildObjectiveAttemptErrorsForReviewCards(att.prompt_payload, fb);
         if (objectiveErrors.length > 0) {

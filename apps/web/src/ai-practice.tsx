@@ -120,13 +120,22 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
     audio: { url: string; filename: string },
   ) {
     speakingReplayUrlsRef.current.push(audio.url);
-    setSpeakingReplays((prev) => ({
-      ...prev,
-      [sessionId]: {
-        ...(prev[sessionId] ?? {}),
-        [attemptNumber]: audio,
-      },
-    }));
+    setSpeakingReplays((prev) => {
+      const existing = prev[sessionId]?.[attemptNumber];
+      if (existing && existing.url !== audio.url) {
+        URL.revokeObjectURL(existing.url);
+        speakingReplayUrlsRef.current = speakingReplayUrlsRef.current.filter(
+          (item) => item !== existing.url,
+        );
+      }
+      return {
+        ...prev,
+        [sessionId]: {
+          ...(prev[sessionId] ?? {}),
+          [attemptNumber]: audio,
+        },
+      };
+    });
   }
 
   useEffect(() => {
@@ -161,6 +170,9 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
     return { recs, sessions: list.items };
   });
 
+  const resolvedRubricVersion =
+    result.state === 'ready' ? result.data.recs.resolved_rubric.version : '';
+
   useEffect(() => {
     if (result.state !== 'ready') return;
     const access = result.data.recs.practice_access;
@@ -171,30 +183,22 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
         attachedGoalId ? 'goal_rehearsal' : sourceErrorIdParam ? 'error_drill' : 'skill_practice',
       );
     }
-    if (
-      result.data.recs.resolved_rubric.version === 'ielts-academic-v1' &&
-      writingTaskType === 'general_writing'
-    ) {
-      setWritingTaskType('ielts_writing_task2');
-    }
-    if (
-      result.data.recs.resolved_rubric.version === 'general-comm-v1' &&
-      writingTaskType !== 'general_writing'
-    ) {
-      setWritingTaskType('general_writing');
-    }
-    if (
-      result.data.recs.resolved_rubric.version === 'general-comm-v1' &&
-      speakingPartKind === 'part2_cue_card'
-    ) {
-      setSpeakingPartKind('roleplay_scenario');
-    }
   }, [
     result.state === 'ready' ? result.data.recs.practice_access : '',
-    result.state === 'ready' ? result.data.recs.resolved_rubric.version : '',
     attachedGoalId,
     sourceErrorIdParam,
   ]);
+
+  useEffect(() => {
+    if (!resolvedRubricVersion) return;
+    if (resolvedRubricVersion === 'ielts-academic-v1') {
+      setWritingTaskType((prev) => (prev === 'general_writing' ? 'ielts_writing_task2' : prev));
+      setSpeakingPartKind((prev) => (prev === 'roleplay_scenario' ? 'part2_cue_card' : prev));
+    } else if (resolvedRubricVersion === 'general-comm-v1') {
+      setWritingTaskType('general_writing');
+      setSpeakingPartKind((prev) => (prev === 'part2_cue_card' ? 'roleplay_scenario' : prev));
+    }
+  }, [resolvedRubricVersion]);
 
   useEffect(() => {
     if (result.state !== 'ready') return;
