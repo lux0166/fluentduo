@@ -84,6 +84,8 @@ export function AdminDashboard() {
         aside={
           <div className="form-actions">
             <TextLink to="/admin/lich-hoc">Lịch học trung tâm</TextLink>
+            <TextLink to="/admin/tac-vu-ai">Giám sát AI</TextLink>
+            <TextLink to="/admin/kiem-toan">Nhật ký kiểm toán</TextLink>
             <TextLink to="/admin/chat-luong">Chất lượng giảng dạy</TextLink>
             <button
               className="button secondary"

@@ -9,6 +9,7 @@ export default defineConfig(baseConfig, {
     '**/audit-regressions.spec.ts',
     '**/landing.spec.ts',
     '**/quality-period.spec.ts',
+    '**/remaining-workflows.spec.ts',
     '**/today-states.spec.ts',
   ],
   grepInvert: /@demo/,

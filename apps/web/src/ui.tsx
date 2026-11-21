@@ -151,11 +151,13 @@ function AccountMenu({ name, role, account }: { name: string; role: Role; accoun
 export function Shell({
   role,
   name,
+  unreadCount = 0,
   account,
   children,
 }: {
   role: Role;
   name: string;
+  unreadCount?: number | undefined;
   account: ReactNode;
   children: ReactNode;
 }) {
@@ -178,7 +180,16 @@ export function Shell({
               (to === '/student/lo-trinh' &&
                 ['/student/tien-bo', '/student/lich-su-hoc'].includes(pathname)) ||
               (to === '/admin/ho-so' &&
-                (['/admin/tien-bo', '/admin/lich-su', '/admin/ho-so-moi'].includes(pathname) ||
+                ([
+                  '/admin/tien-bo',
+                  '/admin/lich-su',
+                  '/admin/ho-so-moi',
+                  '/admin/danh-gia',
+                  '/admin/lo-trinh',
+                  '/admin/bai-tap',
+                  '/admin/thang-danh-gia',
+                ].includes(pathname) ||
+                  pathname.startsWith('/admin/bai-tap/') ||
                   (pathname === '/admin' && new URLSearchParams(search).has('ho-so'))));
             const content = (
               <>
@@ -208,8 +219,19 @@ export function Shell({
             className="icon-button notification-link"
             to={'/' + role + '/thong-bao'}
             aria-label="Thông báo"
+            aria-describedby={unreadCount ? 'unread-notification-count' : undefined}
           >
             <IconBell size={21} stroke={1.75} aria-hidden="true" />
+            {unreadCount > 0 && (
+              <>
+                <span className="notification-count" aria-hidden="true">
+                  {unreadCount > 99 ? '99+' : unreadCount}
+                </span>
+                <span className="notification-count-description" id="unread-notification-count">
+                  {unreadCount} thông báo chưa đọc
+                </span>
+              </>
+            )}
           </NavLink>
           <AccountMenu name={name} role={role} account={account} />
         </div>

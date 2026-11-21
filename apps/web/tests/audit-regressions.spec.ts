@@ -77,6 +77,9 @@ async function mockPractice(
     if (path.endsWith('/auth/me')) return route.fulfill({ json: student });
     if (path.endsWith('/enrollments'))
       return route.fulfill({ json: { ...empty, items: [enrollment] } });
+    if (path.endsWith('/enrollments/' + enrollment.id)) return route.fulfill({ json: enrollment });
+    if (path.endsWith('/ai-consent'))
+      return route.fulfill({ json: { allowed: true, can_update: true, version: 1 } });
     if (path.endsWith('/recommendations')) {
       return route.fulfill({
         json: {
@@ -694,4 +697,59 @@ test('admin can reconcile a linked payment order outside the inbox list', async 
   );
   await lessonLink.click();
   await expect(page.getByRole('heading', { name: 'Nhật ký thay đổi' })).toBeVisible();
+});
+
+test('practice filters reset cursors while preserving the open session', async ({ page }) => {
+  const first = listening(61, 'Luyện nghe trang một');
+  const second = listening(62, 'Luyện nghe trang hai');
+  const queries: { skill: string | null; status: string | null; cursor: string | null }[] = [];
+  await mockPractice(page, [first, second], (id) => (id === first.id ? first : second));
+  await page.route(/\/api\/v1\/ai-practice\/sessions\?/, (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    const entry = {
+      skill: params.get('skill'),
+      status: params.get('status'),
+      cursor: params.get('cursor'),
+    };
+    queries.push(entry);
+    return route.fulfill({
+      json: {
+        items: entry.cursor ? [second] : [first],
+        next_cursor: entry.cursor ? null : 'next-session',
+      },
+    });
+  });
+  const deckQueries: string[] = [];
+  await page.route(/\/api\/v1\/ai-practice\/review-cards\?/, (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    deckQueries.push(params.toString());
+    return route.fulfill({
+      json: {
+        ...empty,
+        summary: {
+          due_count: 0,
+          mastered_count: 0,
+          box_counts: { box_1: 0, box_2: 0, box_3: 0, box_4: 0, box_5: 0 },
+        },
+      },
+    });
+  });
+
+  await page.goto('/student/tu-luyen?ho-so=' + enrollment.id + '&phien=' + first.id);
+  const history = page.getByRole('region', { name: 'Lịch sử phiên tự luyện' });
+  await history.getByRole('button', { name: 'Trang sau' }).click();
+  await expect(history.getByText(new RegExp(second.topic_title))).toBeVisible();
+  expect(queries.at(-1)?.cursor).toBe('next-session');
+  await history.getByLabel('Kỹ năng của phiên').selectOption('listening');
+  await history.getByLabel('Trạng thái phiên').selectOption('ready');
+  await expect
+    .poll(() => queries.at(-1))
+    .toEqual({ skill: 'listening', status: 'ready', cursor: null });
+  await expect(history.getByRole('button', { name: 'Đang mở' })).toBeVisible();
+  const deck = page.getByTestId('practice-review-deck');
+  await deck.getByLabel('Kỹ năng của thẻ').selectOption('reading');
+  await deck.getByLabel('Trạng thái thẻ').selectOption('mastered');
+  await expect.poll(() => new URLSearchParams(deckQueries.at(-1)).get('status')).toBe('mastered');
+  expect(new URLSearchParams(deckQueries.at(-1)).get('skill')).toBe('reading');
+  await expect(deck.getByText('Không có thẻ khớp với bộ lọc.')).toBeVisible();
 });

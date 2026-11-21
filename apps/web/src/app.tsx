@@ -2,7 +2,7 @@ import { Component, lazy, Suspense, useEffect, useEffectEvent, useState } from '
 import type { ComponentType, ReactNode } from 'react';
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router';
 import { ApiError, clearSessionToken, request, sessionGateState, useAction, useLoad } from './api';
-import type { User } from './api';
+import type { Output, User } from './api';
 import { roles } from './copy';
 import { Brand, Empty, Heading, LoadState, Notice, Shell } from './ui';
 import { WorkspaceArea } from './workspace-area';
@@ -33,6 +33,10 @@ const TeachingQuality = lazy(() =>
 );
 const StudentProfile = lazy(() =>
   import('./student-profile').then((module) => ({ default: module.StudentProfile })),
+);
+
+const StaffProfile = lazy(() =>
+  import('./staff-profile').then((module) => ({ default: module.StaffProfile })),
 );
 
 class ChunkErrorBoundary extends Component<
@@ -78,9 +82,29 @@ function Workspace({
   ownUpdated: (row: User) => void;
   revoked: (reason: 'blocked' | 'password') => void;
 }) {
-  const { pathname } = useLocation();
+  const { pathname, search, hash, state } = useLocation();
   const navigate = useNavigate();
   const action = useAction();
+  const notifications = useLoad(
+    'unread-notifications:' + user.id,
+    (signal) =>
+      request<Output<'/api/v1/notifications'>>('/notifications?limit=1&include_unread=true', {
+        signal,
+      }),
+    { retainOnReload: true },
+  );
+  const refreshUnread = useEffectEvent(() => notifications.reload());
+  useEffect(() => {
+    const refresh = () => {
+      if (!document.hidden) refreshUnread();
+    };
+    document.addEventListener('visibilitychange', refresh);
+    const interval = window.setInterval(refresh, 60_000);
+    return () => {
+      document.removeEventListener('visibilitychange', refresh);
+      window.clearInterval(interval);
+    };
+  }, []);
   const role = user.roles.find((value) => pathname.split('/')[1] === value);
   const defaultRole = user.roles[0] ?? 'student';
   useEffect(() => {
@@ -102,9 +126,21 @@ function Workspace({
     <Shell
       role={role}
       name={user.display_name}
+      unreadCount={
+        notifications.result.state === 'ready' ? notifications.result.data.unread_count : undefined
+      }
       account={
         <>
           <p className="account-title">{user.display_name}</p>
+          {role !== 'student' && (
+            <Link
+              className="button secondary"
+              to="/doi-mat-khau"
+              state={{ returnTo: pathname + search + hash }}
+            >
+              Đổi mật khẩu
+            </Link>
+          )}
           {role === 'student' && (
             <Link
               className="button secondary"
@@ -112,6 +148,15 @@ function Workspace({
               onClick={(event) => event.currentTarget.closest('details')?.removeAttribute('open')}
             >
               Thông tin học viên
+            </Link>
+          )}
+          {role !== 'student' && (
+            <Link
+              className="button secondary"
+              to={'/' + role + '/thong-tin'}
+              onClick={(event) => event.currentTarget.closest('details')?.removeAttribute('open')}
+            >
+              Thông tin cá nhân
             </Link>
           )}
           {role !== 'student' && (
@@ -153,6 +198,7 @@ function Workspace({
       }
     >
       <ChunkErrorBoundary>
+        {state?.passwordChanged === true && <Notice>Đã đổi mật khẩu.</Notice>}
         <Suspense fallback={<LoadState />}>
           <Routes>
             {role === 'student' && (
@@ -171,13 +217,26 @@ function Workspace({
             )}
             {role !== 'student' && (
               <Route
+                path={'/' + role + '/thong-tin'}
+                element={<StaffProfile user={user} role={role} />}
+              />
+            )}
+            {role !== 'student' && (
+              <Route
                 path={'/' + role + '/chat-luong'}
                 element={<TeachingQuality key={role} user={user} />}
               />
             )}
             <Route
               path={'/' + role + '/thong-bao'}
-              element={<Notifications key={role} user={user} role={role} />}
+              element={
+                <Notifications
+                  key={role}
+                  user={user}
+                  role={role}
+                  onChanged={notifications.reload}
+                />
+              }
             />
             <Route
               path={'/' + role + '/*'}
@@ -298,9 +357,12 @@ export function App() {
 
   if (!user && pathname !== '/dang-nhap')
     return <Navigate to="/dang-nhap" replace state={{ returnTo }} />;
-  if (user && !user.must_change_password && authRoute)
+  const voluntaryPasswordChange = Boolean(
+    user && !user.must_change_password && pathname === '/doi-mat-khau',
+  );
+  if (user && !user.must_change_password && authRoute && !voluntaryPasswordChange)
     return <Navigate to={workspaceDestination(user, returnTo)} replace />;
-  if (!user || user.must_change_password)
+  if (!user || user.must_change_password || voluntaryPasswordChange)
     return (
       <ChunkErrorBoundary standalone>
         <Suspense fallback={routeFallback}>
@@ -310,6 +372,9 @@ export function App() {
             expired={expired}
             notice={authNotice}
             logout={logout}
+            backTo={
+              user && voluntaryPasswordChange ? workspaceDestination(user, returnTo) : undefined
+            }
             finished={(next) => {
               setSession(next);
               setExpired(false);
@@ -317,7 +382,10 @@ export function App() {
               if (next.must_change_password) {
                 navigate('/doi-mat-khau', { replace: true, state: { returnTo } });
               } else {
-                navigate(workspaceDestination(next, returnTo), { replace: true });
+                navigate(workspaceDestination(next, returnTo), {
+                  replace: true,
+                  state: voluntaryPasswordChange ? { passwordChanged: true } : undefined,
+                });
               }
             }}
           />

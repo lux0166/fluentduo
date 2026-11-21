@@ -1075,7 +1075,7 @@ export function StudentArea({ user }: { user: User }) {
                 'Luyện tập Đọc và Viết có phản hồi theo thang đánh giá giữa các buổi học.',
             }}
           >
-            {(enrollment) => <AiPracticeWorkspace enrollment={enrollment} />}
+            {(enrollment) => <AiPracticeWorkspace key={enrollment.id} enrollment={enrollment} />}
           </EnrollmentArea>
         }
       />

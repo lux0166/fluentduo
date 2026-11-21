@@ -82,6 +82,10 @@ export class AiService {
         enrollment_id: enrollment.id,
         allowed: row ? row.allowed : defaultPolicy === 'allowed',
         explicitly_set: row !== null,
+        can_update:
+          enrollment.status !== 'closed' &&
+          (isAdmin(actor) ||
+            (actor.roles.includes('student') && enrollment.student_id === actor.id)),
         version: row ? row.version : 0,
         default_policy: defaultPolicy,
         ai_enabled: this.providers.isEnabled(),
@@ -152,6 +156,7 @@ export class AiService {
           enrollment_id: enrollment.id,
           allowed: saved.allowed,
           explicitly_set: true,
+          can_update: true,
           version: saved.version,
           default_policy: this.config.env.AI_CONSENT_DEFAULT,
           ai_enabled: this.providers.isEnabled(),
