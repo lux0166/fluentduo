@@ -36,6 +36,7 @@ export const enrollmentQuery = pageInput
   .extend({
     student_id: id.optional(),
     status: z.enum(['active', 'paused', 'closed']).optional(),
+    q: text(120).optional(),
   })
   .strict();
 export const enrollmentPatch = z

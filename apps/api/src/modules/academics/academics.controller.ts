@@ -83,6 +83,12 @@ export class AcademicsController {
   enrollments(@Req() r: AuthRequest, @Query() q: unknown) {
     return this.service.enrollments(actorFrom(r), parse(enrollmentQuery, q));
   }
+  @Get('enrollments/:id') @ApiOutput(enrollmentReadOutput) enrollment(
+    @Req() r: AuthRequest,
+    @Param('id') raw: string,
+  ) {
+    return this.service.enrollment(actorFrom(r), parse(id, raw));
+  }
   @Patch('enrollments/:id') @ApiInput(enrollmentPatch) @ApiOutput(enrollmentOutput) patchEnrollment(
     @Req() r: AuthRequest,
     @Param('id') raw: string,

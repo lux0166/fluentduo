@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useEffectEvent, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { IconBolt, IconRefresh, IconSparkles } from '@tabler/icons-react';
-import { request, useAction, useLoad } from './api';
+import { ApiError, request, useAction, useLoad } from './api';
 import type { Enrollment, Input, Output } from './api';
 import { skillNames } from './assessment-data';
 import { errorMessage } from './copy';
@@ -85,8 +85,10 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
   const initialSkillParam = searchParams.get('ky-nang');
 
   const [selectedSessionId, setSelectedSessionId] = useState<string | undefined>(initialSessionId);
-  const [activeSession, setActiveSession] = useState<PracticeSession | undefined>();
+  const [sessionSnapshot, setActiveSession] = useState<PracticeSession | undefined>();
+  const activeSession = sessionSnapshot?.id === selectedSessionId ? sessionSnapshot : undefined;
   const [sessionLoadError, setSessionLoadError] = useState('');
+  const [sessionRevision, setSessionRevision] = useState(0);
 
   const [skill, setSkill] = useState<PracticeSkill>(() => parseSkillParam(initialSkillParam));
   const [mode, setMode] = useState<PracticeMode>(() =>
@@ -132,6 +134,8 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
     ]);
     return { recs, sessions: list.items };
   });
+  const reloadOverview = useEffectEvent(reload);
+  const selectedSessionPending = useEffectEvent(() => isSessionPending(activeSession));
 
   useEffect(() => {
     if (result.state !== 'ready') return;
@@ -180,52 +184,40 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
 
   useEffect(() => {
     if (!selectedSessionId) return;
+    const path = `/ai-practice/sessions/${encodeURIComponent(selectedSessionId)}`;
     const controller = new AbortController();
+    let timer: number | undefined;
+    let retryDelay = 500;
     setSessionLoadError('');
-    void request<PracticeSession>(`/ai-practice/sessions/${selectedSessionId}`, {
-      signal: controller.signal,
-    })
-      .then((loaded) => {
-        if (!controller.signal.aborted) {
-          setActiveSession(loaded);
-        }
-      })
-      .catch((caught) => {
-        if (!controller.signal.aborted) {
-          setSessionLoadError(errorMessage(caught));
-        }
-      });
-    return () => controller.abort();
-  }, [selectedSessionId]);
 
-  useEffect(() => {
-    if (!activeSession || !isSessionPending(activeSession)) return;
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => {
-      void request<PracticeSession>(`/ai-practice/sessions/${activeSession.id}`, {
-        signal: controller.signal,
-      })
-        .then((updated) => {
-          if (controller.signal.aborted) return;
-          setActiveSession(updated);
-          if (!isSessionPending(updated)) {
-            reload();
-          }
-        })
-        .catch(() => {
-          // Keep UI resilient; manual refresh or next poll can recover
-        });
-    }, 250);
+    async function readSession() {
+      try {
+        const fresh = await request<PracticeSession>(path, { signal: controller.signal });
+        if (controller.signal.aborted) return;
+        const wasPending = selectedSessionPending();
+        setActiveSession((current) =>
+          current?.id === fresh.id && current.version > fresh.version ? current : fresh,
+        );
+        setSessionLoadError('');
+        retryDelay = 500;
+        if (isSessionPending(fresh)) timer = window.setTimeout(readSession, 500);
+        else if (wasPending) reloadOverview();
+      } catch (caught) {
+        if (controller.signal.aborted) return;
+        setSessionLoadError(errorMessage(caught));
+        if (!(caught instanceof ApiError) || caught.status === 429 || caught.status >= 500) {
+          timer = window.setTimeout(readSession, retryDelay);
+          retryDelay = Math.min(retryDelay * 2, 5_000);
+        }
+      }
+    }
+
+    void readSession();
     return () => {
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [
-    activeSession?.id,
-    activeSession?.status,
-    activeSession?.version,
-    activeSession?.attempts.map((a) => `${a.id}:${a.status}`).join(','),
-  ]);
+  }, [selectedSessionId, sessionRevision]);
 
   function selectSession(session: PracticeSession) {
     setSelectedSessionId(session.id);
@@ -236,10 +228,13 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
   }
 
   function handleSessionUpdated(nextSession: PracticeSession) {
-    setActiveSession(nextSession);
-    if (!isSessionPending(nextSession)) {
-      reload();
-    }
+    setActiveSession((current) =>
+      current?.id === nextSession.id && current.version <= nextSession.version
+        ? nextSession
+        : current,
+    );
+    if (isSessionPending(nextSession)) setSessionRevision((revision) => revision + 1);
+    else reload();
   }
 
   function toggleConsent(nextAllowed: boolean, currentVersion: number) {
@@ -310,7 +305,14 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
         title="Tự luyện AI"
         description="Luyện tập đủ 4 kỹ năng Nghe, Nói, Đọc, Viết có phản hồi theo thang đánh giá và thẻ ôn tập Leitner."
         aside={
-          <button type="button" className="button secondary" onClick={reload}>
+          <button
+            type="button"
+            className="button secondary"
+            onClick={() => {
+              reload();
+              setSessionRevision((revision) => revision + 1);
+            }}
+          >
             <IconRefresh size={18} aria-hidden="true" />
             <span>Làm mới</span>
           </button>
@@ -724,12 +726,14 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
               </Notice>
             ) : activeSession.skill === 'listening' ? (
               <PracticeListeningWorkspace
+                key={activeSession.id}
                 session={activeSession}
                 audioMode={result.data.recs.audio_mode}
                 onSessionUpdated={handleSessionUpdated}
               />
             ) : activeSession.skill === 'speaking' ? (
               <PracticeSpeakingWorkspace
+                key={activeSession.id}
                 session={activeSession}
                 audioMode={result.data.recs.audio_mode}
                 onSessionUpdated={handleSessionUpdated}

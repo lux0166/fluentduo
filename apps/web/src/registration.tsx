@@ -33,6 +33,8 @@ export function Registration({ kind }: { kind: Kind }) {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [receipt, setReceipt] = useState<Receipt>();
   const success = useRef<HTMLHeadingElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+  const fieldToFocus = useRef('');
   const title = tutor ? 'Đăng ký dạy tiếng Anh tại FluentDuo' : 'Bạn cần tiếng Anh cho việc gì?';
   useEffect(() => {
     document.title = (tutor ? 'Trở thành giáo viên' : 'Đăng ký đánh giá đầu vào') + ' · FluentDuo';
@@ -41,6 +43,11 @@ export function Registration({ kind }: { kind: Kind }) {
   useEffect(() => {
     if (receipt) success.current?.focus();
   }, [receipt]);
+  useEffect(() => {
+    if (action.busy || !fieldToFocus.current) return;
+    formRef.current?.querySelector<HTMLElement>('#' + fieldToFocus.current)?.focus();
+    fieldToFocus.current = '';
+  }, [action.busy]);
 
   function input(name: string) {
     return {
@@ -108,6 +115,7 @@ export function Registration({ kind }: { kind: Kind }) {
                 Các trường có dấu * là bắt buộc.
               </p>
               <form
+                ref={formRef}
                 noValidate
                 onSubmit={(event) => {
                   event.preventDefault();
@@ -176,8 +184,8 @@ export function Registration({ kind }: { kind: Kind }) {
                     (caught) => {
                       const fields = serverFields(caught, fieldMessages);
                       if (Object.keys(fields).length) {
+                        fieldToFocus.current = Object.keys(fields)[0] ?? '';
                         setErrors(fields);
-                        form.querySelector<HTMLElement>('#' + Object.keys(fields)[0])?.focus();
                         return '';
                       }
                       return errorMessage(caught);

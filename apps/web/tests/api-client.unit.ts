@@ -13,13 +13,13 @@ import {
 } from '../src/api';
 import type { User } from '../src/api';
 
-test('plan history follows bounded pages and preserves filters, order and cancellation signal', async (t) => {
+test('plan history follows bounded pages and preserves filters and order', async (t) => {
   const signal = new AbortController().signal;
   const urls: URL[] = [];
   t.mock.method(globalThis, 'fetch', async (input: string, options: RequestInit) => {
     const url = new URL(input, 'https://test.example.invalid');
     urls.push(url);
-    assert.equal(options.signal, signal);
+    assert.ok(options.signal instanceof AbortSignal);
     assert.equal(url.searchParams.get('limit'), '20');
     assert.equal(url.searchParams.get('status'), 'retired');
     return new Response(
@@ -38,6 +38,30 @@ test('plan history follows bounded pages and preserves filters, order and cancel
   assert.deepEqual(rows, [{ revision: 2 }, { revision: 1 }]);
   assert.equal(urls.length, 2);
   assert.equal(urls[1]?.searchParams.get('cursor'), 'signed.cursor');
+});
+
+test('request honors both caller cancellation and its default timeout', async (t) => {
+  const caller = new AbortController();
+  const deadline = new AbortController();
+  t.mock.method(AbortSignal, 'timeout', (milliseconds: number) => {
+    assert.equal(milliseconds, 10_000);
+    return deadline.signal;
+  });
+  t.mock.method(globalThis, 'fetch', async (_input: string, options: RequestInit) => {
+    const signal = options.signal;
+    assert.ok(signal);
+    signal.throwIfAborted();
+    return new Promise<Response>((_, reject) => {
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+    });
+  });
+
+  const cancelled = request('/courses', { signal: caller.signal });
+  caller.abort();
+  await assert.rejects(cancelled, { name: 'AbortError' });
+  const pending = request('/courses', { signal: new AbortController().signal });
+  deadline.abort(new DOMException('Request timed out', 'TimeoutError'));
+  await assert.rejects(pending, { name: 'TimeoutError' });
 });
 
 test('API client preserves nested validation errors while retaining the existing error code and status', async (t) => {

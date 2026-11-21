@@ -108,10 +108,12 @@ function AdminFile({
 
 function PaymentForm({
   enrollment,
+  studentName,
   close,
   saved,
 }: {
   enrollment: Enrollment;
+  studentName: string;
   close: () => void;
   saved: () => void;
 }) {
@@ -119,6 +121,11 @@ function PaymentForm({
   const [referenceError, setReferenceError] = useState('');
   return (
     <Modal title="Ghi nhận thanh toán" close={close} busy={action.busy}>
+      <p>
+        <strong>{studentName}</strong> · {enrollment.course_title_snapshot}
+        <br />
+        Mã hồ sơ {enrollment.id}
+      </p>
       <p className="muted">
         Nhập thông tin giao dịch đã nhận. Số buổi chỉ được cộng sau khi xác nhận.
       </p>
@@ -227,6 +234,9 @@ function Payments({ enrollment }: { enrollment: Enrollment }) {
     ]);
     return { payments, credits: credits.totals, student };
   });
+  const studentName =
+    enrollment.student_display_name ??
+    (result.state === 'ready' ? result.data.student.display_name : '');
   return (
     <>
       <Heading
@@ -234,7 +244,11 @@ function Payments({ enrollment }: { enrollment: Enrollment }) {
         description="Ghi nhận giao dịch và theo dõi số buổi của học viên."
         aside={
           enrollment.status !== 'closed' && (
-            <button className="button primary" onClick={() => setRecord(true)}>
+            <button
+              className="button primary"
+              onClick={() => setRecord(true)}
+              disabled={!studentName}
+            >
               Ghi nhận thanh toán
               <IconArrowRight size={18} aria-hidden="true" />
             </button>
@@ -328,9 +342,10 @@ function Payments({ enrollment }: { enrollment: Enrollment }) {
           }}
         />
       </div>
-      {record && (
+      {record && studentName && (
         <PaymentForm
           enrollment={enrollment}
+          studentName={studentName}
           close={() => setRecord(false)}
           saved={() => {
             setRecord(false);
@@ -344,7 +359,9 @@ function Payments({ enrollment }: { enrollment: Enrollment }) {
         <Modal title="Xác nhận thanh toán" close={() => setConfirm(undefined)} busy={action.busy}>
           <p>
             Giao dịch {formatMoney.format(confirm.amount_vnd)} sẽ cộng {confirm.credit_units} buổi
-            cho học viên.
+            cho <strong>{studentName}</strong> · {enrollment.course_title_snapshot}.
+            <br />
+            Mã hồ sơ {enrollment.id}
           </p>
           <form
             onSubmit={(event) => {

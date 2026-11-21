@@ -112,29 +112,20 @@ export function PracticeSpeakingWorkspace({
   const [localNotice, setLocalNotice] = useState('');
   const [timerMode, setTimerMode] = useState<'idle' | 'prep' | 'speaking'>('idle');
   const [remainingSeconds, setRemainingSeconds] = useState<number>(0);
-  const [isRecognizing, setIsRecognizing] = useState(false);
+  const [isCapturing, setIsCapturing] = useState(false);
   const [attachedAudio, setAttachedAudio] = useState<{
     blob: Blob;
     filename: string;
     url: string;
   } | null>(null);
 
-  const recognitionRef = useRef<{ stop: () => void } | null>(null);
-  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const captureRef = useRef<AbortController | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const submitAction = useAction();
   const completeAction = useAction();
 
   function replaceAttachedAudio(next: { blob: Blob; filename: string } | null) {
-    setAttachedAudio((prev) => {
-      if (prev) URL.revokeObjectURL(prev.url);
-      if (!next) return null;
-      return {
-        blob: next.blob,
-        filename: next.filename,
-        url: URL.createObjectURL(next.blob),
-      };
-    });
+    setAttachedAudio(next ? { ...next, url: URL.createObjectURL(next.blob) } : null);
   }
 
   useEffect(() => {
@@ -143,14 +134,14 @@ export function PracticeSpeakingWorkspace({
     setLocalNotice('');
     setTimerMode('idle');
     setRemainingSeconds(0);
+    setIsCapturing(false);
     replaceAttachedAudio(null);
     if (fileInputRef.current) fileInputRef.current.value = '';
     setViewedAttemptNum(latestAttempt?.attempt_number ?? null);
     return () => {
-      recognitionRef.current?.stop();
-      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
-        mediaRecorderRef.current.stop();
-      }
+      const capture = captureRef.current;
+      captureRef.current = null;
+      capture?.abort();
     };
   }, [session.id]);
 
@@ -214,8 +205,13 @@ export function PracticeSpeakingWorkspace({
     : null;
 
   function startSpeechCapture() {
+    if (captureRef.current && !captureRef.current.signal.aborted) return;
     setLocalNotice('');
-    setInputModality('speech_recognition');
+    const mediaDevices = navigator.mediaDevices;
+    const canRecord =
+      audioMode === 'provider_audio' &&
+      typeof mediaDevices?.getUserMedia === 'function' &&
+      typeof MediaRecorder === 'function';
     const win = window as unknown as Record<string, unknown>;
     const SpeechRecCtor = (win.SpeechRecognition ?? win.webkitSpeechRecognition) as
       | (new () => {
@@ -230,77 +226,116 @@ export function PracticeSpeakingWorkspace({
         })
       | undefined;
 
-    if (!SpeechRecCtor) {
+    if (!SpeechRecCtor && !canRecord) {
       setLocalNotice(
         'Trình duyệt hiện tại không bật Web Speech Recognition. Bạn có thể nhập hoặc dán trực tiếp nội dung lời nói vào ô văn bản bên dưới để AI chấm điểm 3/4 tiêu chí.',
       );
       return;
     }
 
-    try {
-      const rec = new SpeechRecCtor();
-      rec.lang = 'en-US';
-      rec.continuous = true;
-      rec.interimResults = true;
-      rec.onresult = (event) => {
-        const chunks: string[] = [];
-        for (let i = 0; i < event.results.length; i += 1) {
-          const item = event.results[i]?.[0];
-          if (item?.transcript) chunks.push(item.transcript);
+    const capture = new AbortController();
+    captureRef.current = capture;
+    setIsCapturing(true);
+    let recognizing = false;
+    if (SpeechRecCtor)
+      try {
+        const rec = new SpeechRecCtor();
+        rec.lang = 'en-US';
+        rec.continuous = true;
+        rec.interimResults = true;
+        rec.onresult = (event) => {
+          if (capture.signal.aborted) return;
+          const chunks: string[] = [];
+          for (let i = 0; i < event.results.length; i += 1) {
+            const item = event.results[i]?.[0];
+            if (item?.transcript) chunks.push(item.transcript);
+          }
+          if (chunks.length > 0) {
+            setInputModality('speech_recognition');
+            setTranscriptText(chunks.join(' ').trim());
+          }
+        };
+        rec.onend = rec.onerror = () => {
+          recognizing = false;
+          if (!canRecord && !capture.signal.aborted) stopSpeechCapture();
+        };
+        rec.start();
+        recognizing = true;
+        capture.signal.addEventListener(
+          'abort',
+          () => {
+            rec.onresult = rec.onend = rec.onerror = null;
+            if (recognizing) rec.stop();
+          },
+          { once: true },
+        );
+      } catch {
+        if (!canRecord) {
+          stopSpeechCapture();
+          setLocalNotice(
+            'Không thể khởi động micro nhận diện giọng nói. Vui lòng nhập văn bản lời nói vào ô bên dưới.',
+          );
         }
-        if (chunks.length > 0) {
-          setTranscriptText(chunks.join(' ').trim());
-        }
-      };
-      rec.onerror = () => {
-        setIsRecognizing(false);
-      };
-      rec.onend = () => {
-        setIsRecognizing(false);
-      };
-      recognitionRef.current = rec;
-      rec.start();
-      setIsRecognizing(true);
-    } catch {
-      setIsRecognizing(false);
-      setLocalNotice(
-        'Không thể khởi động micro nhận diện giọng nói. Vui lòng nhập văn bản lời nói vào ô bên dưới.',
-      );
-    }
+      }
 
-    if (typeof navigator !== 'undefined' && navigator.mediaDevices?.getUserMedia) {
-      navigator.mediaDevices
+    if (canRecord) {
+      void mediaDevices
         .getUserMedia({ audio: true })
         .then((stream) => {
-          const recorder = new MediaRecorder(stream);
+          const stopTracks = () => stream.getTracks().forEach((track) => track.stop());
+          if (capture.signal.aborted) {
+            stopTracks();
+            return;
+          }
+          let recorder: MediaRecorder;
+          try {
+            recorder = new MediaRecorder(stream);
+          } catch (error) {
+            stopTracks();
+            throw error;
+          }
           const chunks: BlobPart[] = [];
           recorder.ondataavailable = (e) => {
             if (e.data.size > 0) chunks.push(e.data);
           };
           recorder.onstop = () => {
-            stream.getTracks().forEach((t) => t.stop());
-            if (chunks.length > 0) {
+            if (!capture.signal.aborted && captureRef.current === capture) stopSpeechCapture();
+            if (captureRef.current === capture && chunks.length > 0) {
               const mime = recorder.mimeType || 'audio/webm';
               const ext = mime.includes('ogg') ? 'ogg' : mime.includes('mp4') ? 'm4a' : 'webm';
               const blob = new Blob(chunks, { type: mime });
               replaceAttachedAudio({ blob, filename: `speaking-recording.${ext}` });
             }
           };
-          mediaRecorderRef.current = recorder;
+          recorder.onerror = () => {
+            if (captureRef.current === capture) stopSpeechCapture(false);
+          };
+          capture.signal.addEventListener(
+            'abort',
+            () => {
+              try {
+                if (recorder.state !== 'inactive') recorder.stop();
+              } finally {
+                stopTracks();
+              }
+            },
+            { once: true },
+          );
           recorder.start();
         })
         .catch(() => {
-          // Microphone permission optional; typed fallback remains available
+          if (capture.signal.aborted || captureRef.current !== capture) return;
+          stopSpeechCapture(false);
+          setLocalNotice('Không thể thu âm. Bạn có thể nhập lời nói hoặc chọn tệp âm thanh.');
         });
     }
   }
 
-  function stopSpeechCapture() {
-    recognitionRef.current?.stop();
-    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
-      mediaRecorderRef.current.stop();
-    }
-    setIsRecognizing(false);
+  function stopSpeechCapture(keepRecording = true) {
+    const capture = captureRef.current;
+    if (!keepRecording) captureRef.current = null;
+    capture?.abort();
+    setIsCapturing(false);
   }
 
   const canSubmitWithAudio = audioMode === 'provider_audio' && attachedAudio !== null;
@@ -320,7 +355,7 @@ export function PracticeSpeakingWorkspace({
     const trimmed = transcriptText.trim();
     if (!canSubmitAttempt) return;
     if (!canSubmitWithAudio && !trimmed) return;
-    stopSpeechCapture();
+    stopSpeechCapture(false);
     setLocalNotice('');
     void submitAction.run(
       async () => {
@@ -368,7 +403,7 @@ export function PracticeSpeakingWorkspace({
 
   function handleComplete() {
     if (!canComplete) return;
-    stopSpeechCapture();
+    stopSpeechCapture(false);
     setLocalNotice('');
     void completeAction.run(
       async () => {
@@ -506,7 +541,7 @@ export function PracticeSpeakingWorkspace({
           >
             Bấm giờ trình bày ({prompt.speaking_seconds}s)
           </button>
-          {!isRecognizing ? (
+          {!isCapturing ? (
             <button
               type="button"
               className="button secondary"
@@ -521,7 +556,7 @@ export function PracticeSpeakingWorkspace({
             <button
               type="button"
               className="button primary"
-              onClick={stopSpeechCapture}
+              onClick={() => stopSpeechCapture()}
               data-testid="speaking-stop-rec-btn"
             >
               <IconPlayerStop size={18} aria-hidden="true" />
