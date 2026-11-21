@@ -11,6 +11,47 @@ CREATE INDEX ai_practice_sessions_lease_idx
     ON ai_practice_sessions(status, lease_until, created_at)
     WHERE status = 'queued';
 
+-- Pre-flight policy (applied uniformly to all four URL columns):
+-- Abort with per-table violation counts before adding constraints rather than silently mutating
+-- historical records or triggering submission snapshot side effects.
+DO $$
+DECLARE
+    bad_lessons BIGINT;
+    bad_submissions BIGINT;
+    bad_submission_attempts BIGINT;
+    bad_admission_requests BIGINT;
+BEGIN
+    SELECT count(*) INTO bad_lessons
+      FROM lessons
+     WHERE meeting_url IS NOT NULL AND meeting_url !~* '^https://';
+
+    SELECT count(*) INTO bad_submissions
+      FROM submissions
+     WHERE answer_url IS NOT NULL AND answer_url !~* '^https://';
+
+    SELECT count(*) INTO bad_submission_attempts
+      FROM submission_attempts
+     WHERE answer_url IS NOT NULL AND answer_url !~* '^https://';
+
+    SELECT count(*) INTO bad_admission_requests
+      FROM admission_requests
+     WHERE profile_url IS NOT NULL AND profile_url !~* '^https://';
+
+    IF bad_lessons > 0
+       OR bad_submissions > 0
+       OR bad_submission_attempts > 0
+       OR bad_admission_requests > 0 THEN
+        RAISE EXCEPTION
+            'Migration 0027 blocked by non-HTTPS URL rows (lessons.meeting_url=%, submissions.answer_url=%, submission_attempts.answer_url=%, admission_requests.profile_url=%). Remediate violating rows before re-running.',
+            bad_lessons,
+            bad_submissions,
+            bad_submission_attempts,
+            bad_admission_requests
+            USING ERRCODE = '23514';
+    END IF;
+END
+$$;
+
 ALTER TABLE lessons
     ADD CONSTRAINT lessons_meeting_url_https_chk
     CHECK (meeting_url IS NULL OR meeting_url ~* '^https://');

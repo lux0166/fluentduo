@@ -32,8 +32,10 @@ export function postgresConnection(value: string): {
     const sslmode = url.searchParams.get('sslmode') ?? (isLoopback ? 'prefer' : 'verify-full');
     if (!['disable', 'allow', 'prefer', 'require', 'verify-ca', 'verify-full'].includes(sslmode))
       throw new Error('Invalid SSL mode');
-    if (!isLoopback && !['verify-ca', 'verify-full'].includes(sslmode))
-      throw new Error('Remote PostgreSQL backup requires sslmode=verify-ca or verify-full');
+    // Remote backups require verify-full so both libpq (pg_dump/pg_restore) and pg-connection-string
+    // enforce identical CA-chain and hostname verification.
+    if (!isLoopback && sslmode !== 'verify-full')
+      throw new Error('Remote PostgreSQL backup requires sslmode=verify-full');
     const env: NodeJS.ProcessEnv = {};
     for (const name of [
       'PATH',
@@ -51,12 +53,20 @@ export function postgresConnection(value: string): {
     const hasSslRootCertParam = url.searchParams.has('sslrootcert');
     const sslrootcertParam = url.searchParams.get('sslrootcert')?.trim();
     if (hasSslRootCertParam && !sslrootcertParam) throw new Error('Invalid sslrootcert');
-    const resolvedSslRootCert = sslrootcertParam
-      ? resolve(sslrootcertParam)
-      : env.PGSSLROOTCERT?.trim()
-        ? resolve(env.PGSSLROOTCERT.trim())
-        : undefined;
-    if (resolvedSslRootCert) env.PGSSLROOTCERT = resolvedSslRootCert;
+    const rawSslRootCert = sslrootcertParam ?? env.PGSSLROOTCERT?.trim();
+    const usesSystemRootCert = rawSslRootCert === 'system';
+    if (hasSslRootCertParam && usesSystemRootCert && sslmode !== 'verify-full')
+      throw new Error('sslrootcert=system requires sslmode=verify-full');
+    const resolvedSslRootCertFile =
+      rawSslRootCert && !usesSystemRootCert ? resolve(rawSslRootCert) : undefined;
+    if (usesSystemRootCert) {
+      // Preserve PostgreSQL's special `system` trust-store selector for libpq only with verify-full;
+      // omit sslrootcert from effectiveUrl so Node.js TLS uses its trusted CA store instead of readFileSync('system').
+      if (sslmode === 'verify-full') env.PGSSLROOTCERT = 'system';
+      else delete env.PGSSLROOTCERT;
+    } else if (resolvedSslRootCertFile) {
+      env.PGSSLROOTCERT = resolvedSslRootCertFile;
+    }
     Object.assign(env, {
       PGHOST: host,
       PGPORT: url.port || '5432',
@@ -72,10 +82,10 @@ export function postgresConnection(value: string): {
       effectiveUrl.searchParams.set('sslmode', sslmode);
     }
     if (
-      resolvedSslRootCert &&
+      resolvedSslRootCertFile &&
       (hasSslRootCertParam || !isLoopback || ['verify-ca', 'verify-full'].includes(sslmode))
     ) {
-      effectiveUrl.searchParams.set('sslrootcert', resolvedSslRootCert);
+      effectiveUrl.searchParams.set('sslrootcert', resolvedSslRootCertFile);
     }
     return { database, env, connectionString: effectiveUrl.href };
   } catch {
