@@ -26,6 +26,20 @@ export const recentPracticeSkillBreakdownOutput = z
   })
   .strict();
 
+export const recentPracticeSessionItemOutput = z
+  .object({
+    id,
+    skill: z.enum(SKILLS),
+    mode: z.enum(['diagnostic_warmup', 'error_drill', 'skill_practice', 'goal_rehearsal']),
+    difficulty_band: z.enum(['foundation', 'core', 'stretch']),
+    topic_title: z.string(),
+    status: z.enum(['queued', 'ready', 'in_progress', 'completed', 'failed', 'expired']),
+    attempts_count: z.number().int().nonnegative(),
+    latest_band_estimate: z.number().min(0).max(100).nullable(),
+    created_at: instant,
+  })
+  .strict();
+
 export const recentPracticeSummaryOutput = z
   .object({
     total_sessions: z.number().int().nonnegative(),
@@ -34,6 +48,7 @@ export const recentPracticeSummaryOutput = z
     mastered_review_count: z.number().int().nonnegative(),
     skill_breakdown: z.array(recentPracticeSkillBreakdownOutput),
     recurring_error_categories: z.array(z.string()),
+    recent_sessions: z.array(recentPracticeSessionItemOutput).max(5),
   })
   .strict();
 

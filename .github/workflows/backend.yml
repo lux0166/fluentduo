@@ -3,6 +3,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 concurrency:
   group: backend-${{ github.ref }}
   cancel-in-progress: true
@@ -94,9 +95,10 @@ jobs:
         run: docker build -f apps/api/Dockerfile -t fluentduo-api .
       - name: Verify web workspace omitted from production image
         run: docker run --rm fluentduo-api sh -c 'test ! -e node_modules/react && test ! -e node_modules/react-dom'
-      - name: Smoke test API container health
+      - name: Smoke test API container health, fail-closed readiness, CSRF, and auth
         run: |
           trap 'docker logs api-smoke || true; docker rm -f api-smoke || true' EXIT
+          # Phase 1: Verify container starts healthy on /health/live and fails closed (503) on /health/ready before migrations
           docker run -d --name api-smoke --init --network host \
             -e NODE_ENV=production \
             -e TRUST_PROXY_HOPS=0 \
@@ -108,13 +110,93 @@ jobs:
             -e BILLING_WEBHOOK_PROVIDER=vietqr_sepay \
             -e BILLING_WEBHOOK_SECRET=ephemeral-ci-fixture-webhook-secret-do-not-use-prod \
             fluentduo-api
+          live_ok=0
           for i in $(seq 1 30); do
             code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/health/live || true)
             if [ "$code" = "200" ]; then
-              echo "Health check passed on attempt $i"
-              exit 0
+              echo "Unmigrated /health/live passed on attempt $i"
+              live_ok=1
+              break
             fi
             sleep 1
           done
-          echo "API container failed to become healthy within 30s"
-          exit 1
+          if [ "$live_ok" != "1" ]; then
+            echo "API container failed to become healthy within 30s"
+            exit 1
+          fi
+          ready_code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/health/ready || true)
+          if [ "$ready_code" != "503" ]; then
+            echo "Expected /health/ready to fail closed with 503 on unmigrated DB, got $ready_code"
+            exit 1
+          fi
+          docker rm -f api-smoke
+
+          # Phase 2: Provision least-privilege runtime role and apply all migrations cleanly
+          docker run --rm --network host \
+            -v "$PWD/database/migrations:/migrations:ro" \
+            -e PGPASSWORD=ci-fixture-only \
+            postgres:17.11 sh -eu -c '
+              psql -h 127.0.0.1 -p 5432 -U postgres -d fluentduo_test -v ON_ERROR_STOP=1 \
+                -c "CREATE ROLE app_reader NOLOGIN;" \
+                -c "CREATE ROLE app_writer NOLOGIN;" \
+                -c "CREATE ROLE app_smoke_runtime LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD '\''ci-smoke-runtime-only'\'';" \
+                -c "GRANT app_reader, app_writer TO app_smoke_runtime;" \
+                -c "REVOKE ALL ON DATABASE fluentduo_test FROM PUBLIC;" \
+                -c "GRANT CONNECT ON DATABASE fluentduo_test TO app_smoke_runtime;"
+              for f in $(ls /migrations/[0-9][0-9][0-9][0-9]_*.sql | sort); do
+                psql -h 127.0.0.1 -p 5432 -U postgres -d fluentduo_test -v ON_ERROR_STOP=1 --single-transaction -f "$f" >/dev/null
+              done
+            '
+
+          # Phase 3: Boot container with least-privilege runtime DB role and verify readiness, CSRF, and 401 auth gates
+          docker run -d --name api-smoke --init --network host \
+            -e NODE_ENV=production \
+            -e TRUST_PROXY_HOPS=0 \
+            -e PORT=3000 \
+            -e APP_HOST=0.0.0.0 \
+            -e APP_ORIGIN=https://localhost:8443 \
+            -e DATABASE_URL=postgresql://app_smoke_runtime:ci-smoke-runtime-only@127.0.0.1:5432/fluentduo_test \
+            -e CSRF_SECRET=ephemeral-ci-fixture-signing-key-do-not-use-in-production \
+            -e BILLING_WEBHOOK_PROVIDER=vietqr_sepay \
+            -e BILLING_WEBHOOK_SECRET=ephemeral-ci-fixture-webhook-secret-do-not-use-prod \
+            fluentduo-api
+          live_ok=0
+          for i in $(seq 1 30); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/health/live || true)
+            if [ "$code" = "200" ]; then
+              echo "Migrated /health/live passed on attempt $i"
+              live_ok=1
+              break
+            fi
+            sleep 1
+          done
+          if [ "$live_ok" != "1" ]; then
+            echo "Migrated API container failed to become healthy within 30s"
+            exit 1
+          fi
+          ready_body=$(curl -fsS http://127.0.0.1:3000/health/ready)
+          echo "$ready_body" | grep -q '"status":"ok"' || {
+            echo "Expected /health/ready to return ok after migrations, got: $ready_body"
+            exit 1
+          }
+          csrf_body=$(curl -fsS http://127.0.0.1:3000/api/v1/auth/csrf)
+          echo "$csrf_body" | grep -q '"csrf_token"' || {
+            echo "Expected /api/v1/auth/csrf to return csrf_token"
+            exit 1
+          }
+          unauth_code=$(curl -s -o /dev/null -w '%{http_code}' 'http://127.0.0.1:3000/api/v1/ai-practice/recommendations?enrollment_id=00000000-0000-4000-8000-000000000000' || true)
+          if [ "$unauth_code" != "401" ]; then
+            echo "Expected unauthenticated /ai-practice/recommendations to return 401, got $unauth_code"
+            exit 1
+          fi
+          audio_unauth_code=$(curl -s -o /dev/null -w '%{http_code}' 'http://127.0.0.1:3000/api/v1/ai-practice/sessions/00000000-0000-4000-8000-000000000000/audio' || true)
+          if [ "$audio_unauth_code" != "401" ]; then
+            echo "Expected unauthenticated /ai-practice/sessions/:id/audio to return 401, got $audio_unauth_code"
+            exit 1
+          fi
+          post_unauth_code=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{}' 'http://127.0.0.1:3000/api/v1/ai-practice/sessions' || true)
+          if [ "$post_unauth_code" != "401" ]; then
+            echo "Expected unauthenticated POST /ai-practice/sessions to return 401, got $post_unauth_code"
+            exit 1
+          fi
+          echo "Container fail-closed readiness, migrated readiness, CSRF, and auth smoke checks passed"

@@ -7,6 +7,17 @@ export type AggregationRule = 'direct_skill' | 'mean_integer' | 'mean_half_band'
 export type ReviewStatus = 'legacy' | 'pending_specialist_review' | 'approved';
 export type AttainmentLevel = 'needs_practice' | 'with_support' | 'independent';
 export type RequiredAttainment = 'with_support' | 'independent';
+export type CefrLevel = 'Pre-A1' | 'A1' | 'A2' | 'B1' | 'B2' | 'C1' | 'C2';
+
+export const CEFR_LEVELS: readonly CefrLevel[] = [
+  'Pre-A1',
+  'A1',
+  'A2',
+  'B1',
+  'B2',
+  'C1',
+  'C2',
+] as const;
 
 export interface RubricCriterion {
   id: string;
@@ -145,6 +156,105 @@ export function computeSkillDelta(initial: number, final: number, rule: Aggregat
   if (rule === 'mean_integer') return Math.round(final - initial);
   if (rule === 'mean_half_band') return Math.round((final - initial) * 2) / 2;
   return Math.round((final - initial) * 100) / 100;
+}
+
+/**
+ * Official IELTS Overall Band rounding:
+ * average of 4 skills rounded to the nearest 0.5 (.25 -> .5, .75 -> next whole band).
+ * Uses integer hundredths math to eliminate floating-point drift.
+ */
+export function computeIeltsOverallBand(
+  scores: readonly { skill: Skill; score: number }[],
+): number | null {
+  const bySkill = new Map<Skill, number>();
+  for (const item of scores) {
+    bySkill.set(item.skill, item.score);
+  }
+  if (SKILLS.some((skill) => !bySkill.has(skill))) {
+    return null;
+  }
+  let sumH = 0;
+  for (const skill of SKILLS) {
+    const score = bySkill.get(skill);
+    if (score === undefined) return null;
+    const h = toHundredths(score);
+    if (h === null || h < 0 || h > 900) return null;
+    sumH += h;
+  }
+  const avgH = sumH / 4;
+  return Math.min(9, Math.max(0, Math.floor((avgH + 25) / 50) * 0.5));
+}
+
+/**
+ * Official Cambridge English / IELTS to CEFR alignment scale.
+ */
+export function mapIeltsBandToCefr(overallBand: number): CefrLevel {
+  if (overallBand >= 8.5) return 'C2';
+  if (overallBand >= 7.0) return 'C1';
+  if (overallBand >= 5.5) return 'B2';
+  if (overallBand >= 4.0) return 'B1';
+  if (overallBand >= 3.0) return 'A2';
+  if (overallBand >= 2.0) return 'A1';
+  return 'Pre-A1';
+}
+
+/**
+ * Reference CEFR alignment for 0–100 General Communication / internal percentage scale.
+ */
+export function mapGeneralScoreToCefr(score100: number): CefrLevel {
+  if (score100 >= 90) return 'C2';
+  if (score100 >= 80) return 'C1';
+  if (score100 >= 65) return 'B2';
+  if (score100 >= 50) return 'B1';
+  if (score100 >= 35) return 'A2';
+  if (score100 >= 20) return 'A1';
+  return 'Pre-A1';
+}
+
+/**
+ * Official IELTS Writing composite band: Task 1 carries 1/3 weight and Task 2 carries 2/3 weight,
+ * rounded to the nearest 0.5 band (.25 -> .5, .75 -> next whole band).
+ */
+export function computeWeightedIeltsWritingBand(task1Band: number, task2Band: number): number {
+  const ieltsScale = { scale_min: 0, scale_max: 9, step: 0.5 };
+  assertRubricScore(task1Band, ieltsScale);
+  assertRubricScore(task2Band, ieltsScale);
+  const t1H = toHundredths(task1Band);
+  const t2H = toHundredths(task2Band);
+  if (t1H === null || t2H === null) {
+    throw new AppError(422, 'INVALID_RUBRIC_SCORE');
+  }
+  const weightedH = (t1H + 2 * t2H) / 3;
+  return Math.min(9, Math.max(0, Math.floor((weightedH + 25) / 50) * 0.5));
+}
+
+export function computeAssessmentOverallSummary(
+  rubric: Pick<RubricMetadata, 'program' | 'aggregation_rule' | 'scale_min' | 'scale_max'>,
+  scores: readonly { skill: Skill; score: number }[],
+): { overall_score: number; cefr_level: CefrLevel } | null {
+  const bySkill = new Map<Skill, number>();
+  for (const item of scores) {
+    bySkill.set(item.skill, item.score);
+  }
+  if (SKILLS.some((skill) => !bySkill.has(skill))) {
+    return null;
+  }
+  if (rubric.program === 'ielts_academic') {
+    const overallBand = computeIeltsOverallBand(scores);
+    if (overallBand === null) return null;
+    return {
+      overall_score: overallBand,
+      cefr_level: mapIeltsBandToCefr(overallBand),
+    };
+  }
+  const fourScores = SKILLS.map((skill) => ({ score: bySkill.get(skill) ?? 0 }));
+  const overall = aggregateCriterionScores(fourScores, rubric.aggregation_rule);
+  const span = rubric.scale_max - rubric.scale_min;
+  const normalized100 = span > 0 ? ((overall - rubric.scale_min) / span) * 100 : overall;
+  return {
+    overall_score: overall,
+    cefr_level: mapGeneralScoreToCefr(normalized100),
+  };
 }
 
 export function prepareAssessmentScores(

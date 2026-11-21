@@ -6,9 +6,13 @@ import { AssessmentResult } from './competency-profile';
 import { errorCode } from './copy';
 import {
   aggregateCriterionScoresClient,
+  computeAssessmentOverallSummaryClient,
+  computeWeightedIeltsWritingBandClient,
   FALLBACK_RUBRICS,
+  formatNumberVi,
   formatScaleSubtitle,
   formatScoreWithUnit,
+  parseScoreText,
   resolveRubricMetadata,
   scoreValidationMessage,
   taskCodesForSkill,
@@ -99,6 +103,8 @@ export function AssessmentEditor({
   }>();
   const [matches, setMatches] = useState<Assessment[]>([]);
   const [message, setMessage] = useState('');
+  const [task1RefInput, setTask1RefInput] = useState('');
+  const [task2RefInput, setTask2RefInput] = useState('');
   const action = useAction();
   const formFocus = useFormFocusVisibility();
   const title = correction ? 'Điều chỉnh kết quả' : initial ? 'Sửa bản nháp' : 'Thêm đánh giá';
@@ -647,6 +653,109 @@ export function AssessmentEditor({
             </fieldset>
           );
         })}
+        {(() => {
+          const previewScores: { skill: Skill; score: number }[] = [];
+          for (const skill of assessmentSkills) {
+            if (isAnalytic && rubricDefinition) {
+              const taskCode = resolvedTaskFor(skill);
+              const taskCriteria = rubricDefinition.criteria.filter(
+                (item) => item.skill === skill && item.task_code === taskCode,
+              );
+              const nums: number[] = [];
+              for (const criterion of taskCriteria) {
+                const raw = values.criteria[criterion.id]?.score ?? '';
+                const checked = raw.trim() ? validateScoreText(raw, rubricMeta) : { value: null };
+                if (checked.value !== null) nums.push(checked.value);
+              }
+              if (taskCriteria.length > 0 && nums.length === taskCriteria.length) {
+                const agg = aggregateCriterionScoresClient(nums, rubricMeta.aggregation_rule);
+                if (agg !== null) previewScores.push({ skill, score: agg });
+              }
+            } else {
+              const raw = values.scores[skill].score;
+              const checked = raw.trim() ? validateScoreText(raw, rubricMeta) : { value: null };
+              if (checked.value !== null) previewScores.push({ skill, score: checked.value });
+            }
+          }
+          const previewOverall = computeAssessmentOverallSummaryClient(rubricMeta, previewScores);
+          const t1Num = parseScoreText(task1RefInput);
+          const t2Num = parseScoreText(task2RefInput);
+          const weightedWriting =
+            t1Num !== null && t2Num !== null
+              ? computeWeightedIeltsWritingBandClient(t1Num, t2Num)
+              : null;
+          return (
+            <>
+              {previewOverall && (
+                <div
+                  className="rubric-computed-score"
+                  data-testid="assessment-editor-overall-preview"
+                  style={{ marginBottom: '1rem' }}
+                >
+                  <span>
+                    {rubricMeta.program === 'ielts_academic'
+                      ? 'Dự kiến Overall Band (4 kỹ năng)'
+                      : 'Dự kiến trung bình 4 kỹ năng'}
+                  </span>
+                  <span>
+                    {formatScoreWithUnit(previewOverall.overall_score, rubricMeta)} · CEFR{' '}
+                    {previewOverall.cefr_level}
+                  </span>
+                </div>
+              )}
+              {rubricMeta.program === 'ielts_academic' && (
+                <details
+                  className="panel"
+                  style={{ marginBottom: '1rem' }}
+                  data-testid="ielts-writing-weighted-helper"
+                >
+                  <summary>
+                    Công cụ quy đổi tham khảo IELTS Writing (Task 1 × 1/3 + Task 2 × 2/3)
+                  </summary>
+                  <p className="muted" style={{ marginTop: '0.5rem' }}>
+                    Mỗi lần đánh giá lưu 1 dạng bài Viết (Task 1 hoặc Task 2) theo tiêu chí chi
+                    tiết. Giáo viên có thể nhập band hai bài để quy đổi điểm tổng Writing chuẩn
+                    IELTS ghi vào nhận xét.
+                  </p>
+                  <div
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))',
+                      gap: '0.75rem',
+                    }}
+                  >
+                    <Field id="ielts-ref-task1" label="Band Task 1 (1/3)">
+                      <input
+                        id="ielts-ref-task1"
+                        inputMode="decimal"
+                        maxLength={4}
+                        placeholder="6.0"
+                        value={task1RefInput}
+                        onChange={(e) => setTask1RefInput(e.target.value)}
+                      />
+                    </Field>
+                    <Field id="ielts-ref-task2" label="Band Task 2 (2/3)">
+                      <input
+                        id="ielts-ref-task2"
+                        inputMode="decimal"
+                        maxLength={4}
+                        placeholder="7.0"
+                        value={task2RefInput}
+                        onChange={(e) => setTask2RefInput(e.target.value)}
+                      />
+                    </Field>
+                  </div>
+                  {weightedWriting !== null && (
+                    <p style={{ marginTop: '0.5rem', marginBottom: 0 }}>
+                      <strong>Band Writing tổng hợp (chuẩn IELTS):</strong> Band{' '}
+                      {formatNumberVi(weightedWriting)}/9
+                    </p>
+                  )}
+                </details>
+              )}
+            </>
+          );
+        })()}
         <Field id="assessment-comment" label="Nhận xét chung" error={errors.comment}>
           <textarea
             id="assessment-comment"

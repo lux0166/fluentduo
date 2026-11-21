@@ -157,7 +157,7 @@ const errors: Record<string, string> = {
   AUDIO_MODE_DISABLED:
     'Máy chủ hiện đang ở chế độ âm thanh trình duyệt (AI_AUDIO_MODE=browser_only).',
   INVALID_AUDIO_FORMAT:
-    'Định dạng tệp âm thanh không hợp lệ hoặc tệp bị lỗi. Vui lòng chọn tệp WAV, WebM, OGG, MP3 hoặc MP4 hợp lệ.',
+    'Định dạng tệp âm thanh không hợp lệ, không được máy chủ AI hiện tại hỗ trợ, hoặc tệp bị lỗi. Vui lòng chọn tệp WAV/MP3 hoặc đúng định dạng hiển thị trên màn hình.',
   AUDIO_SILENT:
     'Bản thu âm không có tín hiệu âm thanh (im lặng). Vui lòng kiểm tra micro và thu lại.',
   AUDIO_DURATION_EXCEEDED: 'Thời lượng bản thu âm vượt quá giới hạn cho phép (tối đa 180 giây).',

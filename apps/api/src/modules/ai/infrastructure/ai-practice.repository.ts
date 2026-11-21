@@ -20,6 +20,7 @@ import type {
 } from '../ai-practice.dto';
 import { scrubSensitiveText } from '../domain/context-sanitizer';
 import {
+  buildObjectiveAttemptErrorsForReviewCards,
   deterministicAttemptErrorSourceId,
   deterministicReviewCardId,
 } from '../domain/practice-policy';
@@ -458,9 +459,20 @@ export class AiPracticeRepository {
       await sql.query<{
         attempt_id: string;
         skill: Skill;
+        session_status: PracticeSessionStatus;
+        session_attempt_rank: number;
+        prompt_payload: unknown;
         ai_feedback_payload: PracticeFeedbackPayload | null;
       }>(
-        `SELECT a.id AS attempt_id,s.skill,a.ai_feedback_payload
+        `SELECT a.id AS attempt_id,
+                s.skill,
+                s.status AS session_status,
+                ROW_NUMBER() OVER (
+                  PARTITION BY a.session_id
+                  ORDER BY a.attempt_number DESC, a.id DESC
+                )::int AS session_attempt_rank,
+                s.prompt_payload,
+                a.ai_feedback_payload
          FROM ai_practice_attempts a
          JOIN ai_practice_sessions s ON s.id=a.session_id
          WHERE s.enrollment_id=$1 AND s.student_id=$2 AND a.status='succeeded' AND a.ai_feedback_payload IS NOT NULL
@@ -476,6 +488,28 @@ export class AiPracticeRepository {
       if (fb.kind === 'writing_feedback' || fb.kind === 'speaking_feedback') {
         for (let i = 0; i < fb.errors.length; i++) {
           const err = fb.errors[i];
+          if (!err) continue;
+          batch.push({
+            enrollment_id: enrollmentId,
+            student_id: studentId,
+            source_type: 'ai_practice_error',
+            source_id: deterministicAttemptErrorSourceId(att.attempt_id, i),
+            skill: att.skill,
+            category: err.category,
+            prompt_front: `Khắc phục lỗi tự luyện: "${err.quote}"`,
+            answer_back: `${err.correction} — ${err.explanation}`,
+            example_sentence: err.correction,
+            now,
+          });
+        }
+      } else if (
+        (fb.kind === 'reading_feedback' || fb.kind === 'listening_feedback') &&
+        att.session_status === 'completed' &&
+        att.session_attempt_rank === 1
+      ) {
+        const objectiveErrors = buildObjectiveAttemptErrorsForReviewCards(att.prompt_payload, fb);
+        for (let i = 0; i < objectiveErrors.length; i++) {
+          const err = objectiveErrors[i];
           if (!err) continue;
           batch.push({
             enrollment_id: enrollmentId,
@@ -783,6 +817,69 @@ export class AiPracticeRepository {
     };
   }
 
+  async findRecentPracticeSkillScores(
+    sql: SqlClient,
+    enrollmentId: string,
+    studentId: string,
+  ): Promise<
+    Array<{
+      skill: Skill;
+      score: number;
+      scale_min: number;
+      scale_max: number;
+      unit_label: string;
+    }>
+  > {
+    return (
+      await sql.query<{
+        skill: Skill;
+        score: number;
+        scale_min: number;
+        scale_max: number;
+        unit_label: string;
+      }>(
+        `SELECT DISTINCT ON (s.skill)
+           s.skill,
+           a.overall_band_estimate::float8 AS score,
+           d.scale_min::float8 AS scale_min,
+           d.scale_max::float8 AS scale_max,
+           d.unit_label
+         FROM ai_practice_attempts a
+         JOIN ai_practice_sessions s ON s.id=a.session_id
+         JOIN rubric_definitions d ON d.version=COALESCE(a.rubric_version, s.rubric_version)
+         WHERE s.enrollment_id=$1
+           AND s.student_id=$2
+           AND a.status='succeeded'
+           AND a.overall_band_estimate IS NOT NULL
+         ORDER BY s.skill, a.completed_at DESC NULLS LAST, a.created_at DESC, a.attempt_number DESC, a.id DESC`,
+        [enrollmentId, studentId],
+      )
+    ).rows;
+  }
+
+  async expireStaleSessions(sql: SqlClient, now: Date): Promise<number> {
+    const expired = await sql.query<{ id: string }>(
+      `UPDATE ai_practice_sessions
+       SET status='expired',version=version+1
+       WHERE status IN ('ready','in_progress')
+         AND expires_at IS NOT NULL
+         AND expires_at <= $1
+       RETURNING id`,
+      [now],
+    );
+    await sql.query(
+      `DELETE FROM ai_practice_listening_audio la
+       USING ai_practice_sessions s
+       WHERE la.session_id=s.id
+         AND (
+           s.status='expired'
+           OR (s.expires_at IS NOT NULL AND s.expires_at <= $1 AND s.status <> 'completed')
+         )`,
+      [now],
+    );
+    return expired.rowCount ?? 0;
+  }
+
   async findRubricMetadata(sql: SqlClient, version: string): Promise<RubricMetadata | null> {
     return (
       (
@@ -1004,10 +1101,12 @@ export class AiPracticeRepository {
       enrollment_id?: string | undefined;
       skill?: Skill | undefined;
       status?: PracticeSessionStatus | undefined;
+      as_of?: Date | undefined;
     },
     limit: number,
     before: { id: string; created_at: string } | null,
   ): Promise<PracticeSessionRow[]> {
+    const asOfIso = (filter.as_of ?? new Date()).toISOString();
     return (
       await sql.query<PracticeSessionRow>(
         `SELECT ${SESSION_COLUMNS}
@@ -1015,7 +1114,17 @@ export class AiPracticeRepository {
          WHERE s.student_id=$1
            AND ($2::uuid IS NULL OR s.enrollment_id=$2)
            AND ($3::text IS NULL OR s.skill=$3)
-           AND ($4::text IS NULL OR s.status=$4)
+           AND (
+             $4::text IS NULL OR (
+               CASE
+                 WHEN s.status IN ('ready','in_progress')
+                   AND s.expires_at IS NOT NULL
+                   AND s.expires_at <= $8::timestamptz
+                 THEN 'expired'
+                 ELSE s.status
+               END
+             ) = $4
+           )
            AND ($5::timestamptz IS NULL OR (s.created_at,s.id)<($5::timestamptz,$6::uuid))
          ORDER BY s.created_at DESC,s.id DESC
          LIMIT $7`,
@@ -1027,6 +1136,7 @@ export class AiPracticeRepository {
           before?.created_at ?? null,
           before?.id ?? null,
           limit,
+          asOfIso,
         ],
       )
     ).rows;

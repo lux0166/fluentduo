@@ -7,6 +7,7 @@ export type RubricProgram = 'legacy_internal' | 'general_communication' | 'ielts
 export type AggregationRule = 'direct_skill' | 'mean_integer' | 'mean_half_band';
 export type ReviewStatus = 'legacy' | 'pending_specialist_review' | 'approved';
 export type RequiredAttainment = 'with_support' | 'independent';
+export type CefrLevel = 'Pre-A1' | 'A1' | 'A2' | 'B1' | 'B2' | 'C1' | 'C2';
 
 export interface RubricCriterion {
   id: string;
@@ -63,6 +64,8 @@ export type BaseAssessment = Output<'/api/v1/assessments/{id}'>;
 export type AssessmentWithRubric = BaseAssessment & {
   criterion_scores?: CriterionScore[];
   rubric?: RubricMetadata;
+  overall_score?: number | null;
+  cefr_level?: CefrLevel | null;
 };
 
 export type PlanWithRequirement = Omit<Plan, 'items'> & {
@@ -404,4 +407,86 @@ export function hasCompleteCriteriaForAssessment(
     }
   }
   return true;
+}
+
+const ALL_RUBRIC_SKILLS: readonly RubricSkill[] = ['listening', 'speaking', 'reading', 'writing'];
+
+export function computeIeltsOverallBandClient(
+  scores: readonly { skill: RubricSkill; score: number }[],
+): number | null {
+  const bySkill = new Map<RubricSkill, number>();
+  for (const item of scores) {
+    bySkill.set(item.skill, item.score);
+  }
+  if (ALL_RUBRIC_SKILLS.some((skill) => !bySkill.has(skill))) return null;
+  let sumH = 0;
+  for (const skill of ALL_RUBRIC_SKILLS) {
+    const score = bySkill.get(skill);
+    if (score === undefined) return null;
+    const h = toHundredths(score);
+    if (h === null || h < 0 || h > 900) return null;
+    sumH += h;
+  }
+  const avgH = sumH / 4;
+  return Math.min(9, Math.max(0, Math.floor((avgH + 25) / 50) * 0.5));
+}
+
+export function mapIeltsBandToCefrClient(overallBand: number): CefrLevel {
+  if (overallBand >= 8.5) return 'C2';
+  if (overallBand >= 7.0) return 'C1';
+  if (overallBand >= 5.5) return 'B2';
+  if (overallBand >= 4.0) return 'B1';
+  if (overallBand >= 3.0) return 'A2';
+  if (overallBand >= 2.0) return 'A1';
+  return 'Pre-A1';
+}
+
+export function mapGeneralScoreToCefrClient(score100: number): CefrLevel {
+  if (score100 >= 90) return 'C2';
+  if (score100 >= 80) return 'C1';
+  if (score100 >= 65) return 'B2';
+  if (score100 >= 50) return 'B1';
+  if (score100 >= 35) return 'A2';
+  if (score100 >= 20) return 'A1';
+  return 'Pre-A1';
+}
+
+export function computeWeightedIeltsWritingBandClient(
+  task1Band: number,
+  task2Band: number,
+): number | null {
+  const ieltsScale = { scale_min: 0, scale_max: 9, step: 0.5 };
+  if (
+    !isScoreInRubricScale(task1Band, ieltsScale) ||
+    !isScoreInRubricScale(task2Band, ieltsScale)
+  ) {
+    return null;
+  }
+  const t1H = toHundredths(task1Band);
+  const t2H = toHundredths(task2Band);
+  if (t1H === null || t2H === null) return null;
+  const weightedH = (t1H + 2 * t2H) / 3;
+  return Math.min(9, Math.max(0, Math.floor((weightedH + 25) / 50) * 0.5));
+}
+
+export function computeAssessmentOverallSummaryClient(
+  rubric: Pick<RubricMetadata, 'program' | 'aggregation_rule' | 'scale_min' | 'scale_max'>,
+  scores: readonly { skill: RubricSkill; score: number }[],
+): { overall_score: number; cefr_level: CefrLevel } | null {
+  const bySkill = new Map<RubricSkill, number>();
+  for (const item of scores) {
+    bySkill.set(item.skill, item.score);
+  }
+  if (ALL_RUBRIC_SKILLS.some((skill) => !bySkill.has(skill))) return null;
+  if (rubric.program === 'ielts_academic') {
+    const overallBand = computeIeltsOverallBandClient(scores);
+    if (overallBand === null) return null;
+    return { overall_score: overallBand, cefr_level: mapIeltsBandToCefrClient(overallBand) };
+  }
+  const vals = ALL_RUBRIC_SKILLS.map((skill) => bySkill.get(skill) ?? 0);
+  const overall = aggregateCriterionScoresClient(vals, rubric.aggregation_rule);
+  if (overall === null) return null;
+  const span = rubric.scale_max - rubric.scale_min;
+  const normalized100 = span > 0 ? ((overall - rubric.scale_min) / span) * 100 : overall;
+  return { overall_score: overall, cefr_level: mapGeneralScoreToCefrClient(normalized100) };
 }

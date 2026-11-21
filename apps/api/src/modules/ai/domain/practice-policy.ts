@@ -31,6 +31,7 @@ import {
   snapToStep,
 } from '../infrastructure/ai-provider';
 import type {
+  AudioMode,
   DifficultyBand,
   ListeningFeedbackPayload,
   ListeningPromptStored,
@@ -312,6 +313,13 @@ export interface WeakestSkillInput {
   }>;
   incompletePlanSkills: Array<{ skill: Skill; objective: string }>;
   lessonErrorCountBySkill: Partial<Record<Skill, number>>;
+  recentPracticeScores?: Array<{
+    skill: Skill;
+    score: number;
+    scale_min: number;
+    scale_max: number;
+    unit_label: string;
+  }>;
 }
 
 const SKILL_NAMES_VI: Record<Skill, string> = {
@@ -328,6 +336,9 @@ export function computeWeakestSkills(input: WeakestSkillInput): PracticeWeakestS
   }
 
   const scoreMap = new Map(input.latestAssessmentScores.map((row) => [row.skill, row]));
+  const practiceScoreMap = new Map(
+    (input.recentPracticeScores ?? []).map((row) => [row.skill, row]),
+  );
   const incompleteCounts = new Map<Skill, number>();
   for (const item of input.incompletePlanSkills) {
     incompleteCounts.set(item.skill, (incompleteCounts.get(item.skill) ?? 0) + 1);
@@ -337,10 +348,11 @@ export function computeWeakestSkills(input: WeakestSkillInput): PracticeWeakestS
 
   for (const skill of SKILLS) {
     const scoreRow = scoreMap.get(skill);
+    const practiceRow = practiceScoreMap.get(skill);
     const incompleteCount = incompleteCounts.get(skill) ?? 0;
     const errorCount = input.lessonErrorCountBySkill[skill] ?? 0;
 
-    if (!scoreRow && incompleteCount === 0 && errorCount === 0) {
+    if (!scoreRow && !practiceRow && incompleteCount === 0 && errorCount === 0) {
       continue;
     }
 
@@ -351,12 +363,34 @@ export function computeWeakestSkills(input: WeakestSkillInput): PracticeWeakestS
       normalizedScore = Math.round(Math.max(0, Math.min(100, pct)) * 100) / 100;
     }
 
-    const basePriority = normalizedScore !== null ? normalizedScore : 80;
-    const penalty = incompleteCount * 6 + errorCount * 4;
+    let practiceNormalized: number | null = null;
+    if (practiceRow && practiceRow.scale_max > practiceRow.scale_min) {
+      const pct =
+        ((practiceRow.score - practiceRow.scale_min) /
+          (practiceRow.scale_max - practiceRow.scale_min)) *
+        100;
+      practiceNormalized = Math.round(Math.max(0, Math.min(100, pct)) * 100) / 100;
+    }
+
+    const effectiveNormalized = normalizedScore ?? practiceNormalized;
+    const basePriority =
+      normalizedScore !== null
+        ? normalizedScore
+        : practiceNormalized !== null
+          ? practiceNormalized + 5
+          : 80;
+    const lowPracticePenalty =
+      normalizedScore !== null && practiceNormalized !== null && practiceNormalized < 65 ? 3 : 0;
+    const penalty = incompleteCount * 6 + errorCount * 4 + lowPracticePenalty;
     const reasons: string[] = [];
     if (scoreRow && normalizedScore !== null) {
       reasons.push(
         `Điểm đánh giá gần nhất ${scoreRow.score}/${scoreRow.scale_max} ${scoreRow.unit_label}`,
+      );
+    }
+    if (practiceRow && practiceNormalized !== null && (!scoreRow || practiceNormalized < 65)) {
+      reasons.push(
+        `Điểm tự luyện AI gần nhất ${practiceRow.score}/${practiceRow.scale_max} ${practiceRow.unit_label}`,
       );
     }
     if (incompleteCount > 0) {
@@ -366,12 +400,13 @@ export function computeWeakestSkills(input: WeakestSkillInput): PracticeWeakestS
       reasons.push(`${errorCount} lỗi ghi nhận từ buổi học`);
     }
 
+    const displayScoreRow = scoreRow ?? practiceRow ?? null;
     candidates.push({
       skill,
-      normalized_score: normalizedScore,
-      latest_score: scoreRow ? scoreRow.score : null,
-      scale_max: scoreRow ? scoreRow.scale_max : null,
-      unit_label: scoreRow ? scoreRow.unit_label : null,
+      normalized_score: effectiveNormalized,
+      latest_score: displayScoreRow ? displayScoreRow.score : null,
+      scale_max: displayScoreRow ? displayScoreRow.scale_max : null,
+      unit_label: displayScoreRow ? displayScoreRow.unit_label : null,
       rationale: reasons.join(' · ') || `Cần củng cố kỹ năng ${SKILL_NAMES_VI[skill]}`,
       priority: basePriority - penalty,
     });
@@ -526,7 +561,7 @@ export function buildRecommendationsList(input: {
       availability_status: availabilityStatus,
     });
   } else if (!input.latestError) {
-    const writingWeak = input.weakestSkills.some((item) => item.skill === 'writing');
+    const writingWeak = input.weakestSkills.find((item) => item.skill === 'writing') ?? null;
     items.push({
       recommendation_id: 'skill-practice-writing',
       skill: 'writing',
@@ -537,7 +572,8 @@ export function buildRecommendationsList(input: {
           ? 'Luyện viết luận IELTS Task 2 có dẫn chứng'
           : 'Luyện viết phản hồi công việc mạch lạc',
       rationale: writingWeak
-        ? 'Kỹ năng Viết đang cần củng cố theo kết quả đánh giá gần nhất.'
+        ? writingWeak.rationale ||
+          'Kỹ năng Viết đang cần củng cố theo kết quả đánh giá và tự luyện gần nhất.'
         : 'Rèn kỹ năng lập luận và dùng từ nối tự nhiên qua nhiều lần chỉnh sửa.',
       focus_goal_id: null,
       source_lesson_error_id: null,
@@ -676,6 +712,7 @@ export function maskPromptPayloadForLearner(
   rawPayload: unknown,
   sessionStatus: PracticeSessionStatus,
   hasSucceededAttempt: boolean,
+  audioMode: AudioMode = 'browser_only',
 ): PracticePromptPublic | null {
   if (
     sessionStatus === 'queued' ||
@@ -687,7 +724,7 @@ export function maskPromptPayloadForLearner(
     return null;
   }
 
-  const revealReadingAnswerKey = sessionStatus === 'completed' && hasSucceededAttempt;
+  const revealObjectiveAnswerKey = sessionStatus === 'completed' && hasSucceededAttempt;
 
   const reading = readingPromptStoredSchema.safeParse(rawPayload);
   if (reading.success) {
@@ -703,7 +740,7 @@ export function maskPromptPayloadForLearner(
         question_id: question.question_id,
         prompt: question.prompt,
         options: question.options.map((opt) => ({ key: opt.key, text: opt.text })),
-        ...(revealReadingAnswerKey
+        ...(revealObjectiveAnswerKey
           ? {
               correct_option: question.correct_option,
               explanation: question.explanation,
@@ -716,7 +753,8 @@ export function maskPromptPayloadForLearner(
   const listening = listeningPromptStoredSchema.safeParse(rawPayload);
   if (listening.success) {
     const data = listening.data;
-    const revealListeningScriptAndKey = hasSucceededAttempt;
+    const hideSegmentsForServerAudio = audioMode === 'provider_audio' && !revealObjectiveAnswerKey;
+    const speakerLabels = [...new Set(data.segments.map((seg) => seg.speaker_label))];
     return {
       skill: 'listening',
       topic_title: data.topic_title,
@@ -724,16 +762,20 @@ export function maskPromptPayloadForLearner(
       instructions: data.instructions,
       scenario_title: data.scenario_title,
       context_preview: data.context_preview,
-      segments: data.segments.map((seg) => ({
-        speaker_label: seg.speaker_label,
-        text: seg.text,
-      })),
-      ...(revealListeningScriptAndKey ? { audio_script: data.audio_script } : {}),
+      segments: hideSegmentsForServerAudio
+        ? []
+        : data.segments.map((seg) => ({
+            speaker_label: seg.speaker_label,
+            text: seg.text,
+          })),
+      segment_count: data.segments.length,
+      speaker_labels: speakerLabels,
+      ...(revealObjectiveAnswerKey ? { audio_script: data.audio_script } : {}),
       questions: data.questions.map((question) => ({
         question_id: question.question_id,
         prompt: question.prompt,
         options: question.options.map((opt) => ({ key: opt.key, text: opt.text })),
-        ...(revealListeningScriptAndKey
+        ...(revealObjectiveAnswerKey
           ? {
               correct_option: question.correct_option,
               explanation: question.explanation,
@@ -796,6 +838,89 @@ export function computePracticeContextHash(context: PracticeGenerationContext): 
   return createHash('sha256').update(canonicalJson(context)).digest('hex');
 }
 
+const DIFFICULTY_LABELS_VI: Record<DifficultyBand, string> = {
+  foundation: 'Nền tảng',
+  core: 'Trọng tâm',
+  stretch: 'Mở rộng',
+};
+
+/**
+ * Calibrates formative 4-5 question MCQ scores (Reading / Listening) by difficulty_band so that
+ * easy mini-drills scale linearly from scale_min to a difficulty-appropriate ceiling without
+ * inflating foundation/core drills to IELTS Band 9.0 or creating a sharp cliff at 1/N.
+ */
+export function calibrateObjectiveRubricScore(
+  correctCount: number,
+  totalQuestions: number,
+  difficultyBand: DifficultyBand,
+  rubric: Pick<RubricMetadata, 'scale_min' | 'scale_max' | 'step'>,
+): number {
+  if (totalQuestions <= 0 || correctCount <= 0) {
+    return rubric.scale_min;
+  }
+  const accuracy = Math.max(0, Math.min(1, correctCount / totalQuestions));
+
+  if (rubric.scale_min === 0 && rubric.scale_max === 9 && rubric.step === 0.5) {
+    const ceilings: Record<DifficultyBand, number> = {
+      foundation: 6.0,
+      core: 7.5,
+      stretch: 9.0,
+    };
+    const raw = accuracy * ceilings[difficultyBand];
+    return snapToStep(raw, rubric.scale_min, rubric.scale_max, rubric.step);
+  }
+
+  const span = Math.max(0, rubric.scale_max - rubric.scale_min);
+  const ceilingRatios: Record<DifficultyBand, number> = {
+    foundation: 0.75,
+    core: 0.88,
+    stretch: 1.0,
+  };
+  const raw = rubric.scale_min + accuracy * ceilingRatios[difficultyBand] * span;
+  return snapToStep(raw, rubric.scale_min, rubric.scale_max, rubric.step);
+}
+
+export function buildObjectiveAttemptErrorsForReviewCards(
+  rawPromptPayload: unknown,
+  feedback: ReadingFeedbackPayload | ListeningFeedbackPayload,
+): Array<{
+  category: PracticeErrorCategory;
+  quote: string;
+  correction: string;
+  explanation: string;
+}> {
+  const parsed =
+    feedback.kind === 'reading_feedback'
+      ? readingPromptStoredSchema.safeParse(rawPromptPayload)
+      : listeningPromptStoredSchema.safeParse(rawPromptPayload);
+  if (!parsed.success) return [];
+
+  const questionById = new Map(parsed.data.questions.map((q) => [q.question_id, q]));
+  const errors: Array<{
+    category: PracticeErrorCategory;
+    quote: string;
+    correction: string;
+    explanation: string;
+  }> = [];
+
+  for (const res of feedback.question_results) {
+    if (res.is_correct) continue;
+    const question = questionById.get(res.question_id);
+    if (!question) continue;
+    const correctOption = question.options.find((opt) => opt.key === question.correct_option);
+    const correctText = correctOption
+      ? `${correctOption.key}. ${correctOption.text}`
+      : question.correct_option;
+    errors.push({
+      category: 'comprehension',
+      quote: question.prompt.slice(0, 500),
+      correction: correctText.slice(0, 500),
+      explanation: question.explanation.slice(0, 1000),
+    });
+  }
+  return errors;
+}
+
 export function scoreReadingAttempt(input: {
   rawPromptPayload: unknown;
   answers: ReadonlyArray<{ question_id: string; selected_option: 'A' | 'B' | 'C' | 'D' }>;
@@ -804,6 +929,7 @@ export function scoreReadingAttempt(input: {
     'scale_min' | 'scale_max' | 'step' | 'unit_label' | 'aggregation_rule'
   >;
   previousRubricScore: number | null;
+  previousAttemptCounts?: { correctCount: number; totalQuestions: number } | null | undefined;
   isFinalAttempt: boolean;
 }): {
   feedback: ReadingFeedbackPayload;
@@ -826,6 +952,16 @@ export function scoreReadingAttempt(input: {
   }
 
   let correctCount = 0;
+  for (const question of prompt.questions) {
+    const selected = answerByQuestion.get(question.question_id);
+    if (!selected) {
+      throw new AppError(422, 'VALIDATION_FAILED');
+    }
+    if (selected === question.correct_option) correctCount += 1;
+  }
+
+  const totalQuestions = prompt.questions.length;
+  const revealAllKeys = input.isFinalAttempt || correctCount === totalQuestions;
   const questionResults: ReadingFeedbackPayload['question_results'] = [];
 
   for (const question of prompt.questions) {
@@ -834,37 +970,50 @@ export function scoreReadingAttempt(input: {
       throw new AppError(422, 'VALIDATION_FAILED');
     }
     const isCorrect = selected === question.correct_option;
-    if (isCorrect) correctCount += 1;
     questionResults.push({
       question_id: question.question_id,
       selected_option: selected,
       is_correct: isCorrect,
-      explanation: question.explanation,
-      correct_option: isCorrect || input.isFinalAttempt ? question.correct_option : null,
+      explanation:
+        isCorrect || revealAllKeys
+          ? question.explanation
+          : 'Chưa chính xác. Hãy đọc kỹ lại đoạn văn và thử chọn lại, hoặc hoàn thành phiên để mở khóa đáp án và giải thích chi tiết.',
+      correct_option: isCorrect || revealAllKeys ? question.correct_option : null,
     });
   }
 
-  const totalQuestions = prompt.questions.length;
   const scorePercent = Math.round((correctCount / totalQuestions) * 10000) / 100;
-  const rawRubricScore =
-    input.rubric.scale_min +
-    (correctCount / totalQuestions) * (input.rubric.scale_max - input.rubric.scale_min);
-  const rubricScore = snapToStep(
-    rawRubricScore,
-    input.rubric.scale_min,
-    input.rubric.scale_max,
-    input.rubric.step,
+  const rubricScore = calibrateObjectiveRubricScore(
+    correctCount,
+    totalQuestions,
+    prompt.difficulty_band,
+    input.rubric,
   );
 
+  const comparablePreviousScore =
+    input.previousAttemptCounts !== undefined
+      ? input.previousAttemptCounts !== null
+        ? calibrateObjectiveRubricScore(
+            input.previousAttemptCounts.correctCount,
+            input.previousAttemptCounts.totalQuestions,
+            prompt.difficulty_band,
+            input.rubric,
+          )
+        : null
+      : input.previousRubricScore;
+
   const deltaFromPrevious =
-    input.previousRubricScore !== null
-      ? computeSkillDelta(input.previousRubricScore, rubricScore, input.rubric.aggregation_rule)
+    comparablePreviousScore !== null
+      ? computeSkillDelta(comparablePreviousScore, rubricScore, input.rubric.aggregation_rule)
       : null;
 
+  const diffLabel = DIFFICULTY_LABELS_VI[prompt.difficulty_band];
   const summary =
     correctCount === totalQuestions
-      ? `Xuất sắc! Bạn trả lời đúng ${correctCount}/${totalQuestions} câu (${scorePercent}%).`
-      : `Bạn trả lời đúng ${correctCount}/${totalQuestions} câu (${scorePercent}%). Hãy xem phần giải thích theo đoạn văn để cải thiện ở lần thử tiếp theo.`;
+      ? `Xuất sắc! Bạn trả lời đúng ${correctCount}/${totalQuestions} câu (${scorePercent}%, ước tính nhanh ở mức ${diffLabel}).`
+      : revealAllKeys
+        ? `Bạn trả lời đúng ${correctCount}/${totalQuestions} câu (${scorePercent}%, ước tính nhanh ở mức ${diffLabel}). Đáp án và giải thích chi tiết đã được mở khóa.`
+        : `Bạn trả lời đúng ${correctCount}/${totalQuestions} câu (${scorePercent}%, ước tính nhanh ở mức ${diffLabel}). Hãy đọc lại đoạn văn để thử cải thiện ở lượt tiếp theo hoặc bấm Hoàn thành để mở khóa đáp án.`;
 
   const checked = aiPracticeReadingFeedbackValidationOutput.parse({
     kind: 'reading_feedback',
@@ -894,6 +1043,7 @@ export function scoreListeningAttempt(input: {
     'scale_min' | 'scale_max' | 'step' | 'unit_label' | 'aggregation_rule'
   >;
   previousRubricScore: number | null;
+  previousAttemptCounts?: { correctCount: number; totalQuestions: number } | null | undefined;
   isFinalAttempt: boolean;
 }): {
   feedback: ListeningFeedbackPayload;
@@ -916,6 +1066,16 @@ export function scoreListeningAttempt(input: {
   }
 
   let correctCount = 0;
+  for (const question of prompt.questions) {
+    const selected = answerByQuestion.get(question.question_id);
+    if (!selected) {
+      throw new AppError(422, 'VALIDATION_FAILED');
+    }
+    if (selected === question.correct_option) correctCount += 1;
+  }
+
+  const totalQuestions = prompt.questions.length;
+  const revealAll = input.isFinalAttempt || correctCount === totalQuestions;
   const questionResults: ListeningFeedbackPayload['question_results'] = [];
 
   for (const question of prompt.questions) {
@@ -924,37 +1084,50 @@ export function scoreListeningAttempt(input: {
       throw new AppError(422, 'VALIDATION_FAILED');
     }
     const isCorrect = selected === question.correct_option;
-    if (isCorrect) correctCount += 1;
     questionResults.push({
       question_id: question.question_id,
       selected_option: selected,
       is_correct: isCorrect,
-      explanation: question.explanation,
-      correct_option: question.correct_option,
+      explanation:
+        isCorrect || revealAll
+          ? question.explanation
+          : 'Chưa chính xác. Hãy nghe lại đoạn hội thoại để thử chọn lại, hoặc hoàn thành phiên để mở khóa lời thoại (transcript) và giải thích chi tiết.',
+      correct_option: isCorrect || revealAll ? question.correct_option : null,
     });
   }
 
-  const totalQuestions = prompt.questions.length;
   const scorePercent = Math.round((correctCount / totalQuestions) * 10000) / 100;
-  const rawRubricScore =
-    input.rubric.scale_min +
-    (correctCount / totalQuestions) * (input.rubric.scale_max - input.rubric.scale_min);
-  const rubricScore = snapToStep(
-    rawRubricScore,
-    input.rubric.scale_min,
-    input.rubric.scale_max,
-    input.rubric.step,
+  const rubricScore = calibrateObjectiveRubricScore(
+    correctCount,
+    totalQuestions,
+    prompt.difficulty_band,
+    input.rubric,
   );
 
+  const comparablePreviousScore =
+    input.previousAttemptCounts !== undefined
+      ? input.previousAttemptCounts !== null
+        ? calibrateObjectiveRubricScore(
+            input.previousAttemptCounts.correctCount,
+            input.previousAttemptCounts.totalQuestions,
+            prompt.difficulty_band,
+            input.rubric,
+          )
+        : null
+      : input.previousRubricScore;
+
   const deltaFromPrevious =
-    input.previousRubricScore !== null
-      ? computeSkillDelta(input.previousRubricScore, rubricScore, input.rubric.aggregation_rule)
+    comparablePreviousScore !== null
+      ? computeSkillDelta(comparablePreviousScore, rubricScore, input.rubric.aggregation_rule)
       : null;
 
+  const diffLabel = DIFFICULTY_LABELS_VI[prompt.difficulty_band];
   const summary =
     correctCount === totalQuestions
-      ? `Xuất sắc! Bạn nghe và trả lời đúng ${correctCount}/${totalQuestions} câu (${scorePercent}%).`
-      : `Bạn trả lời đúng ${correctCount}/${totalQuestions} câu (${scorePercent}%). Hãy đối chiếu lời thoại (transcript) và giải thích bên dưới.`;
+      ? `Xuất sắc! Bạn nghe và trả lời đúng ${correctCount}/${totalQuestions} câu (${scorePercent}%, ước tính nhanh ở mức ${diffLabel}).`
+      : revealAll
+        ? `Bạn trả lời đúng ${correctCount}/${totalQuestions} câu (${scorePercent}%, ước tính nhanh ở mức ${diffLabel}). Lời thoại (transcript) và đáp án chi tiết đã được mở khóa.`
+        : `Bạn trả lời đúng ${correctCount}/${totalQuestions} câu (${scorePercent}%, ước tính nhanh ở mức ${diffLabel}). Hãy nghe lại đoạn hội thoại để thử lần tiếp theo hoặc bấm Hoàn thành để mở khóa lời thoại (transcript) và đáp án.`;
 
   const checked = aiPracticeListeningFeedbackValidationOutput.parse({
     kind: 'listening_feedback',
@@ -965,7 +1138,7 @@ export function scoreListeningAttempt(input: {
     unit_label: input.rubric.unit_label,
     scale_min: input.rubric.scale_min,
     scale_max: input.rubric.scale_max,
-    audio_script: prompt.audio_script,
+    audio_script: revealAll ? prompt.audio_script : null,
     question_results: questionResults,
     summary,
     delta_from_previous: deltaFromPrevious,

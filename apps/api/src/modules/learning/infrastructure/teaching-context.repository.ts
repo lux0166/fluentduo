@@ -136,6 +136,52 @@ export class TeachingContextRepository {
       )
     ).rows;
 
+    const recentSessionRows = (
+      await sql.query<{
+        id: string;
+        skill: Skill;
+        mode: 'diagnostic_warmup' | 'error_drill' | 'skill_practice' | 'goal_rehearsal';
+        difficulty_band: 'foundation' | 'core' | 'stretch';
+        topic_title: string;
+        status: 'queued' | 'ready' | 'in_progress' | 'completed' | 'failed' | 'expired';
+        attempts_count: number;
+        latest_band_estimate: number | null;
+        created_at: string;
+      }>(
+        `SELECT
+           s.id,
+           s.skill,
+           s.mode,
+           s.difficulty_band,
+           s.topic_title,
+           CASE
+             WHEN s.status IN ('ready','in_progress')
+               AND s.expires_at IS NOT NULL
+               AND s.expires_at <= $2::timestamptz
+             THEN 'expired'
+             ELSE s.status
+           END AS status,
+           (
+             SELECT COUNT(*)::int
+             FROM ai_practice_attempts a
+             WHERE a.session_id=s.id
+           ) AS attempts_count,
+           (
+             SELECT a.overall_band_estimate::float8
+             FROM ai_practice_attempts a
+             WHERE a.session_id=s.id AND a.status='succeeded' AND a.overall_band_estimate IS NOT NULL
+             ORDER BY a.attempt_number DESC, a.id DESC
+             LIMIT 1
+           ) AS latest_band_estimate,
+           to_char(s.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at
+         FROM ai_practice_sessions s
+         WHERE s.enrollment_id=$1
+         ORDER BY s.created_at DESC, s.id DESC
+         LIMIT 5`,
+        [enrollmentId, asOfIso],
+      )
+    ).rows;
+
     return {
       total_sessions: sessionCounts?.total_sessions ?? 0,
       completed_sessions: sessionCounts?.completed_sessions ?? 0,
@@ -147,6 +193,17 @@ export class TeachingContextRepository {
         latest_band_estimate: row.latest_band_estimate,
       })),
       recurring_error_categories: categoryRows.map((row) => row.category),
+      recent_sessions: recentSessionRows.map((row) => ({
+        id: row.id,
+        skill: row.skill,
+        mode: row.mode,
+        difficulty_band: row.difficulty_band,
+        topic_title: row.topic_title,
+        status: row.status,
+        attempts_count: row.attempts_count,
+        latest_band_estimate: row.latest_band_estimate,
+        created_at: row.created_at,
+      })),
     };
   }
 }

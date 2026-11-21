@@ -4,13 +4,20 @@ export { CURRENT_RUBRIC, ERROR_CATEGORIES, SKILLS } from './domain/learning-poli
 export type { Skill, SkillScore } from './domain/learning-policy';
 export {
   aggregateCriterionScores,
+  CEFR_LEVELS,
+  computeAssessmentOverallSummary,
+  computeIeltsOverallBand,
+  computeWeightedIeltsWritingBand,
   evaluateGoalEvidenceReadiness,
   isValidRubricScore,
+  mapGeneralScoreToCefr,
+  mapIeltsBandToCefr,
   validateTargetScore,
 } from './domain/rubrics';
 export type {
   AggregationRule,
   AttainmentLevel,
+  CefrLevel,
   CriterionScoreDetail,
   CriterionScoreInput,
   EvidenceReadiness,

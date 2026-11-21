@@ -17,7 +17,11 @@ import type {
   CorrectionInput,
 } from '../presentation/learning-input';
 import { canReadLearningDrafts } from '../domain/learning-policy';
-import { prepareAssessmentScores, toRubricMetadata } from '../domain/rubrics';
+import {
+  computeAssessmentOverallSummary,
+  prepareAssessmentScores,
+  toRubricMetadata,
+} from '../domain/rubrics';
 
 @Injectable()
 export class AssessmentsService {
@@ -37,11 +41,14 @@ export class AssessmentsService {
       this.repo.criterionScores(sql, id),
       this.rubrics.find(sql, row.rubric_version),
     ]);
+    const summary = rubric ? computeAssessmentOverallSummary(rubric, scores) : null;
     return {
       ...row,
       scores,
       criterion_scores: criterionScores,
       ...(rubric ? { rubric: toRubricMetadata(rubric) } : {}),
+      overall_score: summary?.overall_score ?? null,
+      cefr_level: summary?.cefr_level ?? null,
     };
   }
   private async writable(tx: Transaction, actor: Actor, id: string) {
@@ -84,11 +91,15 @@ export class AssessmentsService {
       ...result,
       items: result.items.map((row) => {
         const rubric = rubricMap.get(row.rubric_version);
+        const rowScores = scores.get(row.id) ?? [];
+        const summary = rubric ? computeAssessmentOverallSummary(rubric, rowScores) : null;
         return {
           ...row,
-          scores: scores.get(row.id) ?? [],
+          scores: rowScores,
           criterion_scores: criterionScores.get(row.id) ?? [],
           ...(rubric ? { rubric } : {}),
+          overall_score: summary?.overall_score ?? null,
+          cefr_level: summary?.cefr_level ?? null,
         };
       }),
     };

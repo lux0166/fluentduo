@@ -792,7 +792,6 @@ function StudentPlan({ enrollment }: { enrollment: Enrollment }) {
               key={current.id}
               plan={current}
               practiceHref={(item) =>
-                (item.skill === 'reading' || item.skill === 'writing') &&
                 current.status === 'published'
                   ? withEnrollment('/student/tu-luyen', enrollment) +
                     '&muc-tieu=' +
@@ -1072,7 +1071,7 @@ export function StudentArea({ user }: { user: User }) {
             heading={{
               title: 'Tự luyện AI',
               description:
-                'Luyện tập Đọc và Viết có phản hồi theo thang đánh giá giữa các buổi học.',
+                'Luyện tập Nghe, Nói, Đọc và Viết có phản hồi theo thang đánh giá giữa các buổi học.',
             }}
           >
             {(enrollment) => <AiPracticeWorkspace key={enrollment.id} enrollment={enrollment} />}
