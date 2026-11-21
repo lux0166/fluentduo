@@ -585,11 +585,21 @@ for (const [path, submit] of [
 test('admin can reconcile a linked payment order outside the inbox list', async ({ page }) => {
   const linkedId = id(81);
   const eventId = id(82);
+  const lessonId = id(83);
+  const order = {
+    id: linkedId,
+    order_code: 'FDOLDFIXTURE',
+    amount_vnd: 300000,
+    credit_units: 1,
+    expires_at: timestamp,
+    created_at: timestamp,
+  };
   let detailReads = 0;
   let submittedOrder: string | undefined;
   await page.route('**/api/v1/**', async (route) => {
     const request = route.request();
-    const path = new URL(request.url()).pathname;
+    const url = new URL(request.url());
+    const path = url.pathname;
     if (path.endsWith('/auth/me')) return route.fulfill({ json: { ...student, roles: ['admin'] } });
     if (path.endsWith('/auth/csrf')) return route.fulfill({ json: { csrf_token: 'test' } });
     if (path.endsWith('/enrollments'))
@@ -598,7 +608,21 @@ test('admin can reconcile a linked payment order outside the inbox list', async 
     if (path.endsWith('/students/' + student.id)) return route.fulfill({ json: student });
     if (path.endsWith('/credit-ledger'))
       return route.fulfill({
-        json: { ...empty, totals: { available: 0, reserved: 0, consumed: 0 } },
+        json: {
+          ...empty,
+          totals: { available: 0, reserved: 0, consumed: 0 },
+          items: [
+            {
+              id: id(84),
+              lesson_id: lessonId,
+              kind: 'reserve',
+              created_at: timestamp,
+              available_delta: -1,
+              reserved_delta: 1,
+              consumed_delta: 0,
+            },
+          ],
+        },
       });
     if (path.endsWith('/credit-lots')) return route.fulfill({ json: { lots: [] } });
     if (path.endsWith('/billing/webhook-events'))
@@ -621,18 +645,29 @@ test('admin can reconcile a linked payment order outside the inbox list', async 
     if (path.endsWith('/payment-orders/' + linkedId)) {
       detailReads++;
       return route.fulfill({
-        json: {
-          id: linkedId,
-          status: 'expired',
-          order_code: 'FDOLDFIXTURE',
-          amount_vnd: 300000,
-          credit_units: 1,
-        },
+        json: { ...order, status: 'expired', version: 1 },
       });
     }
     if (path.endsWith('/billing/webhook-events/' + eventId + '/resolutions')) {
       submittedOrder = request.postDataJSON().order_id;
       return route.fulfill({ status: 201, json: {} });
+    }
+    if (
+      path.endsWith('/payment-orders') &&
+      url.searchParams.get('enrollment_id') === enrollment.id
+    ) {
+      return route.fulfill({
+        json: {
+          ...empty,
+          items: [
+            {
+              ...order,
+              status: submittedOrder ? 'paid' : 'expired',
+              version: submittedOrder ? 2 : 1,
+            },
+          ],
+        },
+      });
     }
     if (path.endsWith('/payment-records') || path.endsWith('/payment-orders'))
       return route.fulfill({ json: empty });
@@ -640,6 +675,8 @@ test('admin can reconcile a linked payment order outside the inbox list', async 
   });
 
   await page.goto('/admin/thanh-toan?ho-so=' + enrollment.id);
+  const qrCard = page.getByTestId('vietqr-card');
+  await expect(qrCard).toContainText('Hết hạn');
   await page.getByRole('button', { name: 'Đối soát với lệnh' }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByRole('combobox')).toHaveValue(linkedId);
@@ -648,4 +685,13 @@ test('admin can reconcile a linked payment order outside the inbox list', async 
   await dialog.getByLabel('Ghi chú đối soát').fill('Đã kiểm tra giao dịch');
   await dialog.getByRole('button', { name: 'Xác nhận đối soát' }).click();
   await expect.poll(() => submittedOrder).toBe(linkedId);
+  await expect(qrCard).toContainText('Đã thanh toán');
+  await page.getByText('Lịch sử biến động số buổi học', { exact: true }).click();
+  const lessonLink = page.getByRole('link', { name: 'Xem buổi học' });
+  await expect(lessonLink).toHaveAttribute(
+    'href',
+    '/admin/lich-su?ho-so=' + enrollment.id + '&loai=lesson&noi-dung=' + lessonId,
+  );
+  await lessonLink.click();
+  await expect(page.getByRole('heading', { name: 'Nhật ký thay đổi' })).toBeVisible();
 });

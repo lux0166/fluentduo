@@ -218,6 +218,7 @@ function Payments({ enrollment }: { enrollment: Enrollment }) {
   const [message, setMessage] = useState('');
   const [conflict, setConflict] = useState('');
   const [inboxSync, setInboxSync] = useState(0);
+  const [orderSync, setOrderSync] = useState(0);
   const [refundSync, setRefundSync] = useState(0);
   const action = useAction();
   const voiding = target?.kind === 'void';
@@ -357,6 +358,7 @@ function Payments({ enrollment }: { enrollment: Enrollment }) {
           onChanged={() => {
             reload();
             setRefundSync((n) => n + 1);
+            setOrderSync((n) => n + 1);
           }}
         />
       </div>
@@ -375,6 +377,7 @@ function Payments({ enrollment }: { enrollment: Enrollment }) {
         <PaymentOrdersPanel
           enrollment={enrollment}
           role="admin"
+          revision={orderSync}
           onOrdersChanged={() => setInboxSync((n) => n + 1)}
           onOrderPaid={() => {
             reload();

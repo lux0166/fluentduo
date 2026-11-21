@@ -185,11 +185,13 @@ export function PaymentOrdersPanel({
   enrollment,
   onOrderPaid,
   onOrdersChanged,
+  revision = 0,
   role = 'student',
 }: {
   enrollment: Enrollment;
   onOrderPaid?: () => void;
   onOrdersChanged?: () => void;
+  revision?: number;
   role?: 'admin' | 'student';
 }) {
   const [units, setUnits] = useState<string>();
@@ -202,7 +204,7 @@ export function PaymentOrdersPanel({
   const createAction = useAction();
   const cancelAction = useAction();
 
-  const { result, reload } = useLoad(`payment-orders:${enrollment.id}`, (signal) =>
+  const { result, reload } = useLoad(`payment-orders:${enrollment.id}:${revision}`, (signal) =>
     collectPages<PaymentOrder>('/payment-orders', { enrollment_id: enrollment.id }, signal),
   );
 
