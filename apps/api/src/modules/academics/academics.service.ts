@@ -7,6 +7,7 @@ import { AppError, checkVersion } from '../../shared/errors/app-error';
 import { Idempotency } from '../../shared/idempotency/idempotency';
 import { appendAudit } from '../audit/audit.public';
 import { enrollmentFor } from './academics.public';
+import type { Enrollment } from './academics.public';
 import { AcademicsRepository } from './academics.repository';
 import type {
   courseInput,
@@ -17,6 +18,17 @@ import type {
   enrollmentQuery,
   studentPatch,
 } from './academics.dto';
+
+function enrollmentRead(actor: Actor, row: Enrollment & { student_display_name?: string }) {
+  const { agreed_price_vnd: price, student_display_name: name, ...educational } = row;
+  const admin = isAdmin(actor);
+  const ownsPayment = actor.roles.includes('student') && actor.id === row.student_id;
+  return {
+    ...educational,
+    ...((admin || ownsPayment) && { agreed_price_vnd: price }),
+    ...(admin && name !== undefined && { student_display_name: name }),
+  };
+}
 
 @Injectable()
 export class AcademicsService {
@@ -71,17 +83,15 @@ export class AcademicsService {
     );
   }
   async enrollments(actor: Actor, input: z.infer<typeof enrollmentQuery>) {
+    if (input.q) requireRole(actor, 'admin');
     const page = await this.repo.enrollments(actor, input);
-    return {
-      ...page,
-      items: page.items.map((row) => {
-        const { agreed_price_vnd: price, ...educational } = row;
-        const ownsPayment = actor.roles.includes('student') && actor.id === row.student_id;
-        return isAdmin(actor) || ownsPayment
-          ? { ...educational, agreed_price_vnd: price }
-          : educational;
-      }),
-    };
+    return { ...page, items: page.items.map((row) => enrollmentRead(actor, row)) };
+  }
+  async enrollment(actor: Actor, id: string) {
+    const row = await enrollmentFor(this.db, actor, id);
+    if (!isAdmin(actor)) return enrollmentRead(actor, row);
+    const student = await this.repo.student(this.db, actor, row.student_id);
+    return enrollmentRead(actor, { ...row, student_display_name: student.display_name });
   }
   patchEnrollment(actor: Actor, id: string, input: z.infer<typeof enrollmentPatch>) {
     requireRole(actor, 'admin');

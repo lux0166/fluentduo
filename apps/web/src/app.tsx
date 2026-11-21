@@ -1,4 +1,4 @@
-import { Component, lazy, Suspense, useEffect, useState } from 'react';
+import { Component, lazy, Suspense, useEffect, useEffectEvent, useState } from 'react';
 import type { ComponentType, ReactNode } from 'react';
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router';
 import { ApiError, clearSessionToken, request, sessionGateState, useAction, useLoad } from './api';
@@ -86,8 +86,6 @@ function Workspace({
   useEffect(() => {
     document.title = role ? roles[role] + ' · FluentDuo' : 'FluentDuo';
   }, [role]);
-  if (pathname === '/' || pathname === '/dang-nhap' || pathname === '/doi-mat-khau')
-    return <Navigate to={'/' + defaultRole} replace />;
   if (!role)
     return (
       <main className="standalone panel">
@@ -201,12 +199,32 @@ function Workspace({
   );
 }
 
+function workspaceDestination(user: User, returnTo: unknown) {
+  if (
+    typeof returnTo === 'string' &&
+    returnTo.startsWith('/') &&
+    !returnTo.startsWith('//') &&
+    !returnTo.includes('\\')
+  ) {
+    const origin = window.location.origin;
+    const target = new URL(returnTo, origin);
+    if (
+      target.origin === origin &&
+      user.roles.some((role) => target.pathname.split('/')[1] === role)
+    )
+      return target.pathname + target.search + target.hash;
+  }
+  return '/' + (user.roles[0] ?? 'student');
+}
+
 export function App() {
   const [session, setSession] = useState<User | null>();
   const [expired, setExpired] = useState(false);
   const [authNotice, setAuthNotice] = useState('');
   const navigate = useNavigate();
-  const { pathname } = useLocation();
+  const { pathname, search, hash, state } = useLocation();
+  const authRoute = pathname === '/dang-nhap' || pathname === '/doi-mat-khau';
+  const returnTo: unknown = authRoute ? state?.returnTo : pathname + search + hash;
   const isLanding = pathname === '/' || pathname === '/index.html';
   const registration = pathname === '/dang-ky' || pathname === '/tro-thanh-giao-vien';
   const isPublic = isLanding || registration;
@@ -219,17 +237,20 @@ export function App() {
       throw error;
     }
   });
+  const expire = useEffectEvent(() => {
+    clearSessionToken();
+    setSession(null);
+    setExpired(true);
+    setAuthNotice('');
+    navigate('/dang-nhap', { replace: true, state: { returnTo } });
+  });
   useEffect(() => {
-    function expire() {
-      clearSessionToken();
-      setSession(null);
-      setExpired(true);
-      setAuthNotice('');
-      navigate('/dang-nhap', { replace: true });
+    function onExpired() {
+      expire();
     }
-    window.addEventListener('fluentduo:expired', expire);
-    return () => window.removeEventListener('fluentduo:expired', expire);
-  }, [navigate]);
+    window.addEventListener('fluentduo:expired', onExpired);
+    return () => window.removeEventListener('fluentduo:expired', onExpired);
+  }, []);
 
   const routeFallback = (
     <main className="standalone">
@@ -275,7 +296,10 @@ export function App() {
     navigate('/dang-nhap', { replace: true });
   }
 
-  if (!user && pathname !== '/dang-nhap') return <Navigate to="/dang-nhap" replace />;
+  if (!user && pathname !== '/dang-nhap')
+    return <Navigate to="/dang-nhap" replace state={{ returnTo }} />;
+  if (user && !user.must_change_password && authRoute)
+    return <Navigate to={workspaceDestination(user, returnTo)} replace />;
   if (!user || user.must_change_password)
     return (
       <ChunkErrorBoundary standalone>
@@ -290,10 +314,11 @@ export function App() {
               setSession(next);
               setExpired(false);
               setAuthNotice('');
-              navigate(
-                next.must_change_password ? '/doi-mat-khau' : '/' + (next.roles[0] ?? 'student'),
-                { replace: true },
-              );
+              if (next.must_change_password) {
+                navigate('/doi-mat-khau', { replace: true, state: { returnTo } });
+              } else {
+                navigate(workspaceDestination(next, returnTo), { replace: true });
+              }
             }}
           />
         </Suspense>

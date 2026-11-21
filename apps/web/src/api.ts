@@ -65,7 +65,13 @@ type Options = {
   body?: object;
   key?: string;
   signal?: AbortSignal;
+  timeoutMs?: number;
 };
+
+function requestSignal(signal: AbortSignal | undefined, timeoutMs: number) {
+  const deadline = timeoutSignal(timeoutMs);
+  return signal ? AbortSignal.any([signal, deadline]) : deadline;
+}
 
 export async function request<T>(path: string, options: Options = {}): Promise<T> {
   const headers = new Headers({ Accept: 'application/json, application/problem+json' });
@@ -73,7 +79,7 @@ export async function request<T>(path: string, options: Options = {}): Promise<T
   if (options.body) headers.set('Content-Type', 'application/json');
   if (options.key) headers.set('Idempotency-Key', options.key);
 
-  const signal = options.signal ?? timeoutSignal();
+  const signal = requestSignal(options.signal, options.timeoutMs ?? REQUEST_TIMEOUT_MS);
   const response = await fetch('/api/v1' + path, {
     headers,
     credentials: 'same-origin',
@@ -105,7 +111,7 @@ export async function requestFormData<T>(
   headers.set('X-CSRF-Token', await sessionToken());
   if (options.key) headers.set('Idempotency-Key', options.key);
 
-  const signal = options.signal ?? timeoutSignal(UPLOAD_TIMEOUT_MS);
+  const signal = requestSignal(options.signal, UPLOAD_TIMEOUT_MS);
   const response = await fetch('/api/v1' + path, {
     method: 'POST',
     headers,

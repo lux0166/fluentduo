@@ -214,7 +214,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        get: operations["AcademicsController_enrollment"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2225,6 +2225,7 @@ export interface operations {
                 cursor?: string;
                 student_id?: string;
                 status?: "active" | "paused" | "closed";
+                q?: string;
             };
             header?: never;
             path?: never;
@@ -2259,6 +2260,7 @@ export interface operations {
                             version: number;
                             /** Format: date-time */
                             created_at: string;
+                            student_display_name?: string;
                         }[];
                         next_cursor: string | null;
                     };
@@ -2342,13 +2344,68 @@ export interface operations {
             503: components["responses"]["Problem"];
         };
     };
+    AcademicsController_enrollment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        student_id: string;
+                        /** Format: uuid */
+                        mentor_id: string;
+                        /** Format: uuid */
+                        course_id: string;
+                        course_title_snapshot: string;
+                        package_units_snapshot: number;
+                        agreed_price_vnd?: number;
+                        /** @enum {string} */
+                        onboarding_policy_snapshot: "flexible" | "diagnostic_required";
+                        /** @enum {string} */
+                        onboarding_status: "not_applicable" | "awaiting_diagnostic" | "awaiting_plan" | "ready";
+                        /** @enum {string} */
+                        status: "active" | "paused" | "closed";
+                        version: number;
+                        /** Format: date-time */
+                        created_at: string;
+                        student_display_name?: string;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
     AcademicsController_patchEnrollment: {
         parameters: {
             query?: never;
             header: {
                 "X-CSRF-Token": string;
             };
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody: {

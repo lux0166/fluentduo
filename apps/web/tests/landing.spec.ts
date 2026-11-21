@@ -150,17 +150,21 @@ test('keyboard and reduced motion preserve content and feedback', async ({ page 
   ).toBeVisible();
 });
 
-test('signed-in learners can visit the landing and return to their workspace', async ({ page }) => {
-  test.skip(!process.env.DEMO_PASSWORD, 'Requires an existing isolated local demo.');
-  await page.goto('/dang-nhap');
-  await page.getByLabel('Email').fill('minh@example.invalid');
-  await page.getByLabel('Mật khẩu', { exact: true }).fill(process.env.DEMO_PASSWORD ?? '');
-  await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Hôm nay', exact: true })).toBeVisible();
-  await page.locator('.account summary').click();
-  await page.getByRole('link', { name: 'Giới thiệu FluentDuo' }).click();
-  await expect(page.getByRole('heading', { level: 1 })).toContainText('Diễn đạt rõ ý');
-  await page.getByRole('link', { name: 'Đăng nhập', exact: true }).first().click();
-  await expect(page).toHaveURL(/\/student$/);
-  await expect(page.getByRole('heading', { name: 'Hôm nay', exact: true })).toBeVisible();
-});
+test(
+  'signed-in learners can visit the landing and return to their workspace',
+  { tag: '@demo' },
+  async ({ page }) => {
+    test.skip(!process.env.DEMO_PASSWORD, 'Requires an existing isolated local demo.');
+    await page.goto('/dang-nhap');
+    await page.getByLabel('Email').fill('minh@example.invalid');
+    await page.getByLabel('Mật khẩu', { exact: true }).fill(process.env.DEMO_PASSWORD ?? '');
+    await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Hôm nay', exact: true })).toBeVisible();
+    await page.locator('.account summary').click();
+    await page.getByRole('link', { name: 'Giới thiệu FluentDuo' }).click();
+    await expect(page.getByRole('heading', { level: 1 })).toContainText('Diễn đạt rõ ý');
+    await page.getByRole('link', { name: 'Đăng nhập', exact: true }).first().click();
+    await expect(page).toHaveURL(/\/student$/);
+    await expect(page.getByRole('heading', { name: 'Hôm nay', exact: true })).toBeVisible();
+  },
+);
