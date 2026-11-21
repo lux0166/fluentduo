@@ -12,6 +12,71 @@ const emptyToUndefined = <T extends z.ZodTypeAny>(schema: T) =>
     schema,
   );
 
+export function isPrivateOrLocalHostname(hostname: string): boolean {
+  const host = hostname
+    .replace(/^\[|\]$/g, '')
+    .trim()
+    .toLowerCase();
+  if (!host) return true;
+  if (
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal') ||
+    host === '::1' ||
+    host === '::' ||
+    host === '0.0.0.0'
+  ) {
+    return true;
+  }
+  const ipv4Match = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (ipv4Match) {
+    const a = Number(ipv4Match[1]);
+    const b = Number(ipv4Match[2]);
+    if (
+      a === 0 ||
+      a === 10 ||
+      a === 127 ||
+      (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168) ||
+      (a === 100 && b >= 64 && b <= 127)
+    ) {
+      return true;
+    }
+  }
+  if (/^(?:fc|fd|fe[89ab])[0-9a-f]{2}:/i.test(host) || host.startsWith('::ffff:')) {
+    const mapped = host.startsWith('::ffff:') ? host.slice(7) : '';
+    if (!mapped) return true;
+    const mappedV4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(mapped);
+    if (mappedV4) return isPrivateOrLocalHostname(mapped);
+    const mappedHex = /^([0-9a-f]{1,4}):([0-9a-f]{1,4})$/i.exec(mapped);
+    if (mappedHex) {
+      const hi = parseInt(mappedHex[1] ?? '0', 16);
+      const lo = parseInt(mappedHex[2] ?? '0', 16);
+      return isPrivateOrLocalHostname(
+        `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`,
+      );
+    }
+    return true;
+  }
+  return false;
+}
+
+export function isSafeOutboundHttpsUrl(value: string): boolean {
+  try {
+    const parsed = new URL(value);
+    if (parsed.protocol !== 'https:') return false;
+    if (parsed.username || parsed.password) return false;
+    if (isPrivateOrLocalHostname(parsed.hostname)) return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export const SANDBOX_WEBHOOK_FALLBACK_SECRET = 'fluentduo-sandbox-webhook-secret';
+
 const envSchema = z
   .object({
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -57,7 +122,7 @@ const envSchema = z
     AI_API_URL: emptyToUndefined(
       z
         .url()
-        .refine((value) => new URL(value).protocol === 'https:', 'HTTPS URL required')
+        .refine(isSafeOutboundHttpsUrl, 'Safe public HTTPS URL without credentials required')
         .optional(),
     ),
     AI_API_KEY: emptyToUndefined(
@@ -79,12 +144,33 @@ const envSchema = z
     AI_TTS_API_URL: emptyToUndefined(
       z
         .url()
-        .refine((value) => new URL(value).protocol === 'https:', 'HTTPS URL required')
+        .refine(isSafeOutboundHttpsUrl, 'Safe public HTTPS URL without credentials required')
         .optional(),
     ),
     AI_TIMEOUT_MS: z.coerce.number().int().min(1000).max(60000).default(8000),
   })
   .superRefine((data, ctx) => {
+    if (data.NODE_ENV === 'production') {
+      if (data.BILLING_WEBHOOK_PROVIDER === 'vietqr_sandbox') {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['BILLING_WEBHOOK_PROVIDER'],
+          message: 'BILLING_WEBHOOK_PROVIDER cannot be vietqr_sandbox in production',
+        });
+      }
+      if (
+        !data.BILLING_WEBHOOK_SECRET ||
+        data.BILLING_WEBHOOK_SECRET.trim().length < 32 ||
+        data.BILLING_WEBHOOK_SECRET === SANDBOX_WEBHOOK_FALLBACK_SECRET
+      ) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['BILLING_WEBHOOK_SECRET'],
+          message:
+            'BILLING_WEBHOOK_SECRET (at least 32 non-sandbox characters) is required in production',
+        });
+      }
+    }
     if (
       data.BILLING_WEBHOOK_PROVIDER === 'vietqr_sepay' &&
       (!data.BILLING_WEBHOOK_SECRET || data.BILLING_WEBHOOK_SECRET.trim().length < 16)

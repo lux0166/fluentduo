@@ -11,9 +11,15 @@ export function postgresConnection(value: string): { database: string; env: Node
       throw new Error('Invalid PostgreSQL connection');
     const database = decodeURIComponent(url.pathname.slice(1));
     if (!database || database.includes('/')) throw new Error('Invalid database');
-    const sslmode = url.searchParams.get('sslmode') ?? 'prefer';
+    const host = url.hostname.replace(/^\[|\]$/g, '');
+    const isLoopback = ['127.0.0.1', 'localhost', '::1'].includes(host.toLowerCase());
+    const sslmode = url.searchParams.get('sslmode') ?? (isLoopback ? 'prefer' : 'verify-full');
     if (!['disable', 'allow', 'prefer', 'require', 'verify-ca', 'verify-full'].includes(sslmode))
       throw new Error('Invalid SSL mode');
+    if (!isLoopback && ['disable', 'allow', 'prefer'].includes(sslmode))
+      throw new Error(
+        'Remote PostgreSQL backup requires sslmode=require, verify-ca, or verify-full',
+      );
     const env: NodeJS.ProcessEnv = {};
     for (const name of [
       'PATH',
@@ -31,7 +37,7 @@ export function postgresConnection(value: string): { database: string; env: Node
     const sslrootcert = url.searchParams.get('sslrootcert');
     if (sslrootcert) env.PGSSLROOTCERT = resolve(sslrootcert);
     Object.assign(env, {
-      PGHOST: url.hostname.replace(/^\[|\]$/g, ''),
+      PGHOST: host,
       PGPORT: url.port || '5432',
       PGUSER: decodeURIComponent(url.username),
       PGPASSWORD: decodeURIComponent(url.password),

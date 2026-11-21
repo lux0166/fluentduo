@@ -190,9 +190,24 @@ export async function collectPages<T>(
   return items;
 }
 
+export function safeHttpsUrl(
+  raw: string | null | undefined,
+): { href: string; host: string } | null {
+  if (!raw) return null;
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password) return null;
+    return { href: parsed.href, host: parsed.host };
+  } catch {
+    return null;
+  }
+}
+
 export async function getSubmission(id: string, signal: AbortSignal) {
   try {
-    return await request<Submission>('/assignments/' + id + '/submission', { signal });
+    return await request<Submission>('/assignments/' + encodeURIComponent(id) + '/submission', {
+      signal,
+    });
   } catch (error) {
     if (error instanceof ApiError && error.status === 404) return null;
     throw error;
@@ -253,7 +268,9 @@ export function readStudentProfile(id: string, signal?: AbortSignal): Promise<St
       generation,
       promise: Promise.resolve(undefined as unknown as StudentProfile),
     };
-    created.promise = request<StudentProfile>('/students/' + id, { signal: controller.signal })
+    created.promise = request<StudentProfile>('/students/' + encodeURIComponent(id), {
+      signal: controller.signal,
+    })
       .then((profile) => {
         if (studentCacheGeneration === generation) cacheStudentProfile(profile);
         return profile;

@@ -89,6 +89,7 @@ function parseWavBuffer(buffer: Buffer): WavParseResult | null {
   let numChannels = 0;
   let sampleRate = 0;
   let byteRate = 0;
+  let blockAlign = 0;
   let bitsPerSample = 0;
   let hasFmt = false;
   let dataOffset = -1;
@@ -110,6 +111,7 @@ function parseWavBuffer(buffer: Buffer): WavParseResult | null {
       numChannels = buffer.readUInt16LE(payloadStart + 2);
       sampleRate = buffer.readUInt32LE(payloadStart + 4);
       byteRate = buffer.readUInt32LE(payloadStart + 8);
+      blockAlign = buffer.readUInt16LE(payloadStart + 12);
       bitsPerSample = buffer.readUInt16LE(payloadStart + 14);
       hasFmt = true;
     } else if (chunkId === 'data') {
@@ -124,57 +126,56 @@ function parseWavBuffer(buffer: Buffer): WavParseResult | null {
   }
 
   if (!hasFmt || dataOffset < 0 || dataSize === 0) return null;
-  // PCM = 1, IEEE float = 3, extensible = 65534
-  if (audioFormat !== 1 && audioFormat !== 3 && audioFormat !== 65534) return null;
+  // Accept PCM (1: 8/16/24/32-bit) and IEEE float (3: 32-bit) so silence/RMS is always verified.
+  if (audioFormat !== 1 && audioFormat !== 3) return null;
   if (numChannels < 1 || numChannels > 8) return null;
   if (sampleRate < 8000 || sampleRate > 192000) return null;
-  if (![8, 16, 24, 32].includes(bitsPerSample)) return null;
+  if (audioFormat === 1 && ![8, 16, 24, 32].includes(bitsPerSample)) return null;
+  if (audioFormat === 3 && bitsPerSample !== 32) return null;
 
-  const expectedByteRate = sampleRate * numChannels * (bitsPerSample / 8);
-  const effectiveByteRate = byteRate > 0 ? byteRate : expectedByteRate;
-  if (effectiveByteRate <= 0) return null;
+  const bytesPerSample = bitsPerSample / 8;
+  const expectedBlockAlign = numChannels * bytesPerSample;
+  if (blockAlign !== expectedBlockAlign) return null;
+  const expectedByteRate = sampleRate * expectedBlockAlign;
+  if (byteRate !== expectedByteRate) return null;
+  if (dataSize < expectedBlockAlign) return null;
 
-  const durationSeconds = dataSize / effectiveByteRate;
+  const durationSeconds = dataSize / expectedByteRate;
 
-  let rmsAmplitude: number | null = null;
-  let peakAmplitude: number | null = null;
-
-  if (audioFormat === 1 && bitsPerSample === 16) {
-    const sampleCount = Math.floor(dataSize / 2);
-    if (sampleCount > 0) {
-      const stride = Math.max(1, Math.floor(sampleCount / 8000));
-      let sumSquares = 0;
-      let peak = 0;
-      let measured = 0;
-      for (let i = 0; i < sampleCount; i += stride) {
-        const sample = buffer.readInt16LE(dataOffset + i * 2) / 32768;
-        const abs = Math.abs(sample);
-        if (abs > peak) peak = abs;
-        sumSquares += sample * sample;
-        measured += 1;
-      }
-      rmsAmplitude = measured > 0 ? Math.sqrt(sumSquares / measured) : 0;
-      peakAmplitude = peak;
+  const sampleCount = Math.floor(dataSize / bytesPerSample);
+  if (sampleCount <= 0) return null;
+  const stride = Math.max(1, Math.floor(sampleCount / 8000));
+  let sumSquares = 0;
+  let peak = 0;
+  let measured = 0;
+  for (let i = 0; i < sampleCount; i += stride) {
+    const pos = dataOffset + i * bytesPerSample;
+    let sample = 0;
+    if (audioFormat === 1 && bitsPerSample === 8) {
+      sample = ((buffer[pos] ?? 128) - 128) / 128;
+    } else if (audioFormat === 1 && bitsPerSample === 16) {
+      sample = buffer.readInt16LE(pos) / 32768;
+    } else if (audioFormat === 1 && bitsPerSample === 24) {
+      const b0 = buffer[pos] ?? 0;
+      const b1 = buffer[pos + 1] ?? 0;
+      const b2 = buffer[pos + 2] ?? 0;
+      let val = b0 | (b1 << 8) | (b2 << 16);
+      if ((val & 0x800000) !== 0) val |= ~0xffffff;
+      sample = val / 8388608;
+    } else if (audioFormat === 1 && bitsPerSample === 32) {
+      sample = buffer.readInt32LE(pos) / 2147483648;
+    } else {
+      const raw = buffer.readFloatLE(pos);
+      if (!Number.isFinite(raw)) return null;
+      sample = Math.max(-1, Math.min(1, raw));
     }
-  } else if (audioFormat === 1 && bitsPerSample === 8) {
-    const sampleCount = dataSize;
-    if (sampleCount > 0) {
-      const stride = Math.max(1, Math.floor(sampleCount / 8000));
-      let sumSquares = 0;
-      let peak = 0;
-      let measured = 0;
-      for (let i = 0; i < sampleCount; i += stride) {
-        const raw = buffer[dataOffset + i] ?? 128;
-        const sample = (raw - 128) / 128;
-        const abs = Math.abs(sample);
-        if (abs > peak) peak = abs;
-        sumSquares += sample * sample;
-        measured += 1;
-      }
-      rmsAmplitude = measured > 0 ? Math.sqrt(sumSquares / measured) : 0;
-      peakAmplitude = peak;
-    }
+    const abs = Math.abs(sample);
+    if (abs > peak) peak = abs;
+    sumSquares += sample * sample;
+    measured += 1;
   }
+  const rmsAmplitude = measured > 0 ? Math.sqrt(sumSquares / measured) : 0;
+  const peakAmplitude = peak;
 
   return { durationSeconds, rmsAmplitude, peakAmplitude };
 }
@@ -252,8 +253,30 @@ function parseWebmDuration(buffer: Buffer): number | null {
   const headerSize = readEbmlSize(buffer, headerId.length);
   if (!headerSize || headerSize.unknown) return null;
 
-  let offset = headerId.length + headerSize.length + headerSize.value;
-  if (offset >= buffer.byteLength) return null;
+  const headerDataStart = headerId.length + headerSize.length;
+  const headerEnd = headerDataStart + headerSize.value;
+  if (headerEnd >= buffer.byteLength) return null;
+
+  let docType: string | null = null;
+  let hdrPos = headerDataStart;
+  let hdrGuard = 0;
+  while (hdrPos < headerEnd && hdrGuard < 64) {
+    hdrGuard += 1;
+    const hId = readEbmlId(buffer, hdrPos);
+    if (!hId) break;
+    const hSize = readEbmlSize(buffer, hdrPos + hId.length);
+    if (!hSize || hSize.unknown) break;
+    const valStart = hdrPos + hId.length + hSize.length;
+    const valEnd = Math.min(headerEnd, valStart + hSize.value);
+    if (hId.id === 0x4282) {
+      docType = buffer.subarray(valStart, valEnd).toString('ascii').replace(/\0+$/, '').trim();
+    }
+    if (valEnd <= hdrPos) break;
+    hdrPos = valEnd;
+  }
+  if (docType !== 'webm') return null;
+
+  let offset = headerEnd;
 
   let timestampScaleNs = 1_000_000;
   let infoDurationTicks: number | null = null;
@@ -370,6 +393,12 @@ function parseWebmDuration(buffer: Buffer): number | null {
     offset = dataEnd;
   }
 
+  if (infoDurationTicks !== null && infoDurationTicks > 0 && maxClusterEndTicks > 0) {
+    const infoSec = (infoDurationTicks * timestampScaleNs) / 1_000_000_000;
+    const clusterSec = (maxClusterEndTicks * timestampScaleNs) / 1_000_000_000;
+    if (clusterSec > infoSec * 2 + 5) return null;
+    return Math.max(infoSec, clusterSec);
+  }
   if (infoDurationTicks !== null && infoDurationTicks > 0) {
     return (infoDurationTicks * timestampScaleNs) / 1_000_000_000;
   }
@@ -431,7 +460,7 @@ function parseOggDuration(buffer: Buffer): number | null {
     offset = pageEnd;
   }
 
-  if (lastGranule <= BigInt(preSkip)) return null;
+  if (offset !== buffer.byteLength || lastGranule <= BigInt(preSkip)) return null;
   return Number(lastGranule - BigInt(preSkip)) / sampleRate;
 }
 
@@ -458,6 +487,7 @@ function parseMp3Duration(buffer: Buffer): number | null {
       return null;
     }
     const id3Size = (b6 << 21) | (b7 << 14) | (b8 << 7) | b9;
+    if (id3Size > 256 * 1024 || 10 + id3Size >= buffer.byteLength) return null;
     offset = 10 + id3Size;
   }
 
@@ -471,16 +501,16 @@ function parseMp3Duration(buffer: Buffer): number | null {
     const b2 = buffer[offset + 2] ?? 0;
 
     if (b0 !== 0xff || (b1 & 0xe0) !== 0xe0) {
-      // Stop on trailing ID3v1 tag ('TAG') once we have parsed valid frames
+      // Allow only a standard trailing 128-byte ID3v1 tag ('TAG') at EOF once valid frames exist
       if (
         frameCount > 0 &&
-        offset + 3 <= buffer.byteLength &&
+        offset + 128 === buffer.byteLength &&
         buffer.subarray(offset, offset + 3).toString('ascii') === 'TAG'
       ) {
+        offset = buffer.byteLength;
         break;
       }
-      if (frameCount === 0) return null;
-      break;
+      return null;
     }
 
     const versionBits = (b1 >> 3) & 0x03;
@@ -529,8 +559,7 @@ function parseMp3Duration(buffer: Buffer): number | null {
     }
 
     if (bitrateKbps <= 0 || frameSize < 4 || offset + frameSize > buffer.byteLength) {
-      if (frameCount === 0) return null;
-      break;
+      return null;
     }
 
     totalSeconds += samplesPerFrame / sampleRate;
@@ -538,15 +567,34 @@ function parseMp3Duration(buffer: Buffer): number | null {
     offset += frameSize;
   }
 
+  if (offset !== buffer.byteLength) return null;
   return frameCount > 0 && totalSeconds > 0 ? totalSeconds : null;
 }
+
+const ALLOWED_MP4_AUDIO_BRANDS = new Set([
+  'M4A ',
+  'M4B ',
+  'mp41',
+  'mp42',
+  'isom',
+  'iso2',
+  'iso5',
+  'iso6',
+  'dash',
+  '3gp4',
+  '3gp5',
+]);
 
 function parseMp4Duration(buffer: Buffer): number | null {
   if (buffer.byteLength < 16) return null;
   if (buffer.subarray(4, 8).toString('ascii') !== 'ftyp') return null;
+  const majorBrand = buffer.subarray(8, 12).toString('ascii');
+  if (!ALLOWED_MP4_AUDIO_BRANDS.has(majorBrand)) return null;
 
   let durationSeconds: number | null = null;
   let hasMediaPayload = false;
+  let hasVideoTrack = false;
+  let parsedTopEnd = 0;
 
   const walkBoxes = (start: number, end: number, depth: number) => {
     if (depth > 4) return;
@@ -573,11 +621,14 @@ function parseMp4Duration(buffer: Buffer): number | null {
       const payloadStart = offset + headerLen;
       const payloadEnd = offset + boxSize;
 
-      if (boxType === 'mdat' || boxType === 'trak') {
+      if (boxType === 'mdat' && payloadEnd > payloadStart) {
         hasMediaPayload = true;
       }
-      if (boxType === 'moov') {
+      if (boxType === 'moov' || boxType === 'trak' || boxType === 'mdia') {
         walkBoxes(payloadStart, payloadEnd, depth + 1);
+      } else if (boxType === 'hdlr' && payloadStart + 12 <= payloadEnd) {
+        const handlerType = buffer.subarray(payloadStart + 8, payloadStart + 12).toString('ascii');
+        if (handlerType === 'vide') hasVideoTrack = true;
       } else if (boxType === 'mvhd') {
         const version = buffer[payloadStart] ?? 0;
         if (version === 0 && payloadStart + 20 <= payloadEnd) {
@@ -597,10 +648,17 @@ function parseMp4Duration(buffer: Buffer): number | null {
 
       offset = payloadEnd;
     }
+    if (depth === 0) parsedTopEnd = offset;
   };
 
   walkBoxes(0, buffer.byteLength, 0);
-  if (durationSeconds === null || !hasMediaPayload) return null;
+  if (
+    parsedTopEnd !== buffer.byteLength ||
+    durationSeconds === null ||
+    !hasMediaPayload ||
+    hasVideoTrack
+  )
+    return null;
   return durationSeconds;
 }
 

@@ -23,13 +23,19 @@ function safeProviderErrorMessage(code: string): string {
   }
 }
 
+const MAX_CONCURRENT_JOBS = 4;
+const LEASE_REAP_INTERVAL_MS = 30_000;
+
 @Injectable()
 export class AiWorkerService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(AiWorkerService.name);
   private readonly inFlight = new Set<Promise<void>>();
   private readonly activeJobIds = new Set<string>();
+  private readonly pendingQueue: string[] = [];
   private readonly retryTimers = new Set<ReturnType<typeof setTimeout>>();
   private recoveryTimer: ReturnType<typeof setTimeout> | undefined;
+  private reaperInterval: ReturnType<typeof setInterval> | undefined;
+  private recovering = false;
   private shuttingDown = false;
 
   constructor(
@@ -50,13 +56,29 @@ export class AiWorkerService implements OnModuleInit, OnModuleDestroy {
       }
     }, 50);
     this.recoveryTimer.unref();
+
+    this.reaperInterval = setInterval(() => {
+      if (!this.shuttingDown) {
+        void this.recoverPendingJobs().catch(() => {
+          if (!this.shuttingDown) {
+            this.logger.warn('Periodic AI job lease recovery failed');
+          }
+        });
+      }
+    }, LEASE_REAP_INTERVAL_MS);
+    this.reaperInterval.unref();
   }
 
   async onModuleDestroy(): Promise<void> {
     this.shuttingDown = true;
+    this.pendingQueue.length = 0;
     if (this.recoveryTimer) {
       clearTimeout(this.recoveryTimer);
       this.recoveryTimer = undefined;
+    }
+    if (this.reaperInterval) {
+      clearInterval(this.reaperInterval);
+      this.reaperInterval = undefined;
     }
     for (const timer of this.retryTimers) {
       clearTimeout(timer);
@@ -70,29 +92,44 @@ export class AiWorkerService implements OnModuleInit, OnModuleDestroy {
   enqueue(jobId: string): void {
     if (this.shuttingDown || this.activeJobIds.has(jobId)) return;
     this.activeJobIds.add(jobId);
-    const task = this.processJob(jobId)
-      .catch((error) => {
-        if (!this.shuttingDown) {
-          this.logger.error(
-            `AI worker execution error: ${error instanceof Error ? error.message : 'unknown'}`,
-          );
-        }
-      })
-      .finally(() => {
-        this.activeJobIds.delete(jobId);
-        this.inFlight.delete(task);
-      });
-    this.inFlight.add(task);
+    this.pendingQueue.push(jobId);
+    this.drainQueue();
+  }
+
+  private drainQueue(): void {
+    while (!this.shuttingDown && this.inFlight.size < MAX_CONCURRENT_JOBS) {
+      const nextJobId = this.pendingQueue.shift();
+      if (!nextJobId) break;
+      const task = this.processJob(nextJobId)
+        .catch((error) => {
+          if (!this.shuttingDown) {
+            this.logger.error(
+              `AI worker execution error: ${error instanceof Error ? error.message : 'unknown'}`,
+            );
+          }
+        })
+        .finally(() => {
+          this.activeJobIds.delete(nextJobId);
+          this.inFlight.delete(task);
+          this.drainQueue();
+        });
+      this.inFlight.add(task);
+    }
   }
 
   async recoverPendingJobs(): Promise<number> {
-    if (this.shuttingDown) return 0;
-    const ids = await this.repo.recoverInterruptedJobs(this.db);
-    for (const id of ids) {
-      if (this.shuttingDown) break;
-      this.enqueue(id);
+    if (this.shuttingDown || this.recovering) return 0;
+    this.recovering = true;
+    try {
+      const ids = await this.repo.recoverInterruptedJobs(this.db);
+      for (const id of ids) {
+        if (this.shuttingDown) break;
+        this.enqueue(id);
+      }
+      return ids.length;
+    } finally {
+      this.recovering = false;
     }
-    return ids.length;
   }
 
   private scheduleRetry(jobId: string): void {

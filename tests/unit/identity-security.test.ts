@@ -243,6 +243,8 @@ test('production without TRUST_PROXY_HOPS throws', () => {
         APP_ORIGIN: 'https://prod.fluentduo.tech',
         DATABASE_URL: 'postgresql://unused',
         CSRF_SECRET: 'unit-fixture-secret-with-at-least-32-chars',
+        BILLING_WEBHOOK_PROVIDER: 'vietqr_sepay',
+        BILLING_WEBHOOK_SECRET: 'unit-fixture-webhook-secret-with-at-least-32-chars',
       }),
     /TRUST_PROXY_HOPS must be set explicitly in production/,
   );
@@ -254,6 +256,8 @@ test('production with TRUST_PROXY_HOPS=0 starts', () => {
     APP_ORIGIN: 'https://prod.fluentduo.tech',
     DATABASE_URL: 'postgresql://unused',
     CSRF_SECRET: 'unit-fixture-secret-with-at-least-32-chars',
+    BILLING_WEBHOOK_PROVIDER: 'vietqr_sepay',
+    BILLING_WEBHOOK_SECRET: 'unit-fixture-webhook-secret-with-at-least-32-chars',
     TRUST_PROXY_HOPS: '0',
   });
   assert.equal(config.env.TRUST_PROXY_HOPS, 0);

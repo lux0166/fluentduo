@@ -1,7 +1,13 @@
 import { randomUUID } from 'node:crypto';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
+import { z } from 'zod';
 import type { Actor } from '../../../shared/authorization/actor';
 import { requireRole } from '../../../shared/authorization/actor';
+import {
+  MemoryThrottleStore,
+  Throttle,
+  ThrottleStore,
+} from '../../../shared/authorization/throttle-store';
 import { Clock } from '../../../shared/clock/clock';
 import { AppConfig } from '../../../shared/config/app-config';
 import { Database } from '../../../shared/database/database';
@@ -133,8 +139,14 @@ function resolveWritingTaskCode(promptPayload: unknown): WritingTaskType | null 
   return null;
 }
 
+const TTS_USER_LIMIT_PER_HOUR = 15;
+const TTS_WINDOW_MS = 60 * 60 * 1000;
+
 @Injectable()
 export class AiPracticeService {
+  private readonly ttsThrottle: Throttle;
+  private readonly inFlightAudio = new Map<string, Promise<ListeningAudioSynthesisView>>();
+
   constructor(
     @Inject(Database) private readonly db: Database,
     @Inject(AppConfig) private readonly config: AppConfig,
@@ -144,7 +156,12 @@ export class AiPracticeService {
     @Inject(AiPracticeRepository) private readonly repo: AiPracticeRepository,
     @Inject(AiProviderRegistry) private readonly providers: AiProviderRegistry,
     @Inject(AiPracticeWorkerService) private readonly worker: AiPracticeWorkerService,
-  ) {}
+    @Optional()
+    @Inject(ThrottleStore)
+    throttleStore: ThrottleStore = new MemoryThrottleStore(),
+  ) {
+    this.ttsThrottle = new Throttle(throttleStore, TTS_USER_LIMIT_PER_HOUR, TTS_WINDOW_MS);
+  }
 
   private async assertEnrollmentAiConsent(
     sql: SqlClient,
@@ -1099,16 +1116,18 @@ export class AiPracticeService {
       idempotencyKey,
       { session_id: sessionId },
       async (tx) => {
-        const session = required(await this.repo.findSessionById(tx, sessionId, 'update'));
-        if (session.student_id !== actor.id) {
+        // Lock enrollments -> ai_practice_sessions in canonical parent-to-child order.
+        const sessionRef = required(await this.repo.findSessionById(tx, sessionId, 'none'));
+        if (sessionRef.student_id !== actor.id) {
           throw new AppError(404, 'NOT_FOUND');
         }
         const enrollment = required(
-          await this.repo.findEnrollment(tx, session.enrollment_id, 'share'),
+          await this.repo.findEnrollment(tx, sessionRef.enrollment_id, 'share'),
         );
         if (enrollment.student_id !== actor.id) {
           throw new AppError(404, 'NOT_FOUND');
         }
+        const session = required(await this.repo.findSessionById(tx, sessionId, 'update'));
         if (session.status === 'completed') {
           return { status: 200, body: await this.loadSessionView(tx, session) };
         }
@@ -1222,16 +1241,18 @@ export class AiPracticeService {
       idempotencyKey,
       input,
       async (tx) => {
-        const card = required(await this.repo.findReviewCardById(tx, cardId, 'update'));
-        if (card.student_id !== actor.id) {
+        // Lock enrollments -> ai_practice_review_cards in canonical parent-to-child order.
+        const cardRef = required(await this.repo.findReviewCardById(tx, cardId, 'none'));
+        if (cardRef.student_id !== actor.id) {
           throw new AppError(404, 'NOT_FOUND');
         }
         const enrollment = required(
-          await this.repo.findEnrollment(tx, card.enrollment_id, 'share'),
+          await this.repo.findEnrollment(tx, cardRef.enrollment_id, 'share'),
         );
         if (enrollment.student_id !== actor.id) {
           throw new AppError(404, 'NOT_FOUND');
         }
+        const card = required(await this.repo.findReviewCardById(tx, cardId, 'update'));
         if (enrollment.status === 'closed') {
           throw new AppError(409, 'ENROLLMENT_CLOSED');
         }
@@ -1297,8 +1318,15 @@ export class AiPracticeService {
     };
   }
 
-  async assertCanUploadAudioAttempt(actor: Actor, sessionId: string): Promise<void> {
+  async assertCanUploadAudioAttempt(
+    actor: Actor,
+    sessionId: string,
+    idempotencyKey: unknown,
+  ): Promise<void> {
     requireRole(actor, 'student');
+    if (!z.uuid().safeParse(idempotencyKey).success) {
+      throw new AppError(422, 'IDEMPOTENCY_KEY_REQUIRED');
+    }
     if (this.config.env.AI_AUDIO_MODE !== 'provider_audio') {
       throw new AppError(409, 'AUDIO_MODE_DISABLED');
     }
@@ -1322,6 +1350,22 @@ export class AiPracticeService {
         throw new AppError(409, 'INVALID_STATE');
       }
       await this.assertEnrollmentAiConsent(tx, enrollment.id, 'none');
+
+      const now = this.clock.now();
+      if (['queued', 'failed', 'expired', 'completed'].includes(session.status)) {
+        throw new AppError(409, 'INVALID_STATE');
+      }
+      if (session.expires_at && Date.parse(session.expires_at) <= now.getTime()) {
+        throw new AppError(409, 'INVALID_STATE');
+      }
+      const existingAttempts =
+        (await this.repo.listAttemptsForSessions(tx, [session.id])).get(session.id) ?? [];
+      if (existingAttempts.some((a) => a.status === 'queued' || a.status === 'running')) {
+        throw new AppError(409, 'REQUEST_IN_PROGRESS');
+      }
+      if (existingAttempts.length >= 3) {
+        throw new AppError(409, 'MAX_ATTEMPTS_REACHED');
+      }
     });
   }
 
@@ -1503,6 +1547,7 @@ export class AiPracticeService {
       throw new AppError(503, 'AI_DISABLED');
     }
 
+    const now = this.clock.now();
     const loaded = await this.db.transaction(async (tx) => {
       await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
       const session = required(await this.repo.findSessionById(tx, sessionId));
@@ -1525,6 +1570,17 @@ export class AiPracticeService {
         throw new AppError(409, 'INVALID_STATE');
       }
       const cached = await this.repo.findListeningAudio(tx, session.id);
+      if (!cached) {
+        if (enrollment.status === 'closed') {
+          throw new AppError(409, 'ENROLLMENT_CLOSED');
+        }
+        if (enrollment.status !== 'active') {
+          throw new AppError(409, 'INVALID_STATE');
+        }
+        if (session.expires_at && Date.parse(session.expires_at) <= now.getTime()) {
+          throw new AppError(409, 'INVALID_STATE');
+        }
+      }
       return {
         enrollmentId: enrollment.id,
         sessionId: session.id,
@@ -1546,43 +1602,74 @@ export class AiPracticeService {
       };
     }
 
-    let synthesized;
-    try {
-      synthesized = await this.providers.synthesizeListeningAudio({
-        sessionId: loaded.sessionId,
-        audioScript: loaded.audioScript,
-        segments: loaded.segments,
-      });
-    } catch (error) {
-      if (error instanceof AiProviderException) {
-        const status =
-          error.code === 'AI_DISABLED' ? 503 : error.code === 'AI_PROVIDER_TIMEOUT' ? 504 : 502;
-        throw new AppError(status, error.code, error.message);
-      }
-      throw new AppError(502, 'AI_PROVIDER_ERROR');
+    const existingInFlight = this.inFlightAudio.get(loaded.sessionId);
+    if (existingInFlight) {
+      return existingInFlight;
     }
 
-    await this.db.transaction(async (tx) => {
-      await this.repo.findEnrollment(tx, loaded.enrollmentId, 'share');
-      await this.assertEnrollmentAiConsent(tx, loaded.enrollmentId, 'share');
-      await this.repo.upsertListeningAudio(tx, {
+    const synthesisTask = (async (): Promise<ListeningAudioSynthesisView> => {
+      const rechecked = await this.repo.findListeningAudio(this.db, loaded.sessionId);
+      if (rechecked) {
+        return {
+          session_id: loaded.sessionId,
+          mime_type: rechecked.mime_type,
+          audio_base64: rechecked.audio_bytes.toString('base64'),
+          byte_length: rechecked.audio_bytes.byteLength,
+          duration_seconds: rechecked.duration_seconds,
+          segments_count: loaded.segments.length,
+          provider_name: rechecked.provider_name,
+        };
+      }
+
+      await this.ttsThrottle.hit(`ai-tts:user:${actor.id}`, this.clock.now().getTime());
+
+      let synthesized;
+      try {
+        synthesized = await this.providers.synthesizeListeningAudio({
+          sessionId: loaded.sessionId,
+          audioScript: loaded.audioScript,
+          segments: loaded.segments,
+        });
+      } catch (error) {
+        if (error instanceof AiProviderException) {
+          const status =
+            error.code === 'AI_DISABLED' ? 503 : error.code === 'AI_PROVIDER_TIMEOUT' ? 504 : 502;
+          throw new AppError(status, error.code, error.message);
+        }
+        throw new AppError(502, 'AI_PROVIDER_ERROR');
+      }
+
+      await this.db.transaction(async (tx) => {
+        await this.repo.findEnrollment(tx, loaded.enrollmentId, 'share');
+        await this.assertEnrollmentAiConsent(tx, loaded.enrollmentId, 'share');
+        await this.repo.upsertListeningAudio(tx, {
+          session_id: loaded.sessionId,
+          mime_type: synthesized.mimeType,
+          audio_bytes: synthesized.buffer,
+          duration_seconds: synthesized.durationSeconds,
+          provider_name: synthesized.provider,
+          model_name: synthesized.model,
+        });
+      });
+
+      return {
         session_id: loaded.sessionId,
         mime_type: synthesized.mimeType,
-        audio_bytes: synthesized.buffer,
+        audio_base64: synthesized.buffer.toString('base64'),
+        byte_length: synthesized.buffer.byteLength,
         duration_seconds: synthesized.durationSeconds,
+        segments_count: loaded.segments.length,
         provider_name: synthesized.provider,
-        model_name: synthesized.model,
-      });
-    });
+      };
+    })();
 
-    return {
-      session_id: loaded.sessionId,
-      mime_type: synthesized.mimeType,
-      audio_base64: synthesized.buffer.toString('base64'),
-      byte_length: synthesized.buffer.byteLength,
-      duration_seconds: synthesized.durationSeconds,
-      segments_count: loaded.segments.length,
-      provider_name: synthesized.provider,
-    };
+    this.inFlightAudio.set(loaded.sessionId, synthesisTask);
+    try {
+      return await synthesisTask;
+    } finally {
+      if (this.inFlightAudio.get(loaded.sessionId) === synthesisTask) {
+        this.inFlightAudio.delete(loaded.sessionId);
+      }
+    }
   }
 }

@@ -1,23 +1,24 @@
 import { randomBytes } from 'node:crypto';
 import { appendFile } from 'node:fs/promises';
 import { Client } from 'pg';
+import { localPostgres } from '../database/local-guards';
 import { migrate } from '../database/migration-runner';
 
 async function main(): Promise<void> {
   const connection = process.env.TEST_ADMIN_DATABASE_URL;
   const target = process.env.GITHUB_ENV;
   if (!target) throw new Error('GITHUB_ENV required for CI-only provisioning');
-  if (
-    !connection ||
-    process.env.NODE_ENV !== 'test' ||
-    !new URL(connection).pathname.endsWith('_test')
-  )
+  if (!connection || process.env.NODE_ENV !== 'test')
     throw new Error('Explicit test admin URL to *_test database required');
-  const adminUrl = new URL(connection);
+  const adminUrl = localPostgres(connection);
+  if (!adminUrl.pathname.endsWith('_test'))
+    throw new Error('Explicit test admin URL to *_test database required');
   const client = new Client({ connectionString: connection });
   await client.connect();
   const writerPassword = randomBytes(32).toString('hex'),
     ownerPassword = randomBytes(32).toString('hex');
+  console.log(`::add-mask::${writerPassword}`);
+  console.log(`::add-mask::${ownerPassword}`);
   const literal = (input: string) => `'${input.replaceAll("'", "''")}'`;
   try {
     await client.query('BEGIN');

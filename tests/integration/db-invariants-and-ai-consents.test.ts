@@ -1894,3 +1894,68 @@ test('Concurrent AI consent revocation halts in-flight practice sessions/attempt
     await raceHarness.close();
   }
 });
+
+test('SEC-012: database CHECK constraints reject non-https URLs on admissions, lessons, submissions, and attempts', async () => {
+  const mentor = await harness.createActor('teacher', 'Url Check Mentor');
+  const student = await harness.createActor('student', 'Url Check Student');
+  const enrollmentId = await harness.seedEnrollment(mentor.id, student.id, 'active');
+
+  // 1. admission_requests.profile_url rejects javascript: and http://
+  for (const badUrl of ['javascript:alert(1)', 'http://insecure.example.invalid/cv']) {
+    await assert.rejects(
+      harness.fixtures.query(
+        `INSERT INTO admission_requests(id,kind,display_name,email,motivation,availability,specialties,experience_years,profile_url,request_key,request_hash)
+         VALUES($1,'tutor','Applicant',$2,'Teach English','Weekdays','IELTS',3,$3,$4,'hash')`,
+        [randomUUID(), `app-${randomUUID()}@example.invalid`, badUrl, randomUUID()],
+      ),
+      pgCode('23514'),
+    );
+  }
+
+  // 2. lessons.meeting_url rejects non-https
+  const availId = randomUUID();
+  await harness.fixtures.query(
+    `INSERT INTO teacher_availabilities(id,teacher_id,starts_at,ends_at)
+     VALUES($1,$2,'2026-12-01T08:00:00Z','2026-12-01T10:00:00Z')`,
+    [availId, mentor.id],
+  );
+  await assert.rejects(
+    harness.fixtures.query(
+      `INSERT INTO lessons(id,enrollment_id,student_id,teacher_id,availability_id,starts_at,ends_at,meeting_url)
+       VALUES($1,$2,$3,$4,$5,'2026-12-01T08:00:00Z','2026-12-01T09:00:00Z','javascript:alert(1)')`,
+      [randomUUID(), enrollmentId, student.id, mentor.id, availId],
+    ),
+    pgCode('23514'),
+  );
+
+  // 3. submissions.answer_url and submission_attempts.answer_url reject non-https
+  const assignmentId = randomUUID();
+  await harness.fixtures.query(
+    `INSERT INTO assignments(id,enrollment_id,teacher_id,title,instructions,due_at)
+     VALUES($1,$2,$3,'URL Check HW','Write response','2026-12-10T00:00:00Z')`,
+    [assignmentId, enrollmentId, mentor.id],
+  );
+  await assert.rejects(
+    harness.fixtures.query(
+      `INSERT INTO submissions(id,assignment_id,student_id,answer_text,answer_url)
+       VALUES($1,$2,$3,'Answer','http://evil.example.invalid/doc')`,
+      [randomUUID(), assignmentId, student.id],
+    ),
+    pgCode('23514'),
+  );
+
+  const validSubId = randomUUID();
+  await harness.fixtures.query(
+    `INSERT INTO submissions(id,assignment_id,student_id,answer_text,answer_url)
+     VALUES($1,$2,$3,'Answer','https://docs.example.invalid/work')`,
+    [validSubId, assignmentId, student.id],
+  );
+  await assert.rejects(
+    harness.fixtures.query(
+      `INSERT INTO submission_attempts(id,submission_id,attempt_no,source_version,answer_text,answer_url,created_at)
+       VALUES($1,$2,1,1,'Answer','javascript:void(0)',CURRENT_TIMESTAMP)`,
+      [randomUUID(), validSubId],
+    ),
+    pgCode('23514'),
+  );
+});

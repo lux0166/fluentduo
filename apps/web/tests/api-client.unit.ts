@@ -6,9 +6,11 @@ import {
   ApiError,
   clearSessionToken,
   collectPages,
+  getSubmission,
   MAX_COLLECT_PAGES,
   readStudentProfile,
   request,
+  safeHttpsUrl,
   sessionGateState,
 } from '../src/api';
 import type { User } from '../src/api';
@@ -317,4 +319,45 @@ test('every target="_blank" anchor across apps/web/src/*.tsx includes rel="noope
     blankTargetCount >= 5,
     `Expected at least 5 target="_blank" anchors, saw ${blankTargetCount}`,
   );
+});
+
+test('SEC-012 & SEC-013: safeHttpsUrl restricts scheme/credentials and API path builders encode dynamic segments', async (t) => {
+  assert.deepEqual(safeHttpsUrl('https://meet.google.com/abc-defg-hij'), {
+    href: 'https://meet.google.com/abc-defg-hij',
+    host: 'meet.google.com',
+  });
+  for (const bad of [
+    '',
+    null,
+    undefined,
+    'javascript:alert(1)',
+    'data:text/html,<script>alert(1)</script>',
+    'http://insecure.example.com/meet',
+    'https://user:pass@evil.example.com/phish',
+    'not a url',
+  ]) {
+    assert.equal(safeHttpsUrl(bad), null, `Expected safeHttpsUrl to reject ${String(bad)}`);
+  }
+
+  clearSessionToken();
+  const requestedPaths: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (input: string) => {
+    requestedPaths.push(input);
+    return new Response(
+      JSON.stringify({
+        user_id: 'u1',
+        display_name: 'Student',
+        contact: null,
+        target_description: 'B2',
+        version: 1,
+      }),
+      { status: 200 },
+    );
+  });
+
+  await getSubmission('../admin/secret?x=1', new AbortController().signal);
+  await readStudentProfile('../other/user#frag');
+  assert.equal(requestedPaths[0], '/api/v1/assignments/..%2Fadmin%2Fsecret%3Fx%3D1/submission');
+  assert.equal(requestedPaths[1], '/api/v1/students/..%2Fother%2Fuser%23frag');
+  clearSessionToken();
 });

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { IconArrowRight } from '@tabler/icons-react';
 import { Link, useSearchParams } from 'react-router';
-import { collectPages, request, timeoutSignal, useAction, useLoad } from './api';
+import { collectPages, request, safeHttpsUrl, timeoutSignal, useAction, useLoad } from './api';
 import type { Input, Output } from './api';
 import { errorCode } from './copy';
 import { fullDay } from './dates';
@@ -150,17 +150,22 @@ export function AdmissionsAdmin() {
               </dl>
               <h3>{item.kind === 'tutor' ? 'Cách giảng dạy' : 'Mục tiêu học'}</h3>
               <p className="prose">{item.motivation}</p>
-              {item.profile_url && (
-                <a
-                  className="text-link"
-                  href={item.profile_url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  Mở CV hoặc hồ sơ giảng dạy (tab mới)
-                  <IconArrowRight size={16} aria-hidden="true" />
-                </a>
-              )}
+              {(() => {
+                const profileLink = safeHttpsUrl(item.profile_url);
+                return (
+                  profileLink && (
+                    <a
+                      className="text-link"
+                      href={profileLink.href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      Mở CV hoặc hồ sơ giảng dạy ({profileLink.host})
+                      <IconArrowRight size={16} aria-hidden="true" />
+                    </a>
+                  )
+                );
+              })()}
               {item.review_note && (
                 <div className="review-box">
                   <h3>Ghi chú xét duyệt</h3>

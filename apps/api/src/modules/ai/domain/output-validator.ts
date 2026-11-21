@@ -13,7 +13,7 @@ export type OutputValidationResult =
   | { ok: false; errorCode: OutputValidationErrorCode; reason: string };
 
 const INJECTION_MARKUP_PATTERN =
-  /<\/?(?:student_submission_data|goal_evidence_data|practice_context_data|learner_input_data|learner_essay_data|system_prompt|system|instruction)\b[^>]*>/i;
+  /<\/?(?:student_submission_data|student_profile_goal_data|goal_evidence_data|practice_context_data|learner_input_data|learner_essay_data|system_prompt|system|instruction)\b[^>]*>/i;
 
 export function normalizeWhitespace(value: string): string {
   return value.normalize('NFKC').replace(/\s+/g, ' ').trim();
@@ -153,7 +153,7 @@ export function validateAiStructuredOutput(
           `evidence_quote for ${item.criterion_code} is not a verbatim substring of answer_text`,
         );
       }
-      textFields.push(item.rationale);
+      textFields.push(item.title, item.rationale);
     }
 
     if (hasUnsafeText(textFields)) {
