@@ -70,6 +70,7 @@ async function mockPractice(
   page: Page,
   sessions: { id: string }[],
   readSession: (id: string) => unknown,
+  audioMode: 'browser_only' | 'provider_audio' = 'provider_audio',
 ) {
   await page.route('**/api/v1/**', async (route) => {
     const path = new URL(route.request().url()).pathname;
@@ -79,7 +80,7 @@ async function mockPractice(
     if (path.endsWith('/recommendations')) {
       return route.fulfill({
         json: {
-          audio_mode: 'provider_audio',
+          audio_mode: audioMode,
           ai_enabled: true,
           ai_consent_allowed: true,
           ai_consent_version: 1,
@@ -117,6 +118,89 @@ async function mockPractice(
     return route.fulfill({ status: 404, json: { code: 'NOT_FOUND' } });
   });
 }
+
+async function installSpeechRecognitionFixture(page: Page) {
+  await page.addInitScript(() => {
+    const recognition = {
+      onresult: null as ((event: { results: { transcript: string }[][] }) => void) | null,
+      onend: null as (() => void) | null,
+      stops: 0,
+      start() {},
+      stop() {
+        this.stops++;
+      },
+    };
+    Object.assign(window, {
+      SpeechRecognition: class {
+        constructor() {
+          return recognition;
+        }
+      },
+      speechFixture: {
+        finish(transcript: string) {
+          recognition.onresult?.({ results: [[{ transcript }]] });
+          recognition.onend?.();
+        },
+        hasResultHandler: () => recognition.onresult !== null,
+        stopCount: () => recognition.stops,
+      },
+    });
+  });
+}
+
+test('browser speech preserves a final transcript emitted after Stop', async ({ page }) => {
+  await mockPractice(page, [speaking], () => speaking, 'browser_only');
+  await installSpeechRecognitionFixture(page);
+  await page.goto('/student/tu-luyen?phien=' + speaking.id);
+  const start = page.getByTestId('speaking-start-rec-btn');
+  const transcript = page.getByLabel(/Nội dung bài nói/);
+  const submit = page.getByTestId('speaking-submit-btn');
+  await transcript.fill('Draft words.');
+  await start.click();
+  await page.getByTestId('speaking-stop-rec-btn').click();
+  await expect(start).toBeDisabled();
+  await expect(submit).toBeDisabled();
+  expect(await page.evaluate(() => Reflect.get(window, 'speechFixture').stopCount())).toBe(1);
+  await page.evaluate(() => Reflect.get(window, 'speechFixture').finish('The final words.'));
+  await expect(transcript).toHaveValue('The final words.');
+  await expect(start).toBeEnabled();
+  await expect(submit).toBeEnabled();
+  expect(await page.evaluate(() => Reflect.get(window, 'speechFixture').hasResultHandler())).toBe(
+    false,
+  );
+});
+
+test('switching speaking sessions detaches recognition during a pending Stop', async ({ page }) => {
+  const next = {
+    ...speaking,
+    id: id(9),
+    topic_title: 'Another speaking session',
+    prompt_payload: { ...speaking.prompt_payload, prompt_title: 'Another speaking prompt' },
+  };
+  await mockPractice(
+    page,
+    [speaking, next],
+    (id) => (id === speaking.id ? speaking : next),
+    'browser_only',
+  );
+  await installSpeechRecognitionFixture(page);
+  await page.goto('/student/tu-luyen?phien=' + speaking.id);
+  await page.getByTestId('speaking-start-rec-btn').click();
+  await page.getByTestId('speaking-stop-rec-btn').click();
+  await page
+    .locator('.practice-history-row')
+    .filter({ hasText: next.topic_title })
+    .getByRole('button', { name: 'Mở phiên' })
+    .click();
+  await expect(page.getByRole('heading', { name: 'Another speaking prompt' })).toBeVisible();
+  await expect
+    .poll(() => page.evaluate(() => Reflect.get(window, 'speechFixture').hasResultHandler()))
+    .toBe(false);
+  await page.evaluate(() =>
+    Reflect.get(window, 'speechFixture').finish('Words from the old session.'),
+  );
+  await expect(page.getByLabel(/Nội dung bài nói/)).toBeEmpty();
+});
 
 async function installMicrophoneFixture(page: Page) {
   await mockPractice(page, [speaking], () => speaking);
