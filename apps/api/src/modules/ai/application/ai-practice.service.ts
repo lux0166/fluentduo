@@ -1324,7 +1324,8 @@ export class AiPracticeService {
     idempotencyKey: unknown,
   ): Promise<void> {
     requireRole(actor, 'student');
-    if (!z.uuid().safeParse(idempotencyKey).success) {
+    const parsedKey = z.uuid().safeParse(idempotencyKey);
+    if (!parsedKey.success) {
       throw new AppError(422, 'IDEMPOTENCY_KEY_REQUIRED');
     }
     if (this.config.env.AI_AUDIO_MODE !== 'provider_audio') {
@@ -1333,6 +1334,7 @@ export class AiPracticeService {
     if (!this.providers.isEnabled()) {
       throw new AppError(503, 'AI_DISABLED');
     }
+    const requestScope = `POST /ai-practice/sessions/${sessionId}/attempts/audio`;
     await this.db.transaction(async (tx) => {
       await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
       const session = required(await this.repo.findSessionById(tx, sessionId));
@@ -1342,6 +1344,15 @@ export class AiPracticeService {
       const enrollment = required(await this.repo.findEnrollment(tx, session.enrollment_id));
       if (enrollment.student_id !== actor.id) {
         throw new AppError(404, 'NOT_FOUND');
+      }
+      // Allow unexpired idempotent retries to reach Idempotency.execute for replay / mismatch handling.
+      const replay = await tx.query(
+        `SELECT 1 FROM idempotency_records
+         WHERE actor_id=$1 AND request_scope=$2 AND key=$3 AND expires_at > CURRENT_TIMESTAMP`,
+        [actor.id, requestScope, parsedKey.data],
+      );
+      if (replay.rowCount) {
+        return;
       }
       if (enrollment.status === 'closed') {
         throw new AppError(409, 'ENROLLMENT_CLOSED');

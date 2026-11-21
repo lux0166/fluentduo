@@ -1921,14 +1921,14 @@ test('SEC-012: database CHECK constraints reject non-https URLs on admissions, l
   );
   await assert.rejects(
     harness.fixtures.query(
-      `INSERT INTO lessons(id,enrollment_id,student_id,teacher_id,availability_id,starts_at,ends_at,meeting_url)
-       VALUES($1,$2,$3,$4,$5,'2026-12-01T08:00:00Z','2026-12-01T09:00:00Z','javascript:alert(1)')`,
-      [randomUUID(), enrollmentId, student.id, mentor.id, availId],
+      `INSERT INTO lessons(id,enrollment_id,availability_id,starts_at,meeting_url)
+       VALUES($1,$2,$3,'2026-12-01T08:00:00Z','javascript:alert(1)')`,
+      [randomUUID(), enrollmentId, availId],
     ),
     pgCode('23514'),
   );
 
-  // 3. submissions.answer_url and submission_attempts.answer_url reject non-https
+  // 3. submissions.answer_url and submission_attempts.answer_url reject non-https and allow case-insensitive HTTPS://
   const assignmentId = randomUUID();
   await harness.fixtures.query(
     `INSERT INTO assignments(id,enrollment_id,teacher_id,title,instructions,due_at)
@@ -1947,7 +1947,7 @@ test('SEC-012: database CHECK constraints reject non-https URLs on admissions, l
   const validSubId = randomUUID();
   await harness.fixtures.query(
     `INSERT INTO submissions(id,assignment_id,student_id,answer_text,answer_url)
-     VALUES($1,$2,$3,'Answer','https://docs.example.invalid/work')`,
+     VALUES($1,$2,$3,'Answer','HTTPS://docs.example.invalid/work')`,
     [validSubId, assignmentId, student.id],
   );
   await assert.rejects(

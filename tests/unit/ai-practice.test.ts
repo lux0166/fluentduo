@@ -1107,6 +1107,34 @@ test('SEC-004: audio inspector blocks spoofed WAV headers, non-16-bit silent WAV
     (err: unknown) => err instanceof AppError && err.code === 'AUDIO_SILENT',
   );
 
+  // 2b. Stereo 24-bit WAV with silent left channel and audible right channel must NOT trigger AUDIO_SILENT
+  const stereoFrames = 16_000 * 2;
+  const stereo24Data = Buffer.alloc(stereoFrames * 6);
+  for (let frame = 0; frame < stereoFrames; frame++) {
+    const rightVal = Math.round(Math.sin((frame / 16_000) * 440 * 2 * Math.PI) * 3_000_000);
+    const offset = frame * 6 + 3; // right channel only
+    stereo24Data[offset] = rightVal & 0xff;
+    stereo24Data[offset + 1] = (rightVal >> 8) & 0xff;
+    stereo24Data[offset + 2] = (rightVal >> 16) & 0xff;
+  }
+  const stereoWav24 = Buffer.alloc(44 + stereo24Data.length);
+  stereoWav24.write('RIFF', 0, 'ascii');
+  stereoWav24.writeUInt32LE(36 + stereo24Data.length, 4);
+  stereoWav24.write('WAVE', 8, 'ascii');
+  stereoWav24.write('fmt ', 12, 'ascii');
+  stereoWav24.writeUInt32LE(16, 16);
+  stereoWav24.writeUInt16LE(1, 20); // PCM
+  stereoWav24.writeUInt16LE(2, 22); // stereo
+  stereoWav24.writeUInt32LE(16_000, 24);
+  stereoWav24.writeUInt32LE(16_000 * 6, 28);
+  stereoWav24.writeUInt16LE(6, 32);
+  stereoWav24.writeUInt16LE(24, 34);
+  stereoWav24.write('data', 36, 'ascii');
+  stereoWav24.writeUInt32LE(stereo24Data.length, 40);
+  stereo24Data.copy(stereoWav24, 44);
+  const stereoResult = inspectAudioBuffer(stereoWav24, 'audio/wav', { maxBytes: 5_242_880 });
+  assert.equal(stereoResult.durationSeconds, 2);
+
   // 3. WebM with non-webm DocType ('matroska') rejected
   const mkvDocType = Buffer.from([
     0x1a,

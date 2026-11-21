@@ -1482,10 +1482,11 @@ test('SEC-002, SEC-008 & SEC-015: TTS coalescing/eligibility, pre-upload guards,
       randomUUID(),
     );
     const readyExpired = await secHarness.waitForSessionReady(student, expiredRes.body.id);
-    await harness.fixtures.query(
-      `UPDATE ai_practice_sessions SET expires_at = CURRENT_TIMESTAMP - INTERVAL '1 hour' WHERE id=$1`,
-      [readyExpired.id],
-    );
+    const expiredAt = new Date(secHarness.clock.now().getTime() - 3_600_000);
+    await harness.fixtures.query(`UPDATE ai_practice_sessions SET expires_at = $2 WHERE id=$1`, [
+      readyExpired.id,
+      expiredAt,
+    ]);
     await assert.rejects(
       secHarness.practiceService.getListeningAudio(student, readyExpired.id),
       errCode('INVALID_STATE'),
@@ -1507,6 +1508,27 @@ test('SEC-002, SEC-008 & SEC-015: TTS coalescing/eligibility, pre-upload guards,
       secHarness.practiceService.assertCanUploadAudioAttempt(student, readySpeak.id, 'not-a-uuid'),
       errCode('IDEMPOTENCY_KEY_REQUIRED'),
     );
+
+    // 3b. SEC-008: Preflight guard allows idempotent retries with the same key while attempt is queued/running
+    const replayKey = randomUUID();
+    const validSpeakWav = buildIntegrationToneWav(2);
+    const firstUpload = await secHarness.practiceService.submitAudioAttempt(
+      student,
+      readySpeak.id,
+      { buffer: validSpeakWav, mimeType: 'audio/wav' },
+      replayKey,
+    );
+    assert.equal(firstUpload.status, 201);
+    await secHarness.practiceService.assertCanUploadAudioAttempt(student, readySpeak.id, replayKey);
+    const replayedUpload = await secHarness.practiceService.submitAudioAttempt(
+      student,
+      readySpeak.id,
+      { buffer: validSpeakWav, mimeType: 'audio/wav' },
+      replayKey,
+    );
+    assert.equal(replayedUpload.status, 201);
+    assert.equal(replayedUpload.body.attempt.id, firstUpload.body.attempt.id);
+    await secHarness.waitForAttemptTerminal(student, readySpeak.id, 1);
 
     // 4. SEC-008: claimQueuedSession prevents concurrent double-claiming of the same queued session
     const queuedSessionId = randomUUID();
@@ -1540,7 +1562,7 @@ test('SEC-002, SEC-008 & SEC-015: TTS coalescing/eligibility, pre-upload guards,
     await secHarness.practiceRepo.insertAttempt(secHarness.db, {
       id: attemptId,
       session_id: readySpeak.id,
-      attempt_number: 1,
+      attempt_number: 2,
       submission_payload: {
         transcript_text: null,
         input_modality: 'audio_upload',

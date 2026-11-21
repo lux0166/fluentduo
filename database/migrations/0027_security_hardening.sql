@@ -13,16 +13,16 @@ CREATE INDEX ai_practice_sessions_lease_idx
 
 ALTER TABLE lessons
     ADD CONSTRAINT lessons_meeting_url_https_chk
-    CHECK (meeting_url IS NULL OR meeting_url ~ '^https://');
+    CHECK (meeting_url IS NULL OR meeting_url ~* '^https://');
 
 ALTER TABLE submissions
     ADD CONSTRAINT submissions_answer_url_https_chk
-    CHECK (answer_url IS NULL OR answer_url ~ '^https://');
+    CHECK (answer_url IS NULL OR answer_url ~* '^https://');
 
 ALTER TABLE submission_attempts
     ADD CONSTRAINT submission_attempts_answer_url_https_chk
-    CHECK (answer_url IS NULL OR answer_url ~ '^https://');
+    CHECK (answer_url IS NULL OR answer_url ~* '^https://');
 
 ALTER TABLE admission_requests
     ADD CONSTRAINT admission_requests_profile_url_https_chk
-    CHECK (profile_url IS NULL OR profile_url ~ '^https://');
+    CHECK (profile_url IS NULL OR profile_url ~* '^https://');

@@ -2,7 +2,6 @@ import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { mkdir, mkdtemp, open, realpath, rm, rmdir } from 'node:fs/promises';
 import type { FileHandle } from 'node:fs/promises';
 import { dirname, isAbsolute, relative, resolve } from 'node:path';
-import { pipeline } from 'node:stream/promises';
 import type { Readable } from 'node:stream';
 
 const MAGIC_V1 = Buffer.from('FLDUBK01', 'ascii');
@@ -186,7 +185,7 @@ export async function decryptAuthenticated(
 
     let outHandle: FileHandle | undefined;
     try {
-      outHandle = await open(path, 'wx', 0o600);
+      outHandle = await open(path, 'wx+', 0o600);
       if (isV2) {
         const baseNonce = header.subarray(MAGIC_V2.length);
         let position = HEADER_BYTES;
@@ -242,21 +241,24 @@ export async function decryptAuthenticated(
         if (!sawFinal || !checkedHeader) throw new Error('Invalid custom dump');
         await outHandle.sync();
       } else {
-        // Legacy FLDUBK01 read compatibility using the already-opened file descriptor (no TOCTOU reopen).
+        // Legacy FLDUBK01 read compatibility using the already-opened file descriptors (no TOCTOU reopen).
         const tag = await readExact(sourceHandle, TAG_BYTES, size - TAG_BYTES);
         if (!tag) throw new Error('Backup authentication failed');
         const cipher = createDecipheriv('aes-256-gcm', key, header.subarray(MAGIC_V1.length));
         cipher.setAAD(header);
         cipher.setAuthTag(tag);
-        await pipeline(
-          sourceHandle.createReadStream({
-            start: HEADER_BYTES,
-            end: size - TAG_BYTES - 1,
-            autoClose: false,
-          }),
-          cipher,
-          outHandle.createWriteStream({ autoClose: false }),
-        );
+        let position = HEADER_BYTES;
+        const cipherEnd = size - TAG_BYTES;
+        while (position < cipherEnd) {
+          const toRead = Math.min(CHUNK_SIZE_BYTES, cipherEnd - position);
+          const chunk = await readExact(sourceHandle, toRead, position);
+          if (!chunk) throw new Error('Backup authentication failed');
+          position += toRead;
+          const plain = cipher.update(chunk);
+          if (plain.length > 0) await writeAll(outHandle, plain);
+        }
+        const finalPlain = cipher.final();
+        if (finalPlain.length > 0) await writeAll(outHandle, finalPlain);
         await outHandle.sync();
         const signature = await readExact(outHandle, 5, 0);
         if (!signature || signature.toString('ascii') !== 'PGDMP') {

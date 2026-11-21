@@ -4,7 +4,11 @@ import type { Readable } from 'node:stream';
 import { join, resolve } from 'node:path';
 import { access } from 'node:fs/promises';
 
-export function postgresConnection(value: string): { database: string; env: NodeJS.ProcessEnv } {
+export function postgresConnection(value: string): {
+  database: string;
+  env: NodeJS.ProcessEnv;
+  connectionString: string;
+} {
   try {
     const url = new URL(value);
     if (!['postgresql:', 'postgres:'].includes(url.protocol) || !url.hostname || !url.username)
@@ -16,10 +20,8 @@ export function postgresConnection(value: string): { database: string; env: Node
     const sslmode = url.searchParams.get('sslmode') ?? (isLoopback ? 'prefer' : 'verify-full');
     if (!['disable', 'allow', 'prefer', 'require', 'verify-ca', 'verify-full'].includes(sslmode))
       throw new Error('Invalid SSL mode');
-    if (!isLoopback && ['disable', 'allow', 'prefer'].includes(sslmode))
-      throw new Error(
-        'Remote PostgreSQL backup requires sslmode=require, verify-ca, or verify-full',
-      );
+    if (!isLoopback && !['verify-ca', 'verify-full'].includes(sslmode))
+      throw new Error('Remote PostgreSQL backup requires sslmode=verify-ca or verify-full');
     const env: NodeJS.ProcessEnv = {};
     for (const name of [
       'PATH',
@@ -45,7 +47,11 @@ export function postgresConnection(value: string): { database: string; env: Node
       PGSSLMODE: sslmode,
       PGCONNECT_TIMEOUT: '5',
     });
-    return { database, env };
+    const effectiveUrl = new URL(url.href);
+    if (!isLoopback) {
+      effectiveUrl.searchParams.set('sslmode', sslmode);
+    }
+    return { database, env, connectionString: effectiveUrl.href };
   } catch {
     throw new Error('Invalid PostgreSQL backup connection configuration');
   }

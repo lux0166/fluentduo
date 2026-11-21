@@ -142,37 +142,40 @@ function parseWavBuffer(buffer: Buffer): WavParseResult | null {
 
   const durationSeconds = dataSize / expectedByteRate;
 
-  const sampleCount = Math.floor(dataSize / bytesPerSample);
-  if (sampleCount <= 0) return null;
-  const stride = Math.max(1, Math.floor(sampleCount / 8000));
+  const frameCount = Math.floor(dataSize / expectedBlockAlign);
+  if (frameCount <= 0) return null;
+  const frameStride = Math.max(1, Math.floor(frameCount / 4096));
   let sumSquares = 0;
   let peak = 0;
   let measured = 0;
-  for (let i = 0; i < sampleCount; i += stride) {
-    const pos = dataOffset + i * bytesPerSample;
-    let sample = 0;
-    if (audioFormat === 1 && bitsPerSample === 8) {
-      sample = ((buffer[pos] ?? 128) - 128) / 128;
-    } else if (audioFormat === 1 && bitsPerSample === 16) {
-      sample = buffer.readInt16LE(pos) / 32768;
-    } else if (audioFormat === 1 && bitsPerSample === 24) {
-      const b0 = buffer[pos] ?? 0;
-      const b1 = buffer[pos + 1] ?? 0;
-      const b2 = buffer[pos + 2] ?? 0;
-      let val = b0 | (b1 << 8) | (b2 << 16);
-      if ((val & 0x800000) !== 0) val |= ~0xffffff;
-      sample = val / 8388608;
-    } else if (audioFormat === 1 && bitsPerSample === 32) {
-      sample = buffer.readInt32LE(pos) / 2147483648;
-    } else {
-      const raw = buffer.readFloatLE(pos);
-      if (!Number.isFinite(raw)) return null;
-      sample = Math.max(-1, Math.min(1, raw));
+  for (let frame = 0; frame < frameCount; frame += frameStride) {
+    const frameStart = dataOffset + frame * expectedBlockAlign;
+    for (let ch = 0; ch < numChannels; ch += 1) {
+      const pos = frameStart + ch * bytesPerSample;
+      let sample = 0;
+      if (audioFormat === 1 && bitsPerSample === 8) {
+        sample = ((buffer[pos] ?? 128) - 128) / 128;
+      } else if (audioFormat === 1 && bitsPerSample === 16) {
+        sample = buffer.readInt16LE(pos) / 32768;
+      } else if (audioFormat === 1 && bitsPerSample === 24) {
+        const b0 = buffer[pos] ?? 0;
+        const b1 = buffer[pos + 1] ?? 0;
+        const b2 = buffer[pos + 2] ?? 0;
+        let val = b0 | (b1 << 8) | (b2 << 16);
+        if ((val & 0x800000) !== 0) val |= ~0xffffff;
+        sample = val / 8388608;
+      } else if (audioFormat === 1 && bitsPerSample === 32) {
+        sample = buffer.readInt32LE(pos) / 2147483648;
+      } else {
+        const raw = buffer.readFloatLE(pos);
+        if (!Number.isFinite(raw)) return null;
+        sample = Math.max(-1, Math.min(1, raw));
+      }
+      const abs = Math.abs(sample);
+      if (abs > peak) peak = abs;
+      sumSquares += sample * sample;
+      measured += 1;
     }
-    const abs = Math.abs(sample);
-    if (abs > peak) peak = abs;
-    sumSquares += sample * sample;
-    measured += 1;
   }
   const rmsAmplitude = measured > 0 ? Math.sqrt(sumSquares / measured) : 0;
   const peakAmplitude = peak;

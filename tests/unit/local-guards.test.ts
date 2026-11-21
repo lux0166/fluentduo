@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { randomBytes } from 'node:crypto';
+import { createCipheriv, randomBytes } from 'node:crypto';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -70,25 +70,44 @@ test('SEC-007: chunked AEAD backup envelope round-trips, rejects tampering/trunc
       decryptAuthenticated(backupPath, key, resolve(workDir, 'outside')),
       /Restore staging must remain inside/,
     );
+
+    // Legacy FLDUBK01 backup envelope must still decrypt and verify PGDMP signature cleanly
+    const legacyIv = randomBytes(12);
+    const legacyHeader = Buffer.concat([Buffer.from('FLDUBK01', 'ascii'), legacyIv]);
+    const legacyCipher = createCipheriv('aes-256-gcm', key, legacyIv);
+    legacyCipher.setAAD(legacyHeader);
+    const legacyBody = Buffer.concat([legacyCipher.update(payload), legacyCipher.final()]);
+    const legacyEnvelope = Buffer.concat([legacyHeader, legacyBody, legacyCipher.getAuthTag()]);
+    const legacyPath = join(workDir, 'legacy.dump.enc');
+    await writeFile(legacyPath, legacyEnvelope);
+    const legacyDecrypted = await decryptAuthenticated(legacyPath, key);
+    try {
+      const legacyRoundTrip = await readFile(legacyDecrypted.path);
+      assert.equal(legacyRoundTrip.equals(payload), true);
+    } finally {
+      await legacyDecrypted.dispose();
+    }
   } finally {
     process.chdir(originalCwd);
     await rm(workDir, { recursive: true, force: true });
   }
 });
 
-test('SEC-014: remote backup PostgreSQL connections default to verify-full and refuse weak sslmode', () => {
+test('SEC-014: remote backup PostgreSQL connections default to verify-full and refuse unverified sslmode', () => {
   const local = postgresConnection('postgresql://user:pass@127.0.0.1:5432/fluentduo');
   assert.equal(local.env.PGSSLMODE, 'prefer');
 
   const remoteDefault = postgresConnection('postgresql://user:pass@db.example.com:5432/fluentduo');
   assert.equal(remoteDefault.env.PGSSLMODE, 'verify-full');
+  assert.equal(new URL(remoteDefault.connectionString).searchParams.get('sslmode'), 'verify-full');
 
-  const remoteRequire = postgresConnection(
-    'postgresql://user:pass@db.example.com:5432/fluentduo?sslmode=require',
+  const remoteVerifyCa = postgresConnection(
+    'postgresql://user:pass@db.example.com:5432/fluentduo?sslmode=verify-ca',
   );
-  assert.equal(remoteRequire.env.PGSSLMODE, 'require');
+  assert.equal(remoteVerifyCa.env.PGSSLMODE, 'verify-ca');
+  assert.equal(new URL(remoteVerifyCa.connectionString).searchParams.get('sslmode'), 'verify-ca');
 
-  for (const weak of ['disable', 'allow', 'prefer']) {
+  for (const weak of ['disable', 'allow', 'prefer', 'require']) {
     assert.throws(() =>
       postgresConnection(`postgresql://user:pass@db.example.com:5432/fluentduo?sslmode=${weak}`),
     );

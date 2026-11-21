@@ -133,16 +133,18 @@ export class AiPracticeWorkerService implements OnModuleInit, OnModuleDestroy {
     errorCode: string,
     leaseToken: string,
   ): Promise<void> {
-    const failed = await this.repo.markAttemptFailed(
-      this.db,
-      attemptId,
-      errorCode,
-      this.clock.now(),
-      leaseToken,
-    );
-    if (failed) {
-      await this.repo.deleteAttemptAudio(this.db, attemptId);
-    }
+    await this.db.transaction(async (tx) => {
+      const failed = await this.repo.markAttemptFailed(
+        tx,
+        attemptId,
+        errorCode,
+        this.clock.now(),
+        leaseToken,
+      );
+      if (failed) {
+        await this.repo.deleteAttemptAudio(tx, attemptId);
+      }
+    });
   }
 
   enqueueSession(sessionId: string): void {
@@ -369,16 +371,7 @@ export class AiPracticeWorkerService implements OnModuleInit, OnModuleDestroy {
         null,
       );
       if (allCriteria.length === 0) {
-        const failed = await this.repo.markAttemptFailed(
-          this.db,
-          attemptId,
-          'UNKNOWN_RUBRIC',
-          this.clock.now(),
-          leaseToken,
-        );
-        if (failed && evaluatePronunciation) {
-          await this.repo.deleteAttemptAudio(this.db, attemptId);
-        }
+        await this.failAttemptWithAudioCleanup(attemptId, 'UNKNOWN_RUBRIC', leaseToken);
         return;
       }
 
@@ -449,16 +442,7 @@ export class AiPracticeWorkerService implements OnModuleInit, OnModuleDestroy {
             return;
           }
         }
-        const failed = await this.repo.markAttemptFailed(
-          this.db,
-          attemptId,
-          code,
-          this.clock.now(),
-          leaseToken,
-        );
-        if (failed && evaluatePronunciation) {
-          await this.repo.deleteAttemptAudio(this.db, attemptId);
-        }
+        await this.failAttemptWithAudioCleanup(attemptId, code, leaseToken);
         return;
       }
 

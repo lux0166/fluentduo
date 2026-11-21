@@ -687,6 +687,10 @@ test('SEC-003 & SEC-008: AI provider blocks private/credential URLs, disables re
     'https://169.254.169.254/latest/meta-data',
     'https://10.0.0.1/v1',
     'https://localhost/v1',
+    'https://[::1]/v1',
+    'https://[fe80::1]/v1',
+    'https://[fc00::1]/v1',
+    'https://[fd12::1]/v1',
     'https://user:pass@api.openai.com/v1',
     'http://api.openai.com/v1',
   ]) {
@@ -695,6 +699,10 @@ test('SEC-003 & SEC-008: AI provider blocks private/credential URLs, disables re
       `Expected AppConfig to reject AI_API_URL=${badUrl}`,
     );
   }
+  const publicIpv6 = new AppConfig(
+    baseConfigEnv({ AI_API_URL: 'https://[2001:4860:4860::8888]/v1' }),
+  );
+  assert.equal(publicIpv6.env.AI_API_URL, 'https://[2001:4860:4860::8888]/v1');
 
   const ctx = buildSanitizedAiContext(makeIeltsContextInput());
 
