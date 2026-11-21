@@ -134,8 +134,8 @@ export class AiPracticeController {
   ) {
     const actor = actorFrom(req);
     const parsedSessionId = parse(id, sessionId);
-    // Guard role, feature mode, and session ownership BEFORE buffering multipart audio in RAM
-    await this.practice.assertCanUploadAudioAttempt(actor, parsedSessionId);
+    // Guard role, idempotency key, feature mode, and session eligibility BEFORE buffering multipart audio in RAM
+    await this.practice.assertCanUploadAudioAttempt(actor, parsedSessionId, key);
     const payload = await parseAudioAttemptRequest(
       req,
       response,

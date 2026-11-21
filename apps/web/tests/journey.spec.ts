@@ -59,7 +59,9 @@ test('a fresh local demo connects admin, teacher and student', async ({ browser,
     await admin.getByLabel('Mật khẩu hiện tại').fill(required('BOOTSTRAP_ADMIN_PASSWORD'));
     await admin.getByLabel('Mật khẩu mới').fill(password);
     await admin.getByRole('button', { name: 'Lưu mật khẩu' }).click();
-    await expect(admin.getByRole('heading', { name: 'Hồ sơ học', exact: true })).toBeVisible();
+    await expect(
+      admin.getByRole('heading', { name: 'Tổng quan trung tâm', exact: true }),
+    ).toBeVisible();
     await admin.goto('/admin/thanh-toan?ho-so=' + enrollment.id);
 
     await signIn(student, manifest.accounts.student.email, password);

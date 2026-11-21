@@ -1,6 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router';
-import { readStudentProfile, request, timeoutSignal, useAction, useLoad } from './api';
+import {
+  readStudentProfile,
+  request,
+  safeHttpsUrl,
+  timeoutSignal,
+  useAction,
+  useLoad,
+} from './api';
 import type { Assignment, Lesson, User } from './api';
 import { fullDay, timeLabel, timeRange } from './dates';
 import { AssignForm } from './learning';
@@ -10,6 +17,7 @@ import { CompletionForm } from './lesson-completion';
 import { LessonNotes } from './lesson-notes';
 import { ActivityGoals } from './activity-goals';
 import { TeachingContext } from './teaching-context';
+import { StaffLessonScheduleActions } from './staff-lesson-schedule';
 import {
   Heading,
   keepFocusedControlVisible,
@@ -34,7 +42,9 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
   const refresh = useAction();
   function refreshLesson() {
     void refresh.run(async () => {
-      const row = await request<Lesson>('/lessons/' + id, { signal: timeoutSignal() });
+      const row = await request<Lesson>('/lessons/' + encodeURIComponent(id), {
+        signal: timeoutSignal(),
+      });
       setUpdated(row);
       setNow(Date.now());
     });
@@ -42,7 +52,7 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
   const returnFocus = useRef<string | undefined>(undefined);
   const [now, setNow] = useState(Date.now);
   const { result, reload } = useLoad(id, async (signal) => {
-    const lesson = await request<Lesson>('/lessons/' + id, { signal });
+    const lesson = await request<Lesson>('/lessons/' + encodeURIComponent(id), { signal });
     const student = await readStudentProfile(lesson.student_id, signal);
     return { lesson, student };
   });
@@ -115,24 +125,31 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
             <h3>Phòng học trực tuyến</h3>
             {lesson.status === 'scheduled' ? (
               <>
-                {lesson.meeting_url ? (
-                  <a
-                    className="button primary"
-                    href={lesson.meeting_url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    Mở liên kết buổi học
-                  </a>
-                ) : (
-                  <p className="muted">
-                    Chưa có liên kết phòng học. Thêm liên kết để học viên tham gia.
-                  </p>
-                )}
-                {canTeach && (
+                {(() => {
+                  const meetingLink = safeHttpsUrl(lesson.meeting_url);
+                  return meetingLink ? (
+                    <>
+                      <a
+                        className="button primary"
+                        href={meetingLink.href}
+                        title={meetingLink.host}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        Mở liên kết buổi học
+                      </a>
+                      <span className="muted">({meetingLink.host})</span>
+                    </>
+                  ) : (
+                    <p className="muted">
+                      Chưa có liên kết phòng học. Thêm liên kết để học viên tham gia.
+                    </p>
+                  );
+                })()}
+                {lesson.actions?.can_edit_meeting && (
                   <button
                     id="lesson-meeting-edit"
-                    disabled={refresh.busy}
+                    disabled={refresh.busy || Boolean(refresh.error)}
                     className="button secondary"
                     onClick={() => {
                       setMessage('');
@@ -155,6 +172,16 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
           </div>
         )}
       </section>
+      {canTeach && (
+        <StaffLessonScheduleActions
+          lesson={lesson}
+          role="teacher"
+          actorId={user.id}
+          disabled={refresh.busy || Boolean(refresh.error)}
+          onChanged={setUpdated}
+          refresh={refreshLesson}
+        />
+      )}
       <LessonAgendaPanel lesson={lesson} revision={lesson.version} />
       <ActivityGoals
         kind="lesson"
@@ -258,9 +285,10 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
           }}
           saved={(row, confirmation) => {
             returnFocus.current = 'lesson-meeting-edit';
-            setUpdated(row);
+            setUpdated({ ...row, ...(lesson.actions && { actions: lesson.actions }) });
             setMessage(confirmation);
             setMeeting(false);
+            refreshLesson();
           }}
         />
       )}

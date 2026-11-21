@@ -12,3 +12,14 @@ BaoCao
 **/*.md
 **/*.docx
 coverage
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx
+**/.secrets
+**/backups
+**/*.dump
+**/*.backup
+**/*.encrypted
+**/*.enc
+**/*.log

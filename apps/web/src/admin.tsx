@@ -1,14 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, Route, Routes, useLocation } from 'react-router';
 import { IconArrowRight, IconReceipt, IconUser } from '@tabler/icons-react';
-import {
-  collectPages,
-  readStudentProfile,
-  request,
-  timeoutSignal,
-  useAction,
-  useLoad,
-} from './api';
+import { collectPages, readStudentProfile, request, useAction, useLoad } from './api';
 import type { Enrollment, Input, Output, Payment } from './api';
 import { copy, errorCode, errorMessage } from './copy';
 import { fullDay } from './dates';
@@ -23,8 +16,18 @@ import { LearningProgress } from './learning-progress';
 import { LearningLinks } from './learning-links';
 import { LearningHistory } from './learning-history';
 import { AccountsEntry } from './accounts-entry';
+import { AdminDashboard } from './admin-dashboard';
+import {
+  AdminAvailability,
+  AdminLesson,
+  AdminSchedule,
+  AdminScheduleBooking,
+} from './admin-schedule';
 import type { AccountsProps } from './accounts-data';
 import { WebhookInboxPanel } from './billing-inbox';
+import { PaymentOrdersPanel } from './billing-orders';
+import { CreditLedger } from './credit-ledger';
+import { AdminBillingQueue } from './billing-records';
 import { RefundsPanel } from './billing-refunds';
 
 const formatMoney = new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' });
@@ -107,10 +110,12 @@ function AdminFile({
 
 function PaymentForm({
   enrollment,
+  studentName,
   close,
   saved,
 }: {
   enrollment: Enrollment;
+  studentName: string;
   close: () => void;
   saved: () => void;
 }) {
@@ -118,6 +123,11 @@ function PaymentForm({
   const [referenceError, setReferenceError] = useState('');
   return (
     <Modal title="Ghi nhận thanh toán" close={close} busy={action.busy}>
+      <p>
+        <strong>{studentName}</strong> · {enrollment.course_title_snapshot}
+        <br />
+        Mã hồ sơ {enrollment.id}
+      </p>
       <p className="muted">
         Nhập thông tin giao dịch đã nhận. Số buổi chỉ được cộng sau khi xác nhận.
       </p>
@@ -206,15 +216,27 @@ function PaymentForm({
 }
 
 function Payments({ enrollment }: { enrollment: Enrollment }) {
+  const { hash, key } = useLocation();
+  const scrolledTo = useRef('');
   const [record, setRecord] = useState(false);
-  const [confirm, setConfirm] = useState<Payment>();
+  const [target, setTarget] = useState<{ payment: Payment; kind: 'confirm' | 'void' }>();
   const [reason, setReason] = useState('');
   const [message, setMessage] = useState('');
+  const [conflict, setConflict] = useState('');
   const [inboxSync, setInboxSync] = useState(0);
+  const [orderSync, setOrderSync] = useState(0);
   const [refundSync, setRefundSync] = useState(0);
   const action = useAction();
-  const conflictController = useRef<AbortController | null>(null);
-  useEffect(() => () => conflictController.current?.abort(), []);
+  const voiding = target?.kind === 'void';
+  const actionTitle = voiding ? 'Hủy giao dịch' : 'Xác nhận thanh toán';
+
+  function openAction(payment: Payment, kind: 'confirm' | 'void') {
+    setReason('');
+    setMessage('');
+    setConflict('');
+    action.clearError();
+    setTarget({ payment, kind });
+  }
   const { result, reload } = useLoad(enrollment.id, async (signal) => {
     const [payments, credits, student] = await Promise.all([
       collectPages<Payment>('/payment-records', { enrollment_id: enrollment.id }, signal),
@@ -226,26 +248,47 @@ function Payments({ enrollment }: { enrollment: Enrollment }) {
     ]);
     return { payments, credits: credits.totals, student };
   });
+  useEffect(() => {
+    if (
+      result.state !== 'ready' ||
+      scrolledTo.current === key ||
+      !['#giao-dich', '#hoan-tien'].includes(hash)
+    )
+      return;
+    scrolledTo.current = key;
+    document.getElementById(hash.slice(1))?.scrollIntoView({ block: 'center' });
+  }, [hash, key, result.state]);
+  const studentName =
+    enrollment.student_display_name ??
+    (result.state === 'ready' ? result.data.student.display_name : '');
   return (
     <>
       <Heading
         title="Thanh toán"
         description="Ghi nhận giao dịch và theo dõi số buổi của học viên."
         aside={
-          enrollment.status !== 'closed' && (
-            <button className="button primary" onClick={() => setRecord(true)}>
-              Ghi nhận thanh toán
-              <IconArrowRight size={18} aria-hidden="true" />
-            </button>
-          )
+          <div className="form-actions">
+            <TextLink to="/admin/thanh-toan/cho-xu-ly">Học phí cần xử lý</TextLink>
+            {(enrollment.can_record_payment ?? enrollment.status !== 'closed') && (
+              <button
+                className="button primary"
+                onClick={() => setRecord(true)}
+                disabled={!studentName}
+              >
+                Ghi nhận thanh toán
+                <IconArrowRight size={18} aria-hidden="true" />
+              </button>
+            )}
+          </div>
         }
       />
       {message && <Notice>{message}</Notice>}
+      {conflict && <Notice error>{conflict}</Notice>}
       {result.state !== 'ready' ? (
         <LoadState {...(result.state === 'error' && { message: result.message, retry: reload })} />
       ) : (
         <div className="hero-grid payments-grid">
-          <section className="panel">
+          <section className="panel" id="giao-dich">
             <div className="panel-heading">
               <div>
                 <h2>Giao dịch</h2>
@@ -285,17 +328,25 @@ function Payments({ enrollment }: { enrollment: Enrollment }) {
                   >
                     {paymentStatus[payment.status]}
                   </span>
-                  {payment.status === 'pending' && (
-                    <button
-                      className="button secondary"
-                      onClick={() => {
-                        setReason('');
-                        action.clearError();
-                        setConfirm(payment);
-                      }}
-                    >
-                      Xác nhận thanh toán
-                    </button>
+                  {(payment.can_confirm || payment.can_void) && (
+                    <div className="form-actions payment-actions">
+                      {payment.can_confirm && (
+                        <button
+                          className="button secondary"
+                          onClick={() => openAction(payment, 'confirm')}
+                        >
+                          Xác nhận thanh toán
+                        </button>
+                      )}
+                      {payment.can_void && (
+                        <button
+                          className="button secondary"
+                          onClick={() => openAction(payment, 'void')}
+                        >
+                          Hủy giao dịch
+                        </button>
+                      )}
+                    </div>
                   )}
                 </div>
               ))
@@ -313,10 +364,11 @@ function Payments({ enrollment }: { enrollment: Enrollment }) {
           onChanged={() => {
             reload();
             setRefundSync((n) => n + 1);
+            setOrderSync((n) => n + 1);
           }}
         />
       </div>
-      <div className="section-gap">
+      <div className="section-gap" id="hoan-tien">
         <RefundsPanel
           key={enrollment.id + ':' + refundSync}
           enrollment={enrollment}
@@ -327,9 +379,24 @@ function Payments({ enrollment }: { enrollment: Enrollment }) {
           }}
         />
       </div>
-      {record && (
+      <div className="section-gap">
+        <PaymentOrdersPanel
+          enrollment={enrollment}
+          role="admin"
+          revision={orderSync}
+          onOrdersChanged={() => setInboxSync((n) => n + 1)}
+          onOrderPaid={() => {
+            reload();
+            setRefundSync((n) => n + 1);
+            setInboxSync((n) => n + 1);
+          }}
+        />
+      </div>
+      <CreditLedger enrollmentId={enrollment.id} role="admin" revision={refundSync + inboxSync} />
+      {record && studentName && (
         <PaymentForm
           enrollment={enrollment}
+          studentName={studentName}
           close={() => setRecord(false)}
           saved={() => {
             setRecord(false);
@@ -339,11 +406,26 @@ function Payments({ enrollment }: { enrollment: Enrollment }) {
           }}
         />
       )}
-      {confirm && (
-        <Modal title="Xác nhận thanh toán" close={() => setConfirm(undefined)} busy={action.busy}>
+      {target && (
+        <Modal
+          title={actionTitle}
+          close={() => setTarget(undefined)}
+          busy={action.busy}
+          initialFocusId="payment-action-reason"
+        >
           <p>
-            Giao dịch {formatMoney.format(confirm.amount_vnd)} sẽ cộng {confirm.credit_units} buổi
-            cho học viên.
+            <strong>{target.payment.reference}</strong> ·{' '}
+            {formatMoney.format(target.payment.amount_vnd)} · {target.payment.credit_units} buổi
+          </p>
+          <p>
+            <strong>{studentName}</strong> · {enrollment.course_title_snapshot}
+            <br />
+            Mã hồ sơ {enrollment.id}
+          </p>
+          <p>
+            {voiding
+              ? 'Giao dịch sẽ chuyển sang Đã hủy. Số buổi của học viên giữ nguyên.'
+              : 'Xác nhận sẽ cộng số buổi này vào hồ sơ học viên.'}
           </p>
           <form
             onSubmit={(event) => {
@@ -351,42 +433,39 @@ function Payments({ enrollment }: { enrollment: Enrollment }) {
               void action.run(
                 async () => {
                   const body: Input<'/api/v1/payment-records/{id}/confirmations'> = {
-                    version: confirm.version,
+                    version: target.payment.version,
                     reason: reason.trim(),
                   };
                   await action.send(
-                    '/payment-records/' + confirm.id + '/confirmations',
+                    '/payment-records/' +
+                      target.payment.id +
+                      (voiding ? '/voids' : '/confirmations'),
                     { method: 'POST', body },
                     true,
                   );
-                  setConfirm(undefined);
-                  setMessage(copy.paymentConfirmed);
+                  setTarget(undefined);
+                  setMessage(voiding ? 'Đã hủy giao dịch.' : copy.paymentConfirmed);
                   reload();
                   setRefundSync((n) => n + 1);
                 },
                 (caught) => {
                   if (['VERSION_CONFLICT', 'INVALID_STATE'].includes(errorCode(caught))) {
-                    conflictController.current?.abort();
-                    const controller = new AbortController();
-                    conflictController.current = controller;
-                    void collectPages<Payment>(
-                      '/payment-records',
-                      { enrollment_id: enrollment.id },
-                      AbortSignal.any([controller.signal, timeoutSignal()]),
-                    ).then(
-                      (payments) => setConfirm(payments.find(({ id }) => id === confirm.id)),
-                      () => undefined,
+                    setTarget(undefined);
+                    setConflict(
+                      'Giao dịch đã thay đổi. Kiểm tra trạng thái mới trước khi thử lại.',
                     );
                     reload();
+                    setRefundSync((n) => n + 1);
+                    return '';
                   }
                   return errorMessage(caught);
                 },
               );
             }}
           >
-            <Field id="confirmation-reason" label="Lý do xác nhận">
+            <Field id="payment-action-reason" label={voiding ? 'Lý do hủy' : 'Lý do xác nhận'}>
               <textarea
-                id="confirmation-reason"
+                id="payment-action-reason"
                 value={reason}
                 maxLength={1000}
                 required
@@ -398,16 +477,22 @@ function Payments({ enrollment }: { enrollment: Enrollment }) {
               <button
                 type="button"
                 className="button secondary"
-                onClick={() => setConfirm(undefined)}
+                onClick={() => setTarget(undefined)}
                 disabled={action.busy}
               >
                 Quay lại
               </button>
               <button
-                className="button primary"
-                disabled={action.busy || !reason.trim() || confirm.status !== 'pending'}
+                className={'button ' + (voiding ? 'destructive' : 'primary')}
+                disabled={action.busy || !reason.trim()}
               >
-                {action.busy ? 'Đang xác nhận…' : 'Xác nhận thanh toán'}
+                {action.busy
+                  ? voiding
+                    ? 'Đang hủy…'
+                    : 'Đang xác nhận…'
+                  : voiding
+                    ? 'Xác nhận hủy giao dịch'
+                    : actionTitle}
               </button>
             </div>
           </form>
@@ -449,10 +534,19 @@ function AdminFiles() {
   );
 }
 
+function AdminIndex() {
+  const { search } = useLocation();
+  return new URLSearchParams(search).has('ho-so') ? <AdminFiles /> : <AdminDashboard />;
+}
+
 export function AdminArea(props: AccountsProps) {
   return (
     <Routes>
       <Route path="tai-khoan" element={<AccountsEntry {...props} />} />
+      <Route path="lich-hoc" element={<AdminSchedule />} />
+      <Route path="lich-hoc/dat" element={<AdminScheduleBooking />} />
+      <Route path="gio-ranh" element={<AdminAvailability />} />
+      <Route path="buoi-hoc/:id" element={<AdminLesson actor={props.actor} />} />
       <Route
         path="lich-su"
         element={
@@ -484,7 +578,22 @@ export function AdminArea(props: AccountsProps) {
       <Route path="dang-ky" element={<AdmissionsAdmin />} />
       <Route path="khoa-hoc" element={<Courses />} />
       <Route path="ho-so-moi" element={<EnrollmentSetup />} />
-      <Route index element={<AdminFiles />} />
+      <Route path="ho-so" element={<AdminFiles />} />
+      <Route index element={<AdminIndex />} />
+      <Route
+        path="thanh-toan/doi-soat"
+        element={
+          <>
+            <Heading
+              title="Đối soát chuyển khoản"
+              description="Kiểm tra giao dịch chuyển khoản cần rà soát."
+              aside={<TextLink to="/admin">Về tổng quan</TextLink>}
+            />
+            <WebhookInboxPanel />
+          </>
+        }
+      />
+      <Route path="thanh-toan/cho-xu-ly" element={<AdminBillingQueue />} />
       <Route
         path="thanh-toan"
         element={

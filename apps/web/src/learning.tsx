@@ -436,7 +436,9 @@ function SubmissionForm({
 export function AssignmentDetail({ role, back }: { role: 'teacher' | 'student'; back: string }) {
   const id = useParams().id ?? '';
   const { result, reload } = useLoad(id, async (signal) => {
-    const assignment = await request<Assignment>('/assignments/' + id, { signal });
+    const assignment = await request<Assignment>('/assignments/' + encodeURIComponent(id), {
+      signal,
+    });
     return { assignment, submission: await getSubmission(id, signal) };
   });
   return (

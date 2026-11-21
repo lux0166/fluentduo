@@ -27,6 +27,18 @@ export interface Lesson {
 }
 export const LESSON_COLUMNS =
   'id,enrollment_id,student_id,teacher_id,availability_id,starts_at,ends_at,status,lesson_kind,meeting_url,cancellation_policy,cancellation_reason,cancelled_at,ended_at,version,created_at,rescheduled_from_id,reschedule_count,series_id';
+
+export function canTeachLesson(actor: Actor, lesson: Pick<Lesson, 'teacher_id' | 'student_id'>) {
+  return (
+    actor.roles.includes('teacher') &&
+    lesson.teacher_id === actor.id &&
+    lesson.student_id !== actor.id
+  );
+}
+
+export function canManageLesson(actor: Actor, lesson: Pick<Lesson, 'teacher_id' | 'student_id'>) {
+  return isAdmin(actor) || canTeachLesson(actor, lesson);
+}
 // Caller must authorize the enrollment first. This checks association without granting meeting-link access.
 export async function lessonInEnrollment(
   sql: SqlClient,

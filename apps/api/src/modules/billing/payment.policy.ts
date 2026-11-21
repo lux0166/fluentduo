@@ -3,6 +3,9 @@ import { AppError } from '../../shared/errors/app-error';
 
 const ORDER_CODE_ALPHABET = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 const ORDER_CODE_REGEX = /(?<![A-Z0-9])FD[A-Z0-9]{8,20}(?![A-Z0-9])/g;
+export const MIN_PAYMENT_ORDER_UNITS = 1;
+export const MAX_PAYMENT_ORDER_UNITS = 1000;
+export const DEFAULT_PAYMENT_ORDER_UNITS = 4;
 
 export interface VietQrPayloadInput {
   bankBin: string;

@@ -1,5 +1,5 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
-import { AppConfig } from '../../../shared/config/app-config';
+import { AppConfig, isSafeOutboundHttpsUrl } from '../../../shared/config/app-config';
 import type {
   AiJobOutputPayload,
   AiProviderName,
@@ -406,12 +406,85 @@ function isAbortOrTimeoutError(error: unknown): boolean {
   return error.name === 'TimeoutError' || error.name === 'AbortError';
 }
 
+const MAX_JSON_RESPONSE_BYTES = 2 * 1024 * 1024;
+const MAX_GEMINI_TTS_JSON_BYTES = 30 * 1024 * 1024;
+const MAX_OPENAI_TTS_AUDIO_BYTES = 21 * 1024 * 1024;
+
+function isRedirectError(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  const message = error.message.toLowerCase();
+  const cause = Reflect.get(error, 'cause');
+  const causeMessage = cause instanceof Error ? cause.message.toLowerCase() : '';
+  return message.includes('redirect') || causeMessage.includes('redirect');
+}
+
 function assertHttpsEndpoint(url: string): URL {
-  const parsed = new URL(url);
-  if (parsed.protocol !== 'https:') {
-    throw new AiProviderException('AI_PROVIDER_ERROR', 'Live AI endpoint must use HTTPS');
+  if (!isSafeOutboundHttpsUrl(url)) {
+    throw new AiProviderException(
+      'AI_PROVIDER_ERROR',
+      'Live AI endpoint must be a safe public HTTPS URL without credentials',
+    );
   }
-  return parsed;
+  return new URL(url);
+}
+
+async function readResponseBytesWithLimit(response: Response, maxBytes: number): Promise<Buffer> {
+  const contentLengthHeader = response.headers.get('content-length');
+  if (contentLengthHeader) {
+    const declared = Number(contentLengthHeader);
+    if (Number.isFinite(declared) && declared > maxBytes) {
+      await response.body?.cancel().catch(() => undefined);
+      throw new AiProviderException(
+        'AI_INVALID_OUTPUT',
+        'Live AI provider response exceeded size limit',
+      );
+    }
+  }
+  if (!response.body) {
+    const buf = Buffer.from(await response.arrayBuffer());
+    if (buf.byteLength > maxBytes) {
+      throw new AiProviderException(
+        'AI_INVALID_OUTPUT',
+        'Live AI provider response exceeded size limit',
+      );
+    }
+    return buf;
+  }
+  const reader = response.body.getReader();
+  const chunks: Buffer[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => undefined);
+        throw new AiProviderException(
+          'AI_INVALID_OUTPUT',
+          'Live AI provider response exceeded size limit',
+        );
+      }
+      chunks.push(Buffer.from(value.buffer, value.byteOffset, value.byteLength));
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  return Buffer.concat(chunks, total);
+}
+
+async function readJsonResponseWithLimit(
+  response: Response,
+  maxBytes: number,
+  invalidMessage: string,
+): Promise<unknown> {
+  const bytes = await readResponseBytesWithLimit(response, maxBytes);
+  try {
+    return JSON.parse(bytes.toString('utf8')) as unknown;
+  } catch {
+    throw new AiProviderException('AI_INVALID_OUTPUT', invalidMessage);
+  }
 }
 
 export interface AiUsageMetrics {
@@ -528,6 +601,7 @@ export async function executeOpenAiStructuredJson(params: {
           },
         },
       }),
+      redirect: 'error',
       signal: AbortSignal.timeout(params.timeoutMs),
     });
   } catch (error) {
@@ -536,6 +610,13 @@ export async function executeOpenAiStructuredJson(params: {
         'AI_PROVIDER_TIMEOUT',
         'Live AI provider request timed out',
         true,
+      );
+    }
+    if (isRedirectError(error)) {
+      throw new AiProviderException(
+        'AI_PROVIDER_ERROR',
+        'Live AI provider redirect rejected',
+        false,
       );
     }
     throw new AiProviderException(
@@ -553,12 +634,11 @@ export async function executeOpenAiStructuredJson(params: {
     );
   }
 
-  let body: unknown;
-  try {
-    body = await response.json();
-  } catch {
-    throw new AiProviderException('AI_INVALID_OUTPUT', 'Live AI provider returned invalid JSON');
-  }
+  const body = await readJsonResponseWithLimit(
+    response,
+    MAX_JSON_RESPONSE_BYTES,
+    'Live AI provider returned invalid JSON',
+  );
 
   const latencyMs = Math.max(0, Date.now() - startedAt);
   const record = typeof body === 'object' && body !== null ? (body as Record<string, unknown>) : {};
@@ -649,11 +729,15 @@ export async function executeGeminiStructuredJson(params: {
           responseSchema: toGeminiSchema(params.prompt.jsonSchema),
         },
       }),
+      redirect: 'error',
       signal: AbortSignal.timeout(params.timeoutMs),
     });
   } catch (error) {
     if (isAbortOrTimeoutError(error)) {
       throw new AiProviderException('AI_PROVIDER_TIMEOUT', 'Live Gemini request timed out', true);
+    }
+    if (isRedirectError(error)) {
+      throw new AiProviderException('AI_PROVIDER_ERROR', 'Live Gemini redirect rejected', false);
     }
     throw new AiProviderException('AI_PROVIDER_ERROR', 'Live Gemini network request failed', true);
   }
@@ -666,12 +750,11 @@ export async function executeGeminiStructuredJson(params: {
     );
   }
 
-  let body: unknown;
-  try {
-    body = await response.json();
-  } catch {
-    throw new AiProviderException('AI_INVALID_OUTPUT', 'Live Gemini returned invalid JSON');
-  }
+  const body = await readJsonResponseWithLimit(
+    response,
+    MAX_JSON_RESPONSE_BYTES,
+    'Live Gemini returned invalid JSON',
+  );
 
   const latencyMs = Math.max(0, Date.now() - startedAt);
   const record = typeof body === 'object' && body !== null ? (body as Record<string, unknown>) : {};
@@ -842,11 +925,15 @@ export async function executeGeminiTtsAudio(params: {
           speechConfig,
         },
       }),
+      redirect: 'error',
       signal: AbortSignal.timeout(params.timeoutMs),
     });
   } catch (error) {
     if (isAbortOrTimeoutError(error)) {
       throw new AiProviderException('AI_PROVIDER_TIMEOUT', 'Live Gemini TTS request timed out');
+    }
+    if (isRedirectError(error)) {
+      throw new AiProviderException('AI_PROVIDER_ERROR', 'Live Gemini TTS redirect rejected');
     }
     throw new AiProviderException('AI_PROVIDER_ERROR', 'Live Gemini TTS network request failed');
   }
@@ -858,12 +945,11 @@ export async function executeGeminiTtsAudio(params: {
     );
   }
 
-  let body: unknown;
-  try {
-    body = await response.json();
-  } catch {
-    throw new AiProviderException('AI_INVALID_OUTPUT', 'Live Gemini TTS returned invalid JSON');
-  }
+  const body = await readJsonResponseWithLimit(
+    response,
+    MAX_GEMINI_TTS_JSON_BYTES,
+    'Live Gemini TTS returned invalid JSON',
+  );
 
   const record = typeof body === 'object' && body !== null ? (body as Record<string, unknown>) : {};
   const candidates = Array.isArray(record['candidates']) ? record['candidates'] : [];
@@ -955,11 +1041,15 @@ async function fetchOpenAiTtsSingleWav(params: {
         input: params.inputText,
         response_format: 'wav',
       }),
+      redirect: 'error',
       signal: AbortSignal.timeout(params.timeoutMs),
     });
   } catch (error) {
     if (isAbortOrTimeoutError(error)) {
       throw new AiProviderException('AI_PROVIDER_TIMEOUT', 'Live OpenAI TTS request timed out');
+    }
+    if (isRedirectError(error)) {
+      throw new AiProviderException('AI_PROVIDER_ERROR', 'Live OpenAI TTS redirect rejected');
     }
     throw new AiProviderException('AI_PROVIDER_ERROR', 'Live OpenAI TTS network request failed');
   }
@@ -972,8 +1062,9 @@ async function fetchOpenAiTtsSingleWav(params: {
   }
 
   try {
-    return Buffer.from(await response.arrayBuffer());
-  } catch {
+    return await readResponseBytesWithLimit(response, MAX_OPENAI_TTS_AUDIO_BYTES);
+  } catch (error) {
+    if (error instanceof AiProviderException) throw error;
     throw new AiProviderException('AI_INVALID_OUTPUT', 'Live OpenAI TTS failed reading audio body');
   }
 }

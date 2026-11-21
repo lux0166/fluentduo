@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { ApiError, collectPages, getSubmission, request, useLoad } from './api';
+import { ApiError, collectPages, getSubmission, request, safeHttpsUrl, useLoad } from './api';
 import type { Assignment, Enrollment, Lesson, Output, Plan, Submission } from './api';
 import { AssessmentResult } from './competency-profile';
 import { loadAssessments } from './assessment-data';
@@ -170,16 +170,21 @@ export function HistoryResource({
       {data.submission ? (
         <>
           <p className="prose">{data.submission.answer_text}</p>
-          {data.submission.answer_url && (
-            <a
-              className="text-link"
-              href={data.submission.answer_url}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Mở liên kết bài nộp
-            </a>
-          )}
+          {(() => {
+            const answerLink = safeHttpsUrl(data.submission.answer_url);
+            return (
+              answerLink && (
+                <a
+                  className="text-link"
+                  href={answerLink.href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Mở liên kết bài nộp ({answerLink.host})
+                </a>
+              )
+            );
+          })()}
           {data.submission.reviewed_at ? (
             <>
               <h3>Điểm và nhận xét</h3>

@@ -977,3 +977,50 @@ test('AI writing_review rejects non-writing focus_skill assignments (speaking/li
   );
   assert.equal(okJob.status, 201);
 });
+
+test('SEC-009: POST /ai-jobs hides cross-enrollment assignment existence behind 404 before checking assignment linkage', async () => {
+  const mentorA = await harness.createActor('teacher', 'Mentor A');
+  const mentorB = await harness.createActor('teacher', 'Mentor B');
+  const studentA = await harness.createActor('student', 'Student A');
+  const studentB = await harness.createActor('student', 'Student B');
+
+  const enrollmentA = await harness.seedEnrollment(mentorA.id, studentA.id);
+  const enrollmentB = await harness.seedEnrollment(mentorB.id, studentB.id);
+
+  const assignmentA = await harness.assignments.create(mentorA, {
+    enrollment_id: enrollmentA,
+    title: 'Private Task A',
+    instructions: 'Write an essay on climate policy.',
+    due_at: '2026-12-15T12:00:00Z',
+  });
+
+  // Mentor B trying Mentor A's enrollment_id + Mentor A's assignment_id -> 404 NOT_FOUND
+  await assert.rejects(
+    harness.aiService.createJob(
+      mentorB,
+      {
+        task_kind: 'writing_review',
+        enrollment_id: enrollmentA,
+        assignment_id: assignmentA.id,
+        writing_task_type: 'ielts_writing_task2',
+      },
+      randomUUID(),
+    ),
+    (err: unknown) => err instanceof AppError && err.status === 404 && err.code === 'NOT_FOUND',
+  );
+
+  // Mentor B trying their own enrollment_id + Mentor A's assignment_id -> 404 NOT_FOUND (never 422 oracle)
+  await assert.rejects(
+    harness.aiService.createJob(
+      mentorB,
+      {
+        task_kind: 'writing_review',
+        enrollment_id: enrollmentB,
+        assignment_id: assignmentA.id,
+        writing_task_type: 'ielts_writing_task2',
+      },
+      randomUUID(),
+    ),
+    (err: unknown) => err instanceof AppError && err.status === 404 && err.code === 'NOT_FOUND',
+  );
+});

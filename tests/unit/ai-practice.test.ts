@@ -1519,3 +1519,164 @@ test('Gemini single-speaker TTS strips speaker labels, padded 2-speaker labels t
     (err: unknown) => err instanceof Error && 'code' in err && err.code === 'AI_PROVIDER_TIMEOUT',
   );
 });
+
+test('SEC-004: audio inspector blocks spoofed WAV headers, non-16-bit silent WAV, WebM DocType/mismatch, MP3 trailing polyglot, and MP4 video tracks', () => {
+  // 1. WAV with spoofed byteRate claiming 1s for 5s of audio
+  const sampleRate = 16_000;
+  const pcm16 = Buffer.alloc(sampleRate * 2 * 2); // 2 seconds 16-bit mono
+  for (let i = 0; i < sampleRate * 2; i++) {
+    pcm16.writeInt16LE(Math.round(Math.sin((i / sampleRate) * 440 * 2 * Math.PI) * 12_000), i * 2);
+  }
+  const spoofedWav = wrapPcm16LeToWavBuffer(pcm16, sampleRate, 1);
+  spoofedWav.writeUInt32LE(sampleRate * 20, 28); // spoof byteRate 10x higher
+  assert.throws(
+    () => inspectAudioBuffer(spoofedWav, 'audio/wav', { maxBytes: 5_242_880 }),
+    (err: unknown) => err instanceof AppError && err.code === 'INVALID_AUDIO_FORMAT',
+  );
+
+  // 2. 24-bit silent WAV must trigger AUDIO_SILENT (no silence-check bypass)
+  const silent24Data = Buffer.alloc(16_000 * 3 * 2); // 2s 24-bit mono all zeros
+  const wav24 = Buffer.alloc(44 + silent24Data.length);
+  wav24.write('RIFF', 0, 'ascii');
+  wav24.writeUInt32LE(36 + silent24Data.length, 4);
+  wav24.write('WAVE', 8, 'ascii');
+  wav24.write('fmt ', 12, 'ascii');
+  wav24.writeUInt32LE(16, 16);
+  wav24.writeUInt16LE(1, 20); // PCM
+  wav24.writeUInt16LE(1, 22); // mono
+  wav24.writeUInt32LE(16_000, 24);
+  wav24.writeUInt32LE(16_000 * 3, 28); // byteRate
+  wav24.writeUInt16LE(3, 32); // blockAlign
+  wav24.writeUInt16LE(24, 34); // bitsPerSample
+  wav24.write('data', 36, 'ascii');
+  wav24.writeUInt32LE(silent24Data.length, 40);
+  silent24Data.copy(wav24, 44);
+  assert.throws(
+    () => inspectAudioBuffer(wav24, 'audio/wav', { maxBytes: 5_242_880 }),
+    (err: unknown) => err instanceof AppError && err.code === 'AUDIO_SILENT',
+  );
+
+  // 2b. Stereo 24-bit WAV with silent left channel and audible right channel must NOT trigger AUDIO_SILENT
+  const stereoFrames = 16_000 * 2;
+  const stereo24Data = Buffer.alloc(stereoFrames * 6);
+  for (let frame = 0; frame < stereoFrames; frame++) {
+    const rightVal = Math.round(Math.sin((frame / 16_000) * 440 * 2 * Math.PI) * 3_000_000);
+    const offset = frame * 6 + 3; // right channel only
+    stereo24Data[offset] = rightVal & 0xff;
+    stereo24Data[offset + 1] = (rightVal >> 8) & 0xff;
+    stereo24Data[offset + 2] = (rightVal >> 16) & 0xff;
+  }
+  const stereoWav24 = Buffer.alloc(44 + stereo24Data.length);
+  stereoWav24.write('RIFF', 0, 'ascii');
+  stereoWav24.writeUInt32LE(36 + stereo24Data.length, 4);
+  stereoWav24.write('WAVE', 8, 'ascii');
+  stereoWav24.write('fmt ', 12, 'ascii');
+  stereoWav24.writeUInt32LE(16, 16);
+  stereoWav24.writeUInt16LE(1, 20); // PCM
+  stereoWav24.writeUInt16LE(2, 22); // stereo
+  stereoWav24.writeUInt32LE(16_000, 24);
+  stereoWav24.writeUInt32LE(16_000 * 6, 28);
+  stereoWav24.writeUInt16LE(6, 32);
+  stereoWav24.writeUInt16LE(24, 34);
+  stereoWav24.write('data', 36, 'ascii');
+  stereoWav24.writeUInt32LE(stereo24Data.length, 40);
+  stereo24Data.copy(stereoWav24, 44);
+  const stereoResult = inspectAudioBuffer(stereoWav24, 'audio/wav', { maxBytes: 5_242_880 });
+  assert.equal(stereoResult.durationSeconds, 2);
+
+  // 3. WebM with non-webm DocType ('matroska') rejected
+  const mkvDocType = Buffer.from([
+    0x1a,
+    0x45,
+    0xdf,
+    0xa3,
+    0x8b, // EBML header (11 bytes)
+    0x42,
+    0x82,
+    0x88, // DocType (8 bytes)
+    ...Buffer.from('matroska', 'ascii'),
+  ]);
+  assert.throws(
+    () => inspectAudioBuffer(mkvDocType, 'audio/webm', { maxBytes: 5_242_880 }),
+    (err: unknown) => err instanceof AppError && err.code === 'INVALID_AUDIO_FORMAT',
+  );
+
+  // 4. MP3 with trailing polyglot payload rejected
+  const validMp3Frame = Buffer.alloc(417);
+  validMp3Frame[0] = 0xff;
+  validMp3Frame[1] = 0xfb;
+  validMp3Frame[2] = 0x90;
+  validMp3Frame[3] = 0x00;
+  const mp3Polyglot = Buffer.concat([
+    ...Array.from({ length: 40 }, () => validMp3Frame),
+    Buffer.from('<script>alert(1)</script>', 'utf8'),
+  ]);
+  assert.throws(
+    () => inspectAudioBuffer(mp3Polyglot, 'audio/mpeg', { maxBytes: 5_242_880 }),
+    (err: unknown) => err instanceof AppError && err.code === 'INVALID_AUDIO_FORMAT',
+  );
+
+  // 5. MP4 containing a 'vide' hdlr track rejected
+  const makeBox = (type: string, payload: Buffer): Buffer => {
+    const box = Buffer.alloc(8 + payload.length);
+    box.writeUInt32BE(box.length, 0);
+    box.write(type, 4, 'ascii');
+    payload.copy(box, 8);
+    return box;
+  };
+  const mvhdPayload = Buffer.alloc(24);
+  mvhdPayload.writeUInt32BE(1000, 12);
+  mvhdPayload.writeUInt32BE(5000, 16);
+  const hdlrPayload = Buffer.alloc(24);
+  hdlrPayload.write('vide', 8, 'ascii');
+  const mp4WithVideo = Buffer.concat([
+    makeBox('ftyp', Buffer.from('M4A \x00\x00\x00\x00M4A ', 'binary')),
+    makeBox(
+      'moov',
+      Buffer.concat([
+        makeBox('mvhd', mvhdPayload),
+        makeBox('trak', makeBox('mdia', makeBox('hdlr', hdlrPayload))),
+      ]),
+    ),
+    makeBox('mdat', Buffer.alloc(16, 1)),
+  ]);
+  assert.throws(
+    () => inspectAudioBuffer(mp4WithVideo, 'audio/mp4', { maxBytes: 5_242_880 }),
+    (err: unknown) => err instanceof AppError && err.code === 'INVALID_AUDIO_FORMAT',
+  );
+});
+
+test('SEC-005: audio speaking feedback validator never falls back to untrusted client transcript hint', () => {
+  const allSpeakingCriteria = [
+    { criterion_code: 'fluency_coherence', title: 'Fluency and Coherence' },
+    { criterion_code: 'lexical_resource', title: 'Lexical Resource' },
+    { criterion_code: 'grammatical_range', title: 'Grammatical Range and Accuracy' },
+    { criterion_code: 'pronunciation', title: 'Pronunciation' },
+  ];
+  const validShapeMissingTranscript = {
+    transcribed_text: '',
+    criterion_scores: allSpeakingCriteria.map((c) => ({
+      criterion_code: c.criterion_code,
+      title: c.title,
+      score: 7.0,
+      evidence_quote: 'I think public transport is very efficient.',
+      rationale: 'Good fluency.',
+    })),
+    strengths: ['Clear ideas'],
+    priority_improvements: ['Vary intonation'],
+    errors: [],
+    summary_vi: 'Tốt.',
+  };
+
+  const result = validatePracticeSpeakingFeedbackOutput({
+    transcriptText: 'I think public transport is very efficient.',
+    partKind: 'part1_interview',
+    inputModality: 'audio_upload',
+    evaluatePronunciation: true,
+    rubric: IELTS_RUBRIC,
+    allSpeakingCriteria,
+    previousScore: null,
+    raw: validShapeMissingTranscript,
+  });
+  assert.equal(result.ok, false);
+});

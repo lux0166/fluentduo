@@ -41,7 +41,7 @@ test('multiple edited enrollments keep their confirmed states when switching the
   });
   expect(response.status()).toBe(201);
   const second = (await response.json()) as Enrollment;
-  await page.goto('/admin');
+  await page.goto('/admin/ho-so');
   const selection = page.getByLabel('Hồ sơ học', { exact: true });
   await expect(selection).toHaveValue(second.id);
   let form = await openStatus(page, 'paused');

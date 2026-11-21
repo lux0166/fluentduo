@@ -229,9 +229,6 @@ export class AiService {
               'share',
             ),
           );
-          if (input.enrollment_id && input.enrollment_id !== assignment.enrollment_id) {
-            throw new AppError(422, 'ASSIGNMENT_ENROLLMENT_MISMATCH');
-          }
           const enrollment = required(
             await this.repo.findEnrollment(tx, assignment.enrollment_id, 'share'),
           );
@@ -240,6 +237,9 @@ export class AiService {
             (enrollment.mentor_id !== actor.id && assignment.teacher_id !== actor.id)
           ) {
             throw new AppError(404, 'NOT_FOUND');
+          }
+          if (input.enrollment_id && input.enrollment_id !== assignment.enrollment_id) {
+            throw new AppError(422, 'ASSIGNMENT_ENROLLMENT_MISMATCH');
           }
           if (enrollment.status === 'closed') {
             throw new AppError(409, 'ENROLLMENT_CLOSED');

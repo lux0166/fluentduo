@@ -3,7 +3,7 @@ import type { z } from 'zod';
 import { Database } from '../../shared/database/database';
 import type { Transaction } from '../../shared/database/database';
 import type { Actor } from '../../shared/authorization/actor';
-import { isAdmin, requireRole } from '../../shared/authorization/actor';
+import { requireRole } from '../../shared/authorization/actor';
 import { Clock } from '../../shared/clock/clock';
 import { AppConfig } from '../../shared/config/app-config';
 import { AppError, checkVersion } from '../../shared/errors/app-error';
@@ -14,7 +14,7 @@ import { cancelLessonReminders } from '../notifications/notifications.public';
 import { LessonNotesService } from '../learning/learning.public';
 import { AvailabilityRepository } from './availability.repository';
 import { LessonRepository } from './lesson.repository';
-import { lessonFor } from './scheduling.public';
+import { canManageLesson, lessonFor } from './scheduling.public';
 import { cancellationKind } from './scheduling.policy';
 import type { cancellationInput, completionInput, meetingInput } from './scheduling.dto';
 
@@ -52,11 +52,7 @@ export class LessonStateService {
         const row = await this.lock(tx, actor, id);
         checkVersion(row.version, input.version);
         if (row.status !== 'scheduled') throw new AppError(409, 'INVALID_STATE');
-        const center =
-          isAdmin(actor) ||
-          (actor.roles.includes('teacher') &&
-            row.teacher_id === actor.id &&
-            row.student_id !== actor.id);
+        const center = canManageLesson(actor, row);
         const now = this.clock.now();
         const kind = cancellationKind(
           !center,

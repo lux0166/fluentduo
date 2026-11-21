@@ -42,7 +42,7 @@ export function WebhookInboxPanel({
   const [reconcileTarget, setReconcileTarget] = useState<WebhookEvent>();
   const [ignoreTarget, setIgnoreTarget] = useState<WebhookEvent>();
   const [verifyTarget, setVerifyTarget] = useState<CreditLot>();
-  const [selectedOrderId, setSelectedOrderId] = useState('');
+  const [chosenOrderId, setChosenOrderId] = useState<string>();
   const [reason, setReason] = useState('');
   const [notice, setNotice] = useState('');
   const action = useAction();
@@ -56,10 +56,14 @@ export function WebhookInboxPanel({
           filter === 'all' ? {} : { status: filter },
           signal,
         ),
-        collectPages<PaymentOrder>(
-          '/payment-orders',
-          enrollment ? { enrollment_id: enrollment.id } : {},
-          signal,
+        Promise.all(
+          ['pending', 'expired'].map((status) =>
+            collectPages<PaymentOrder>('/payment-orders', { status }, signal),
+          ),
+        ).then((pages) =>
+          [...new Map(pages.flat().map((order) => [order.id, order])).values()].sort(
+            (a, b) => b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id),
+          ),
         ),
         enrollment
           ? request<CreditLotsResponse>(`/enrollments/${enrollment.id}/credit-lots`, { signal })
@@ -74,19 +78,29 @@ export function WebhookInboxPanel({
       ? result.data.lotsResponse.lots.filter((lot) => lot.lot_source === 'legacy_unreconciled')
       : [];
 
+  const listedOrders = result.state === 'ready' ? result.data.orders : [];
+  const linkedOrderId = reconcileTarget?.order_id;
+  const matchingOrder = listedOrders.find((order) => order.id === linkedOrderId);
+  const missingLinkedOrderId = linkedOrderId && !matchingOrder ? linkedOrderId : undefined;
+  const linkedOrder = useLoad(missingLinkedOrderId ?? '', (signal) =>
+    missingLinkedOrderId
+      ? request<PaymentOrder>('/payment-orders/' + missingLinkedOrderId, { signal })
+      : Promise.resolve(null),
+  );
+  const loadedOrder = linkedOrder.result.state === 'ready' ? linkedOrder.result.data : null;
+  const eligibleLoadedOrder =
+    loadedOrder && (loadedOrder.status === 'pending' || loadedOrder.status === 'expired')
+      ? loadedOrder
+      : null;
+  const selectedOrderId = chosenOrderId ?? matchingOrder?.id ?? eligibleLoadedOrder?.id ?? '';
+  const reconcileOrders = eligibleLoadedOrder
+    ? [eligibleLoadedOrder, ...listedOrders]
+    : listedOrders;
+
   function openReconcileModal(event: WebhookEvent) {
     action.clearError();
     setReason('');
-    if (result.state === 'ready') {
-      const matching = result.data.orders.find(
-        (order) =>
-          (order.id === event.order_id || order.amount_vnd === event.amount_vnd) &&
-          (order.status === 'pending' || order.status === 'expired'),
-      );
-      setSelectedOrderId(matching?.id ?? '');
-    } else {
-      setSelectedOrderId('');
-    }
+    setChosenOrderId(undefined);
     setReconcileTarget(event);
   }
 
@@ -283,10 +297,10 @@ export function WebhookInboxPanel({
                 id="reconcile-order-select"
                 value={selectedOrderId}
                 required
-                onChange={(event) => setSelectedOrderId(event.target.value)}
+                onChange={(event) => setChosenOrderId(event.target.value)}
               >
                 <option value="">Chọn lệnh thanh toán…</option>
-                {result.data.orders
+                {reconcileOrders
                   .filter((order) => order.status === 'pending' || order.status === 'expired')
                   .map((order) => (
                     <option key={order.id} value={order.id}>
@@ -296,6 +310,17 @@ export function WebhookInboxPanel({
                   ))}
               </select>
             </Field>
+            {missingLinkedOrderId && linkedOrder.result.state === 'loading' && (
+              <Notice>Đang tìm lệnh thanh toán liên kết…</Notice>
+            )}
+            {missingLinkedOrderId && linkedOrder.result.state === 'error' && (
+              <div className="form-actions">
+                <Notice error>{linkedOrder.result.message}</Notice>
+                <button type="button" className="button secondary" onClick={linkedOrder.reload}>
+                  Thử tìm lệnh liên kết
+                </button>
+              </div>
+            )}
             <Field id="reconcile-reason" label="Ghi chú đối soát">
               <textarea
                 id="reconcile-reason"

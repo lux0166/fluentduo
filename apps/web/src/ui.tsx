@@ -53,7 +53,8 @@ const navigation = {
     ['/teacher/gio-ranh', 'Giờ rảnh', IconCalendarTime],
   ],
   admin: [
-    ['/admin', 'Hồ sơ học', IconLayoutList],
+    ['/admin', 'Tổng quan', IconHome],
+    ['/admin/ho-so', 'Hồ sơ học', IconLayoutList],
     ['/admin/khoa-hoc', 'Khóa học', IconBooks],
     ['/admin/thanh-toan', 'Thanh toán', IconWallet],
     ['/admin/dang-ky', 'Hồ sơ đăng ký', IconClipboardText],
@@ -158,8 +159,9 @@ export function Shell({
   account: ReactNode;
   children: ReactNode;
 }) {
-  const { pathname } = useLocation();
-  const creatingEnrollment = role === 'admin' && pathname === '/admin/ho-so-moi';
+  const { pathname, search } = useLocation();
+  const legacyFile =
+    role === 'admin' && pathname === '/admin' && new URLSearchParams(search).has('ho-so');
   const viewingLesson = role === 'teacher' && pathname.startsWith('/teacher/buoi-hoc/');
   return (
     <>
@@ -175,23 +177,27 @@ export function Shell({
             const grouped =
               (to === '/student/lo-trinh' &&
                 ['/student/tien-bo', '/student/lich-su-hoc'].includes(pathname)) ||
-              (to === '/admin' && ['/admin/tien-bo', '/admin/lich-su'].includes(pathname));
+              (to === '/admin/ho-so' &&
+                (['/admin/tien-bo', '/admin/lich-su', '/admin/ho-so-moi'].includes(pathname) ||
+                  (pathname === '/admin' && new URLSearchParams(search).has('ho-so'))));
             const content = (
               <>
                 <Icon size={19} stroke={1.75} aria-hidden="true" />
                 <span>{title}</span>
               </>
             );
+            if (to === '/admin' && legacyFile)
+              return (
+                <Link key={to} to={to}>
+                  {content}
+                </Link>
+              );
             return grouped ? (
               <Link key={to} to={to} aria-current="page">
                 {content}
               </Link>
             ) : (
-              <NavLink
-                key={to}
-                to={to}
-                end={to === '/' + role && !creatingEnrollment && !viewingLesson}
-              >
+              <NavLink key={to} to={to} end={to === '/' + role && !viewingLesson}>
                 {content}
               </NavLink>
             );
@@ -253,6 +259,32 @@ export function Notice({ error, children }: { error?: boolean; children: ReactNo
       {!error && <IconCheck size={19} aria-hidden="true" />}
       {children}
     </p>
+  );
+}
+
+export function PageControls({
+  label,
+  previous,
+  next,
+}: {
+  label: string;
+  previous?: (() => void) | undefined;
+  next?: (() => void) | undefined;
+}) {
+  if (!previous && !next) return null;
+  return (
+    <nav className="form-actions" aria-label={label}>
+      {previous && (
+        <button type="button" className="button secondary" onClick={previous}>
+          Trang trước
+        </button>
+      )}
+      {next && (
+        <button type="button" className="button secondary" onClick={next}>
+          Trang sau
+        </button>
+      )}
+    </nav>
   );
 }
 

@@ -54,11 +54,15 @@ jobs:
         run: |
           if [ ! -x /usr/lib/postgresql/17/bin/pg_dump ]; then
             sudo install -d /usr/share/postgresql-common/pgdg
-            sudo curl --fail --silent --show-error --location https://www.postgresql.org/media/keys/ACCC4CF8.asc -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc
+            sudo curl --fail --silent --show-error --location --connect-timeout 20 --max-time 60 --retry 5 --retry-all-errors --retry-delay 2 https://www.postgresql.org/media/keys/ACCC4CF8.asc -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc
+            gpg --show-keys --with-colons /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc | grep -q '^fpr:::::::::B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8:'
             . /etc/os-release
             printf '%s\n' "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list > /dev/null
-            sudo apt-get update
-            sudo apt-get install -y postgresql-client-17
+            for attempt in 1 2 3 4 5; do
+              sudo apt-get update && sudo apt-get install -y postgresql-client-17 && break
+              if [ "$attempt" -eq 5 ]; then exit 1; fi
+              sleep $((attempt * 2))
+            done
           fi
           echo "PG_BIN=/usr/lib/postgresql/17/bin" >> "$GITHUB_ENV"
       - run: npm run format:check
@@ -103,6 +107,8 @@ jobs:
             -e APP_ORIGIN=https://localhost:8443 \
             -e DATABASE_URL=postgresql://postgres:ci-fixture-only@127.0.0.1:5432/fluentduo_test \
             -e CSRF_SECRET=ephemeral-ci-fixture-signing-key-do-not-use-in-production \
+            -e BILLING_WEBHOOK_PROVIDER=vietqr_sepay \
+            -e BILLING_WEBHOOK_SECRET=ephemeral-ci-fixture-webhook-secret-do-not-use-prod \
             fluentduo-api
           live_ok=0
           for i in $(seq 1 30); do
@@ -151,6 +157,8 @@ jobs:
             -e APP_ORIGIN=https://localhost:8443 \
             -e DATABASE_URL=postgresql://app_smoke_runtime:ci-smoke-runtime-only@127.0.0.1:5432/fluentduo_test \
             -e CSRF_SECRET=ephemeral-ci-fixture-signing-key-do-not-use-in-production \
+            -e BILLING_WEBHOOK_PROVIDER=vietqr_sepay \
+            -e BILLING_WEBHOOK_SECRET=ephemeral-ci-fixture-webhook-secret-do-not-use-prod \
             fluentduo-api
           live_ok=0
           for i in $(seq 1 30); do

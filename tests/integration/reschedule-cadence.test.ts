@@ -141,6 +141,20 @@ test('reschedule works at available=0 reserved=1, copies published goals, cancel
   assert.equal(l1.reschedule_count, 0);
   assert.equal(l1.rescheduled_from_id, null);
 
+  const detail = await studentClient.request('GET', `/api/v1/lessons/${l1.id}`);
+  assert.equal(detail.status, 200);
+  const studentActions = objectBody(objectBody(detail.body).actions);
+  assert.equal(studentActions.cancellation, 'release');
+  assert.equal(studentActions.can_reschedule, true);
+  assert.equal(studentActions.can_edit_meeting, false);
+
+  const teacherClient = await ctx.client(mentor);
+  const teacherDetail = await teacherClient.request('GET', `/api/v1/lessons/${l1.id}`);
+  assert.equal(teacherDetail.status, 200);
+  const teacherActions = objectBody(objectBody(teacherDetail.body).actions);
+  assert.equal(teacherActions.can_reschedule, true);
+  assert.equal(teacherActions.can_edit_meeting, true);
+
   const linked = await goals.putLinks(mentor, 'lesson', String(l1.id), {
     version: Number(l1.version),
     item_ids: [planItemId],
@@ -474,6 +488,26 @@ test('weekly series enforces onboarding gate, previews conflicts, and atomically
   const preview = objectBody(previewRes.body);
   assert.equal(preview.onboarding_blocked, false);
   assert.equal(preview.credits_available, 4);
+  assert.equal(preview.max_bookable_items, 4);
+  const bookingOptions = await studentClient.request(
+    'GET',
+    `/api/v1/enrollments/${flexId}/booking-options?teacher_id=${seriesTeacher.id}`,
+  );
+  assert.equal(bookingOptions.status, 200);
+  const options = objectBody(bookingOptions.body);
+  assert.equal(options.single_block, null);
+  assert.equal(options.series_block, null);
+  assert.deepEqual(options.week_options, [2, 3, 4]);
+  const otherClient = await ctx.client(otherStudent);
+  assert.equal(
+    (
+      await otherClient.request(
+        'GET',
+        `/api/v1/enrollments/${flexId}/booking-options?teacher_id=${seriesTeacher.id}`,
+      )
+    ).status,
+    404,
+  );
   const previewSlots = preview.slots as { week_index: number; status: string }[];
   assert.deepEqual(
     previewSlots.map((s) => s.status),

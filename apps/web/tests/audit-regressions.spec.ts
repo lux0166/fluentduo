@@ -1,0 +1,697 @@
+import { expect, test } from '@playwright/test';
+import type { Page } from '@playwright/test';
+
+const id = (number: number) => '00000000-0000-4000-8000-' + String(number).padStart(12, '0');
+const timestamp = '2026-11-21T01:00:00Z';
+const student = {
+  id: id(1),
+  roles: ['student'],
+  display_name: 'Minh',
+  status: 'active',
+  must_change_password: false,
+  created_at: timestamp,
+  version: 1,
+};
+const enrollment = {
+  id: id(2),
+  student_id: student.id,
+  status: 'active',
+  version: 1,
+  course_title_snapshot: 'Tiếng Anh giao tiếp',
+  student_display_name: 'Minh',
+};
+const rubric = {
+  version: 'general-comm-v1',
+  title: 'Giao tiếp',
+  scale_min: 0,
+  scale_max: 10,
+  unit_label: 'điểm',
+};
+const empty = { items: [], next_cursor: null };
+const practice = {
+  status: 'ready',
+  version: 1,
+  mode: 'skill_practice',
+  difficulty_band: 'core',
+  resolved_rubric: rubric,
+  created_at: timestamp,
+  attempts: [],
+};
+const speaking = {
+  ...practice,
+  id: id(3),
+  skill: 'speaking',
+  topic_title: 'Speaking',
+  prompt_payload: {
+    skill: 'speaking',
+    part_kind: 'part2_cue_card',
+    speaking_seconds: 60,
+    prep_seconds: 30,
+    prompt_title: 'Speaking prompt',
+    cue_points: [],
+    follow_up_questions: [],
+    model_outline: [],
+  },
+};
+const listening = (number: number, label: string) => ({
+  ...practice,
+  id: id(number),
+  skill: 'listening',
+  topic_title: label,
+  prompt_payload: {
+    skill: 'listening',
+    scenario_title: 'Listen ' + label,
+    segments: [{ speaker_label: 'A', text: label }],
+    questions: [],
+  },
+});
+
+async function mockPractice(
+  page: Page,
+  sessions: { id: string }[],
+  readSession: (id: string) => unknown,
+  audioMode: 'browser_only' | 'provider_audio' = 'provider_audio',
+) {
+  await page.route('**/api/v1/**', async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith('/auth/me')) return route.fulfill({ json: student });
+    if (path.endsWith('/enrollments'))
+      return route.fulfill({ json: { ...empty, items: [enrollment] } });
+    if (path.endsWith('/recommendations')) {
+      return route.fulfill({
+        json: {
+          audio_mode: audioMode,
+          ai_enabled: true,
+          ai_consent_allowed: true,
+          ai_consent_version: 1,
+          practice_access: 'full',
+          execution_mode: 'provider',
+          resolved_rubric: rubric,
+          daily_limit: 10,
+          daily_used: 1,
+          due_review_count: 0,
+          recommendations: [],
+          weakest_skills: [],
+        },
+      });
+    }
+    if (path.endsWith('/review-cards')) {
+      return route.fulfill({
+        json: {
+          ...empty,
+          summary: {
+            due_count: 0,
+            mastered_count: 0,
+            box_counts: { box_1: 0, box_2: 0, box_3: 0, box_4: 0, box_5: 0 },
+          },
+        },
+      });
+    }
+    if (path.endsWith('/sessions')) return route.fulfill({ json: { ...empty, items: sessions } });
+    const sessionId = path.split('/').at(-1);
+    if (sessionId && sessions.some((session) => session.id === sessionId)) {
+      const result = readSession(sessionId);
+      if (result === undefined)
+        return route.fulfill({ status: 503, json: { code: 'SERVICE_UNAVAILABLE' } });
+      return route.fulfill({ json: result });
+    }
+    return route.fulfill({ status: 404, json: { code: 'NOT_FOUND' } });
+  });
+}
+
+async function installSpeechRecognitionFixture(page: Page) {
+  await page.addInitScript(() => {
+    const recognition = {
+      onresult: null as ((event: { results: { transcript: string }[][] }) => void) | null,
+      onend: null as (() => void) | null,
+      stops: 0,
+      start() {},
+      stop() {
+        this.stops++;
+      },
+    };
+    Object.assign(window, {
+      SpeechRecognition: class {
+        constructor() {
+          return recognition;
+        }
+      },
+      speechFixture: {
+        finish(transcript: string) {
+          recognition.onresult?.({ results: [[{ transcript }]] });
+          recognition.onend?.();
+        },
+        hasResultHandler: () => recognition.onresult !== null,
+        stopCount: () => recognition.stops,
+      },
+    });
+  });
+}
+
+test('browser speech preserves a final transcript emitted after Stop', async ({ page }) => {
+  await mockPractice(page, [speaking], () => speaking, 'browser_only');
+  await installSpeechRecognitionFixture(page);
+  await page.goto('/student/tu-luyen?phien=' + speaking.id);
+  const start = page.getByTestId('speaking-start-rec-btn');
+  const transcript = page.getByLabel(/Nội dung bài nói/);
+  const submit = page.getByTestId('speaking-submit-btn');
+  await transcript.fill('Draft words.');
+  await start.click();
+  await page.getByTestId('speaking-stop-rec-btn').click();
+  await expect(start).toBeDisabled();
+  await expect(submit).toBeDisabled();
+  expect(await page.evaluate(() => Reflect.get(window, 'speechFixture').stopCount())).toBe(1);
+  await page.evaluate(() => Reflect.get(window, 'speechFixture').finish('The final words.'));
+  await expect(transcript).toHaveValue('The final words.');
+  await expect(start).toBeEnabled();
+  await expect(submit).toBeEnabled();
+  expect(await page.evaluate(() => Reflect.get(window, 'speechFixture').hasResultHandler())).toBe(
+    false,
+  );
+});
+
+test('switching speaking sessions detaches recognition during a pending Stop', async ({ page }) => {
+  const next = {
+    ...speaking,
+    id: id(9),
+    topic_title: 'Another speaking session',
+    prompt_payload: { ...speaking.prompt_payload, prompt_title: 'Another speaking prompt' },
+  };
+  await mockPractice(
+    page,
+    [speaking, next],
+    (id) => (id === speaking.id ? speaking : next),
+    'browser_only',
+  );
+  await installSpeechRecognitionFixture(page);
+  await page.goto('/student/tu-luyen?phien=' + speaking.id);
+  await page.getByTestId('speaking-start-rec-btn').click();
+  await page.getByTestId('speaking-stop-rec-btn').click();
+  await page
+    .locator('.practice-history-row')
+    .filter({ hasText: next.topic_title })
+    .getByRole('button', { name: 'Mở phiên' })
+    .click();
+  await expect(page.getByRole('heading', { name: 'Another speaking prompt' })).toBeVisible();
+  await expect
+    .poll(() => page.evaluate(() => Reflect.get(window, 'speechFixture').hasResultHandler()))
+    .toBe(false);
+  await page.evaluate(() =>
+    Reflect.get(window, 'speechFixture').finish('Words from the old session.'),
+  );
+  await expect(page.getByLabel(/Nội dung bài nói/)).toBeEmpty();
+});
+
+async function installMicrophoneFixture(page: Page) {
+  await mockPractice(page, [speaking], () => speaking);
+  await page.addInitScript(() => {
+    type AudioFixture = { grant?: () => void; finish?: () => void; starts: number; stops: number };
+    const fixture: AudioFixture = { starts: 0, stops: 0 };
+    Object.assign(window, {
+      audioFixture: fixture,
+      SpeechRecognition: undefined,
+      webkitSpeechRecognition: undefined,
+    });
+    navigator.mediaDevices.getUserMedia = () =>
+      new Promise((resolve) => {
+        fixture.grant = () =>
+          resolve({ getTracks: () => [{ stop: () => fixture.stops++ }] } as unknown as MediaStream);
+      });
+    Object.assign(window, {
+      MediaRecorder: class {
+        state = 'inactive';
+        ondataavailable?: (event: { data: Blob }) => void;
+        onstop?: () => void;
+        start() {
+          fixture.starts++;
+          this.state = 'recording';
+        }
+        stop() {
+          this.state = 'inactive';
+          fixture.finish = () => {
+            this.ondataavailable?.({ data: new Blob(['recording'], { type: 'audio/webm' }) });
+            this.onstop?.();
+          };
+        }
+      },
+    });
+  });
+}
+
+test('speaking waits for final recording data before sending an audio attempt', async ({
+  page,
+}) => {
+  await installMicrophoneFixture(page);
+  await page.route('**/auth/csrf', (route) => route.fulfill({ json: { csrf_token: 'test' } }));
+  await page.route('**/attempts/audio', (route) =>
+    route.fulfill({ status: 422, json: { code: 'VALIDATION_FAILED' } }),
+  );
+  await page.goto('/student/tu-luyen?phien=' + speaking.id);
+  await page.getByLabel(/Nội dung bài nói/).fill('I am practising my spoken English.');
+  const submit = page.getByTestId('speaking-submit-btn');
+  await expect(submit).toBeEnabled();
+  await page.getByTestId('speaking-start-rec-btn').click();
+  await page.evaluate(() => Reflect.get(window, 'audioFixture').grant());
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'audioFixture').starts)).toBe(1);
+  await expect(submit).toBeDisabled();
+  await page.getByTestId('speaking-stop-rec-btn').click();
+  await expect(page.getByText('Đang hoàn tất bản thu âm…')).toBeVisible();
+  await expect(submit).toBeDisabled();
+  await page.evaluate(() => Reflect.get(window, 'audioFixture').finish());
+  await expect(page.getByTestId('speaking-recorded-audio')).toBeVisible();
+  const request = page.waitForRequest('**/attempts/audio');
+  await submit.click();
+  expect((await request).headers()['content-type']).toMatch(/^multipart\/form-data/);
+});
+
+for (const action of ['stop', 'leave'] as const) {
+  test(`a late microphone grant releases the stream after ${action}`, async ({ page }) => {
+    await installMicrophoneFixture(page);
+    await page.goto('/student/tu-luyen?phien=' + speaking.id);
+    await page.getByTestId('speaking-start-rec-btn').click();
+    if (action === 'stop') {
+      await page.getByTestId('speaking-stop-rec-btn').click();
+      await expect(page.getByTestId('speaking-start-rec-btn')).toBeVisible();
+    } else {
+      await page.getByRole('link', { name: 'Thông báo', exact: true }).click();
+      await expect(page.getByRole('heading', { name: 'Thông báo', exact: true })).toBeVisible();
+    }
+    await page.evaluate(() => Reflect.get(window, 'audioFixture').grant());
+    await expect.poll(() => page.evaluate(() => Reflect.get(window, 'audioFixture').stops)).toBe(1);
+    expect(await page.evaluate(() => Reflect.get(window, 'audioFixture').starts)).toBe(0);
+  });
+}
+
+test('practice checks an unchanged queued session across a transient error and refreshes the selected session', async ({
+  page,
+}) => {
+  const queued = { ...speaking, status: 'queued', prompt_payload: null };
+  let reads = 0;
+  await mockPractice(page, [queued], () => {
+    reads++;
+    if (reads === 3) return undefined;
+    return reads < 4 ? queued : { ...speaking, version: 2 };
+  });
+  await page.goto('/student/tu-luyen?phien=' + speaking.id);
+  await expect(
+    page.getByText('Hệ thống đang chuẩn bị nội dung bài tập cho phiên này…'),
+  ).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Speaking prompt' })).toBeVisible();
+  expect(reads).toBe(4);
+  await page.getByRole('button', { name: 'Làm mới', exact: true }).click();
+  await expect.poll(() => reads).toBe(5);
+});
+
+test('practice detects scoring completion even when the session version is unchanged', async ({
+  page,
+}) => {
+  const attempt = { id: id(8), attempt_number: 1, status: 'running' };
+  const grading = { ...speaking, status: 'in_progress', attempts: [attempt] };
+  let reads = 0;
+  await mockPractice(page, [grading], () => {
+    if (++reads <= 2) return grading;
+    return { ...grading, attempts: [{ ...attempt, status: 'succeeded' }] };
+  });
+  await page.goto('/student/tu-luyen?phien=' + speaking.id);
+  await expect(page.getByRole('tab', { name: /đang chấm/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Hoàn thành phiên Nói' })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Lượt 1', exact: true })).toBeVisible();
+  expect(reads).toBe(3);
+});
+
+test('practice keeps polling when an old terminal response follows a newer pending snapshot', async ({
+  page,
+}) => {
+  const attempt = { id: id(8), attempt_number: 1, status: 'running' };
+  const grading = { ...speaking, status: 'in_progress', attempts: [attempt], version: 2 };
+  await mockPractice(page, [grading], () => grading);
+  let release = () => {};
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let reads = 0;
+  await page.route('**/sessions/' + speaking.id, async (route) => {
+    if (++reads === 1) {
+      await pending;
+      return route.fulfill({ json: speaking });
+    }
+    return route.fulfill({
+      json: { ...grading, attempts: [{ ...attempt, status: 'succeeded' }], version: 3 },
+    });
+  });
+  await page.goto('/student/tu-luyen?phien=' + speaking.id);
+  await expect(page.getByRole('tab', { name: /đang chấm/ })).toBeVisible();
+  release();
+  await expect(page.getByRole('button', { name: 'Hoàn thành phiên Nói' })).toBeVisible();
+  expect(reads).toBe(2);
+});
+
+test('selecting the open practice session reloads its details', async ({ page }) => {
+  const queued = { ...speaking, status: 'queued', prompt_payload: null };
+  let reads = 0;
+  await mockPractice(page, [queued], () => ({
+    ...speaking,
+    version: 2,
+    prompt_payload: { ...speaking.prompt_payload, prompt_title: 'Speaking prompt ' + ++reads },
+  }));
+  await page.goto('/student/tu-luyen?phien=' + speaking.id);
+  await expect(page.getByRole('heading', { name: 'Speaking prompt 1' })).toBeVisible();
+  await page.getByRole('button', { name: 'Đang mở', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Speaking prompt 2' })).toBeVisible();
+});
+
+test('switching listening sessions discards audio arriving from the previous session', async ({
+  page,
+}) => {
+  const alpha = listening(4, 'Alpha');
+  const beta = listening(5, 'Beta');
+  await mockPractice(page, [alpha, beta], (sessionId) => (sessionId === alpha.id ? alpha : beta));
+  let release = () => {};
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let finished = false;
+  await page.route('**/sessions/' + alpha.id + '/audio', async (route) => {
+    await pending;
+    await route
+      .fulfill({ json: { audio_base64: 'QUxQSEE=', mime_type: 'audio/wav', duration_seconds: 37 } })
+      .catch(() => {});
+    finished = true;
+  });
+  await page.route('**/sessions/' + beta.id + '/audio', (route) =>
+    route.fulfill({
+      json: { audio_base64: 'QkVUQQ==', mime_type: 'audio/wav', duration_seconds: 21 },
+    }),
+  );
+  await page.goto('/student/tu-luyen?phien=' + alpha.id);
+  const requested = page.waitForRequest('**/sessions/' + alpha.id + '/audio');
+  await page.getByTestId('listening-play-btn').click();
+  await requested;
+  await page
+    .locator('.practice-history-row')
+    .filter({ hasText: 'Beta' })
+    .getByRole('button', { name: 'Mở phiên' })
+    .click();
+  await expect(page.getByRole('heading', { name: 'Listen Beta' })).toBeVisible();
+  release();
+  await expect.poll(() => finished).toBe(true);
+  await expect(page.getByTestId('listening-server-audio')).toHaveCount(0);
+  await expect(page.getByText('Đã phát: 0 lần')).toBeVisible();
+  await page.getByTestId('listening-play-btn').click();
+  await expect(page.getByText('Thời lượng: 21s')).toBeVisible();
+  const bytes = await page.getByTestId('listening-server-audio').evaluate(async (element) => {
+    const audio = element as HTMLAudioElement;
+    return (await fetch(audio.src)).text();
+  });
+  expect(bytes).toBe('BETA');
+});
+
+test('a stalled session check reaches the retry screen and then opens login', async ({ page }) => {
+  await page.addInitScript(() => {
+    const timeout = AbortSignal.timeout.bind(AbortSignal);
+    let stalled = false;
+    AbortSignal.timeout = (milliseconds) =>
+      timeout(!stalled && milliseconds === 10_000 ? 50 : milliseconds);
+    const fetchOriginal = window.fetch;
+    window.fetch = (input, options) => {
+      if (input === '/api/v1/auth/me' && !stalled && options?.signal) {
+        stalled = true;
+        const signal = options.signal;
+        return new Promise((_, reject) => {
+          signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+        });
+      }
+      return fetchOriginal(input, options);
+    };
+  });
+  await page.route('**/api/v1/auth/me', (route) =>
+    route.fulfill({ status: 401, json: { code: 'UNAUTHENTICATED' } }),
+  );
+  await page.goto('/dang-nhap');
+  await page.getByRole('button', { name: 'Thử lại' }).click();
+  await expect(page.getByRole('heading', { name: 'Đăng nhập', exact: true })).toBeVisible();
+});
+
+test('login restores the original route after a required password change', async ({ page }) => {
+  let actor: typeof student | null = null;
+  await page.route('**/api/v1/**', async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith('/auth/me'))
+      return actor
+        ? route.fulfill({ json: actor })
+        : route.fulfill({ status: 401, json: { code: 'UNAUTHENTICATED' } });
+    if (path.endsWith('/auth/csrf')) return route.fulfill({ json: { csrf_token: 'test' } });
+    if (path.endsWith('/auth/sessions')) {
+      actor = { ...student, must_change_password: true };
+      return route.fulfill({ status: 201, json: { csrf_token: 'test', user: actor } });
+    }
+    if (path.endsWith('/auth/password-changes')) {
+      actor = student;
+      return route.fulfill({ status: 204 });
+    }
+    return route.fulfill({ status: 404, json: { code: 'NOT_FOUND' } });
+  });
+  const target = '/student/bai-tap/' + id(6) + '?ho-so=' + enrollment.id + '#main';
+  await page.goto(target);
+  await expect(page).toHaveURL(/\/dang-nhap$/);
+  await page.locator('#email').fill('fixture@example.invalid');
+  await page.locator('#password').fill('temporary-fixture-password');
+  await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
+  await expect(page).toHaveURL(/\/doi-mat-khau$/);
+  await page.locator('#password').fill('temporary-fixture-password');
+  await page.locator('#new-password').fill('updated-fixture-password');
+  await page.getByRole('button', { name: 'Lưu mật khẩu' }).click();
+  await expect(page).toHaveURL(new URL(target, page.url()).href);
+});
+
+test('signing back in after session expiry restores the open assignment', async ({ page }) => {
+  const assignment = {
+    id: id(6),
+    title: 'Bài tập cần mở lại',
+    due_at: timestamp,
+    instructions: 'Viết một câu',
+    submission_state: 'not_submitted',
+  };
+  let expired = true;
+  await page.route('**/api/v1/**', async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith('/auth/me')) return route.fulfill({ json: student });
+    if (path.endsWith('/auth/csrf')) return route.fulfill({ json: { csrf_token: 'test' } });
+    if (path.endsWith('/auth/sessions')) {
+      expired = false;
+      return route.fulfill({ status: 201, json: { csrf_token: 'test', user: student } });
+    }
+    if (path.endsWith('/assignments/' + assignment.id)) {
+      return expired
+        ? route.fulfill({ status: 401, json: { code: 'UNAUTHENTICATED' } })
+        : route.fulfill({ json: assignment });
+    }
+    return route.fulfill({ status: 404, json: { code: 'NOT_FOUND' } });
+  });
+  const target = '/student/bai-tap/' + assignment.id + '?ho-so=' + enrollment.id + '#main';
+  await page.goto(target);
+  await expect(page.getByRole('alert')).toContainText('Phiên đăng nhập đã hết hạn');
+  await page.locator('#email').fill('fixture@example.invalid');
+  await page.locator('#password').fill('fixture-password');
+  await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
+  await expect(page).toHaveURL(new URL(target, page.url()).href);
+  await expect(page.getByRole('heading', { name: assignment.title })).toBeVisible();
+});
+
+test('admin opens an off-page enrollment and checks the student before recording payment', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const other = { ...enrollment, id: id(7), student_display_name: 'Lan' };
+  const listQueries: (string | null)[] = [];
+  let sentEnrollment: string | undefined;
+  await page.route('**/api/v1/**', async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const path = url.pathname;
+    if (path.endsWith('/auth/me')) return route.fulfill({ json: { ...student, roles: ['admin'] } });
+    if (path.endsWith('/enrollments')) {
+      const query = url.searchParams.get('q');
+      listQueries.push(query);
+      return route.fulfill({
+        json: query ? { ...empty, items: [enrollment] } : { items: [other], next_cursor: 'next' },
+      });
+    }
+    if (path.endsWith('/enrollments/' + enrollment.id)) return route.fulfill({ json: enrollment });
+    if (path.endsWith('/auth/csrf')) return route.fulfill({ json: { csrf_token: 'test' } });
+    if (path.endsWith('/payment-records') && request.method() === 'POST') {
+      sentEnrollment = request.postDataJSON().enrollment_id;
+      return route.fulfill({ status: 201, json: {} });
+    }
+    return route.fulfill({ status: 503, json: { code: 'SERVICE_UNAVAILABLE' } });
+  });
+  await page.goto('/admin/thanh-toan?ho-so=' + enrollment.id);
+  const select = page.getByRole('combobox', { name: 'Hồ sơ học' });
+  await expect(select.getByRole('option', { name: /^Lan · / })).toHaveCount(1);
+  await expect(select.getByRole('option', { name: /^Minh · / })).toHaveCount(1);
+  await expect(select).toHaveValue(enrollment.id);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+    await page.evaluate(() => document.documentElement.clientWidth),
+  );
+  expect(listQueries).toEqual([null]);
+  await page.getByRole('searchbox').fill('Minh');
+  await page.getByRole('button', { name: 'Tìm hồ sơ' }).click();
+  await expect.poll(() => listQueries.at(-1)).toBe('Minh');
+  await expect(select.getByRole('option', { name: /^Lan · / })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Ghi nhận thanh toán', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Ghi nhận thanh toán' });
+  await expect(dialog).toContainText('Minh');
+  await expect(dialog).toContainText(enrollment.id);
+  await dialog.getByLabel('Số tiền (VND)').fill('100000');
+  await dialog.getByLabel('Số buổi').fill('1');
+  await dialog.getByLabel('Mã tham chiếu').fill('Fixture payment');
+  await dialog.getByRole('button', { name: 'Ghi nhận thanh toán' }).click();
+  await expect.poll(() => sentEnrollment).toBe(enrollment.id);
+});
+
+for (const [path, submit] of [
+  ['/dang-ky', 'Gửi đăng ký'],
+  ['/tro-thanh-giao-vien', 'Gửi hồ sơ ứng tuyển'],
+] as const) {
+  test(`server validation restores field focus on ${path}`, async ({ page }) => {
+    await page.route('**/api/v1/auth/csrf', (route) =>
+      route.fulfill({ json: { csrf_token: 'test' } }),
+    );
+    await page.route('**/api/v1/admissions', (route) =>
+      route.fulfill({
+        status: 422,
+        json: { code: 'VALIDATION_FAILED', errors: [{ path: ['email'], code: 'INVALID_FORMAT' }] },
+      }),
+    );
+    await page.setViewportSize({ width: 390, height: 760 });
+    await page.goto(path);
+    await page.locator('#display_name').fill('Fixture Applicant');
+    const email = page.locator('#email');
+    await email.fill('fixture@example.invalid');
+    await page.locator('#motivation').fill('Use English at work');
+    await page.locator('#availability').fill('Tuesday evening');
+    if (path === '/tro-thanh-giao-vien') {
+      await page.locator('#specialties').fill('Business English');
+      await page.locator('#experience_years').fill('3');
+    }
+    await page.locator('#consent').check();
+    await page.getByRole('button', { name: submit, exact: true }).click();
+    await expect(email).toBeFocused();
+    await expect(email).toHaveAttribute('aria-invalid', 'true');
+    await expect(email).toHaveValue('fixture@example.invalid');
+  });
+}
+
+test('admin can reconcile a linked payment order outside the inbox list', async ({ page }) => {
+  const linkedId = id(81);
+  const eventId = id(82);
+  const lessonId = id(83);
+  const order = {
+    id: linkedId,
+    order_code: 'FDOLDFIXTURE',
+    amount_vnd: 300000,
+    credit_units: 1,
+    expires_at: timestamp,
+    created_at: timestamp,
+  };
+  let detailReads = 0;
+  let submittedOrder: string | undefined;
+  await page.route('**/api/v1/**', async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const path = url.pathname;
+    if (path.endsWith('/auth/me')) return route.fulfill({ json: { ...student, roles: ['admin'] } });
+    if (path.endsWith('/auth/csrf')) return route.fulfill({ json: { csrf_token: 'test' } });
+    if (path.endsWith('/enrollments'))
+      return route.fulfill({ json: { ...empty, items: [enrollment] } });
+    if (path.endsWith('/enrollments/' + enrollment.id)) return route.fulfill({ json: enrollment });
+    if (path.endsWith('/students/' + student.id)) return route.fulfill({ json: student });
+    if (path.endsWith('/credit-ledger'))
+      return route.fulfill({
+        json: {
+          ...empty,
+          totals: { available: 0, reserved: 0, consumed: 0 },
+          items: [
+            {
+              id: id(84),
+              lesson_id: lessonId,
+              kind: 'reserve',
+              created_at: timestamp,
+              available_delta: -1,
+              reserved_delta: 1,
+              consumed_delta: 0,
+            },
+          ],
+        },
+      });
+    if (path.endsWith('/credit-lots')) return route.fulfill({ json: { lots: [] } });
+    if (path.endsWith('/billing/webhook-events'))
+      return route.fulfill({
+        json: {
+          ...empty,
+          items: [
+            {
+              id: eventId,
+              order_id: linkedId,
+              provider_tx_id: 'Linked transfer',
+              status: 'needs_review',
+              amount_vnd: 300000,
+              occurred_at: timestamp,
+              version: 1,
+            },
+          ],
+        },
+      });
+    if (path.endsWith('/payment-orders/' + linkedId)) {
+      detailReads++;
+      return route.fulfill({
+        json: { ...order, status: 'expired', version: 1 },
+      });
+    }
+    if (path.endsWith('/billing/webhook-events/' + eventId + '/resolutions')) {
+      submittedOrder = request.postDataJSON().order_id;
+      return route.fulfill({ status: 201, json: {} });
+    }
+    if (
+      path.endsWith('/payment-orders') &&
+      url.searchParams.get('enrollment_id') === enrollment.id
+    ) {
+      return route.fulfill({
+        json: {
+          ...empty,
+          items: [
+            {
+              ...order,
+              status: submittedOrder ? 'paid' : 'expired',
+              version: submittedOrder ? 2 : 1,
+            },
+          ],
+        },
+      });
+    }
+    if (path.endsWith('/payment-records') || path.endsWith('/payment-orders'))
+      return route.fulfill({ json: empty });
+    return route.fulfill({ status: 404, json: { code: 'NOT_FOUND' } });
+  });
+
+  await page.goto('/admin/thanh-toan?ho-so=' + enrollment.id);
+  const qrCard = page.getByTestId('vietqr-card');
+  await expect(qrCard).toContainText('Hết hạn');
+  await page.getByRole('button', { name: 'Đối soát với lệnh' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('combobox')).toHaveValue(linkedId);
+  await expect(dialog.locator('option:checked')).toContainText('FDOLDFIXTURE');
+  expect(detailReads).toBe(1);
+  await dialog.getByLabel('Ghi chú đối soát').fill('Đã kiểm tra giao dịch');
+  await dialog.getByRole('button', { name: 'Xác nhận đối soát' }).click();
+  await expect.poll(() => submittedOrder).toBe(linkedId);
+  await expect(qrCard).toContainText('Đã thanh toán');
+  await page.getByText('Lịch sử biến động số buổi học', { exact: true }).click();
+  const lessonLink = page.getByRole('link', { name: 'Xem buổi học' });
+  await expect(lessonLink).toHaveAttribute(
+    'href',
+    '/admin/lich-su?ho-so=' + enrollment.id + '&loai=lesson&noi-dung=' + lessonId,
+  );
+  await lessonLink.click();
+  await expect(page.getByRole('heading', { name: 'Nhật ký thay đổi' })).toBeVisible();
+});

@@ -60,6 +60,40 @@ async function fixture(useMentorForLesson = false) {
   return { admin, student, mentor, teacher, enrollment, availability };
 }
 
+test('enrollment detail shares list permissions and hides billing fields from teachers', async () => {
+  const f = await fixture();
+  const path = '/api/v1/enrollments/' + f.enrollment.id;
+  const admin = await ctx.client(f.admin);
+  const student = await ctx.client(f.student);
+  const mentor = await ctx.client(f.mentor);
+  const otherTeacher = await ctx.client(f.teacher);
+
+  const adminDetail = await admin.request('GET', path);
+  assert.equal(adminDetail.status, 200);
+  const record = objectBody(adminDetail.body);
+  assert.equal(record.id, f.enrollment.id);
+  assert.equal(record.agreed_price_vnd, 300000);
+  assert.equal(typeof record.student_display_name, 'string');
+  const search = await admin.request('GET', '/api/v1/enrollments?q=' + f.enrollment.id);
+  assert.equal(search.status, 200);
+  const matches = objectBody(search.body).items;
+  assert.ok(Array.isArray(matches));
+  assert.deepEqual(
+    matches.map((row) => objectBody(row).id),
+    [f.enrollment.id],
+  );
+  const studentDetail = await student.request('GET', path);
+  assert.equal(studentDetail.status, 200);
+  assert.equal(objectBody(studentDetail.body).agreed_price_vnd, 300000);
+  const mentorDetail = await mentor.request('GET', path);
+  assert.equal(mentorDetail.status, 200);
+  assert.equal(objectBody(mentorDetail.body).agreed_price_vnd, undefined);
+  assert.equal(objectBody(mentorDetail.body).student_display_name, undefined);
+  assert.equal((await mentor.request('GET', '/api/v1/enrollments?q=fixture')).status, 403);
+  assert.equal((await otherTeacher.request('GET', path)).status, 404);
+  assert.equal((await admin.request('GET', '/api/v1/enrollments/' + randomUUID())).status, 404);
+});
+
 test('student may book an active teacher other than the mentor, but not a blocked teacher or another student enrollment', async () => {
   const f = await fixture();
   const student = await ctx.client(f.student),

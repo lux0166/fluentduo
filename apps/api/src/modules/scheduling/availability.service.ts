@@ -6,7 +6,9 @@ import { Clock } from '../../shared/clock/clock';
 import type { Actor } from '../../shared/authorization/actor';
 import { isAdmin, requireRole } from '../../shared/authorization/actor';
 import { AppError, checkVersion, required } from '../../shared/errors/app-error';
+import { enrollmentFor } from '../academics/academics.public';
 import { AvailabilityRepository } from './availability.repository';
+import { canManageLesson, lessonFor } from './scheduling.public';
 import { LESSON_MS, MAX_ADVANCE_MS, MIN_ADVANCE_MS } from './scheduling.policy';
 import type {
   availabilityInput,
@@ -94,15 +96,25 @@ export class AvailabilityService {
   }
   async slots(actor: Actor, input: z.infer<typeof slotQuery>) {
     const [start, end] = this.range(input.from, input.to);
+    let studentId = actor.roles.includes('student') ? actor.id : null;
+    if (input.lesson_id) {
+      const lesson = await lessonFor(this.db, actor, input.lesson_id);
+      if (!canManageLesson(actor, lesson) && studentId !== lesson.student_id)
+        throw new AppError(404, 'NOT_FOUND');
+      studentId = lesson.student_id;
+    } else if (input.enrollment_id) {
+      studentId = (await enrollmentFor(this.db, actor, input.enrollment_id, 'book')).student_id;
+    }
     const now = this.clock.now();
     return this.repo.slots(
       this.db,
-      actor,
+      studentId,
       input.teacher_id,
       start,
       end,
       new Date(now.getTime() + MIN_ADVANCE_MS),
       new Date(now.getTime() + MAX_ADVANCE_MS),
+      input.lesson_id ?? null,
     );
   }
 }

@@ -231,6 +231,8 @@ function createHarness(
     config,
     db,
     fixtures,
+    practiceRepo,
+    providers,
     practiceService,
     practiceWorker,
     plans,
@@ -1121,11 +1123,15 @@ test('Tier 2 Server Audio (AI_AUDIO_MODE=provider_audio) enforces pre-upload RBA
 
   // M1/M2: In default browser_only mode, assertCanUploadAudioAttempt & submitAudioAttempt reject BEFORE reading body
   await assert.rejects(
-    harness.practiceService.assertCanUploadAudioAttempt(student, readyBrowserSpeak.id),
+    harness.practiceService.assertCanUploadAudioAttempt(
+      student,
+      readyBrowserSpeak.id,
+      randomUUID(),
+    ),
     errCode('AUDIO_MODE_DISABLED'),
   );
   await assert.rejects(
-    harness.practiceService.assertCanUploadAudioAttempt(mentor, readyBrowserSpeak.id),
+    harness.practiceService.assertCanUploadAudioAttempt(mentor, readyBrowserSpeak.id, randomUUID()),
     errCode('FORBIDDEN'),
   );
   // M2: Non-multipart JSON requests are rejected with 415 UNSUPPORTED_MEDIA_TYPE
@@ -1153,10 +1159,18 @@ test('Tier 2 Server Audio (AI_AUDIO_MODE=provider_audio) enforces pre-upload RBA
   try {
     // M1: Teacher rejected on pre-upload check even in provider_audio mode
     await assert.rejects(
-      audioHarness.practiceService.assertCanUploadAudioAttempt(mentor, readyBrowserSpeak.id),
+      audioHarness.practiceService.assertCanUploadAudioAttempt(
+        mentor,
+        readyBrowserSpeak.id,
+        randomUUID(),
+      ),
       errCode('FORBIDDEN'),
     );
-    await audioHarness.practiceService.assertCanUploadAudioAttempt(student, readyBrowserSpeak.id);
+    await audioHarness.practiceService.assertCanUploadAudioAttempt(
+      student,
+      readyBrowserSpeak.id,
+      randomUUID(),
+    );
 
     // Real binary rejections: > max bytes (413), spoofed MIME (422), silent WAV (422 AUDIO_SILENT), >180s real container duration (422)
     await assert.rejects(
@@ -1844,7 +1858,11 @@ test('objective Leitner sync skips resolved retries and deduplicates across atte
 
     // assertCanUploadAudioAttempt MUST reject expired speaking session before buffering upload
     await assert.rejects(
-      providerHarness.practiceService.assertCanUploadAudioAttempt(student, expSpeak.id),
+      providerHarness.practiceService.assertCanUploadAudioAttempt(
+        student,
+        expSpeak.id,
+        randomUUID(),
+      ),
       errCode('INVALID_STATE'),
     );
 
@@ -1857,5 +1875,189 @@ test('objective Leitner sync skips resolved retries and deduplicates across atte
     assert.equal(expRecent.status, 'expired');
   } finally {
     await providerHarness.close();
+  }
+});
+
+test('SEC-002, SEC-008 & SEC-015: TTS coalescing/eligibility, pre-upload guards, session lease claiming, and early audio cleanup', async () => {
+  const mentor = await harness.createActor('teacher', 'Sec Practice Mentor');
+  const student = await harness.createActor('student', 'Sec Practice Student');
+  const enrollmentId = await harness.seedEnrollment({
+    mentorId: mentor.id,
+    studentId: student.id,
+    onboardingPolicy: 'flexible',
+  });
+
+  const secHarness = createHarness({
+    AI_ENABLED: 'true',
+    AI_EXECUTION_MODE: 'fixture',
+    AI_AUDIO_MODE: 'provider_audio',
+    AI_MAX_AUDIO_BYTES: '102400',
+  });
+
+  try {
+    // 1. SEC-002: Concurrent getListeningAudio calls coalesce into a single TTS provider call
+    const listenRes = await secHarness.practiceService.createSession(
+      student,
+      { enrollment_id: enrollmentId, skill: 'listening', mode: 'skill_practice' },
+      randomUUID(),
+    );
+    const readyListen = await secHarness.waitForSessionReady(student, listenRes.body.id);
+
+    let ttsCalls = 0;
+    const origTts = secHarness.providers.synthesizeListeningAudio.bind(secHarness.providers);
+    secHarness.providers.synthesizeListeningAudio = async (params) => {
+      ttsCalls += 1;
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      return origTts(params);
+    };
+    const [audioA, audioB] = await Promise.all([
+      secHarness.practiceService.getListeningAudio(student, readyListen.id),
+      secHarness.practiceService.getListeningAudio(student, readyListen.id),
+    ]);
+    assert.equal(ttsCalls, 1);
+    assert.equal(audioA.audio_base64, audioB.audio_base64);
+    secHarness.providers.synthesizeListeningAudio = origTts;
+
+    // 2. SEC-002: Expired listening session rejects uncached TTS synthesis
+    const expiredRes = await secHarness.practiceService.createSession(
+      student,
+      { enrollment_id: enrollmentId, skill: 'listening', mode: 'skill_practice' },
+      randomUUID(),
+    );
+    const readyExpired = await secHarness.waitForSessionReady(student, expiredRes.body.id);
+    const expiredAt = new Date(secHarness.clock.now().getTime() - 3_600_000);
+    await harness.fixtures.query(`UPDATE ai_practice_sessions SET expires_at = $2 WHERE id=$1`, [
+      readyExpired.id,
+      expiredAt,
+    ]);
+    await assert.rejects(
+      secHarness.practiceService.getListeningAudio(student, readyExpired.id),
+      errCode('INVALID_STATE'),
+    );
+
+    // 3. SEC-008: assertCanUploadAudioAttempt rejects missing/invalid Idempotency-Key & completed session before body read
+    const speakRes = await secHarness.practiceService.createSession(
+      student,
+      { enrollment_id: enrollmentId, skill: 'speaking', mode: 'skill_practice' },
+      randomUUID(),
+    );
+    const readySpeak = await secHarness.waitForSessionReady(student, speakRes.body.id);
+
+    await assert.rejects(
+      secHarness.practiceService.assertCanUploadAudioAttempt(student, readySpeak.id, undefined),
+      errCode('IDEMPOTENCY_KEY_REQUIRED'),
+    );
+    await assert.rejects(
+      secHarness.practiceService.assertCanUploadAudioAttempt(student, readySpeak.id, 'not-a-uuid'),
+      errCode('IDEMPOTENCY_KEY_REQUIRED'),
+    );
+
+    // 3b. SEC-008: Preflight guard allows idempotent retries with the same key while attempt is queued/running
+    const replayKey = randomUUID();
+    const validSpeakWav = buildIntegrationToneWav(2);
+    const firstUpload = await secHarness.practiceService.submitAudioAttempt(
+      student,
+      readySpeak.id,
+      { buffer: validSpeakWav, mimeType: 'audio/wav' },
+      replayKey,
+    );
+    assert.equal(firstUpload.status, 201);
+    await secHarness.practiceService.assertCanUploadAudioAttempt(student, readySpeak.id, replayKey);
+    const replayedUpload = await secHarness.practiceService.submitAudioAttempt(
+      student,
+      readySpeak.id,
+      { buffer: validSpeakWav, mimeType: 'audio/wav' },
+      replayKey,
+    );
+    assert.equal(replayedUpload.status, 201);
+    assert.equal(replayedUpload.body.attempt.id, firstUpload.body.attempt.id);
+    await secHarness.waitForAttemptTerminal(student, readySpeak.id, 1);
+
+    // 4. SEC-008: claimQueuedSession prevents concurrent double-claiming of the same queued session
+    const queuedSessionId = randomUUID();
+    await harness.fixtures.query(
+      `INSERT INTO ai_practice_sessions(
+         id,enrollment_id,student_id,skill,mode,rubric_version,topic_title,difficulty_band,
+         prompt_payload,status,provider_name,model_name,prompt_version,source_context_hash
+       ) VALUES($1,$2,$3,'reading','skill_practice','general-comm-v1','Lease test','core','{}'::jsonb,'queued','deterministic_fixture','fixture','v1','hash')`,
+      [queuedSessionId, enrollmentId, student.id],
+    );
+    const firstClaim = await secHarness.practiceRepo.claimQueuedSession(
+      secHarness.db,
+      queuedSessionId,
+      60,
+    );
+    const secondClaim = await secHarness.practiceRepo.claimQueuedSession(
+      secHarness.db,
+      queuedSessionId,
+      60,
+    );
+    assert.ok(firstClaim);
+    assert.equal(secondClaim, null);
+
+    // 5. SEC-015: Early attempt failure (corrupted prompt_payload) deletes ephemeral audio bytes
+    const validWav = buildIntegrationToneWav(2);
+    const attemptId = randomUUID();
+    await harness.fixtures.query(
+      `UPDATE ai_practice_sessions SET prompt_payload = '{"corrupted":true}'::jsonb WHERE id=$1`,
+      [readySpeak.id],
+    );
+    await secHarness.practiceRepo.insertAttempt(secHarness.db, {
+      id: attemptId,
+      session_id: readySpeak.id,
+      attempt_number: 2,
+      submission_payload: {
+        transcript_text: null,
+        input_modality: 'audio_upload',
+        duration_seconds: 2,
+        audio_mime_type: 'audio/wav',
+        audio_byte_length: validWav.byteLength,
+        original_char_count: 0,
+        truncated: false,
+      },
+      transcript_text: null,
+      ai_feedback_payload: null,
+      rubric_version: readySpeak.rubric_version,
+      criteria_evaluated: null,
+      criteria_omitted: null,
+      overall_band_estimate: null,
+      grading_mode: 'ai_rubric',
+      status: 'queued',
+      provider_name: null,
+      model_name: null,
+      error_code: null,
+      created_at: secHarness.clock.now(),
+      completed_at: null,
+    });
+    await secHarness.practiceRepo.insertAttemptAudio(secHarness.db, {
+      attempt_id: attemptId,
+      mime_type: 'audio/wav',
+      audio_bytes: validWav,
+      duration_seconds: 2,
+      audio_sha256: '0'.repeat(64),
+    });
+
+    await secHarness.practiceWorker.processAttempt(attemptId);
+    const failedAttempt = await secHarness.practiceRepo.findAttemptById(secHarness.db, attemptId);
+    assert.equal(failedAttempt?.status, 'failed');
+    const audioRemaining = await secHarness.practiceRepo.findAttemptAudio(secHarness.db, attemptId);
+    assert.equal(audioRemaining, null);
+
+    // 6. SEC-002: Closed enrollment rejects uncached TTS synthesis
+    const closedListenRes = await secHarness.practiceService.createSession(
+      student,
+      { enrollment_id: enrollmentId, skill: 'listening', mode: 'skill_practice' },
+      randomUUID(),
+    );
+    const closedListen = await secHarness.waitForSessionReady(student, closedListenRes.body.id);
+    await harness.fixtures.query(`UPDATE enrollments SET status='closed' WHERE id=$1`, [
+      enrollmentId,
+    ]);
+    await assert.rejects(
+      secHarness.practiceService.getListeningAudio(student, closedListen.id),
+      errCode('ENROLLMENT_CLOSED'),
+    );
+  } finally {
+    await secHarness.close();
   }
 });

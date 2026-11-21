@@ -5,7 +5,11 @@ import { AppError, required } from '../../shared/errors/app-error';
 import type { OnboardingPolicy, OnboardingStatus } from './onboarding.policy';
 
 export type { LessonKind, OnboardingPolicy, OnboardingStatus } from './onboarding.policy';
-export { checkOnboardingBooking, deriveOnboardingStatus } from './onboarding.policy';
+export {
+  canBookRegularLesson,
+  checkOnboardingBooking,
+  deriveOnboardingStatus,
+} from './onboarding.policy';
 
 export interface Enrollment {
   id: string;
