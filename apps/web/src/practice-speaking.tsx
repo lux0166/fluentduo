@@ -556,6 +556,7 @@ export function PracticeSpeakingWorkspace({
     setLocalNotice('');
     void submitAction.run(
       async () => {
+        const submitSessGen = sessionGenRef.current;
         let res: AttemptSubmitResponse;
         const submittedAudioSnapshot = canSubmitWithAudio ? attachedAudio : null;
         if (canSubmitWithAudio && submittedAudioSnapshot) {
@@ -570,6 +571,7 @@ export function PracticeSpeakingWorkspace({
             formData,
             fingerprint,
           );
+          if (sessionGenRef.current !== submitSessGen) return;
           const replayUrl = URL.createObjectURL(submittedAudioSnapshot.blob);
           if (onAttemptAudioSaved) {
             onAttemptAudioSaved(session.id, res.attempt.attempt_number, {
@@ -613,6 +615,7 @@ export function PracticeSpeakingWorkspace({
             },
             true,
           );
+          if (sessionGenRef.current !== submitSessGen) return;
           measuredDurationSecRef.current = null;
           speakingTimerElapsedRef.current = 0;
         }
