@@ -1937,18 +1937,18 @@ test('SEC-012: database CHECK constraints reject non-https URLs on admissions, l
   );
   await assert.rejects(
     harness.fixtures.query(
-      `INSERT INTO submissions(id,assignment_id,student_id,answer_text,answer_url)
-       VALUES($1,$2,$3,'Answer','http://evil.example.invalid/doc')`,
-      [randomUUID(), assignmentId, student.id],
+      `INSERT INTO submissions(id,assignment_id,answer_text,answer_url)
+       VALUES($1,$2,'Answer','http://evil.example.invalid/doc')`,
+      [randomUUID(), assignmentId],
     ),
     pgCode('23514'),
   );
 
   const validSubId = randomUUID();
   await harness.fixtures.query(
-    `INSERT INTO submissions(id,assignment_id,student_id,answer_text,answer_url)
-     VALUES($1,$2,$3,'Answer','HTTPS://docs.example.invalid/work')`,
-    [validSubId, assignmentId, student.id],
+    `INSERT INTO submissions(id,assignment_id,answer_text,answer_url)
+     VALUES($1,$2,'Answer','HTTPS://docs.example.invalid/work')`,
+    [validSubId, assignmentId],
   );
   await assert.rejects(
     harness.fixtures.query(

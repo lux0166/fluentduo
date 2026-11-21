@@ -112,4 +112,45 @@ test('SEC-014: remote backup PostgreSQL connections default to verify-full and r
       postgresConnection(`postgresql://user:pass@db.example.com:5432/fluentduo?sslmode=${weak}`),
     );
   }
+
+  for (const bypass of [
+    'postgresql://user:pass@localhost:5432/fluentduo?host=db.example.com&sslmode=disable',
+    'postgresql://user:pass@127.0.0.1:5432/fluentduo?hostaddr=198.51.100.10&sslmode=disable',
+    'postgresql://user:pass@db.example.com:5432/fluentduo?sslmode=verify-full&sslmode=disable',
+    'postgresql://user:pass@db.example.com:5432/fluentduo?ssl=0',
+    'postgresql://user:pass@db.example.com:5432/fluentduo?sslrootcert=',
+  ]) {
+    assert.throws(() => postgresConnection(bypass));
+  }
+
+  const prevRootCert = process.env.PGSSLROOTCERT;
+  try {
+    process.env.PGSSLROOTCERT = 'certs/env-root.pem';
+    const remoteFromEnv = postgresConnection(
+      'postgresql://user:pass@db.example.com:5432/fluentduo',
+    );
+    assert.equal(remoteFromEnv.env.PGSSLROOTCERT, resolve('certs/env-root.pem'));
+    assert.equal(
+      new URL(remoteFromEnv.connectionString).searchParams.get('sslrootcert'),
+      resolve('certs/env-root.pem'),
+    );
+
+    const remoteExplicitCert = postgresConnection(
+      'postgresql://user:pass@db.example.com:5432/fluentduo?sslmode=verify-ca&sslrootcert=certs/explicit-root.pem',
+    );
+    assert.equal(remoteExplicitCert.env.PGSSLROOTCERT, resolve('certs/explicit-root.pem'));
+    assert.equal(
+      new URL(remoteExplicitCert.connectionString).searchParams.get('sslrootcert'),
+      resolve('certs/explicit-root.pem'),
+    );
+
+    const localWithEnvCert = postgresConnection('postgresql://user:pass@127.0.0.1:5432/fluentduo');
+    assert.equal(new URL(localWithEnvCert.connectionString).searchParams.has('sslrootcert'), false);
+  } finally {
+    if (prevRootCert === undefined) {
+      delete process.env.PGSSLROOTCERT;
+    } else {
+      process.env.PGSSLROOTCERT = prevRootCert;
+    }
+  }
 });

@@ -11,8 +11,20 @@ export function postgresConnection(value: string): {
 } {
   try {
     const url = new URL(value);
-    if (!['postgresql:', 'postgres:'].includes(url.protocol) || !url.hostname || !url.username)
+    if (
+      !['postgresql:', 'postgres:'].includes(url.protocol) ||
+      !url.hostname ||
+      !url.username ||
+      url.hash
+    )
       throw new Error('Invalid PostgreSQL connection');
+    const allowedParams = new Set(['sslmode', 'sslrootcert']);
+    const seenParams = new Set<string>();
+    for (const [key] of url.searchParams.entries()) {
+      if (!allowedParams.has(key) || seenParams.has(key))
+        throw new Error('Unsupported PostgreSQL connection query parameter');
+      seenParams.add(key);
+    }
     const database = decodeURIComponent(url.pathname.slice(1));
     if (!database || database.includes('/')) throw new Error('Invalid database');
     const host = url.hostname.replace(/^\[|\]$/g, '');
@@ -36,8 +48,15 @@ export function postgresConnection(value: string): {
       'PGSSLROOTCERT',
     ])
       if (process.env[name]) env[name] = process.env[name];
-    const sslrootcert = url.searchParams.get('sslrootcert');
-    if (sslrootcert) env.PGSSLROOTCERT = resolve(sslrootcert);
+    const hasSslRootCertParam = url.searchParams.has('sslrootcert');
+    const sslrootcertParam = url.searchParams.get('sslrootcert')?.trim();
+    if (hasSslRootCertParam && !sslrootcertParam) throw new Error('Invalid sslrootcert');
+    const resolvedSslRootCert = sslrootcertParam
+      ? resolve(sslrootcertParam)
+      : env.PGSSLROOTCERT?.trim()
+        ? resolve(env.PGSSLROOTCERT.trim())
+        : undefined;
+    if (resolvedSslRootCert) env.PGSSLROOTCERT = resolvedSslRootCert;
     Object.assign(env, {
       PGHOST: host,
       PGPORT: url.port || '5432',
@@ -48,8 +67,15 @@ export function postgresConnection(value: string): {
       PGCONNECT_TIMEOUT: '5',
     });
     const effectiveUrl = new URL(url.href);
-    if (!isLoopback) {
+    effectiveUrl.search = '';
+    if (!isLoopback || url.searchParams.has('sslmode')) {
       effectiveUrl.searchParams.set('sslmode', sslmode);
+    }
+    if (
+      resolvedSslRootCert &&
+      (hasSslRootCertParam || !isLoopback || ['verify-ca', 'verify-full'].includes(sslmode))
+    ) {
+      effectiveUrl.searchParams.set('sslrootcert', resolvedSslRootCert);
     }
     return { database, env, connectionString: effectiveUrl.href };
   } catch {
