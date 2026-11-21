@@ -151,35 +151,14 @@ test('SEC-014: remote backup PostgreSQL connections default to verify-full and r
     const localWithEnvCert = postgresConnection('postgresql://user:pass@127.0.0.1:5432/fluentduo');
     assert.equal(new URL(localWithEnvCert.connectionString).searchParams.has('sslrootcert'), false);
 
-    // PostgreSQL 16/17 `system` trust-store selector must stay literal for libpq and omit path for Node TLS
+    // Reject libpq's `system` selector explicitly so pg_dump and Node pg.Client never diverge on CA roots
     process.env.PGSSLROOTCERT = 'system';
-    const remoteSystemEnv = postgresConnection(
-      'postgresql://user:pass@db.example.com:5432/fluentduo',
-    );
-    assert.equal(remoteSystemEnv.env.PGSSLROOTCERT, 'system');
-    assert.equal(
-      new URL(remoteSystemEnv.connectionString).searchParams.get('sslmode'),
-      'verify-full',
-    );
-    assert.equal(new URL(remoteSystemEnv.connectionString).searchParams.has('sslrootcert'), false);
-
-    const localWithSystemEnv = postgresConnection(
-      'postgresql://user:pass@127.0.0.1:5432/fluentduo',
-    );
-    assert.equal(localWithSystemEnv.env.PGSSLROOTCERT, undefined);
-    assert.equal(
-      new URL(localWithSystemEnv.connectionString).searchParams.has('sslrootcert'),
-      false,
-    );
+    assert.throws(() => postgresConnection('postgresql://user:pass@db.example.com:5432/fluentduo'));
+    assert.throws(() => postgresConnection('postgresql://user:pass@127.0.0.1:5432/fluentduo'));
 
     delete process.env.PGSSLROOTCERT;
-    const remoteSystemParam = postgresConnection(
-      'postgresql://user:pass@db.example.com:5432/fluentduo?sslrootcert=system',
-    );
-    assert.equal(remoteSystemParam.env.PGSSLROOTCERT, 'system');
-    assert.equal(
-      new URL(remoteSystemParam.connectionString).searchParams.has('sslrootcert'),
-      false,
+    assert.throws(() =>
+      postgresConnection('postgresql://user:pass@db.example.com:5432/fluentduo?sslrootcert=system'),
     );
   } finally {
     if (prevRootCert === undefined) {

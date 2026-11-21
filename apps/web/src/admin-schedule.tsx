@@ -5,6 +5,7 @@ import {
   mapConcurrent,
   readStudentProfile,
   request,
+  safeHttpsUrl,
   useAction,
   useLoad,
 } from './api';
@@ -303,16 +304,26 @@ function AdminLessonDetail({ id, actor }: { id: string; actor: User }) {
         </div>
         <div className="form-actions">
           <TextLink to={'/admin/ho-so?ho-so=' + lesson.enrollment_id}>Xem hồ sơ học</TextLink>
-          {lesson.status === 'scheduled' && lesson.meeting_url && (
-            <a
-              className="button secondary"
-              href={lesson.meeting_url}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Mở liên kết buổi học
-            </a>
-          )}
+          {(() => {
+            const meetingLink =
+              lesson.status === 'scheduled' ? safeHttpsUrl(lesson.meeting_url) : null;
+            return (
+              meetingLink && (
+                <>
+                  <a
+                    className="button secondary"
+                    href={meetingLink.href}
+                    title={meetingLink.host}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    Mở liên kết buổi học
+                  </a>
+                  <span className="muted">({meetingLink.host})</span>
+                </>
+              )
+            );
+          })()}
           {lesson.actions?.can_edit_meeting && (
             <button
               className="button secondary"

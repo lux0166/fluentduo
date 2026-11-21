@@ -54,17 +54,12 @@ export function postgresConnection(value: string): {
     const sslrootcertParam = url.searchParams.get('sslrootcert')?.trim();
     if (hasSslRootCertParam && !sslrootcertParam) throw new Error('Invalid sslrootcert');
     const rawSslRootCert = sslrootcertParam ?? env.PGSSLROOTCERT?.trim();
-    const usesSystemRootCert = rawSslRootCert === 'system';
-    if (hasSslRootCertParam && usesSystemRootCert && sslmode !== 'verify-full')
-      throw new Error('sslrootcert=system requires sslmode=verify-full');
-    const resolvedSslRootCertFile =
-      rawSslRootCert && !usesSystemRootCert ? resolve(rawSslRootCert) : undefined;
-    if (usesSystemRootCert) {
-      // Preserve PostgreSQL's special `system` trust-store selector for libpq only with verify-full;
-      // omit sslrootcert from effectiveUrl so Node.js TLS uses its trusted CA store instead of readFileSync('system').
-      if (sslmode === 'verify-full') env.PGSSLROOTCERT = 'system';
-      else delete env.PGSSLROOTCERT;
-    } else if (resolvedSslRootCertFile) {
+    // Node's pg client does not load the OS trust store by default, so reject libpq's `system`
+    // selector explicitly rather than letting pg_dump and pg.Client diverge on trusted roots.
+    if (rawSslRootCert === 'system')
+      throw new Error('sslrootcert=system is unsupported; specify a CA certificate file path');
+    const resolvedSslRootCertFile = rawSslRootCert ? resolve(rawSslRootCert) : undefined;
+    if (resolvedSslRootCertFile) {
       env.PGSSLROOTCERT = resolvedSslRootCertFile;
     }
     Object.assign(env, {

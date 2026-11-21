@@ -1,19 +1,10 @@
 -- Security hardening migration:
--- 1. SEC-008/SEC-015: Lease columns & retry bound on ai_practice_sessions for safe multi-instance workers.
--- 2. SEC-012: Database-level HTTPS scheme invariants for user/teacher-supplied URL columns.
-
-ALTER TABLE ai_practice_sessions
-    ADD COLUMN lease_token UUID,
-    ADD COLUMN lease_until TIMESTAMPTZ,
-    ADD COLUMN retry_count INTEGER NOT NULL DEFAULT 0 CHECK (retry_count BETWEEN 0 AND 2);
-
-CREATE INDEX ai_practice_sessions_lease_idx
-    ON ai_practice_sessions(status, lease_until, created_at)
-    WHERE status = 'queued';
+-- 1. SEC-012: Pre-flight check + database-level HTTPS scheme invariants for URL columns.
+-- 2. SEC-008/SEC-015: Lease columns & retry bound on ai_practice_sessions for safe multi-instance workers.
 
 -- Pre-flight policy (applied uniformly to all four URL columns):
--- Abort with per-table violation counts before adding constraints rather than silently mutating
--- historical records or triggering submission snapshot side effects.
+-- Run BEFORE any DDL so violations abort without acquiring ACCESS EXCLUSIVE table locks,
+-- rather than silently mutating historical records or triggering submission snapshot side effects.
 DO $$
 DECLARE
     bad_lessons BIGINT;
@@ -51,6 +42,15 @@ BEGIN
     END IF;
 END
 $$;
+
+ALTER TABLE ai_practice_sessions
+    ADD COLUMN lease_token UUID,
+    ADD COLUMN lease_until TIMESTAMPTZ,
+    ADD COLUMN retry_count INTEGER NOT NULL DEFAULT 0 CHECK (retry_count BETWEEN 0 AND 2);
+
+CREATE INDEX ai_practice_sessions_lease_idx
+    ON ai_practice_sessions(status, lease_until, created_at)
+    WHERE status = 'queued';
 
 ALTER TABLE lessons
     ADD CONSTRAINT lessons_meeting_url_https_chk
