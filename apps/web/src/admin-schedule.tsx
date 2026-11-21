@@ -285,7 +285,7 @@ function AdminLessonDetail({ id, actor }: { id: string; actor: User }) {
   const studentName = profile.result.state === 'ready' ? profile.result.data : 'Học viên';
   return (
     <>
-      <TextLink to={'/admin/lich-hoc' + (params.size ? '?' + params.toString() : '')}>
+      <TextLink back to={'/admin/lich-hoc' + (params.size ? '?' + params.toString() : '')}>
         Về lịch học
       </TextLink>
       <Heading

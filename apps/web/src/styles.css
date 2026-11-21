@@ -217,6 +217,31 @@ p {
   font-size: 0.86rem;
   font-weight: 600;
 }
+.shell-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--fd-space-2);
+  flex-wrap: nowrap;
+  flex: none;
+  min-width: 0;
+}
+.notification-link {
+  color: var(--fd-color-ink);
+  text-decoration: none;
+  flex: none;
+}
+.notification-link[aria-current='page'] {
+  background: var(--fd-color-ink);
+  color: var(--fd-color-surface);
+}
+.field input,
+.field textarea,
+.field select,
+.field button,
+main [id] {
+  scroll-margin-top: 108px;
+}
 .shell-main {
   margin-block: 0;
   padding-block: 40px 64px;
@@ -934,6 +959,8 @@ form {
 @media (min-width: 801px) and (max-width: 1150px) {
   .shell-header[data-role='student'],
   .shell-header[data-role='teacher'] {
+    width: calc(100% - 32px);
+    padding: 8px 10px 8px 14px;
     grid-template-columns: auto 1fr auto;
     gap: 8px;
   }
@@ -966,6 +993,8 @@ form {
 }
 @media (min-width: 801px) and (max-width: 1280px) {
   .shell-header[data-role='admin'] {
+    width: calc(100% - 32px);
+    padding: 8px 10px 8px 14px;
     grid-template-columns: auto minmax(0, 1fr) auto;
     gap: var(--fd-space-2);
   }
@@ -977,6 +1006,7 @@ form {
   }
   .nav-dock[data-role='admin'] {
     justify-self: center;
+    gap: 2px;
   }
   .nav-dock[data-role='admin'] a {
     gap: 5px;
@@ -994,9 +1024,10 @@ form {
     min-height: 48px;
     padding: 5px 7px;
     font-size: 0.72rem;
+    line-height: 1.2;
   }
 }
-@media (min-width: 801px) and (max-width: 940px) {
+@media (min-width: 801px) and (max-width: 960px) {
   .shell-header[data-role='student'] .brand-logo {
     width: 108px;
   }
@@ -1078,7 +1109,7 @@ form {
     width: calc(100% - 34px);
   }
   .shell-header {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: minmax(0, 1fr) auto;
     min-height: 55px;
     padding: 6px 8px 6px 14px;
     top: 10px;
@@ -1172,6 +1203,12 @@ form {
   .shell-header,
   .shell-main {
     width: calc(100% - 24px);
+  }
+  .shell-header .account-meta {
+    display: none;
+  }
+  .shell-header .brand-logo {
+    width: clamp(120px, 42vw, 176px);
   }
   .page-heading {
     flex-wrap: wrap;

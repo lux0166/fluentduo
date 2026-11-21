@@ -4,7 +4,7 @@ import { IconBolt, IconRefresh, IconSparkles } from '@tabler/icons-react';
 import { ApiError, request, useAction, useLoad } from './api';
 import type { Enrollment, Input, Output } from './api';
 import { skillNames } from './assessment-data';
-import { errorMessage } from './copy';
+import { buildCustomPracticeBody, errorMessage } from './copy';
 import { fullDay, timeLabel } from './dates';
 import { formatScaleSubtitle } from './rubric-catalog';
 import { PracticeListeningWorkspace } from './practice-listening';
@@ -238,6 +238,9 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
     setSessionRevision((revision) => revision + 1);
     const next = new URLSearchParams(searchParams);
     next.set('phien', session.id);
+    for (const staleKey of ['loi', 'loi-buoi-hoc', 'ghi-nho', 'muc-tieu', 'ky-nang']) {
+      next.delete(staleKey);
+    }
     setSearchParams(next, { replace: true });
   }
 
@@ -289,24 +292,18 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
     const recs = result.data.recs;
     const effectiveMode: PracticeMode =
       recs.practice_access === 'diagnostic_warmup' ? 'diagnostic_warmup' : mode;
-    const body: CreateSessionBody = {
-      enrollment_id: enrollment.id,
+    const body = buildCustomPracticeBody({
+      enrollmentId: enrollment.id,
       skill,
-      mode: effectiveMode,
-      difficulty_band: difficulty,
-      ...(skill === 'writing' ? { writing_task_type: writingTaskType } : {}),
-      ...(skill === 'speaking' ? { speaking_part_kind: speakingPartKind } : {}),
-      ...(effectiveMode !== 'diagnostic_warmup' && attachedGoalId
-        ? { focus_goal_id: attachedGoalId }
-        : {}),
-      ...(effectiveMode !== 'diagnostic_warmup' && sourceErrorIdParam
-        ? { source_lesson_error_id: sourceErrorIdParam }
-        : {}),
-      ...(effectiveMode !== 'diagnostic_warmup' && sourceTakeawayIdParam
-        ? { source_takeaway_id: sourceTakeawayIdParam }
-        : {}),
-      ...(topicHint.trim() ? { topic_hint: topicHint.trim() } : {}),
-    };
+      effectiveMode,
+      difficulty,
+      writingTaskType,
+      speakingPartKind,
+      attachedGoalId,
+      sourceErrorId: sourceErrorIdParam,
+      sourceTakeawayId: sourceTakeawayIdParam,
+      topicHint,
+    });
     startSession(body);
   }
 

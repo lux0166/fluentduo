@@ -587,7 +587,11 @@ export function AdminArea(props: AccountsProps) {
             <Heading
               title="Đối soát chuyển khoản"
               description="Kiểm tra giao dịch chuyển khoản cần rà soát."
-              aside={<TextLink to="/admin">Về tổng quan</TextLink>}
+              aside={
+                <TextLink back to="/admin">
+                  Về tổng quan
+                </TextLink>
+              }
             />
             <WebhookInboxPanel />
           </>
@@ -611,7 +615,13 @@ export function AdminArea(props: AccountsProps) {
       <Route
         path="*"
         element={
-          <Empty action={<TextLink to="/admin">Về trang chính</TextLink>}>
+          <Empty
+            action={
+              <TextLink back to="/admin">
+                Về trang chính
+              </TextLink>
+            }
+          >
             Không tìm thấy trang này.
           </Empty>
         }

@@ -272,7 +272,13 @@ export function TeacherArea({ user }: { user: User }) {
       <Route
         path="*"
         element={
-          <Empty action={<TextLink to="/teacher">Về trang chính</TextLink>}>
+          <Empty
+            action={
+              <TextLink back to="/teacher">
+                Về trang chính
+              </TextLink>
+            }
+          >
             Không tìm thấy trang này.
           </Empty>
         }

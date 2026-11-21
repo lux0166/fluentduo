@@ -91,7 +91,9 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
   const canTeach = user.roles.includes('teacher') && user.id === lesson.teacher_id;
   return (
     <>
-      <TextLink to="/teacher">Về lịch dạy</TextLink>
+      <TextLink back to="/teacher">
+        Về lịch dạy
+      </TextLink>
       <Heading
         title="Chi tiết buổi học"
         description={result.data.student.display_name + ' · ' + fullDay(lesson.starts_at)}

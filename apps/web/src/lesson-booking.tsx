@@ -166,7 +166,9 @@ export function LessonBooking({
 
   return (
     <>
-      <TextLink to={schedulePath + '?ho-so=' + enrollment.id}>Về lịch học</TextLink>
+      <TextLink back to={schedulePath + '?ho-so=' + enrollment.id}>
+        Về lịch học
+      </TextLink>
       <Heading
         title={role === 'admin' ? 'Đặt lịch cho học viên' : copy.book}
         description="Chọn giáo viên, ngày và khung giờ còn trống."

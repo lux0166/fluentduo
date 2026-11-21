@@ -1,4 +1,4 @@
-import type { Role } from './api';
+import type { Input, Role } from './api';
 
 export const roles: Record<Role, string> = {
   student: 'Học viên',
@@ -178,4 +178,75 @@ export function errorMessage(error: unknown) {
     if (error.status === 422) return 'Hãy kiểm tra thông tin đã nhập rồi thử lại.';
   }
   return 'Chưa thể hoàn tất yêu cầu. Hãy thử lại.';
+}
+
+export function formatLinkedGoalSummary(objectives: readonly string[]): string {
+  const cleaned = objectives.map((value) => value.trim().replace(/\.+$/, '')).filter(Boolean);
+  return `Đã gắn ${objectives.length} mục tiêu lộ trình: ${cleaned.join(', ')}.`;
+}
+
+export function closedSubmissionNotice(
+  pastDue: boolean,
+  reviewed: boolean,
+  hasSubmission: boolean,
+): string | null {
+  if (!pastDue || reviewed) return null;
+  return hasSubmission ? 'Đã nộp bài · đang chờ giáo viên chấm.' : 'Bài tập đã quá hạn nộp.';
+}
+
+export function formatOmittedCriterionLabel(code: string): string {
+  if (code === 'pronunciation' || code.startsWith('pronunciation_')) {
+    return 'Phát âm (Pronunciation)';
+  }
+  const readable = code
+    .split('_')
+    .filter(Boolean)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(' ');
+  return readable || 'Tiêu chí khác';
+}
+
+export function legacyBlockedNotice(role: Role, hasLegacyLots: boolean): string {
+  if (role !== 'admin') {
+    return ' Vui lòng liên hệ quản trị viên để xác minh nguồn thu.';
+  }
+  if (hasLegacyLots) {
+    return ' Hãy xác minh các lô dữ liệu cũ bên dưới trước khi tiếp tục.';
+  }
+  return ' Hiện chưa có lô dữ liệu cũ nào hiển thị bên dưới; hãy kiểm tra lịch sử giao dịch của hồ sơ trước khi tiếp tục.';
+}
+
+type PracticeCreateInput = Input<'/api/v1/ai-practice/sessions'>;
+
+export function buildCustomPracticeBody(input: {
+  enrollmentId: string;
+  skill: PracticeCreateInput['skill'];
+  effectiveMode: PracticeCreateInput['mode'];
+  difficulty: NonNullable<PracticeCreateInput['difficulty_band']>;
+  writingTaskType: NonNullable<PracticeCreateInput['writing_task_type']>;
+  speakingPartKind: NonNullable<PracticeCreateInput['speaking_part_kind']>;
+  attachedGoalId?: string | undefined;
+  sourceErrorId?: string | undefined;
+  sourceTakeawayId?: string | undefined;
+  topicHint: string;
+}): PracticeCreateInput {
+  const trimmedHint = input.topicHint.trim();
+  return {
+    enrollment_id: input.enrollmentId,
+    skill: input.skill,
+    mode: input.effectiveMode,
+    difficulty_band: input.difficulty,
+    ...(input.skill === 'writing' ? { writing_task_type: input.writingTaskType } : {}),
+    ...(input.skill === 'speaking' ? { speaking_part_kind: input.speakingPartKind } : {}),
+    ...(input.effectiveMode === 'goal_rehearsal' && input.attachedGoalId
+      ? { focus_goal_id: input.attachedGoalId }
+      : {}),
+    ...(input.effectiveMode === 'error_drill' && input.sourceErrorId
+      ? { source_lesson_error_id: input.sourceErrorId }
+      : {}),
+    ...(input.effectiveMode === 'error_drill' && input.sourceTakeawayId
+      ? { source_takeaway_id: input.sourceTakeawayId }
+      : {}),
+    ...(trimmedHint ? { topic_hint: trimmedHint } : {}),
+  };
 }
