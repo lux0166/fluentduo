@@ -561,7 +561,7 @@ export function buildRecommendationsList(input: {
       availability_status: availabilityStatus,
     });
   } else if (!input.latestError) {
-    const writingWeak = input.weakestSkills.some((item) => item.skill === 'writing');
+    const writingWeak = input.weakestSkills.find((item) => item.skill === 'writing') ?? null;
     items.push({
       recommendation_id: 'skill-practice-writing',
       skill: 'writing',
@@ -572,7 +572,8 @@ export function buildRecommendationsList(input: {
           ? 'Luyện viết luận IELTS Task 2 có dẫn chứng'
           : 'Luyện viết phản hồi công việc mạch lạc',
       rationale: writingWeak
-        ? 'Kỹ năng Viết đang cần củng cố theo kết quả đánh giá gần nhất.'
+        ? writingWeak.rationale ||
+          'Kỹ năng Viết đang cần củng cố theo kết quả đánh giá và tự luyện gần nhất.'
         : 'Rèn kỹ năng lập luận và dùng từ nối tự nhiên qua nhiều lần chỉnh sửa.',
       focus_goal_id: null,
       source_lesson_error_id: null,
@@ -845,7 +846,8 @@ const DIFFICULTY_LABELS_VI: Record<DifficultyBand, string> = {
 
 /**
  * Calibrates formative 4-5 question MCQ scores (Reading / Listening) by difficulty_band so that
- * easy mini-drills do not inflate to IELTS Band 9.0 or jump by 2.5 bands per single question.
+ * easy mini-drills scale linearly from scale_min to a difficulty-appropriate ceiling without
+ * inflating foundation/core drills to IELTS Band 9.0 or creating a sharp cliff at 1/N.
  */
 export function calibrateObjectiveRubricScore(
   correctCount: number,
@@ -859,25 +861,22 @@ export function calibrateObjectiveRubricScore(
   const accuracy = Math.max(0, Math.min(1, correctCount / totalQuestions));
 
   if (rubric.scale_min === 0 && rubric.scale_max === 9 && rubric.step === 0.5) {
-    const ranges: Record<DifficultyBand, { floor: number; ceiling: number }> = {
-      foundation: { floor: 3.0, ceiling: 6.0 },
-      core: { floor: 3.5, ceiling: 7.5 },
-      stretch: { floor: 4.0, ceiling: 9.0 },
+    const ceilings: Record<DifficultyBand, number> = {
+      foundation: 6.0,
+      core: 7.5,
+      stretch: 9.0,
     };
-    const { floor, ceiling } = ranges[difficultyBand];
-    const raw = floor + accuracy * (ceiling - floor);
+    const raw = accuracy * ceilings[difficultyBand];
     return snapToStep(raw, rubric.scale_min, rubric.scale_max, rubric.step);
   }
 
-  const span = rubric.scale_max - rubric.scale_min;
-  const pctRanges: Record<DifficultyBand, { floorRatio: number; ceilingRatio: number }> = {
-    foundation: { floorRatio: 0.15, ceilingRatio: 0.75 },
-    core: { floorRatio: 0.2, ceilingRatio: 0.88 },
-    stretch: { floorRatio: 0.25, ceilingRatio: 1.0 },
+  const span = Math.max(0, rubric.scale_max - rubric.scale_min);
+  const ceilingRatios: Record<DifficultyBand, number> = {
+    foundation: 0.75,
+    core: 0.88,
+    stretch: 1.0,
   };
-  const { floorRatio, ceilingRatio } = pctRanges[difficultyBand];
-  const raw =
-    rubric.scale_min + (floorRatio + accuracy * (ceilingRatio - floorRatio)) * Math.max(0, span);
+  const raw = rubric.scale_min + accuracy * ceilingRatios[difficultyBand] * span;
   return snapToStep(raw, rubric.scale_min, rubric.scale_max, rubric.step);
 }
 
@@ -930,6 +929,7 @@ export function scoreReadingAttempt(input: {
     'scale_min' | 'scale_max' | 'step' | 'unit_label' | 'aggregation_rule'
   >;
   previousRubricScore: number | null;
+  previousAttemptCounts?: { correctCount: number; totalQuestions: number } | null | undefined;
   isFinalAttempt: boolean;
 }): {
   feedback: ReadingFeedbackPayload;
@@ -990,9 +990,21 @@ export function scoreReadingAttempt(input: {
     input.rubric,
   );
 
+  const comparablePreviousScore =
+    input.previousAttemptCounts !== undefined
+      ? input.previousAttemptCounts !== null
+        ? calibrateObjectiveRubricScore(
+            input.previousAttemptCounts.correctCount,
+            input.previousAttemptCounts.totalQuestions,
+            prompt.difficulty_band,
+            input.rubric,
+          )
+        : null
+      : input.previousRubricScore;
+
   const deltaFromPrevious =
-    input.previousRubricScore !== null
-      ? computeSkillDelta(input.previousRubricScore, rubricScore, input.rubric.aggregation_rule)
+    comparablePreviousScore !== null
+      ? computeSkillDelta(comparablePreviousScore, rubricScore, input.rubric.aggregation_rule)
       : null;
 
   const diffLabel = DIFFICULTY_LABELS_VI[prompt.difficulty_band];
@@ -1031,6 +1043,7 @@ export function scoreListeningAttempt(input: {
     'scale_min' | 'scale_max' | 'step' | 'unit_label' | 'aggregation_rule'
   >;
   previousRubricScore: number | null;
+  previousAttemptCounts?: { correctCount: number; totalQuestions: number } | null | undefined;
   isFinalAttempt: boolean;
 }): {
   feedback: ListeningFeedbackPayload;
@@ -1091,9 +1104,21 @@ export function scoreListeningAttempt(input: {
     input.rubric,
   );
 
+  const comparablePreviousScore =
+    input.previousAttemptCounts !== undefined
+      ? input.previousAttemptCounts !== null
+        ? calibrateObjectiveRubricScore(
+            input.previousAttemptCounts.correctCount,
+            input.previousAttemptCounts.totalQuestions,
+            prompt.difficulty_band,
+            input.rubric,
+          )
+        : null
+      : input.previousRubricScore;
+
   const deltaFromPrevious =
-    input.previousRubricScore !== null
-      ? computeSkillDelta(input.previousRubricScore, rubricScore, input.rubric.aggregation_rule)
+    comparablePreviousScore !== null
+      ? computeSkillDelta(comparablePreviousScore, rubricScore, input.rubric.aggregation_rule)
       : null;
 
   const diffLabel = DIFFICULTY_LABELS_VI[prompt.difficulty_band];

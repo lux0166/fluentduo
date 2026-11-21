@@ -379,6 +379,17 @@ test('IELTS Overall Band rounding, Cambridge CEFR mapping, and Writing Task 1/2 
     overall_score: 76,
     cefr_level: 'B2',
   });
+  // Non-100 general scale (0-10) normalizes to 0-100 before CEFR mapping while keeping overall_score on its rubric scale
+  assert.deepEqual(
+    computeAssessmentOverallSummary(
+      { ...generalRubric, scale_min: 0, scale_max: 10 },
+      four(8, 8, 8, 8),
+    ),
+    {
+      overall_score: 8,
+      cefr_level: 'C1',
+    },
+  );
   assert.equal(
     computeAssessmentOverallSummary(ieltsRubric, [{ skill: 'reading', score: 7.0 }]),
     null,

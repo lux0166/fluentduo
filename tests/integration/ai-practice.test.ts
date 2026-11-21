@@ -835,19 +835,22 @@ test('Listening audio_script masking/reveal, Speaking Tier 1 3/4 partial rubric 
   assert.equal(listenAttempt1.status, 201);
   assert.equal(listenAttempt1.body.attempt.grading_mode, 'deterministic');
   assert.equal(listenAttempt1.body.attempt.status, 'succeeded');
-  assert.equal(listenAttempt1.body.attempt.ai_feedback_payload?.kind, 'listening_feedback');
-  // Anti-cheat: wrong answers on Attempt 1 (in_progress) MUST keep audio_script and wrong answer keys masked!
-  if (listenAttempt1.body.attempt.ai_feedback_payload?.kind === 'listening_feedback') {
-    assert.equal(listenAttempt1.body.attempt.ai_feedback_payload.audio_script, null);
-    assert.ok(
-      listenAttempt1.body.attempt.ai_feedback_payload.question_results.some(
-        (r) => !r.is_correct && r.correct_option === null,
-      ),
-    );
-  }
-  if (listenAttempt1.body.session.prompt_payload?.skill === 'listening') {
-    assert.equal(listenAttempt1.body.session.prompt_payload.audio_script, undefined);
-  }
+  const listenFb1 = listenAttempt1.body.attempt.ai_feedback_payload;
+  assert.ok(listenFb1 && listenFb1.kind === 'listening_feedback');
+  // Anti-cheat: wrong answers on Attempt 1 (in_progress) MUST keep audio_script and ALL wrong answer keys masked!
+  assert.equal(listenFb1.audio_script, null);
+  const wrongListenResults1 = listenFb1.question_results.filter((r) => !r.is_correct);
+  assert.ok(
+    wrongListenResults1.length >= 1,
+    'Expected at least one incorrect Listening question on Attempt 1',
+  );
+  assert.ok(
+    wrongListenResults1.every((r) => r.correct_option === null),
+    'Every incorrect Listening question must hide correct_option before completion',
+  );
+  const listenPrompt1 = listenAttempt1.body.session.prompt_payload;
+  assert.ok(listenPrompt1 && listenPrompt1.skill === 'listening');
+  assert.equal(listenPrompt1.audio_script, undefined);
   // Leitner deck MUST NOT leak Listening answer keys while session is still in_progress
   const cardsBeforeComplete = await harness.practiceService.listReviewCards(student, {
     enrollment_id: enrollmentId,
@@ -864,11 +867,11 @@ test('Listening audio_script masking/reveal, Speaking Tier 1 3/4 partial rubric 
   );
   assert.equal(completedListening.status, 200);
   assert.equal(completedListening.body.status, 'completed');
-  if (completedListening.body.prompt_payload?.skill === 'listening') {
-    assert.ok((completedListening.body.prompt_payload.audio_script ?? '').length > 40);
-    for (const q of completedListening.body.prompt_payload.questions) {
-      assert.ok(['A', 'B', 'C', 'D'].includes(q.correct_option ?? ''));
-    }
+  const completedPrompt = completedListening.body.prompt_payload;
+  assert.ok(completedPrompt && completedPrompt.skill === 'listening');
+  assert.ok((completedPrompt.audio_script ?? '').length > 40);
+  for (const q of completedPrompt.questions) {
+    assert.ok(['A', 'B', 'C', 'D'].includes(q.correct_option ?? ''));
   }
   const listeningCardsAfterComplete = await harness.practiceService.listReviewCards(student, {
     enrollment_id: enrollmentId,
@@ -1845,10 +1848,29 @@ test('objective Leitner sync skips resolved retries and deduplicates across atte
       [expListen.id, pastExpiry, expSpeak.id],
     );
 
-    // Before expireStaleSessions runs: getSession immediately hides prompt and reports 'expired'
+    // Before expireStaleSessions runs: getSession immediately hides prompt and reports 'expired',
+    // AND listSessions filters consistently by effective status BEFORE pagination!
     const expView = await providerHarness.practiceService.getSession(student, expListen.id);
     assert.equal(expView.status, 'expired');
     assert.equal(expView.prompt_payload, null);
+    const listedInProgress = await providerHarness.practiceService.listSessions(student, {
+      enrollment_id: enrollmentId,
+      status: 'in_progress',
+      limit: 20,
+    });
+    assert.equal(
+      listedInProgress.items.some((s) => s.id === expListen.id),
+      false,
+    );
+    const listedExpired = await providerHarness.practiceService.listSessions(student, {
+      enrollment_id: enrollmentId,
+      status: 'expired',
+      limit: 20,
+    });
+    assert.equal(
+      listedExpired.items.some((s) => s.id === expListen.id),
+      true,
+    );
 
     // completeSession MUST reject expired in_progress session (cannot revive!)
     await assert.rejects(

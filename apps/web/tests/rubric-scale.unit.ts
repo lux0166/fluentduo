@@ -235,4 +235,14 @@ test('client IELTS Overall Band, CEFR, and Writing Task 1+2 weighted band helper
     overall_score: 76,
     cefr_level: 'B2',
   });
+  assert.deepEqual(
+    computeAssessmentOverallSummaryClient(
+      { ...general, scale_min: 0, scale_max: 10 },
+      four(8, 8, 8, 8),
+    ),
+    {
+      overall_score: 8,
+      cefr_level: 'C1',
+    },
+  );
 });

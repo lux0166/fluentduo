@@ -141,6 +141,9 @@ function SubmissionForm({
   function refreshSubmission() {
     void getSubmission(assignment.id, timeoutSignal()).then(
       (latest) => {
+        setAnswerUrl((previous) =>
+          previous === (submission?.answer_url ?? '') ? (latest?.answer_url ?? '') : previous,
+        );
         setScore((previous) =>
           previous === (submission?.score?.toString() ?? '')
             ? (latest?.score?.toString() ?? '')
@@ -259,7 +262,9 @@ function SubmissionForm({
                       },
                     );
                     setSubmission(savedSub);
-                    setAnswerUrl(savedSub.answer_url ?? '');
+                    setAnswerUrl((current) =>
+                      current.trim() === trimmedUrl ? (savedSub.answer_url ?? '') : current,
+                    );
                     setConfirmation(
                       'Đã nộp bài. Bạn sẽ thấy điểm và nhận xét tại đây sau khi giáo viên chấm.',
                     );
@@ -314,6 +319,7 @@ function SubmissionForm({
                     maxLength={2000}
                     placeholder="https://…"
                     value={answerUrl}
+                    disabled={action.busy}
                     aria-invalid={Boolean(answerUrlError)}
                     onChange={(event) => {
                       setAnswerUrl(event.target.value);

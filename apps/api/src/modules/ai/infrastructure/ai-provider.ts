@@ -1025,8 +1025,13 @@ async function fetchOpenAiTtsSingleWav(params: {
   voice: string;
   inputText: string;
   timeoutMs: number;
+  signal?: AbortSignal | undefined;
   fetchFn: FetchLike;
 }): Promise<Buffer> {
+  const timeoutSignal = AbortSignal.timeout(params.timeoutMs);
+  const requestSignal = params.signal
+    ? AbortSignal.any([params.signal, timeoutSignal])
+    : timeoutSignal;
   let response: Response;
   try {
     response = await params.fetchFn(params.endpoint.href, {
@@ -1042,7 +1047,7 @@ async function fetchOpenAiTtsSingleWav(params: {
         response_format: 'wav',
       }),
       redirect: 'error',
-      signal: AbortSignal.timeout(params.timeoutMs),
+      signal: requestSignal,
     });
   } catch (error) {
     if (isAbortOrTimeoutError(error)) {
@@ -1101,34 +1106,53 @@ export async function executeOpenAiTtsAudio(params: {
     const deadlineMs = Date.now() + params.timeoutMs;
     const segmentWavs = new Array<Buffer>(segments.length);
     const concurrency = Math.min(3, segments.length);
+    const cancelController = new AbortController();
+    let firstError: unknown = null;
     let nextIdx = 0;
 
     const runWorker = async (): Promise<void> => {
-      while (nextIdx < segments.length) {
+      while (firstError === null && nextIdx < segments.length) {
         const idx = nextIdx;
         nextIdx += 1;
         const seg = segments[idx];
         if (!seg) continue;
         const remainingMs = deadlineMs - Date.now();
         if (remainingMs <= 0) {
-          throw new AiProviderException(
+          const timeoutErr = new AiProviderException(
             'AI_PROVIDER_TIMEOUT',
             'Live OpenAI TTS multi-speaker synthesis exceeded overall timeout budget',
           );
+          if (firstError === null) {
+            firstError = timeoutErr;
+            cancelController.abort(timeoutErr);
+          }
+          return;
         }
         const voice = voiceBySpeaker.get(seg.speaker_label.trim()) ?? params.voice;
-        segmentWavs[idx] = await fetchOpenAiTtsSingleWav({
-          endpoint,
-          apiKey: params.apiKey,
-          model: params.model,
-          voice,
-          inputText: seg.text,
-          timeoutMs: remainingMs,
-          fetchFn: params.fetchFn,
-        });
+        try {
+          segmentWavs[idx] = await fetchOpenAiTtsSingleWav({
+            endpoint,
+            apiKey: params.apiKey,
+            model: params.model,
+            voice,
+            inputText: seg.text,
+            timeoutMs: remainingMs,
+            signal: cancelController.signal,
+            fetchFn: params.fetchFn,
+          });
+        } catch (error) {
+          if (firstError === null) {
+            firstError = error;
+            cancelController.abort(error);
+          }
+          return;
+        }
       }
     };
-    await Promise.all(Array.from({ length: concurrency }, () => runWorker()));
+    await Promise.allSettled(Array.from({ length: concurrency }, () => runWorker()));
+    if (firstError !== null) {
+      throw firstError;
+    }
 
     const merged = concatenateWavBuffersWithSilence(segmentWavs, 300);
     if (!merged) {

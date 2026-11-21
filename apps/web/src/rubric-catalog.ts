@@ -470,7 +470,7 @@ export function computeWeightedIeltsWritingBandClient(
 }
 
 export function computeAssessmentOverallSummaryClient(
-  rubric: Pick<RubricMetadata, 'program' | 'aggregation_rule'>,
+  rubric: Pick<RubricMetadata, 'program' | 'aggregation_rule' | 'scale_min' | 'scale_max'>,
   scores: readonly { skill: RubricSkill; score: number }[],
 ): { overall_score: number; cefr_level: CefrLevel } | null {
   const bySkill = new Map<RubricSkill, number>();
@@ -486,5 +486,7 @@ export function computeAssessmentOverallSummaryClient(
   const vals = ALL_RUBRIC_SKILLS.map((skill) => bySkill.get(skill) ?? 0);
   const overall = aggregateCriterionScoresClient(vals, rubric.aggregation_rule);
   if (overall === null) return null;
-  return { overall_score: overall, cefr_level: mapGeneralScoreToCefrClient(overall) };
+  const span = rubric.scale_max - rubric.scale_min;
+  const normalized100 = span > 0 ? ((overall - rubric.scale_min) / span) * 100 : overall;
+  return { overall_score: overall, cefr_level: mapGeneralScoreToCefrClient(normalized100) };
 }

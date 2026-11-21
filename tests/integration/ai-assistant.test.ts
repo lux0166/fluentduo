@@ -951,7 +951,55 @@ test('AI writing_review rejects non-writing focus_skill assignments (speaking/li
     errCode('INVALID_RUBRIC_TASK_COMBINATION'),
   );
 
-  // General (focus_skill = null) and explicit writing assignments remain allowed
+  // Assignment with NULL stored focus_skill and a single linked speaking goal MUST also be rejected
+  const planDraft = await harness.plans.create(mentor, enrollmentId, {
+    goal: 'Speaking Fluency Milestone',
+    items: [
+      {
+        skill: 'speaking',
+        objective: 'Deliver coherent 2-minute Part 2 responses',
+        target_score: null,
+        target_date: null,
+        goal_requirement: null,
+      },
+    ],
+    base_plan_id: null,
+    base_version: 0,
+  });
+  await harness.plans.publish(mentor, planDraft.id, { version: planDraft.version }, randomUUID());
+  const speakingGoalItemId = planDraft.items[0]?.id;
+  assert.ok(speakingGoalItemId);
+  const inferredSpeakingAssignment = await harness.assignments.create(mentor, {
+    enrollment_id: enrollmentId,
+    focus_skill: null,
+    title: 'Goal-Linked Speaking Homework',
+    instructions: 'Record a response aligned to your speaking plan item.',
+    due_at: '2026-11-15T10:00:00Z',
+  });
+  await harness.fixtures.query(
+    'INSERT INTO assignment_learning_goals(assignment_id,item_id) VALUES($1,$2)',
+    [inferredSpeakingAssignment.id, speakingGoalItemId],
+  );
+  await harness.assignments.submit(student, inferredSpeakingAssignment.id, {
+    answer_text: 'Submitted my goal-linked speaking recording transcript.',
+    answer_url: null,
+    version: 0,
+  });
+  await assert.rejects(
+    harness.aiService.createJob(
+      mentor,
+      {
+        task_kind: 'writing_review',
+        assignment_id: inferredSpeakingAssignment.id,
+        rubric_version: 'general-comm-v1',
+        writing_task_type: 'general_writing',
+      },
+      randomUUID(),
+    ),
+    errCode('INVALID_RUBRIC_TASK_COMBINATION'),
+  );
+
+  // General (focus_skill = null, no single non-writing linked goal) and explicit writing assignments remain allowed
   const writingAssignment = await harness.assignments.create(mentor, {
     enrollment_id: enrollmentId,
     focus_skill: 'writing',

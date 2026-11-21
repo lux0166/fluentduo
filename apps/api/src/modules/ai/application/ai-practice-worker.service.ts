@@ -192,7 +192,15 @@ export class AiPracticeWorkerService implements OnModuleInit, OnModuleDestroy {
     if (this.shuttingDown || this.recovering) return 0;
     this.recovering = true;
     try {
-      await this.repo.expireStaleSessions(this.db, this.clock.now());
+      try {
+        await this.repo.expireStaleSessions(this.db, this.clock.now());
+      } catch {
+        if (!this.shuttingDown) {
+          this.logger.warn(
+            'AI practice session expiration sweep failed; continuing lease recovery',
+          );
+        }
+      }
       const { sessionIds, attemptIds } = await this.repo.recoverInterruptedWork(this.db);
       for (const id of sessionIds) {
         if (this.shuttingDown) break;
@@ -504,7 +512,7 @@ export class AiPracticeWorkerService implements OnModuleInit, OnModuleDestroy {
           await this.repo.updateSessionStatus(
             tx,
             session.id,
-            ['ready', 'in_progress'],
+            ['ready', 'in_progress', 'expired'],
             'completed',
           );
         } else if (lockedSession.status === 'ready') {
@@ -652,7 +660,12 @@ export class AiPracticeWorkerService implements OnModuleInit, OnModuleDestroy {
       });
 
       if (claimed.attempt_number >= 3) {
-        await this.repo.updateSessionStatus(tx, session.id, ['ready', 'in_progress'], 'completed');
+        await this.repo.updateSessionStatus(
+          tx,
+          session.id,
+          ['ready', 'in_progress', 'expired'],
+          'completed',
+        );
       } else if (lockedSession.status === 'ready') {
         await this.repo.updateSessionStatus(tx, session.id, ['ready'], 'in_progress');
       }

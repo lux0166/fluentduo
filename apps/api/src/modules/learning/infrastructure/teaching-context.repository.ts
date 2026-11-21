@@ -157,7 +157,7 @@ export class TeachingContextRepository {
            CASE
              WHEN s.status IN ('ready','in_progress')
                AND s.expires_at IS NOT NULL
-               AND s.expires_at <= CURRENT_TIMESTAMP
+               AND s.expires_at <= $2::timestamptz
              THEN 'expired'
              ELSE s.status
            END AS status,
@@ -178,7 +178,7 @@ export class TeachingContextRepository {
          WHERE s.enrollment_id=$1
          ORDER BY s.created_at DESC, s.id DESC
          LIMIT 5`,
-        [enrollmentId],
+        [enrollmentId, asOfIso],
       )
     ).rows;
 

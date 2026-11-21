@@ -35,6 +35,7 @@ import {
 } from '../../apps/api/src/modules/ai/domain/practice-policy';
 import {
   concatenateWavBuffersWithSilence,
+  extractPcm16LeFromWav,
   wrapPcm16LeToWavBuffer,
 } from '../../apps/api/src/modules/ai/domain/audio-inspector';
 import { escapePromptDelimiters } from '../../apps/api/src/modules/ai/domain/prompt-builder';
@@ -357,8 +358,8 @@ test('scoreReadingAttempt scores deterministically, snaps to rubric step, masks 
   assert.equal(attempt1.feedback.correct_count, 2);
   assert.equal(attempt1.feedback.total_questions, 4);
   assert.equal(attempt1.feedback.score_percent, 50);
-  // Difficulty-calibrated core IELTS score: 3.5 + 0.5*(7.5-3.5) = 5.5
-  assert.equal(attempt1.feedback.rubric_score, 5.5);
+  // Difficulty-calibrated core IELTS score: 0.5 * 7.5 = 3.75 -> snaps to 4.0
+  assert.equal(attempt1.feedback.rubric_score, 4);
   assert.equal(attempt1.feedback.delta_from_previous, null);
   assert.ok(attempt1.feedback.question_results[0]?.correct_option !== null);
   assert.equal(attempt1.feedback.question_results[2]?.correct_option, null);
@@ -369,7 +370,7 @@ test('scoreReadingAttempt scores deterministically, snaps to rubric step, masks 
     ),
   );
 
-  // Attempt 2: 3 correct -> core IELTS 3.5 + 0.75*(7.5-3.5) = 6.5; delta = +1.0 (no 2.5-band cliff)
+  // Attempt 2: 3 correct -> core IELTS 0.75 * 7.5 = 5.625 -> snaps to 5.5; delta = +1.5
   const attempt2 = scoreReadingAttempt({
     rawPromptPayload: readingPrompt,
     answers: readingPrompt.questions.map((q, idx) => ({
@@ -382,8 +383,8 @@ test('scoreReadingAttempt scores deterministically, snaps to rubric step, masks 
   });
 
   assert.equal(attempt2.feedback.correct_count, 3);
-  assert.equal(attempt2.feedback.rubric_score, 6.5);
-  assert.equal(attempt2.feedback.delta_from_previous, 1);
+  assert.equal(attempt2.feedback.rubric_score, 5.5);
+  assert.equal(attempt2.feedback.delta_from_previous, 1.5);
   // Final attempt reveals wrong answer's correct_option & authentic explanation cleanly
   assert.equal(
     attempt2.feedback.question_results[3]?.correct_option,
@@ -675,7 +676,7 @@ test('listening prompt masks audio_script, provider_audio segments, and answer k
   });
   assert.equal(attempt1Wrong.feedback.kind, 'listening_feedback');
   assert.equal(attempt1Wrong.feedback.correct_count, 2);
-  assert.equal(attempt1Wrong.feedback.rubric_score, 5.5);
+  assert.equal(attempt1Wrong.feedback.rubric_score, 4);
   assert.equal(attempt1Wrong.feedback.audio_script, null);
   assert.equal(
     attempt1Wrong.feedback.question_results[0]?.correct_option,
@@ -1160,6 +1161,11 @@ test('calibrateObjectiveRubricScore calibrates foundation/core/stretch monotonic
   assert.equal(calibrateObjectiveRubricScore(0, 4, 'stretch', IELTS_RUBRIC), 0);
   assert.equal(calibrateObjectiveRubricScore(0, 4, 'core', GENERAL_RUBRIC), 0);
 
+  // Smooth first-question progression (no 0 -> 5.5 cliff on 1/4 stretch)
+  assert.equal(calibrateObjectiveRubricScore(1, 4, 'foundation', IELTS_RUBRIC), 1.5);
+  assert.equal(calibrateObjectiveRubricScore(1, 4, 'core', IELTS_RUBRIC), 2.0);
+  assert.equal(calibrateObjectiveRubricScore(1, 4, 'stretch', IELTS_RUBRIC), 2.5);
+
   // IELTS ceilings: foundation 4/4 -> 6.0, core 4/4 -> 7.5, stretch 4/4 -> 9.0
   assert.equal(calibrateObjectiveRubricScore(4, 4, 'foundation', IELTS_RUBRIC), 6.0);
   assert.equal(calibrateObjectiveRubricScore(4, 4, 'core', IELTS_RUBRIC), 7.5);
@@ -1185,6 +1191,33 @@ test('calibrateObjectiveRubricScore calibrates foundation/core/stretch monotonic
       );
     }
   }
+
+  // Practice-only Writing weakness recommendation preserves actual practice rationale (no false assessment claim)
+  const practiceOnlyWeak = computeWeakestSkills({
+    enrollmentStatus: 'active',
+    onboardingStatus: 'not_applicable',
+    latestAssessmentScores: [],
+    incompletePlanSkills: [],
+    lessonErrorCountBySkill: {},
+    recentPracticeScores: [
+      { skill: 'writing', score: 5.0, scale_min: 0, scale_max: 9, unit_label: 'band' },
+    ],
+  });
+  const recs = buildRecommendationsList({
+    aiEnabled: true,
+    aiConsentAllowed: true,
+    practiceAccess: 'full',
+    rubricVersion: 'ielts-academic-v1',
+    weakestSkills: practiceOnlyWeak,
+    incompleteGoals: [],
+    latestError: null,
+    latestTakeaway: null,
+  });
+  const writingRec = recs.find((r) => r.recommendation_id === 'skill-practice-writing');
+  assert.ok(writingRec);
+  assert.equal(writingRec.difficulty_band, 'foundation');
+  assert.ok(writingRec.rationale.includes('tự luyện AI'));
+  assert.equal(writingRec.rationale.includes('đánh giá gần nhất'), false);
 });
 
 test('buildObjectiveAttemptErrorsForReviewCards extracts wrong Reading/Listening items as comprehension cards', () => {
@@ -1222,6 +1255,20 @@ test('buildObjectiveAttemptErrorsForReviewCards extracts wrong Reading/Listening
   assert.equal(errors.length, 3);
   assert.ok(errors.every((e) => e.category === 'comprehension'));
   assert.ok(errors[0]?.correction.startsWith(`${prompt.questions[1]?.correct_option}. `));
+
+  // Retrying identical accuracy against a legacy stored score (e.g. Band 7.0) recalibrates on the same basis -> delta 0
+  const retrySameAccuracy = scoreListeningAttempt({
+    rawPromptPayload: prompt,
+    answers: prompt.questions.map((q, idx) => ({
+      question_id: q.question_id,
+      selected_option: idx < 3 ? q.correct_option : wrongOpt(q.correct_option),
+    })),
+    rubric: IELTS_RUBRIC,
+    previousRubricScore: 7.0,
+    previousAttemptCounts: { correctCount: 3, totalQuestions: prompt.questions.length },
+    isFinalAttempt: false,
+  });
+  assert.equal(retrySameAccuracy.feedback.delta_from_previous, 0);
 });
 
 test('computeWeakestSkills incorporates recent AI self-practice scores as secondary signal across all 4 skills', () => {
@@ -1484,10 +1531,34 @@ test('Gemini single-speaker TTS strips speaker labels, padded 2-speaker labels t
     assignedVoices[1]?.toLowerCase(),
     'Capitalized primary voice must never collide case-insensitively with secondary speaker voice',
   );
-  // 1s + 0.3s + 2s = 3.3s -> rounds to 3s
+  // 1s + 0.3s + 2s = 3.3s -> rounds to 3s, AND PCM order matches wavA -> 300ms silence -> wavB
   assert.equal(openAiOut.durationSeconds, 3);
+  const extractedMerged = extractPcm16LeFromWav(openAiOut.buffer);
+  const extractedA = extractPcm16LeFromWav(wavA);
+  const extractedB = extractPcm16LeFromWav(wavB);
+  assert.ok(extractedMerged && extractedA && extractedB);
+  const pauseBytesLen = Math.round((16_000 * 300) / 1000) * 2;
+  assert.equal(
+    extractedMerged.pcm.byteLength,
+    extractedA.pcm.byteLength + pauseBytesLen + extractedB.pcm.byteLength,
+  );
+  assert.ok(extractedMerged.pcm.subarray(0, extractedA.pcm.byteLength).equals(extractedA.pcm));
+  assert.ok(
+    extractedMerged.pcm
+      .subarray(extractedA.pcm.byteLength, extractedA.pcm.byteLength + pauseBytesLen)
+      .equals(Buffer.alloc(pauseBytesLen)),
+  );
+  assert.ok(
+    extractedMerged.pcm.subarray(extractedA.pcm.byteLength + pauseBytesLen).equals(extractedB.pcm),
+  );
 
-  // 4. OpenAI multi-speaker shared deadline budget rejects cleanly with AI_PROVIDER_TIMEOUT
+  // 3b. Odd-byte incomplete PCM16 WAV chunk is rejected before stitching
+  const oddWav = wrapPcm16LeToWavBuffer(Buffer.alloc(32001, 1), 16_000, 1);
+  assert.equal(extractPcm16LeFromWav(oddWav), null);
+  assert.equal(concatenateWavBuffersWithSilence([oddWav, oddWav], 300), null);
+
+  // 4. OpenAI multi-speaker shared deadline budget (distinguishes shared budget from per-request timeout)
+  const startedDeadlineSegments: string[] = [];
   await assert.rejects(
     executeOpenAiTtsAudio({
       ttsApiUrl: 'https://api.openai.com/v1/audio/speech',
@@ -1501,10 +1572,15 @@ test('Gemini single-speaker TTS strips speaker labels, padded 2-speaker labels t
         { speaker_label: 'Minh', text: 'Three' },
         { speaker_label: 'Lan', text: 'Four' },
       ],
-      timeoutMs: 40,
+      timeoutMs: 90,
       fetchFn: async (_url, init) => {
-        await new Promise((resolve, reject) => {
-          const timer = setTimeout(resolve, 120);
+        const parsed = JSON.parse(String(init?.body ?? '{}')) as { input: string };
+        startedDeadlineSegments.push(parsed.input);
+        // Batch 1 (One/Two/Three) consumes ~45ms of the 90ms shared budget and succeeds.
+        // Segment 4 ("Four") takes 70ms: > remaining ~45ms budget, but < a fresh 90ms per-request timeout.
+        const delayMs = parsed.input === 'Four' ? 70 : 45;
+        await new Promise<void>((resolve, reject) => {
+          const timer = setTimeout(resolve, delayMs);
           init?.signal?.addEventListener('abort', () => {
             clearTimeout(timer);
             reject(Object.assign(new Error('Aborted'), { name: 'TimeoutError' }));
@@ -1517,6 +1593,59 @@ test('Gemini single-speaker TTS strips speaker labels, padded 2-speaker labels t
       },
     }),
     (err: unknown) => err instanceof Error && 'code' in err && err.code === 'AI_PROVIDER_TIMEOUT',
+  );
+  assert.ok(
+    startedDeadlineSegments.includes('Four'),
+    'Fourth segment must start after first batch and fail against remaining shared budget',
+  );
+
+  // 5. Sibling OpenAI TTS workers cancel in-flight requests and stop claiming queued segments on failure
+  const claimedAfterFail: string[] = [];
+  let abortedSiblings = 0;
+  await assert.rejects(
+    executeOpenAiTtsAudio({
+      ttsApiUrl: 'https://api.openai.com/v1/audio/speech',
+      apiKey: 'test-key',
+      model: 'gpt-4o-mini-tts',
+      voice: 'alloy',
+      scriptText: '',
+      segments: [
+        { speaker_label: 'Minh', text: 'Seg0' },
+        { speaker_label: 'Lan', text: 'Seg1' },
+        { speaker_label: 'Minh', text: 'Seg2' },
+        { speaker_label: 'Lan', text: 'Seg3' },
+        { speaker_label: 'Minh', text: 'Seg4' },
+        { speaker_label: 'Lan', text: 'Seg5' },
+      ],
+      timeoutMs: 5000,
+      fetchFn: async (_url, init) => {
+        const parsed = JSON.parse(String(init?.body ?? '{}')) as { input: string };
+        claimedAfterFail.push(parsed.input);
+        if (parsed.input === 'Seg0') {
+          await new Promise((r) => setTimeout(r, 10));
+          return new Response('Bad Request', { status: 400 });
+        }
+        await new Promise<void>((resolve, reject) => {
+          const timer = setTimeout(resolve, 200);
+          init?.signal?.addEventListener('abort', () => {
+            abortedSiblings += 1;
+            clearTimeout(timer);
+            reject(Object.assign(new Error('Aborted'), { name: 'AbortError' }));
+          });
+        });
+        return new Response(new Uint8Array(wavA), {
+          status: 200,
+          headers: { 'Content-Type': 'audio/wav' },
+        });
+      },
+    }),
+    (err: unknown) => err instanceof Error && 'code' in err && err.code === 'AI_PROVIDER_ERROR',
+  );
+  assert.equal(abortedSiblings, 2, 'Both in-flight sibling workers must be aborted immediately');
+  assert.equal(
+    claimedAfterFail.includes('Seg3'),
+    false,
+    'Workers must not claim queued segments after a sibling fails',
   );
 });
 

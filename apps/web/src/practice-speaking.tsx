@@ -196,25 +196,21 @@ export function PracticeSpeakingWorkspace({
 
   const effectiveAttemptAudioMap = attemptAudioReplays ?? attemptAudioMap;
 
-  function replaceAttachedAudio(
-    next: { blob: Blob; filename: string } | null,
-    preserveCurrentUrl = false,
-  ) {
-    setAttachedAudio((prev) => {
-      if (prev && !preserveCurrentUrl) {
-        URL.revokeObjectURL(prev.url);
-      }
-      if (!next) {
-        attachedAudioUrlRef.current = null;
-        return null;
-      }
-      const nextUrl = URL.createObjectURL(next.blob);
-      attachedAudioUrlRef.current = nextUrl;
-      return {
-        blob: next.blob,
-        filename: next.filename,
-        url: nextUrl,
-      };
+  function replaceAttachedAudio(next: { blob: Blob; filename: string } | null) {
+    if (attachedAudioUrlRef.current) {
+      URL.revokeObjectURL(attachedAudioUrlRef.current);
+      attachedAudioUrlRef.current = null;
+    }
+    if (!next) {
+      setAttachedAudio(null);
+      return;
+    }
+    const nextUrl = URL.createObjectURL(next.blob);
+    attachedAudioUrlRef.current = nextUrl;
+    setAttachedAudio({
+      blob: next.blob,
+      filename: next.filename,
+      url: nextUrl,
     });
   }
 
@@ -574,7 +570,7 @@ export function PracticeSpeakingWorkspace({
             formData,
             fingerprint,
           );
-          const replayUrl = submittedAudioSnapshot.url;
+          const replayUrl = URL.createObjectURL(submittedAudioSnapshot.blob);
           if (onAttemptAudioSaved) {
             onAttemptAudioSaved(session.id, res.attempt.attempt_number, {
               url: replayUrl,
@@ -590,7 +586,7 @@ export function PracticeSpeakingWorkspace({
               },
             }));
           }
-          replaceAttachedAudio(null, true);
+          replaceAttachedAudio(null);
           if (fileInputRef.current) fileInputRef.current.value = '';
         } else {
           const elapsedDuration =
@@ -833,6 +829,7 @@ export function PracticeSpeakingWorkspace({
               <button
                 type="button"
                 className="button secondary"
+                disabled={submitAction.busy}
                 onClick={() => {
                   replaceAttachedAudio(null);
                   if (fileInputRef.current) fileInputRef.current.value = '';

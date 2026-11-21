@@ -181,12 +181,13 @@ export class AiPracticeService {
     attempts: readonly PracticeAttemptRow[],
     rubric: RubricMetadata,
     criteria: readonly RubricCriterion[],
+    asOf: Date = this.clock.now(),
   ): PracticeSessionView {
     const hasSucceededAttempt = attempts.some((a) => a.status === 'succeeded');
     const isEffectivelyExpired =
       (row.status === 'ready' || row.status === 'in_progress') &&
       row.expires_at !== null &&
-      Date.parse(row.expires_at) <= this.clock.now().getTime();
+      Date.parse(row.expires_at) <= asOf.getTime();
     const effectiveStatus = isEffectivelyExpired ? 'expired' : row.status;
     return {
       id: row.id,
@@ -679,6 +680,7 @@ export class AiPracticeService {
         query.skill ?? null,
         query.status ?? null,
       ]);
+      const asOf = this.clock.now();
       const after = this.pagination.read(query.cursor, scope);
       const rows = await this.repo.listSessionsForStudent(
         tx,
@@ -687,6 +689,7 @@ export class AiPracticeService {
           enrollment_id: query.enrollment_id,
           skill: query.skill,
           status: query.status,
+          as_of: asOf,
         },
         query.limit + 1,
         after,
@@ -710,7 +713,7 @@ export class AiPracticeService {
           row.skill,
           taskCode,
         );
-        items.push(this.toSessionView(row, attemptsMap.get(row.id) ?? [], rubric, criteria));
+        items.push(this.toSessionView(row, attemptsMap.get(row.id) ?? [], rubric, criteria, asOf));
       }
 
       return {
@@ -813,12 +816,23 @@ export class AiPracticeService {
             session.id,
             attemptNumber,
           );
+          const prevSucceededReading = [...existingAttempts]
+            .reverse()
+            .find((a) => a.status === 'succeeded' && a.attempt_number < attemptNumber);
+          const previousAttemptCounts =
+            prevSucceededReading?.ai_feedback_payload?.kind === 'reading_feedback'
+              ? {
+                  correctCount: prevSucceededReading.ai_feedback_payload.correct_count,
+                  totalQuestions: prevSucceededReading.ai_feedback_payload.total_questions,
+                }
+              : null;
           const isFinalAttempt = attemptNumber >= 3;
           const scored = scoreReadingAttempt({
             rawPromptPayload: session.prompt_payload,
             answers: input.answers,
             rubric,
             previousRubricScore: previousScore,
+            previousAttemptCounts,
             isFinalAttempt,
           });
 
@@ -912,12 +926,23 @@ export class AiPracticeService {
             session.id,
             attemptNumber,
           );
+          const prevSucceededListening = [...existingAttempts]
+            .reverse()
+            .find((a) => a.status === 'succeeded' && a.attempt_number < attemptNumber);
+          const previousAttemptCounts =
+            prevSucceededListening?.ai_feedback_payload?.kind === 'listening_feedback'
+              ? {
+                  correctCount: prevSucceededListening.ai_feedback_payload.correct_count,
+                  totalQuestions: prevSucceededListening.ai_feedback_payload.total_questions,
+                }
+              : null;
           const isFinalAttempt = attemptNumber >= 3;
           const scored = scoreListeningAttempt({
             rawPromptPayload: session.prompt_payload,
             answers: input.answers,
             rubric,
             previousRubricScore: previousScore,
+            previousAttemptCounts,
             isFinalAttempt,
           });
 
@@ -1484,14 +1509,6 @@ export class AiPracticeService {
       mimeType: payload.mimeType,
       maxAudioBytes: this.config.env.AI_MAX_AUDIO_BYTES,
     });
-    const supportedMimes = this.providers.supportedAudioUploadMimes();
-    if (!supportedMimes.includes(validatedAudio.normalizedMimeType)) {
-      throw new AppError(
-        422,
-        'INVALID_AUDIO_FORMAT',
-        `Current live AI provider only accepts ${supportedMimes.join(', ')} (received ${validatedAudio.normalizedMimeType})`,
-      );
-    }
 
     const sanitizedHint =
       payload.transcriptText && payload.transcriptText.trim().length > 0
@@ -1550,6 +1567,15 @@ export class AiPracticeService {
         }
         if (existingAttempts.length >= 3) {
           throw new AppError(409, 'MAX_ATTEMPTS_REACHED');
+        }
+
+        const supportedMimes = this.providers.supportedAudioUploadMimes();
+        if (!supportedMimes.includes(validatedAudio.normalizedMimeType)) {
+          throw new AppError(
+            422,
+            'INVALID_AUDIO_FORMAT',
+            `Current live AI provider only accepts ${supportedMimes.join(', ')} (received ${validatedAudio.normalizedMimeType})`,
+          );
         }
 
         const attemptNumber = existingAttempts.length + 1;

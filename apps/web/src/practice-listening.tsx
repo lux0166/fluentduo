@@ -306,8 +306,37 @@ export function PracticeListeningWorkspace({
           }
 
           let started = false;
+          let settled = false;
+          const detachUtterance = () => {
+            utterance.onstart = null;
+            utterance.onend = null;
+            utterance.onerror = null;
+          };
+          const settleAndAdvance = (fromTimeout: boolean) => {
+            if (settled || playbackGenRef.current !== gen) return;
+            settled = true;
+            detachUtterance();
+            clearPlaybackTimers();
+            if (fromTimeout) {
+              utteranceRef.current = null;
+              try {
+                window.speechSynthesis.cancel();
+              } catch {
+                // Ignore browser speechSynthesis cancellation errors
+              }
+            }
+            idx += 1;
+            if (idx < segments.length) {
+              speakNext();
+            } else {
+              utteranceRef.current = null;
+              setIsPlaying(false);
+              setActiveSegmentIdx(null);
+            }
+          };
+
           utterance.onstart = () => {
-            if (playbackGenRef.current !== gen) return;
+            if (settled || playbackGenRef.current !== gen) return;
             started = true;
             if (startWatchdogRef.current !== null) {
               window.clearTimeout(startWatchdogRef.current);
@@ -318,37 +347,27 @@ export function PracticeListeningWorkspace({
               Math.round(((seg.text.length / 8) * 1000) / playbackRate) + 10000,
             );
             playbackTimerRef.current = window.setTimeout(() => {
-              if (playbackGenRef.current !== gen) return;
-              idx += 1;
-              if (idx < segments.length) {
-                speakNext();
-              } else {
-                setIsPlaying(false);
-                setActiveSegmentIdx(null);
-              }
+              settleAndAdvance(true);
             }, estimatedMs);
           };
           utterance.onend = () => {
-            if (playbackGenRef.current !== gen) return;
-            clearPlaybackTimers();
-            idx += 1;
-            if (idx < segments.length) {
-              speakNext();
-            } else {
-              setIsPlaying(false);
-              setActiveSegmentIdx(null);
-            }
+            settleAndAdvance(false);
           };
           utterance.onerror = () => {
-            if (playbackGenRef.current !== gen) return;
+            if (settled || playbackGenRef.current !== gen) return;
+            settled = true;
+            detachUtterance();
             clearPlaybackTimers();
+            utteranceRef.current = null;
             setIsPlaying(false);
             setActiveSegmentIdx(null);
           };
 
           // Watchdog if headless browser speechSynthesis never fires onstart
           startWatchdogRef.current = window.setTimeout(() => {
-            if (playbackGenRef.current !== gen || started) return;
+            if (settled || playbackGenRef.current !== gen || started) return;
+            settled = true;
+            detachUtterance();
             utteranceRef.current = null;
             try {
               window.speechSynthesis.cancel();

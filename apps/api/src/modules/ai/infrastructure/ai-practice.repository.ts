@@ -1101,10 +1101,12 @@ export class AiPracticeRepository {
       enrollment_id?: string | undefined;
       skill?: Skill | undefined;
       status?: PracticeSessionStatus | undefined;
+      as_of?: Date | undefined;
     },
     limit: number,
     before: { id: string; created_at: string } | null,
   ): Promise<PracticeSessionRow[]> {
+    const asOfIso = (filter.as_of ?? new Date()).toISOString();
     return (
       await sql.query<PracticeSessionRow>(
         `SELECT ${SESSION_COLUMNS}
@@ -1112,7 +1114,17 @@ export class AiPracticeRepository {
          WHERE s.student_id=$1
            AND ($2::uuid IS NULL OR s.enrollment_id=$2)
            AND ($3::text IS NULL OR s.skill=$3)
-           AND ($4::text IS NULL OR s.status=$4)
+           AND (
+             $4::text IS NULL OR (
+               CASE
+                 WHEN s.status IN ('ready','in_progress')
+                   AND s.expires_at IS NOT NULL
+                   AND s.expires_at <= $8::timestamptz
+                 THEN 'expired'
+                 ELSE s.status
+               END
+             ) = $4
+           )
            AND ($5::timestamptz IS NULL OR (s.created_at,s.id)<($5::timestamptz,$6::uuid))
          ORDER BY s.created_at DESC,s.id DESC
          LIMIT $7`,
@@ -1124,6 +1136,7 @@ export class AiPracticeRepository {
           before?.created_at ?? null,
           before?.id ?? null,
           limit,
+          asOfIso,
         ],
       )
     ).rows;

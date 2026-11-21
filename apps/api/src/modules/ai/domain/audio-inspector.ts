@@ -826,6 +826,7 @@ export function extractPcm16LeFromWav(
     bitsPerSample !== 16 ||
     channels < 1 ||
     channels > 2 ||
+    dataSize % (channels * 2) !== 0 ||
     sampleRate < 8000 ||
     sampleRate > 192000
   ) {

@@ -249,9 +249,11 @@ export function computeAssessmentOverallSummary(
   }
   const fourScores = SKILLS.map((skill) => ({ score: bySkill.get(skill) ?? 0 }));
   const overall = aggregateCriterionScores(fourScores, rubric.aggregation_rule);
+  const span = rubric.scale_max - rubric.scale_min;
+  const normalized100 = span > 0 ? ((overall - rubric.scale_min) / span) * 100 : overall;
   return {
     overall_score: overall,
-    cefr_level: mapGeneralScoreToCefr(overall),
+    cefr_level: mapGeneralScoreToCefr(normalized100),
   };
 }
 
