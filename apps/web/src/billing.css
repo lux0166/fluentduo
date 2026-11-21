@@ -20,6 +20,10 @@
   background: var(--fd-color-paper);
 }
 
+.qr-card-summary {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .qr-svg-wrap {
   display: grid;
   place-items: center;

@@ -90,7 +90,11 @@ export const enrollmentOutput = z
   })
   .strict();
 export const enrollmentReadOutput = enrollmentOutput
-  .extend({ agreed_price_vnd: money.optional(), student_display_name: z.string().optional() })
+  .extend({
+    agreed_price_vnd: money.optional(),
+    student_display_name: z.string().optional(),
+    can_record_payment: z.boolean().optional(),
+  })
   .strict();
 export const availabilityOutput = z
   .object({ id, teacher_id: id, starts_at: instant, ends_at: instant, version })

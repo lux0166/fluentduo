@@ -1053,6 +1053,14 @@ form {
     background: var(--fd-color-danger-hover);
   }
 }
+.payment-row {
+  flex-wrap: wrap;
+}
+
+.payment-row .payment-actions {
+  margin-top: 0;
+}
+
 @media (max-width: 1000px) {
   .account-meta strong {
     max-width: 90px;
@@ -1062,9 +1070,6 @@ form {
   }
   .lesson-hero {
     min-height: 290px;
-  }
-  .payment-row {
-    flex-wrap: wrap;
   }
 }
 @media (max-width: 800px) {

@@ -12,6 +12,7 @@ import {
   Res,
 } from '@nestjs/common';
 import { ApiCookieAuth, ApiTags } from '@nestjs/swagger';
+import { z } from 'zod';
 import type { Response } from 'express';
 import { ApiInput, ApiOutput, ApiQueryInput, id, pageInput, parse } from '../../bootstrap/input';
 import { actorFrom } from '../../shared/authorization/actor';
@@ -81,10 +82,17 @@ export class BillingController {
       await this.service.action(actorFrom(r), parse(id, raw), parse(paymentAction, b), 'void', key)
     ).body;
   }
-  @Get('payment-records') @ApiQueryInput(paymentQuery) @ApiOutput(pageOf(paymentOutput)) list(
-    @Req() r: AuthRequest,
-    @Query() q: unknown,
-  ) {
+  @Get('payment-records')
+  @ApiQueryInput(paymentQuery)
+  @ApiOutput(
+    pageOf(
+      paymentOutput.extend({
+        can_confirm: z.boolean().optional(),
+        can_void: z.boolean().optional(),
+      }),
+    ),
+  )
+  list(@Req() r: AuthRequest, @Query() q: unknown) {
     return this.service.list(actorFrom(r), parse(paymentQuery, q));
   }
   @Get('enrollments/:id/credit-ledger') @ApiQueryInput(pageInput) @ApiOutput(ledgerOutput) ledger(
