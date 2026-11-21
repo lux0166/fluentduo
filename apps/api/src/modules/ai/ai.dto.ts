@@ -552,6 +552,7 @@ export const aiConsentOutput = z
     enrollment_id: id,
     allowed: z.boolean(),
     explicitly_set: z.boolean(),
+    can_update: z.boolean().optional(),
     version: z.number().int().nonnegative(),
     default_policy: z.enum(['allowed', 'required']),
     ai_enabled: z.boolean(),

@@ -10,6 +10,7 @@ import { RevisionControls, SubmissionHistory } from './submission-history';
 import { AiWritingReviewPanel } from './ai-assistant';
 import { errorCode, errorMessage } from './copy';
 import { fullDay, timeLabel, vietnamDateTime } from './dates';
+import { focusField, serverFields } from './setup-forms';
 import { Empty, Field, Heading, LoadState, Modal, Notice, TextLink } from './ui';
 
 export { PlanContent } from './plan-content';
@@ -109,7 +110,7 @@ function SubmissionForm({
   assignment,
   initial,
 }: {
-  role: 'student' | 'teacher';
+  role: 'admin' | 'student' | 'teacher';
   assignment: Assignment;
   initial: Submission | null;
 }) {
@@ -121,7 +122,8 @@ function SubmissionForm({
   const [feedback, setFeedback] = useState(initial?.feedback ?? '');
   const [confirmation, setConfirmation] = useState('');
   const [deadlinePassed, setDeadlinePassed] = useState(false);
-  const [canReview, setCanReview] = useState(false);
+  const [reviewPermission, setReviewPermission] = useState(false);
+  const canReview = role === 'teacher' && reviewPermission;
   const action = useAction();
   const reviewed = Boolean(submission?.reviewed_at);
   const student = role === 'student';
@@ -179,17 +181,7 @@ function SubmissionForm({
           <>
             {pastDue && !reviewed && <p className="muted">Bài tập đã quá hạn nộp.</p>}
             {submission ? (
-              <>
-                <p className="prose">{submission.answer_text}</p>
-                {submission.answer_url && (
-                  <p className="muted" data-testid="submission-answer-url-display">
-                    Tệp / liên kết đính kèm:{' '}
-                    <a href={submission.answer_url} target="_blank" rel="noopener noreferrer">
-                      {submission.answer_url}
-                    </a>
-                  </p>
-                )}
-              </>
+              <p className="prose">{submission.answer_text}</p>
             ) : (
               <Empty>Bạn chưa nộp bài tập này.</Empty>
             )}
@@ -202,7 +194,7 @@ function SubmissionForm({
             )}
           </>
         )}
-        {student && reviewed && (
+        {(student || role === 'admin') && reviewed && (
           <div className="review-box">
             <h3>{revisionRequested ? 'Điểm và nhận xét trước khi sửa' : 'Điểm và nhận xét'}</h3>
             <strong>{submission?.score}/100</strong>
@@ -210,48 +202,31 @@ function SubmissionForm({
           </div>
         )}
         {!student && !submission && <Empty>Học viên chưa nộp bài.</Empty>}
-        {!student && submission && (
-          <>
-            <p className="prose">{submission.answer_text}</p>
-            {submission.answer_url && (
-              <p className="muted" data-testid="submission-answer-url-display">
-                Tệp / liên kết đính kèm học viên gửi:{' '}
-                <a href={submission.answer_url} target="_blank" rel="noopener noreferrer">
-                  {submission.answer_url}
-                </a>
-              </p>
-            )}
-          </>
+        {!student && submission && <p className="prose">{submission.answer_text}</p>}
+        {submission?.answer_url && (
+          <p data-testid="submission-answer-url-display">
+            <a
+              className="text-link"
+              href={submission.answer_url}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Mở liên kết bài làm
+            </a>
+          </p>
         )}
         {(editable || (!student && submission && canReview)) && (
           <form
             onSubmit={(event) => {
               event.preventDefault();
-              if (student) {
-                const trimmedUrl = answerUrl.trim();
-                if (trimmedUrl) {
-                  try {
-                    const parsed = new URL(trimmedUrl);
-                    if (parsed.protocol !== 'https:' || parsed.username || parsed.password) {
-                      setAnswerUrlError(
-                        'Liên kết đính kèm phải dùng giao thức https:// hợp lệ và không chứa thông tin đăng nhập.',
-                      );
-                      return;
-                    }
-                  } catch {
-                    setAnswerUrlError('Liên kết đính kèm phải bắt đầu bằng https:// hợp lệ.');
-                    return;
-                  }
-                }
-                setAnswerUrlError('');
-              }
+              const trimmedUrl = answerUrl.trim();
+              setAnswerUrlError('');
               void action.run(
                 async () => {
                   if (student) {
-                    const trimmedUrl = answerUrl.trim();
                     const body: Input<'/api/v1/assignments/{id}/submission', 'put'> = {
                       answer_text: answer.trim(),
-                      answer_url: trimmedUrl ? trimmedUrl : null,
+                      answer_url: trimmedUrl || null,
                       version: submission?.version ?? 0,
                     };
                     const savedSub = await action.send<Submission>(
@@ -285,6 +260,15 @@ function SubmissionForm({
                 },
                 (caught) => {
                   const code = errorCode(caught);
+                  const urlError = serverFields(caught, {
+                    answer_url:
+                      'Nhập liên kết HTTPS hợp lệ và bỏ thông tin đăng nhập trong địa chỉ.',
+                  }).answer_url;
+                  if (urlError) {
+                    setAnswerUrlError(urlError);
+                    focusField('answer-', { url: urlError });
+                    return '';
+                  }
                   if (code === 'DEADLINE_PASSED' || code === 'REVISION_DEADLINE_PASSED')
                     setDeadlinePassed(true);
                   if (code === 'VERSION_CONFLICT' || code === 'SUBMISSION_ALREADY_REVIEWED') {
@@ -309,7 +293,7 @@ function SubmissionForm({
                 </Field>
                 <Field
                   id="answer-url"
-                  label="Liên kết đính kèm (HTTPS, không bắt buộc)"
+                  label="Liên kết bài làm (không bắt buộc)"
                   help={answerUrlHelp}
                   error={answerUrlError}
                 >
@@ -319,7 +303,6 @@ function SubmissionForm({
                     maxLength={2000}
                     placeholder="https://…"
                     value={answerUrl}
-                    disabled={action.busy}
                     aria-invalid={Boolean(answerUrlError)}
                     onChange={(event) => {
                       setAnswerUrl(event.target.value);
@@ -396,6 +379,7 @@ function SubmissionForm({
           {supportsAiWritingReview ? (
             <AiWritingReviewPanel
               assignmentId={assignment.id}
+              enrollmentId={assignment.enrollment_id}
               submission={submission}
               assignmentInstructions={assignment.instructions}
               canReview={canReview}
@@ -425,11 +409,17 @@ function SubmissionForm({
           key={historyRevision}
           assignmentId={assignment.id}
           revision={historyRevision}
-          permissions={setCanReview}
+          permissions={setReviewPermission}
+          alwaysShow={role === 'admin'}
         />
       )}
-      <ActivityGoals kind="assignment" id={assignment.id} revision={submission?.version ?? 0} />
-      {!student && (
+      <ActivityGoals
+        kind="assignment"
+        id={assignment.id}
+        revision={submission?.version ?? 0}
+        readOnly={role === 'admin'}
+      />
+      {role === 'teacher' && (
         <TeachingContext
           enrollmentId={assignment.enrollment_id}
           revision={submission?.version ?? 0}
@@ -439,7 +429,13 @@ function SubmissionForm({
   );
 }
 
-export function AssignmentDetail({ role, back }: { role: 'teacher' | 'student'; back: string }) {
+export function AssignmentDetail({
+  role,
+  back,
+}: {
+  role: 'admin' | 'teacher' | 'student';
+  back: string;
+}) {
   const id = useParams().id ?? '';
   const { result, reload } = useLoad(id, async (signal) => {
     const assignment = await request<Assignment>('/assignments/' + encodeURIComponent(id), {

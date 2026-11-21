@@ -17,6 +17,11 @@ import { LearningLinks } from './learning-links';
 import { LearningHistory } from './learning-history';
 import { AccountsEntry } from './accounts-entry';
 import { AdminDashboard } from './admin-dashboard';
+import { AdminAudit } from './admin-audit';
+import { AdminAcademics, AdminAssignmentDetail } from './admin-academics';
+import { AdminAiJobDetail, AdminAiJobs } from './admin-ai-jobs';
+import { AdminAiConsent } from './ai-consent';
+import { RubricDirectory } from './rubric-directory';
 import {
   AdminAvailability,
   AdminLesson,
@@ -102,6 +107,7 @@ function AdminFile({
           <Balance credits={result.data.credits} />
         </div>
       )}
+      <AdminAiConsent key={enrollment.id} enrollment={enrollment} />
       <EnrollmentManagement enrollment={enrollment} updated={updated} />
       <StudentProfile key={enrollment.student_id} studentId={enrollment.student_id} />
     </>
@@ -543,6 +549,23 @@ export function AdminArea(props: AccountsProps) {
   return (
     <Routes>
       <Route path="tai-khoan" element={<AccountsEntry {...props} />} />
+      <Route path="kiem-toan" element={<AdminAudit />} />
+      <Route
+        path="danh-gia"
+        element={<AdminAcademics key="assessments" view="assessments" actor={props.actor} />}
+      />
+      <Route
+        path="lo-trinh"
+        element={<AdminAcademics key="plans" view="plans" actor={props.actor} />}
+      />
+      <Route
+        path="bai-tap"
+        element={<AdminAcademics key="assignments" view="assignments" actor={props.actor} />}
+      />
+      <Route path="bai-tap/:id" element={<AdminAssignmentDetail />} />
+      <Route path="thang-danh-gia" element={<RubricDirectory role="admin" />} />
+      <Route path="tac-vu-ai" element={<AdminAiJobs />} />
+      <Route path="tac-vu-ai/:id" element={<AdminAiJobDetail />} />
       <Route path="lich-hoc" element={<AdminSchedule />} />
       <Route path="lich-hoc/dat" element={<AdminScheduleBooking />} />
       <Route path="gio-ranh" element={<AdminAvailability />} />

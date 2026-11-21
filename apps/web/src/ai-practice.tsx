@@ -1,10 +1,12 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { IconBolt, IconRefresh, IconSparkles } from '@tabler/icons-react';
-import { ApiError, request, useAction, useLoad } from './api';
+import { ApiError, listPath, request, useAction, useLoad } from './api';
+import { useAiConsent } from './ai-consent';
+import { usePageCursor } from './cursor-history';
 import type { Enrollment, Input, Output } from './api';
-import { skillNames } from './assessment-data';
-import { errorMessage } from './copy';
+import { assessmentSkills, skillNames } from './assessment-data';
+import { errorCode, errorMessage } from './copy';
 import { fullDay, timeLabel } from './dates';
 import { formatScaleSubtitle } from './rubric-catalog';
 import { PracticeListeningWorkspace } from './practice-listening';
@@ -12,7 +14,7 @@ import { PracticeReadingWorkspace } from './practice-reading';
 import { PracticeReviewDeck } from './practice-review-deck';
 import { PracticeSpeakingWorkspace } from './practice-speaking';
 import { PracticeWritingWorkspace } from './practice-writing';
-import { Empty, Field, Heading, LoadState, Notice } from './ui';
+import { Empty, Field, Heading, LoadState, Notice, PageControls } from './ui';
 import './ai-assistant.css';
 import './ai-practice.css';
 
@@ -106,8 +108,14 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
   >({});
   const speakingReplayUrlsRef = useRef<string[]>([]);
 
+  const [historySkill, setHistorySkill] = useState<PracticeSkill | ''>('');
+  const [historyStatus, setHistoryStatus] = useState<PracticeSession['status'] | ''>('');
+  const historyPages = usePageCursor();
+
   const createAction = useAction();
   const consentAction = useAction();
+  const consent = useAiConsent(enrollment.id);
+  const consentState = consent.result.state === 'ready' ? consent.result.data : undefined;
 
   function chooseSession(sessionId: string) {
     selectedSessionRef.current = sessionId;
@@ -173,19 +181,31 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
     }
   }, [initialSessionId]);
 
-  const { result, reload } = useLoad(`ai-practice:${enrollment.id}`, async (signal) => {
-    const [recs, list] = await Promise.all([
-      request<RecommendationsResponse>(
-        `/ai-practice/recommendations?enrollment_id=${encodeURIComponent(enrollment.id)}`,
-        { signal },
-      ),
-      request<SessionListResponse>(
-        `/ai-practice/sessions?enrollment_id=${encodeURIComponent(enrollment.id)}&limit=10`,
-        { signal },
-      ),
-    ]);
-    return { recs, sessions: list.items };
+  const recommendations = useLoad(`ai-practice:${enrollment.id}`, async (signal) => {
+    const recs = await request<RecommendationsResponse>(
+      '/ai-practice/recommendations?enrollment_id=' + encodeURIComponent(enrollment.id),
+      { signal },
+    );
+    return { recs };
   });
+  const { result } = recommendations;
+  const historyPath = listPath('/ai-practice/sessions', {
+    enrollment_id: enrollment.id,
+    limit: '10',
+    skill: historySkill || undefined,
+    status: historyStatus || undefined,
+    cursor: historyPages.cursor,
+  });
+  const history = useLoad(historyPath, (signal) =>
+    request<SessionListResponse>(historyPath, { signal }),
+  );
+  const nextSessionCursor =
+    history.result.state === 'ready' ? history.result.data.next_cursor : null;
+  function reload() {
+    recommendations.reload();
+    history.reload();
+  }
+
   const reloadOverview = useEffectEvent(reload);
 
   const resolvedRubricVersion =
@@ -219,20 +239,20 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
   }, [resolvedRubricVersion]);
 
   useEffect(() => {
-    if (result.state !== 'ready') return;
-    if (!selectedSessionId && result.data.sessions.length > 0 && !activeSession) {
-      const first = result.data.sessions[0];
+    if (history.result.state !== 'ready') return;
+    if (!selectedSessionId && history.result.data.items.length > 0 && !activeSession) {
+      const first = history.result.data.items[0];
       if (first) {
         chooseSession(first.id);
         retainSnapshot(first);
       }
     } else if (selectedSessionId && !activeSession) {
-      const matched = result.data.sessions.find((item) => item.id === selectedSessionId);
+      const matched = history.result.data.items.find((item) => item.id === selectedSessionId);
       if (matched) {
         retainSnapshot(matched);
       }
     }
-  }, [result.state === 'ready' ? result.data.sessions : null, selectedSessionId]);
+  }, [history.result.state === 'ready' ? history.result.data.items : null, selectedSessionId]);
 
   useEffect(() => {
     if (!selectedSessionId) return;
@@ -297,9 +317,16 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
           },
           true,
         );
+        consent.reload();
         reload();
       },
-      (caught) => errorMessage(caught),
+      (caught) => {
+        if (errorCode(caught) === 'VERSION_CONFLICT') {
+          consent.reload();
+          reload();
+        }
+        return errorMessage(caught);
+      },
     );
   }
 
@@ -359,6 +386,7 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
             className="button secondary"
             onClick={() => {
               reload();
+              consent.reload();
               setSessionRevision((revision) => revision + 1);
             }}
           >
@@ -390,47 +418,49 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
             </Notice>
           )}
 
-          <section
-            className="practice-disclaimer"
-            aria-label="Quyền riêng tư và đồng thuận AI"
-            data-testid="ai-consent-card"
-          >
-            <div>
-              <strong>
-                {result.data.recs.ai_consent_allowed
-                  ? 'Quyền đồng thuận AI: Đang bật'
-                  : 'Quyền đồng thuận AI: Đang tắt'}
-              </strong>
-              <span>
-                {result.data.recs.ai_consent_allowed
-                  ? 'Cho phép dùng AI cho phiên Tự luyện 4 kỹ năng và gợi ý giảng dạy của giáo viên trên hồ sơ này (dữ liệu đã ẩn PII). Bạn có thể tắt bất cứ lúc nào.'
-                  : 'Mọi yêu cầu tạo phiên tự luyện AI mới và gợi ý AI của giáo viên đều đang bị chặn. Bạn vẫn có thể ôn tập bộ thẻ Leitner ngoại tuyến và xem lịch sử bài đã làm.'}
-              </span>
-              {consentAction.error && <Notice error>{consentAction.error}</Notice>}
-            </div>
-            <button
-              type="button"
-              className={
-                result.data.recs.ai_consent_allowed ? 'button secondary' : 'button primary'
-              }
-              data-testid="ai-consent-toggle-btn"
-              disabled={result.data.recs.practice_access === 'closed' || consentAction.busy}
-              onClick={() =>
-                toggleConsent(
-                  !result.data.recs.ai_consent_allowed,
-                  result.data.recs.ai_consent_version,
-                )
-              }
+          {consentState ? (
+            <section
+              className="practice-disclaimer"
+              aria-label="Quyền riêng tư và đồng thuận AI"
+              data-testid="ai-consent-card"
             >
-              {consentAction.busy
-                ? 'Đang cập nhật…'
-                : result.data.recs.ai_consent_allowed
-                  ? 'Tắt đồng thuận AI'
-                  : 'Bật lại đồng thuận AI'}
-            </button>
-          </section>
+              <div>
+                <strong>
+                  {consentState.allowed
+                    ? 'Quyền đồng thuận AI: Đang bật'
+                    : 'Quyền đồng thuận AI: Đang tắt'}
+                </strong>
+                <span>
+                  {consentState.allowed
+                    ? 'Cho phép dùng AI cho phiên Tự luyện 4 kỹ năng và gợi ý giảng dạy của giáo viên trên hồ sơ này (dữ liệu đã ẩn PII). Bạn có thể tắt bất cứ lúc nào.'
+                    : 'Mọi yêu cầu tạo phiên tự luyện AI mới và gợi ý AI của giáo viên đều đang bị chặn. Bạn vẫn có thể ôn tập bộ thẻ Leitner ngoại tuyến và xem lịch sử bài đã làm.'}
+                </span>
+                {consentAction.error && <Notice error>{consentAction.error}</Notice>}
+              </div>
+              <button
+                type="button"
+                className={consentState.allowed ? 'button secondary' : 'button primary'}
+                data-testid="ai-consent-toggle-btn"
+                disabled={!consentState.can_update || consentAction.busy}
+                onClick={() => toggleConsent(!consentState.allowed, consentState.version)}
+              >
+                {consentAction.busy
+                  ? 'Đang cập nhật…'
+                  : consentState.allowed
+                    ? 'Tắt đồng thuận AI'
+                    : 'Bật lại đồng thuận AI'}
+              </button>
+            </section>
+          ) : (
+            <LoadState
+              {...(consent.result.state === 'error' && {
+                message: 'Chưa tải được quyền đồng thuận AI.',
+                retry: consent.reload,
+              })}
+            />
+          )}
 
-          {!result.data.recs.ai_consent_allowed && (
+          {consentState?.allowed === false && (
             <Notice error>
               Hồ sơ học này đang tắt quyền đồng thuận sử dụng AI. Bật lại đồng thuận ở mục trên để
               tạo phiên luyện tập mới; bộ thẻ ôn tập Leitner bên dưới vẫn hoạt động bình thường.
@@ -558,7 +588,7 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
                       disabled={
                         !rec.runnable ||
                         !result.data.recs.ai_enabled ||
-                        !result.data.recs.ai_consent_allowed ||
+                        !consentState?.allowed ||
                         result.data.recs.practice_access === 'closed' ||
                         createAction.busy
                       }
@@ -725,7 +755,7 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
                   className="button primary"
                   disabled={
                     !result.data.recs.ai_enabled ||
-                    !result.data.recs.ai_consent_allowed ||
+                    !consentState?.allowed ||
                     result.data.recs.practice_access === 'closed' ||
                     createAction.busy
                   }
@@ -823,11 +853,58 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
               </div>
             </div>
 
-            {result.data.sessions.length === 0 ? (
-              <Empty>Bạn chưa có phiên tự luyện AI nào cho hồ sơ này.</Empty>
+            <div className="form-grid">
+              <Field id="practice-history-skill" label="Kỹ năng của phiên">
+                <select
+                  id="practice-history-skill"
+                  value={historySkill}
+                  onChange={(event) => {
+                    setHistorySkill(event.target.value as PracticeSkill | '');
+                    historyPages.reset();
+                  }}
+                >
+                  <option value="">Tất cả kỹ năng</option>
+                  {assessmentSkills.map((value) => (
+                    <option key={value} value={value}>
+                      {skillNames[value]}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field id="practice-history-status" label="Trạng thái phiên">
+                <select
+                  id="practice-history-status"
+                  value={historyStatus}
+                  onChange={(event) => {
+                    setHistoryStatus(event.target.value as PracticeSession['status'] | '');
+                    historyPages.reset();
+                  }}
+                >
+                  <option value="">Tất cả trạng thái</option>
+                  {Object.entries(SESSION_STATUS_LABELS).map(([value, label]) => (
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            </div>
+            {history.result.state !== 'ready' ? (
+              <LoadState
+                {...(history.result.state === 'error' && {
+                  message: history.result.message,
+                  retry: history.reload,
+                })}
+              />
+            ) : history.result.data.items.length === 0 ? (
+              <Empty>
+                {historySkill || historyStatus
+                  ? 'Không có phiên khớp với bộ lọc.'
+                  : 'Bạn chưa có phiên tự luyện AI nào cho hồ sơ này.'}
+              </Empty>
             ) : (
               <div className="practice-history-list">
-                {result.data.sessions.map((item) => (
+                {history.result.data.items.map((item) => (
                   <div
                     key={item.id}
                     className={
@@ -841,7 +918,7 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
                       <span className="muted">
                         {MODE_LABELS[item.mode]} · {SESSION_STATUS_LABELS[item.status]} ·{' '}
                         {fullDay(item.created_at)} {timeLabel(item.created_at)} ·{' '}
-                        {item.attempts.length}/3 lượt
+                        {item.attempts.length} lượt đã làm
                       </span>
                     </div>
                     <button
@@ -855,6 +932,11 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
                 ))}
               </div>
             )}
+            <PageControls
+              label="Trang lịch sử tự luyện"
+              previous={historyPages.previous}
+              next={nextSessionCursor ? () => historyPages.next(nextSessionCursor) : undefined}
+            />
           </section>
         </>
       )}

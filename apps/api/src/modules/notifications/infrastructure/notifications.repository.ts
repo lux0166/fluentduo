@@ -20,6 +20,13 @@ export interface DueNotification {
 const COLUMNS = `id,lesson_id,title,body,due_at,status,delivered_at,read_at,to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at`;
 @Injectable()
 export class NotificationsRepository {
+  async countUnread(sql: SqlClient, userId: string) {
+    const { rows } = await sql.query<{ unread: number }>(
+      "SELECT COUNT(*)::int AS unread FROM notifications WHERE user_id=$1 AND status='delivered'",
+      [userId],
+    );
+    return rows[0]?.unread ?? 0;
+  }
   async list(
     sql: SqlClient,
     userId: string,

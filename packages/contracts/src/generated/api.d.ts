@@ -10872,6 +10872,7 @@ export interface operations {
                         enrollment_id: string;
                         allowed: boolean;
                         explicitly_set: boolean;
+                        can_update?: boolean;
                         version: number;
                         /** @enum {string} */
                         default_policy: "allowed" | "required";
@@ -10922,6 +10923,7 @@ export interface operations {
                         enrollment_id: string;
                         allowed: boolean;
                         explicitly_set: boolean;
+                        can_update?: boolean;
                         version: number;
                         /** @enum {string} */
                         default_policy: "allowed" | "required";
@@ -13683,6 +13685,7 @@ export interface operations {
             query?: {
                 limit?: number;
                 cursor?: string;
+                include_unread?: "true" | "false";
             };
             header?: never;
             path?: never;
@@ -13715,6 +13718,7 @@ export interface operations {
                             created_at: string;
                         }[];
                         next_cursor: string | null;
+                        unread_count?: number;
                     };
                 };
             };
