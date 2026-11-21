@@ -418,7 +418,7 @@ function Schedule({
 
 function ScheduleList({ enrollment }: { enrollment: Enrollment }) {
   const [start, setStart] = useState(weekStart);
-  const { result: booking } = useLoad(
+  const { result: booking, reload: retryBooking } = useLoad(
     enrollment.id + ':schedule-booking:' + enrollment.status + ':' + enrollment.onboarding_status,
     async (signal) => {
       if (!bookingActionLabel(enrollment, 1)) return undefined;
@@ -432,24 +432,32 @@ function ScheduleList({ enrollment }: { enrollment: Enrollment }) {
       .filter((lesson) => lesson.enrollment_id === enrollment.id)
       .sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at));
   });
+  const bookingLabel =
+    booking.state === 'ready'
+      ? booking.data
+      : booking.state === 'error'
+        ? bookingActionLabel(enrollment, 1)
+        : undefined;
   return (
     <>
       <Heading
         title="Lịch học"
         description="Xem các buổi đã đặt theo tuần."
         aside={
-          booking.state === 'ready' &&
-          booking.data && (
+          bookingLabel && (
             <Link
               className="button primary"
               to={withEnrollment('/student/lich-hoc', enrollment) + '&dat=1'}
             >
-              {booking.data}
+              {bookingLabel}
               <IconArrowRight size={18} aria-hidden="true" />
             </Link>
           )
         }
       />
+      {booking.state === 'error' && (
+        <LoadState message="Chưa kiểm tra được số buổi còn lại." retry={retryBooking} />
+      )}
       <section className="panel">
         <div className="panel-heading">
           <h2>Buổi học trong tuần</h2>

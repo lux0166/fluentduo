@@ -37,7 +37,7 @@ const faqs = [
     id: 'giao-vien',
     question: 'Tôi học với giáo viên nào?',
     answer:
-      'Giáo viên phụ trách theo dõi hồ sơ và lộ trình của bạn. Khi đặt buổi học, bạn có thể chọn bất kỳ giáo viên đang hoạt động có khung giờ còn trống.',
+      'Giáo viên phụ trách theo dõi hồ sơ và lộ trình của bạn. Nếu hồ sơ yêu cầu đánh giá đầu vào, bạn đặt buổi đánh giá với giáo viên phụ trách. Với buổi học thông thường, bạn có thể chọn giáo viên đang nhận lịch và còn giờ trống.',
   },
   {
     id: 'thoi-luong',

@@ -815,7 +815,14 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
 
             {sessionLoadError && <Notice error>{sessionLoadError}</Notice>}
 
-            {!activeSession ? (
+            {!activeSession && showReviewLinks && history.result.state !== 'ready' ? (
+              <LoadState
+                {...(history.result.state === 'error' && {
+                  message: 'Chưa tải được lịch sử tự luyện.',
+                  retry: history.reload,
+                })}
+              />
+            ) : !activeSession ? (
               <Empty>
                 {showReviewLinks
                   ? history.result.state === 'ready' && history.result.data.items.length > 0
