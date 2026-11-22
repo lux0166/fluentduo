@@ -249,14 +249,14 @@ export function Heading({
   aside,
 }: {
   title: string;
-  description: string;
+  description?: string | undefined;
   aside?: ReactNode;
 }) {
   return (
     <div className="page-heading">
       <div>
         <h1>{title}</h1>
-        <p>{description}</p>
+        {description && <p>{description}</p>}
       </div>
       {aside}
     </div>

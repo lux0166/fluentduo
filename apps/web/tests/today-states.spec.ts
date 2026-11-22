@@ -213,3 +213,43 @@ test('student refreshes the reschedule policy before opening the slot picker', a
   expect(detailReads).toBe(before + 1);
   expect(slotReads).toBe(0);
 });
+
+test('student can retry booking eligibility without losing access to the lesson list', async ({
+  page,
+}) => {
+  const id = '00000000-0000-4000-8000-000000000001';
+  let creditsFail = true;
+  await page.route('**/api/v1/**', (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith('/auth/me'))
+      return route.fulfill({
+        json: { id, roles: ['student'], display_name: 'Học viên', must_change_password: false },
+      });
+    if (path.endsWith('/enrollments'))
+      return route.fulfill({
+        json: {
+          items: [{ id, status: 'active', onboarding_status: 'not_applicable' }],
+          next_cursor: null,
+        },
+      });
+    if (path.endsWith('/lessons')) return route.fulfill({ json: { items: [], next_cursor: null } });
+    if (path.endsWith('/credit-ledger'))
+      return creditsFail
+        ? route.fulfill({ status: 503, json: { code: 'SERVICE_UNAVAILABLE' } })
+        : route.fulfill({ json: { totals: { available: 0, reserved: 0, consumed: 0 } } });
+    return route.fulfill({ status: 404, json: { code: 'NOT_FOUND' } });
+  });
+
+  await page.goto('/student/lich-hoc');
+  const booking = page.getByRole('link', { name: 'Đặt buổi học', exact: true });
+  await expect(page.getByText('Tuần này chưa có buổi học.', { exact: true })).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveText('Chưa kiểm tra được số buổi còn lại.');
+  await expect(booking).toHaveAttribute('href', /[&?]dat=1$/);
+
+  creditsFail = false;
+  await page.getByRole('button', { name: 'Thử lại', exact: true }).click();
+  await expect(booking).toHaveCount(0);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(page.getByRole('status')).toHaveCount(0);
+  await expect(page.getByText('Tuần này chưa có buổi học.', { exact: true })).toBeVisible();
+});

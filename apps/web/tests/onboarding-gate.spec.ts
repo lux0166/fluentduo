@@ -141,22 +141,18 @@ test('onboarding gate requires diagnostic with mentor, blocks second booking unt
         exact: true,
       }),
     ).toBeVisible();
+    await expect(student.getByRole('link', { name: 'Đặt buổi học', exact: true })).toHaveCount(0);
     await student.getByRole('link', { name: 'Đặt buổi đánh giá đầu vào', exact: true }).click();
     await expect(student).toHaveURL(/\/student\/lich-hoc\?.*dat=1/);
 
-    // Selecting non-mentor shows guidance and action to return to mentor
-    await student
-      .getByLabel('Giáo viên cho buổi học', { exact: true })
-      .selectOption(accounts.outsider.id);
-    await expect(
-      student.getByText('Buổi đánh giá đầu vào cần đặt với giáo viên phụ trách lộ trình.', {
-        exact: true,
-      }),
-    ).toBeVisible();
-    await student.getByRole('button', { name: 'Chọn giáo viên phụ trách', exact: true }).click();
-    await expect(student.getByLabel('Giáo viên cho buổi học', { exact: true })).toHaveValue(
-      accounts.teacher.id,
+    // Even a direct link with a different teacher keeps the diagnostic booking with the mentor.
+    await student.goto(
+      '/student/lich-hoc?ho-so=' + enrollment.id + '&dat=1&giao-vien=' + accounts.outsider.id,
     );
+    const bookingTeacher = student.getByLabel('Giáo viên cho buổi học', { exact: true });
+    await expect(bookingTeacher).toHaveValue(accounts.teacher.id);
+    await expect(bookingTeacher).toBeDisabled();
+    await expect(student.getByRole('button', { name: /Lặp hàng tuần/ })).toHaveCount(0);
 
     // Book diagnostic lesson with mentor
     const targetDayLabel = fullDay(day1);

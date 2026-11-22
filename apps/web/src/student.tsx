@@ -52,7 +52,7 @@ import { StudentPaymentRecords } from './billing-records';
 import { pendingAssignments, taskStatus } from './today-tasks';
 import { ReassessmentReminder } from './reassessment';
 import { AssignmentState, assignmentDeadline } from './assignment-state';
-import { AiPracticeWorkspace } from './ai-practice';
+import { aiPracticeDescription, AiPracticeWorkspace } from './ai-practice';
 import './scheduling.css';
 import {
   Balance,
@@ -96,6 +96,18 @@ function publishedPlan(id: string, signal: AbortSignal) {
 
 function withEnrollment(path: string, enrollment: Enrollment) {
   return path + '?ho-so=' + enrollment.id;
+}
+
+function bookingActionLabel(enrollment: Enrollment, available: number) {
+  if (
+    enrollment.status !== 'active' ||
+    enrollment.onboarding_status === 'awaiting_plan' ||
+    available < 1
+  )
+    return undefined;
+  return enrollment.onboarding_status === 'awaiting_diagnostic'
+    ? 'Đặt buổi đánh giá đầu vào'
+    : copy.book;
 }
 
 function Today({ enrollment }: { enrollment: Enrollment }) {
@@ -143,6 +155,16 @@ function Today({ enrollment }: { enrollment: Enrollment }) {
   const next = upcomingLesson?.next;
   const teacher = upcomingLesson?.teacher;
   const schedule = withEnrollment('/student/lich-hoc', enrollment) + '&dat=1';
+  const billing = withEnrollment('/student/hoc-phi', enrollment);
+  const onboardingGate =
+    enrollment.onboarding_policy_snapshot === 'diagnostic_required' &&
+    enrollment.onboarding_status !== 'ready';
+  const noCredits = result.state === 'ready' && result.data.credits.available < 1;
+  const bookingLabel =
+    result.state === 'ready'
+      ? bookingActionLabel(enrollment, result.data.credits.available)
+      : undefined;
+  const showLesson = !onboardingGate || upcoming.result.state !== 'ready' || Boolean(next);
 
   return (
     <>
@@ -157,117 +179,129 @@ function Today({ enrollment }: { enrollment: Enrollment }) {
         }
       />
       <ReassessmentReminder role="student" />
-      {enrollment.onboarding_policy_snapshot === 'diagnostic_required' &&
-        enrollment.onboarding_status !== 'ready' && (
-          <section className="panel section-gap" aria-label="Tiến trình đầu vào">
-            <div className="panel-heading">
-              <div>
-                <p className="eyebrow">Đầu vào bắt buộc</p>
-                <h2>
-                  {enrollment.onboarding_status === 'awaiting_diagnostic'
-                    ? 'Đặt buổi đánh giá đầu vào với giáo viên phụ trách'
-                    : 'Đang chờ hoàn tất đánh giá và lộ trình học'}
-                </h2>
-              </div>
-              <span className="pill pending">
+      {onboardingGate && (
+        <section className="panel section-gap" aria-label="Tiến trình đầu vào">
+          <div className="panel-heading">
+            <div>
+              <p className="eyebrow">Đầu vào bắt buộc</p>
+              <h2>
                 {enrollment.onboarding_status === 'awaiting_diagnostic'
-                  ? 'Bước 1: Đánh giá đầu vào'
-                  : 'Bước 2: Chờ lộ trình'}
-              </span>
+                  ? 'Đặt buổi đánh giá đầu vào với giáo viên phụ trách'
+                  : 'Đang chờ hoàn tất đánh giá và lộ trình học'}
+              </h2>
             </div>
-            <p className="muted">
+            <span className="pill pending">
               {enrollment.onboarding_status === 'awaiting_diagnostic'
-                ? 'Hồ sơ này yêu cầu 1 buổi đánh giá đầu vào với giáo viên phụ trách trước khi đặt lịch học tự do.'
-                : 'Bạn đã đặt hoặc hoàn thành buổi đánh giá đầu vào. Hãy chờ giáo viên công bố đánh giá năng lực và lộ trình học trước khi đặt buổi tiếp theo.'}
-            </p>
-            {enrollment.onboarding_status === 'awaiting_diagnostic' && (
+                ? 'Bước 1: Đánh giá đầu vào'
+                : 'Bước 2: Chờ lộ trình'}
+            </span>
+          </div>
+          <p className="muted">
+            {enrollment.onboarding_status === 'awaiting_diagnostic'
+              ? 'Hồ sơ này yêu cầu 1 buổi đánh giá đầu vào với giáo viên phụ trách trước khi đặt lịch học tự do.'
+              : 'Bạn đã đặt hoặc hoàn thành buổi đánh giá đầu vào. Hãy chờ giáo viên công bố đánh giá năng lực và lộ trình học trước khi đặt buổi tiếp theo.'}
+          </p>
+          {enrollment.onboarding_status === 'awaiting_diagnostic' &&
+            enrollment.status === 'active' &&
+            result.state === 'ready' && (
               <div className="form-actions">
+                {noCredits && <p>Đã hết số buổi có thể đặt.</p>}
                 <Link
                   className="button primary"
-                  to={schedule + '&giao-vien=' + enrollment.mentor_id}
+                  to={noCredits ? billing : schedule + '&giao-vien=' + enrollment.mentor_id}
                 >
-                  Đặt buổi đánh giá đầu vào
+                  {noCredits ? 'Xem học phí' : 'Đặt buổi đánh giá đầu vào'}
                   <IconArrowRight size={18} aria-hidden="true" />
                 </Link>
               </div>
             )}
-          </section>
-        )}
+        </section>
+      )}
       {result.state !== 'ready' ? (
         <LoadState {...(result.state === 'error' && { message: result.message, retry: reload })} />
       ) : (
         <>
-          <div className="hero-grid">
-            <section className="lesson-hero" aria-labelledby="lesson-hero-title">
-              {upcoming.result.state === 'ready' ? (
-                <>
-                  <div className="hero-copy">
-                    <p className="eyebrow">
-                      <span className="signal" /> {next ? 'Buổi học tiếp theo' : 'Lịch học 1–1'}
-                    </p>
-                    <h2 id="lesson-hero-title">
-                      {next ? (
-                        <>
-                          Tiếng Anh <span className="keep-together">1–1</span>
-                          {teacher && ' với ' + teacher}
-                        </>
-                      ) : (
-                        'Bạn chưa có buổi học sắp tới.'
-                      )}
-                    </h2>
-                    <p className="hero-detail">
-                      {next ? (
-                        <>
-                          <IconClock size={21} aria-hidden="true" />{' '}
-                          <span>
-                            {dayWithWeekday(next.starts_at)} ·{' '}
-                            <span className="keep-together">
-                              {timeRange(next.starts_at, next.ends_at)}
+          <div className={showLesson ? 'hero-grid' : undefined}>
+            {showLesson && (
+              <section className="lesson-hero" aria-labelledby="lesson-hero-title">
+                {upcoming.result.state === 'ready' ? (
+                  <>
+                    <div className="hero-copy">
+                      <p className="eyebrow">{next ? 'Buổi học tiếp theo' : 'Lịch học 1–1'}</p>
+                      <h2 id="lesson-hero-title">
+                        {next ? (
+                          <>
+                            Tiếng Anh <span className="keep-together">1–1</span>
+                            {teacher && ' với ' + teacher}
+                          </>
+                        ) : (
+                          'Bạn chưa có buổi học sắp tới.'
+                        )}
+                      </h2>
+                      <p className="hero-detail">
+                        {next ? (
+                          <>
+                            <IconClock size={21} aria-hidden="true" />{' '}
+                            <span>
+                              {dayWithWeekday(next.starts_at)} ·{' '}
+                              <span className="keep-together">
+                                {timeRange(next.starts_at, next.ends_at)}
+                              </span>
                             </span>
-                          </span>
-                        </>
-                      ) : (
-                        'Chọn giáo viên và giờ còn trống để đặt buổi học.'
+                          </>
+                        ) : enrollment.status !== 'active' ? (
+                          'Hồ sơ hiện không thể đặt lịch.'
+                        ) : noCredits ? (
+                          'Đã hết số buổi có thể đặt.'
+                        ) : (
+                          'Chọn giáo viên và giờ còn trống để đặt buổi học.'
+                        )}
+                      </p>
+                      {(next || bookingLabel || (noCredits && enrollment.status === 'active')) && (
+                        <Link
+                          className="button hero-button"
+                          to={
+                            next
+                              ? withEnrollment('/student/lich-hoc/' + next.id, enrollment)
+                              : noCredits
+                                ? billing
+                                : schedule
+                          }
+                        >
+                          {next ? 'Xem buổi học' : noCredits ? 'Xem học phí' : bookingLabel}
+                          <IconArrowRight size={20} aria-hidden="true" />
+                        </Link>
                       )}
-                    </p>
-                    <Link
-                      className="button hero-button"
-                      to={
-                        next ? withEnrollment('/student/lich-hoc/' + next.id, enrollment) : schedule
-                      }
-                    >
-                      {next ? 'Xem buổi học' : copy.book}
-                      <IconArrowRight size={20} aria-hidden="true" />
-                    </Link>
+                    </div>
+                    {next ? (
+                      <div className="hero-date" aria-hidden="true">
+                        <span>{dateKey(next.starts_at).slice(8)}</span>
+                        <small>THÁNG {Number(dateKey(next.starts_at).slice(5, 7))}</small>
+                      </div>
+                    ) : (
+                      <div className="hero-date hero-calendar" aria-hidden="true">
+                        <IconCalendar size={78} stroke={1.15} />
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <div className="hero-copy">
+                    <h2 id="lesson-hero-title">Lịch học 1–1</h2>
+                    <LoadState
+                      {...(upcoming.result.state === 'error' && {
+                        message: 'Không tải được buổi học sắp tới. ' + upcoming.result.message,
+                        retry: upcoming.reload,
+                      })}
+                    />
                   </div>
-                  {next ? (
-                    <div className="hero-date" aria-hidden="true">
-                      <span>{dateKey(next.starts_at).slice(8)}</span>
-                      <small>THÁNG {Number(dateKey(next.starts_at).slice(5, 7))}</small>
-                    </div>
-                  ) : (
-                    <div className="hero-date hero-calendar" aria-hidden="true">
-                      <IconCalendar size={78} stroke={1.15} />
-                    </div>
-                  )}
-                </>
-              ) : (
-                <div className="hero-copy">
-                  <h2 id="lesson-hero-title">Lịch học 1–1</h2>
-                  <LoadState
-                    {...(upcoming.result.state === 'error' && {
-                      message: 'Không tải được buổi học sắp tới. ' + upcoming.result.message,
-                      retry: upcoming.reload,
-                    })}
-                  />
-                </div>
-              )}
-            </section>
+                )}
+              </section>
+            )}
             <Balance
               credits={result.data.credits}
               action={
                 <>
-                  {next && (
+                  {next && bookingLabel && !onboardingGate && (
                     <Link className="button secondary" to={schedule}>
                       {copy.book}
                       <IconArrowRight size={18} aria-hidden="true" />
@@ -351,10 +385,7 @@ function Today({ enrollment }: { enrollment: Enrollment }) {
           </div>
           <section className="panel" aria-label="Tự luyện AI giữa buổi học">
             <div className="panel-heading">
-              <div>
-                <p className="eyebrow">Luyện tập Nghe, Nói, Đọc, Viết</p>
-                <h2>Tự luyện AI giữa buổi học</h2>
-              </div>
+              <h2>Tự luyện AI giữa buổi học</h2>
               <Link
                 className="button secondary"
                 to={withEnrollment('/student/tu-luyen', enrollment)}
@@ -387,27 +418,46 @@ function Schedule({
 
 function ScheduleList({ enrollment }: { enrollment: Enrollment }) {
   const [start, setStart] = useState(weekStart);
+  const { result: booking, reload: retryBooking } = useLoad(
+    enrollment.id + ':schedule-booking:' + enrollment.status + ':' + enrollment.onboarding_status,
+    async (signal) => {
+      if (!bookingActionLabel(enrollment, 1)) return undefined;
+      const credits = await ledger(enrollment.id, signal);
+      return bookingActionLabel(enrollment, credits.totals.available);
+    },
+  );
   const { result, reload } = useLoad(start, async (signal) => {
     const rows = await lessonList(signal, midnight(start), midnight(shiftDay(start, 7)));
     return rows
       .filter((lesson) => lesson.enrollment_id === enrollment.id)
       .sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at));
   });
+  const bookingLabel =
+    booking.state === 'ready'
+      ? booking.data
+      : booking.state === 'error'
+        ? bookingActionLabel(enrollment, 1)
+        : undefined;
   return (
     <>
       <Heading
         title="Lịch học"
-        description="Xem các buổi đã đặt và tìm khung giờ học tiếp theo."
+        description="Xem các buổi đã đặt theo tuần."
         aside={
-          <Link
-            className="button primary"
-            to={withEnrollment('/student/lich-hoc', enrollment) + '&dat=1'}
-          >
-            {copy.book}
-            <IconArrowRight size={18} aria-hidden="true" />
-          </Link>
+          bookingLabel && (
+            <Link
+              className="button primary"
+              to={withEnrollment('/student/lich-hoc', enrollment) + '&dat=1'}
+            >
+              {bookingLabel}
+              <IconArrowRight size={18} aria-hidden="true" />
+            </Link>
+          )
         }
       />
+      {booking.state === 'error' && (
+        <LoadState message="Chưa kiểm tra được số buổi còn lại." retry={retryBooking} />
+      )}
       <section className="panel">
         <div className="panel-heading">
           <h2>Buổi học trong tuần</h2>
@@ -871,6 +921,10 @@ function StudentBilling({ enrollment }: { enrollment: Enrollment }) {
   const { result, reload } = useLoad(enrollment.id + ':billing', (signal) =>
     ledger(enrollment.id, signal),
   );
+  const bookingLabel =
+    result.state === 'ready'
+      ? bookingActionLabel(enrollment, result.data.totals.available)
+      : undefined;
   return (
     <>
       <Heading
@@ -882,13 +936,15 @@ function StudentBilling({ enrollment }: { enrollment: Enrollment }) {
           <Balance
             credits={result.data.totals}
             action={
-              <Link
-                className="button secondary"
-                to={withEnrollment('/student/lich-hoc', enrollment) + '&dat=1'}
-              >
-                {copy.book}
-                <IconArrowRight size={18} aria-hidden="true" />
-              </Link>
+              bookingLabel && (
+                <Link
+                  className="button secondary"
+                  to={withEnrollment('/student/lich-hoc', enrollment) + '&dat=1'}
+                >
+                  {bookingLabel}
+                  <IconArrowRight size={18} aria-hidden="true" />
+                </Link>
+              )
             }
           />
         ) : (
@@ -1070,8 +1126,7 @@ export function StudentArea({ user }: { user: User }) {
             scope="student:practice"
             heading={{
               title: 'Tự luyện AI',
-              description:
-                'Luyện tập Nghe, Nói, Đọc và Viết có phản hồi theo thang đánh giá giữa các buổi học.',
+              description: aiPracticeDescription,
             }}
           >
             {(enrollment) => <AiPracticeWorkspace key={enrollment.id} enrollment={enrollment} />}

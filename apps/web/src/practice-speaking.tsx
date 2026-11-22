@@ -883,7 +883,6 @@ export function PracticeSpeakingWorkspace({
             className="practice-essay-textarea"
             value={transcriptText}
             onChange={(event) => setTranscriptText(event.target.value)}
-            placeholder="Nhập hoặc chỉnh sửa nội dung bài nói tiếng Anh của bạn tại đây…"
             disabled={!canSubmitAttempt || submitAction.busy}
             rows={6}
           />

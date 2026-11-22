@@ -91,15 +91,14 @@ export function PracticeReviewDeck({
 
   return (
     <section
-      className="panel"
+      className="panel practice-jump-target"
+      id="practice-review-deck"
+      tabIndex={-1}
       aria-label="Bộ thẻ ôn tập Leitner"
       data-testid="practice-review-deck"
     >
       <div className="panel-heading">
-        <div>
-          <p className="eyebrow">Ôn tập ngắt quãng (Spaced Repetition · Leitner 5 hộp)</p>
-          <h2>Bộ thẻ ôn tập lỗi &amp; từ vựng</h2>
-        </div>
+        <h2>Thẻ ôn tập Leitner</h2>
         <div className="practice-badge-row">
           <button
             type="button"
@@ -195,8 +194,8 @@ export function PracticeReviewDeck({
                 : skill || status
                   ? 'Không có thẻ khớp với bộ lọc.'
                   : dueOnly
-                    ? 'Bạn đã hoàn thành toàn bộ thẻ ôn tập đến hạn hôm nay!'
-                    : 'Chưa có thẻ ôn tập nào. Thẻ sẽ tự động đồng bộ từ lỗi buổi học, từ vựng cần nhớ và các phiên tự luyện AI.'}
+                    ? 'Chưa có thẻ đến hạn hôm nay.'
+                    : 'Chưa có thẻ ôn tập. Thẻ được tạo từ lỗi trong buổi học, từ vựng cần nhớ và bài tự luyện.'}
             </Empty>
           ) : (
             <div className="practice-rec-grid">

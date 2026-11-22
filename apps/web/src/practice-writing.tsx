@@ -250,7 +250,6 @@ export function PracticeWritingWorkspace({
             className="practice-essay-textarea"
             value={essayText}
             onChange={(event) => setEssayText(event.target.value)}
-            placeholder="Nhập hoặc chỉnh sửa bài viết tiếng Anh của bạn tại đây…"
             disabled={!canSubmitAttempt || submitAction.busy}
             rows={8}
           />

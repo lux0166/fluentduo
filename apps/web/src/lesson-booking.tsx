@@ -42,11 +42,14 @@ export function LessonBooking({
   const [params, setParams] = useSearchParams();
   const schedulePath = '/' + role + '/lich-hoc';
   const billingPath = role === 'admin' ? '/admin/thanh-toan' : '/student/hoc-phi';
-  const teacherId = params.get('giao-vien') ?? enrollment.mentor_id;
+  const diagnostic = role === 'student' && enrollment.onboarding_status === 'awaiting_diagnostic';
+  const teacherId = diagnostic
+    ? enrollment.mentor_id
+    : (params.get('giao-vien') ?? enrollment.mentor_id);
   const [mode, setMode] = useState<'single' | 'weekly'>('single');
   const [requestedWeeks, setSeriesWeeks] = useState<number>();
   const [start, setStart] = useState(weekStart);
-  const [day, setDay] = useState(dateKey);
+  const [requestedDay, setDay] = useState<string>();
   const [slot, setSlot] = useState<Slot>();
   const [seriesResult, setSeriesPreview] = useState<{ scope: string; preview: SeriesPreview }>();
   const previewRequest = useRef<{ scope: string; controller: AbortController }>(undefined);
@@ -98,6 +101,30 @@ export function LessonBooking({
   const seriesWeeks = requestedWeeks ?? options?.default_weeks;
   const seriesMinimum = options?.min_weeks;
   const bookingBlock = options?.[mode === 'weekly' ? 'series_block' : 'single_block'];
+  let studentBlock: 'INVALID_STATE' | 'ONBOARDING_INCOMPLETE' | 'INSUFFICIENT_CREDITS' | undefined;
+  if (role === 'student') {
+    if (enrollment.status !== 'active' || options?.single_block === 'INVALID_STATE') {
+      studentBlock = 'INVALID_STATE';
+    } else if (
+      enrollment.onboarding_status === 'awaiting_plan' ||
+      options?.single_block === 'ONBOARDING_INCOMPLETE'
+    ) {
+      studentBlock = 'ONBOARDING_INCOMPLETE';
+    } else if (options && options.credits.available < 1) {
+      studentBlock = 'INSUFFICIENT_CREDITS';
+    }
+  }
+  const slotCounts = new Map<string, number>();
+  if (slots.result.state === 'ready') {
+    for (const slot of slots.result.data.times) {
+      const date = dateKey(slot.starts_at);
+      if (date >= today && date <= limit) slotCounts.set(date, (slotCounts.get(date) ?? 0) + 1);
+    }
+  }
+  const day =
+    requestedDay && requestedDay >= today
+      ? requestedDay
+      : ([...slotCounts.keys()].sort()[0] ?? (start < today ? today : start));
   const previewScope = JSON.stringify([enrollment.id, teacherId, start, day, mode, seriesWeeks]);
   const seriesPreview = seriesResult?.scope === previewScope ? seriesResult.preview : undefined;
 
@@ -111,12 +138,11 @@ export function LessonBooking({
 
   useEffect(() => {
     if (start < weekStart(today)) setStart(weekStart(today));
-    if (day < today) setDay(today);
-  }, [today, start, day]);
+  }, [today, start]);
 
   function moveWeek(next: string) {
     setStart(next);
-    setDay(next < today ? today : next);
+    setDay(undefined);
   }
 
   async function refreshEnrollment() {
@@ -168,12 +194,38 @@ export function LessonBooking({
     <>
       <TextLink to={schedulePath + '?ho-so=' + enrollment.id}>Về lịch học</TextLink>
       <Heading
-        title={role === 'admin' ? 'Đặt lịch cho học viên' : copy.book}
-        description="Chọn giáo viên, ngày và khung giờ còn trống."
+        title={
+          role === 'admin'
+            ? 'Đặt lịch cho học viên'
+            : diagnostic
+              ? 'Đặt buổi đánh giá đầu vào'
+              : copy.book
+        }
+        description={
+          studentBlock
+            ? undefined
+            : diagnostic
+              ? 'Chọn ngày và giờ trống của giáo viên phụ trách.'
+              : 'Chọn giáo viên, ngày và khung giờ còn trống.'
+        }
       />
       {confirmation && <Notice>{confirmation}</Notice>}
       {action.error && !slot && !seriesPreview && <Notice error>{action.error}</Notice>}
-      {teachers.result.state !== 'ready' ? (
+      {studentBlock ? (
+        <Empty
+          action={
+            studentBlock === 'INSUFFICIENT_CREDITS' ? (
+              <TextLink to={billingPath + '?ho-so=' + enrollment.id}>Xem học phí</TextLink>
+            ) : undefined
+          }
+        >
+          {studentBlock === 'INSUFFICIENT_CREDITS'
+            ? 'Bạn đã hết số buổi có thể đặt.'
+            : studentBlock === 'INVALID_STATE'
+              ? 'Hồ sơ đang tạm dừng hoặc đã kết thúc. Liên hệ quản trị nếu bạn muốn đặt thêm buổi học.'
+              : 'Bạn đã có buổi đánh giá đầu vào. Chờ giáo viên hoàn tất đánh giá năng lực và công bố lộ trình học trước khi đặt thêm buổi mới.'}
+        </Empty>
+      ) : teachers.result.state !== 'ready' ? (
         <LoadState
           {...(teachers.result.state === 'error' && {
             message: teachers.result.message,
@@ -182,7 +234,7 @@ export function LessonBooking({
         />
       ) : (
         <section className="panel booking-teacher">
-          <div className="booking-mode-bar">
+          <div className="booking-mode-bar" hidden={diagnostic || (role === 'student' && !options)}>
             <div className="booking-mode-tabs" role="group" aria-label="Chế độ đặt lịch">
               <button
                 type="button"
@@ -200,6 +252,7 @@ export function LessonBooking({
                 type="button"
                 className={mode === 'weekly' ? 'button primary' : 'button secondary'}
                 aria-pressed={mode === 'weekly'}
+                disabled={role === 'student' && options?.series_block === 'INSUFFICIENT_CREDITS'}
                 onClick={() => {
                   action.clearError();
                   setSlot(undefined);
@@ -236,8 +289,9 @@ export function LessonBooking({
             <select
               id="booking-teacher"
               value={teacherId}
-              disabled={!teachers.result.data.length}
+              disabled={diagnostic || !teachers.result.data.length}
               onChange={(event) => {
+                setDay(undefined);
                 setSlot(undefined);
                 setSeriesPreview(undefined);
                 action.clearError();
@@ -252,7 +306,10 @@ export function LessonBooking({
                   Giáo viên đã chọn không có trong danh sách nhận lịch
                 </option>
               )}
-              {teachers.result.data.map((row) => (
+              {(diagnostic
+                ? teachers.result.data.filter((row) => row.id === teacherId)
+                : teachers.result.data
+              ).map((row) => (
                 <option key={row.id} value={row.id}>
                   {row.display_name}
                   {row.id === enrollment.mentor_id ? ' · Giáo viên phụ trách' : ''}
@@ -277,7 +334,7 @@ export function LessonBooking({
           </p>
         </section>
       )}
-      {teachers.result.state !== 'ready' ? null : slots.result.state !== 'ready' ? (
+      {studentBlock || teachers.result.state !== 'ready' ? null : slots.result.state !== 'ready' ? (
         <LoadState
           {...(slots.result.state === 'error' && {
             message: slots.result.message,
@@ -301,13 +358,22 @@ export function LessonBooking({
                 nextDisabled={shiftDay(start, 7) > limit}
               />
             </div>
-            <WeekDayGrid start={start} day={day} today={today} limit={limit} onSelect={setDay} />
+            <WeekDayGrid
+              start={start}
+              day={day}
+              today={today}
+              limit={limit}
+              slotCounts={selectedTeacher && !bookingBlock ? slotCounts : undefined}
+              onSelect={setDay}
+            />
             <h3>Khung giờ</h3>
             {!selectedTeacher ? (
               <Empty>
-                {teachers.result.data.length
-                  ? 'Giáo viên này hiện không nhận đặt lịch. Hãy chọn giáo viên khác.'
-                  : 'Hiện chưa có giáo viên đang nhận lịch. Hãy thử lại sau hoặc liên hệ quản trị.'}
+                {diagnostic
+                  ? 'Giáo viên phụ trách chưa nhận đặt lịch. Hãy thử lại sau hoặc liên hệ quản trị.'
+                  : teachers.result.data.length
+                    ? 'Giáo viên này hiện không nhận đặt lịch. Hãy chọn giáo viên khác.'
+                    : 'Hiện chưa có giáo viên đang nhận lịch. Hãy thử lại sau hoặc liên hệ quản trị.'}
               </Empty>
             ) : bookingBlock ? (
               <Empty

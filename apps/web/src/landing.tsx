@@ -37,7 +37,7 @@ const faqs = [
     id: 'giao-vien',
     question: 'Tôi học với giáo viên nào?',
     answer:
-      'Giáo viên phụ trách theo dõi hồ sơ và lộ trình của bạn. Khi đặt buổi học, bạn có thể chọn bất kỳ giáo viên đang hoạt động có khung giờ còn trống.',
+      'Giáo viên phụ trách theo dõi hồ sơ và lộ trình của bạn. Nếu hồ sơ yêu cầu đánh giá đầu vào, bạn đặt buổi đánh giá với giáo viên phụ trách. Với buổi học thông thường, bạn có thể chọn giáo viên đang nhận lịch và còn giờ trống.',
   },
   {
     id: 'thoi-luong',
@@ -197,6 +197,9 @@ export function Landing() {
                     <IconArrowDownRight size={19} aria-hidden="true" />
                   </a>
                 </div>
+                <p className="lp-hero-fact">
+                  Gửi đăng ký chưa phát sinh học phí. FluentDuo sẽ gửi email để hẹn đánh giá.
+                </p>
                 <div className="lp-hero-fact">
                   <IconClock size={19} aria-hidden="true" />
                   <span>Mỗi buổi học 60 phút</span>
