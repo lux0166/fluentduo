@@ -101,6 +101,12 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
   const createAction = useAction();
   const consentAction = useAction();
 
+  const [cachedData, setCachedData] = useState<{
+    enrollmentId: string;
+    recs: RecommendationsResponse;
+    sessions: SessionListResponse['items'];
+  } | null>(null);
+
   useEffect(() => {
     setAttachedGoalId(focusGoalIdParam);
     if (focusGoalIdParam) {
@@ -132,6 +138,23 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
     ]);
     return { recs, sessions: list.items };
   });
+
+  useEffect(() => {
+    if (result.state === 'ready') {
+      setCachedData({
+        enrollmentId: enrollment.id,
+        recs: result.data.recs,
+        sessions: result.data.sessions,
+      });
+    }
+  }, [enrollment.id, result]);
+
+  const data =
+    result.state === 'ready'
+      ? result.data
+      : cachedData?.enrollmentId === enrollment.id
+        ? { recs: cachedData.recs, sessions: cachedData.sessions }
+        : null;
 
   useEffect(() => {
     if (result.state !== 'ready') return;
@@ -279,8 +302,8 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
 
   function handleCustomSubmit(event: React.FormEvent) {
     event.preventDefault();
-    if (result.state !== 'ready') return;
-    const recs = result.data.recs;
+    if (!data) return;
+    const recs = data.recs;
     const effectiveMode: PracticeMode =
       recs.practice_access === 'diagnostic_warmup' ? 'diagnostic_warmup' : mode;
     const body: CreateSessionBody = {
@@ -328,11 +351,12 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
         <span className="pill">4 Kỹ năng &amp; Leitner</span>
       </div>
 
-      {result.state !== 'ready' ? (
+      {!data ? (
         <LoadState {...(result.state === 'error' && { message: result.message, retry: reload })} />
       ) : (
         <>
-          {!result.data.recs.ai_enabled && (
+          {result.state === 'error' && <Notice error>{result.message}</Notice>}
+          {!data.recs.ai_enabled && (
             <Notice error>
               Tính năng tạo phiên Tự luyện AI hiện đang tắt trên máy chủ (`AI_ENABLED=false`). Bạn
               vẫn có thể xem lại các phiên đã tạo và ôn tập bộ thẻ Leitner bên dưới.
@@ -346,12 +370,12 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
           >
             <div>
               <strong>
-                {result.data.recs.ai_consent_allowed
+                {data.recs.ai_consent_allowed
                   ? 'Quyền đồng thuận AI: Đang bật'
                   : 'Quyền đồng thuận AI: Đang tắt'}
               </strong>
               <span>
-                {result.data.recs.ai_consent_allowed
+                {data.recs.ai_consent_allowed
                   ? 'Cho phép dùng AI cho phiên Tự luyện 4 kỹ năng và gợi ý giảng dạy của giáo viên trên hồ sơ này (dữ liệu đã ẩn PII). Bạn có thể tắt bất cứ lúc nào.'
                   : 'Mọi yêu cầu tạo phiên tự luyện AI mới và gợi ý AI của giáo viên đều đang bị chặn. Bạn vẫn có thể ôn tập bộ thẻ Leitner ngoại tuyến và xem lịch sử bài đã làm.'}
               </span>
@@ -359,34 +383,29 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
             </div>
             <button
               type="button"
-              className={
-                result.data.recs.ai_consent_allowed ? 'button secondary' : 'button primary'
-              }
+              className={data.recs.ai_consent_allowed ? 'button secondary' : 'button primary'}
               data-testid="ai-consent-toggle-btn"
-              disabled={result.data.recs.practice_access === 'closed' || consentAction.busy}
+              disabled={data.recs.practice_access === 'closed' || consentAction.busy}
               onClick={() =>
-                toggleConsent(
-                  !result.data.recs.ai_consent_allowed,
-                  result.data.recs.ai_consent_version,
-                )
+                toggleConsent(!data.recs.ai_consent_allowed, data.recs.ai_consent_version)
               }
             >
               {consentAction.busy
                 ? 'Đang cập nhật…'
-                : result.data.recs.ai_consent_allowed
+                : data.recs.ai_consent_allowed
                   ? 'Tắt đồng thuận AI'
                   : 'Bật lại đồng thuận AI'}
             </button>
           </section>
 
-          {!result.data.recs.ai_consent_allowed && (
+          {!data.recs.ai_consent_allowed && (
             <Notice error>
               Hồ sơ học này đang tắt quyền đồng thuận sử dụng AI. Bật lại đồng thuận ở mục trên để
               tạo phiên luyện tập mới; bộ thẻ ôn tập Leitner bên dưới vẫn hoạt động bình thường.
             </Notice>
           )}
 
-          {result.data.recs.practice_access === 'diagnostic_warmup' && (
+          {data.recs.practice_access === 'diagnostic_warmup' && (
             <section
               className="practice-warmup-banner"
               role="status"
@@ -403,7 +422,7 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
             </section>
           )}
 
-          {result.data.recs.practice_access === 'closed' && (
+          {data.recs.practice_access === 'closed' && (
             <Notice error>
               Hồ sơ học này đã kết thúc nên không thể mở phiên tự luyện mới. Bạn vẫn có thể xem lịch
               sử bài đã làm bên dưới.
@@ -414,32 +433,32 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
             <div className="practice-stat-card">
               <span className="practice-stat-label">Lượt tạo hôm nay</span>
               <span className="practice-stat-value">
-                {result.data.recs.daily_used} / {result.data.recs.daily_limit}
+                {data.recs.daily_used} / {data.recs.daily_limit}
               </span>
             </div>
             <div className="practice-stat-card">
               <span className="practice-stat-label">Thang đánh giá áp dụng</span>
-              <span className="practice-stat-value">{result.data.recs.resolved_rubric.title}</span>
+              <span className="practice-stat-value">{data.recs.resolved_rubric.title}</span>
               <span className="muted" style={{ fontSize: 'var(--fd-text-xs)' }}>
-                {formatScaleSubtitle(result.data.recs.resolved_rubric)}
+                {formatScaleSubtitle(data.recs.resolved_rubric)}
               </span>
             </div>
             <div className="practice-stat-card">
               <span className="practice-stat-label">Thẻ ôn tập đến hạn</span>
-              <span className="practice-stat-value">{result.data.recs.due_review_count} thẻ</span>
+              <span className="practice-stat-value">{data.recs.due_review_count} thẻ</span>
             </div>
             <div className="practice-stat-card">
               <span className="practice-stat-label">Chế độ Nghe &amp; Nói</span>
               <span className="practice-stat-value">
-                {result.data.recs.audio_mode === 'browser_only'
+                {data.recs.audio_mode === 'browser_only'
                   ? 'Trình duyệt (3/4 tiêu chí Nói)'
                   : 'Âm thanh máy chủ (4/4 tiêu chí)'}
               </span>
             </div>
           </div>
 
-          {result.data.recs.practice_access !== 'diagnostic_warmup' &&
-            result.data.recs.weakest_skills.length > 0 && (
+          {data.recs.practice_access !== 'diagnostic_warmup' &&
+            data.recs.weakest_skills.length > 0 && (
               <section className="panel" aria-label="Kỹ năng nên ưu tiên">
                 <div className="panel-heading">
                   <div>
@@ -448,7 +467,7 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
                   </div>
                 </div>
                 <div className="practice-weakness-grid">
-                  {result.data.recs.weakest_skills.map((item) => (
+                  {data.recs.weakest_skills.map((item) => (
                     <article key={item.skill} className="practice-weakness-card">
                       <div className="practice-weakness-top">
                         <strong>{skillNames[item.skill]}</strong>
@@ -473,10 +492,10 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
                 <p className="eyebrow">Đề xuất nhanh</p>
                 <h2>Bài luyện tập gợi ý</h2>
               </div>
-              <span className={'ai-mode-pill ' + result.data.recs.execution_mode}>
-                {result.data.recs.execution_mode === 'live'
+              <span className={'ai-mode-pill ' + data.recs.execution_mode}>
+                {data.recs.execution_mode === 'live'
                   ? 'AI trực tiếp'
-                  : result.data.recs.execution_mode === 'fixture'
+                  : data.recs.execution_mode === 'fixture'
                     ? 'AI mô phỏng chuẩn'
                     : 'AI đang tắt'}
               </span>
@@ -484,11 +503,11 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
 
             {createAction.error && <Notice error>{createAction.error}</Notice>}
 
-            {result.data.recs.recommendations.length === 0 ? (
+            {data.recs.recommendations.length === 0 ? (
               <Empty>Chưa có gợi ý bài tập mới cho hồ sơ này.</Empty>
             ) : (
               <div className="practice-rec-grid">
-                {result.data.recs.recommendations.map((rec) => (
+                {data.recs.recommendations.map((rec) => (
                   <article key={rec.recommendation_id} className="practice-rec-card">
                     <div>
                       <div className="practice-rec-badges" style={{ marginBottom: 8 }}>
@@ -506,9 +525,9 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
                       className="button primary"
                       disabled={
                         !rec.runnable ||
-                        !result.data.recs.ai_enabled ||
-                        !result.data.recs.ai_consent_allowed ||
-                        result.data.recs.practice_access === 'closed' ||
+                        !data.recs.ai_enabled ||
+                        !data.recs.ai_consent_allowed ||
+                        data.recs.practice_access === 'closed' ||
                         createAction.busy
                       }
                       onClick={() =>
@@ -551,7 +570,7 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
               </div>
             </div>
 
-            {attachedGoalId && result.data.recs.practice_access !== 'diagnostic_warmup' && (
+            {attachedGoalId && data.recs.practice_access !== 'diagnostic_warmup' && (
               <Notice>
                 Đang gắn với mục tiêu từ lộ trình học của bạn.{' '}
                 <button
@@ -582,14 +601,12 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
                 <select
                   id={`practice-mode-${enrollment.id}`}
                   value={
-                    result.data.recs.practice_access === 'diagnostic_warmup'
-                      ? 'diagnostic_warmup'
-                      : mode
+                    data.recs.practice_access === 'diagnostic_warmup' ? 'diagnostic_warmup' : mode
                   }
-                  disabled={result.data.recs.practice_access === 'diagnostic_warmup'}
+                  disabled={data.recs.practice_access === 'diagnostic_warmup'}
                   onChange={(event) => setMode(event.target.value as PracticeMode)}
                 >
-                  {result.data.recs.practice_access === 'diagnostic_warmup' ? (
+                  {data.recs.practice_access === 'diagnostic_warmup' ? (
                     <option value="diagnostic_warmup">Khởi động chẩn đoán</option>
                   ) : (
                     <>
@@ -668,9 +685,9 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
                   type="submit"
                   className="button primary"
                   disabled={
-                    !result.data.recs.ai_enabled ||
-                    !result.data.recs.ai_consent_allowed ||
-                    result.data.recs.practice_access === 'closed' ||
+                    !data.recs.ai_enabled ||
+                    !data.recs.ai_consent_allowed ||
+                    data.recs.practice_access === 'closed' ||
                     createAction.busy
                   }
                 >
@@ -725,13 +742,13 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
             ) : activeSession.skill === 'listening' ? (
               <PracticeListeningWorkspace
                 session={activeSession}
-                audioMode={result.data.recs.audio_mode}
+                audioMode={data.recs.audio_mode}
                 onSessionUpdated={handleSessionUpdated}
               />
             ) : activeSession.skill === 'speaking' ? (
               <PracticeSpeakingWorkspace
                 session={activeSession}
-                audioMode={result.data.recs.audio_mode}
+                audioMode={data.recs.audio_mode}
                 onSessionUpdated={handleSessionUpdated}
               />
             ) : activeSession.skill === 'reading' ? (
@@ -757,11 +774,11 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
               </div>
             </div>
 
-            {result.data.sessions.length === 0 ? (
+            {data.sessions.length === 0 ? (
               <Empty>Bạn chưa có phiên tự luyện AI nào cho hồ sơ này.</Empty>
             ) : (
               <div className="practice-history-list">
-                {result.data.sessions.map((item) => (
+                {data.sessions.map((item) => (
                   <div
                     key={item.id}
                     className={

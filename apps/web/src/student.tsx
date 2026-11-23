@@ -333,7 +333,7 @@ function Today({ enrollment }: { enrollment: Enrollment }) {
           <section className="panel" aria-label="Tự luyện AI giữa buổi học">
             <div className="panel-heading">
               <div>
-                <p className="eyebrow">Luyện tập Đọc &amp; Viết</p>
+                <p className="eyebrow">Luyện tập Nghe, Nói, Đọc &amp; Viết</p>
                 <h2>Tự luyện AI giữa buổi học</h2>
               </div>
               <Link
@@ -1521,7 +1521,6 @@ function StudentPlan({ enrollment }: { enrollment: Enrollment }) {
               key={current.id}
               plan={current}
               practiceHref={(item) =>
-                (item.skill === 'reading' || item.skill === 'writing') &&
                 current.status === 'published'
                   ? withEnrollment('/student/tu-luyen', enrollment) +
                     '&muc-tieu=' +
@@ -1794,7 +1793,7 @@ export function StudentArea({ user }: { user: User }) {
             heading={{
               title: 'Tự luyện AI',
               description:
-                'Luyện tập Đọc và Viết có phản hồi theo thang đánh giá giữa các buổi học.',
+                'Luyện tập đủ 4 kỹ năng Nghe, Nói, Đọc, Viết có phản hồi theo thang đánh giá giữa các buổi học.',
             }}
           >
             {(enrollment) => <AiPracticeWorkspace enrollment={enrollment} />}

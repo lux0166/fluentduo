@@ -19,6 +19,32 @@ export function normalizeWhitespace(value: string): string {
   return value.normalize('NFKC').replace(/\s+/g, ' ').trim();
 }
 
+const EMAIL_SALUTATION_OR_SIGNOFF =
+  /^(?:dear|hi|hello|hey|greetings|to whom it may concern|best regards|kind regards|warm regards|regards|sincerely|yours sincerely|yours truly|best|thanks|thank you|many thanks|cheers)\b/i;
+
+export function isEmailSalutationOrSignoff(sentence: string): boolean {
+  const clean = normalizeWhitespace(sentence).replace(/[.!?,:;]+$/, '');
+  if (!clean) return false;
+  if (EMAIL_SALUTATION_OR_SIGNOFF.test(clean) && clean.split(/\s+/).length <= 8) {
+    return true;
+  }
+  return false;
+}
+
+export function truncateAtWordBoundary(text: string, maxLen: number): string {
+  const trimmed = normalizeWhitespace(text);
+  if (trimmed.length <= maxLen) return trimmed;
+  const slice = trimmed.slice(0, maxLen + 1);
+  const lastSpace = slice.lastIndexOf(' ');
+  const cutoff =
+    lastSpace >= Math.floor(maxLen * 0.5) ? slice.slice(0, lastSpace) : trimmed.slice(0, maxLen);
+  return `${cutoff.replace(/[,;:\s]+$/, '')}…`;
+}
+
+export function stripTrailingPunctuation(text: string): string {
+  return text.trim().replace(/[.;:\s]+$/, '');
+}
+
 export function containsPromptInjectionMarkup(value: string): boolean {
   return INJECTION_MARKUP_PATTERN.test(value);
 }

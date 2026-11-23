@@ -20,8 +20,10 @@ import { scrubSensitiveText } from './context-sanitizer';
 import {
   computeAggregatedWritingScores,
   containsPromptInjectionMarkup,
+  isEmailSalutationOrSignoff,
   isValidRubricStepScore,
   normalizeWhitespace,
+  truncateAtWordBoundary,
 } from './output-validator';
 import { escapePromptDelimiters } from './prompt-builder';
 import {
@@ -489,15 +491,23 @@ export function buildRecommendationsList(input: {
   const listeningGoal = input.incompleteGoals.find((g) => g.skill === 'listening') ?? null;
   const speakingGoal = input.incompleteGoals.find((g) => g.skill === 'speaking') ?? null;
 
+  const ERROR_CATEGORY_LABELS_VI: Record<string, string> = {
+    pronunciation: 'phát âm',
+    grammar: 'ngữ pháp',
+    vocabulary: 'từ vựng',
+    fluency: 'độ trôi chảy',
+  };
+
   if (input.latestError) {
     const isSpeakingErr =
       input.latestError.category === 'pronunciation' || input.latestError.category === 'fluency';
+    const categoryLabel = ERROR_CATEGORY_LABELS_VI[input.latestError.category] ?? 'bài học';
     items.push({
       recommendation_id: `error-drill-${input.latestError.id}`,
       skill: isSpeakingErr ? 'speaking' : 'writing',
       mode: 'error_drill',
       difficulty_band: 'core',
-      topic_title: `Sửa lỗi ${input.latestError.category}: ${scrubSensitiveText(input.latestError.learner_expression).slice(0, 70)}`,
+      topic_title: `Sửa lỗi ${categoryLabel}: ${scrubSensitiveText(input.latestError.learner_expression).slice(0, 70)}`,
       rationale: 'Ôn tập và đặt câu mới khắc phục trực tiếp lỗi đã ghi nhận trong buổi học.',
       focus_goal_id: null,
       source_lesson_error_id: input.latestError.id,
@@ -1506,7 +1516,12 @@ function buildConcreteWritingErrors(normalizedEssay: string): WritingFeedbackPay
       }
     }
     const wordCount = sentence.split(/\s+/).filter(Boolean).length;
-    if (wordCount <= 6 && errors.length === 0) {
+    if (
+      wordCount <= 6 &&
+      wordCount > 2 &&
+      !isEmailSalutationOrSignoff(sentence) &&
+      errors.length === 0
+    ) {
       errors.push({
         category: 'coherence',
         quote: sentence,
@@ -1517,15 +1532,35 @@ function buildConcreteWritingErrors(normalizedEssay: string): WritingFeedbackPay
   }
 
   if (errors.length === 0) {
-    const fallbackQuotes = extractVerbatimQuotes(normalizedEssay, 1);
-    const quote = fallbackQuotes[0];
-    if (quote && quote.length >= 3 && normalizedEssay.includes(quote)) {
+    const nonSalutationSentences = sentences.filter((s) => !isEmailSalutationOrSignoff(s));
+    const fallbackQuotes = extractVerbatimQuotes(normalizedEssay, 3).filter(
+      (q) => !isEmailSalutationOrSignoff(q),
+    );
+    const bodySentence = nonSalutationSentences.find(
+      (s, idx) => idx > 0 && s.length >= 12 && normalizedEssay.includes(s),
+    );
+    const bodyQuote = fallbackQuotes.find(
+      (q, idx) => idx > 0 && q.length >= 12 && normalizedEssay.includes(q),
+    );
+    const targetBodyQuote = bodySentence ?? bodyQuote;
+    if (targetBodyQuote) {
       errors.push({
         category: 'vocabulary',
-        quote,
-        correction: `In addition, ${quote.charAt(0).toLowerCase()}${quote.slice(1)}`,
-        explanation: 'Có thể bổ sung từ nối chuyển ý ở đầu câu để mạch lập luận mượt mà hơn.',
+        quote: targetBodyQuote,
+        correction: `In addition, ${targetBodyQuote.charAt(0).toLowerCase()}${targetBodyQuote.slice(1)}`,
+        explanation: 'Có thể bổ sung từ nối chuyển ý ở câu thân bài để mạch lập luận mượt mà hơn.',
       });
+    } else {
+      const openingQuote = nonSalutationSentences[0] ?? fallbackQuotes[0];
+      if (openingQuote && openingQuote.length >= 3 && normalizedEssay.includes(openingQuote)) {
+        errors.push({
+          category: 'coherence',
+          quote: openingQuote,
+          correction: `${openingQuote.replace(/[.!?]+$/, '')}, with a specific example to support the main point.`,
+          explanation:
+            'Có thể mở rộng ngay sau câu mở đầu bằng một ví dụ cụ thể để tăng tính thuyết phục.',
+        });
+      }
     }
   }
 
@@ -1580,7 +1615,12 @@ export function buildFixtureWritingAttemptFeedback(input: {
       ? computeSkillDelta(input.previousScore, overallScore, input.rubric.aggregation_rule)
       : null;
 
-  const leadQuote = quotes[0] && !containsPromptInjectionMarkup(quotes[0]) ? quotes[0] : '';
+  const safeQuotes = quotes.filter(
+    (q) => !containsPromptInjectionMarkup(q) && !isEmailSalutationOrSignoff(q),
+  );
+  const rawLead =
+    safeQuotes[0] ?? (quotes[0] && !containsPromptInjectionMarkup(quotes[0]) ? quotes[0] : '');
+  const leadQuote = rawLead ? truncateAtWordBoundary(rawLead, 120) : '';
   const cleanedWordCount = input.essayText
     .replaceAll(INJECTION_CLAUSE_PATTERN, ' ')
     .trim()
@@ -1599,7 +1639,7 @@ export function buildFixtureWritingAttemptFeedback(input: {
     criterion_scores: criterionScores,
     strengths: [
       leadQuote
-        ? `Ý chính được diễn đạt trực tiếp trong câu "${leadQuote.slice(0, 120)}".`
+        ? `Ý chính được diễn đạt trực tiếp trong câu "${leadQuote}".`
         : 'Bài viết trình bày được thông điệp bám sát yêu cầu đề bài.',
     ],
     errors: buildConcreteWritingErrors(normalizedEssay),
@@ -1719,7 +1759,10 @@ export function buildFixtureSpeakingAttemptFeedback(input: {
       ? computeSkillDelta(input.previousScore, overallScore, input.rubric.aggregation_rule)
       : null;
 
-  const leadQuote = quotes[0] && !containsPromptInjectionMarkup(quotes[0]) ? quotes[0] : '';
+  const rawLead =
+    quotes.find((q) => !containsPromptInjectionMarkup(q) && !isEmailSalutationOrSignoff(q)) ??
+    (quotes[0] && !containsPromptInjectionMarkup(quotes[0]) ? quotes[0] : '');
+  const leadQuote = rawLead ? truncateAtWordBoundary(rawLead, 120) : '';
   const gradingMode = input.evaluatePronunciation ? 'ai_rubric' : 'ai_partial_rubric';
   const disclaimer = input.evaluatePronunciation ? null : PARTIAL_SPEAKING_PRONUNCIATION_DISCLAIMER;
 
@@ -1742,7 +1785,7 @@ export function buildFixtureSpeakingAttemptFeedback(input: {
     criterion_scores: criterionScores,
     strengths: [
       leadQuote
-        ? `Triển khai ý nói tự nhiên ở câu "${leadQuote.slice(0, 120)}".`
+        ? `Triển khai ý nói tự nhiên ở câu "${leadQuote}".`
         : 'Bài nói phản hồi đúng trọng tâm câu hỏi và giữ được mạch trình bày.',
     ],
     errors: providedTranscript ? buildConcreteWritingErrors(providedTranscript) : [],

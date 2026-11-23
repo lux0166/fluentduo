@@ -94,10 +94,14 @@ test('student completes Listening session (transcript unlocked post-submit), Spe
     }
     await listeningWs.getByRole('button', { name: /Nộp bài Nghe \(lượt 1\/3/ }).click();
 
-    // Post-submit: score summary and full transcript are unlocked!
+    // Post-submit: score summary and full transcript are unlocked, while audio play count & speed stay intact!
     await expect(
       listeningWs.getByRole('region', { name: 'Kết quả lượt làm bài Nghe', exact: true }),
     ).toContainText('câu đúng');
+    await expect(listeningWs).toContainText('Đã phát: 1 lần');
+    await expect(
+      listeningWs.getByRole('button', { name: '0.85x (Chậm rõ)', exact: true }),
+    ).toHaveClass(/active-speed/);
     await expect(student.getByTestId('listening-transcript-revealed')).toBeVisible();
     await expect(student.getByTestId('listening-transcript-revealed')).toContainText(
       '42 participants have signed up so far',
@@ -140,6 +144,9 @@ test('student completes Listening session (transcript unlocked post-submit), Spe
     );
     await expect(student.getByTestId('speaking-omitted-criterion')).toContainText(
       'Chưa chấm ở chế độ văn bản/trình duyệt',
+    );
+    await expect(student.getByTestId('speaking-omitted-criterion')).not.toContainText(
+      'pronunciation_intelligibility',
     );
 
     // 4. Student interacts with the Leitner Spaced-Repetition Deck synced from the speaking attempt error

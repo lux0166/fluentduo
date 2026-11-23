@@ -1,0 +1,128 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import test from 'node:test';
+import { buildSanitizedAiContext } from '../../apps/api/src/modules/ai/domain/context-sanitizer';
+import {
+  buildFixtureWritingAttemptFeedback,
+  buildRecommendationsList,
+} from '../../apps/api/src/modules/ai/domain/practice-policy';
+import { DeterministicFixtureAdapter } from '../../apps/api/src/modules/ai/infrastructure/ai-provider';
+
+const GENERAL_RUBRIC = {
+  version: 'general-comm-v1',
+  program: 'general_communication' as const,
+  title: 'Giao tiếp thực tế',
+  scale_min: 0,
+  scale_max: 100,
+  step: 1,
+  unit_label: 'điểm',
+  aggregation_rule: 'mean_integer' as const,
+};
+
+const WRITING_CRITERIA = [
+  { criterion_code: 'task_response', title: 'Hoàn thành yêu cầu', description: 'Trả lời đủ ý' },
+  { criterion_code: 'coherence', title: 'Mạch lạc', description: 'Liên kết rõ ràng' },
+  { criterion_code: 'lexical', title: 'Từ vựng', description: 'Dùng từ tự nhiên' },
+  { criterion_code: 'grammar', title: 'Ngữ pháp', description: 'Đúng cấu trúc câu' },
+];
+
+test('writing feedback skips email salutations/sign-offs, avoids "In addition," on opening sentences, and never cuts leadQuote mid-word', () => {
+  const emailEssay =
+    'Dear Manager. Today we should schedule weekly standup meetings to coordinate extraordinary international collaboration across departments effectively. Best regards. Minh.';
+  const result = buildFixtureWritingAttemptFeedback({
+    essayText: emailEssay,
+    writingTaskType: 'general_writing',
+    rubric: GENERAL_RUBRIC,
+    criteria: WRITING_CRITERIA,
+    previousScore: null,
+    usage: { input_tokens: 50, output_tokens: 80, latency_ms: 1 },
+  });
+
+  // 1. Neither salutation nor short sign-off should trigger a short-sentence coherence error
+  assert.ok(
+    !result.errors.some((err) => /^(Dear Manager|Best regards|Minh)\b/i.test(err.quote)),
+    `Unexpected salutation error: ${JSON.stringify(result.errors)}`,
+  );
+
+  // 2. Fallback "In addition," should never prepend onto the opening sentence
+  assert.ok(
+    !result.errors.some(
+      (err) => err.correction.startsWith('In addition,') && err.quote.startsWith('Dear Manager'),
+    ),
+    `Unexpected "In addition," on greeting: ${JSON.stringify(result.errors)}`,
+  );
+
+  // 3. Lead quote in strengths should skip greeting and truncate cleanly at word boundary (after "across")
+  const strength = result.strengths[0] ?? '';
+  assert.ok(
+    !strength.includes('"Dear Manager."'),
+    `Expected substantive leadQuote, got: ${strength}`,
+  );
+  assert.ok(
+    strength.includes('collaboration across…'),
+    `Expected clean word-boundary truncation, got: ${strength}`,
+  );
+});
+
+test('error-drill recommendations translate error category into Vietnamese', () => {
+  const recs = buildRecommendationsList({
+    aiEnabled: true,
+    practiceAccess: 'full',
+    rubricVersion: 'general-comm-v1',
+    weakestSkills: [],
+    incompleteGoals: [],
+    latestError: {
+      id: randomUUID(),
+      category: 'vocabulary',
+      learner_expression: 'make a homework',
+    },
+    latestTakeaway: null,
+  });
+
+  const errorDrill = recs.find((item) => item.mode === 'error_drill');
+  assert.ok(errorDrill);
+  assert.ok(errorDrill.topic_title.startsWith('Sửa lỗi từ vựng:'));
+  assert.ok(!errorDrill.topic_title.includes('vocabulary'));
+});
+
+test('assignment suggestion fixture localizes skill names and strips duplicate punctuation', async () => {
+  const adapter = new DeterministicFixtureAdapter('fixture-v1');
+  const context = buildSanitizedAiContext({
+    task_kind: 'assignment_suggestion',
+    enrollment_id: randomUUID(),
+    mentor_id: randomUUID(),
+    rubric: GENERAL_RUBRIC,
+    rubric_criteria: WRITING_CRITERIA,
+    student_target_description: 'Luyện trình bày mạch lạc trong cuộc họp nhóm.',
+    plan_snapshot: {
+      plan_id: randomUUID(),
+      revision: 1,
+      version: 1,
+      status: 'published',
+      goal: 'Nâng cao khả năng nói trước nhóm.',
+      items: [
+        {
+          item_id: randomUUID(),
+          skill: 'speaking',
+          objective: 'Trình bày đề xuất trong 60 giây.',
+          target_score: 75,
+          target_date: null,
+          stage_status: 'in_progress',
+          goal_requirement: null,
+        },
+      ],
+    },
+    goal_evidence_excerpts: [],
+    assignment: null,
+    submission: null,
+    focus_skill: 'speaking',
+    teacher_guidance: 'Tập trung ngữ điệu rõ ràng.',
+  });
+
+  const payload = await adapter.generate(context);
+  assert.equal(payload.task_kind, 'assignment_suggestion');
+  assert.ok(payload.title.startsWith('Bài luyện tập Nói:'));
+  assert.ok(!payload.instructions.includes('..'));
+  assert.ok(!payload.instructions.includes('.;'));
+  assert.ok(payload.instructions.includes('60–90 giây'));
+});
