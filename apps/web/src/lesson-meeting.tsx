@@ -201,7 +201,7 @@ export function MeetingForm({
         )}
         <div className="form-actions">
           <button type="button" className="button secondary" disabled={action.busy} onClick={close}>
-            Về buổi học
+            Hủy
           </button>
           <button className="button primary" disabled={action.busy || Boolean(pending) || conflict}>
             {action.busy ? 'Đang lưu…' : 'Lưu liên kết'}

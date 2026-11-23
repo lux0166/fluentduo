@@ -767,7 +767,7 @@ export function AssessmentEditor({
         )}
         <div className="form-actions">
           <button className="button secondary" type="button" disabled={action.busy} onClick={close}>
-            Về danh sách đánh giá
+            Hủy
           </button>
           <button className="button primary" disabled={locked || conflict}>
             {action.busy ? 'Đang lưu…' : correction ? 'Lưu bản điều chỉnh' : 'Lưu bản nháp'}

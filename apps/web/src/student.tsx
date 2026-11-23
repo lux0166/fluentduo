@@ -427,6 +427,9 @@ function Booking({
     setSlot(undefined);
     setSeriesPreview(undefined);
   }, [teacherId, start]);
+  const credits = useLoad(enrollment.id + ':booking-credits', (signal) =>
+    ledger(enrollment.id, signal),
+  );
   const slots = useLoad(
     enrollment.id + ':' + teacherId + ':' + start + ':' + teachers.result.state,
     async (signal) => {
@@ -435,15 +438,11 @@ function Booking({
         from: midnight(start),
         to: midnight(shiftDay(start, 7)),
       });
-      const [times, credits] = await Promise.all([
-        selectedTeacher
-          ? request<Slot[]>('/lesson-slots?' + search.toString(), { signal })
-          : Promise.resolve([]),
-        ledger(enrollment.id, signal),
-      ]);
+      const times = selectedTeacher
+        ? await request<Slot[]>('/lesson-slots?' + search.toString(), { signal })
+        : [];
       return {
         times,
-        credits: credits.totals,
         teacher: selectedTeacher?.display_name,
       };
     },
@@ -497,7 +496,9 @@ function Booking({
 
   return (
     <>
-      <TextLink to={withEnrollment('/student/lich-hoc', enrollment)}>Về lịch học</TextLink>
+      <TextLink direction="back" to={withEnrollment('/student/lich-hoc', enrollment)}>
+        Về lịch học
+      </TextLink>
       <Heading title={copy.book} description="Chọn giáo viên, ngày và khung giờ còn trống." />
       {confirmation && <Notice>{confirmation}</Notice>}
       {action.error && !slot && !seriesPreview && <Notice error>{action.error}</Notice>}
@@ -595,12 +596,14 @@ function Booking({
           </p>
         </section>
       )}
-      {teachers.result.state !== 'ready' ? null : slots.result.state !== 'ready' ? (
+      {teachers.result.state !== 'ready' ? null : slots.result.state !== 'ready' ||
+        credits.result.state !== 'ready' ? (
         <LoadState
-          {...(slots.result.state === 'error' && {
-            message: slots.result.message,
-            retry: slots.reload,
-          })}
+          {...(slots.result.state === 'error'
+            ? { message: slots.result.message, retry: slots.reload }
+            : credits.result.state === 'error'
+              ? { message: credits.result.message, retry: credits.reload }
+              : {})}
         />
       ) : (
         <div className="hero-grid booking-grid">
@@ -663,7 +666,8 @@ function Booking({
               >
                 Buổi đánh giá đầu vào cần đặt với giáo viên phụ trách lộ trình.
               </Empty>
-            ) : slots.result.data.credits.available < (mode === 'weekly' ? SERIES_MIN_WEEKS : 1) ? (
+            ) : credits.result.data.totals.available <
+              (mode === 'weekly' ? SERIES_MIN_WEEKS : 1) ? (
               <Empty>
                 {mode === 'weekly'
                   ? `Cần ít nhất ${SERIES_MIN_WEEKS} buổi còn lại để đặt lịch lặp hàng tuần.`
@@ -695,7 +699,7 @@ function Booking({
             )}
           </section>
           <Balance
-            credits={slots.result.data.credits}
+            credits={credits.result.data.totals}
             action={
               <Link
                 className="button secondary"
@@ -751,6 +755,7 @@ function Booking({
                     setConfirmation('Đã đặt buổi học. Bạn có thể xem buổi này trong lịch học.');
                     await refreshEnrollment().catch(() => undefined);
                     slots.reload();
+                    credits.reload();
                   },
                   (caught) => {
                     if (
@@ -768,6 +773,7 @@ function Booking({
                       setSlot(undefined);
                       void refreshEnrollment().catch(() => undefined);
                       slots.reload();
+                      credits.reload();
                       if (['TEACHER_UNAVAILABLE', 'NOT_FOUND'].includes(errorCode(caught)))
                         teachers.reload();
                     }
@@ -889,6 +895,7 @@ function Booking({
                   );
                   await refreshEnrollment().catch(() => undefined);
                   slots.reload();
+                  credits.reload();
                 })
               }
             >
@@ -919,10 +926,16 @@ function Schedule({
 function ScheduleList({ enrollment }: { enrollment: Enrollment }) {
   const [start, setStart] = useState(weekStart);
   const { result, reload } = useLoad(start, async (signal) => {
-    const rows = await lessonList(signal, midnight(start), midnight(shiftDay(start, 7)));
-    return rows
-      .filter((lesson) => lesson.enrollment_id === enrollment.id)
-      .sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at));
+    const [rows, teachers] = await Promise.all([
+      lessonList(signal, midnight(start), midnight(shiftDay(start, 7))),
+      loadTeachers(signal).catch(() => []),
+    ]);
+    return {
+      lessons: rows
+        .filter((lesson) => lesson.enrollment_id === enrollment.id)
+        .sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at)),
+      teacherNames: new Map(teachers.map((teacher) => [teacher.id, teacher.display_name])),
+    };
   });
   return (
     <>
@@ -948,21 +961,28 @@ function ScheduleList({ enrollment }: { enrollment: Enrollment }) {
           <LoadState
             {...(result.state === 'error' && { message: result.message, retry: reload })}
           />
-        ) : result.data.length ? (
-          result.data.map((lesson) => (
-            <LessonRow key={lesson.id} lesson={lesson} name="Tiếng Anh 1–1">
-              {lesson.lesson_kind === 'diagnostic' && (
-                <span className="pill">Đánh giá đầu vào</span>
-              )}
-              {lesson.reschedule_count > 0 && (
-                <span className="pill">Đã đổi lịch ({lesson.reschedule_count})</span>
-              )}
-              {lesson.series_id && <span className="pill">Lịch hàng tuần</span>}
-              <TextLink to={withEnrollment('/student/lich-hoc/' + lesson.id, enrollment)}>
-                Xem buổi học
-              </TextLink>
-            </LessonRow>
-          ))
+        ) : result.data.lessons.length ? (
+          result.data.lessons.map((lesson) => {
+            const teacherName = result.data.teacherNames.get(lesson.teacher_id);
+            return (
+              <LessonRow
+                key={lesson.id}
+                lesson={lesson}
+                name={teacherName ? 'Tiếng Anh 1–1 với ' + teacherName : 'Tiếng Anh 1–1'}
+              >
+                {lesson.lesson_kind === 'diagnostic' && (
+                  <span className="pill">Đánh giá đầu vào</span>
+                )}
+                {lesson.reschedule_count > 0 && (
+                  <span className="pill">Đã đổi lịch ({lesson.reschedule_count})</span>
+                )}
+                {lesson.series_id && <span className="pill">Lịch hàng tuần</span>}
+                <TextLink to={withEnrollment('/student/lich-hoc/' + lesson.id, enrollment)}>
+                  Xem buổi học
+                </TextLink>
+              </LessonRow>
+            );
+          })
         ) : (
           <Empty>Tuần này chưa có buổi học.</Empty>
         )}
@@ -1181,12 +1201,22 @@ function LessonDetail({ user }: { user: User }) {
     setRescheduling(false);
     setConfirmation(state?.confirmation ?? '');
   }, [id, location.state]);
-  const { result, reload } = useLoad(id, (signal) => request<Lesson>('/lessons/' + id, { signal }));
+  const { result, reload } = useLoad(id, async (signal) => {
+    const [lesson, teachers] = await Promise.all([
+      request<Lesson>('/lessons/' + id, { signal }),
+      loadTeachers(signal).catch(() => []),
+    ]);
+    return {
+      lesson,
+      teacherName: teachers.find((teacher) => teacher.id === lesson.teacher_id)?.display_name,
+    };
+  });
   if (result.state !== 'ready')
     return (
       <LoadState {...(result.state === 'error' && { message: result.message, retry: reload })} />
     );
-  const lesson = updated?.id === id ? updated : result.data;
+  const lesson = updated?.id === id ? updated : result.data.lesson;
+  const teacherName = result.data.teacherName;
   const remaining = Date.parse(lesson.starts_at) - Date.now();
   const isStaff =
     user.roles.includes('admin') ||
@@ -1197,7 +1227,9 @@ function LessonDetail({ user }: { user: User }) {
     (isStaff || (remaining >= LATE_NOTICE_MS && lesson.reschedule_count < MAX_STUDENT_RESCHEDULES));
   return (
     <>
-      <TextLink to={'/student/lich-hoc?' + params.toString()}>Về lịch học</TextLink>
+      <TextLink direction="back" to={'/student/lich-hoc?' + params.toString()}>
+        Về lịch học
+      </TextLink>
       <Heading
         title="Chi tiết buổi học"
         description={
@@ -1210,7 +1242,10 @@ function LessonDetail({ user }: { user: User }) {
       />
       {confirmation && <Notice>{confirmation}</Notice>}
       <section className="panel">
-        <LessonRow lesson={lesson} name="Tiếng Anh 1–1">
+        <LessonRow
+          lesson={lesson}
+          name={teacherName ? 'Tiếng Anh 1–1 với ' + teacherName : 'Tiếng Anh 1–1'}
+        >
           {lesson.lesson_kind === 'diagnostic' && <span className="pill">Đánh giá đầu vào</span>}
           {lesson.reschedule_count > 0 && (
             <span className="pill">
@@ -1219,6 +1254,9 @@ function LessonDetail({ user }: { user: User }) {
           )}
           {lesson.series_id && <span className="pill">Lịch hàng tuần</span>}
         </LessonRow>
+        {!lesson.meeting_url && lesson.status === 'scheduled' && (
+          <p className="muted">Giáo viên chưa thêm liên kết cho buổi học này.</p>
+        )}
         <div className="form-actions">
           {lesson.meeting_url && lesson.status === 'scheduled' && (
             <a
@@ -1229,9 +1267,6 @@ function LessonDetail({ user }: { user: User }) {
             >
               Mở liên kết buổi học
             </a>
-          )}
-          {!lesson.meeting_url && lesson.status === 'scheduled' && (
-            <p className="muted">Giáo viên chưa thêm liên kết cho buổi học này.</p>
           )}
           {canReschedule && (
             <button

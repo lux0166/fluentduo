@@ -361,7 +361,9 @@ export function AssignmentDetail({ role, back }: { role: 'teacher' | 'student'; 
   });
   return (
     <>
-      <TextLink to={back}>{role === 'teacher' ? 'Về hồ sơ học viên' : 'Về bài tập'}</TextLink>
+      <TextLink direction="back" to={back}>
+        {role === 'teacher' ? 'Về hồ sơ học viên' : 'Về bài tập'}
+      </TextLink>
       {result.state !== 'ready' ? (
         <LoadState {...(result.state === 'error' && { message: result.message, retry: reload })} />
       ) : (

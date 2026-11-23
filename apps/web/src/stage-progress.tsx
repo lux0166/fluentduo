@@ -438,7 +438,7 @@ function StageForm({
             disabled={action.busy}
             onClick={() => close(obsolete)}
           >
-            Về lộ trình
+            Hủy
           </button>
           <button
             className="button primary"

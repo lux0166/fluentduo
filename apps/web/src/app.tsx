@@ -108,13 +108,22 @@ function Workspace({
         <>
           <p className="account-title">{user.display_name}</p>
           {role === 'student' && (
-            <Link
-              className="button secondary"
-              to="/student/ho-so"
-              onClick={(event) => event.currentTarget.closest('details')?.removeAttribute('open')}
-            >
-              Thông tin học viên
-            </Link>
+            <>
+              <Link
+                className="button secondary"
+                to="/student/ho-so"
+                onClick={(event) => event.currentTarget.closest('details')?.removeAttribute('open')}
+              >
+                Thông tin học viên
+              </Link>
+              <Link
+                className="button secondary"
+                to="/student/hoc-phi"
+                onClick={(event) => event.currentTarget.closest('details')?.removeAttribute('open')}
+              >
+                Học phí &amp; hoàn buổi
+              </Link>
+            </>
           )}
           {role !== 'student' && (
             <Link
@@ -275,6 +284,23 @@ export function App() {
     navigate('/dang-nhap', { replace: true });
   }
 
+  const isProtectedPath = /^\/(student|teacher|admin|doi-mat-khau)(?:\/|$)/.test(pathname);
+  if (!user && pathname !== '/dang-nhap' && !isProtectedPath)
+    return (
+      <main className="standalone panel">
+        <Brand />
+        <h1>Không tìm thấy trang</h1>
+        <Empty>Đường dẫn bạn truy cập không tồn tại hoặc đã thay đổi.</Empty>
+        <div className="form-actions">
+          <Link className="button secondary" to="/">
+            Về trang giới thiệu
+          </Link>
+          <Link className="button primary" to="/dang-nhap">
+            Đăng nhập
+          </Link>
+        </div>
+      </main>
+    );
   if (!user && pathname !== '/dang-nhap') return <Navigate to="/dang-nhap" replace />;
   if (!user || user.must_change_password)
     return (

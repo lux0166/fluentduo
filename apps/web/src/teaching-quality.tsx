@@ -159,7 +159,16 @@ export function TeachingQuality({ user }: { user: User }) {
                   </Field>
                 ))
               ) : (
-                <Field id="quality-month" label="Tháng (UTC)" error={errors.month}>
+                <Field
+                  id="quality-month"
+                  label="Tháng (UTC)"
+                  help={
+                    /^\d{4}-\d{2}$/.test(values.month)
+                      ? `Đang chọn: Tháng ${values.month.slice(5, 7)}/${values.month.slice(0, 4)} (UTC)`
+                      : undefined
+                  }
+                  error={errors.month}
+                >
                   <input
                     id="quality-month"
                     type="month"

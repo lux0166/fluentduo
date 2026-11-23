@@ -506,7 +506,7 @@ test('a learner books a non-mentor once and the booked interval remains protecte
         exact: true,
       }),
     ).toBeVisible();
-    await edit.getByRole('button', { name: 'Về giờ rảnh', exact: true }).click();
+    await edit.getByRole('button', { name: 'Hủy', exact: true }).click();
     await page.goto('/teacher');
     if (weekStart(day()) !== weekStart())
       await page.getByRole('button', { name: 'Tuần sau', exact: true }).click();

@@ -286,7 +286,7 @@ function CompletionFields({
         )}
         <div className="form-actions">
           <button type="button" className="button secondary" disabled={action.busy} onClick={close}>
-            Về buổi học
+            Hủy
           </button>
           <button className="button primary" disabled={action.busy || conflict}>
             {action.busy ? 'Đang xác nhận…' : pending ? 'Thử lại xác nhận' : 'Xác nhận buổi học'}

@@ -147,7 +147,7 @@ export function LandingNavigation() {
           ))}
           <Link to="/tro-thanh-giao-vien" onClick={close}>
             Trở thành giáo viên
-            <IconArrowDownRight size={24} aria-hidden="true" />
+            <IconArrowRight size={24} aria-hidden="true" />
           </Link>
         </nav>
         <LoginLink />

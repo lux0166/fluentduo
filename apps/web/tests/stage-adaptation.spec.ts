@@ -278,7 +278,7 @@ test('retiring a plan while a status form is open preserves its reason and block
     'Giữ lại lý do để kiểm tra khi đổi phiên bản.',
   );
   await expect(form.getByRole('button', { name: 'Lưu trạng thái', exact: true })).toBeDisabled();
-  await form.getByRole('button', { name: 'Về lộ trình', exact: true }).click();
+  await form.getByRole('button', { name: 'Hủy', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Mục tiêu mới.', exact: true })).toBeVisible();
 });
 
@@ -568,7 +568,7 @@ test('all goals completed during the POST produce no draft and the current plan 
       .json()
       .then((page: { items: Plan[] }) => page.items),
   ).toHaveLength(1);
-  await form.getByRole('button', { name: 'Về lộ trình', exact: true }).click();
+  await form.getByRole('button', { name: 'Hủy', exact: true }).click();
   await expect(
     page.getByRole('progressbar', { name: 'Tỷ lệ hoàn thành mục tiêu', exact: true }),
   ).toHaveAttribute('value', '100');
@@ -663,9 +663,7 @@ test('stage states and both dialogs reflow at all five widths with visible keybo
       await page.keyboard.press('Tab');
       await expect(adaptation.getByLabel('Lý do gia hạn', { exact: true })).toBeFocused();
       await page.keyboard.press('Tab');
-      await expect(
-        adaptation.getByRole('button', { name: 'Về lộ trình', exact: true }),
-      ).toBeFocused();
+      await expect(adaptation.getByRole('button', { name: 'Hủy', exact: true })).toBeFocused();
       await page.keyboard.press('Tab');
       const submit = adaptation.getByRole('button', { name: 'Tạo bản nháp gia hạn', exact: true });
       await expect(submit).toBeFocused();

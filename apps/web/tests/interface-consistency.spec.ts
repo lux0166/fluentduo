@@ -32,7 +32,7 @@ async function textContrast(target: Locator, property: 'color' | 'borderTopColor
   }, property);
 }
 
-for (const width of [1440, 1024, 768, 390, 360, 320])
+for (const width of [1440, 1280, 1024, 850, 768, 390, 360, 320])
   test(`shared forms, shell and role menus remain readable at ${width}px`, async ({
     page,
     browser,
@@ -88,6 +88,13 @@ for (const width of [1440, 1024, 768, 390, 360, 320])
           expect(box && box.height >= 44 && box.width >= 44).toBe(true);
           await expect(link).toBeInViewport();
           expect(await textContrast(link)).toBeGreaterThanOrEqual(4.5);
+        }
+        const bellBox = await actor.locator('.notification-link').boundingBox();
+        const accountBox = await actor.locator('.account summary').boundingBox();
+        expect(bellBox && accountBox).toBeTruthy();
+        if (bellBox && accountBox) {
+          expect(Math.abs(bellBox.y - accountBox.y)).toBeLessThan(12);
+          expect(accountBox.x + accountBox.width).toBeLessThanOrEqual(width + 1);
         }
         await actor.screenshot({ path: resolve(folder, role + '-' + width + '.png') });
         await actor.locator('.account summary').click();
@@ -147,7 +154,7 @@ test('keyboard opens a dialog immediately, navigates fields and restores its tri
   ).toBe(0);
   const folder = resolve(import.meta.dirname, '../../../.data/phase12-visual');
   await mkdir(folder, { recursive: true });
-  for (const width of [1440, 1024, 768, 390, 360, 320]) {
+  for (const width of [1440, 1280, 1024, 850, 768, 390, 360, 320]) {
     await page.setViewportSize({ width, height: width >= 768 ? 1024 : 844 });
     const submit = dialog.getByRole('button', { name: 'Tạo khóa học', exact: true });
     await submit.focus();

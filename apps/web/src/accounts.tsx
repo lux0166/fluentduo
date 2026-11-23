@@ -328,6 +328,7 @@ export function Accounts(props: AccountsProps) {
                         </span>
                         <button
                           id={'account-row-' + row.id}
+                          type="button"
                           className="text-link"
                           onClick={() => choose(row.id)}
                         >

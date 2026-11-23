@@ -10,6 +10,7 @@ import {
 } from 'react';
 import type { FocusEvent, InputHTMLAttributes, ReactNode } from 'react';
 import {
+  IconArrowLeft,
   IconArrowRight,
   IconCalendar,
   IconCheck,
@@ -584,11 +585,20 @@ export function WeekControls({
   );
 }
 
-export function TextLink({ to, children }: { to: string; children: ReactNode }) {
+export function TextLink({
+  to,
+  direction = 'forward',
+  children,
+}: {
+  to: string;
+  direction?: 'forward' | 'back';
+  children: ReactNode;
+}) {
   return (
     <Link className="text-link" to={to}>
+      {direction === 'back' && <IconArrowLeft size={18} aria-hidden="true" />}
       {children}
-      <IconArrowRight size={18} aria-hidden="true" />
+      {direction === 'forward' && <IconArrowRight size={18} aria-hidden="true" />}
     </Link>
   );
 }

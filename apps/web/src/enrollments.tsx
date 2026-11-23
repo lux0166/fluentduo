@@ -1,11 +1,17 @@
 import { useSearchParams } from 'react-router';
 import { useState } from 'react';
 import type { ReactNode } from 'react';
-import { collectPages, useLoad } from './api';
+import { collectPages, mapConcurrent, readStudentProfile, useLoad } from './api';
 import type { Enrollment, Output } from './api';
 import { Empty, Field, Heading, LoadState } from './ui';
 
 export type Teacher = Output<'/api/v1/teachers'>['items'][number];
+
+const enrollmentStatusLabels: Record<Enrollment['status'], string> = {
+  active: 'Đang học',
+  paused: 'Tạm dừng',
+  closed: 'Đã kết thúc',
+};
 
 export function loadTeachers(signal: AbortSignal) {
   return collectPages<Teacher>('/teachers', {}, signal);
@@ -22,9 +28,26 @@ export function EnrollmentArea({
 }) {
   const [params, setParams] = useSearchParams();
   const [updates, setUpdates] = useState<{ scope: string; rows: Record<string, Enrollment> }>();
-  const enrollments = useLoad(scope, (signal) =>
-    collectPages<Enrollment>('/enrollments', {}, signal),
-  );
+  const includeStudentNames = scope.startsWith('admin:') || scope.startsWith('teacher:');
+  const enrollments = useLoad(scope, async (signal) => {
+    const items = await collectPages<Enrollment>('/enrollments', {}, signal);
+    if (!includeStudentNames || items.length <= 1) {
+      return { items, studentNames: new Map<string, string>() };
+    }
+    const ids = [...new Set(items.map((item) => item.student_id))];
+    const entries = await mapConcurrent(ids, 4, async (id) => {
+      try {
+        const profile = await readStudentProfile(id, signal);
+        return [id, profile.display_name] as const;
+      } catch {
+        return [id, ''] as const;
+      }
+    });
+    return {
+      items,
+      studentNames: new Map(entries.filter(([, name]) => Boolean(name))),
+    };
+  });
   if (enrollments.result.state === 'loading')
     return (
       <>
@@ -40,7 +63,8 @@ export function EnrollmentArea({
       </>
     );
 
-  const items = enrollments.result.data.map((row) => {
+  const studentNames = enrollments.result.data.studentNames;
+  const items = enrollments.result.data.items.map((row) => {
     const saved = updates?.scope === scope ? updates.rows[row.id] : undefined;
     return saved && saved.version >= row.version ? saved : row;
   });
@@ -77,11 +101,18 @@ export function EnrollmentArea({
                   Chọn hồ sơ học
                 </option>
               )}
-              {items.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.course_title_snapshot}
-                </option>
-              ))}
+              {items.map((item) => {
+                const studentName = studentNames.get(item.student_id);
+                const statusSuffix =
+                  item.status !== 'active' ? ' (' + enrollmentStatusLabels[item.status] + ')' : '';
+                return (
+                  <option key={item.id} value={item.id}>
+                    {(studentName ? studentName + ' · ' : '') +
+                      item.course_title_snapshot +
+                      statusSuffix}
+                  </option>
+                );
+              })}
             </select>
           </Field>
         </div>

@@ -597,7 +597,7 @@ test('teacher editor and student results reflow at five widths with keyboard and
     await learner.context().clearCookies();
     await learner.reload();
     await expect(learner).toHaveURL(/\/dang-nhap$/);
-    await page.getByRole('button', { name: 'Về danh sách đánh giá', exact: true }).click();
+    await page.getByRole('button', { name: 'Hủy', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Thêm đánh giá', exact: true })).toBeFocused();
   } finally {
     await context.close();

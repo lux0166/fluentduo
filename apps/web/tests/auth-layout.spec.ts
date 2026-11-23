@@ -189,3 +189,30 @@ test('session bootstrap failure renders an error notice with retry and recovers 
   await expect(page.getByLabel('Email', { exact: true })).toBeVisible();
   expect(calls).toBe(2);
 });
+
+test('unknown public routes render a real 404 page and empty login shows inline Vietnamese errors', async ({
+  page,
+}) => {
+  let loginPosts = 0;
+  await page.route('**/api/v1/auth/**', async (route) => {
+    const req = route.request();
+    const path = new URL(req.url()).pathname;
+    if (path.endsWith('/sessions') && req.method() === 'POST') loginPosts += 1;
+    await route.fulfill({ status: 401, json: { code: 'UNAUTHENTICATED' } });
+  });
+  await page.goto('/khong-ton-tai-404');
+  await expect(page.getByRole('heading', { level: 1, name: 'Không tìm thấy trang' })).toBeVisible();
+  await expect(page).toHaveURL(/\/khong-ton-tai-404$/);
+
+  await page.goto('/dang-nhap');
+  await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
+  await expect(page.getByRole('alert')).toHaveCount(2);
+  await expect(page.getByText('Hãy nhập email.', { exact: true })).toBeVisible();
+  await expect(page.getByText('Hãy nhập mật khẩu.', { exact: true })).toBeVisible();
+  await page.getByLabel('Email', { exact: true }).fill('khong-hop-le');
+  await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
+  await expect(
+    page.getByText('Nhập email đúng định dạng, ví dụ ten@example.com.', { exact: true }),
+  ).toBeVisible();
+  expect(loginPosts).toBe(0);
+});
