@@ -144,3 +144,72 @@ test('writing feedback on a clean single-sentence essay does not emit an "In add
   );
   assert.ok(result.errors.length >= 1);
 });
+
+test('writing feedback catches subject-verb mismatches and redundant prepositions before fallback', () => {
+  const result = buildFixtureWritingAttemptFeedback({
+    essayText:
+      'Yesterday I go to office and meet many client. We was discuss about new project schedule.',
+    writingTaskType: 'general_writing',
+    rubric: GENERAL_RUBRIC,
+    criteria: WRITING_CRITERIA,
+    previousScore: null,
+    usage: { input_tokens: 45, output_tokens: 70, latency_ms: 1 },
+  });
+
+  assert.ok(
+    !result.errors.some((err) => err.correction.startsWith('In addition,')),
+    `Did not expect "In addition," fallback on ungrammatical sentence: ${JSON.stringify(result.errors)}`,
+  );
+  assert.ok(
+    result.errors.some(
+      (err) =>
+        err.category === 'grammar' &&
+        err.quote === 'We was discuss' &&
+        err.correction === 'We were discussing',
+    ),
+    `Expected "We was discuss" -> "We were discussing", got: ${JSON.stringify(result.errors)}`,
+  );
+  assert.ok(
+    result.errors.some(
+      (err) =>
+        err.category === 'grammar' && err.quote === 'discuss about' && err.correction === 'discuss',
+    ),
+    `Expected "discuss about" -> "discuss", got: ${JSON.stringify(result.errors)}`,
+  );
+});
+
+test('writing feedback handles he/she/it were outside subjunctive clauses and return back', () => {
+  const indicative = buildFixtureWritingAttemptFeedback({
+    essayText:
+      'He were late to the kickoff meeting. Please return back to the main office before noon.',
+    writingTaskType: 'general_writing',
+    rubric: GENERAL_RUBRIC,
+    criteria: WRITING_CRITERIA,
+    previousScore: null,
+    usage: { input_tokens: 40, output_tokens: 60, latency_ms: 1 },
+  });
+  assert.ok(
+    indicative.errors.some(
+      (err) => err.category === 'grammar' && err.quote === 'He were' && err.correction === 'He was',
+    ),
+  );
+  assert.ok(
+    indicative.errors.some(
+      (err) =>
+        err.category === 'grammar' && err.quote === 'return back' && err.correction === 'return',
+    ),
+  );
+
+  const subjunctive = buildFixtureWritingAttemptFeedback({
+    essayText: 'If he were available next Monday, we would finalize the roadmap earlier.',
+    writingTaskType: 'general_writing',
+    rubric: GENERAL_RUBRIC,
+    criteria: WRITING_CRITERIA,
+    previousScore: null,
+    usage: { input_tokens: 35, output_tokens: 55, latency_ms: 1 },
+  });
+  assert.ok(
+    !subjunctive.errors.some((err) => err.correction === 'he was' || err.quote === 'he were'),
+    `Did not expect subjunctive clause to be flagged as indicative error: ${JSON.stringify(subjunctive.errors)}`,
+  );
+});

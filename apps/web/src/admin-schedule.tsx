@@ -15,6 +15,7 @@ import { EnrollmentArea } from './enrollments';
 import { historyRange } from './history-data';
 import { LessonBooking } from './lesson-booking';
 import { MeetingForm } from './lesson-meeting';
+import { preserveLessonFlags } from './lesson-notes';
 import { StaffLessonScheduleActions } from './staff-lesson-schedule';
 import { TeacherAvailability } from './teacher-availability';
 import {
@@ -342,7 +343,7 @@ function AdminLessonDetail({ id, actor }: { id: string; actor: User }) {
         lesson={lesson}
         role="admin"
         actorId={actor.id}
-        onChanged={setUpdated}
+        onChanged={(next) => setUpdated(preserveLessonFlags(lesson, next))}
         refresh={refreshLesson}
         disabled={refresh.busy || Boolean(refresh.error)}
       />
@@ -354,7 +355,12 @@ function AdminLessonDetail({ id, actor }: { id: string; actor: User }) {
             refreshLesson();
           }}
           saved={(row, confirmation) => {
-            setUpdated({ ...row, ...(lesson.actions && { actions: lesson.actions }) });
+            setUpdated(
+              preserveLessonFlags(lesson, {
+                ...row,
+                ...(lesson.actions && { actions: lesson.actions }),
+              }),
+            );
             setMeeting(false);
             setMessage(confirmation);
             refreshLesson();

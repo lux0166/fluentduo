@@ -15,6 +15,8 @@ import {
 } from './ui';
 import './lesson-workbench.css';
 
+export { preserveLessonFlags } from './lesson-flags';
+
 export type LessonNote = Output<'/api/v1/lessons/{id}/notes'>;
 type NoteBody = Input<'/api/v1/lessons/{id}/notes', 'put'>;
 type ErrorItemValue = NonNullable<NoteBody['error_items']>[number];

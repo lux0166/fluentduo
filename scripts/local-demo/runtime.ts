@@ -343,7 +343,7 @@ export async function startRun(run: Manifest, extraEnv: NodeJS.ProcessEnv = {}) 
     );
     const caFile = resolve(directory, 'caddy/pki/authorities/local/root.crt');
     let ready = false;
-    for (let attempt = 0; attempt < 150; attempt++) {
+    for (let attempt = 0; attempt < 300; attempt++) {
       if (
         closing ||
         children.some((item) => item.child.exitCode !== null || item.child.signalCode !== null)

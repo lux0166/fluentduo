@@ -14,7 +14,7 @@ import { AssignForm } from './learning';
 import { LessonAgendaPanel, PreCompletionGoalPrompt } from './lesson-agenda';
 import { MeetingForm } from './lesson-meeting';
 import { CompletionForm } from './lesson-completion';
-import { LessonNotes } from './lesson-notes';
+import { LessonNotes, preserveLessonFlags } from './lesson-notes';
 import { ActivityGoals } from './activity-goals';
 import { TeachingContext } from './teaching-context';
 import { StaffLessonScheduleActions } from './staff-lesson-schedule';
@@ -181,7 +181,7 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
           role="teacher"
           actorId={user.id}
           disabled={refresh.busy || Boolean(refresh.error)}
-          onChanged={setUpdated}
+          onChanged={(next) => setUpdated(preserveLessonFlags(lesson, next))}
           refresh={refreshLesson}
         />
       )}
@@ -295,7 +295,12 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
           }}
           saved={(row, confirmation) => {
             returnFocus.current = 'lesson-meeting-edit';
-            setUpdated({ ...row, ...(lesson.actions && { actions: lesson.actions }) });
+            setUpdated(
+              preserveLessonFlags(lesson, {
+                ...row,
+                ...(lesson.actions && { actions: lesson.actions }),
+              }),
+            );
             setMessage(confirmation);
             setMeeting(false);
             refreshLesson();
@@ -313,7 +318,8 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
           }}
           saved={(row) => {
             returnFocus.current = 'lesson-complete';
-            setUpdated(row);
+            setNotesSaved(true);
+            setUpdated(preserveLessonFlags(lesson, row, { has_notes: true }));
             setMessage('Đã xác nhận buổi học. Số buổi đã được cập nhật.');
             setCompleting(false);
           }}

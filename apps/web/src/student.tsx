@@ -38,7 +38,7 @@ import { skillNames } from './assessment-data';
 import { CompetencyProfile } from './competency-profile';
 import { ActivityGoals } from './activity-goals';
 import { LessonAgendaPanel } from './lesson-agenda';
-import { LessonNotes } from './lesson-notes';
+import { LessonNotes, preserveLessonFlags } from './lesson-notes';
 import { LessonFeedback } from './lesson-feedback';
 import type { User } from './api';
 import { StageProgress } from './stage-progress';
@@ -707,10 +707,13 @@ function StudentLessonDetail({ id, user }: { id: string; user: User }) {
                     accept_late_charge: late,
                   };
                   setUpdated(
-                    await action.send<Lesson>(
-                      '/lessons/' + encodeURIComponent(id) + '/cancellations',
-                      { method: 'POST', body },
-                      true,
+                    preserveLessonFlags(
+                      lesson,
+                      await action.send<Lesson>(
+                        '/lessons/' + encodeURIComponent(id) + '/cancellations',
+                        { method: 'POST', body },
+                        true,
+                      ),
                     ),
                   );
                   setConfirmation('Đã hủy buổi học.');

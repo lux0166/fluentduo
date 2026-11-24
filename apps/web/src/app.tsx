@@ -1,4 +1,4 @@
-import { Component, lazy, Suspense, useEffect, useEffectEvent, useState } from 'react';
+import { Component, lazy, Suspense, useEffect, useEffectEvent, useRef, useState } from 'react';
 import type { ComponentType, ReactNode } from 'react';
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router';
 import { ApiError, clearSessionToken, request, sessionGateState, useAction, useLoad } from './api';
@@ -289,8 +289,12 @@ export function App() {
   const [session, setSession] = useState<User | null>();
   const [expired, setExpired] = useState(false);
   const [authNotice, setAuthNotice] = useState('');
+  const skipReturnToRef = useRef(false);
   const navigate = useNavigate();
   const { pathname, search, hash, state } = useLocation();
+  useEffect(() => {
+    if (pathname === '/dang-nhap' || session) skipReturnToRef.current = false;
+  }, [pathname, session]);
   const authRoute = pathname === '/dang-nhap' || pathname === '/doi-mat-khau';
   const returnTo: unknown = authRoute ? state?.returnTo : pathname + search + hash;
   const isLanding = pathname === '/' || pathname === '/index.html';
@@ -359,9 +363,10 @@ export function App() {
   async function logout() {
     await request<void>('/auth/sessions/current', { method: 'DELETE' });
     clearSessionToken();
+    skipReturnToRef.current = true;
     setSession(null);
     setAuthNotice('');
-    navigate('/dang-nhap', { replace: true });
+    navigate('/dang-nhap', { replace: true, state: null });
   }
 
   const isProtectedPath = /^\/(student|teacher|admin|doi-mat-khau)(?:\/|$)/.test(pathname);
@@ -382,7 +387,9 @@ export function App() {
       </main>
     );
   if (!user && pathname !== '/dang-nhap')
-    return <Navigate to="/dang-nhap" replace state={{ returnTo }} />;
+    return (
+      <Navigate to="/dang-nhap" replace state={skipReturnToRef.current ? null : { returnTo }} />
+    );
   const voluntaryPasswordChange = Boolean(
     user && !user.must_change_password && pathname === '/doi-mat-khau',
   );
@@ -428,6 +435,7 @@ export function App() {
       }}
       revoked={(reason) => {
         clearSessionToken();
+        skipReturnToRef.current = true;
         setSession(null);
         setExpired(false);
         setAuthNotice(
@@ -435,7 +443,7 @@ export function App() {
             ? 'Đã khóa tài khoản đang dùng. Cần một quản trị khác mở lại tài khoản để đăng nhập.'
             : 'Đã đặt lại mật khẩu. Hãy đăng nhập bằng mật khẩu tạm vừa nhập.',
         );
-        navigate('/dang-nhap', { replace: true });
+        navigate('/dang-nhap', { replace: true, state: null });
       }}
     />
   );

@@ -490,3 +490,490 @@ test('unread badge reconciles after an uncertain read and links admins to the le
   await expect(page.getByText('Đã đọc', { exact: true })).toBeVisible();
   await expect(bell).not.toHaveAttribute('aria-describedby');
 });
+
+test('lesson mutations preserve false has_notes/has_feedback flags without calling notes or feedback', async ({
+  page,
+}) => {
+  const start = new Date(Date.now() + 48 * 3_600_000).toISOString();
+  const end = new Date(Date.now() + 49 * 3_600_000).toISOString();
+  const latest = new Date(Date.now() + 30 * 86_400_000).toISOString();
+  const baseLesson = {
+    id: id(60),
+    enrollment_id: enrollment.id,
+    student_id: account.id,
+    teacher_id: enrollment.mentor_id,
+    availability_id: id(61),
+    lesson_kind: 'regular',
+    status: 'scheduled',
+    starts_at: start,
+    ends_at: end,
+    meeting_url: null as string | null,
+    reschedule_count: 0,
+    rescheduled_from_id: null,
+    ended_at: null,
+    cancellation_policy: null as string | null,
+    version: 1,
+    created_at: time,
+    has_notes: false,
+    has_feedback: false,
+    actions: {
+      cancellation: 'release',
+      can_reschedule: true,
+      reschedule_block: null,
+      reschedule_limit: 2,
+      reschedule_notice_hours: 12,
+      reschedule_teacher_id: null,
+      can_edit_meeting: false,
+      reason_max_length: 500,
+      earliest_slot: start,
+      latest_slot: latest,
+    },
+  };
+  let notesGets = 0;
+  let feedbackGets = 0;
+
+  await mockApi(page, 'student', (route, _url, path) => {
+    if (path === '/notifications') return route.fulfill({ json: { ...empty, unread_count: 0 } });
+    if (path === '/teachers') {
+      return route.fulfill({
+        json: {
+          ...empty,
+          items: [
+            {
+              id: enrollment.mentor_id,
+              display_name: 'Cô Lan',
+              bio: null,
+              timezone: 'Asia/Ho_Chi_Minh',
+            },
+          ],
+        },
+      });
+    }
+    if (path === '/enrollments/' + enrollment.id + '/credit-ledger') {
+      return route.fulfill({
+        json: { ...empty, totals: { available: 4, reserved: 2, consumed: 0 } },
+      });
+    }
+    if (path === '/lessons/' + baseLesson.id && route.request().method() === 'GET') {
+      return route.fulfill({ json: baseLesson });
+    }
+    if (path === '/lessons/' + baseLesson.id + '/agenda') {
+      return route.fulfill({
+        json: {
+          version: 0,
+          focus_prompt: '',
+          warmup_tasks: '',
+          student_questions: '',
+          can_edit_focus: false,
+          can_edit_questions: false,
+          updated_at: null,
+        },
+      });
+    }
+    if (path === '/lessons/' + baseLesson.id + '/learning-goals') {
+      return route.fulfill({
+        json: { version: 0, items: [], available_items: [], can_edit: false },
+      });
+    }
+    if (path === '/lessons/' + baseLesson.id + '/notes') {
+      notesGets += 1;
+      return route.fulfill({ status: 404, json: { code: 'NOT_FOUND' } });
+    }
+    if (path === '/lessons/' + baseLesson.id + '/feedback') {
+      feedbackGets += 1;
+      return route.fulfill({ status: 404, json: { code: 'NOT_FOUND' } });
+    }
+    if (path === '/lessons/' + baseLesson.id + '/cancellations') {
+      // Raw mutation responses intentionally omit has_notes / has_feedback.
+      return route.fulfill({
+        json: {
+          id: baseLesson.id,
+          enrollment_id: baseLesson.enrollment_id,
+          student_id: baseLesson.student_id,
+          teacher_id: baseLesson.teacher_id,
+          availability_id: baseLesson.availability_id,
+          lesson_kind: baseLesson.lesson_kind,
+          starts_at: baseLesson.starts_at,
+          ends_at: baseLesson.ends_at,
+          meeting_url: baseLesson.meeting_url,
+          reschedule_count: baseLesson.reschedule_count,
+          rescheduled_from_id: baseLesson.rescheduled_from_id,
+          ended_at: baseLesson.ended_at,
+          created_at: baseLesson.created_at,
+          status: 'cancelled',
+          cancellation_policy: 'refundable',
+          version: 2,
+          credits: { available: 5, reserved: 1, consumed: 0 },
+        },
+      });
+    }
+  });
+
+  await page.goto('/student/lich-hoc/' + baseLesson.id + '?ho-so=' + enrollment.id);
+  await page.getByRole('button', { name: 'Hủy buổi học' }).click();
+  await page.getByRole('dialog').getByLabel('Lý do hủy').fill('Bận lịch đột xuất');
+  await page.getByRole('dialog').getByRole('button', { name: 'Hủy buổi học' }).click();
+  await expect(page.getByText('Đã hủy buổi học.')).toBeVisible();
+  await expect(page.getByText('Giáo viên chưa ghi nhận xét cho buổi học này.')).toBeVisible();
+  expect(notesGets).toBe(0);
+  expect(feedbackGets).toBe(0);
+
+  let teacherNotesGets = 0;
+  let teacherLesson = {
+    ...baseLesson,
+    id: id(62),
+    student_id: id(63),
+    teacher_id: account.id,
+    has_feedback: undefined,
+    actions: {
+      ...baseLesson.actions,
+      can_edit_meeting: true,
+      can_reschedule: false,
+      cancellation: null,
+    },
+  };
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+  await mockApi(page, 'teacher', (route, _url, path) => {
+    if (path === '/notifications') return route.fulfill({ json: { ...empty, unread_count: 0 } });
+    if (path === '/students/' + teacherLesson.student_id) {
+      return route.fulfill({
+        json: { ...account, id: teacherLesson.student_id, display_name: 'Minh' },
+      });
+    }
+    if (path === '/lessons/' + teacherLesson.id && route.request().method() === 'GET') {
+      return route.fulfill({ json: teacherLesson });
+    }
+    if (path === '/lessons/' + teacherLesson.id + '/agenda') {
+      return route.fulfill({
+        json: {
+          version: 0,
+          focus_prompt: '',
+          warmup_tasks: '',
+          student_questions: '',
+          can_edit_focus: true,
+          can_edit_questions: false,
+          updated_at: null,
+        },
+      });
+    }
+    if (path === '/lessons/' + teacherLesson.id + '/learning-goals') {
+      return route.fulfill({
+        json: { version: 0, items: [], available_items: [], can_edit: true },
+      });
+    }
+    if (path === '/enrollments/' + enrollment.id + '/teaching-context') {
+      return route.fulfill({ status: 404, json: { code: 'NOT_FOUND' } });
+    }
+    if (path === '/lessons/' + teacherLesson.id + '/notes') {
+      teacherNotesGets += 1;
+      return route.fulfill({ status: 404, json: { code: 'NOT_FOUND' } });
+    }
+    if (
+      path === '/lessons/' + teacherLesson.id + '/meeting-link' &&
+      route.request().method() === 'PATCH'
+    ) {
+      const body = route.request().postDataJSON() as { meeting_url: string };
+      teacherLesson = { ...teacherLesson, meeting_url: body.meeting_url, version: 2 };
+      return route.fulfill({
+        json: {
+          id: teacherLesson.id,
+          enrollment_id: teacherLesson.enrollment_id,
+          student_id: teacherLesson.student_id,
+          teacher_id: teacherLesson.teacher_id,
+          availability_id: teacherLesson.availability_id,
+          lesson_kind: teacherLesson.lesson_kind,
+          starts_at: teacherLesson.starts_at,
+          ends_at: teacherLesson.ends_at,
+          reschedule_count: teacherLesson.reschedule_count,
+          rescheduled_from_id: teacherLesson.rescheduled_from_id,
+          ended_at: teacherLesson.ended_at,
+          cancellation_policy: teacherLesson.cancellation_policy,
+          created_at: teacherLesson.created_at,
+          status: teacherLesson.status,
+          meeting_url: teacherLesson.meeting_url,
+          version: teacherLesson.version,
+        },
+      });
+    }
+  });
+
+  await page.goto('/teacher/buoi-hoc/' + teacherLesson.id);
+  await page.getByRole('button', { name: 'Thêm liên kết học' }).click();
+  await page.getByLabel('Liên kết phòng học').fill('https://meet.google.com/abc-defg-hij');
+  await page.getByRole('button', { name: 'Lưu liên kết' }).click();
+  await expect(page.getByText('Đã lưu liên kết học.')).toBeVisible();
+  expect(teacherNotesGets).toBe(0);
+});
+
+test('writing practice updates pending grading notice cleanly when polling succeeds', async ({
+  page,
+}) => {
+  const sessionId = id(70);
+  const attemptId = id(71);
+  let attemptDone = false;
+  let queuedPosted = false;
+  const writingRubric = {
+    version: 'general-comm-v1',
+    title: 'Giao tiếp thực tế',
+    scale_min: 0,
+    scale_max: 100,
+    unit_label: 'điểm',
+  };
+  const baseSession = {
+    id: sessionId,
+    enrollment_id: enrollment.id,
+    skill: 'writing',
+    mode: 'skill_practice',
+    difficulty_band: 'core',
+    writing_task_type: 'general_writing',
+    speaking_part_kind: null,
+    topic_title: 'Luyện viết email công việc',
+    status: 'ready',
+    resolved_rubric: writingRubric,
+    prompt_payload: {
+      skill: 'writing',
+      topic_title: 'Luyện viết email công việc',
+      difficulty_band: 'core',
+      writing_task_type: 'general_writing',
+      prompt_title: 'Weekly Team Sync Proposal',
+      prompt_text: 'Write a short response proposing a weekly communication improvement.',
+      chart_notes: null,
+      checklist_hints: ['Nêu rõ đề xuất chính.'],
+      target_word_range: { min: 10, max: 120 },
+    },
+    version: 1,
+    created_at: time,
+    attempts: [],
+  };
+  const queuedAttempt = {
+    id: attemptId,
+    attempt_number: 1,
+    status: 'queued',
+    submission_payload: {
+      essay_text: 'We should hold a short team check-in every Tuesday morning.',
+    },
+    ai_feedback_payload: null,
+    error_code: null,
+    created_at: time,
+    updated_at: time,
+  };
+  const succeededAttempt = {
+    ...queuedAttempt,
+    status: 'succeeded',
+    ai_feedback_payload: {
+      kind: 'writing_feedback',
+      rubric_version: 'general-comm-v1',
+      writing_task_type: 'general_writing',
+      overall_score: 85,
+      score_percent: 85,
+      unit_label: 'điểm',
+      scale_min: 0,
+      scale_max: 100,
+      criterion_scores: [
+        {
+          criterion_code: 'task_response',
+          title: 'Hoàn thành yêu cầu',
+          score: 85,
+          rationale: 'Rõ ý.',
+          evidence_quote: 'weekly check-in',
+        },
+      ],
+      strengths: ['Trình bày mạch lạc.'],
+      errors: [],
+      next_steps: ['Bổ sung ví dụ cụ thể.'],
+      overall_comment: 'Tốt.',
+      previous_score: null,
+      delta_from_previous: null,
+    },
+  };
+
+  await mockApi(page, 'student', (route, _url, path) => {
+    if (path === '/notifications') return route.fulfill({ json: { ...empty, unread_count: 0 } });
+    if (path.endsWith('/ai-consent'))
+      return route.fulfill({ json: { allowed: true, can_update: true, version: 1 } });
+    if (path.endsWith('/recommendations')) {
+      return route.fulfill({
+        json: {
+          audio_mode: 'browser_only',
+          ai_enabled: true,
+          ai_consent_allowed: true,
+          ai_consent_version: 1,
+          practice_access: 'full',
+          execution_mode: 'fixture',
+          resolved_rubric: writingRubric,
+          daily_limit: 10,
+          daily_used: 0,
+          due_review_count: 0,
+          recommendations: [],
+          weakest_skills: [],
+        },
+      });
+    }
+    if (path === '/ai-practice/sessions') {
+      return route.fulfill({ json: { ...empty, items: [baseSession] } });
+    }
+    if (path === '/ai-practice/sessions/' + sessionId) {
+      const current = attemptDone
+        ? { ...baseSession, status: 'in_progress', version: 3, attempts: [succeededAttempt] }
+        : { ...baseSession, status: 'in_progress', version: 2, attempts: [queuedAttempt] };
+      if (!attemptDone && queuedPosted) attemptDone = true;
+      return route.fulfill({ json: queuedPosted ? current : baseSession });
+    }
+    if (path === '/ai-practice/sessions/' + sessionId + '/attempts') {
+      queuedPosted = true;
+      return route.fulfill({
+        status: 201,
+        json: {
+          session: { ...baseSession, status: 'in_progress', version: 2, attempts: [queuedAttempt] },
+          attempt: queuedAttempt,
+        },
+      });
+    }
+    if (path.endsWith('/review-cards')) {
+      return route.fulfill({
+        json: {
+          items: [],
+          next_cursor: null,
+          summary: {
+            due_count: 0,
+            active_count: 0,
+            mastered_count: 0,
+            box_counts: { box_1: 0, box_2: 0, box_3: 0, box_4: 0, box_5: 0 },
+          },
+        },
+      });
+    }
+  });
+
+  await page.goto('/student/tu-luyen?ho-so=' + enrollment.id);
+  await page
+    .getByLabel('Bài viết của bạn')
+    .fill('We should hold a short team check-in every Tuesday morning.');
+  await page.getByRole('button', { name: 'Nộp bài Viết (lượt 1/3)' }).click();
+  await expect(page.getByText('Đã nhận phản hồi cho lượt 1/3.')).toBeVisible();
+  await expect(page.getByText(/Hệ thống đang chấm theo rubric/)).toHaveCount(0);
+  await expect(page.getByText(/AI đang chấm bài viết theo từng tiêu chí rubric/)).toHaveCount(0);
+});
+
+test('explicit logout does not leak previous user returnTo while deep links keep returnTo', async ({
+  page,
+}) => {
+  const teacherA = { ...account, id: id(80), display_name: 'Giáo viên Lan', roles: ['teacher'] };
+  const teacherB = { ...account, id: id(81), display_name: 'Giáo viên Nam', roles: ['teacher'] };
+  let activeActor: typeof teacherA | null = teacherA;
+
+  await page.route('**/api/v1/**', (route) => {
+    const path = new URL(route.request().url()).pathname.replace('/api/v1', '');
+    if (path === '/auth/me') {
+      return activeActor
+        ? route.fulfill({ json: activeActor })
+        : route.fulfill({ status: 401, json: { code: 'UNAUTHENTICATED' } });
+    }
+    if (path === '/auth/csrf') return route.fulfill({ json: { csrf_token: 'fixture' } });
+    if (path === '/auth/sessions/current' && route.request().method() === 'DELETE') {
+      activeActor = null;
+      return route.fulfill({ status: 204 });
+    }
+    if (path === '/auth/sessions' && route.request().method() === 'POST') {
+      activeActor = teacherB;
+      return route.fulfill({
+        status: 201,
+        json: { user: teacherB, csrf_token: 'fixture-session-csrf' },
+      });
+    }
+    if (path === '/notifications') return route.fulfill({ json: { ...empty, unread_count: 0 } });
+    if (path === '/lessons' || path === '/enrollments' || path === '/reassessment-checkpoints') {
+      return route.fulfill({ json: empty });
+    }
+    return route.fulfill({ json: empty });
+  });
+
+  await page.goto('/teacher/thong-bao');
+  await expect(page.getByRole('heading', { level: 1, name: 'Thông báo' })).toBeVisible();
+  await page.locator('details.account summary').click();
+  await page.getByRole('button', { name: 'Đăng xuất', exact: true }).click();
+  await expect(page).toHaveURL(/\/dang-nhap$/);
+
+  await page.getByLabel('Email', { exact: true }).fill('nam@example.invalid');
+  await page.getByLabel('Mật khẩu', { exact: true }).fill('ValidPassword123!');
+  await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
+  await expect(page).toHaveURL(/\/teacher$/);
+  await expect(page.locator('details.account')).toContainText('Giáo viên Nam');
+
+  await page.locator('details.account summary').click();
+  await page.getByRole('button', { name: 'Đăng xuất', exact: true }).click();
+  await expect(page).toHaveURL(/\/dang-nhap$/);
+
+  await page.goto('/teacher/thong-bao');
+  await expect(page).toHaveURL(/\/dang-nhap$/);
+  await page.getByLabel('Email', { exact: true }).fill('nam@example.invalid');
+  await page.getByLabel('Mật khẩu', { exact: true }).fill('ValidPassword123!');
+  await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
+  await expect(page).toHaveURL(/\/teacher\/thong-bao$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Thông báo' })).toBeVisible();
+});
+
+test('booking loads booking-options once cleanly without aborting or refetching across weeks', async ({
+  page,
+}) => {
+  const nowMs = Date.now();
+  const earliest = new Date(nowMs + 24 * 3_600_000).toISOString();
+  const latest = new Date(nowMs + 21 * 86_400_000).toISOString();
+  let bookingOptionsRequests = 0;
+  let bookingOptionsAborts = 0;
+
+  page.on('request', (req) => {
+    if (req.url().includes('/booking-options')) bookingOptionsRequests += 1;
+  });
+  page.on('requestfailed', (req) => {
+    if (req.url().includes('/booking-options')) bookingOptionsAborts += 1;
+  });
+
+  await mockApi(page, 'student', async (route, _url, path) => {
+    if (path === '/notifications') return route.fulfill({ json: { ...empty, unread_count: 0 } });
+    if (path === '/teachers') {
+      await new Promise((r) => setTimeout(r, 60));
+      return route.fulfill({
+        json: {
+          ...empty,
+          items: [
+            {
+              id: enrollment.mentor_id,
+              display_name: 'Cô Lan',
+              bio: 'IELTS Mentor',
+              timezone: 'Asia/Ho_Chi_Minh',
+            },
+          ],
+        },
+      });
+    }
+    if (path === '/enrollments/' + enrollment.id + '/booking-options') {
+      return route.fulfill({
+        json: {
+          credits: { available: 4, reserved: 2, consumed: 0 },
+          earliest_slot: earliest,
+          latest_slot: latest,
+          min_weeks: 2,
+          max_weeks: 4,
+          default_weeks: 4,
+          week_options: [2, 3, 4],
+          single_block: null,
+          series_block: null,
+          lesson_kind: 'regular',
+        },
+      });
+    }
+    if (path === '/lesson-slots') {
+      return route.fulfill({ json: [] });
+    }
+  });
+
+  await page.goto('/student/lich-hoc?ho-so=' + enrollment.id + '&dat=1');
+  await expect(page.getByRole('heading', { name: 'Đặt buổi học' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Tuần sau' })).toBeEnabled();
+  await page.getByRole('button', { name: 'Tuần sau' }).click();
+  await expect(page.getByRole('button', { name: 'Tuần trước' })).toBeEnabled();
+
+  expect(bookingOptionsRequests).toBe(1);
+  expect(bookingOptionsAborts).toBe(0);
+});
