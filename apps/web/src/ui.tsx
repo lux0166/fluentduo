@@ -148,6 +148,64 @@ function AccountMenu({ name, role, account }: { name: string; role: Role; accoun
   );
 }
 
+function NotificationLink({ role, pathname }: { role: Role; pathname: string }) {
+  const [hasUnread, setHasUnread] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    let controller: AbortController | undefined;
+
+    async function checkUnread() {
+      controller?.abort();
+      controller = new AbortController();
+      try {
+        const response = await fetch('/api/v1/notifications?limit=20', {
+          credentials: 'same-origin',
+          headers: { Accept: 'application/json' },
+          signal: controller.signal,
+        });
+        if (!response.ok || !active) return;
+        const data = (await response.json()) as { items?: Array<{ status?: string }> };
+        if (active && Array.isArray(data.items)) {
+          setHasUnread(data.items.some((item) => item.status === 'delivered'));
+        }
+      } catch {
+        // Silent background check: ignore network, abort, or unauthenticated failures.
+      }
+    }
+
+    void checkUnread();
+    const onUpdated = (event: Event) => {
+      if (
+        event instanceof CustomEvent &&
+        event.detail &&
+        typeof (event.detail as { hasUnread?: unknown }).hasUnread === 'boolean'
+      ) {
+        setHasUnread((event.detail as { hasUnread: boolean }).hasUnread);
+        return;
+      }
+      void checkUnread();
+    };
+    window.addEventListener('fluentduo:notifications-updated', onUpdated);
+    return () => {
+      active = false;
+      controller?.abort();
+      window.removeEventListener('fluentduo:notifications-updated', onUpdated);
+    };
+  }, [role, pathname]);
+
+  return (
+    <NavLink
+      className="icon-button notification-link"
+      to={'/' + role + '/thong-bao'}
+      aria-label="Thông báo"
+    >
+      <IconBell size={21} stroke={1.75} aria-hidden="true" />
+      {hasUnread && <span className="notification-unread-dot" aria-hidden="true" />}
+    </NavLink>
+  );
+}
+
 export function Shell({
   role,
   name,
@@ -199,13 +257,7 @@ export function Shell({
           })}
         </nav>
         <div className="shell-actions">
-          <NavLink
-            className="icon-button notification-link"
-            to={'/' + role + '/thong-bao'}
-            aria-label="Thông báo"
-          >
-            <IconBell size={21} stroke={1.75} aria-hidden="true" />
-          </NavLink>
+          <NotificationLink role={role} pathname={pathname} />
           <AccountMenu name={name} role={role} account={account} />
         </div>
       </header>

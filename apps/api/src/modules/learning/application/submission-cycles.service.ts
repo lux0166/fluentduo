@@ -9,6 +9,7 @@ import { Idempotency } from '../../../shared/idempotency/idempotency';
 import { AppError, checkVersion, required } from '../../../shared/errors/app-error';
 import { enrollmentFor } from '../../academics/academics.public';
 import { appendAudit } from '../../audit/audit.public';
+import { deliverNotification } from '../../notifications/notifications.public';
 import { AssignmentsRepository } from '../infrastructure/assignments.repository';
 import { SubmissionCyclesRepository } from '../infrastructure/submission-cycles.repository';
 import type { RevisionInput } from '../presentation/learning-cycles.contract';
@@ -134,7 +135,7 @@ export class SubmissionCyclesService {
       input,
       async (tx) => {
         const prior = required(await this.assignments.submissionById(tx, submissionId));
-        await this.assignment(tx, actor, prior.assignment_id, true);
+        const assignment = await this.assignment(tx, actor, prior.assignment_id, true);
         const current = required(await this.assignments.submission(tx, prior.assignment_id, true));
         checkVersion(current.version, input.version);
         if (!current.reviewed_at) throw new AppError(409, 'REVISION_REQUIRES_REVIEW');
@@ -162,6 +163,21 @@ export class SubmissionCyclesService {
           submissionId,
           {},
         );
+        const target = (
+          await tx.query<{ student_id: string }>('SELECT student_id FROM enrollments WHERE id=$1', [
+            assignment.enrollment_id,
+          ])
+        ).rows[0];
+        if (target) {
+          await deliverNotification(tx, {
+            userId: target.student_id,
+            lessonId: assignment.lesson_id ?? null,
+            dedupeKey: `revision:${id}:requested:${target.student_id}`,
+            title: 'Giáo viên yêu cầu sửa bài tập',
+            body: 'Giáo viên đã yêu cầu bạn chỉnh sửa và nộp lại bài tập. Hãy xem hướng dẫn chi tiết.',
+            now,
+          });
+        }
         return { status: 201, body: required(await this.cycles.revision(tx, id, now)) };
       },
       async (tx) => {

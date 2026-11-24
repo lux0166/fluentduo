@@ -7,6 +7,7 @@ import { Pagination } from '../../shared/database/pagination';
 import { AppError, checkVersion, required } from '../../shared/errors/app-error';
 import { appendAudit } from '../audit/audit.public';
 import { createRoleProfiles } from '../academics/academics.public';
+import { deliverAdminNotification } from '../notifications/notifications.public';
 import { PasswordHasher } from '../identity/application/password-hasher';
 import { UserRepository } from '../identity/infrastructure/user.repository';
 import type {
@@ -50,7 +51,7 @@ export class AdmissionsService {
           if (existing.request_hash !== hash) throw new AppError(409, 'IDEMPOTENCY_KEY_REUSED');
           return { receipt_code: existing.id, status: existing.status };
         }
-        await tx.query(
+        const inserted = await tx.query(
           `INSERT INTO admission_requests
           (id,kind,display_name,email,motivation,availability,specialties,experience_years,profile_url,request_key,request_hash)
           VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT(request_key) DO NOTHING`,
@@ -77,6 +78,15 @@ export class AdmissionsService {
           ).rows[0],
         );
         if (row.request_hash !== hash) throw new AppError(409, 'IDEMPOTENCY_KEY_REUSED');
+        if (inserted.rowCount === 1) {
+          await deliverAdminNotification(tx, {
+            dedupePrefix: `admission:${row.id}:submitted`,
+            title:
+              input.kind === 'tutor' ? 'Hồ sơ đăng ký giáo viên mới' : 'Hồ sơ đăng ký học viên mới',
+            body: 'Có hồ sơ đăng ký mới vừa được gửi. Hãy kiểm tra và xử lý trong mục Hồ sơ đăng ký.',
+            now: new Date(),
+          });
+        }
         return { receipt_code: row.id, status: row.status };
       });
     } catch (error) {

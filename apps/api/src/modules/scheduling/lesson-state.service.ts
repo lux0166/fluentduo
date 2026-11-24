@@ -10,7 +10,7 @@ import { AppError, checkVersion } from '../../shared/errors/app-error';
 import { Idempotency } from '../../shared/idempotency/idempotency';
 import { settleCredit } from '../billing/billing.public';
 import { appendAudit } from '../audit/audit.public';
-import { cancelLessonReminders } from '../notifications/notifications.public';
+import { cancelLessonReminders, deliverNotification } from '../notifications/notifications.public';
 import { LessonNotesService } from '../learning/learning.public';
 import { AvailabilityRepository } from './availability.repository';
 import { LessonRepository } from './lesson.repository';
@@ -67,6 +67,26 @@ export class LessonStateService {
         const updated = await this.lessons.cancel(tx, row, input.reason, kind, now);
         const credits = await settleCredit(tx, actor, row.enrollment_id, row.id, kind);
         await cancelLessonReminders(tx, row.id);
+        if (actor.id !== row.teacher_id) {
+          await deliverNotification(tx, {
+            userId: row.teacher_id,
+            lessonId: row.id,
+            dedupeKey: `lesson:${row.id}:cancelled:${row.teacher_id}`,
+            title: 'Buổi học đã bị hủy',
+            body: 'Một buổi học trong lịch dạy của bạn vừa bị hủy.',
+            now,
+          });
+        }
+        if (actor.id !== row.student_id) {
+          await deliverNotification(tx, {
+            userId: row.student_id,
+            lessonId: row.id,
+            dedupeKey: `lesson:${row.id}:cancelled:${row.student_id}`,
+            title: 'Buổi học đã bị hủy',
+            body: 'Một buổi học trong lịch học của bạn vừa bị hủy.',
+            now,
+          });
+        }
         await appendAudit(tx, actor, 'lesson.cancelled', 'lesson', id, {
           previous_version: row.version,
           version: updated.version,
@@ -101,6 +121,20 @@ export class LessonStateService {
           updated.status === 'completed' ? 'reminder' : 'all',
         );
         await this.notes.complete(tx, actor, id, input.summary, updated);
+        await deliverNotification(tx, {
+          userId: row.student_id,
+          lessonId: row.id,
+          dedupeKey: `lesson:${row.id}:completed:${row.student_id}`,
+          title:
+            input.attendance === 'attended'
+              ? 'Buổi học đã hoàn thành'
+              : 'Cập nhật điểm danh buổi học',
+          body:
+            input.attendance === 'attended'
+              ? 'Giáo viên đã xác nhận hoàn thành buổi học và lưu tổng kết cho bạn.'
+              : 'Giáo viên đã ghi nhận vắng mặt cho buổi học này.',
+          now,
+        });
         await appendAudit(tx, actor, 'lesson.completed', 'lesson', id, {
           previous_version: row.version,
           version: updated.version,
@@ -134,6 +168,16 @@ export class LessonStateService {
         previous_version: row.version,
         version: updated.version,
       });
+      if (actor.id !== row.student_id) {
+        await deliverNotification(tx, {
+          userId: row.student_id,
+          lessonId: row.id,
+          dedupeKey: `lesson:${row.id}:meeting:${updated.version}:${row.student_id}`,
+          title: 'Đã cập nhật liên kết buổi học',
+          body: 'Giáo viên đã cập nhật liên kết phòng học trực tuyến cho buổi học sắp tới.',
+          now: this.clock.now(),
+        });
+      }
       return updated;
     });
   }

@@ -4323,6 +4323,8 @@ export interface operations {
                             reschedule_count: number;
                             /** Format: uuid */
                             series_id: string | null;
+                            has_notes?: boolean;
+                            has_feedback?: boolean;
                         }[];
                         next_cursor: string | null;
                     };
@@ -4404,6 +4406,8 @@ export interface operations {
                         reschedule_count: number;
                         /** Format: uuid */
                         series_id: string | null;
+                        has_notes?: boolean;
+                        has_feedback?: boolean;
                         credits: {
                             available: number;
                             reserved: number;
@@ -4474,6 +4478,8 @@ export interface operations {
                         reschedule_count: number;
                         /** Format: uuid */
                         series_id: string | null;
+                        has_notes?: boolean;
+                        has_feedback?: boolean;
                     };
                 };
             };
@@ -4551,6 +4557,8 @@ export interface operations {
                         reschedule_count: number;
                         /** Format: uuid */
                         series_id: string | null;
+                        has_notes?: boolean;
+                        has_feedback?: boolean;
                         credits: {
                             available: number;
                             reserved: number;
@@ -4633,6 +4641,8 @@ export interface operations {
                         reschedule_count: number;
                         /** Format: uuid */
                         series_id: string | null;
+                        has_notes?: boolean;
+                        has_feedback?: boolean;
                         credits: {
                             available: number;
                             reserved: number;
@@ -4713,6 +4723,8 @@ export interface operations {
                         reschedule_count: number;
                         /** Format: uuid */
                         series_id: string | null;
+                        has_notes?: boolean;
+                        has_feedback?: boolean;
                     };
                 };
             };
@@ -4792,6 +4804,8 @@ export interface operations {
                         reschedule_count: number;
                         /** Format: uuid */
                         series_id: string | null;
+                        has_notes?: boolean;
+                        has_feedback?: boolean;
                         credits: {
                             available: number;
                             reserved: number;
@@ -4966,6 +4980,8 @@ export interface operations {
                             reschedule_count: number;
                             /** Format: uuid */
                             series_id: string | null;
+                            has_notes?: boolean;
+                            has_feedback?: boolean;
                         }[];
                         credits: {
                             available: number;

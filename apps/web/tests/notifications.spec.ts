@@ -279,7 +279,7 @@ async function reminders(lessonId: string) {
         status: string;
         delivered_at: Date | null;
       }>(
-        'SELECT id,user_id,due_at,status,delivered_at FROM notifications WHERE lesson_id=$1 ORDER BY user_id',
+        "SELECT id,user_id,due_at,status,delivered_at FROM notifications WHERE lesson_id=$1 AND dedupe_key LIKE 'lesson:%:reminder:%' ORDER BY user_id",
         [lessonId],
       )
     ).rows;
@@ -349,15 +349,34 @@ test('real lesson reminders honor due time, actual teacher, cancellation and com
     await signIn(teacher, fixture.outsider);
     await learner.goto('/student/thong-bao');
     await teacher.goto('/teacher/thong-bao');
+    const learnerReminder = learner
+      .getByRole('listitem')
+      .filter({ has: learner.getByRole('heading', { name: 'Nhắc lịch học', exact: true }) });
+    const teacherReminder = teacher
+      .getByRole('listitem')
+      .filter({ has: teacher.getByRole('heading', { name: 'Nhắc lịch học', exact: true }) });
     await expect(
       learner.getByRole('heading', { name: 'Nhắc lịch học', exact: true }),
     ).toBeVisible();
     await expect(
+      learner.getByRole('heading', { name: 'Đã xác nhận học phí', exact: true }),
+    ).toBeVisible();
+    await expect(
+      learner.getByRole('heading', { name: 'Buổi học mới đã được đặt', exact: true }).first(),
+    ).toBeVisible();
+    await expect(learner.locator('.notification-unread-dot')).toBeVisible();
+    await expect(
       teacher.getByRole('heading', { name: 'Nhắc lịch học', exact: true }),
     ).toBeVisible();
-    await learner.getByRole('button', { name: 'Đánh dấu đã đọc', exact: true }).click();
-    await expect(learner.getByText('Đã đọc', { exact: true })).toBeVisible();
-    await expect(teacher.getByText('Chưa đọc', { exact: true })).toBeVisible();
+    await expect(
+      teacher.getByRole('heading', { name: 'Buổi học mới đã được đặt', exact: true }).first(),
+    ).toBeVisible();
+    await expect(
+      teacher.getByRole('heading', { name: 'Buổi học đã bị hủy', exact: true }).first(),
+    ).toBeVisible();
+    await learnerReminder.getByRole('button', { name: 'Đánh dấu đã đọc', exact: true }).click();
+    await expect(learnerReminder.getByText('Đã đọc', { exact: true })).toBeVisible();
+    await expect(teacherReminder.getByText('Chưa đọc', { exact: true })).toBeVisible();
     expect(
       (
         await write(page, '/lessons/' + first.id + '/cancellations', {
@@ -367,7 +386,7 @@ test('real lesson reminders honor due time, actual teacher, cancellation and com
         })
       ).status(),
     ).toBe(200);
-    await learner.getByRole('link', { name: 'Xem buổi học', exact: true }).click();
+    await learnerReminder.getByRole('link', { name: 'Xem buổi học', exact: true }).click();
     await expect(learner.getByText('Đã hủy', { exact: true })).toBeVisible();
     await expect(
       learner.getByRole('link', { name: 'Mở liên kết buổi học', exact: true }),
@@ -391,8 +410,14 @@ test('real lesson reminders honor due time, actual teacher, cancellation and com
       delivered.map((row) => row.delivered_at?.toISOString()),
     );
     await learner.goto('/student/thong-bao');
-    await expect(learner.getByRole('listitem')).toHaveCount(1);
-    await expect(learner.getByText('Đã đọc', { exact: true })).toBeVisible();
+    await expect(learnerReminder).toHaveCount(1);
+    await expect(learnerReminder.getByText('Đã đọc', { exact: true })).toBeVisible();
+    await expect(
+      learner.getByRole('heading', { name: 'Buổi học đã bị hủy', exact: true }),
+    ).toHaveCount(2);
+    await expect(
+      learner.getByRole('heading', { name: 'Buổi học đã hoàn thành', exact: true }),
+    ).toBeVisible();
   } finally {
     await learnerContext.close();
     await teacherContext.close();

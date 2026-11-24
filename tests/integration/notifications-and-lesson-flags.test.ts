@@ -1,0 +1,629 @@
+import { strict as assert } from 'node:assert';
+import { randomUUID } from 'node:crypto';
+import { after, before, test } from 'node:test';
+import { z } from 'zod';
+import type { Actor } from '../../apps/api/src/shared/authorization/actor';
+import { testApp, objectBody, valueId } from '../helpers/test-app';
+
+let ctx: Awaited<ReturnType<typeof testApp>>;
+
+const notificationListSchema = z.object({
+  items: z.array(
+    z.object({
+      id: z.uuid(),
+      lesson_id: z.uuid().nullable(),
+      title: z.string(),
+      body: z.string(),
+      status: z.enum(['pending', 'delivered', 'read', 'cancelled']),
+      delivered_at: z.string().nullable(),
+    }),
+  ),
+  next_cursor: z.string().nullable(),
+});
+
+async function allNotifications(client: Awaited<ReturnType<typeof ctx.client>>) {
+  const items: z.infer<typeof notificationListSchema>['items'] = [];
+  let cursor: string | null = null;
+  for (let i = 0; i < 10; i++) {
+    const path = cursor
+      ? `/api/v1/notifications?limit=20&cursor=${encodeURIComponent(cursor)}`
+      : '/api/v1/notifications?limit=20';
+    const res = await client.request('GET', path);
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    const parsed = notificationListSchema.parse(res.body);
+    items.push(...parsed.items);
+    cursor = parsed.next_cursor;
+    if (!cursor) break;
+  }
+  return items;
+}
+
+async function submitPublicAdmission(email: string, idempotencyKey: string) {
+  const csrfRes = await fetch(`${ctx.base}/api/v1/auth/csrf`, {
+    headers: { Origin: ctx.config.env.APP_ORIGIN },
+  });
+  assert.equal(csrfRes.status, 200);
+  const csrfBody = (await csrfRes.json()) as { csrf_token: string };
+  const cookie = csrfRes.headers
+    .getSetCookie()
+    .find((v) => v.startsWith('prelogin_csrf='))
+    ?.split(';')[0];
+  assert.ok(cookie);
+  return fetch(`${ctx.base}/api/v1/admissions`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      origin: ctx.config.env.APP_ORIGIN,
+      cookie,
+      'x-csrf-token': csrfBody.csrf_token,
+      'idempotency-key': idempotencyKey,
+    },
+    body: JSON.stringify({
+      kind: 'student',
+      display_name: 'Applicant Notification Check',
+      email,
+      motivation: 'Chuẩn bị giao tiếp tiếng Anh cho công việc.',
+      availability: 'Tối thứ 3 và thứ 5.',
+      consent: true,
+    }),
+  });
+}
+
+before(async () => {
+  ctx = await testApp();
+});
+
+after(async () => {
+  if (ctx) await ctx.close();
+});
+
+test('instant cross-role notifications fire across admission, billing, scheduling, learning, and refund workflows', async () => {
+  ctx.clock.instant = new Date('2026-10-24T00:00:00Z');
+  const suffix = randomUUID().slice(0, 8);
+  const activeAdmin: Actor = await ctx.actor('admin');
+  const blockedAdmin: Actor = await ctx.actor('admin');
+  await ctx.fixtures.query("UPDATE users SET status='blocked' WHERE id=$1", [blockedAdmin.id]);
+  const teacher = await ctx.actor('teacher');
+  const student = await ctx.actor('student');
+
+  const a = await ctx.client(activeAdmin);
+  let t = await ctx.client(teacher);
+  let s = await ctx.client(student);
+
+  // 1. Public admission notifies active admins only once per submission (replay does not duplicate)
+  const admKey = randomUUID();
+  const admEmail = `notif-adm-${suffix}@example.invalid`;
+  const admRes1 = await submitPublicAdmission(admEmail, admKey);
+  assert.equal(admRes1.status, 201);
+  const receiptCode = ((await admRes1.json()) as { receipt_code: string }).receipt_code;
+  const admReplay = await submitPublicAdmission(admEmail, admKey);
+  assert.equal(admReplay.status, 201);
+
+  const adminNotifsAfterAdmission = await allNotifications(a);
+  assert.equal(
+    adminNotifsAfterAdmission.filter((n) => n.title === 'Hồ sơ đăng ký học viên mới').length,
+    1,
+  );
+  const blockedRows = await ctx.fixtures.query(
+    'SELECT id FROM notifications WHERE user_id=$1 AND dedupe_key LIKE $2',
+    [blockedAdmin.id, `admission:${receiptCode}:%`],
+  );
+  assert.equal(blockedRows.rowCount, 0);
+
+  // 2. Course, enrollment, and confirmed payment notify student
+  const courseRes = await a.request('POST', '/api/v1/courses', {
+    code: `NOTIF-${suffix}`,
+    title: 'Cross-role Notifications Course',
+    package_units: 6,
+    price_vnd: 1_800_000,
+    onboarding_policy: 'flexible',
+  });
+  assert.equal(courseRes.status, 201);
+  const enrollRes = await a.request(
+    'POST',
+    '/api/v1/enrollments',
+    {
+      student_id: student.id,
+      mentor_id: teacher.id,
+      course_id: valueId(courseRes.body),
+    },
+    { 'Idempotency-Key': randomUUID() },
+  );
+  assert.equal(enrollRes.status, 201);
+  const enrollmentId = valueId(enrollRes.body);
+
+  const payRes = await a.request(
+    'POST',
+    '/api/v1/payment-records',
+    {
+      enrollment_id: enrollmentId,
+      amount_vnd: 1_800_000,
+      credit_units: 6,
+      method: 'cash',
+      reference: `PAY-${suffix}`,
+    },
+    { 'Idempotency-Key': randomUUID() },
+  );
+  assert.equal(payRes.status, 201);
+  const payment = objectBody(payRes.body);
+  assert.equal(
+    (
+      await a.request(
+        'POST',
+        `/api/v1/payment-records/${payment.id}/confirmations`,
+        { version: payment.version, reason: 'Confirmed cash payment' },
+        { 'Idempotency-Key': randomUUID() },
+      )
+    ).status,
+    200,
+  );
+
+  let studentNotifs = await allNotifications(s);
+  assert.ok(
+    studentNotifs.some((n) => n.title === 'Đã xác nhận học phí' && n.status === 'delivered'),
+  );
+
+  // 3. Availabilities + Student book + Reschedule + Cancel + Weekly series + Meeting + Complete
+  const slot1 = valueId(
+    (
+      await t.request('POST', '/api/v1/teacher-availabilities', {
+        teacher_id: teacher.id,
+        starts_at: '2026-10-25T08:00:00Z',
+        ends_at: '2026-10-25T10:00:00Z',
+      })
+    ).body,
+  );
+  const slot2 = valueId(
+    (
+      await t.request('POST', '/api/v1/teacher-availabilities', {
+        teacher_id: teacher.id,
+        starts_at: '2026-10-26T08:00:00Z',
+        ends_at: '2026-10-26T10:00:00Z',
+      })
+    ).body,
+  );
+  const seriesW1 = valueId(
+    (
+      await t.request('POST', '/api/v1/teacher-availabilities', {
+        teacher_id: teacher.id,
+        starts_at: '2026-10-27T09:00:00Z',
+        ends_at: '2026-10-27T11:00:00Z',
+      })
+    ).body,
+  );
+  const seriesW2 = valueId(
+    (
+      await t.request('POST', '/api/v1/teacher-availabilities', {
+        teacher_id: teacher.id,
+        starts_at: '2026-11-03T09:00:00Z',
+        ends_at: '2026-11-03T11:00:00Z',
+      })
+    ).body,
+  );
+
+  // Student books lesson 1 -> teacher notified
+  const book1 = await s.request(
+    'POST',
+    '/api/v1/lessons',
+    {
+      enrollment_id: enrollmentId,
+      availability_id: slot1,
+      starts_at: '2026-10-25T08:00:00Z',
+    },
+    { 'Idempotency-Key': randomUUID() },
+  );
+  assert.equal(book1.status, 201);
+  const lesson1Id = valueId(book1.body);
+
+  // Student reschedules lesson 1 -> teacher notified
+  const reschedRes = await s.request(
+    'POST',
+    `/api/v1/lessons/${lesson1Id}/reschedules`,
+    {
+      availability_id: slot2,
+      starts_at: '2026-10-26T08:00:00Z',
+      version: 1,
+      reason: 'Need next day slot',
+    },
+    { 'Idempotency-Key': randomUUID() },
+  );
+  assert.equal(reschedRes.status, 201);
+  const lesson2Id = valueId(reschedRes.body);
+
+  // Admin books weekly series -> BOTH student & teacher notified
+  const seriesRes = await a.request(
+    'POST',
+    '/api/v1/lesson-series',
+    {
+      enrollment_id: enrollmentId,
+      teacher_id: teacher.id,
+      anchor_starts_at: '2026-10-27T09:00:00Z',
+      weeks_requested: 2,
+      items: [
+        { week_index: 1, availability_id: seriesW1, starts_at: '2026-10-27T09:00:00Z' },
+        { week_index: 2, availability_id: seriesW2, starts_at: '2026-11-03T09:00:00Z' },
+      ],
+    },
+    { 'Idempotency-Key': randomUUID() },
+  );
+  assert.equal(seriesRes.status, 201, JSON.stringify(seriesRes.body));
+
+  // Teacher updates meeting link and cancels later, or completes lesson2 after clock advance
+  assert.equal(
+    (
+      await t.request('PATCH', `/api/v1/lessons/${lesson2Id}/meeting-link`, {
+        version: 1,
+        meeting_url: 'https://meet.google.com/abc-defg-hij',
+      })
+    ).status,
+    200,
+  );
+  ctx.clock.instant = new Date('2026-10-26T10:00:00Z');
+  t = await ctx.client(teacher);
+  s = await ctx.client(student);
+  const aAfterClock = await ctx.client(activeAdmin);
+  assert.equal(
+    (
+      await t.request(
+        'POST',
+        `/api/v1/lessons/${lesson2Id}/completions`,
+        { version: 2, attendance: 'attended', summary: 'Completed lesson 2' },
+        { 'Idempotency-Key': randomUUID() },
+      )
+    ).status,
+    200,
+  );
+
+  // Student cancels week 1 series lesson -> teacher notified
+  const seriesLessons = (objectBody(seriesRes.body).lessons as Array<{ id: string }>) ?? [];
+  const cancelTargetId = seriesLessons[0]?.id ?? '';
+  assert.ok(cancelTargetId);
+  assert.equal(
+    (
+      await s.request(
+        'POST',
+        `/api/v1/lessons/${cancelTargetId}/cancellations`,
+        { version: 1, reason: 'Schedule conflict', accept_late_charge: true },
+        { 'Idempotency-Key': randomUUID() },
+      )
+    ).status,
+    200,
+  );
+
+  const teacherNotifsMid = await allNotifications(t);
+  for (const expectedTitle of [
+    'Buổi học mới đã được đặt',
+    'Buổi học đã được đổi lịch',
+    'Chuỗi buổi học hàng tuần mới',
+    'Buổi học đã bị hủy',
+  ]) {
+    assert.ok(
+      teacherNotifsMid.some((n) => n.title === expectedTitle),
+      `Teacher missing notification: ${expectedTitle}`,
+    );
+  }
+
+  // 4. Learning notifications: Plan publish, Assessment publish, Assignment create/submit/review/revision
+  const planRes = await t.request('POST', `/api/v1/enrollments/${enrollmentId}/learning-plans`, {
+    goal: 'Improve business speaking fluency',
+    items: [
+      {
+        skill: 'speaking',
+        objective: 'Present project updates concisely',
+        target_score: 75,
+        target_date: '2026-12-01',
+      },
+    ],
+    base_plan_id: null,
+    base_version: 0,
+  });
+  assert.equal(planRes.status, 201);
+  assert.equal(
+    (
+      await t.request(
+        'POST',
+        `/api/v1/learning-plans/${valueId(planRes.body)}/publications`,
+        { version: 1 },
+        { 'Idempotency-Key': randomUUID() },
+      )
+    ).status,
+    200,
+  );
+
+  const assessRes = await t.request('POST', '/api/v1/assessments', {
+    enrollment_id: enrollmentId,
+    lesson_id: lesson2Id,
+    rubric_version: 'internal-v1',
+    scores: ['listening', 'speaking', 'reading', 'writing'].map((skill) => ({
+      skill,
+      score: 65,
+      rationale: 'Solid progress',
+    })),
+    comment: 'Good baseline progress',
+  });
+  assert.equal(assessRes.status, 201);
+  assert.equal(
+    (
+      await t.request(
+        'POST',
+        `/api/v1/assessments/${valueId(assessRes.body)}/publications`,
+        { version: 1 },
+        { 'Idempotency-Key': randomUUID() },
+      )
+    ).status,
+    200,
+  );
+
+  const assignRes = await t.request('POST', '/api/v1/assignments', {
+    enrollment_id: enrollmentId,
+    lesson_id: lesson2Id,
+    title: 'Write executive summary',
+    instructions: 'Summarize our discussion in 5 sentences.',
+    due_at: '2026-11-10T00:00:00Z',
+  });
+  assert.equal(assignRes.status, 201);
+  const assignId = valueId(assignRes.body);
+
+  const subRes = await s.request('PUT', `/api/v1/assignments/${assignId}/submission`, {
+    answer_text: 'Executive summary draft one.',
+    answer_url: null,
+    version: 0,
+  });
+  assert.equal(subRes.status, 201);
+  const submissionId = valueId(subRes.body);
+
+  assert.equal(
+    (
+      await t.request('POST', `/api/v1/submissions/${submissionId}/reviews`, {
+        score: 80,
+        feedback: 'Well structured.',
+        version: 1,
+      })
+    ).status,
+    200,
+  );
+
+  assert.equal(
+    (
+      await t.request(
+        'POST',
+        `/api/v1/submissions/${submissionId}/revision-requests`,
+        {
+          version: 2,
+          instructions: 'Add measurable outcomes.',
+          due_at: '2026-11-12T00:00:00Z',
+        },
+        { 'Idempotency-Key': randomUUID() },
+      )
+    ).status,
+    201,
+  );
+
+  // 5. Refunds: student request -> admin notified; approve + settle -> student notified; reject -> student notified
+  const ref1Res = await s.request(
+    'POST',
+    '/api/v1/refund-requests',
+    { enrollment_id: enrollmentId, units: 1, reason: 'Request first refund' },
+    { 'Idempotency-Key': randomUUID() },
+  );
+  assert.equal(ref1Res.status, 201);
+  const ref1Id = valueId(ref1Res.body);
+  assert.equal(
+    (
+      await aAfterClock.request(
+        'POST',
+        `/api/v1/refund-requests/${ref1Id}/approvals`,
+        { version: 1, reason: 'Approved' },
+        { 'Idempotency-Key': randomUUID() },
+      )
+    ).status,
+    200,
+  );
+  assert.equal(
+    (
+      await aAfterClock.request(
+        'POST',
+        `/api/v1/refund-requests/${ref1Id}/settlements`,
+        { version: 2, payout_reference: `TX-${suffix}`, reason: 'Bank transfer sent' },
+        { 'Idempotency-Key': randomUUID() },
+      )
+    ).status,
+    200,
+  );
+
+  const ref2Res = await s.request(
+    'POST',
+    '/api/v1/refund-requests',
+    { enrollment_id: enrollmentId, units: 1, reason: 'Request second refund' },
+    { 'Idempotency-Key': randomUUID() },
+  );
+  assert.equal(ref2Res.status, 201);
+  const ref2Id = valueId(ref2Res.body);
+  assert.equal(
+    (
+      await aAfterClock.request(
+        'POST',
+        `/api/v1/refund-requests/${ref2Id}/rejections`,
+        { version: 1, reason: 'Out of policy' },
+        { 'Idempotency-Key': randomUUID() },
+      )
+    ).status,
+    200,
+  );
+
+  studentNotifs = await allNotifications(s);
+  const teacherNotifs = await allNotifications(t);
+  const adminNotifs = await allNotifications(aAfterClock);
+
+  assert.ok(teacherNotifs.some((n) => n.title === 'Học viên đã nộp bài tập'));
+  assert.ok(adminNotifs.some((n) => n.title === 'Yêu cầu hoàn buổi mới'));
+  for (const expectedTitle of [
+    'Đã xác nhận học phí',
+    'Chuỗi buổi học hàng tuần mới',
+    'Đã cập nhật liên kết buổi học',
+    'Buổi học đã hoàn thành',
+    'Lộ trình học mới đã được công bố',
+    'Kết quả đánh giá năng lực mới',
+    'Bài tập mới được giao',
+    'Bài tập đã được chấm điểm',
+    'Giáo viên yêu cầu sửa bài tập',
+    'Yêu cầu hoàn buổi đã được duyệt',
+    'Đã hoàn tiền thành công',
+    'Yêu cầu hoàn buổi bị từ chối',
+  ]) {
+    assert.ok(
+      studentNotifs.some((n) => n.title === expectedTitle),
+      `Student missing notification: ${expectedTitle}`,
+    );
+  }
+});
+
+test('GET /api/v1/lessons/:id returns accurate has_notes and hides has_feedback from teachers', async () => {
+  ctx.clock.instant = new Date('2026-10-24T00:00:00Z');
+  const suffix = randomUUID().slice(0, 8);
+  const admin = await ctx.actor('admin');
+  const teacher = await ctx.actor('teacher');
+  const student = await ctx.actor('student');
+  let a = await ctx.client(admin);
+  let t = await ctx.client(teacher);
+  let s = await ctx.client(student);
+
+  const courseId = valueId(
+    (
+      await a.request('POST', '/api/v1/courses', {
+        code: `FLAGS-${suffix}`,
+        title: 'Lesson Flags Course',
+        package_units: 2,
+        price_vnd: 600_000,
+        onboarding_policy: 'flexible',
+      })
+    ).body,
+  );
+  const enrollmentId = valueId(
+    (
+      await a.request(
+        'POST',
+        '/api/v1/enrollments',
+        { student_id: student.id, mentor_id: teacher.id, course_id: courseId },
+        { 'Idempotency-Key': randomUUID() },
+      )
+    ).body,
+  );
+  const pay = objectBody(
+    (
+      await a.request(
+        'POST',
+        '/api/v1/payment-records',
+        {
+          enrollment_id: enrollmentId,
+          amount_vnd: 600_000,
+          credit_units: 2,
+          method: 'cash',
+          reference: `FLG-${suffix}`,
+        },
+        { 'Idempotency-Key': randomUUID() },
+      )
+    ).body,
+  );
+  assert.equal(
+    (
+      await a.request(
+        'POST',
+        `/api/v1/payment-records/${pay.id}/confirmations`,
+        { version: pay.version, reason: 'Confirmed' },
+        { 'Idempotency-Key': randomUUID() },
+      )
+    ).status,
+    200,
+  );
+  const availId = valueId(
+    (
+      await t.request('POST', '/api/v1/teacher-availabilities', {
+        teacher_id: teacher.id,
+        starts_at: '2026-10-25T05:00:00Z',
+        ends_at: '2026-10-25T07:00:00Z',
+      })
+    ).body,
+  );
+  const lessonId = valueId(
+    (
+      await s.request(
+        'POST',
+        '/api/v1/lessons',
+        {
+          enrollment_id: enrollmentId,
+          availability_id: availId,
+          starts_at: '2026-10-25T05:00:00Z',
+        },
+        { 'Idempotency-Key': randomUUID() },
+      )
+    ).body,
+  );
+
+  // Before notes or feedback
+  const s1 = objectBody((await s.request('GET', `/api/v1/lessons/${lessonId}`)).body);
+  const a1 = objectBody((await a.request('GET', `/api/v1/lessons/${lessonId}`)).body);
+  const t1 = objectBody((await t.request('GET', `/api/v1/lessons/${lessonId}`)).body);
+  assert.equal(s1.has_notes, false);
+  assert.equal(s1.has_feedback, false);
+  assert.equal(a1.has_notes, false);
+  assert.equal(a1.has_feedback, false);
+  assert.equal(t1.has_notes, false);
+  assert.equal('has_feedback' in t1, false);
+
+  // Teacher saves notes -> has_notes becomes true for all; has_feedback stays false/omitted
+  assert.equal(
+    (
+      await t.request('PUT', `/api/v1/lessons/${lessonId}/notes`, {
+        summary: 'Detailed initial notes',
+        strengths: 'Clear pronunciation',
+        improvements: 'Articles',
+        version: 0,
+      })
+    ).status,
+    200,
+  );
+  const s2 = objectBody((await s.request('GET', `/api/v1/lessons/${lessonId}`)).body);
+  const t2 = objectBody((await t.request('GET', `/api/v1/lessons/${lessonId}`)).body);
+  assert.equal(s2.has_notes, true);
+  assert.equal(s2.has_feedback, false);
+  assert.equal(t2.has_notes, true);
+  assert.equal('has_feedback' in t2, false);
+
+  // Complete lesson + student submits feedback -> has_feedback flips true for student/admin, still omitted for teacher
+  ctx.clock.instant = new Date('2026-10-25T07:00:00Z');
+  a = await ctx.client(admin);
+  t = await ctx.client(teacher);
+  s = await ctx.client(student);
+  assert.equal(
+    (
+      await t.request(
+        'POST',
+        `/api/v1/lessons/${lessonId}/completions`,
+        { version: 1, attendance: 'attended', summary: 'Completed with detailed summary' },
+        { 'Idempotency-Key': randomUUID() },
+      )
+    ).status,
+    200,
+  );
+  assert.equal(
+    (
+      await s.request('POST', `/api/v1/lessons/${lessonId}/feedback`, {
+        satisfaction: 5,
+        content_fit: 5,
+        comment: 'Great session',
+      })
+    ).status,
+    201,
+  );
+
+  const s3 = objectBody((await s.request('GET', `/api/v1/lessons/${lessonId}`)).body);
+  const a3 = objectBody((await a.request('GET', `/api/v1/lessons/${lessonId}`)).body);
+  const t3 = objectBody((await t.request('GET', `/api/v1/lessons/${lessonId}`)).body);
+  assert.equal(s3.has_notes, true);
+  assert.equal(s3.has_feedback, true);
+  assert.equal(a3.has_notes, true);
+  assert.equal(a3.has_feedback, true);
+  assert.equal(t3.has_notes, true);
+  assert.equal('has_feedback' in t3, false);
+});

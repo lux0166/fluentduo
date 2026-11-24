@@ -16,8 +16,23 @@ export class LessonQueryService {
     @Inject(Database) private readonly db: Database,
     @Inject(Pagination) private readonly pages: Pagination,
   ) {}
-  detail(actor: Actor, id: string) {
-    return lessonFor(this.db, actor, id);
+  async detail(actor: Actor, id: string) {
+    const lesson = await lessonFor(this.db, actor, id);
+    const canReadFeedback =
+      isAdmin(actor) || (actor.roles.includes('student') && lesson.student_id === actor.id);
+    const flags = (
+      await this.db.query<{ has_notes: boolean; has_feedback: boolean }>(
+        `SELECT
+          EXISTS(SELECT 1 FROM lesson_notes WHERE lesson_id=$1) AS has_notes,
+          CASE WHEN $2 THEN EXISTS(SELECT 1 FROM lesson_feedback WHERE lesson_id=$1) ELSE false END AS has_feedback`,
+        [lesson.id, canReadFeedback],
+      )
+    ).rows[0];
+    return {
+      ...lesson,
+      has_notes: flags?.has_notes ?? false,
+      ...(canReadFeedback && { has_feedback: flags?.has_feedback ?? false }),
+    };
   }
   async list(actor: Actor, input: z.infer<typeof lessonQuery>) {
     const start = new Date(input.from),

@@ -45,7 +45,10 @@ async function loadResource(enrollment: Enrollment, type: string, id: string, si
   if (type === 'assignment') {
     assignment = await request<Assignment>('/assignments/' + id, { signal });
     if (assignment.enrollment_id !== enrollment.id) throw new ApiError('NOT_FOUND', 404);
-    submission = await getSubmission(assignment.id, signal);
+    submission =
+      assignment.submission_state === 'not_submitted'
+        ? null
+        : await getSubmission(assignment.id, signal);
   } else if (type === 'submission') {
     // The API exposes submissions by assignment, not by submission ID.
     const assignments = await collectPages<Assignment>(
@@ -53,7 +56,11 @@ async function loadResource(enrollment: Enrollment, type: string, id: string, si
       { enrollment_id: enrollment.id },
       signal,
     );
-    const found = await findAssignmentBySubmission(assignments, id, signal);
+    const found = await findAssignmentBySubmission(
+      assignments.filter((row) => row.submission_state !== 'not_submitted'),
+      id,
+      signal,
+    );
     if (found) {
       assignment = found.assignment;
       submission = found.submission;
@@ -155,7 +162,12 @@ export function HistoryResource({
         <p>
           {fullDay(data.lesson.starts_at)} · {timeRange(data.lesson.starts_at, data.lesson.ends_at)}
         </p>
-        <LessonNotes lessonId={data.lesson.id} canEdit={false} revision={0} />
+        <LessonNotes
+          lessonId={data.lesson.id}
+          canEdit={false}
+          revision={0}
+          hasNotes={data.lesson.has_notes}
+        />
         {canReadFeedback && (
           <LessonFeedback key={data.lesson.id} lesson={data.lesson} canSubmit={false} />
         )}

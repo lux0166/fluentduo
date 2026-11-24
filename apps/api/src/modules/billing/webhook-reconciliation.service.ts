@@ -5,11 +5,13 @@ import { requireRole } from '../../shared/authorization/actor';
 import { Clock } from '../../shared/clock/clock';
 import { AppConfig } from '../../shared/config/app-config';
 import { Database } from '../../shared/database/database';
+import type { SqlClient } from '../../shared/database/database';
 import { Pagination } from '../../shared/database/pagination';
 import { AppError, checkVersion, required } from '../../shared/errors/app-error';
 import { Idempotency } from '../../shared/idempotency/idempotency';
 import { enrollmentFor } from '../academics/academics.public';
 import { appendAudit } from '../audit/audit.public';
+import { deliverNotification } from '../notifications/notifications.public';
 import type {
   lotVerificationInput,
   webhookEventOutput,
@@ -205,6 +207,13 @@ export class WebhookReconciliationService {
         status: 'confirmed',
         version: 1,
       });
+      await this.notifyConfirmedPayment(
+        tx,
+        order.enrollment_id,
+        paymentId,
+        order.credit_units,
+        now,
+      );
       return matched;
     });
   }
@@ -321,10 +330,39 @@ export class WebhookReconciliationService {
           reason: input.reason,
           version: 1,
         });
+        await this.notifyConfirmedPayment(
+          tx,
+          order.enrollment_id,
+          paymentId,
+          order.credit_units,
+          now,
+        );
         return { status: 200, body: toWebhookEventDto(reconciled) };
       },
       () => requireRole(actor, 'admin'),
     );
+  }
+
+  private async notifyConfirmedPayment(
+    tx: SqlClient,
+    enrollmentId: string,
+    paymentId: string,
+    creditUnits: number,
+    now: Date,
+  ): Promise<void> {
+    const enrollment = (
+      await tx.query<{ student_id: string }>('SELECT student_id FROM enrollments WHERE id=$1', [
+        enrollmentId,
+      ])
+    ).rows[0];
+    if (!enrollment) return;
+    await deliverNotification(tx, {
+      userId: enrollment.student_id,
+      dedupeKey: `payment:${paymentId}:confirmed:${enrollment.student_id}`,
+      title: 'Đã xác nhận học phí',
+      body: `Khoản thanh toán ${creditUnits} buổi học đã được xác nhận và cộng vào số buổi còn lại của bạn.`,
+      now,
+    });
   }
 
   verifyLegacyLot(

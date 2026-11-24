@@ -131,6 +131,8 @@ export const lessonOutput = z
     rescheduled_from_id: id.nullable(),
     reschedule_count: count,
     series_id: id.nullable(),
+    has_notes: z.boolean().optional(),
+    has_feedback: z.boolean().optional(),
   })
   .strict();
 export const lessonWithCreditsOutput = lessonOutput.extend({ credits: creditsOutput }).strict();

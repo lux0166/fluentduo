@@ -9,6 +9,7 @@ import { Idempotency } from '../../../shared/idempotency/idempotency';
 import { enrollmentFor } from '../../academics/academics.public';
 import { lessonInEnrollment } from '../../scheduling/scheduling.public';
 import { appendAudit } from '../../audit/audit.public';
+import { deliverNotification } from '../../notifications/notifications.public';
 import { AssessmentsRepository } from '../infrastructure/assessments.repository';
 import { RubricsRepository } from '../infrastructure/rubrics.repository';
 import type {
@@ -179,6 +180,21 @@ export class AssessmentsService {
           previous_version: current.version,
           version: current.version + 1,
         });
+        const target = (
+          await tx.query<{ student_id: string }>('SELECT student_id FROM enrollments WHERE id=$1', [
+            current.enrollment_id,
+          ])
+        ).rows[0];
+        if (target) {
+          await deliverNotification(tx, {
+            userId: target.student_id,
+            lessonId: current.lesson_id,
+            dedupeKey: `assessment:${id}:published:${target.student_id}`,
+            title: 'Kết quả đánh giá năng lực mới',
+            body: 'Giáo viên vừa công bố kết quả đánh giá năng lực cho bạn.',
+            now: this.clock.now(),
+          });
+        }
         return { status: 200, body: await this.projection(tx, id) };
       },
       async (tx) => {

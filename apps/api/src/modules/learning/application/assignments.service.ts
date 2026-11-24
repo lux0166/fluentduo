@@ -9,6 +9,7 @@ import { AppError, checkVersion, required } from '../../../shared/errors/app-err
 import { enrollmentFor } from '../../academics/academics.public';
 import { lessonFor, lessonInEnrollment } from '../../scheduling/scheduling.public';
 import { appendAudit } from '../../audit/audit.public';
+import { deliverNotification } from '../../notifications/notifications.public';
 import { AssignmentsRepository } from '../infrastructure/assignments.repository';
 import type { Assignment } from '../infrastructure/assignments.repository';
 import { SubmissionCyclesRepository } from '../infrastructure/submission-cycles.repository';
@@ -39,7 +40,7 @@ export class AssignmentsService {
     sql: SqlClient,
     actor: Actor,
     assignment: Assignment,
-  ): Promise<{ status: string }> {
+  ): Promise<{ status: string; student_id: string }> {
     requireRole(actor, 'teacher');
     const enrollment = required(
       (
@@ -93,6 +94,14 @@ export class AssignmentsService {
             : null;
       const id = await this.repo.create(tx, { ...input, focus_skill: focusSkill }, actor.id, now);
       await appendAudit(tx, actor, 'assignment.created', 'assignment', id, { version: 1 });
+      await deliverNotification(tx, {
+        userId: enrollment.student_id,
+        lessonId: input.lesson_id ?? null,
+        dedupeKey: `assignment:${id}:created:${enrollment.student_id}`,
+        title: 'Bài tập mới được giao',
+        body: 'Giáo viên vừa giao một bài tập mới cho bạn. Hãy kiểm tra mục Bài tập.',
+        now,
+      });
       return required(await this.repo.find(tx, id, false, this.clock.now()));
     });
   }
@@ -181,6 +190,16 @@ export class AssignmentsService {
         previous_version: current?.version ?? 0,
         version: result.version,
       });
+      await deliverNotification(tx, {
+        userId: assignment.teacher_id,
+        lessonId: assignment.lesson_id ?? null,
+        dedupeKey: `submission:${result.id}:v${result.version}:${assignment.teacher_id}`,
+        title: revision ? 'Học viên đã nộp bản sửa bài' : 'Học viên đã nộp bài tập',
+        body: revision
+          ? 'Học viên vừa nộp lại bài tập theo yêu cầu chỉnh sửa.'
+          : 'Học viên vừa nộp bài tập. Hãy vào chấm điểm và phản hồi.',
+        now: this.clock.now(),
+      });
       return { status: current ? 200 : 201, body: result };
     });
   }
@@ -199,6 +218,14 @@ export class AssignmentsService {
         version: current.version + 1,
         previous_score: current.score,
         new_score: input.score,
+      });
+      await deliverNotification(tx, {
+        userId: enrollment.student_id,
+        lessonId: assignment.lesson_id ?? null,
+        dedupeKey: `submission:${id}:reviewed:v${current.version + 1}:${enrollment.student_id}`,
+        title: 'Bài tập đã được chấm điểm',
+        body: 'Giáo viên đã chấm điểm và gửi nhận xét cho bài làm của bạn.',
+        now: this.clock.now(),
       });
       return required(await this.repo.submission(tx, assignment.id));
     });

@@ -69,8 +69,11 @@ function Content({ feedback }: { feedback: Feedback }) {
   );
 }
 export function LessonFeedback({ lesson, canSubmit }: { lesson: Lesson; canSubmit: boolean }) {
-  const { result, reload } = useLoad(lesson.id, (signal) => readFeedback(lesson.id, signal));
   const [saved, setSaved] = useState<Feedback>();
+  const shouldLoad = lesson.has_feedback !== false || Boolean(saved);
+  const { result, reload } = useLoad(lesson.id + ':' + (shouldLoad ? '1' : '0'), (signal) =>
+    shouldLoad ? readFeedback(lesson.id, signal) : Promise.resolve(null),
+  );
   const [message, setMessage] = useState('');
   const title = useRef<HTMLHeadingElement>(null);
   const returnFocus = useRef(false);

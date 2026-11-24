@@ -176,14 +176,24 @@ export function LessonNotes({
   canEdit,
   revision,
   studentEnrollmentId,
+  hasNotes,
+  onSaved,
 }: {
   lessonId: string;
   canEdit: boolean;
   revision: number;
   studentEnrollmentId?: string | undefined;
+  hasNotes?: boolean | undefined;
+  onSaved?: () => void;
 }) {
-  const { result, reload } = useLoad(lessonId + ':' + revision, (signal) =>
-    getLessonNote(lessonId, signal),
+  const [created, setCreated] = useState(false);
+  useEffect(() => {
+    setCreated(false);
+  }, [lessonId]);
+  const shouldLoad = hasNotes !== false || created;
+  const { result, reload } = useLoad(
+    lessonId + ':' + revision + ':' + (shouldLoad ? '1' : '0'),
+    (signal) => (shouldLoad ? getLessonNote(lessonId, signal) : Promise.resolve(null)),
   );
   const [editing, setEditing] = useState<{ note: LessonNote | null }>();
   const [message, setMessage] = useState('');
@@ -228,6 +238,8 @@ export function LessonNotes({
           }}
           saved={(confirmation) => {
             returnFocus.current = true;
+            setCreated(true);
+            onSaved?.();
             setMessage(confirmation);
             setEditing(undefined);
             reload();

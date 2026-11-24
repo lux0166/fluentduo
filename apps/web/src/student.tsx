@@ -1337,6 +1337,7 @@ function LessonDetail({ user }: { user: User }) {
         lessonId={id}
         canEdit={false}
         revision={lesson.version}
+        hasNotes={lesson.has_notes}
         studentEnrollmentId={
           user.roles.includes('student') && user.id === lesson.student_id
             ? lesson.enrollment_id

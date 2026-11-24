@@ -36,6 +36,17 @@ export function Notifications({ user, role }: { user: User; role: Role }) {
     }),
   );
   useEffect(() => {
+    if (!cursor && result.state === 'ready') {
+      window.dispatchEvent(
+        new CustomEvent('fluentduo:notifications-updated', {
+          detail: {
+            hasUnread: result.data.items.some((item) => item.status === 'delivered'),
+          },
+        }),
+      );
+    }
+  }, [cursor, result]);
+  useEffect(() => {
     if (result.state !== 'loading' && focusTarget.current) {
       const target =
         document.getElementById(focusTarget.current) ??
@@ -168,6 +179,7 @@ export function Notifications({ user, role }: { user: User; role: Role }) {
                                 });
                                 setMessage('Đã đánh dấu thông báo là đã đọc.');
                                 focusTarget.current = 'notification-title-' + row.id;
+                                window.dispatchEvent(new Event('fluentduo:notifications-updated'));
                                 reload();
                               },
                               (caught) =>
