@@ -22,12 +22,10 @@ function Measurement({
   value,
   label,
   href,
-  journal = false,
 }: {
   value: ProgressWithRubric['baseline'];
   label: string;
   href: string;
-  journal?: boolean;
 }) {
   return (
     <div>
@@ -37,10 +35,7 @@ function Measurement({
           <p>
             {fullDay(value.assessed_at)} · {timeLabel(value.assessed_at)}
           </p>
-          <Link
-            className="text-link"
-            to={href + (journal ? '&loai=assessment&noi-dung=' : '&danh-gia=') + value.id}
-          >
+          <Link className="text-link" to={href + '&danh-gia=' + value.id}>
             Xem kết quả đánh giá
           </Link>
         </>
@@ -110,7 +105,7 @@ export function LearningProgress({ enrollment, role }: { enrollment: Enrollment;
       ? '/student/nang-luc'
       : role === 'teacher'
         ? '/teacher/danh-gia'
-        : '/admin/lich-su';
+        : '/admin/danh-gia';
   const rubricMeta =
     result.state === 'ready'
       ? resolveRubricMetadata(
@@ -182,13 +177,11 @@ export function LearningProgress({ enrollment, role }: { enrollment: Enrollment;
                     label="Lần đầu"
                     value={result.data.baseline}
                     href={assessmentPath + '?ho-so=' + enrollment.id}
-                    journal={role === 'admin'}
                   />
                   <Measurement
                     label="Gần nhất"
                     value={result.data.latest}
                     href={assessmentPath + '?ho-so=' + enrollment.id}
-                    journal={role === 'admin'}
                   />
                 </div>
                 <div className="learning-skills">

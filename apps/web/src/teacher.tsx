@@ -11,6 +11,7 @@ import { Assessments } from './assessments';
 import { TeacherPlans } from './plan-workspace';
 import { TeacherAvailability } from './teacher-availability';
 import { TeacherLesson } from './teacher-lesson';
+import { RubricDirectory } from './rubric-directory';
 import { LearningProgress } from './learning-progress';
 import { ReassessmentReminder } from './reassessment';
 import { AssignmentState, assignmentDeadline } from './assignment-state';
@@ -233,7 +234,8 @@ export function TeacherArea({ user }: { user: User }) {
         }
       />
       <Route index element={<TeachingSchedule />} />
-      <Route path="gio-ranh" element={<TeacherAvailability user={user} />} />
+      <Route path="thang-danh-gia" element={<RubricDirectory role="teacher" />} />
+      <Route path="gio-ranh" element={<TeacherAvailability teacherId={user.id} />} />
       <Route path="buoi-hoc/:id" element={<TeacherLesson user={user} />} />
       <Route
         path="danh-gia"

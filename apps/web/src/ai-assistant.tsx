@@ -2,6 +2,7 @@ import { useEffect, useId, useState } from 'react';
 import { IconAlertTriangle, IconSparkles } from '@tabler/icons-react';
 import { ApiError, request, useAction, useLoad } from './api';
 import type { Assignment, Plan, Submission } from './api';
+import { useAiConsent } from './ai-consent';
 import { errorCode, errorMessage } from './copy';
 import { dateKey, fullDay, timeLabel, vietnamDateTime } from './dates';
 import { Field, LoadState, Modal, Notice } from './ui';
@@ -292,6 +293,22 @@ function AiPrivacyBanner({ mode, enabled }: { mode: AiExecutionMode; enabled: bo
   );
 }
 
+function TeacherConsentStatus({ consent }: { consent: ReturnType<typeof useAiConsent> }) {
+  const { result, reload } = consent;
+  if (result.state === 'loading') return <p role="status">Đang kiểm tra quyền đồng thuận AI…</p>;
+  if (result.state === 'error') {
+    return <LoadState message="Chưa xác minh được quyền đồng thuận AI." retry={reload} />;
+  }
+  return result.data.allowed ? null : (
+    <div className="ai-privacy-note">
+      <p>Quyền đồng thuận AI đang tắt trên hồ sơ này. Bạn vẫn có thể tiếp tục xử lý thủ công.</p>
+      <button type="button" className="button secondary" onClick={reload}>
+        Kiểm tra lại quyền đồng thuận
+      </button>
+    </div>
+  );
+}
+
 function RejectReasonModal({
   open,
   busy,
@@ -389,6 +406,7 @@ function useActiveAiJobPoller(activeJob: AiJob | null, onUpdate: (job: AiJob) =>
 
 export interface AiWritingReviewPanelProps {
   assignmentId: string;
+  enrollmentId: string;
   submission: Submission;
   assignmentInstructions?: string | undefined;
   canReview?: boolean | undefined;
@@ -398,12 +416,14 @@ export interface AiWritingReviewPanelProps {
 
 export function AiWritingReviewPanel({
   assignmentId,
+  enrollmentId,
   submission,
   assignmentInstructions = '',
   canReview = true,
   onApplyDraftToForm,
   onApproved,
 }: AiWritingReviewPanelProps) {
+  const consent = useAiConsent(enrollmentId);
   const { result, reload } = useLoad(`ai:writing:${assignmentId}:${submission.version}`, (signal) =>
     request<AiJobListResponse>(
       `/ai-jobs?assignment_id=${encodeURIComponent(assignmentId)}&task_kind=writing_review&limit=5`,
@@ -542,6 +562,7 @@ export function AiWritingReviewPanel({
             dailyLimit={result.data.daily_limit}
           />
           <AiPrivacyBanner mode={result.data.execution_mode} enabled={result.data.ai_enabled} />
+          {result.data.ai_enabled && <TeacherConsentStatus consent={consent} />}
 
           {confirmation && <Notice>{confirmation}</Notice>}
           {action.error && <Notice error>{action.error}</Notice>}
@@ -661,6 +682,8 @@ export function AiWritingReviewPanel({
                       className="button secondary"
                       disabled={
                         action.busy ||
+                        consent.result.state !== 'ready' ||
+                        !consent.result.data.allowed ||
                         activeJob?.status === 'queued' ||
                         activeJob?.status === 'running'
                       }
@@ -847,6 +870,7 @@ export function AiAssignmentSuggestionPanel({
   enrollmentId,
   onCreated,
 }: AiAssignmentSuggestionPanelProps) {
+  const consent = useAiConsent(enrollmentId);
   const { result, reload } = useLoad(`ai:assignment:${enrollmentId}`, (signal) =>
     request<AiJobListResponse>(
       `/ai-jobs?enrollment_id=${encodeURIComponent(enrollmentId)}&task_kind=assignment_suggestion&limit=5`,
@@ -993,6 +1017,7 @@ export function AiAssignmentSuggestionPanel({
             dailyLimit={result.data.daily_limit}
           />
           <AiPrivacyBanner mode={result.data.execution_mode} enabled={result.data.ai_enabled} />
+          {result.data.ai_enabled && <TeacherConsentStatus consent={consent} />}
 
           {confirmation && <Notice>{confirmation}</Notice>}
           {action.error && <Notice error>{action.error}</Notice>}
@@ -1051,7 +1076,11 @@ export function AiAssignmentSuggestionPanel({
                   type="button"
                   className="button secondary"
                   disabled={
-                    action.busy || activeJob?.status === 'queued' || activeJob?.status === 'running'
+                    action.busy ||
+                    consent.result.state !== 'ready' ||
+                    !consent.result.data.allowed ||
+                    activeJob?.status === 'queued' ||
+                    activeJob?.status === 'running'
                   }
                   onClick={generateSuggestion}
                 >
@@ -1196,6 +1225,7 @@ export function AiPlanSuggestionPanel({
   planId,
   onDraftCreated,
 }: AiPlanSuggestionPanelProps) {
+  const consent = useAiConsent(enrollmentId);
   const { result, reload } = useLoad(`ai:plan:${enrollmentId}:${planId ?? ''}`, (signal) =>
     request<AiJobListResponse>(
       `/ai-jobs?enrollment_id=${encodeURIComponent(enrollmentId)}&task_kind=plan_adaptation_suggestion&limit=5`,
@@ -1340,6 +1370,7 @@ export function AiPlanSuggestionPanel({
             dailyLimit={result.data.daily_limit}
           />
           <AiPrivacyBanner mode={result.data.execution_mode} enabled={result.data.ai_enabled} />
+          {result.data.ai_enabled && <TeacherConsentStatus consent={consent} />}
 
           {confirmation && <Notice>{confirmation}</Notice>}
           {action.error && <Notice error>{action.error}</Notice>}
@@ -1381,7 +1412,11 @@ export function AiPlanSuggestionPanel({
                   type="button"
                   className="button secondary"
                   disabled={
-                    action.busy || activeJob?.status === 'queued' || activeJob?.status === 'running'
+                    action.busy ||
+                    consent.result.state !== 'ready' ||
+                    !consent.result.data.allowed ||
+                    activeJob?.status === 'queued' ||
+                    activeJob?.status === 'running'
                   }
                   onClick={generatePlanSuggestion}
                 >

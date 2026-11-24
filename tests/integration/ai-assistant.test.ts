@@ -915,3 +915,160 @@ test('AI plan_adaptation_suggestion scales within IELTS rubric bounds and reject
     [7.5, 9],
   );
 });
+
+test('AI writing_review rejects non-writing focus_skill assignments (speaking/listening/reading) while homework HTTPS answer_url persists', async () => {
+  const mentor = await harness.createActor('teacher', 'Mentor SpeakingGuard');
+  const student = await harness.createActor('student', 'Student SpeakingGuard');
+  const enrollmentId = await harness.seedEnrollment(mentor.id, student.id);
+
+  // Create Speaking assignment + submit with HTTPS answer_url (e.g. external recording link)
+  const speakingAssignment = await harness.assignments.create(mentor, {
+    enrollment_id: enrollmentId,
+    focus_skill: 'speaking',
+    title: 'IELTS Speaking Part 2 Voice Recording',
+    instructions: 'Record a 2-minute cue card response and paste your link.',
+    due_at: '2026-11-15T10:00:00Z',
+  });
+  const sub = await harness.assignments.submit(student, speakingAssignment.id, {
+    answer_text: 'Attached is my 2-minute cue card recording on workplace collaboration.',
+    answer_url: 'https://recordings.example.invalid/speaking-attempt-1',
+    version: 0,
+  });
+  assert.equal(sub.body.answer_url, 'https://recordings.example.invalid/speaking-attempt-1');
+
+  // AI writing_review MUST reject speaking/listening/reading assignments with 422 INVALID_RUBRIC_TASK_COMBINATION
+  await assert.rejects(
+    harness.aiService.createJob(
+      mentor,
+      {
+        task_kind: 'writing_review',
+        assignment_id: speakingAssignment.id,
+        rubric_version: 'general-comm-v1',
+        writing_task_type: 'general_writing',
+      },
+      randomUUID(),
+    ),
+    errCode('INVALID_RUBRIC_TASK_COMBINATION'),
+  );
+
+  // Assignment with NULL stored focus_skill and a single linked speaking goal MUST also be rejected
+  const planDraft = await harness.plans.create(mentor, enrollmentId, {
+    goal: 'Speaking Fluency Milestone',
+    items: [
+      {
+        skill: 'speaking',
+        objective: 'Deliver coherent 2-minute Part 2 responses',
+        target_score: null,
+        target_date: null,
+        goal_requirement: null,
+      },
+    ],
+    base_plan_id: null,
+    base_version: 0,
+  });
+  await harness.plans.publish(mentor, planDraft.id, { version: planDraft.version }, randomUUID());
+  const speakingGoalItemId = planDraft.items[0]?.id;
+  assert.ok(speakingGoalItemId);
+  const inferredSpeakingAssignment = await harness.assignments.create(mentor, {
+    enrollment_id: enrollmentId,
+    focus_skill: null,
+    title: 'Goal-Linked Speaking Homework',
+    instructions: 'Record a response aligned to your speaking plan item.',
+    due_at: '2026-11-15T10:00:00Z',
+  });
+  await harness.fixtures.query(
+    'INSERT INTO assignment_learning_goals(assignment_id,item_id) VALUES($1,$2)',
+    [inferredSpeakingAssignment.id, speakingGoalItemId],
+  );
+  await harness.assignments.submit(student, inferredSpeakingAssignment.id, {
+    answer_text: 'Submitted my goal-linked speaking recording transcript.',
+    answer_url: null,
+    version: 0,
+  });
+  await assert.rejects(
+    harness.aiService.createJob(
+      mentor,
+      {
+        task_kind: 'writing_review',
+        assignment_id: inferredSpeakingAssignment.id,
+        rubric_version: 'general-comm-v1',
+        writing_task_type: 'general_writing',
+      },
+      randomUUID(),
+    ),
+    errCode('INVALID_RUBRIC_TASK_COMBINATION'),
+  );
+
+  // General (focus_skill = null, no single non-writing linked goal) and explicit writing assignments remain allowed
+  const writingAssignment = await harness.assignments.create(mentor, {
+    enrollment_id: enrollmentId,
+    focus_skill: 'writing',
+    title: 'General Email Writing',
+    instructions: 'Write a short follow-up email to a project partner.',
+    due_at: '2026-11-15T10:00:00Z',
+  });
+  await harness.assignments.submit(student, writingAssignment.id, {
+    answer_text:
+      'Thank you for the productive meeting today. I have attached the updated schedule for next week.',
+    answer_url: null,
+    version: 0,
+  });
+  const okJob = await harness.aiService.createJob(
+    mentor,
+    {
+      task_kind: 'writing_review',
+      assignment_id: writingAssignment.id,
+      rubric_version: 'general-comm-v1',
+      writing_task_type: 'general_writing',
+    },
+    randomUUID(),
+  );
+  assert.equal(okJob.status, 201);
+});
+
+test('SEC-009: POST /ai-jobs hides cross-enrollment assignment existence behind 404 before checking assignment linkage', async () => {
+  const mentorA = await harness.createActor('teacher', 'Mentor A');
+  const mentorB = await harness.createActor('teacher', 'Mentor B');
+  const studentA = await harness.createActor('student', 'Student A');
+  const studentB = await harness.createActor('student', 'Student B');
+
+  const enrollmentA = await harness.seedEnrollment(mentorA.id, studentA.id);
+  const enrollmentB = await harness.seedEnrollment(mentorB.id, studentB.id);
+
+  const assignmentA = await harness.assignments.create(mentorA, {
+    enrollment_id: enrollmentA,
+    title: 'Private Task A',
+    instructions: 'Write an essay on climate policy.',
+    due_at: '2026-12-15T12:00:00Z',
+  });
+
+  // Mentor B trying Mentor A's enrollment_id + Mentor A's assignment_id -> 404 NOT_FOUND
+  await assert.rejects(
+    harness.aiService.createJob(
+      mentorB,
+      {
+        task_kind: 'writing_review',
+        enrollment_id: enrollmentA,
+        assignment_id: assignmentA.id,
+        writing_task_type: 'ielts_writing_task2',
+      },
+      randomUUID(),
+    ),
+    (err: unknown) => err instanceof AppError && err.status === 404 && err.code === 'NOT_FOUND',
+  );
+
+  // Mentor B trying their own enrollment_id + Mentor A's assignment_id -> 404 NOT_FOUND (never 422 oracle)
+  await assert.rejects(
+    harness.aiService.createJob(
+      mentorB,
+      {
+        task_kind: 'writing_review',
+        enrollment_id: enrollmentB,
+        assignment_id: assignmentA.id,
+        writing_task_type: 'ielts_writing_task2',
+      },
+      randomUUID(),
+    ),
+    (err: unknown) => err instanceof AppError && err.status === 404 && err.code === 'NOT_FOUND',
+  );
+});

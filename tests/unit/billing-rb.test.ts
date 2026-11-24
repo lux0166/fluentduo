@@ -37,7 +37,9 @@ import {
   webhookResolutionInput,
 } from '../../apps/api/src/modules/billing/billing.dto';
 import { generateQrMatrix } from '../../apps/web/src/billing-types';
+import { AppConfig } from '../../apps/api/src/shared/config/app-config';
 import { AppError } from '../../apps/api/src/shared/errors/app-error';
+import { WebhookReconciliationService } from '../../apps/api/src/modules/billing/webhook-reconciliation.service';
 
 const fails = (code: string) => (error: unknown) =>
   error instanceof AppError && error.code === code;
@@ -287,4 +289,64 @@ test('all billing DTO Zod schemas serialize cleanly to OpenAPI 3.0 JSON schemas'
     const jsonSchema = z.toJSONSchema(schema, { target: 'openapi-3.0' });
     assert.equal(typeof jsonSchema, 'object');
   }
+});
+
+test('SEC-001: production config and webhook authentication refuse sandbox provider or weak/fallback secrets', () => {
+  const prodBase: NodeJS.ProcessEnv = {
+    NODE_ENV: 'production',
+    DATABASE_URL: 'postgresql://app:secret@db.internal:5432/fluentduo',
+    APP_ORIGIN: 'https://fluentduo.example.com',
+    CSRF_SECRET: 'prod-csrf-secret-value-at-least-32-chars-long',
+    TRUST_PROXY_HOPS: '1',
+  };
+
+  assert.throws(() => new AppConfig({ ...prodBase }));
+  assert.throws(
+    () =>
+      new AppConfig({
+        ...prodBase,
+        BILLING_WEBHOOK_PROVIDER: 'vietqr_sandbox',
+        BILLING_WEBHOOK_SECRET: 'a-strong-production-webhook-secret-32-chars-plus',
+      }),
+  );
+  assert.throws(
+    () =>
+      new AppConfig({
+        ...prodBase,
+        BILLING_WEBHOOK_PROVIDER: 'vietqr_sepay',
+        BILLING_WEBHOOK_SECRET: 'short-secret',
+      }),
+  );
+  assert.throws(
+    () =>
+      new AppConfig({
+        ...prodBase,
+        BILLING_WEBHOOK_PROVIDER: 'vietqr_sepay',
+        BILLING_WEBHOOK_SECRET: 'fluentduo-sandbox-webhook-secret',
+      }),
+  );
+
+  const webhookSecret = 'a-strong-production-webhook-secret-32-chars-plus';
+  const validProd = new AppConfig({
+    ...prodBase,
+    BILLING_WEBHOOK_PROVIDER: 'vietqr_sepay',
+    BILLING_WEBHOOK_SECRET: webhookSecret,
+  });
+  assert.equal(validProd.env.BILLING_WEBHOOK_PROVIDER, 'vietqr_sepay');
+
+  const svc = new WebhookReconciliationService(
+    null as never,
+    null as never,
+    null as never,
+    null as never,
+    validProd,
+    null as never,
+  );
+  const rawBody = Buffer.from('{}');
+  const sig = `sha256=${createHmac('sha256', webhookSecret).update(rawBody).digest('hex')}`;
+  assert.equal(svc.authenticateWebhook('vietqr_sepay', rawBody, sig), 'live_hmac');
+  assert.throws(
+    () => svc.authenticateWebhook('vietqr_sandbox', rawBody, sig),
+    (err: unknown) => err instanceof AppError && err.status === 404 && err.code === 'NOT_FOUND',
+  );
 });

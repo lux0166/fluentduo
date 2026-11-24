@@ -7,7 +7,7 @@ import { Clock } from '../../shared/clock/clock';
 import { Database } from '../../shared/database/database';
 import { AppError, required } from '../../shared/errors/app-error';
 import { Idempotency } from '../../shared/idempotency/idempotency';
-import { enrollmentFor } from '../academics/academics.public';
+import { canBookRegularLesson, enrollmentFor } from '../academics/academics.public';
 import { appendAudit } from '../audit/audit.public';
 import { creditBalance, reserveCredit } from '../billing/billing.public';
 import {
@@ -21,6 +21,7 @@ import type { seriesBookInput, seriesPreviewInput } from './scheduling.dto';
 import {
   buildWeeklySeriesDates,
   checkAvailabilitySlot,
+  maxBookableSeriesItems,
   LESSON_MS,
   MAX_ADVANCE_MS,
   MIN_ADVANCE_MS,
@@ -144,10 +145,9 @@ export class LessonSeriesService {
       local_time: localTime,
       weeks_requested: weeks,
       credits_available: credits.available,
+      max_bookable_items: maxBookableSeriesItems(credits.available, weeks),
       onboarding_status: enrollment.onboarding_status,
-      onboarding_blocked:
-        enrollment.onboarding_status !== 'not_applicable' &&
-        enrollment.onboarding_status !== 'ready',
+      onboarding_blocked: !canBookRegularLesson(enrollment.onboarding_status),
       slots,
     };
   }
@@ -162,10 +162,7 @@ export class LessonSeriesService {
       async (tx) => {
         const enrollment = await enrollmentFor(tx, actor, input.enrollment_id, 'book', true);
         if (enrollment.status !== 'active') throw new AppError(409, 'INVALID_STATE');
-        if (
-          enrollment.onboarding_status !== 'not_applicable' &&
-          enrollment.onboarding_status !== 'ready'
-        )
+        if (!canBookRegularLesson(enrollment.onboarding_status))
           throw new AppError(409, 'ONBOARDING_INCOMPLETE');
 
         if (enrollment.student_id === input.teacher_id)
@@ -196,7 +193,8 @@ export class LessonSeriesService {
         }
 
         const balance = await creditBalance(tx, enrollment.id);
-        if (balance.available < sortedItems.length) throw new AppError(409, 'INSUFFICIENT_CREDITS');
+        if (sortedItems.length > maxBookableSeriesItems(balance.available, input.weeks_requested))
+          throw new AppError(409, 'INSUFFICIENT_CREDITS');
 
         const { weekday, localTime } = vietnamDateTimeParts(anchor);
         const seriesId = randomUUID();

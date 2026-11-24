@@ -20,6 +20,7 @@ import type {
 } from '../ai-practice.dto';
 import { scrubSensitiveText } from '../domain/context-sanitizer';
 import {
+  buildObjectiveAttemptErrorsForReviewCards,
   deterministicAttemptErrorSourceId,
   deterministicReviewCardId,
 } from '../domain/practice-policy';
@@ -99,6 +100,19 @@ export interface PracticeListeningAudioRow {
   provider_name: AiProviderName;
   model_name: string;
   created_at: string;
+}
+
+export interface ReviewCardUpsertInput {
+  enrollment_id: string;
+  student_id: string;
+  source_type: ReviewCardSourceType;
+  source_id: string;
+  skill: Skill;
+  category: PracticeErrorCategory;
+  prompt_front: string;
+  answer_back: string;
+  example_sentence: string | null;
+  now: Date;
 }
 
 export interface ReviewCardRow {
@@ -256,47 +270,79 @@ export class AiPracticeRepository {
     );
   }
 
-  async upsertReviewCard(
+  async upsertReviewCard(sql: SqlClient, data: ReviewCardUpsertInput): Promise<void> {
+    await this.batchUpsertReviewCards(sql, [data]);
+  }
+
+  async batchUpsertReviewCards(
     sql: SqlClient,
-    data: {
-      enrollment_id: string;
-      student_id: string;
-      source_type: ReviewCardSourceType;
-      source_id: string;
-      skill: Skill;
-      category: PracticeErrorCategory;
-      prompt_front: string;
-      answer_back: string;
-      example_sentence: string | null;
-      now: Date;
-    },
+    items: readonly ReviewCardUpsertInput[],
   ): Promise<void> {
-    const front = scrubSensitiveText(data.prompt_front).trim().slice(0, 500);
-    const back = scrubSensitiveText(data.answer_back).trim().slice(0, 1000);
-    if (!front || !back) return;
-    const example = data.example_sentence
-      ? scrubSensitiveText(data.example_sentence).trim().slice(0, 500) || null
-      : null;
-    const cardId = deterministicReviewCardId(data.enrollment_id, data.source_type, data.source_id);
+    if (items.length === 0) return;
+    const ids: string[] = [];
+    const enrollmentIds: string[] = [];
+    const studentIds: string[] = [];
+    const sourceTypes: string[] = [];
+    const sourceIds: string[] = [];
+    const skills: string[] = [];
+    const categories: string[] = [];
+    const fronts: string[] = [];
+    const backs: string[] = [];
+    const examples: (string | null)[] = [];
+    const timestamps: Date[] = [];
+
+    for (const data of items) {
+      const front = scrubSensitiveText(data.prompt_front).trim().slice(0, 500);
+      const back = scrubSensitiveText(data.answer_back).trim().slice(0, 1000);
+      if (!front || !back) continue;
+      const example = data.example_sentence
+        ? scrubSensitiveText(data.example_sentence).trim().slice(0, 500) || null
+        : null;
+      ids.push(deterministicReviewCardId(data.enrollment_id, data.source_type, data.source_id));
+      enrollmentIds.push(data.enrollment_id);
+      studentIds.push(data.student_id);
+      sourceTypes.push(data.source_type);
+      sourceIds.push(data.source_id);
+      skills.push(data.skill);
+      categories.push(data.category);
+      fronts.push(front);
+      backs.push(back);
+      examples.push(example);
+      timestamps.push(data.now);
+    }
+
+    if (ids.length === 0) return;
+
     await sql.query(
       `INSERT INTO ai_practice_review_cards (
          id,enrollment_id,student_id,source_type,source_id,skill,category,
          prompt_front,answer_back,example_sentence,leitner_box,due_at,
          repetitions,lapses,status,created_at,updated_at
-       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,1,$11,0,0,'active',$11,$11)
+       )
+       SELECT
+         t.id,t.enrollment_id,t.student_id,t.source_type,t.source_id,t.skill,t.category,
+         t.prompt_front,t.answer_back,t.example_sentence,1,t.now,
+         0,0,'active',t.now,t.now
+       FROM UNNEST(
+         $1::uuid[],$2::uuid[],$3::uuid[],$4::text[],$5::uuid[],$6::text[],$7::text[],
+         $8::text[],$9::text[],$10::text[],$11::timestamptz[]
+       ) AS t(
+         id,enrollment_id,student_id,source_type,source_id,skill,category,
+         prompt_front,answer_back,example_sentence,now
+       )
        ON CONFLICT (enrollment_id,source_type,source_id) DO NOTHING`,
       [
-        cardId,
-        data.enrollment_id,
-        data.student_id,
-        data.source_type,
-        data.source_id,
-        data.skill,
-        data.category,
-        front,
-        back,
-        example,
-        data.now,
+        ids,
+        enrollmentIds,
+        studentIds,
+        sourceTypes,
+        sourceIds,
+        skills,
+        categories,
+        fronts,
+        backs,
+        examples,
+        timestamps,
       ],
     );
   }
@@ -317,15 +363,15 @@ export class AiPracticeRepository {
       now: Date;
     },
   ): Promise<void> {
+    const batch: ReviewCardUpsertInput[] = [];
     for (let i = 0; i < data.errors.length; i++) {
       const err = data.errors[i];
       if (!err) continue;
-      const sourceId = deterministicAttemptErrorSourceId(data.attempt_id, i);
-      await this.upsertReviewCard(sql, {
+      batch.push({
         enrollment_id: data.enrollment_id,
         student_id: data.student_id,
         source_type: 'ai_practice_error',
-        source_id: sourceId,
+        source_id: deterministicAttemptErrorSourceId(data.attempt_id, i),
         skill: data.skill,
         category: err.category,
         prompt_front: `Khắc phục lỗi tự luyện: "${err.quote}"`,
@@ -334,6 +380,7 @@ export class AiPracticeRepository {
         now: data.now,
       });
     }
+    await this.batchUpsertReviewCards(sql, batch);
   }
 
   async syncEnrollmentReviewCards(
@@ -342,6 +389,8 @@ export class AiPracticeRepository {
     studentId: string,
     now: Date,
   ): Promise<void> {
+    const batch: ReviewCardUpsertInput[] = [];
+
     const errorRows = (
       await sql.query<{
         id: string;
@@ -364,7 +413,7 @@ export class AiPracticeRepository {
     for (const err of errorRows) {
       const mappedSkill: Skill =
         err.category === 'pronunciation' || err.category === 'fluency' ? 'speaking' : 'writing';
-      await this.upsertReviewCard(sql, {
+      batch.push({
         enrollment_id: enrollmentId,
         student_id: studentId,
         source_type: 'lesson_error',
@@ -392,7 +441,7 @@ export class AiPracticeRepository {
     ).rows;
 
     for (const item of takeawayRows) {
-      await this.upsertReviewCard(sql, {
+      batch.push({
         enrollment_id: enrollmentId,
         student_id: studentId,
         source_type: 'lesson_takeaway',
@@ -410,9 +459,20 @@ export class AiPracticeRepository {
       await sql.query<{
         attempt_id: string;
         skill: Skill;
+        session_status: PracticeSessionStatus;
+        session_attempt_rank: number;
+        prompt_payload: unknown;
         ai_feedback_payload: PracticeFeedbackPayload | null;
       }>(
-        `SELECT a.id AS attempt_id,s.skill,a.ai_feedback_payload
+        `SELECT a.id AS attempt_id,
+                s.skill,
+                s.status AS session_status,
+                ROW_NUMBER() OVER (
+                  PARTITION BY a.session_id
+                  ORDER BY a.attempt_number DESC, a.id DESC
+                )::int AS session_attempt_rank,
+                s.prompt_payload,
+                a.ai_feedback_payload
          FROM ai_practice_attempts a
          JOIN ai_practice_sessions s ON s.id=a.session_id
          WHERE s.enrollment_id=$1 AND s.student_id=$2 AND a.status='succeeded' AND a.ai_feedback_payload IS NOT NULL
@@ -426,16 +486,48 @@ export class AiPracticeRepository {
       const fb = att.ai_feedback_payload;
       if (!fb) continue;
       if (fb.kind === 'writing_feedback' || fb.kind === 'speaking_feedback') {
-        await this.upsertAttemptErrorReviewCards(sql, {
-          enrollment_id: enrollmentId,
-          student_id: studentId,
-          skill: att.skill,
-          attempt_id: att.attempt_id,
-          errors: fb.errors,
-          now,
-        });
+        for (let i = 0; i < fb.errors.length; i++) {
+          const err = fb.errors[i];
+          if (!err) continue;
+          batch.push({
+            enrollment_id: enrollmentId,
+            student_id: studentId,
+            source_type: 'ai_practice_error',
+            source_id: deterministicAttemptErrorSourceId(att.attempt_id, i),
+            skill: att.skill,
+            category: err.category,
+            prompt_front: `Khắc phục lỗi tự luyện: "${err.quote}"`,
+            answer_back: `${err.correction} — ${err.explanation}`,
+            example_sentence: err.correction,
+            now,
+          });
+        }
+      } else if (
+        (fb.kind === 'reading_feedback' || fb.kind === 'listening_feedback') &&
+        att.session_status === 'completed' &&
+        att.session_attempt_rank === 1
+      ) {
+        const objectiveErrors = buildObjectiveAttemptErrorsForReviewCards(att.prompt_payload, fb);
+        for (let i = 0; i < objectiveErrors.length; i++) {
+          const err = objectiveErrors[i];
+          if (!err) continue;
+          batch.push({
+            enrollment_id: enrollmentId,
+            student_id: studentId,
+            source_type: 'ai_practice_error',
+            source_id: deterministicAttemptErrorSourceId(att.attempt_id, i),
+            skill: att.skill,
+            category: err.category,
+            prompt_front: `Khắc phục lỗi tự luyện: "${err.quote}"`,
+            answer_back: `${err.correction} — ${err.explanation}`,
+            example_sentence: err.correction,
+            now,
+          });
+        }
       }
     }
+
+    await this.batchUpsertReviewCards(sql, batch);
   }
 
   async listReviewCards(
@@ -725,6 +817,69 @@ export class AiPracticeRepository {
     };
   }
 
+  async findRecentPracticeSkillScores(
+    sql: SqlClient,
+    enrollmentId: string,
+    studentId: string,
+  ): Promise<
+    Array<{
+      skill: Skill;
+      score: number;
+      scale_min: number;
+      scale_max: number;
+      unit_label: string;
+    }>
+  > {
+    return (
+      await sql.query<{
+        skill: Skill;
+        score: number;
+        scale_min: number;
+        scale_max: number;
+        unit_label: string;
+      }>(
+        `SELECT DISTINCT ON (s.skill)
+           s.skill,
+           a.overall_band_estimate::float8 AS score,
+           d.scale_min::float8 AS scale_min,
+           d.scale_max::float8 AS scale_max,
+           d.unit_label
+         FROM ai_practice_attempts a
+         JOIN ai_practice_sessions s ON s.id=a.session_id
+         JOIN rubric_definitions d ON d.version=COALESCE(a.rubric_version, s.rubric_version)
+         WHERE s.enrollment_id=$1
+           AND s.student_id=$2
+           AND a.status='succeeded'
+           AND a.overall_band_estimate IS NOT NULL
+         ORDER BY s.skill, a.completed_at DESC NULLS LAST, a.created_at DESC, a.attempt_number DESC, a.id DESC`,
+        [enrollmentId, studentId],
+      )
+    ).rows;
+  }
+
+  async expireStaleSessions(sql: SqlClient, now: Date): Promise<number> {
+    const expired = await sql.query<{ id: string }>(
+      `UPDATE ai_practice_sessions
+       SET status='expired',version=version+1
+       WHERE status IN ('ready','in_progress')
+         AND expires_at IS NOT NULL
+         AND expires_at <= $1
+       RETURNING id`,
+      [now],
+    );
+    await sql.query(
+      `DELETE FROM ai_practice_listening_audio la
+       USING ai_practice_sessions s
+       WHERE la.session_id=s.id
+         AND (
+           s.status='expired'
+           OR (s.expires_at IS NOT NULL AND s.expires_at <= $1 AND s.status <> 'completed')
+         )`,
+      [now],
+    );
+    return expired.rowCount ?? 0;
+  }
+
   async findRubricMetadata(sql: SqlClient, version: string): Promise<RubricMetadata | null> {
     return (
       (
@@ -946,10 +1101,12 @@ export class AiPracticeRepository {
       enrollment_id?: string | undefined;
       skill?: Skill | undefined;
       status?: PracticeSessionStatus | undefined;
+      as_of?: Date | undefined;
     },
     limit: number,
     before: { id: string; created_at: string } | null,
   ): Promise<PracticeSessionRow[]> {
+    const asOfIso = (filter.as_of ?? new Date()).toISOString();
     return (
       await sql.query<PracticeSessionRow>(
         `SELECT ${SESSION_COLUMNS}
@@ -957,7 +1114,17 @@ export class AiPracticeRepository {
          WHERE s.student_id=$1
            AND ($2::uuid IS NULL OR s.enrollment_id=$2)
            AND ($3::text IS NULL OR s.skill=$3)
-           AND ($4::text IS NULL OR s.status=$4)
+           AND (
+             $4::text IS NULL OR (
+               CASE
+                 WHEN s.status IN ('ready','in_progress')
+                   AND s.expires_at IS NOT NULL
+                   AND s.expires_at <= $8::timestamptz
+                 THEN 'expired'
+                 ELSE s.status
+               END
+             ) = $4
+           )
            AND ($5::timestamptz IS NULL OR (s.created_at,s.id)<($5::timestamptz,$6::uuid))
          ORDER BY s.created_at DESC,s.id DESC
          LIMIT $7`,
@@ -969,9 +1136,37 @@ export class AiPracticeRepository {
           before?.created_at ?? null,
           before?.id ?? null,
           limit,
+          asOfIso,
         ],
       )
     ).rows;
+  }
+
+  async claimQueuedSession(
+    sql: SqlClient,
+    sessionId: string,
+    leaseSeconds = 60,
+  ): Promise<{ session: PracticeSessionRow; leaseToken: string } | null> {
+    const leaseToken = randomUUID();
+    const claimed = (
+      await sql.query<{ id: string }>(
+        `UPDATE ai_practice_sessions
+         SET lease_token=$2,
+             lease_until=CURRENT_TIMESTAMP + ($3 || ' seconds')::interval,
+             retry_count=retry_count+1,
+             version=version+1
+         WHERE id=$1
+           AND status='queued'
+           AND retry_count < 2
+           AND (lease_until IS NULL OR lease_until <= CURRENT_TIMESTAMP)
+         RETURNING id`,
+        [sessionId, leaseToken, String(leaseSeconds)],
+      )
+    ).rows[0];
+    if (!claimed) return null;
+    const session = await this.findSessionById(sql, claimed.id);
+    if (!session) return null;
+    return { session, leaseToken };
   }
 
   async markSessionReady(
@@ -982,34 +1177,42 @@ export class AiPracticeRepository {
       prompt_payload: unknown;
       provider_name: AiProviderName;
       model_name: string;
+      lease_token?: string;
     },
   ): Promise<boolean> {
     return (
       (
         await sql.query(
           `UPDATE ai_practice_sessions
-           SET status='ready',topic_title=$2,prompt_payload=$3::jsonb,provider_name=$4,model_name=$5,error_code=NULL,version=version+1
-           WHERE id=$1 AND status='queued'`,
+           SET status='ready',topic_title=$2,prompt_payload=$3::jsonb,provider_name=$4,model_name=$5,
+               error_code=NULL,lease_token=NULL,lease_until=NULL,version=version+1
+           WHERE id=$1 AND status='queued' AND ($6::uuid IS NULL OR lease_token=$6)`,
           [
             sessionId,
             data.topic_title.slice(0, 200),
             JSON.stringify(data.prompt_payload),
             data.provider_name,
             data.model_name,
+            data.lease_token ?? null,
           ],
         )
       ).rowCount === 1
     );
   }
 
-  async markSessionFailed(sql: SqlClient, sessionId: string, errorCode: string): Promise<boolean> {
+  async markSessionFailed(
+    sql: SqlClient,
+    sessionId: string,
+    errorCode: string,
+    leaseToken?: string,
+  ): Promise<boolean> {
     return (
       (
         await sql.query(
           `UPDATE ai_practice_sessions
-           SET status='failed',error_code=$2,version=version+1
-           WHERE id=$1 AND status='queued'`,
-          [sessionId, errorCode],
+           SET status='failed',error_code=$2,lease_token=NULL,lease_until=NULL,version=version+1
+           WHERE id=$1 AND status='queued' AND ($3::uuid IS NULL OR lease_token=$3)`,
+          [sessionId, errorCode, leaseToken ?? null],
         )
       ).rowCount === 1
     );
@@ -1305,6 +1508,16 @@ export class AiPracticeRepository {
     attemptIds: string[];
   }> {
     await sql.query(
+      `UPDATE ai_practice_sessions
+       SET status='failed',error_code='AI_PROVIDER_ERROR',lease_token=NULL,lease_until=NULL,version=version+1
+       WHERE status='queued' AND retry_count>=2 AND lease_until IS NOT NULL AND lease_until<=CURRENT_TIMESTAMP`,
+    );
+    await sql.query(
+      `UPDATE ai_practice_sessions
+       SET lease_token=NULL,lease_until=NULL
+       WHERE status='queued' AND retry_count<2 AND lease_until IS NOT NULL AND lease_until<=CURRENT_TIMESTAMP`,
+    );
+    await sql.query(
       `WITH failed_attempts AS (
          UPDATE ai_practice_attempts
          SET status='failed',grading_mode='failed',error_code='AI_PROVIDER_ERROR',
@@ -1322,7 +1535,9 @@ export class AiPracticeRepository {
     );
     const sessionRows = (
       await sql.query<{ id: string }>(
-        `SELECT id FROM ai_practice_sessions WHERE status='queued' ORDER BY created_at ASC,id ASC LIMIT 50`,
+        `SELECT id FROM ai_practice_sessions
+         WHERE status='queued' AND retry_count<2 AND (lease_until IS NULL OR lease_until<=CURRENT_TIMESTAMP)
+         ORDER BY created_at ASC,id ASC LIMIT 50`,
       )
     ).rows;
     const attemptRows = (

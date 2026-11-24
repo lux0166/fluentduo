@@ -158,6 +158,7 @@ test('Tier 2 Server Audio UI wiring (provider_audio upload & Listening WAV playe
       await expect(student.getByTestId('speaking-omitted-criterion')).toHaveCount(0);
       await expect(student.getByTestId('speaking-feedback-disclaimer')).toHaveCount(0);
       await expect(student.getByTestId('speaking-transcribed-text')).toBeVisible();
+      await expect(student.getByTestId('speaking-attempt-local-replay')).toBeVisible();
     } else {
       // In default browser_only mode, verify strict guards + Speaking UI hides server file upload + Leitner easy (+2 boxes)
       await creatorRegion.getByLabel('Kỹ năng', { exact: true }).selectOption('speaking');

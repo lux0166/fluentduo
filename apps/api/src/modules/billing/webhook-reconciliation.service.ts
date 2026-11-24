@@ -3,7 +3,7 @@ import type { z } from 'zod';
 import type { Actor } from '../../shared/authorization/actor';
 import { requireRole } from '../../shared/authorization/actor';
 import { Clock } from '../../shared/clock/clock';
-import { AppConfig } from '../../shared/config/app-config';
+import { AppConfig, SANDBOX_WEBHOOK_FALLBACK_SECRET } from '../../shared/config/app-config';
 import { Database } from '../../shared/database/database';
 import type { SqlClient } from '../../shared/database/database';
 import { Pagination } from '../../shared/database/pagination';
@@ -82,12 +82,23 @@ export class WebhookReconciliationService {
     rawBody: Buffer,
     signatureHeader: string | string[] | undefined,
   ): 'live_hmac' | 'sandbox_fixture' {
-    if (provider !== this.config.env.BILLING_WEBHOOK_PROVIDER) {
+    const isProduction = this.config.env.NODE_ENV === 'production';
+    if (
+      provider !== this.config.env.BILLING_WEBHOOK_PROVIDER ||
+      (isProduction && provider === 'vietqr_sandbox')
+    ) {
       throw new AppError(404, 'NOT_FOUND');
     }
     const configuredSecret = this.config.env.BILLING_WEBHOOK_SECRET;
+    if (
+      isProduction &&
+      (!configuredSecret || configuredSecret === SANDBOX_WEBHOOK_FALLBACK_SECRET)
+    ) {
+      throw new AppError(401, 'INVALID_WEBHOOK_SIGNATURE');
+    }
     const secret =
-      configuredSecret ?? (provider === 'vietqr_sandbox' ? 'fluentduo-sandbox-webhook-secret' : '');
+      configuredSecret ??
+      (!isProduction && provider === 'vietqr_sandbox' ? SANDBOX_WEBHOOK_FALLBACK_SECRET : '');
     if (!verifyWebhookSignature(rawBody, signatureHeader, secret)) {
       throw new AppError(401, 'INVALID_WEBHOOK_SIGNATURE');
     }

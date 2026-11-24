@@ -1,0 +1,27 @@
+import { defineConfig } from '@playwright/test';
+import baseConfig from './playwright.config';
+
+const origin = 'http://127.0.0.1:4173';
+
+export default defineConfig(baseConfig, {
+  testMatch: [
+    '**/admin-dashboard.spec.ts',
+    '**/audit-regressions.spec.ts',
+    '**/landing.spec.ts',
+    '**/quality-period.spec.ts',
+    '**/remaining-workflows.spec.ts',
+    '**/today-states.spec.ts',
+  ],
+  grepInvert: /@demo/,
+  forbidOnly: true,
+  workers: 2,
+  reporter: process.env.GITHUB_ACTIONS ? [['line'], ['github']] : 'line',
+  use: { baseURL: origin },
+  webServer: {
+    command:
+      'node ../../node_modules/vite/bin/vite.js preview --host 127.0.0.1 --port 4173 --strictPort',
+    cwd: import.meta.dirname,
+    url: origin,
+    reuseExistingServer: false,
+  },
+});

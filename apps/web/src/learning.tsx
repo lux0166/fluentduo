@@ -10,6 +10,7 @@ import { RevisionControls, SubmissionHistory } from './submission-history';
 import { AiWritingReviewPanel } from './ai-assistant';
 import { errorCode, errorMessage } from './copy';
 import { fullDay, timeLabel, vietnamDateTime } from './dates';
+import { focusField, serverFields } from './setup-forms';
 import { Empty, Field, Heading, LoadState, Modal, Notice, TextLink } from './ui';
 
 export { PlanContent } from './plan-content';
@@ -109,27 +110,34 @@ function SubmissionForm({
   assignment,
   initial,
 }: {
-  role: 'student' | 'teacher';
+  role: 'admin' | 'student' | 'teacher';
   assignment: Assignment;
   initial: Submission | null;
 }) {
   const [submission, setSubmission] = useState(initial);
   const [answer, setAnswer] = useState(initial?.answer_text ?? '');
   const [answerUrl, setAnswerUrl] = useState(initial?.answer_url ?? '');
-  const [urlError, setUrlError] = useState('');
+  const [answerUrlError, setAnswerUrlError] = useState('');
   const [score, setScore] = useState(initial?.score?.toString() ?? '');
   const [feedback, setFeedback] = useState(initial?.feedback ?? '');
   const [confirmation, setConfirmation] = useState('');
   const [deadlinePassed, setDeadlinePassed] = useState(false);
-  const [canReview, setCanReview] = useState(false);
+  const [reviewPermission, setReviewPermission] = useState(false);
+  const canReview = role === 'teacher' && reviewPermission;
   const action = useAction();
-  const isSpeaking = assignment.focus_skill === 'speaking';
   const reviewed = Boolean(submission?.reviewed_at);
   const student = role === 'student';
   const revisionRequested = Boolean(submission?.revision_request_id);
   const pastDue =
     deadlinePassed || Date.parse(submission?.revision_due_at ?? assignment.due_at) <= Date.now();
   const editable = student && !pastDue && (!reviewed || revisionRequested);
+  const supportsAiWritingReview = !assignment.focus_skill || assignment.focus_skill === 'writing';
+  const answerUrlHelp =
+    assignment.focus_skill === 'speaking'
+      ? 'Tùy chọn: dán liên kết HTTPS tới bản ghi âm/video bài nói (Google Drive, Loom, Vocaroo…).'
+      : assignment.focus_skill === 'listening'
+        ? 'Tùy chọn: dán liên kết HTTPS tới ghi chú hoặc phiếu nghe của bạn.'
+        : 'Tùy chọn: dán liên kết HTTPS tới tài liệu, bài viết hoặc bản ghi âm bổ sung.';
   const historyRevision =
     String(submission?.version ?? 0) + ':' + (submission?.revision_request_id ?? '');
   function refreshSubmission() {
@@ -210,7 +218,7 @@ function SubmissionForm({
             )}
           </>
         )}
-        {student && reviewed && (
+        {(student || role === 'admin') && reviewed && (
           <div className="review-box">
             <h3>{revisionRequested ? 'Điểm và nhận xét trước khi sửa' : 'Điểm và nhận xét'}</h3>
             <strong>{submission?.score}/100</strong>
@@ -218,64 +226,43 @@ function SubmissionForm({
           </div>
         )}
         {!student && !submission && <Empty>Học viên chưa nộp bài.</Empty>}
-        {!student && submission && (
-          <>
-            <p className="prose">{submission.answer_text}</p>
-            {submission.answer_url && /^https:\/\//i.test(submission.answer_url) && (
-              <p>
-                <a
-                  className="text-link"
-                  href={submission.answer_url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  Mở liên kết bản ghi âm (tab mới)
-                </a>
-              </p>
-            )}
-          </>
+        {!student && submission && <p className="prose">{submission.answer_text}</p>}
+        {submission?.answer_url && (
+          <p data-testid="submission-answer-url-display">
+            <a
+              className="text-link"
+              href={submission.answer_url}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Mở liên kết bài làm
+            </a>
+          </p>
         )}
         {(editable || (!student && submission && canReview)) && (
           <form
-            noValidate
             onSubmit={(event) => {
               event.preventDefault();
-              setUrlError('');
-              if (student && isSpeaking) {
-                const trimmedUrl = answerUrl.trim();
-                if (trimmedUrl) {
-                  let validHttps = false;
-                  try {
-                    validHttps = new URL(trimmedUrl).protocol === 'https:';
-                  } catch {
-                    validHttps = false;
-                  }
-                  if (!validHttps) {
-                    setUrlError('Liên kết bản ghi âm cần bắt đầu bằng https://.');
-                    document.getElementById('answer-url')?.focus();
-                    return;
-                  }
-                }
-              }
+              const trimmedUrl = answerUrl.trim();
+              setAnswerUrlError('');
               void action.run(
                 async () => {
                   if (student) {
-                    const trimmedUrl = answerUrl.trim();
                     const body: Input<'/api/v1/assignments/{id}/submission', 'put'> = {
                       answer_text: answer.trim(),
-                      answer_url: isSpeaking
-                        ? trimmedUrl || null
-                        : (submission?.answer_url ?? null),
+                      answer_url: trimmedUrl || null,
                       version: submission?.version ?? 0,
                     };
-                    setSubmission(
-                      await action.send<Submission>(
-                        '/assignments/' + assignment.id + '/submission',
-                        {
-                          method: 'PUT',
-                          body,
-                        },
-                      ),
+                    const savedSub = await action.send<Submission>(
+                      '/assignments/' + assignment.id + '/submission',
+                      {
+                        method: 'PUT',
+                        body,
+                      },
+                    );
+                    setSubmission(savedSub);
+                    setAnswerUrl((current) =>
+                      current.trim() === trimmedUrl ? (savedSub.answer_url ?? '') : current,
                     );
                     setConfirmation(
                       'Đã nộp bài. Bạn sẽ thấy điểm và nhận xét tại đây sau khi giáo viên chấm.',
@@ -297,6 +284,15 @@ function SubmissionForm({
                 },
                 (caught) => {
                   const code = errorCode(caught);
+                  const urlError = serverFields(caught, {
+                    answer_url:
+                      'Nhập liên kết HTTPS hợp lệ và bỏ thông tin đăng nhập trong địa chỉ.',
+                  }).answer_url;
+                  if (urlError) {
+                    setAnswerUrlError(urlError);
+                    focusField('answer-', { url: urlError });
+                    return '';
+                  }
                   if (code === 'DEADLINE_PASSED' || code === 'REVISION_DEADLINE_PASSED')
                     setDeadlinePassed(true);
                   if (code === 'VERSION_CONFLICT' || code === 'SUBMISSION_ALREADY_REVIEWED') {
@@ -309,13 +305,7 @@ function SubmissionForm({
           >
             {student ? (
               <>
-                <Field
-                  id="answer"
-                  label={isSpeaking ? 'Nội dung bài nói / ghi chú' : 'Nội dung bài làm'}
-                  {...(isSpeaking && {
-                    help: 'Nhập phần trình bày (transcript) hoặc tóm tắt nội dung nói, kèm liên kết bản ghi âm bên dưới nếu có.',
-                  })}
-                >
+                <Field id="answer" label="Nội dung bài làm">
                   <textarea
                     id="answer"
                     rows={7}
@@ -325,27 +315,25 @@ function SubmissionForm({
                     onChange={(event) => setAnswer(event.target.value)}
                   />
                 </Field>
-                {isSpeaking && (
-                  <Field
+                <Field
+                  id="answer-url"
+                  label="Liên kết bài làm (không bắt buộc)"
+                  help={answerUrlHelp}
+                  error={answerUrlError}
+                >
+                  <input
                     id="answer-url"
-                    label="Liên kết bản ghi âm (tùy chọn, HTTPS)"
-                    help="Ví dụ liên kết Google Drive hoặc tệp ghi âm trực tuyến."
-                    error={urlError}
-                  >
-                    <input
-                      id="answer-url"
-                      type="url"
-                      placeholder="https://..."
-                      maxLength={2000}
-                      value={answerUrl}
-                      aria-invalid={Boolean(urlError)}
-                      onChange={(event) => {
-                        setUrlError('');
-                        setAnswerUrl(event.target.value);
-                      }}
-                    />
-                  </Field>
-                )}
+                    type="url"
+                    maxLength={2000}
+                    placeholder="https://…"
+                    value={answerUrl}
+                    aria-invalid={Boolean(answerUrlError)}
+                    onChange={(event) => {
+                      setAnswerUrl(event.target.value);
+                      if (answerUrlError) setAnswerUrlError('');
+                    }}
+                  />
+                </Field>
               </>
             ) : (
               <>
@@ -410,13 +398,12 @@ function SubmissionForm({
           />
         )}
       </section>
-      {!student &&
-        submission &&
-        canReview &&
-        (!assignment.focus_skill || assignment.focus_skill === 'writing') && (
-          <div className="section-gap">
+      {!student && submission && canReview && (
+        <div className="section-gap">
+          {supportsAiWritingReview ? (
             <AiWritingReviewPanel
               assignmentId={assignment.id}
+              enrollmentId={assignment.enrollment_id}
               submission={submission}
               assignmentInstructions={assignment.instructions}
               canReview={canReview}
@@ -431,18 +418,32 @@ function SubmissionForm({
                 setConfirmation('Đã duyệt và lưu điểm từ gợi ý AI.');
               }}
             />
-          </div>
-        )}
+          ) : (
+            <Notice>
+              Trợ lý AI gợi ý chấm bài viết chỉ áp dụng cho bài tập kỹ năng Viết hoặc bài tập tổng
+              hợp. Với bài tập kỹ năng{' '}
+              {assignment.focus_skill ? skillNames[assignment.focus_skill] : ''}, vui lòng chấm điểm
+              và nhận xét trực tiếp ở biểu mẫu phía trên.
+            </Notice>
+          )}
+        </div>
+      )}
       {submission && (
         <SubmissionHistory
           key={historyRevision}
           assignmentId={assignment.id}
           revision={historyRevision}
-          permissions={setCanReview}
+          permissions={setReviewPermission}
+          alwaysShow={role === 'admin'}
         />
       )}
-      <ActivityGoals kind="assignment" id={assignment.id} revision={submission?.version ?? 0} />
-      {!student && (
+      <ActivityGoals
+        kind="assignment"
+        id={assignment.id}
+        revision={submission?.version ?? 0}
+        readOnly={role === 'admin'}
+      />
+      {role === 'teacher' && (
         <TeachingContext
           enrollmentId={assignment.enrollment_id}
           revision={submission?.version ?? 0}
@@ -452,10 +453,18 @@ function SubmissionForm({
   );
 }
 
-export function AssignmentDetail({ role, back }: { role: 'teacher' | 'student'; back: string }) {
+export function AssignmentDetail({
+  role,
+  back,
+}: {
+  role: 'admin' | 'teacher' | 'student';
+  back: string;
+}) {
   const id = useParams().id ?? '';
   const { result, reload } = useLoad(id, async (signal) => {
-    const assignment = await request<Assignment>('/assignments/' + id, { signal });
+    const assignment = await request<Assignment>('/assignments/' + encodeURIComponent(id), {
+      signal,
+    });
     return {
       assignment,
       submission:

@@ -14,14 +14,16 @@ export function AuthPage({
   expired,
   logout,
   notice,
+  backTo,
 }: {
   user: User | null;
   finished: (user: User) => void;
   expired: boolean;
   logout: () => Promise<void>;
   notice: string;
+  backTo?: string | undefined;
 }) {
-  const change = Boolean(user?.must_change_password);
+  const change = Boolean(user);
   const action = useAction();
   const [emailError, setEmailError] = useState('');
   const [currentError, setCurrentError] = useState('');
@@ -43,7 +45,9 @@ export function AuthPage({
           <h1 id="auth-title">{change ? 'Đổi mật khẩu' : 'Đăng nhập'}</h1>
           <p className="muted">
             {change
-              ? 'Hãy tạo mật khẩu mới để tiếp tục vào FluentDuo.'
+              ? user?.must_change_password
+                ? 'Hãy tạo mật khẩu mới để tiếp tục vào FluentDuo.'
+                : 'Nhập mật khẩu hiện tại và chọn mật khẩu mới cho tài khoản của bạn.'
               : 'Dùng email và mật khẩu FluentDuo đã cung cấp.'}
           </p>
           {expired && (
@@ -167,15 +171,20 @@ export function AuthPage({
               {action.busy ? 'Đang xử lý…' : change ? 'Lưu mật khẩu' : 'Đăng nhập'}
               <IconArrowRight size={18} aria-hidden="true" />
             </button>
-            {change && (
-              <button
-                className="button secondary"
-                type="button"
-                onClick={() => void action.run(logout)}
-              >
-                Đăng xuất
-              </button>
-            )}
+            {change &&
+              (backTo ? (
+                <Link className="button secondary" to={backTo}>
+                  Quay lại
+                </Link>
+              ) : (
+                <button
+                  className="button secondary"
+                  type="button"
+                  onClick={() => void action.run(logout)}
+                >
+                  Đăng xuất
+                </button>
+              ))}
           </form>
           {!change && (
             <>

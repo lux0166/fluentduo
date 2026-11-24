@@ -627,3 +627,126 @@ test('GET /api/v1/lessons/:id returns accurate has_notes and hides has_feedback 
   assert.equal(t3.has_notes, true);
   assert.equal('has_feedback' in t3, false);
 });
+
+test('rescheduling a lesson to another teacher notifies previous teacher of cancellation and new teacher of reschedule', async () => {
+  ctx.clock.instant = new Date('2026-10-24T00:00:00Z');
+  const suffix = randomUUID().slice(0, 8);
+  const admin = await ctx.actor('admin');
+  const teacherA = await ctx.actor('teacher');
+  const teacherB = await ctx.actor('teacher');
+  const student = await ctx.actor('student');
+  const a = await ctx.client(admin);
+  const tA = await ctx.client(teacherA);
+  const tB = await ctx.client(teacherB);
+  const s = await ctx.client(student);
+
+  const courseId = valueId(
+    (
+      await a.request('POST', '/api/v1/courses', {
+        code: `XFER-${suffix}`,
+        title: 'Teacher Transfer Course',
+        package_units: 1,
+        price_vnd: 300_000,
+        onboarding_policy: 'flexible',
+      })
+    ).body,
+  );
+  const enrollmentId = valueId(
+    (
+      await a.request(
+        'POST',
+        '/api/v1/enrollments',
+        { student_id: student.id, mentor_id: teacherA.id, course_id: courseId },
+        { 'Idempotency-Key': randomUUID() },
+      )
+    ).body,
+  );
+  const pay = objectBody(
+    (
+      await a.request(
+        'POST',
+        '/api/v1/payment-records',
+        {
+          enrollment_id: enrollmentId,
+          amount_vnd: 300_000,
+          credit_units: 1,
+          method: 'cash',
+          reference: `XFER-${suffix}`,
+        },
+        { 'Idempotency-Key': randomUUID() },
+      )
+    ).body,
+  );
+  assert.equal(
+    (
+      await a.request(
+        'POST',
+        `/api/v1/payment-records/${pay.id}/confirmations`,
+        { version: pay.version, reason: 'Confirmed' },
+        { 'Idempotency-Key': randomUUID() },
+      )
+    ).status,
+    200,
+  );
+  const availA = valueId(
+    (
+      await tA.request('POST', '/api/v1/teacher-availabilities', {
+        teacher_id: teacherA.id,
+        starts_at: '2026-10-26T05:00:00Z',
+        ends_at: '2026-10-26T06:00:00Z',
+      })
+    ).body,
+  );
+  const availB = valueId(
+    (
+      await tB.request('POST', '/api/v1/teacher-availabilities', {
+        teacher_id: teacherB.id,
+        starts_at: '2026-10-27T05:00:00Z',
+        ends_at: '2026-10-27T06:00:00Z',
+      })
+    ).body,
+  );
+
+  const bookedRes = await s.request(
+    'POST',
+    '/api/v1/lessons',
+    {
+      enrollment_id: enrollmentId,
+      availability_id: availA,
+      starts_at: '2026-10-26T05:00:00Z',
+    },
+    { 'Idempotency-Key': randomUUID() },
+  );
+  assert.equal(bookedRes.status, 201, JSON.stringify(bookedRes.body));
+  const booked = objectBody(bookedRes.body);
+  const oldLessonId = String(booked.id);
+
+  const rescheduledRes = await s.request(
+    'POST',
+    `/api/v1/lessons/${oldLessonId}/reschedules`,
+    {
+      availability_id: availB,
+      starts_at: '2026-10-27T05:00:00Z',
+      reason: 'Đổi sang giáo viên B phù hợp lịch rảnh hơn.',
+      version: booked.version,
+    },
+    { 'Idempotency-Key': randomUUID() },
+  );
+  assert.equal(rescheduledRes.status, 201, JSON.stringify(rescheduledRes.body));
+  const newLessonId = valueId(rescheduledRes.body);
+
+  const tANotifs = await allNotifications(tA);
+  const tBNotifs = await allNotifications(tB);
+  assert.ok(
+    tANotifs.some((n) => n.lesson_id === oldLessonId && n.title === 'Buổi học đã bị hủy'),
+    `Expected cancellation notification for teacher A: ${JSON.stringify(tANotifs)}`,
+  );
+  assert.ok(
+    !tANotifs.some((n) => n.lesson_id === newLessonId && n.title === 'Buổi học đã được đổi lịch'),
+  );
+  assert.ok(
+    tBNotifs.some((n) => n.lesson_id === newLessonId && n.title === 'Buổi học đã được đổi lịch'),
+    `Expected reschedule notification for teacher B: ${JSON.stringify(tBNotifs)}`,
+  );
+  assert.ok(!tBNotifs.some((n) => n.lesson_id === oldLessonId && n.title === 'Buổi học đã bị hủy'));
+});

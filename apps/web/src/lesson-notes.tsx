@@ -231,6 +231,10 @@ export function LessonNotes({
         <NoteForm
           lessonId={lessonId}
           initial={editing.note}
+          onConfirmed={() => {
+            setCreated(true);
+            onSaved?.();
+          }}
           close={() => {
             returnFocus.current = true;
             setEditing(undefined);
@@ -270,11 +274,13 @@ function sameStructured(
 function NoteForm({
   lessonId,
   initial,
+  onConfirmed,
   close,
   saved,
 }: {
   lessonId: string;
   initial: LessonNote | null;
+  onConfirmed?: () => void;
   close: () => void;
   saved: (confirmation: string) => void;
 }) {
@@ -297,6 +303,7 @@ function NoteForm({
   }, []);
   async function readLatest() {
     const row = await getLessonNote(lessonId, timeoutSignal());
+    if (row) onConfirmed?.();
     setLatest(row);
     return row;
   }

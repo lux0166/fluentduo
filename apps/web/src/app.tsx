@@ -1,8 +1,8 @@
-import { Component, lazy, Suspense, useEffect, useState } from 'react';
+import { Component, lazy, Suspense, useEffect, useEffectEvent, useState } from 'react';
 import type { ComponentType, ReactNode } from 'react';
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router';
 import { ApiError, clearSessionToken, request, sessionGateState, useAction, useLoad } from './api';
-import type { User } from './api';
+import type { Output, User } from './api';
 import { roles } from './copy';
 import { Brand, Empty, Heading, LoadState, Notice, Shell } from './ui';
 import { WorkspaceArea } from './workspace-area';
@@ -33,6 +33,10 @@ const TeachingQuality = lazy(() =>
 );
 const StudentProfile = lazy(() =>
   import('./student-profile').then((module) => ({ default: module.StudentProfile })),
+);
+
+const StaffProfile = lazy(() =>
+  import('./staff-profile').then((module) => ({ default: module.StaffProfile })),
 );
 
 class ChunkErrorBoundary extends Component<
@@ -78,16 +82,34 @@ function Workspace({
   ownUpdated: (row: User) => void;
   revoked: (reason: 'blocked' | 'password') => void;
 }) {
-  const { pathname } = useLocation();
+  const { pathname, search, hash, state } = useLocation();
   const navigate = useNavigate();
   const action = useAction();
+  const notifications = useLoad(
+    'unread-notifications:' + user.id,
+    (signal) =>
+      request<Output<'/api/v1/notifications'>>('/notifications?limit=1&include_unread=true', {
+        signal,
+      }),
+    { retainOnReload: true },
+  );
+  const refreshUnread = useEffectEvent(() => notifications.reload());
+  useEffect(() => {
+    const refresh = () => {
+      if (!document.hidden) refreshUnread();
+    };
+    document.addEventListener('visibilitychange', refresh);
+    const interval = window.setInterval(refresh, 60_000);
+    return () => {
+      document.removeEventListener('visibilitychange', refresh);
+      window.clearInterval(interval);
+    };
+  }, []);
   const role = user.roles.find((value) => pathname.split('/')[1] === value);
   const defaultRole = user.roles[0] ?? 'student';
   useEffect(() => {
     document.title = role ? roles[role] + ' · FluentDuo' : 'FluentDuo';
   }, [role]);
-  if (pathname === '/' || pathname === '/dang-nhap' || pathname === '/doi-mat-khau')
-    return <Navigate to={'/' + defaultRole} replace />;
   if (!role)
     return (
       <main className="standalone panel">
@@ -104,9 +126,21 @@ function Workspace({
     <Shell
       role={role}
       name={user.display_name}
+      unreadCount={
+        notifications.result.state === 'ready' ? notifications.result.data.unread_count : undefined
+      }
       account={
         <>
           <p className="account-title">{user.display_name}</p>
+          {role !== 'student' && (
+            <Link
+              className="button secondary"
+              to="/doi-mat-khau"
+              state={{ returnTo: pathname + search + hash }}
+            >
+              Đổi mật khẩu
+            </Link>
+          )}
           {role === 'student' && (
             <>
               <Link
@@ -124,6 +158,15 @@ function Workspace({
                 Học phí &amp; hoàn buổi
               </Link>
             </>
+          )}
+          {role !== 'student' && (
+            <Link
+              className="button secondary"
+              to={'/' + role + '/thong-tin'}
+              onClick={(event) => event.currentTarget.closest('details')?.removeAttribute('open')}
+            >
+              Thông tin cá nhân
+            </Link>
           )}
           {role !== 'student' && (
             <Link
@@ -164,6 +207,7 @@ function Workspace({
       }
     >
       <ChunkErrorBoundary>
+        {state?.passwordChanged === true && <Notice>Đã đổi mật khẩu.</Notice>}
         <Suspense fallback={<LoadState />}>
           <Routes>
             {role === 'student' && (
@@ -182,13 +226,26 @@ function Workspace({
             )}
             {role !== 'student' && (
               <Route
+                path={'/' + role + '/thong-tin'}
+                element={<StaffProfile user={user} role={role} />}
+              />
+            )}
+            {role !== 'student' && (
+              <Route
                 path={'/' + role + '/chat-luong'}
                 element={<TeachingQuality key={role} user={user} />}
               />
             )}
             <Route
               path={'/' + role + '/thong-bao'}
-              element={<Notifications key={role} user={user} role={role} />}
+              element={
+                <Notifications
+                  key={role}
+                  user={user}
+                  role={role}
+                  onChanged={notifications.reload}
+                />
+              }
             />
             <Route
               path={'/' + role + '/*'}
@@ -210,12 +267,32 @@ function Workspace({
   );
 }
 
+function workspaceDestination(user: User, returnTo: unknown) {
+  if (
+    typeof returnTo === 'string' &&
+    returnTo.startsWith('/') &&
+    !returnTo.startsWith('//') &&
+    !returnTo.includes('\\')
+  ) {
+    const origin = window.location.origin;
+    const target = new URL(returnTo, origin);
+    if (
+      target.origin === origin &&
+      user.roles.some((role) => target.pathname.split('/')[1] === role)
+    )
+      return target.pathname + target.search + target.hash;
+  }
+  return '/' + (user.roles[0] ?? 'student');
+}
+
 export function App() {
   const [session, setSession] = useState<User | null>();
   const [expired, setExpired] = useState(false);
   const [authNotice, setAuthNotice] = useState('');
   const navigate = useNavigate();
-  const { pathname } = useLocation();
+  const { pathname, search, hash, state } = useLocation();
+  const authRoute = pathname === '/dang-nhap' || pathname === '/doi-mat-khau';
+  const returnTo: unknown = authRoute ? state?.returnTo : pathname + search + hash;
   const isLanding = pathname === '/' || pathname === '/index.html';
   const registration = pathname === '/dang-ky' || pathname === '/tro-thanh-giao-vien';
   const isPublic = isLanding || registration;
@@ -228,17 +305,20 @@ export function App() {
       throw error;
     }
   });
+  const expire = useEffectEvent(() => {
+    clearSessionToken();
+    setSession(null);
+    setExpired(true);
+    setAuthNotice('');
+    navigate('/dang-nhap', { replace: true, state: { returnTo } });
+  });
   useEffect(() => {
-    function expire() {
-      clearSessionToken();
-      setSession(null);
-      setExpired(true);
-      setAuthNotice('');
-      navigate('/dang-nhap', { replace: true });
+    function onExpired() {
+      expire();
     }
-    window.addEventListener('fluentduo:expired', expire);
-    return () => window.removeEventListener('fluentduo:expired', expire);
-  }, [navigate]);
+    window.addEventListener('fluentduo:expired', onExpired);
+    return () => window.removeEventListener('fluentduo:expired', onExpired);
+  }, []);
 
   const routeFallback = (
     <main className="standalone">
@@ -301,8 +381,14 @@ export function App() {
         </div>
       </main>
     );
-  if (!user && pathname !== '/dang-nhap') return <Navigate to="/dang-nhap" replace />;
-  if (!user || user.must_change_password)
+  if (!user && pathname !== '/dang-nhap')
+    return <Navigate to="/dang-nhap" replace state={{ returnTo }} />;
+  const voluntaryPasswordChange = Boolean(
+    user && !user.must_change_password && pathname === '/doi-mat-khau',
+  );
+  if (user && !user.must_change_password && authRoute && !voluntaryPasswordChange)
+    return <Navigate to={workspaceDestination(user, returnTo)} replace />;
+  if (!user || user.must_change_password || voluntaryPasswordChange)
     return (
       <ChunkErrorBoundary standalone>
         <Suspense fallback={routeFallback}>
@@ -312,14 +398,21 @@ export function App() {
             expired={expired}
             notice={authNotice}
             logout={logout}
+            backTo={
+              user && voluntaryPasswordChange ? workspaceDestination(user, returnTo) : undefined
+            }
             finished={(next) => {
               setSession(next);
               setExpired(false);
               setAuthNotice('');
-              navigate(
-                next.must_change_password ? '/doi-mat-khau' : '/' + (next.roles[0] ?? 'student'),
-                { replace: true },
-              );
+              if (next.must_change_password) {
+                navigate('/doi-mat-khau', { replace: true, state: { returnTo } });
+              } else {
+                navigate(workspaceDestination(next, returnTo), {
+                  replace: true,
+                  state: voluntaryPasswordChange ? { passwordChanged: true } : undefined,
+                });
+              }
             }}
           />
         </Suspense>

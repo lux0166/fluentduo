@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { z } from 'zod';
 import type { Actor } from '../../shared/authorization/actor';
-import { isAdmin, requireRole } from '../../shared/authorization/actor';
+import { requireRole } from '../../shared/authorization/actor';
 import { Clock } from '../../shared/clock/clock';
 import { AppError, checkVersion, required } from '../../shared/errors/app-error';
 import { Idempotency } from '../../shared/idempotency/idempotency';
@@ -23,7 +23,7 @@ import {
   checkRescheduleAllowed,
   LESSON_MS,
 } from './scheduling.policy';
-import { lessonFor } from './scheduling.public';
+import { canManageLesson, lessonFor } from './scheduling.public';
 
 @Injectable()
 export class RescheduleService {
@@ -58,11 +58,7 @@ export class RescheduleService {
           throw new AppError(409, 'INVALID_STATE');
 
         const now = this.clock.now();
-        const isStaff =
-          isAdmin(actor) ||
-          (actor.roles.includes('teacher') &&
-            oldLesson.teacher_id === actor.id &&
-            oldLesson.student_id !== actor.id);
+        const isStaff = canManageLesson(actor, oldLesson);
         const isStudent = actor.roles.includes('student') && oldLesson.student_id === actor.id;
         if (!isStaff && !isStudent) throw new AppError(404, 'NOT_FOUND');
         if (!(await this.lessons.activeUserWithRole(tx, enrollment.student_id, 'student')))
@@ -135,6 +131,16 @@ export class RescheduleService {
 
         const newLesson = await this.lessons.find(tx, created.id);
         await scheduleLessonReminders(tx, newLesson, now);
+        if (oldLesson.teacher_id !== newLesson.teacher_id && oldLesson.teacher_id !== actor.id) {
+          await deliverNotification(tx, {
+            userId: oldLesson.teacher_id,
+            lessonId: oldLesson.id,
+            dedupeKey: `lesson:${oldLesson.id}:cancelled:${oldLesson.teacher_id}`,
+            title: 'Buổi học đã bị hủy',
+            body: 'Một buổi học trong lịch dạy của bạn đã được đổi sang giáo viên khác.',
+            now,
+          });
+        }
         if (actor.id !== newLesson.teacher_id) {
           await deliverNotification(tx, {
             userId: newLesson.teacher_id,

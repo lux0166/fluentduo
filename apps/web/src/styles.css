@@ -203,20 +203,6 @@ p {
   background: var(--fd-color-ink);
   color: var(--fd-color-surface);
 }
-.notification-unread-dot {
-  position: absolute;
-  top: 7px;
-  right: 7px;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--fd-color-accent);
-  border: 2px solid var(--fd-color-surface);
-  pointer-events: none;
-}
-.notification-link[aria-current='page'] .notification-unread-dot {
-  border-color: var(--fd-color-ink);
-}
 .account-meta {
   display: grid;
   gap: 2px;
@@ -330,17 +316,7 @@ p {
   text-transform: uppercase;
 }
 .lesson-hero .eyebrow {
-  display: flex;
-  align-items: center;
-  gap: 8px;
   color: var(--fd-color-accent-soft);
-}
-.signal {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: currentColor;
-  flex: none;
 }
 .lesson-hero h2 {
   margin-top: 14px;
@@ -810,6 +786,31 @@ form {
   justify-content: flex-end;
   margin-top: 6px;
 }
+.audit-identifier {
+  overflow-wrap: anywhere;
+}
+.notification-link {
+  position: relative;
+}
+.notification-count {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 1.25rem;
+  padding: 2px 4px;
+  border-radius: var(--fd-radius-pill);
+  background: var(--fd-color-ink);
+  color: var(--fd-color-on-ink);
+  font-size: 0.68rem;
+  text-align: center;
+}
+.notification-count-description {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
 .enrollment-switch {
   margin: 0 0 20px;
   width: min(460px, 100%);
@@ -1010,23 +1011,19 @@ form {
 }
 @media (min-width: 801px) and (max-width: 1180px) {
   .shell-header[data-role='student'],
-  .shell-header[data-role='teacher'],
-  .shell-header[data-role='admin'] {
+  .shell-header[data-role='teacher'] {
     grid-template-columns: auto minmax(0, 1fr) auto;
     gap: 8px;
   }
   .shell-header[data-role='student'] .brand-logo,
-  .shell-header[data-role='teacher'] .brand-logo,
-  .shell-header[data-role='admin'] .brand-logo {
+  .shell-header[data-role='teacher'] .brand-logo {
     width: 135px;
   }
   .shell-header[data-role='student'] .account-meta,
-  .shell-header[data-role='teacher'] .account-meta,
-  .shell-header[data-role='admin'] .account-meta {
+  .shell-header[data-role='teacher'] .account-meta {
     display: none;
   }
   .nav-dock[data-role='student'],
-  .shell-header[data-role='admin'] .nav-dock,
   .nav-dock[data-role='teacher'] {
     justify-self: center;
   }
@@ -1048,9 +1045,40 @@ form {
     padding-inline: 10px;
   }
 }
-@media (min-width: 801px) and (max-width: 1020px) {
-  .shell-header[data-role='student'] .brand-logo,
+@media (min-width: 801px) and (max-width: 1280px) {
+  .shell-header[data-role='admin'] {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: var(--fd-space-2);
+  }
   .shell-header[data-role='admin'] .brand-logo {
+    width: 135px;
+  }
+  .shell-header[data-role='admin'] .account-meta {
+    display: none;
+  }
+  .nav-dock[data-role='admin'] {
+    justify-self: center;
+  }
+  .nav-dock[data-role='admin'] a {
+    gap: 5px;
+    padding-inline: 8px;
+    font-size: 0.78rem;
+  }
+}
+@media (min-width: 801px) and (max-width: 1000px) {
+  .shell-header[data-role='admin'] .brand-logo {
+    width: 115px;
+  }
+  .shell-header[data-role='admin'] .nav-dock a {
+    flex-direction: column;
+    gap: 2px;
+    min-height: 48px;
+    padding: 5px 7px;
+    font-size: 0.72rem;
+  }
+}
+@media (min-width: 801px) and (max-width: 940px) {
+  .shell-header[data-role='student'] .brand-logo {
     width: 108px;
   }
   .nav-dock[data-role='student'] a,
@@ -1107,6 +1135,14 @@ form {
     background: var(--fd-color-danger-hover);
   }
 }
+.payment-row {
+  flex-wrap: wrap;
+}
+
+.payment-row .payment-actions {
+  margin-top: 0;
+}
+
 @media (max-width: 1000px) {
   .account-meta strong {
     max-width: 90px;
@@ -1116,9 +1152,6 @@ form {
   }
   .lesson-hero {
     min-height: 290px;
-  }
-  .payment-row {
-    flex-wrap: wrap;
   }
 }
 @media (max-width: 800px) {

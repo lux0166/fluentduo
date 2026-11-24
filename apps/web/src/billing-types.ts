@@ -1,26 +1,8 @@
-export type PaymentOrderStatus = 'pending' | 'paid' | 'expired' | 'cancelled';
+import type { paths } from '@fluentduo/contracts';
 
-export interface PaymentOrder {
-  id: string;
-  enrollment_id: string;
-  created_by: string;
-  provider: string;
-  order_code: string;
-  bank_bin: string;
-  account_number: string;
-  account_name: string;
-  amount_vnd: number;
-  credit_units: number;
-  status: PaymentOrderStatus;
-  payment_id: string | null;
-  qr_payload: string;
-  transfer_content: string;
-  expires_at: string;
-  paid_at: string | null;
-  cancelled_at: string | null;
-  version: number;
-  created_at: string;
-}
+export type PaymentOrder =
+  paths['/api/v1/payment-orders/{id}']['get']['responses'][200]['content']['application/json'];
+export type PaymentOrderStatus = PaymentOrder['status'];
 
 export type WebhookEventStatus = 'received' | 'matched' | 'needs_review' | 'reconciled' | 'ignored';
 

@@ -16,11 +16,13 @@ export function ActivityGoals({
   id,
   revision,
   onChanged,
+  readOnly = false,
 }: {
   kind: 'lesson' | 'assignment';
   id: string;
   revision: number;
   onChanged?: () => void;
+  readOnly?: boolean;
 }) {
   const titleId = useId();
   const [editing, setEditing] = useState(false);
@@ -50,7 +52,7 @@ export function ActivityGoals({
     <section className="panel section-gap activity-goals" aria-labelledby={titleId}>
       <div className="panel-heading">
         <h2 id={titleId}>{kind === 'lesson' ? 'Mục tiêu của buổi học' : 'Mục tiêu của bài tập'}</h2>
-        {result.state === 'ready' && result.data.can_edit && (
+        {!readOnly && result.state === 'ready' && result.data.can_edit && (
           <button
             id={titleId + '-edit'}
             className="button secondary"
@@ -76,7 +78,7 @@ export function ActivityGoals({
                   <h3>{item.objective}</h3>
                   <p className="muted">Lộ trình · phiên bản {item.plan_revision}</p>
                   {item.evidence && <EvidenceContent evidence={item.evidence} />}
-                  {item.can_record && result.data.source && (
+                  {!readOnly && item.can_record && result.data.source && (
                     <button
                       id={titleId + item.id}
                       aria-label={'Ghi bằng chứng · ' + item.objective}

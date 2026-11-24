@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { IconArrowRight } from '@tabler/icons-react';
-import { Link } from 'react-router';
-import { collectPages, request, timeoutSignal, useAction, useLoad } from './api';
+import { Link, useSearchParams } from 'react-router';
+import { collectPages, request, safeHttpsUrl, timeoutSignal, useAction, useLoad } from './api';
 import type { Input, Output } from './api';
 import { errorCode } from './copy';
 import { fullDay, timeLabel } from './dates';
@@ -18,8 +18,13 @@ const statusNames: Record<Admission['status'], string> = {
 };
 
 export function AdmissionsAdmin() {
+  const [search, setSearch] = useSearchParams();
   const [kind, setKind] = useState('');
-  const [status, setStatus] = useState('pending');
+  const requestedStatus = search.get('trang-thai') ?? 'pending';
+  const status =
+    requestedStatus === '' || Object.hasOwn(statusNames, requestedStatus)
+      ? requestedStatus
+      : 'pending';
   const [selected, setSelected] = useState<Admission>();
   const [decision, setDecision] = useState<'accepted' | 'needs_information' | 'rejected'>(
     'needs_information',
@@ -67,7 +72,12 @@ export function AdmissionsAdmin() {
           <select
             id="admission-status"
             value={status}
-            onChange={(event) => setStatus(event.target.value)}
+            onChange={(event) => {
+              const next = new URLSearchParams(search);
+              if (event.target.value === 'pending') next.delete('trang-thai');
+              else next.set('trang-thai', event.target.value);
+              setSearch(next);
+            }}
           >
             <option value="">Tất cả trạng thái</option>
             {Object.entries(statusNames).map(([key, label]) => (
@@ -148,17 +158,22 @@ export function AdmissionsAdmin() {
               </dl>
               <h3>{item.kind === 'tutor' ? 'Cách giảng dạy' : 'Mục tiêu học'}</h3>
               <p className="prose">{item.motivation}</p>
-              {item.profile_url && (
-                <a
-                  className="text-link"
-                  href={item.profile_url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  Mở CV hoặc hồ sơ giảng dạy (tab mới)
-                  <IconArrowRight size={16} aria-hidden="true" />
-                </a>
-              )}
+              {(() => {
+                const profileLink = safeHttpsUrl(item.profile_url);
+                return (
+                  profileLink && (
+                    <a
+                      className="text-link"
+                      href={profileLink.href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      Mở CV hoặc hồ sơ giảng dạy ({profileLink.host})
+                      <IconArrowRight size={16} aria-hidden="true" />
+                    </a>
+                  )
+                );
+              })()}
               {item.review_note && (
                 <div className="review-box">
                   <h3>Ghi chú xét duyệt</h3>

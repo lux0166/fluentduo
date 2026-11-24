@@ -4,9 +4,14 @@ import { compareMeasurements } from '../../apps/api/src/modules/learning/domain/
 import {
   aggregateCriterionScores,
   assertRubricScore,
+  computeAssessmentOverallSummary,
+  computeIeltsOverallBand,
   computeSkillDelta,
+  computeWeightedIeltsWritingBand,
   evaluateGoalEvidenceReadiness,
   isValidRubricScore,
+  mapGeneralScoreToCefr,
+  mapIeltsBandToCefr,
   prepareAssessmentScores,
 } from '../../apps/api/src/modules/learning/domain/rubrics';
 import type {
@@ -309,5 +314,84 @@ test('evidence readiness checks attainment levels across lineage', () => {
       ready: true,
       missing_count: 0,
     },
+  );
+});
+
+test('IELTS Overall Band rounding, Cambridge CEFR mapping, and Writing Task 1/2 weighted band follow official rules', () => {
+  const four = (l: number, s: number, r: number, w: number) => [
+    { skill: 'listening' as const, score: l },
+    { skill: 'speaking' as const, score: s },
+    { skill: 'reading' as const, score: r },
+    { skill: 'writing' as const, score: w },
+  ];
+
+  // Exact IELTS rounding rules across all 8 fractional remainders (.00, .125, .25, .375, .50, .625, .75, .875)
+  assert.equal(computeIeltsOverallBand(four(6.0, 6.0, 6.0, 6.0)), 6.0); // .00 -> .0
+  assert.equal(computeIeltsOverallBand(four(6.5, 6.0, 6.0, 6.0)), 6.0); // 6.125 -> 6.0
+  assert.equal(computeIeltsOverallBand(four(6.5, 6.5, 6.0, 6.0)), 6.5); // 6.25 -> 6.5
+  assert.equal(computeIeltsOverallBand(four(6.5, 6.5, 6.5, 6.0)), 6.5); // 6.375 -> 6.5
+  assert.equal(computeIeltsOverallBand(four(6.5, 6.5, 6.5, 6.5)), 6.5); // 6.50 -> 6.5
+  assert.equal(computeIeltsOverallBand(four(7.0, 6.5, 6.5, 6.5)), 6.5); // 6.625 -> 6.5
+  assert.equal(computeIeltsOverallBand(four(7.0, 7.0, 6.5, 6.5)), 7.0); // 6.75 -> 7.0
+  assert.equal(computeIeltsOverallBand(four(7.0, 7.0, 7.0, 6.5)), 7.0); // 6.875 -> 7.0
+  assert.equal(computeIeltsOverallBand(four(9.0, 9.0, 9.0, 9.0)), 9.0);
+  assert.equal(computeIeltsOverallBand(four(0.0, 0.0, 0.0, 0.0)), 0.0);
+
+  // Incomplete skills -> null
+  assert.equal(computeIeltsOverallBand([{ skill: 'listening', score: 7.0 }]), null);
+
+  // Cambridge IELTS -> CEFR mapping boundaries
+  assert.equal(mapIeltsBandToCefr(9.0), 'C2');
+  assert.equal(mapIeltsBandToCefr(8.5), 'C2');
+  assert.equal(mapIeltsBandToCefr(8.0), 'C1');
+  assert.equal(mapIeltsBandToCefr(7.0), 'C1');
+  assert.equal(mapIeltsBandToCefr(6.5), 'B2');
+  assert.equal(mapIeltsBandToCefr(5.5), 'B2');
+  assert.equal(mapIeltsBandToCefr(5.0), 'B1');
+  assert.equal(mapIeltsBandToCefr(4.0), 'B1');
+  assert.equal(mapIeltsBandToCefr(3.5), 'A2');
+  assert.equal(mapIeltsBandToCefr(3.0), 'A2');
+  assert.equal(mapIeltsBandToCefr(2.0), 'A1');
+  assert.equal(mapIeltsBandToCefr(1.5), 'Pre-A1');
+
+  // General 0-100 -> CEFR boundaries
+  assert.equal(mapGeneralScoreToCefr(92), 'C2');
+  assert.equal(mapGeneralScoreToCefr(82), 'C1');
+  assert.equal(mapGeneralScoreToCefr(68), 'B2');
+  assert.equal(mapGeneralScoreToCefr(52), 'B1');
+  assert.equal(mapGeneralScoreToCefr(38), 'A2');
+  assert.equal(mapGeneralScoreToCefr(22), 'A1');
+  assert.equal(mapGeneralScoreToCefr(10), 'Pre-A1');
+
+  // Official IELTS Writing composite: Task 1 (1/3) + Task 2 (2/3)
+  assert.equal(computeWeightedIeltsWritingBand(6.0, 7.0), 6.5); // 20/3 = 6.666 -> 6.5
+  assert.equal(computeWeightedIeltsWritingBand(6.5, 7.0), 7.0); // 20.5/3 = 6.833 -> 7.0
+  assert.equal(computeWeightedIeltsWritingBand(7.0, 6.0), 6.5); // 19/3 = 6.333 -> 6.5
+  assert.equal(computeWeightedIeltsWritingBand(5.5, 6.5), 6.0); // 18.5/3 = 6.166 -> 6.0
+  assert.throws(() => computeWeightedIeltsWritingBand(6.3, 7.0), hasCode('INVALID_RUBRIC_SCORE'));
+
+  // Overall assessment summary across rubrics
+  assert.deepEqual(computeAssessmentOverallSummary(ieltsRubric, four(7.0, 6.5, 7.0, 6.5)), {
+    overall_score: 7.0,
+    cefr_level: 'C1',
+  });
+  assert.deepEqual(computeAssessmentOverallSummary(generalRubric, four(70, 75, 80, 77)), {
+    overall_score: 76,
+    cefr_level: 'B2',
+  });
+  // Non-100 general scale (0-10) normalizes to 0-100 before CEFR mapping while keeping overall_score on its rubric scale
+  assert.deepEqual(
+    computeAssessmentOverallSummary(
+      { ...generalRubric, scale_min: 0, scale_max: 10 },
+      four(8, 8, 8, 8),
+    ),
+    {
+      overall_score: 8,
+      cefr_level: 'C1',
+    },
+  );
+  assert.equal(
+    computeAssessmentOverallSummary(ieltsRubric, [{ skill: 'reading', score: 7.0 }]),
+    null,
   );
 });

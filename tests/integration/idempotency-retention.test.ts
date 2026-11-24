@@ -91,7 +91,7 @@ test('a retry remains valid when cleanup removes its expired row between claim a
     [actor.id, scope, key],
   );
   const transaction = ctx.db.transaction.bind(ctx.db);
-  let removed = false;
+  let cleanupPromise: Promise<number> | undefined;
   ctx.db.transaction = (work) =>
     transaction(async (tx) => {
       const query = tx.query.bind(tx);
@@ -100,12 +100,14 @@ test('a retry remains valid when cleanup removes its expired row between claim a
         values?: readonly unknown[],
       ) => {
         const result = await query<T>(sql, values);
-        if (!removed && sql.includes('INSERT INTO idempotency_records')) {
-          removed = true;
-          await ctx.fixtures.query(
-            'DELETE FROM idempotency_records WHERE actor_id=$1 AND request_scope=$2 AND key=$3',
-            [actor.id, scope, key],
-          );
+        if (sql.includes('INSERT INTO idempotency_records') && !result.rowCount) {
+          cleanupPromise ??= ctx.fixtures
+            .query(
+              'DELETE FROM idempotency_records WHERE actor_id=$1 AND request_scope=$2 AND key=$3 AND expires_at<=CURRENT_TIMESTAMP',
+              [actor.id, scope, key],
+            )
+            .then((deleted) => deleted.rowCount ?? 0);
+          await cleanupPromise;
         }
         return result;
       };
@@ -120,7 +122,7 @@ test('a retry remains valid when cleanup removes its expired row between claim a
     const results = await Promise.all(
       Array.from({ length: 4 }, () => idem.execute(actor, scope, key, {}, work, () => {})),
     );
-    assert.ok(removed);
+    assert.equal(await cleanupPromise, 1);
     assert.equal(executions, 1);
     assert.ok(results.every((row) => row.status === 201));
   } finally {

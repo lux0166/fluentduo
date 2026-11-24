@@ -1,5 +1,5 @@
 import { useEffect, useId, useState } from 'react';
-import { getSubmission, request, timeoutSignal, useAction, useLoad } from './api';
+import { getSubmission, request, safeHttpsUrl, timeoutSignal, useAction, useLoad } from './api';
 import type { Input, Output, Submission } from './api';
 import { errorCode } from './copy';
 import { fullDay, timeLabel, vietnamDateTime } from './dates';
@@ -139,10 +139,12 @@ export function SubmissionHistory({
   assignmentId,
   revision,
   permissions,
+  alwaysShow = false,
 }: {
   assignmentId: string;
   revision: string;
   permissions: (value: boolean) => void;
+  alwaysShow?: boolean;
 }) {
   const [cursor, setCursor] = useState(''),
     [previous, setPrevious] = useState<string[]>([]),
@@ -161,6 +163,7 @@ export function SubmissionHistory({
     if (result.state === 'ready') permissions(result.data.can_review);
   }, [result, permissions]);
   if (
+    !alwaysShow &&
     result.state === 'ready' &&
     !previous.length &&
     !result.data.next_cursor &&
@@ -200,16 +203,21 @@ export function SubmissionHistory({
                 <details>
                   <summary>Nội dung bài nộp</summary>
                   <p className="prose">{row.answer_text}</p>
-                  {row.answer_url && (
-                    <a
-                      className="text-link"
-                      href={row.answer_url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                    >
-                      Mở liên kết bài làm
-                    </a>
-                  )}
+                  {(() => {
+                    const answerLink = safeHttpsUrl(row.answer_url);
+                    return (
+                      answerLink && (
+                        <a
+                          className="text-link"
+                          href={answerLink.href}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          Mở liên kết bài làm ({answerLink.host})
+                        </a>
+                      )
+                    );
+                  })()}
                 </details>
                 {row.latest_review ? (
                   <ReviewContent review={row.latest_review} />

@@ -44,6 +44,7 @@ export interface AssignmentAiRow extends RawAssignmentInput {
   enrollment_id: string;
   teacher_id: string;
   lesson_id: string | null;
+  focus_skill: Skill | null;
 }
 
 export interface SubmissionAiRow extends RawSubmissionInput {
@@ -362,10 +363,14 @@ export class AiRepository {
         enrollment_id: string;
         lesson_id: string | null;
         teacher_id: string;
+        focus_skill: Skill | null;
         title: string;
         instructions: string;
       }>(
-        'SELECT id,enrollment_id,lesson_id,teacher_id,title,instructions FROM assignment_details WHERE id=$1',
+        `SELECT a.id,a.enrollment_id,a.lesson_id,a.teacher_id,
+                COALESCE(a.focus_skill,(SELECT CASE WHEN COUNT(DISTINCT i.skill)=1 THEN MIN(i.skill) ELSE NULL END FROM assignment_learning_goals g JOIN learning_plan_items i ON i.id=g.item_id WHERE g.assignment_id=a.id)) AS focus_skill,
+                a.title,a.instructions
+         FROM assignment_details a WHERE a.id=$1`,
         [assignmentId],
       )
     ).rows[0];

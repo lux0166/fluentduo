@@ -59,11 +59,15 @@ export class BillingService {
   async list(actor: Actor, input: z.infer<typeof paymentQuery>) {
     requireRole(actor, 'admin', 'student');
     if (input.enrollment_id) await enrollmentFor(this.db, actor, input.enrollment_id, 'billing');
-    const scope = `payments:${actor.id}:${input.enrollment_id ?? ''}`;
+    const scope =
+      `payments:${actor.id}:${input.enrollment_id ?? ''}` +
+      (input.status ? ':' + input.status : '');
     const c = this.pages.read(input.cursor, scope);
     const rows = (
-      await this.db.query<Payment>(
-        `SELECT ${PAYMENT_COLUMNS.split(',')
+      await this.db.query<Payment & { can_confirm: boolean; can_void: boolean }>(
+        `SELECT ($1 AND p.status='pending' AND e.status<>'closed') AS can_confirm, ($1 AND p.status='pending') AS can_void, ${PAYMENT_COLUMNS.split(
+          ',',
+        )
           .map((c) =>
             c === 'created_at'
               ? `to_char(p.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at`
@@ -71,7 +75,7 @@ export class BillingService {
           )
           .join(
             ',',
-          )} FROM payment_records p JOIN enrollments e ON e.id=p.enrollment_id WHERE ($1 OR e.student_id=$2) AND ($3::uuid IS NULL OR p.enrollment_id=$3) AND ($4::timestamptz IS NULL OR (p.created_at,p.id)<($4::timestamptz,$5::uuid)) ORDER BY p.created_at DESC,p.id DESC LIMIT $6`,
+          )} FROM payment_records p JOIN enrollments e ON e.id=p.enrollment_id WHERE ($1 OR e.student_id=$2) AND ($3::uuid IS NULL OR p.enrollment_id=$3) AND ($4::timestamptz IS NULL OR (p.created_at,p.id)<($4::timestamptz,$5::uuid)) AND ($7::text IS NULL OR p.status=$7) ORDER BY p.created_at DESC,p.id DESC LIMIT $6`,
         [
           isAdmin(actor),
           actor.id,
@@ -79,6 +83,7 @@ export class BillingService {
           c?.created_at ?? null,
           c?.id ?? null,
           input.limit + 1,
+          input.status ?? null,
         ],
       )
     ).rows;

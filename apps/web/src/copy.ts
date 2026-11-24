@@ -38,6 +38,7 @@ const errors: Record<string, string> = {
   RESCHEDULE_LIMIT_REACHED:
     'Buổi học đã đạt giới hạn đổi giờ tối đa (2 lần). Hãy liên hệ giáo viên hoặc quản trị nếu cần hỗ trợ.',
   INVALID_SERIES_CADENCE: 'Lịch lặp hàng tuần yêu cầu từ 2 đến 4 tuần liên tiếp cùng khung giờ.',
+  INVALID_AUDIT_WINDOW: 'Khoảng ngày kiểm toán không hợp lệ hoặc vượt giới hạn.',
   REVISION_REQUIRES_REVIEW: 'Chấm bài trước khi gửi yêu cầu sửa bài.',
   REVISION_ALREADY_OPEN: 'Bài nộp đã có yêu cầu sửa. Tải lại để xem hướng dẫn và hạn sửa.',
   INVALID_REVISION_DEADLINE: 'Chọn hạn sửa sau thời điểm hiện tại.',
@@ -158,7 +159,7 @@ const errors: Record<string, string> = {
   AUDIO_MODE_DISABLED:
     'Máy chủ hiện đang ở chế độ âm thanh trình duyệt (AI_AUDIO_MODE=browser_only).',
   INVALID_AUDIO_FORMAT:
-    'Định dạng tệp âm thanh không hợp lệ hoặc tệp bị lỗi. Vui lòng chọn tệp WAV, WebM, OGG, MP3 hoặc MP4 hợp lệ.',
+    'Định dạng tệp âm thanh không hợp lệ, không được máy chủ AI hiện tại hỗ trợ, hoặc tệp bị lỗi. Vui lòng chọn tệp WAV/MP3 hoặc đúng định dạng hiển thị trên màn hình.',
   AUDIO_SILENT:
     'Bản thu âm không có tín hiệu âm thanh (im lặng). Vui lòng kiểm tra micro và thu lại.',
   AUDIO_DURATION_EXCEEDED: 'Thời lượng bản thu âm vượt quá giới hạn cho phép (tối đa 180 giây).',

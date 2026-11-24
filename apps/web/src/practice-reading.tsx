@@ -72,7 +72,9 @@ export function PracticeReadingWorkspace({
       <Empty>
         {session.status === 'queued'
           ? 'Hệ thống đang tạo bài đọc và câu hỏi luyện tập…'
-          : 'Không tìm thấy nội dung bài đọc cho phiên này.'}
+          : session.status === 'expired'
+            ? 'Phiên luyện Đọc này đã hết hạn (quá 7 ngày). Hãy tạo phiên mới để tiếp tục luyện tập.'
+            : 'Không tìm thấy nội dung bài đọc cho phiên này.'}
       </Empty>
     );
   }
@@ -283,7 +285,9 @@ export function PracticeReadingWorkspace({
                         <span className="pill positive">Đáp án: {revealedCorrectOption}</span>
                       )}
                     </div>
-                    <p style={{ margin: 0 }}>{resultForQuestion.explanation}</p>
+                    <p style={{ margin: 0 }}>
+                      {question.explanation ?? resultForQuestion.explanation}
+                    </p>
                   </div>
                 )}
 

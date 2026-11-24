@@ -615,14 +615,14 @@ test('self-reset returns to sign-in and the temporary credential requires changi
 });
 
 for (const width of [1440, 1024, 768, 390, 320])
-  test(`accounts and five admin destinations fit ${width}px with keyboard and reduced motion`, async ({
+  test(`accounts and six admin destinations fit ${width}px with keyboard and reduced motion`, async ({
     page,
   }) => {
     await page.setViewportSize({ width, height: width < 768 ? 844 : 1024 });
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await signIn(page, fixture.admin);
     await page.goto('/admin/tai-khoan');
-    await expect(page.locator('.nav-dock a')).toHaveCount(5);
+    await expect(page.locator('.nav-dock a')).toHaveCount(6);
     for (const link of await page.locator('.nav-dock a').all()) {
       await expect(link).toBeInViewport();
       const size = await link.boundingBox();

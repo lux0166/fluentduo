@@ -54,7 +54,8 @@ const navigation = {
     ['/teacher/gio-ranh', 'Giờ rảnh', IconCalendarTime],
   ],
   admin: [
-    ['/admin', 'Hồ sơ học', IconLayoutList],
+    ['/admin', 'Tổng quan', IconHome],
+    ['/admin/ho-so', 'Hồ sơ học', IconLayoutList],
     ['/admin/khoa-hoc', 'Khóa học', IconBooks],
     ['/admin/thanh-toan', 'Thanh toán', IconWallet],
     ['/admin/dang-ky', 'Hồ sơ đăng ký', IconClipboardText],
@@ -148,77 +149,22 @@ function AccountMenu({ name, role, account }: { name: string; role: Role; accoun
   );
 }
 
-function NotificationLink({ role, pathname }: { role: Role; pathname: string }) {
-  const [hasUnread, setHasUnread] = useState(false);
-
-  useEffect(() => {
-    let active = true;
-    let controller: AbortController | undefined;
-
-    async function checkUnread() {
-      controller?.abort();
-      controller = new AbortController();
-      try {
-        const response = await fetch('/api/v1/notifications?limit=20', {
-          credentials: 'same-origin',
-          headers: { Accept: 'application/json' },
-          signal: controller.signal,
-        });
-        if (!response.ok || !active) return;
-        const data = (await response.json()) as { items?: Array<{ status?: string }> };
-        if (active && Array.isArray(data.items)) {
-          setHasUnread(data.items.some((item) => item.status === 'delivered'));
-        }
-      } catch {
-        // Silent background check: ignore network, abort, or unauthenticated failures.
-      }
-    }
-
-    void checkUnread();
-    const onUpdated = (event: Event) => {
-      if (
-        event instanceof CustomEvent &&
-        event.detail &&
-        typeof (event.detail as { hasUnread?: unknown }).hasUnread === 'boolean'
-      ) {
-        setHasUnread((event.detail as { hasUnread: boolean }).hasUnread);
-        return;
-      }
-      void checkUnread();
-    };
-    window.addEventListener('fluentduo:notifications-updated', onUpdated);
-    return () => {
-      active = false;
-      controller?.abort();
-      window.removeEventListener('fluentduo:notifications-updated', onUpdated);
-    };
-  }, [role, pathname]);
-
-  return (
-    <NavLink
-      className="icon-button notification-link"
-      to={'/' + role + '/thong-bao'}
-      aria-label="Thông báo"
-    >
-      <IconBell size={21} stroke={1.75} aria-hidden="true" />
-      {hasUnread && <span className="notification-unread-dot" aria-hidden="true" />}
-    </NavLink>
-  );
-}
-
 export function Shell({
   role,
   name,
+  unreadCount = 0,
   account,
   children,
 }: {
   role: Role;
   name: string;
+  unreadCount?: number | undefined;
   account: ReactNode;
   children: ReactNode;
 }) {
-  const { pathname } = useLocation();
-  const creatingEnrollment = role === 'admin' && pathname === '/admin/ho-so-moi';
+  const { pathname, search } = useLocation();
+  const legacyFile =
+    role === 'admin' && pathname === '/admin' && new URLSearchParams(search).has('ho-so');
   const viewingLesson = role === 'teacher' && pathname.startsWith('/teacher/buoi-hoc/');
   return (
     <>
@@ -234,30 +180,60 @@ export function Shell({
             const grouped =
               (to === '/student/lo-trinh' &&
                 ['/student/tien-bo', '/student/lich-su-hoc'].includes(pathname)) ||
-              (to === '/admin' && ['/admin/tien-bo', '/admin/lich-su'].includes(pathname));
+              (to === '/admin/ho-so' &&
+                ([
+                  '/admin/tien-bo',
+                  '/admin/lich-su',
+                  '/admin/ho-so-moi',
+                  '/admin/danh-gia',
+                  '/admin/lo-trinh',
+                  '/admin/bai-tap',
+                  '/admin/thang-danh-gia',
+                ].includes(pathname) ||
+                  pathname.startsWith('/admin/bai-tap/') ||
+                  (pathname === '/admin' && new URLSearchParams(search).has('ho-so'))));
             const content = (
               <>
                 <Icon size={19} stroke={1.75} aria-hidden="true" />
                 <span>{title}</span>
               </>
             );
+            if (to === '/admin' && legacyFile)
+              return (
+                <Link key={to} to={to}>
+                  {content}
+                </Link>
+              );
             return grouped ? (
               <Link key={to} to={to} aria-current="page">
                 {content}
               </Link>
             ) : (
-              <NavLink
-                key={to}
-                to={to}
-                end={to === '/' + role && !creatingEnrollment && !viewingLesson}
-              >
+              <NavLink key={to} to={to} end={to === '/' + role && !viewingLesson}>
                 {content}
               </NavLink>
             );
           })}
         </nav>
         <div className="shell-actions">
-          <NotificationLink role={role} pathname={pathname} />
+          <NavLink
+            className="icon-button notification-link"
+            to={'/' + role + '/thong-bao'}
+            aria-label="Thông báo"
+            aria-describedby={unreadCount ? 'unread-notification-count' : undefined}
+          >
+            <IconBell size={21} stroke={1.75} aria-hidden="true" />
+            {unreadCount > 0 && (
+              <>
+                <span className="notification-count" aria-hidden="true">
+                  {unreadCount > 99 ? '99+' : unreadCount}
+                </span>
+                <span className="notification-count-description" id="unread-notification-count">
+                  {unreadCount} thông báo chưa đọc
+                </span>
+              </>
+            )}
+          </NavLink>
           <AccountMenu name={name} role={role} account={account} />
         </div>
       </header>
@@ -274,14 +250,14 @@ export function Heading({
   aside,
 }: {
   title: string;
-  description: string;
+  description?: string | undefined;
   aside?: ReactNode;
 }) {
   return (
     <div className="page-heading">
       <div>
         <h1>{title}</h1>
-        <p>{description}</p>
+        {description && <p>{description}</p>}
       </div>
       {aside}
     </div>
@@ -306,6 +282,32 @@ export function Notice({ error, children }: { error?: boolean; children: ReactNo
       {!error && <IconCheck size={19} aria-hidden="true" />}
       {children}
     </p>
+  );
+}
+
+export function PageControls({
+  label,
+  previous,
+  next,
+}: {
+  label: string;
+  previous?: (() => void) | undefined;
+  next?: (() => void) | undefined;
+}) {
+  if (!previous && !next) return null;
+  return (
+    <nav className="form-actions" aria-label={label}>
+      {previous && (
+        <button type="button" className="button secondary" onClick={previous}>
+          Trang trước
+        </button>
+      )}
+      {next && (
+        <button type="button" className="button secondary" onClick={next}>
+          Trang sau
+        </button>
+      )}
+    </nav>
   );
 }
 

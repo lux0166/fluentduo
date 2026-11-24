@@ -13,6 +13,7 @@ import { verifyEmvQrCrc } from '../../apps/api/src/modules/billing/payment.polic
 import {
   creditLotsOutput,
   paymentOrderOutput,
+  paymentOrderQuoteOutput,
   refundQuoteOutput,
   refundWithBalanceOutput,
   webhookEventOutput,
@@ -98,8 +99,26 @@ test('H1–H3: VietQR order creation, server VND pricing, expiry, signed webhook
 
   const enrollmentId = await createCourseAndEnrollment(a, student.id, teacher.id, 3, 1_000_000);
 
+  const quotePath = `/api/v1/enrollments/${enrollmentId}/payment-order-quote`;
+  const quoted = await s.request('GET', quotePath + '?credit_units=1');
+  assert.equal(quoted.status, 200);
+  const quote = paymentOrderQuoteOutput.parse(quoted.body);
+  assert.equal(quote.amount_vnd, 333_333);
+  assert.equal(quote.available, true);
+  assert.equal(quote.credit_units, 1);
+  assert.equal(quote.can_choose_credit_units, true);
+  assert.equal((await s.request('GET', quotePath + '?credit_units=0')).status, 422);
+  assert.equal((await o.request('GET', quotePath)).status, 404);
+
   // Zero-price course cannot create payment orders
   const freeEnrollmentId = await createCourseAndEnrollment(a, student.id, teacher.id, 4, 0);
+  const freeQuote = await s.request(
+    'GET',
+    `/api/v1/enrollments/${freeEnrollmentId}/payment-order-quote`,
+  );
+  assert.equal(freeQuote.status, 200);
+  assert.equal(paymentOrderQuoteOutput.parse(freeQuote.body).available, false);
+  assert.equal(paymentOrderQuoteOutput.parse(freeQuote.body).amount_vnd, null);
   const freeOrder = await s.request(
     'POST',
     '/api/v1/payment-orders',

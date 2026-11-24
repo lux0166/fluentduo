@@ -23,7 +23,9 @@ export type Input<
 export type User = Output<'/api/v1/auth/me'>;
 export type Role = User['roles'][number];
 export type Enrollment = Output<'/api/v1/enrollments'>['items'][number];
-export type Lesson = Output<'/api/v1/lessons/{id}'>;
+export type Lesson = Output<'/api/v1/lessons'>['items'][number] & {
+  actions?: Output<'/api/v1/lessons/{id}'>['actions'];
+};
 export type Slot = Output<'/api/v1/lesson-slots'>[number];
 export type Plan = Output<'/api/v1/enrollments/{id}/learning-plans'>['items'][number];
 export type Assignment = Output<'/api/v1/assignments/{id}'>;
@@ -68,7 +70,13 @@ type Options = {
   body?: object;
   key?: string;
   signal?: AbortSignal;
+  timeoutMs?: number;
 };
+
+function requestSignal(signal: AbortSignal | undefined, timeoutMs: number) {
+  const deadline = timeoutSignal(timeoutMs);
+  return signal ? AbortSignal.any([signal, deadline]) : deadline;
+}
 
 export async function request<T>(path: string, options: Options = {}): Promise<T> {
   const headers = new Headers({ Accept: 'application/json, application/problem+json' });
@@ -76,7 +84,7 @@ export async function request<T>(path: string, options: Options = {}): Promise<T
   if (options.body) headers.set('Content-Type', 'application/json');
   if (options.key) headers.set('Idempotency-Key', options.key);
 
-  const signal = options.signal ?? timeoutSignal();
+  const signal = requestSignal(options.signal, options.timeoutMs ?? REQUEST_TIMEOUT_MS);
   const response = await fetch('/api/v1' + path, {
     headers,
     credentials: 'same-origin',
@@ -108,7 +116,7 @@ export async function requestFormData<T>(
   headers.set('X-CSRF-Token', await sessionToken());
   if (options.key) headers.set('Idempotency-Key', options.key);
 
-  const signal = options.signal ?? timeoutSignal(UPLOAD_TIMEOUT_MS);
+  const signal = requestSignal(options.signal, UPLOAD_TIMEOUT_MS);
   const response = await fetch('/api/v1' + path, {
     method: 'POST',
     headers,
@@ -187,9 +195,24 @@ export async function collectPages<T>(
   return items;
 }
 
+export function safeHttpsUrl(
+  raw: string | null | undefined,
+): { href: string; host: string } | null {
+  if (!raw) return null;
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password) return null;
+    return { href: parsed.href, host: parsed.host };
+  } catch {
+    return null;
+  }
+}
+
 export async function getSubmission(id: string, signal: AbortSignal) {
   try {
-    return await request<Submission>('/assignments/' + id + '/submission', { signal });
+    return await request<Submission>('/assignments/' + encodeURIComponent(id) + '/submission', {
+      signal,
+    });
   } catch (error) {
     if (error instanceof ApiError && error.status === 404) return null;
     throw error;
@@ -250,7 +273,9 @@ export function readStudentProfile(id: string, signal?: AbortSignal): Promise<St
       generation,
       promise: Promise.resolve(undefined as unknown as StudentProfile),
     };
-    created.promise = request<StudentProfile>('/students/' + id, { signal: controller.signal })
+    created.promise = request<StudentProfile>('/students/' + encodeURIComponent(id), {
+      signal: controller.signal,
+    })
       .then((profile) => {
         if (studentCacheGeneration === generation) cacheStudentProfile(profile);
         return profile;
@@ -330,7 +355,11 @@ export function sessionGateState(
   return { state: 'loading' };
 }
 
-export function useLoad<T>(key: string, loader: (signal: AbortSignal) => Promise<T>) {
+export function useLoad<T>(
+  key: string,
+  loader: (signal: AbortSignal) => Promise<T>,
+  { retainOnReload = false } = {},
+) {
   const run = useEffectEvent(loader);
   const [revision, setRevision] = useState(0);
   const [entry, setEntry] = useState<{ key: string; revision: number; result: Result<T> }>();
@@ -351,7 +380,10 @@ export function useLoad<T>(key: string, loader: (signal: AbortSignal) => Promise
   }, [key, revision]);
 
   const result: Result<T> =
-    entry?.key === key && entry.revision === revision ? entry.result : { state: 'loading' };
+    entry?.key === key &&
+    (entry.revision === revision || (retainOnReload && entry.result.state === 'ready'))
+      ? entry.result
+      : { state: 'loading' };
   return { result, reload: () => setRevision((value) => value + 1) };
 }
 

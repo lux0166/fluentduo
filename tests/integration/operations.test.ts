@@ -146,7 +146,15 @@ test('concurrent reminder workers deduplicate delivery and cancel stale lesson r
   assert.equal(byId.get(cancelledId)?.status, 'cancelled');
   assert.equal(byId.get(expiredId)?.status, 'cancelled');
   assert.equal(byId.get(futureId)?.status, 'pending');
+  const first = await notifications.list(student, { limit: 1 }, true);
+  assert.equal(first.items.length, 1);
+  assert.equal(first.unread_count, 2);
+  assert.ok(first.next_cursor);
+  const second = await notifications.list(student, { limit: 1, cursor: first.next_cursor }, true);
+  assert.equal(second.unread_count, 2);
+  assert.equal((await notifications.list(outsider, { limit: 1 }, true)).unread_count, 1);
   const page = await notifications.list(student, { limit: 100 });
+  assert.equal('unread_count' in page, false);
   assert.ok(page.items.some((item) => item.id === deliveredId));
   for (const id of [cancelledId, expiredId, futureId, foreignId])
     assert.ok(!page.items.some((item) => item.id === id));
@@ -159,6 +167,7 @@ test('concurrent reminder workers deduplicate delivery and cancel stale lesson r
     [deliveredId],
   );
   assert.equal(read.rows[0]?.status, 'read');
+  assert.equal((await notifications.list(student, { limit: 1 }, true)).unread_count, 1);
   assert.equal(read.rows[0]?.read_at.toISOString(), clock.now().toISOString());
   await notifications.deliverDue();
   const stable = await fixtures.query<{ delivered_at: Date }>(

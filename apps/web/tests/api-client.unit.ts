@@ -6,20 +6,22 @@ import {
   ApiError,
   clearSessionToken,
   collectPages,
+  getSubmission,
   MAX_COLLECT_PAGES,
   readStudentProfile,
   request,
+  safeHttpsUrl,
   sessionGateState,
 } from '../src/api';
 import type { User } from '../src/api';
 
-test('plan history follows bounded pages and preserves filters, order and cancellation signal', async (t) => {
+test('plan history follows bounded pages and preserves filters and order', async (t) => {
   const signal = new AbortController().signal;
   const urls: URL[] = [];
   t.mock.method(globalThis, 'fetch', async (input: string, options: RequestInit) => {
     const url = new URL(input, 'https://test.example.invalid');
     urls.push(url);
-    assert.equal(options.signal, signal);
+    assert.ok(options.signal instanceof AbortSignal);
     assert.equal(url.searchParams.get('limit'), '20');
     assert.equal(url.searchParams.get('status'), 'retired');
     return new Response(
@@ -38,6 +40,30 @@ test('plan history follows bounded pages and preserves filters, order and cancel
   assert.deepEqual(rows, [{ revision: 2 }, { revision: 1 }]);
   assert.equal(urls.length, 2);
   assert.equal(urls[1]?.searchParams.get('cursor'), 'signed.cursor');
+});
+
+test('request honors both caller cancellation and its default timeout', async (t) => {
+  const caller = new AbortController();
+  const deadline = new AbortController();
+  t.mock.method(AbortSignal, 'timeout', (milliseconds: number) => {
+    assert.equal(milliseconds, 10_000);
+    return deadline.signal;
+  });
+  t.mock.method(globalThis, 'fetch', async (_input: string, options: RequestInit) => {
+    const signal = options.signal;
+    assert.ok(signal);
+    signal.throwIfAborted();
+    return new Promise<Response>((_, reject) => {
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+    });
+  });
+
+  const cancelled = request('/courses', { signal: caller.signal });
+  caller.abort();
+  await assert.rejects(cancelled, { name: 'AbortError' });
+  const pending = request('/courses', { signal: new AbortController().signal });
+  deadline.abort(new DOMException('Request timed out', 'TimeoutError'));
+  await assert.rejects(pending, { name: 'TimeoutError' });
 });
 
 test('API client preserves nested validation errors while retaining the existing error code and status', async (t) => {
@@ -293,4 +319,45 @@ test('every target="_blank" anchor across apps/web/src/*.tsx includes rel="noope
     blankTargetCount >= 5,
     `Expected at least 5 target="_blank" anchors, saw ${blankTargetCount}`,
   );
+});
+
+test('SEC-012 & SEC-013: safeHttpsUrl restricts scheme/credentials and API path builders encode dynamic segments', async (t) => {
+  assert.deepEqual(safeHttpsUrl('https://meet.google.com/abc-defg-hij'), {
+    href: 'https://meet.google.com/abc-defg-hij',
+    host: 'meet.google.com',
+  });
+  for (const bad of [
+    '',
+    null,
+    undefined,
+    'javascript:alert(1)',
+    'data:text/html,<script>alert(1)</script>',
+    'http://insecure.example.com/meet',
+    'https://user:pass@evil.example.com/phish',
+    'not a url',
+  ]) {
+    assert.equal(safeHttpsUrl(bad), null, `Expected safeHttpsUrl to reject ${String(bad)}`);
+  }
+
+  clearSessionToken();
+  const requestedPaths: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (input: string) => {
+    requestedPaths.push(input);
+    return new Response(
+      JSON.stringify({
+        user_id: 'u1',
+        display_name: 'Student',
+        contact: null,
+        target_description: 'B2',
+        version: 1,
+      }),
+      { status: 200 },
+    );
+  });
+
+  await getSubmission('../admin/secret?x=1', new AbortController().signal);
+  await readStudentProfile('../other/user#frag');
+  assert.equal(requestedPaths[0], '/api/v1/assignments/..%2Fadmin%2Fsecret%3Fx%3D1/submission');
+  assert.equal(requestedPaths[1], '/api/v1/students/..%2Fother%2Fuser%23frag');
+  clearSessionToken();
 });

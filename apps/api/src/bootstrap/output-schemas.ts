@@ -90,7 +90,11 @@ export const enrollmentOutput = z
   })
   .strict();
 export const enrollmentReadOutput = enrollmentOutput
-  .extend({ agreed_price_vnd: money.optional() })
+  .extend({
+    agreed_price_vnd: money.optional(),
+    student_display_name: z.string().optional(),
+    can_record_payment: z.boolean().optional(),
+  })
   .strict();
 export const availabilityOutput = z
   .object({ id, teacher_id: id, starts_at: instant, ends_at: instant, version })
@@ -155,6 +159,7 @@ export const seriesPreviewOutput = z
     local_time: z.string().regex(/^([01][0-9]|2[0-3]):[0-5][0-9]$/),
     weeks_requested: z.number().int().min(2).max(4),
     credits_available: count,
+    max_bookable_items: count,
     onboarding_status: onboardingStatus,
     onboarding_blocked: z.boolean(),
     slots: z.array(seriesSlotPreviewOutput),
@@ -214,6 +219,7 @@ export const ledgerOutput = pageOf(ledgerEntryOutput)
   .strict();
 
 export const skillScoreOutput = z.object({ skill, score, rationale: z.string() }).strict();
+export const cefrLevelOutput = z.enum(['Pre-A1', 'A1', 'A2', 'B1', 'B2', 'C1', 'C2']);
 export const assessmentOutput = z
   .object({
     id,
@@ -232,6 +238,8 @@ export const assessmentOutput = z
     scores: z.array(skillScoreOutput),
     criterion_scores: z.array(criterionScoreOutput).optional(),
     rubric: rubricMetadataOutput.optional(),
+    overall_score: score.nullable().optional(),
+    cefr_level: cefrLevelOutput.nullable().optional(),
   })
   .strict();
 export const planItemOutput = z

@@ -85,16 +85,16 @@ test('student completes Listening session (transcript unlocked post-submit), Spe
     await student.getByTestId('listening-play-btn').click();
     await expect(listeningWs).toContainText('Đã phát: 1 lần');
 
-    // Answer all 4 Listening MCQ questions and submit
+    // Answer all 4 Listening MCQ questions with option B (mixed/wrong answers -> anti-cheat keeps transcript locked until complete)
     const fieldsets = listeningWs.locator('fieldset');
     const qCount = await fieldsets.count();
     expect(qCount).toBe(4);
     for (let i = 0; i < qCount; i += 1) {
-      await fieldsets.nth(i).locator('label.practice-option-label').first().click();
+      await fieldsets.nth(i).locator('label.practice-option-label').nth(1).click();
     }
     await listeningWs.getByRole('button', { name: /Nộp bài Nghe \(lượt 1\/3/ }).click();
 
-    // Post-submit: score summary and full transcript are unlocked, while audio play count & speed stay intact!
+    // Post-Attempt-1 with wrong answers: score summary visible, audio play count & speed stay intact, transcript stays hidden while in_progress!
     await expect(
       listeningWs.getByRole('region', { name: 'Kết quả lượt làm bài Nghe', exact: true }),
     ).toContainText('câu đúng');
@@ -102,6 +102,12 @@ test('student completes Listening session (transcript unlocked post-submit), Spe
     await expect(
       listeningWs.getByRole('button', { name: '0.85x (Chậm rõ)', exact: true }),
     ).toHaveClass(/active-speed/);
+    await expect(student.getByTestId('listening-transcript-revealed')).toHaveCount(0);
+
+    // Complete session -> unlocks full transcript & answer keys cleanly!
+    await listeningWs
+      .getByRole('button', { name: 'Hoàn thành & mở khóa transcript/đáp án', exact: true })
+      .click();
     await expect(student.getByTestId('listening-transcript-revealed')).toBeVisible();
     await expect(student.getByTestId('listening-transcript-revealed')).toContainText(
       '42 participants have signed up so far',
@@ -260,6 +266,7 @@ test('student completes Listening session (transcript unlocked post-submit), Spe
     await expect(practiceSummaryDetails).toContainText('Tổng số phiên tự luyện:');
     await expect(practiceSummaryDetails).toContainText('Nghe:');
     await expect(practiceSummaryDetails).toContainText('Nói:');
+    await expect(teacher.getByTestId('teaching-context-recent-sessions')).toBeVisible();
   } finally {
     await Promise.all(contexts.map((c) => c.close()));
   }

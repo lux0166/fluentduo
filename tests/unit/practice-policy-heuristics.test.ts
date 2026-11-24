@@ -126,3 +126,21 @@ test('assignment suggestion fixture localizes skill names and strips duplicate p
   assert.ok(!payload.instructions.includes('.;'));
   assert.ok(payload.instructions.includes('60–90 giây'));
 });
+
+test('writing feedback on a clean single-sentence essay does not emit an "In addition," correction', () => {
+  const result = buildFixtureWritingAttemptFeedback({
+    essayText:
+      'Consistent deliberate practice builds lasting confidence when learners reflect carefully after every guided conversation.',
+    writingTaskType: 'general_writing',
+    rubric: GENERAL_RUBRIC,
+    criteria: WRITING_CRITERIA,
+    previousScore: null,
+    usage: { input_tokens: 40, output_tokens: 60, latency_ms: 1 },
+  });
+
+  assert.ok(
+    !result.errors.some((err) => err.correction.startsWith('In addition,')),
+    `Expected no "In addition," correction on a single sentence: ${JSON.stringify(result.errors)}`,
+  );
+  assert.ok(result.errors.length >= 1);
+});

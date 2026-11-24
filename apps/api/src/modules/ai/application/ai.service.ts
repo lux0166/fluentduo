@@ -82,6 +82,10 @@ export class AiService {
         enrollment_id: enrollment.id,
         allowed: row ? row.allowed : defaultPolicy === 'allowed',
         explicitly_set: row !== null,
+        can_update:
+          enrollment.status !== 'closed' &&
+          (isAdmin(actor) ||
+            (actor.roles.includes('student') && enrollment.student_id === actor.id)),
         version: row ? row.version : 0,
         default_policy: defaultPolicy,
         ai_enabled: this.providers.isEnabled(),
@@ -152,6 +156,7 @@ export class AiService {
           enrollment_id: enrollment.id,
           allowed: saved.allowed,
           explicitly_set: true,
+          can_update: true,
           version: saved.version,
           default_policy: this.config.env.AI_CONSENT_DEFAULT,
           ai_enabled: this.providers.isEnabled(),
@@ -229,9 +234,6 @@ export class AiService {
               'share',
             ),
           );
-          if (input.enrollment_id && input.enrollment_id !== assignment.enrollment_id) {
-            throw new AppError(422, 'ASSIGNMENT_ENROLLMENT_MISMATCH');
-          }
           const enrollment = required(
             await this.repo.findEnrollment(tx, assignment.enrollment_id, 'share'),
           );
@@ -241,8 +243,18 @@ export class AiService {
           ) {
             throw new AppError(404, 'NOT_FOUND');
           }
+          if (input.enrollment_id && input.enrollment_id !== assignment.enrollment_id) {
+            throw new AppError(422, 'ASSIGNMENT_ENROLLMENT_MISMATCH');
+          }
           if (enrollment.status === 'closed') {
             throw new AppError(409, 'ENROLLMENT_CLOSED');
+          }
+          if (assignment.focus_skill && assignment.focus_skill !== 'writing') {
+            throw new AppError(
+              422,
+              'INVALID_RUBRIC_TASK_COMBINATION',
+              'AI writing review is only available for writing or general assignments',
+            );
           }
 
           const submission = await this.repo.findSubmissionForAssignment(

@@ -11,7 +11,7 @@ import {
   Req,
   Res,
 } from '@nestjs/common';
-import { ApiCookieAuth, ApiTags } from '@nestjs/swagger';
+import { ApiCookieAuth, ApiParam, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { ApiInput, ApiOutput, ApiQueryInput, id, pageInput, parse } from '../../bootstrap/input';
 import { actorFrom } from '../../shared/authorization/actor';
@@ -35,6 +35,12 @@ import {
   enrollmentQuery,
   studentPatch,
 } from './academics.dto';
+
+const enrollmentIdParameter = {
+  name: 'id',
+  required: true,
+  schema: { type: 'string', format: 'uuid' },
+} as const;
 
 @ApiTags('Academics')
 @ApiCookieAuth()
@@ -83,11 +89,17 @@ export class AcademicsController {
   enrollments(@Req() r: AuthRequest, @Query() q: unknown) {
     return this.service.enrollments(actorFrom(r), parse(enrollmentQuery, q));
   }
-  @Patch('enrollments/:id') @ApiInput(enrollmentPatch) @ApiOutput(enrollmentOutput) patchEnrollment(
-    @Req() r: AuthRequest,
-    @Param('id') raw: string,
-    @Body() b: unknown,
-  ) {
+  @Get('enrollments/:id')
+  @ApiParam(enrollmentIdParameter)
+  @ApiOutput(enrollmentReadOutput)
+  enrollment(@Req() r: AuthRequest, @Param('id') raw: string) {
+    return this.service.enrollment(actorFrom(r), parse(id, raw));
+  }
+  @Patch('enrollments/:id')
+  @ApiParam(enrollmentIdParameter)
+  @ApiInput(enrollmentPatch)
+  @ApiOutput(enrollmentOutput)
+  patchEnrollment(@Req() r: AuthRequest, @Param('id') raw: string, @Body() b: unknown) {
     return this.service.patchEnrollment(actorFrom(r), parse(id, raw), parse(enrollmentPatch, b));
   }
   @Get('students/:id') @ApiOutput(studentOutput) student(

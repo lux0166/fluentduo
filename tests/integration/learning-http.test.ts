@@ -287,9 +287,17 @@ test('real HTTP learning journey preserves scoped drafts, published goals, lesso
       .parse(homework.body)
       .items.some((row) => row.id === assignmentId),
   );
-  const submission = await s.request('PUT', `/api/v1/assignments/${assignmentId}/submission`, {
+  const submissionPath = `/api/v1/assignments/${assignmentId}/submission`;
+  const invalidLink = await s.request('PUT', submissionPath, {
     answer_text: 'My first completed answer',
-    answer_url: null,
+    answer_url: 'http://example.invalid/student-work',
+    version: 0,
+  });
+  assert.equal(invalidLink.status, 422);
+  const answerUrl = 'https://example.invalid/student-work';
+  const submission = await s.request('PUT', submissionPath, {
+    answer_text: 'My first completed answer',
+    answer_url: answerUrl,
     version: 0,
   });
   assert.equal(submission.status, 201, JSON.stringify(submission.body));
@@ -317,6 +325,10 @@ test('real HTTP learning journey preserves scoped drafts, published goals, lesso
   assert.equal(objectBody(rejectedEdit.body).code, 'SUBMISSION_ALREADY_REVIEWED');
   const preserved = await s.request('GET', `/api/v1/assignments/${assignmentId}/submission`);
   assert.equal(objectBody(preserved.body).answer_text, 'My first completed answer');
+  assert.equal(objectBody(preserved.body).answer_url, answerUrl);
+  const staffRead = await a.request('GET', submissionPath);
+  assert.equal(staffRead.status, 200);
+  assert.equal(objectBody(staffRead.body).answer_url, answerUrl);
   assert.equal(objectBody(preserved.body).score, 70);
 
   ctx.clock.instant = new Date('2026-10-24T00:01:00Z');

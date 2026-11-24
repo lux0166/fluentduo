@@ -3,10 +3,15 @@ import type { z } from 'zod';
 import type { Actor } from '../../shared/authorization/actor';
 import { requireRole } from '../../shared/authorization/actor';
 import { Clock } from '../../shared/clock/clock';
+import { Database } from '../../shared/database/database';
 import { Idempotency } from '../../shared/idempotency/idempotency';
 import { AppError } from '../../shared/errors/app-error';
-import { checkOnboardingBooking, enrollmentFor } from '../academics/academics.public';
-import { reserveCredit } from '../billing/billing.public';
+import {
+  canBookRegularLesson,
+  checkOnboardingBooking,
+  enrollmentFor,
+} from '../academics/academics.public';
+import { creditBalance, reserveCredit } from '../billing/billing.public';
 import { appendAudit } from '../audit/audit.public';
 import {
   deliverNotification,
@@ -14,7 +19,14 @@ import {
 } from '../notifications/notifications.public';
 import { AvailabilityRepository } from './availability.repository';
 import { LessonRepository } from './lesson.repository';
-import { checkAvailabilitySlot, checkBookingTime, LESSON_MS } from './scheduling.policy';
+import {
+  bookingWindow,
+  checkAvailabilitySlot,
+  checkBookingTime,
+  LESSON_MS,
+  SERIES_MIN_WEEKS,
+  weeklyBookingOptions,
+} from './scheduling.policy';
 import type { bookingInput } from './scheduling.dto';
 
 @Injectable()
@@ -24,7 +36,52 @@ export class BookingService {
     @Inject(Clock) private readonly clock: Clock,
     @Inject(AvailabilityRepository) private readonly availabilities: AvailabilityRepository,
     @Inject(LessonRepository) private readonly lessons: LessonRepository,
+    @Inject(Database) private readonly db: Database,
   ) {}
+  async options(actor: Actor, enrollmentId: string, teacherId: string) {
+    requireRole(actor, 'admin', 'student');
+    return this.db.transaction(async (tx) => {
+      await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+      const enrollment = await enrollmentFor(tx, actor, enrollmentId, 'book');
+      const credits = await creditBalance(tx, enrollment.id);
+      const window = bookingWindow(this.clock.now());
+      let eligibilityBlock: string | null = null;
+      let lessonKind: ReturnType<typeof checkOnboardingBooking> | null = null;
+      try {
+        if (
+          enrollment.status !== 'active' ||
+          !(await this.lessons.activeUserWithRole(tx, enrollment.student_id, 'student'))
+        )
+          throw new AppError(409, 'INVALID_STATE');
+        if (enrollment.student_id === teacherId)
+          throw new AppError(422, 'SELF_BOOKING_NOT_ALLOWED');
+        if (!(await this.lessons.activeUserWithRole(tx, teacherId, 'teacher')))
+          throw new AppError(409, 'TEACHER_UNAVAILABLE');
+        lessonKind = checkOnboardingBooking({
+          onboardingStatus: enrollment.onboarding_status,
+          mentorId: enrollment.mentor_id,
+          teacherId,
+        });
+      } catch (error) {
+        if (!(error instanceof AppError)) throw error;
+        eligibilityBlock = error.code;
+      }
+      return {
+        earliest_slot: window.earliest.toISOString(),
+        latest_slot: window.latest.toISOString(),
+        credits,
+        lesson_kind: lessonKind,
+        single_block: eligibilityBlock ?? (credits.available < 1 ? 'INSUFFICIENT_CREDITS' : null),
+        series_block:
+          !canBookRegularLesson(enrollment.onboarding_status) &&
+          eligibilityBlock !== 'INVALID_STATE'
+            ? 'ONBOARDING_INCOMPLETE'
+            : (eligibilityBlock ??
+              (credits.available < SERIES_MIN_WEEKS ? 'INSUFFICIENT_CREDITS' : null)),
+        ...weeklyBookingOptions(),
+      };
+    });
+  }
   book(actor: Actor, input: z.infer<typeof bookingInput>, key: unknown) {
     requireRole(actor, 'admin', 'student');
     return this.idem.execute(

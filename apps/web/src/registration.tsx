@@ -32,7 +32,10 @@ export function Registration({ kind }: { kind: Kind }) {
   const action = useAction();
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [receipt, setReceipt] = useState<Receipt>();
+  const [copyStatus, setCopyStatus] = useState('');
   const success = useRef<HTMLHeadingElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+  const fieldToFocus = useRef('');
   const title = tutor ? 'Đăng ký dạy tiếng Anh tại FluentDuo' : 'Bạn cần tiếng Anh cho việc gì?';
   useEffect(() => {
     document.title = (tutor ? 'Trở thành giáo viên' : 'Đăng ký đánh giá đầu vào') + ' · FluentDuo';
@@ -41,6 +44,11 @@ export function Registration({ kind }: { kind: Kind }) {
   useEffect(() => {
     if (receipt) success.current?.focus();
   }, [receipt]);
+  useEffect(() => {
+    if (action.busy || !fieldToFocus.current) return;
+    formRef.current?.querySelector<HTMLElement>('#' + fieldToFocus.current)?.focus();
+    fieldToFocus.current = '';
+  }, [action.busy]);
 
   function input(name: string) {
     return {
@@ -88,8 +96,25 @@ export function Registration({ kind }: { kind: Kind }) {
               <div className="registration-receipt">
                 <span>Mã hồ sơ</span>
                 <code>{receipt.receipt_code}</code>
+                <button
+                  type="button"
+                  className="button secondary"
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(receipt.receipt_code);
+                      setCopyStatus('Đã sao chép mã hồ sơ.');
+                    } catch {
+                      setCopyStatus('Hãy chọn mã hồ sơ ở trên và sao chép thủ công.');
+                    }
+                  }}
+                >
+                  Sao chép mã hồ sơ
+                </button>
+                <small role="status">{copyStatus}</small>
               </div>
-              <p className="muted">Lưu mã này để cung cấp khi hỏi về hồ sơ.</p>
+              <p className="muted">
+                Dùng mã này khi trao đổi về hồ sơ qua email FluentDuo gửi cho bạn.
+              </p>
               <Link className="button primary" to="/">
                 Về trang giới thiệu
                 <IconArrowRight size={18} aria-hidden="true" />
@@ -97,17 +122,12 @@ export function Registration({ kind }: { kind: Kind }) {
             </div>
           ) : (
             <>
-              <p className="lp-eyebrow">{tutor ? 'Hồ sơ ứng tuyển' : 'Thông tin đăng ký'}</p>
               <h2 id="registration-title">
                 {tutor ? 'Trở thành giáo viên' : 'Đăng ký đánh giá đầu vào'}
               </h2>
-              <p className="registration-description">
-                {tutor
-                  ? 'Giới thiệu kinh nghiệm và những nội dung bạn có thể giảng dạy.'
-                  : 'Ghi mục tiêu học và những giờ bạn có thể sắp xếp.'}{' '}
-                Các trường có dấu * là bắt buộc.
-              </p>
+              <p className="registration-description">Các trường có dấu * là bắt buộc.</p>
               <form
+                ref={formRef}
                 noValidate
                 onSubmit={(event) => {
                   event.preventDefault();
@@ -176,8 +196,8 @@ export function Registration({ kind }: { kind: Kind }) {
                     (caught) => {
                       const fields = serverFields(caught, fieldMessages);
                       if (Object.keys(fields).length) {
+                        fieldToFocus.current = Object.keys(fields)[0] ?? '';
                         setErrors(fields);
-                        form.querySelector<HTMLElement>('#' + Object.keys(fields)[0])?.focus();
                         return '';
                       }
                       return errorMessage(caught);

@@ -5,7 +5,7 @@ async function main(): Promise<void> {
   const command = process.argv[2];
   if (command === '--help' || command === 'help') {
     console.log(
-      'Usage: backup | restore-check\nRequired environment: PG_BIN, BACKUP_ENCRYPTION_KEY (64 hex), BACKUP_FILE.\nbackup: BACKUP_DATABASE_URL. restore-check: RESTORE_DATABASE_URL naming an empty *_restore_check or *_restore_test database.\nRestore authenticates the full encrypted dump before any target connection. Files remain local; offsite transfer must be configured separately.',
+      'Usage: backup | restore-check\nRequired environment: PG_BIN, BACKUP_ENCRYPTION_KEY (64 hex), BACKUP_FILE.\nbackup: BACKUP_DATABASE_URL. restore-check: RESTORE_DATABASE_URL naming an empty *_restore_check or *_restore_test database.\nRemote URLs require sslmode=verify-full and an explicit CA file via sslrootcert or PGSSLROOTCERT.\nRestore authenticates the full encrypted dump before any target connection. Files remain local; offsite transfer must be configured separately.',
     );
     return;
   }

@@ -117,7 +117,7 @@ test('each role opens its own notification page and the learner marks a real mes
   }
 });
 
-test('pagination does not invent an unread total and foreign notifications and cursors stay private', async ({
+test('the unread total spans pages and foreign notifications and cursors stay private', async ({
   page,
   browser,
 }) => {
@@ -128,10 +128,12 @@ test('pagination does not invent an unread total and foreign notifications and c
   await expect(page.getByRole('listitem')).toHaveCount(20);
   await expect(page.getByText('Đã đọc', { exact: true })).toHaveCount(20);
   await expect(page.getByRole('button', { name: 'Đánh dấu đã đọc', exact: true })).toHaveCount(0);
-  await expect(page.locator('.notification-link')).toHaveText('');
+  const bell = page.getByRole('link', { name: 'Thông báo', exact: true });
+  await expect(bell).toHaveAccessibleDescription('5 thông báo chưa đọc');
   await page.getByRole('button', { name: 'Trang sau', exact: true }).click();
   await expect(page.getByRole('listitem')).toHaveCount(5);
   await expect(page.getByText('Chưa đọc', { exact: true })).toHaveCount(5);
+  await expect(bell).toHaveAccessibleDescription('5 thông báo chưa đọc');
   await expect(page.locator('#notifications-title')).toBeFocused();
   const cursor = new URL(page.url()).searchParams.get('sau');
   expect(cursor).toBeTruthy();
@@ -161,17 +163,19 @@ test('pagination does not invent an unread total and foreign notifications and c
 test('lost and unsent read responses stay unconfirmed until reloaded, and an explicit retry preserves read_at', async ({
   page,
 }) => {
-  const ids = await seedMessages(fixture.student.id, 2);
+  const ids = await seedMessages(fixture.student.id, 3);
   await signIn(page, fixture.student);
   await page.goto('/student/thong-bao');
+  const bell = page.getByRole('link', { name: 'Thông báo', exact: true });
+  await expect(bell).toHaveAccessibleDescription('3 thông báo chưa đọc');
   let attempts = 0;
   await page.route('**/api/v1/notifications/*/reads', async (route) => {
     attempts++;
-    if (attempts === 1) {
+    if (attempts === 1 || attempts === 3) {
       expect((await route.fetch()).status()).toBe(204);
       return route.abort('failed');
     }
-    if (attempts === 3) return route.abort('failed');
+    if (attempts === 4) return route.abort('failed');
     return route.continue();
   });
   const first = page.getByRole('listitem', { name: 'Thông tin hồ sơ học 1', exact: true });
@@ -194,16 +198,28 @@ test('lost and unsent read responses stay unconfirmed until reloaded, and an exp
     items: Notification[];
   };
   expect(retried.items.find((row) => row.id === ids[0])?.read_at).toBe(stamp);
+  await expect(bell).toHaveAccessibleDescription('2 thông báo chưa đọc');
   const second = page.getByRole('listitem', { name: 'Thông tin hồ sơ học 2', exact: true });
   await second.getByRole('button', { name: 'Đánh dấu đã đọc', exact: true }).click();
-  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(second.getByRole('alert')).toBeVisible();
   await expect(second.getByText('Chưa đọc', { exact: true })).toBeVisible();
   await second.getByRole('button', { name: 'Kiểm tra trạng thái', exact: true }).click();
-  await expect(second.getByText('Chưa đọc', { exact: true })).toBeVisible();
-  await expect(second.getByRole('heading')).toBeFocused();
-  await second.getByRole('button', { name: 'Đánh dấu đã đọc', exact: true }).click();
   await expect(second.getByText('Đã đọc', { exact: true })).toBeVisible();
-  expect(attempts).toBe(4);
+  await expect(second.getByRole('heading')).toBeFocused();
+  await expect(bell).toHaveAccessibleDescription('1 thông báo chưa đọc');
+
+  const third = page.getByRole('listitem', { name: 'Thông tin hồ sơ học 3', exact: true });
+  await third.getByRole('button', { name: 'Đánh dấu đã đọc', exact: true }).click();
+  await expect(third.getByRole('alert')).toBeVisible();
+  await expect(third.getByText('Chưa đọc', { exact: true })).toBeVisible();
+  await third.getByRole('button', { name: 'Kiểm tra trạng thái', exact: true }).click();
+  await expect(third.getByText('Chưa đọc', { exact: true })).toBeVisible();
+  await expect(third.getByRole('heading')).toBeFocused();
+  await expect(bell).toHaveAccessibleDescription('1 thông báo chưa đọc');
+  await third.getByRole('button', { name: 'Đánh dấu đã đọc', exact: true }).click();
+  await expect(third.getByText('Đã đọc', { exact: true })).toBeVisible();
+  await expect(bell).not.toHaveAttribute('aria-describedby', /unread-notification-count/);
+  expect(attempts).toBe(5);
 });
 
 test('read errors retry with focus and an expired session leaves the notification page', async ({
@@ -364,7 +380,9 @@ test('real lesson reminders honor due time, actual teacher, cancellation and com
     await expect(
       learner.getByRole('heading', { name: 'Buổi học mới đã được đặt', exact: true }).first(),
     ).toBeVisible();
-    await expect(learner.locator('.notification-unread-dot')).toBeVisible();
+    await expect(
+      learner.getByRole('link', { name: 'Thông báo', exact: true }),
+    ).toHaveAccessibleDescription(/^[1-9]\d* thông báo chưa đọc$/);
     await expect(
       teacher.getByRole('heading', { name: 'Nhắc lịch học', exact: true }),
     ).toBeVisible();
@@ -376,6 +394,7 @@ test('real lesson reminders honor due time, actual teacher, cancellation and com
     ).toBeVisible();
     await learnerReminder.getByRole('button', { name: 'Đánh dấu đã đọc', exact: true }).click();
     await expect(learnerReminder.getByText('Đã đọc', { exact: true })).toBeVisible();
+    await teacher.reload();
     await expect(teacherReminder.getByText('Chưa đọc', { exact: true })).toBeVisible();
     expect(
       (

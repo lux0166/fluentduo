@@ -82,3 +82,14 @@ export function useCursorHistory(scopeKey: string, cursor: string) {
 
   return { previous, pushCursor, popCursor, clearHistory };
 }
+
+export function usePageCursor() {
+  const [stack, setStack] = useState<string[]>([]);
+  return {
+    cursor: stack.at(-1),
+    previous: stack.length ? () => setStack((rows) => rows.slice(0, -1)) : undefined,
+    next: (cursor: string) =>
+      setStack((rows) => (rows.includes(cursor) ? rows : [...rows, cursor])),
+    reset: () => setStack([]),
+  };
+}
