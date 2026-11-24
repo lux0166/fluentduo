@@ -1676,7 +1676,10 @@ const PROGRESSIVE_FROM_BARE_VERB: Record<string, string> = {
 };
 
 const APPROXIMATE_QUANTITY_PREFIX =
-  /^\s+(?:\d[\d,./%-]*|(?:a|an)\s+(?:dozen|score|hundred|thousand|million|billion|half|third|quarter|few|couple)\b|(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million|billion|half|dozen|dozens)\b)/i;
+  /^\s+(?:\d+(?:[.,/]\d+)*(?:[-–]\d+(?:[.,/]\d+)*)?%?(?=$|[\s,.;:!?)\]])|(?:a|an)\s+(?:dozen|score|hundred|thousand|million|billion|half|third|quarter|few|couple)\b|(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million|billion|half|dozen|dozens)\b)/i;
+
+const RETURN_BACK_ADVERB_FOLLOWUP =
+  /^(?:$|[.,;:!?)]|\s+(?:to|from|into|in|at|on|by|for|with|before|after|again|soon|later|early|late|home|here|there|immediately|quickly|safely|tomorrow|yesterday|today|tonight|next|last|every|when|while|because|and|but|so|or)\b)/i;
 
 function buildConcreteWritingErrors(normalizedEssay: string): WritingFeedbackPayload['errors'] {
   const errors: WritingFeedbackPayload['errors'] = [];
@@ -1753,8 +1756,9 @@ function buildConcreteWritingErrors(normalizedEssay: string): WritingFeedbackPay
           'Động từ "discuss" là ngoại động từ, theo sau trực tiếp bởi tân ngữ và không đi kèm giới từ "about".',
       });
     }
-    const returnBack = sentence.match(/\b(return(?:ed|ing|s)?)\s+back\b/i);
-    if (returnBack) {
+    for (const returnBack of sentence.matchAll(/\b(return(?:ed|ing|s)?)\s+back\b/gi)) {
+      const trailing = sentence.slice((returnBack.index ?? 0) + returnBack[0].length);
+      if (!RETURN_BACK_ADVERB_FOLLOWUP.test(trailing)) continue;
       pushError({
         category: 'grammar',
         quote: returnBack[0],

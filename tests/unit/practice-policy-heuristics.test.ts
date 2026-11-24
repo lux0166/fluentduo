@@ -243,4 +243,43 @@ test('writing feedback handles he/she/it were outside subjunctive clauses and re
     ),
     `Did not expect approximate quantity "discussed about ten" to be flagged as grammar error: ${JSON.stringify(approximateQuantity.errors)}`,
   );
+
+  const nonQuantityAlphanumeric = buildFixtureWritingAttemptFeedback({
+    essayText: 'We discussed about 3D printing during the planning meeting.',
+    writingTaskType: 'general_writing',
+    rubric: GENERAL_RUBRIC,
+    criteria: WRITING_CRITERIA,
+    previousScore: null,
+    usage: { input_tokens: 35, output_tokens: 55, latency_ms: 1 },
+  });
+  assert.ok(
+    nonQuantityAlphanumeric.errors.some(
+      (err) =>
+        err.category === 'grammar' &&
+        err.quote === 'discussed about' &&
+        err.correction === 'discussed',
+    ),
+    `Expected "discussed about 3D printing" to be flagged: ${JSON.stringify(nonQuantityAlphanumeric.errors)}`,
+  );
+
+  const adjectivalBackIssues = buildFixtureWritingAttemptFeedback({
+    essayText:
+      'Please return back issues of the journal to the library and return back home before dark.',
+    writingTaskType: 'general_writing',
+    rubric: GENERAL_RUBRIC,
+    criteria: WRITING_CRITERIA,
+    previousScore: null,
+    usage: { input_tokens: 40, output_tokens: 60, latency_ms: 1 },
+  });
+  assert.equal(
+    adjectivalBackIssues.errors.filter((err) => err.category === 'grammar').length,
+    1,
+    `Expected only redundant "return back home" to be flagged: ${JSON.stringify(adjectivalBackIssues.errors)}`,
+  );
+  assert.ok(
+    adjectivalBackIssues.errors.some(
+      (err) =>
+        err.category === 'grammar' && err.quote === 'return back' && err.correction === 'return',
+    ),
+  );
 });

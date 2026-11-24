@@ -995,9 +995,8 @@ test('speaking practice surfaces failure notice cleanly when polled grading fail
   page,
 }) => {
   const sessionId = id(90);
-  const attemptId = id(91);
-  let queuedPosted = false;
-  let attemptFailed = false;
+  let submitCount = 0;
+  let attempt1Polled = false;
   const speakingRubric = {
     version: 'general-comm-v1',
     title: 'Giao tiếp thực tế',
@@ -1033,24 +1032,27 @@ test('speaking practice surfaces failure notice cleanly when polled grading fail
     created_at: time,
     attempts: [],
   };
-  const queuedAttempt = {
-    id: attemptId,
-    attempt_number: 1,
-    status: 'queued',
+  const makeAttempt = (attemptNumber: number, status: 'queued' | 'failed') => ({
+    id: id(90 + attemptNumber),
+    attempt_number: attemptNumber,
+    status,
     transcript_text: null,
     input_modality: 'typed_fallback',
     submission_payload: {
       transcript_text: 'I practice facilitating concise weekly retrospectives with my team.',
     },
     ai_feedback_payload: null,
-    error_code: null,
+    error_code: status === 'failed' ? 'AI_PROVIDER_TIMEOUT' : null,
     created_at: time,
     updated_at: time,
-  };
-  const failedAttempt = {
-    ...queuedAttempt,
-    status: 'failed',
-    error_code: 'AI_PROVIDER_TIMEOUT',
+  });
+
+  const buildAttemptsForState = () => {
+    if (submitCount === 0) return [];
+    const list = [makeAttempt(1, attempt1Polled ? 'failed' : 'queued')];
+    if (submitCount >= 2) list.push(makeAttempt(2, 'failed'));
+    if (submitCount >= 3) list.push(makeAttempt(3, 'failed'));
+    return list;
   };
 
   await mockApi(page, 'student', (route, _url, path) => {
@@ -1079,19 +1081,26 @@ test('speaking practice surfaces failure notice cleanly when polled grading fail
       return route.fulfill({ json: { ...empty, items: [baseSession] } });
     }
     if (path === '/ai-practice/sessions/' + sessionId) {
-      const current = attemptFailed
-        ? { ...baseSession, status: 'in_progress', version: 3, attempts: [failedAttempt] }
-        : { ...baseSession, status: 'in_progress', version: 2, attempts: [queuedAttempt] };
-      if (!attemptFailed && queuedPosted) attemptFailed = true;
-      return route.fulfill({ json: queuedPosted ? current : baseSession });
+      if (submitCount === 1 && !attempt1Polled) {
+        attempt1Polled = true;
+      }
+      const attempts = buildAttemptsForState();
+      return route.fulfill({
+        json:
+          submitCount === 0
+            ? baseSession
+            : { ...baseSession, status: 'in_progress', version: submitCount + 2, attempts },
+      });
     }
     if (path === '/ai-practice/sessions/' + sessionId + '/attempts') {
-      queuedPosted = true;
+      submitCount += 1;
+      const attempts = buildAttemptsForState();
+      const attempt = attempts[attempts.length - 1];
       return route.fulfill({
         status: 201,
         json: {
-          session: { ...baseSession, status: 'in_progress', version: 2, attempts: [queuedAttempt] },
-          attempt: queuedAttempt,
+          session: { ...baseSession, status: 'in_progress', version: submitCount + 1, attempts },
+          attempt,
         },
       });
     }
@@ -1122,4 +1131,19 @@ test('speaking practice surfaces failure notice cleanly when polled grading fail
     ),
   ).toBeVisible();
   await expect(page.getByText(/AI đang phân tích nội dung bài nói/)).toHaveCount(0);
+
+  await page.getByTestId('speaking-submit-btn').click();
+  await expect(
+    page.getByText(
+      'Lần chấm bài nói thứ 2 không thành công (AI_PROVIDER_TIMEOUT). Bạn có thể thử nộp lại.',
+    ),
+  ).toBeVisible();
+
+  await page.getByTestId('speaking-submit-btn').click();
+  await expect(
+    page.getByText(
+      'Lần chấm bài nói thứ 3 không thành công (AI_PROVIDER_TIMEOUT). Bạn đã dùng hết 3 lượt nộp trong phiên này. Hãy tạo phiên luyện mới để tiếp tục.',
+    ),
+  ).toBeVisible();
+  await expect(page.getByText(/Bạn có thể thử nộp lại/)).toHaveCount(0);
 });

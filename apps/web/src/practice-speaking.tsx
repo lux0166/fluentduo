@@ -910,8 +910,14 @@ export function PracticeSpeakingWorkspace({
       {viewedAttempt?.status === 'failed' && (
         <Notice error>
           Lần chấm bài nói thứ {viewedAttempt.attempt_number} không thành công
-          {viewedAttempt.error_code ? ` (${viewedAttempt.error_code})` : ''}. Bạn có thể thử nộp
-          lại.
+          {viewedAttempt.error_code ? ` (${viewedAttempt.error_code})` : ''}.{' '}
+          {canSubmitAttempt
+            ? 'Bạn có thể thử nộp lại.'
+            : hasPendingAttempt
+              ? 'Hệ thống đang xử lý lượt nộp khác.'
+              : attempts.length >= 3
+                ? 'Bạn đã dùng hết 3 lượt nộp trong phiên này. Hãy tạo phiên luyện mới để tiếp tục.'
+                : 'Phiên luyện Nói không còn nhận thêm lượt nộp. Hãy tạo phiên luyện mới nếu bạn muốn thử lại.'}
         </Notice>
       )}
 
