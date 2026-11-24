@@ -30,6 +30,9 @@ export type Assignment = Output<'/api/v1/assignments/{id}'>;
 export type Submission = Output<'/api/v1/assignments/{id}/submission'>;
 export type Payment = Output<'/api/v1/payment-records'>['items'][number];
 export type Credits = Output<'/api/v1/enrollments/{id}/credit-ledger'>['totals'];
+export type DetailedCredits = NonNullable<
+  Output<'/api/v1/enrollments/{id}/credit-ledger'>['detailed_totals']
+>;
 type Problem = components['schemas']['Problem'];
 export type ValidationIssue = NonNullable<Problem['errors']>[number];
 

@@ -247,6 +247,7 @@ export function LearningProgress({ enrollment, role }: { enrollment: Enrollment;
                   ['Buổi đã học', result.data.lessons.completed],
                   ['Buổi vắng', result.data.lessons.no_show],
                   ['Buổi đã hủy', result.data.lessons.cancelled],
+                  ['Buổi đã đổi lịch', result.data.lessons.rescheduled ?? 0],
                   ['Buổi đã đặt', result.data.lessons.scheduled],
                   ['Bài tập đã giao', result.data.assignments.assigned],
                   ['Bài tập đã nộp', result.data.assignments.submitted],

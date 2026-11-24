@@ -486,14 +486,18 @@ p {
 }
 .balance-pair {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 12px;
   padding-top: 13px;
   border-top: 1px solid var(--fd-color-line);
 }
-.balance-pair > div + div {
+.balance-pair > div:nth-child(even) {
   border-left: 1px solid var(--fd-color-line);
   padding-left: 12px;
+}
+.balance-pair > div:nth-child(n + 3) {
+  padding-top: 8px;
+  border-top: 1px solid var(--fd-color-line);
 }
 .balance-pair dd {
   font-size: 1.16rem;

@@ -384,3 +384,77 @@ test('AdmissionsService.decide skips password hashing for missing, stale-version
     hasher.hash = origHash;
   }
 });
+
+test('duplicate pending or needs_information admissions for the same kind and email return 409 ADMISSION_ALREADY_PENDING until closed', async () => {
+  await clearTestThrottles();
+  const email = `dedupe-${suffix}@example.invalid`;
+  const studentPayload = {
+    kind: 'student' as const,
+    display_name: 'Student Duplicate Check',
+    email,
+    motivation: 'Luyện giao tiếp công việc hàng tuần.',
+    availability: 'Buổi tối thứ 2, 4, 6.',
+    consent: true as const,
+  };
+  const key1 = randomUUID();
+  const h1 = await token();
+  const res1 = await send('/admissions', { ...h1, 'idempotency-key': key1 }, studentPayload);
+  assert.equal(res1.status, 201);
+  const receipt1 = ((await res1.json()) as { receipt_code: string }).receipt_code;
+
+  // Replay with the same idempotency key succeeds idempotently
+  const hReplay = await token();
+  const replay = await send('/admissions', { ...hReplay, 'idempotency-key': key1 }, studentPayload);
+  assert.equal(replay.status, 201);
+  assert.equal(((await replay.json()) as { receipt_code: string }).receipt_code, receipt1);
+
+  // Different key + same kind + same email (uppercased/spaced) fails with 409 ADMISSION_ALREADY_PENDING
+  const hDup = await token();
+  const dup = await send(
+    '/admissions',
+    { ...hDup, 'idempotency-key': randomUUID() },
+    { ...studentPayload, email: `  ${email.toUpperCase()}  ` },
+  );
+  assert.equal(dup.status, 409);
+  assert.equal(((await dup.json()) as { code: string }).code, 'ADMISSION_ALREADY_PENDING');
+
+  // Same email for a different kind ('tutor') succeeds
+  const hTutor = await token();
+  const resTutor = await send(
+    '/admissions',
+    { ...hTutor, 'idempotency-key': randomUUID() },
+    { ...tutor, email },
+  );
+  assert.equal(resTutor.status, 201);
+
+  // Moving to needs_information preserves the active uniqueness guard
+  const needsInfo = await send(`/admissions/${receipt1}/decisions`, admin, {
+    status: 'needs_information',
+    version: 1,
+    note: 'Vui lòng bổ sung mục tiêu cụ thể.',
+  });
+  assert.equal(needsInfo.status, 201);
+  const hDup2 = await token();
+  const dup2 = await send(
+    '/admissions',
+    { ...hDup2, 'idempotency-key': randomUUID() },
+    studentPayload,
+  );
+  assert.equal(dup2.status, 409);
+  assert.equal(((await dup2.json()) as { code: string }).code, 'ADMISSION_ALREADY_PENDING');
+
+  // Rejecting frees the (kind, email) so a fresh submission succeeds
+  const rejected = await send(`/admissions/${receipt1}/decisions`, admin, {
+    status: 'rejected',
+    version: 2,
+    note: 'Học viên yêu cầu tạo lại hồ sơ mới.',
+  });
+  assert.equal(rejected.status, 201);
+  const hFresh = await token();
+  const resFresh = await send(
+    '/admissions',
+    { ...hFresh, 'idempotency-key': randomUUID() },
+    studentPayload,
+  );
+  assert.equal(resFresh.status, 201);
+});

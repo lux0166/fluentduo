@@ -127,6 +127,7 @@ function Today({ enrollment }: { enrollment: Enrollment }) {
       next,
       teacher: teachers.find((teacher) => teacher.id === next?.teacher_id)?.display_name,
       credits: credits.totals,
+      detailedCredits: credits.detailed_totals,
       plan: plans[0],
       tasks,
       hasAssignments: assignments.length > 0,
@@ -246,6 +247,7 @@ function Today({ enrollment }: { enrollment: Enrollment }) {
             </section>
             <Balance
               credits={result.data.credits}
+              detailed={result.data.detailedCredits}
               action={
                 <>
                   {result.data.next && (
@@ -700,6 +702,7 @@ function Booking({
           </section>
           <Balance
             credits={credits.result.data.totals}
+            detailed={credits.result.data.detailed_totals}
             action={
               <Link
                 className="button secondary"
@@ -1442,7 +1445,7 @@ function LessonCredits({ enrollmentId, revision }: { enrollmentId: string; revis
   return (
     <div className="section-gap">
       {result.state === 'ready' ? (
-        <Balance credits={result.data.totals} />
+        <Balance credits={result.data.totals} detailed={result.data.detailed_totals} />
       ) : (
         <LoadState {...(result.state === 'error' && { message: result.message, retry: reload })} />
       )}
@@ -1609,6 +1612,7 @@ function StudentBilling({ enrollment }: { enrollment: Enrollment }) {
         {result.state === 'ready' ? (
           <Balance
             credits={result.data.totals}
+            detailed={result.data.detailed_totals}
             action={
               <Link
                 className="button secondary"

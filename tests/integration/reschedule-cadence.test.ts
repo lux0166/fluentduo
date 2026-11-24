@@ -679,3 +679,81 @@ test('concurrent reschedule vs weekly series across overlapping slots and revers
   assert.equal(deniedReplay.status, 404);
   assert.equal(objectBody(deniedReplay.body).code, 'NOT_FOUND');
 });
+
+test('rescheduled lessons are excluded from cancelled totals and surface lesson.rescheduled in learning history', async () => {
+  ctx.clock.instant = new Date('2026-10-24T00:00:00Z');
+  const learner = await ctx.actor('student');
+  const teacher = await ctx.actor('teacher');
+  const enrollmentId = await setupEnrollment('flexible', 2, learner, teacher);
+
+  const slot1 = await availability.create(teacher, {
+    teacher_id: teacher.id,
+    starts_at: '2026-10-26T08:00:00Z',
+    ends_at: '2026-10-26T10:00:00Z',
+  });
+  const slot2 = await availability.create(teacher, {
+    teacher_id: teacher.id,
+    starts_at: '2026-10-27T08:00:00Z',
+    ends_at: '2026-10-27T10:00:00Z',
+  });
+
+  const booked = await booking.book(
+    learner,
+    { enrollment_id: enrollmentId, availability_id: slot1.id, starts_at: '2026-10-26T08:00:00Z' },
+    randomUUID(),
+  );
+  const oldLessonId = String(objectBody(booked.body).id);
+
+  const studentClient = await ctx.client(learner);
+  const resched = await studentClient.request(
+    'POST',
+    `/api/v1/lessons/${oldLessonId}/reschedules`,
+    {
+      availability_id: slot2.id,
+      starts_at: '2026-10-27T08:00:00Z',
+      version: 1,
+      reason: 'Student moved slot',
+    },
+    { 'Idempotency-Key': randomUUID() },
+  );
+  assert.equal(resched.status, 201);
+  const newLessonId = String(objectBody(resched.body).id);
+
+  const progressRes = await studentClient.request(
+    'GET',
+    `/api/v1/enrollments/${enrollmentId}/progress`,
+  );
+  assert.equal(progressRes.status, 200);
+  const lessons = objectBody(progressRes.body).lessons as {
+    completed: number;
+    no_show: number;
+    cancelled: number;
+    rescheduled?: number;
+    scheduled: number;
+  };
+  assert.equal(lessons.cancelled, 0);
+  assert.equal(lessons.rescheduled, 1);
+  assert.equal(lessons.scheduled, 1);
+
+  const adminClient = await ctx.client(admin);
+  const historyRes = await adminClient.request(
+    'GET',
+    `/api/v1/enrollments/${enrollmentId}/learning-history?from=${new Date(Date.now() - 86400000).toISOString()}&to=${new Date(Date.now() + 86400000).toISOString()}`,
+  );
+  assert.equal(historyRes.status, 200);
+  const historyItems = objectBody(historyRes.body).items as Array<{
+    action: string;
+    entity_id: string;
+  }>;
+  assert.ok(
+    historyItems.some(
+      (item) => item.action === 'lesson.rescheduled' && item.entity_id === newLessonId,
+    ),
+  );
+  assert.equal(
+    historyItems.some(
+      (item) => item.action === 'lesson.cancelled' && item.entity_id === oldLessonId,
+    ),
+    false,
+  );
+});

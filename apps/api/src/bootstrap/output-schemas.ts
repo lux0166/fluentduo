@@ -101,6 +101,15 @@ export const slotOutput = z
 export const creditsOutput = z
   .object({ available: count, reserved: count, consumed: count })
   .strict();
+export const detailedCreditsOutput = z
+  .object({
+    available: count,
+    lesson_reserved: count,
+    refund_held: count,
+    consumed: count,
+    refunded: count,
+  })
+  .strict();
 export const lessonOutput = z
   .object({
     id,
@@ -198,7 +207,9 @@ export const ledgerEntryOutput = z
     created_at: instant,
   })
   .strict();
-export const ledgerOutput = pageOf(ledgerEntryOutput).extend({ totals: creditsOutput }).strict();
+export const ledgerOutput = pageOf(ledgerEntryOutput)
+  .extend({ totals: creditsOutput, detailed_totals: detailedCreditsOutput.optional() })
+  .strict();
 
 export const skillScoreOutput = z.object({ skill, score, rationale: z.string() }).strict();
 export const assessmentOutput = z
@@ -353,7 +364,13 @@ export const progressOutput = z
         .strict(),
     ),
     lessons: z
-      .object({ completed: count, no_show: count, cancelled: count, scheduled: count })
+      .object({
+        completed: count,
+        no_show: count,
+        cancelled: count,
+        rescheduled: count.optional(),
+        scheduled: count,
+      })
       .strict(),
     assignments: z.object({ assigned: count, submitted: count, reviewed: count }).strict(),
   })

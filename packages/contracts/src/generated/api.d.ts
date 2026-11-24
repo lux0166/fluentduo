@@ -2800,6 +2800,13 @@ export interface operations {
                             reserved: number;
                             consumed: number;
                         };
+                        detailed_totals?: {
+                            available: number;
+                            lesson_reserved: number;
+                            refund_held: number;
+                            consumed: number;
+                            refunded: number;
+                        };
                     };
                 };
             };
@@ -8354,6 +8361,7 @@ export interface operations {
                             completed: number;
                             no_show: number;
                             cancelled: number;
+                            rescheduled?: number;
                             scheduled: number;
                         };
                         assignments: {
@@ -13546,7 +13554,7 @@ export interface operations {
                             actor_id: string | null;
                             actor_display_name: string | null;
                             /** @enum {string} */
-                            action: "learning_goal.links_updated" | "learning_goal.evidence_recorded" | "learning_plan.created" | "learning_plan.updated" | "learning_plan.published" | "learning_plan.retired" | "learning_plan.stage_progress_updated" | "learning_plan.adapted" | "assessment.created" | "assessment.updated" | "assessment.published" | "assessment.correction_created" | "assignment.created" | "submission.updated" | "submission.reviewed" | "submission.revision_requested" | "submission.revision_cancelled" | "reassessment.created" | "reassessment.completed" | "reassessment.cancelled" | "lesson.booked" | "lesson.cancelled" | "lesson.completed" | "lesson.meeting_updated" | "lesson_agenda.updated" | "lesson_note.updated" | "lesson_note.completed";
+                            action: "learning_goal.links_updated" | "learning_goal.evidence_recorded" | "learning_plan.created" | "learning_plan.updated" | "learning_plan.published" | "learning_plan.retired" | "learning_plan.stage_progress_updated" | "learning_plan.adapted" | "assessment.created" | "assessment.updated" | "assessment.published" | "assessment.correction_created" | "assignment.created" | "submission.updated" | "submission.reviewed" | "submission.revision_requested" | "submission.revision_cancelled" | "reassessment.created" | "reassessment.completed" | "reassessment.cancelled" | "lesson.booked" | "lesson.cancelled" | "lesson.rescheduled" | "lesson.completed" | "lesson.meeting_updated" | "lesson_agenda.updated" | "lesson_note.updated" | "lesson_note.completed";
                             /** @enum {string} */
                             entity_type: "lesson" | "learning_plan" | "assessment" | "assignment" | "submission";
                             /** Format: uuid */

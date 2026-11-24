@@ -25,6 +25,7 @@ export const LEARNING_HISTORY_ACTIONS = [
   'reassessment.cancelled',
   'lesson.booked',
   'lesson.cancelled',
+  'lesson.rescheduled',
   'lesson.completed',
   'lesson.meeting_updated',
   'lesson_agenda.updated',
