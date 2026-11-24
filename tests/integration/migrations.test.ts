@@ -89,7 +89,7 @@ test('migration 0029 reconciles duplicate active admission_requests before addin
     created = true;
     await mkdir(directory, { recursive: true });
     const allMigrations = (await readdir(resolve('database/migrations')))
-      .filter((name) => /^\d{4}_[a-z0-9_]+\.sql$/.test(name) && !name.startsWith('0029_'))
+      .filter((name) => /^\d{4}_[a-z0-9_]+\.sql$/.test(name) && name < '0029_')
       .sort();
     for (const name of allMigrations) {
       await copyFile(resolve('database/migrations', name), resolve(directory, name));
@@ -132,7 +132,10 @@ test('migration 0029 reconciles duplicate active admission_requests before addin
       await db.end();
     }
 
-    assert.deepEqual(await migrate(target.href), ['0029_admission_pending_uniqueness.sql']);
+    assert.deepEqual(await migrate(target.href), [
+      '0029_admission_pending_uniqueness.sql',
+      '0030_learner_study_loop_and_vocab.sql',
+    ]);
 
     const check = new Client({ connectionString: target.href });
     await check.connect();
@@ -179,5 +182,232 @@ test('migration 0029 reconciles duplicate active admission_requests before addin
       await admin.query(`DROP DATABASE "${database}"`);
     await admin.end();
     await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('migration 0030 enforces weekly_study_goal_days bounds, review card integrity, deduplication, retired-plan safety, and append-only logs', async () => {
+  const adminUrl = process.env.RESTORE_ADMIN_DATABASE_URL ?? process.env.TEST_ADMIN_DATABASE_URL;
+  if (!adminUrl) throw new Error('Explicit test database administrator URL required');
+  const suffix = randomUUID().replaceAll('-', '');
+  const database = `fluentduo_migration_${suffix}_test`;
+  const target = new URL(adminUrl);
+  target.pathname = `/${database}`;
+  const admin = new Client({ connectionString: adminUrl });
+  await admin.connect();
+  let created = false;
+  try {
+    if (!/^fluentduo_migration_[a-f0-9]{32}_test$/.test(database))
+      throw new Error('Unsafe test target');
+    await admin.query(`CREATE DATABASE "${database}"`);
+    created = true;
+    await migrate(target.href);
+
+    const db = new Client({ connectionString: target.href });
+    await db.connect();
+    try {
+      const studentA = randomUUID();
+      const studentB = randomUUID();
+      const teacherId = randomUUID();
+      const courseId = randomUUID();
+      const enrollmentA = randomUUID();
+      const enrollmentB = randomUUID();
+      await db.query(
+        `INSERT INTO users(id,email,password_hash,display_name,must_change_password) VALUES
+           ($1,$4,'h','Student A',FALSE),
+           ($2,$5,'h','Student B',FALSE),
+           ($3,$6,'h','Teacher',FALSE)`,
+        [
+          studentA,
+          studentB,
+          teacherId,
+          `sa-${suffix}@example.invalid`,
+          `sb-${suffix}@example.invalid`,
+          `t-${suffix}@example.invalid`,
+        ],
+      );
+      await db.query(
+        `INSERT INTO user_roles(user_id,role) VALUES ($1,'student'),($2,'student'),($3,'teacher')`,
+        [studentA, studentB, teacherId],
+      );
+      await db.query(`INSERT INTO student_profiles(user_id) VALUES ($1),($2)`, [
+        studentA,
+        studentB,
+      ]);
+      await db.query(`INSERT INTO teacher_profiles(user_id) VALUES ($1)`, [teacherId]);
+      await db.query(
+        `INSERT INTO courses(id,code,title,package_units,price_vnd) VALUES ($1,$2,'IELTS Track',10,1000000)`,
+        [courseId, `C-${suffix.slice(0, 8)}`],
+      );
+      await db.query(
+        `INSERT INTO enrollments(id,student_id,mentor_id,course_id,course_title_snapshot,package_units_snapshot,agreed_price_vnd)
+         VALUES ($1,$3,$5,$6,'IELTS Track',10,1000000),($2,$4,$5,$6,'IELTS Track',10,1000000)`,
+        [enrollmentA, enrollmentB, studentA, studentB, teacherId, courseId],
+      );
+
+      // 1. weekly_study_goal_days defaults to 4 and rejects out-of-range values
+      const defaultGoal = (
+        await db.query<{ weekly_study_goal_days: number }>(
+          'SELECT weekly_study_goal_days FROM student_profiles WHERE user_id=$1',
+          [studentA],
+        )
+      ).rows[0]?.weekly_study_goal_days;
+      assert.equal(defaultGoal, 4);
+
+      for (const badDays of [0, 8]) {
+        await assert.rejects(
+          db.query('UPDATE student_profiles SET weekly_study_goal_days=$2 WHERE user_id=$1', [
+            studentA,
+            badDays,
+          ]),
+          (err: { code?: string }) => err.code === '23514',
+        );
+      }
+
+      // 2. Learning plans: published plan on A, retired plan on A, published plan on B
+      const publishedPlanA = randomUUID();
+      const retiredPlanA = randomUUID();
+      const publishedPlanB = randomUUID();
+      const goalPublishedA = randomUUID();
+      const goalRetiredA = randomUUID();
+      const goalPublishedB = randomUUID();
+      await db.query(
+        `INSERT INTO learning_plans(id,enrollment_id,author_id,revision,goal,status,published_at) VALUES
+           ($1,$4,$6,1,'Old goal','retired',CURRENT_TIMESTAMP - INTERVAL '5 days'),
+           ($2,$4,$6,2,'Current goal','published',CURRENT_TIMESTAMP),
+           ($3,$5,$6,1,'Other goal','published',CURRENT_TIMESTAMP)`,
+        [retiredPlanA, publishedPlanA, publishedPlanB, enrollmentA, enrollmentB, teacherId],
+      );
+      await db.query(
+        `INSERT INTO learning_plan_items(id,plan_id,sequence_no,skill,objective) VALUES
+           ($1,$4,1,'speaking','Old retired objective'),
+           ($2,$5,1,'speaking','Current speaking objective'),
+           ($3,$6,1,'reading','Foreign enrollment objective')`,
+        [
+          goalRetiredA,
+          goalPublishedA,
+          goalPublishedB,
+          retiredPlanA,
+          publishedPlanA,
+          publishedPlanB,
+        ],
+      );
+
+      // 3. Reject cross-enrollment student_id or foreign goal
+      await assert.rejects(
+        db.query(
+          `INSERT INTO ai_practice_review_cards(id,enrollment_id,student_id,source_type,source_id,skill,category,prompt_front,answer_back,status)
+           VALUES ($1,$2,$3,'learner_saved',$1,'speaking','vocabulary','take off','cất cánh','active')`,
+          [randomUUID(), enrollmentA, studentB],
+        ),
+        (err: { code?: string }) => err.code === '23514',
+      );
+      await assert.rejects(
+        db.query(
+          `INSERT INTO ai_practice_review_cards(id,enrollment_id,student_id,source_type,source_id,skill,category,prompt_front,answer_back,learning_plan_item_id,status)
+           VALUES ($1,$2,$3,'learner_saved',$1,'reading','vocabulary','foreign phrase','meaning',$4,'active')`,
+          [randomUUID(), enrollmentA, studentA, goalPublishedB],
+        ),
+        (err: { code?: string }) => err.code === '23514',
+      );
+
+      // 4. Reject inserting learner_saved attached to a retired plan goal
+      await assert.rejects(
+        db.query(
+          `INSERT INTO ai_practice_review_cards(id,enrollment_id,student_id,source_type,source_id,skill,category,prompt_front,answer_back,learning_plan_item_id,status)
+           VALUES ($1,$2,$3,'learner_saved',$1,'speaking','vocabulary','retired phrase','meaning',$4,'active')`,
+          [randomUUID(), enrollmentA, studentA, goalRetiredA],
+        ),
+        (err: { code?: string }) => err.code === '23514',
+      );
+
+      // 5. Learner card insert + normalized duplicate rejection
+      const learnerCardId = randomUUID();
+      await db.query(
+        `INSERT INTO ai_practice_review_cards(id,enrollment_id,student_id,source_type,source_id,skill,category,prompt_front,answer_back,learning_plan_item_id,status)
+         VALUES ($1,$2,$3,'learner_saved',$1,'speaking','vocabulary','  Take   off  ','cất cánh / tháo bỏ',$4,'active')`,
+        [learnerCardId, enrollmentA, studentA, goalPublishedA],
+      );
+      await assert.rejects(
+        db.query(
+          `INSERT INTO ai_practice_review_cards(id,enrollment_id,student_id,source_type,source_id,skill,category,prompt_front,answer_back,status)
+           VALUES ($1,$2,$3,'learner_saved',$1,'speaking','vocabulary','take off','another meaning','active')`,
+          [randomUUID(), enrollmentA, studentA],
+        ),
+        (err: { code?: string }) => err.code === '23505',
+      );
+
+      // 6. Retire the plan after creation -> reviewing/archiving existing card must STILL SUCCEED!
+      await db.query(`UPDATE learning_plans SET status='retired' WHERE id=$1`, [publishedPlanA]);
+      await db.query(
+        `UPDATE ai_practice_review_cards
+         SET leitner_box=2,repetitions=1,due_at=CURRENT_TIMESTAMP + INTERVAL '3 days',last_reviewed_at=CURRENT_TIMESTAMP,version=version+1
+         WHERE id=$1`,
+        [learnerCardId],
+      );
+
+      // Re-linking that card to another retired goal still fails
+      await assert.rejects(
+        db.query(
+          `UPDATE ai_practice_review_cards SET learning_plan_item_id=$2,version=version+1 WHERE id=$1`,
+          [learnerCardId, goalRetiredA],
+        ),
+        (err: { code?: string }) => err.code === '23514',
+      );
+
+      // 7. Synced card content immutability + sequential version bump check
+      const syncedCardId = randomUUID();
+      await db.query(
+        `INSERT INTO ai_practice_review_cards(id,enrollment_id,student_id,source_type,source_id,skill,category,prompt_front,answer_back,status)
+         VALUES ($1,$2,$3,'lesson_error',$4,'writing','grammar','I go yesterday','I went yesterday','active')`,
+        [syncedCardId, enrollmentA, studentA, randomUUID()],
+      );
+      await assert.rejects(
+        db.query(
+          `UPDATE ai_practice_review_cards SET prompt_front='Edited',version=version+1 WHERE id=$1`,
+          [syncedCardId],
+        ),
+        (err: { code?: string }) => err.code === '23514',
+      );
+      await assert.rejects(
+        db.query(`UPDATE ai_practice_review_cards SET status='archived' WHERE id=$1`, [
+          syncedCardId,
+        ]),
+        (err: { code?: string }) => err.code === '23514',
+      );
+      await db.query(
+        `UPDATE ai_practice_review_cards SET status='archived',version=version+1 WHERE id=$1`,
+        [syncedCardId],
+      );
+
+      // 8. Append-only ai_practice_review_logs integrity
+      const logId = randomUUID();
+      await assert.rejects(
+        db.query(
+          `INSERT INTO ai_practice_review_logs(id,card_id,enrollment_id,student_id,rating,recall_mode,previous_box,next_box,interval_days)
+           VALUES ($1,$2,$3,$4,'good','cloze',1,2,3)`,
+          [randomUUID(), learnerCardId, enrollmentB, studentA],
+        ),
+        (err: { code?: string }) => err.code === '23514',
+      );
+      await db.query(
+        `INSERT INTO ai_practice_review_logs(id,card_id,enrollment_id,student_id,rating,recall_mode,previous_box,next_box,interval_days)
+         VALUES ($1,$2,$3,$4,'good','cloze',1,2,3)`,
+        [logId, learnerCardId, enrollmentA, studentA],
+      );
+      await assert.rejects(
+        db.query(`UPDATE ai_practice_review_logs SET rating='easy' WHERE id=$1`, [logId]),
+        (err: { code?: string }) => err.code === '23514',
+      );
+      await assert.rejects(
+        db.query(`DELETE FROM ai_practice_review_logs WHERE id=$1`, [logId]),
+        (err: { code?: string }) => err.code === '23514',
+      );
+    } finally {
+      await db.end();
+    }
+  } finally {
+    if (created && /^fluentduo_migration_[a-f0-9]{32}_test$/.test(database))
+      await admin.query(`DROP DATABASE "${database}"`);
+    await admin.end();
   }
 });

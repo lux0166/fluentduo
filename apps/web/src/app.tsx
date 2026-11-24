@@ -132,15 +132,14 @@ function Workspace({
       account={
         <>
           <p className="account-title">{user.display_name}</p>
-          {role !== 'student' && (
-            <Link
-              className="button secondary"
-              to="/doi-mat-khau"
-              state={{ returnTo: pathname + search + hash }}
-            >
-              Đổi mật khẩu
-            </Link>
-          )}
+          <Link
+            className="button secondary"
+            to="/doi-mat-khau"
+            state={{ returnTo: pathname + search + hash }}
+            onClick={(event) => event.currentTarget.closest('details')?.removeAttribute('open')}
+          >
+            Đổi mật khẩu
+          </Link>
           {role === 'student' && (
             <>
               <Link

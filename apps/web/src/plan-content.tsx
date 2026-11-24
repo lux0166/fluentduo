@@ -16,12 +16,14 @@ export function PlanContent({
   updateStage,
   viewEvidence,
   practiceHref,
+  vocabHref,
 }: {
   viewEvidence?: ((itemId: string) => void) | undefined;
   plan: Plan;
   progress?: StageReport | undefined;
   updateStage?: ((item: StageItem) => void) | undefined;
   practiceHref?: ((item: Plan['items'][number]) => string | undefined) | undefined;
+  vocabHref?: ((item: Plan['items'][number]) => string | undefined) | undefined;
 }) {
   const typedPlan = plan as PlanWithRequirement;
   return (
@@ -161,6 +163,15 @@ export function PlanContent({
                     to={practiceHref(item) ?? '/student/tu-luyen'}
                   >
                     Tự luyện AI
+                  </Link>
+                )}
+                {vocabHref?.(item) && (
+                  <Link
+                    className="button secondary"
+                    aria-label={'Sổ từ mục tiêu · ' + item.objective}
+                    to={vocabHref(item) ?? '/student/tu-luyen?muc=so-tu'}
+                  >
+                    Sổ từ mục tiêu
                   </Link>
                 )}
                 {state && updateStage && (

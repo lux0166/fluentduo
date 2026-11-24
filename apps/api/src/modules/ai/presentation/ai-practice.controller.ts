@@ -6,6 +6,7 @@ import {
   HttpCode,
   Inject,
   Param,
+  Patch,
   Post,
   Query,
   Req,
@@ -21,9 +22,11 @@ import { Idempotent } from '../../../shared/http/idempotent.decorator';
 import {
   createPracticeAttemptInput,
   createPracticeSessionInput,
+  createReviewCardInput,
   listeningAudioSynthesisOutput,
   listPracticeSessionsQuery,
   listReviewCardsQuery,
+  patchReviewCardInput,
   practiceAttemptSubmitOutput,
   practiceRecommendationsOutput,
   practiceRecommendationsQuery,
@@ -32,6 +35,9 @@ import {
   reviewCardDecisionInput,
   reviewCardDecisionOutput,
   reviewCardListOutput,
+  reviewCardMutationOutput,
+  studySummaryOutput,
+  studySummaryQuery,
 } from '../ai-practice.dto';
 import { AiPracticeService } from '../application/ai-practice.service';
 import { parseAudioAttemptRequest } from '../infrastructure/audio-upload';
@@ -51,6 +57,14 @@ export class AiPracticeController {
   recommendations(@Req() req: AuthRequest, @Query() query: unknown) {
     const parsed = parse(practiceRecommendationsQuery, query);
     return this.practice.getRecommendations(actorFrom(req), parsed.enrollment_id);
+  }
+
+  @Get('study-summary')
+  @ApiQueryInput(studySummaryQuery)
+  @ApiOutput(studySummaryOutput)
+  studySummary(@Req() req: AuthRequest, @Query() query: unknown) {
+    const parsed = parse(studySummaryQuery, query);
+    return this.practice.getStudySummary(actorFrom(req), parsed.enrollment_id);
   }
 
   @Post('sessions')
@@ -166,6 +180,36 @@ export class AiPracticeController {
   @ApiOutput(reviewCardListOutput)
   listReviewCards(@Req() req: AuthRequest, @Query() query: unknown) {
     return this.practice.listReviewCards(actorFrom(req), parse(listReviewCardsQuery, query));
+  }
+
+  @Post('review-cards')
+  @Idempotent()
+  @ApiInput(createReviewCardInput)
+  @ApiOutput(reviewCardMutationOutput, 201)
+  async createReviewCard(
+    @Req() req: AuthRequest,
+    @Body() body: unknown,
+    @Headers('idempotency-key') key: unknown,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const result = await this.practice.createReviewCard(
+      actorFrom(req),
+      parse(createReviewCardInput, body),
+      key,
+    );
+    response.status(result.status);
+    return result.body;
+  }
+
+  @Patch('review-cards/:id')
+  @ApiInput(patchReviewCardInput)
+  @ApiOutput(reviewCardMutationOutput)
+  patchReviewCard(@Req() req: AuthRequest, @Param('id') cardId: string, @Body() body: unknown) {
+    return this.practice.patchReviewCard(
+      actorFrom(req),
+      parse(id, cardId),
+      parse(patchReviewCardInput, body),
+    );
   }
 
   @Post('review-cards/:id/reviews')

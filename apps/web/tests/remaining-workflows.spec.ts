@@ -58,6 +58,7 @@ const reviewCard = (number: number, prompt: string) => ({
   prompt_front: prompt,
   answer_back: 'Câu trả lời.',
   example_sentence: null,
+  learning_plan_item_id: null,
   leitner_box: 1,
   due_at: time,
   last_reviewed_at: null,
@@ -65,6 +66,7 @@ const reviewCard = (number: number, prompt: string) => ({
   lapses: 0,
   status: 'active',
   is_due: true,
+  version: 1,
   created_at: time,
   updated_at: time,
 });

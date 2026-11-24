@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { IconCards, IconCheck, IconRefresh } from '@tabler/icons-react';
+import { useEffect, useState } from 'react';
+import { IconArchive, IconEdit, IconPlus, IconRefresh, IconSearch } from '@tabler/icons-react';
 import { listPath, request, useAction, useLoad } from './api';
 import type { Output } from './api';
 import { assessmentSkills, skillNames } from './assessment-data';
@@ -7,6 +7,10 @@ import type { Skill } from './assessment-data';
 import { usePageCursor } from './cursor-history';
 import { errorMessage } from './copy';
 import { fullDay } from './dates';
+import { PracticeActiveRecall } from './practice-recall-panel';
+import type { RecallMode } from './practice-active-recall';
+import { PracticeCardEditor } from './practice-card-editor';
+import type { PlanGoalOption } from './practice-card-editor';
 import { Empty, Field, LoadState, Notice, PageControls } from './ui';
 
 type ReviewCardListResponse = Output<'/api/v1/ai-practice/review-cards'>;
@@ -16,12 +20,14 @@ type ReviewCardDecisionResponse = Output<
   'post',
   200
 >;
+type ReviewCardMutationResponse = Output<'/api/v1/ai-practice/review-cards', 'post', 201>;
 type Rating = 'again' | 'hard' | 'good' | 'easy';
 
 const SOURCE_LABELS: Record<ReviewCard['source_type'], string> = {
   lesson_error: 'Lỗi buổi học',
   lesson_takeaway: 'Cụm từ buổi học',
   ai_practice_error: 'Lỗi tự luyện AI',
+  learner_saved: 'Tự lưu',
 };
 
 const CATEGORY_LABELS: Record<ReviewCard['category'], string> = {
@@ -36,17 +42,52 @@ const CATEGORY_LABELS: Record<ReviewCard['category'], string> = {
 export function PracticeReviewDeck({
   enrollmentId,
   onReviewed,
+  initialDueOnly = false,
+  initialGoalId = '',
+  planGoals = [],
+  canMutate = true,
 }: {
   enrollmentId: string;
-  onReviewed?: () => void;
+  onReviewed?: (() => void) | undefined;
+  initialDueOnly?: boolean;
+  initialGoalId?: string | undefined;
+  planGoals?: readonly PlanGoalOption[];
+  canMutate?: boolean;
 }) {
-  const [dueOnly, setDueOnly] = useState(false);
+  const [dueOnly, setDueOnly] = useState(initialDueOnly);
   const [skill, setSkill] = useState<Skill | ''>('');
   const [status, setStatus] = useState<ReviewCard['status'] | ''>('');
+  const [sourceType, setSourceType] = useState<ReviewCard['source_type'] | ''>('');
+  const [goalId, setGoalId] = useState<string>(initialGoalId);
+  const [searchInput, setSearchInput] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
   const pages = usePageCursor();
   const [revealedIds, setRevealedIds] = useState<Record<string, boolean>>({});
   const [lastFeedback, setLastFeedback] = useState('');
+  const [editorState, setEditorState] = useState<{ open: boolean; card?: ReviewCard }>({
+    open: false,
+  });
   const reviewAction = useAction();
+
+  useEffect(() => {
+    setDueOnly(initialDueOnly);
+    pages.reset();
+  }, [initialDueOnly]);
+
+  useEffect(() => {
+    setGoalId(initialGoalId);
+    pages.reset();
+  }, [initialGoalId]);
+
+  useEffect(() => {
+    const trimmed = searchInput.trim();
+    if (trimmed === searchQuery) return;
+    const handle = window.setTimeout(() => {
+      setSearchQuery(trimmed);
+      pages.reset();
+    }, 250);
+    return () => window.clearTimeout(handle);
+  }, [searchInput, searchQuery]);
 
   const path = listPath('/ai-practice/review-cards', {
     enrollment_id: enrollmentId,
@@ -54,6 +95,9 @@ export function PracticeReviewDeck({
     due_only: dueOnly ? 'true' : undefined,
     skill: skill || undefined,
     status: status || undefined,
+    source_type: sourceType || undefined,
+    learning_plan_item_id: goalId || undefined,
+    q: searchQuery || undefined,
     cursor: pages.cursor,
   });
   const { result, reload } = useLoad(path, (signal) =>
@@ -65,7 +109,11 @@ export function PracticeReviewDeck({
     setRevealedIds((prev) => ({ ...prev, [cardId]: !prev[cardId] }));
   }
 
-  function submitReview(card: ReviewCard, rating: Rating) {
+  function revealCard(cardId: string) {
+    setRevealedIds((prev) => (prev[cardId] ? prev : { ...prev, [cardId]: true }));
+  }
+
+  function submitReview(card: ReviewCard, rating: Rating, recallMode: RecallMode) {
     setLastFeedback('');
     void reviewAction.run(
       async () => {
@@ -73,13 +121,13 @@ export function PracticeReviewDeck({
           `/ai-practice/review-cards/${card.id}/reviews`,
           {
             method: 'POST',
-            body: { rating },
+            body: { rating, recall_mode: recallMode },
           },
           true,
         );
         setLastFeedback(
           res.card.status === 'mastered'
-            ? `Đã hoàn tất thẻ ở Hộp 5 (Thành thạo)!`
+            ? 'Đã hoàn tất thẻ ở Hộp 5 (Thành thạo)!'
             : `Đã cập nhật thẻ: Hộp ${res.previous_box} → Hộp ${res.next_box} (ôn lại sau ${res.interval_days} ngày).`,
         );
         reload();
@@ -88,6 +136,44 @@ export function PracticeReviewDeck({
       (caught) => errorMessage(caught),
     );
   }
+
+  function handleArchiveToggle(card: ReviewCard) {
+    setLastFeedback('');
+    const nextStatus = card.status === 'archived' ? 'active' : 'archived';
+    void reviewAction.run(
+      async () => {
+        await reviewAction.send<ReviewCardMutationResponse>(
+          `/ai-practice/review-cards/${card.id}`,
+          {
+            method: 'PATCH',
+            body: {
+              status: nextStatus,
+              version: card.version ?? 1,
+            },
+          },
+        );
+        setLastFeedback(
+          nextStatus === 'archived'
+            ? 'Đã lưu trữ thẻ khỏi hàng đợi ôn tập.'
+            : 'Đã khôi phục thẻ về hàng đợi ôn tập hôm nay.',
+        );
+        reload();
+        onReviewed?.();
+      },
+      (caught) => errorMessage(caught),
+    );
+  }
+
+  function handleSearchSubmit(event: React.FormEvent) {
+    event.preventDefault();
+    const trimmed = searchInput.trim();
+    if (trimmed !== searchQuery) {
+      setSearchQuery(trimmed);
+      pages.reset();
+    }
+  }
+
+  const hasFilters = Boolean(skill || status || sourceType || goalId || searchQuery);
 
   return (
     <section
@@ -98,8 +184,18 @@ export function PracticeReviewDeck({
       data-testid="practice-review-deck"
     >
       <div className="panel-heading">
-        <h2>Thẻ ôn tập Leitner</h2>
+        <h2>Thẻ ôn tập Leitner &amp; Sổ từ</h2>
         <div className="practice-badge-row">
+          {canMutate && (
+            <button
+              type="button"
+              className="button primary"
+              onClick={() => setEditorState({ open: true })}
+            >
+              <IconPlus size={16} aria-hidden="true" />
+              <span>Thêm thẻ từ vựng</span>
+            </button>
+          )}
           <button
             type="button"
             className="button secondary"
@@ -116,7 +212,25 @@ export function PracticeReviewDeck({
           </button>
         </div>
       </div>
-      <div className="form-grid">
+
+      <form className="deck-filter-grid" onSubmit={handleSearchSubmit}>
+        <Field id="deck-search" label="Tìm trong sổ từ">
+          <div className="recall-input-row">
+            <input
+              id="deck-search"
+              type="search"
+              maxLength={120}
+              placeholder="Tìm từ, cụm từ hoặc câu ví dụ…"
+              value={searchInput}
+              onChange={(event) => setSearchInput(event.target.value)}
+            />
+            <button type="submit" className="button secondary" aria-label="Tìm kiếm thẻ">
+              <IconSearch size={16} aria-hidden="true" />
+              <span>Tìm</span>
+            </button>
+          </div>
+        </Field>
+
         <Field id="deck-skill" label="Kỹ năng của thẻ">
           <select
             id="deck-skill"
@@ -134,6 +248,24 @@ export function PracticeReviewDeck({
             ))}
           </select>
         </Field>
+
+        <Field id="deck-source" label="Nguồn thẻ">
+          <select
+            id="deck-source"
+            value={sourceType}
+            onChange={(event) => {
+              setSourceType(event.target.value as ReviewCard['source_type'] | '');
+              pages.reset();
+            }}
+          >
+            <option value="">Tất cả nguồn</option>
+            <option value="learner_saved">Tự lưu</option>
+            <option value="lesson_error">Lỗi buổi học</option>
+            <option value="lesson_takeaway">Cụm từ buổi học</option>
+            <option value="ai_practice_error">Lỗi tự luyện AI</option>
+          </select>
+        </Field>
+
         <Field id="deck-status" label="Trạng thái thẻ">
           <select
             id="deck-status"
@@ -149,7 +281,27 @@ export function PracticeReviewDeck({
             <option value="archived">Đã lưu trữ</option>
           </select>
         </Field>
-      </div>
+
+        {(planGoals.length > 0 || goalId) && (
+          <Field id="deck-goal" label="Mục tiêu lộ trình">
+            <select
+              id="deck-goal"
+              value={goalId}
+              onChange={(event) => {
+                setGoalId(event.target.value);
+                pages.reset();
+              }}
+            >
+              <option value="">Tất cả mục tiêu</option>
+              {planGoals.map((goal) => (
+                <option key={goal.id} value={goal.id}>
+                  Mục tiêu {goal.sequence_no} ({skillNames[goal.skill]}): {goal.objective}
+                </option>
+              ))}
+            </select>
+          </Field>
+        )}
+      </form>
 
       {result.state !== 'ready' ? (
         <LoadState {...(result.state === 'error' && { message: result.message, retry: reload })} />
@@ -196,7 +348,7 @@ export function PracticeReviewDeck({
             <Empty>
               {pages.cursor
                 ? 'Không còn thẻ ở trang này. Quay lại trang trước để xem các thẻ khác.'
-                : skill || status
+                : hasFilters
                   ? 'Không có thẻ khớp với bộ lọc.'
                   : dueOnly
                     ? 'Chưa có thẻ đến hạn hôm nay.'
@@ -206,6 +358,10 @@ export function PracticeReviewDeck({
             <div className="practice-rec-grid">
               {result.data.items.map((card) => {
                 const isRevealed = Boolean(revealedIds[card.id]);
+                const linkedGoal = card.learning_plan_item_id
+                  ? planGoals.find((g) => g.id === card.learning_plan_item_id)
+                  : undefined;
+
                 return (
                   <article
                     key={card.id}
@@ -217,6 +373,9 @@ export function PracticeReviewDeck({
                         <span className="pill">{skillNames[card.skill]}</span>
                         <span className="pill">{CATEGORY_LABELS[card.category]}</span>
                         <span className="pill">{SOURCE_LABELS[card.source_type]}</span>
+                        {linkedGoal && (
+                          <span className="pill">Mục tiêu {linkedGoal.sequence_no}</span>
+                        )}
                         <span
                           className={
                             'pill ' +
@@ -226,9 +385,11 @@ export function PracticeReviewDeck({
                           Hộp {card.leitner_box}/5 ·{' '}
                           {card.status === 'mastered'
                             ? 'Thành thạo'
-                            : card.is_due
-                              ? 'Đến hạn'
-                              : `Hẹn ${fullDay(card.due_at)}`}
+                            : card.status === 'archived'
+                              ? 'Đã lưu trữ'
+                              : card.is_due
+                                ? 'Đến hạn'
+                                : `Hẹn ${fullDay(card.due_at)}`}
                         </span>
                       </div>
 
@@ -257,58 +418,39 @@ export function PracticeReviewDeck({
                       )}
                     </div>
 
-                    <div className="practice-writing-layout">
-                      <button
-                        type="button"
-                        className="button secondary"
-                        onClick={() => toggleReveal(card.id)}
-                      >
-                        <IconCards size={16} aria-hidden="true" />
-                        <span>{isRevealed ? 'Ẩn đáp án' : 'Lật xem đáp án'}</span>
-                      </button>
+                    <PracticeActiveRecall
+                      card={card}
+                      isRevealed={isRevealed}
+                      busy={reviewAction.busy}
+                      onToggleReveal={() => toggleReveal(card.id)}
+                      onReveal={() => revealCard(card.id)}
+                      onRate={(rating, recallMode) => submitReview(card, rating, recallMode)}
+                    />
 
-                      {isRevealed && card.status !== 'archived' && (
-                        <div
-                          className="practice-leitner-actions"
-                          role="group"
-                          aria-label="Đánh giá mức độ ghi nhớ thẻ"
+                    {canMutate && (
+                      <div className="deck-card-manage-row">
+                        {card.source_type === 'learner_saved' && (
+                          <button
+                            type="button"
+                            className="button secondary"
+                            disabled={reviewAction.busy}
+                            onClick={() => setEditorState({ open: true, card })}
+                          >
+                            <IconEdit size={16} aria-hidden="true" />
+                            <span>Sửa thẻ</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="button secondary"
+                          disabled={reviewAction.busy}
+                          onClick={() => handleArchiveToggle(card)}
                         >
-                          <button
-                            type="button"
-                            className="button secondary"
-                            disabled={reviewAction.busy}
-                            onClick={() => submitReview(card, 'again')}
-                          >
-                            Chưa nhớ (Về hộp 1)
-                          </button>
-                          <button
-                            type="button"
-                            className="button secondary"
-                            disabled={reviewAction.busy}
-                            onClick={() => submitReview(card, 'hard')}
-                          >
-                            Cần ôn lại (+1 ngày)
-                          </button>
-                          <button
-                            type="button"
-                            className="button primary"
-                            disabled={reviewAction.busy}
-                            onClick={() => submitReview(card, 'good')}
-                          >
-                            <IconCheck size={16} aria-hidden="true" />
-                            <span>Đã nhớ (Tăng hộp)</span>
-                          </button>
-                          <button
-                            type="button"
-                            className="button secondary"
-                            disabled={reviewAction.busy}
-                            onClick={() => submitReview(card, 'easy')}
-                          >
-                            <span>Rất nhớ (+2 hộp)</span>
-                          </button>
-                        </div>
-                      )}
-                    </div>
+                          <IconArchive size={16} aria-hidden="true" />
+                          <span>{card.status === 'archived' ? 'Khôi phục' : 'Lưu trữ'}</span>
+                        </button>
+                      </div>
+                    )}
                   </article>
                 );
               })}
@@ -316,11 +458,30 @@ export function PracticeReviewDeck({
           )}
         </>
       )}
+
       <PageControls
         label="Trang bộ thẻ ôn tập"
         previous={pages.previous}
         next={nextCursor ? () => pages.next(nextCursor) : undefined}
       />
+
+      {editorState.open && (
+        <PracticeCardEditor
+          enrollmentId={enrollmentId}
+          editingCard={editorState.card}
+          initial={goalId ? { learning_plan_item_id: goalId } : undefined}
+          planGoals={planGoals}
+          onClose={() => setEditorState({ open: false })}
+          onSaved={() => {
+            setLastFeedback(
+              editorState.card ? 'Đã cập nhật thẻ từ vựng.' : 'Đã lưu thẻ mới vào sổ từ.',
+            );
+            setEditorState({ open: false });
+            reload();
+            onReviewed?.();
+          }}
+        />
+      )}
     </section>
   );
 }

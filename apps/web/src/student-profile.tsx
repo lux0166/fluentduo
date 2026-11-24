@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router';
 import { cacheStudentProfile, request, timeoutSignal, useLoad } from './api';
 import type { Input, Output } from './api';
 import { errorMessage } from './copy';
@@ -18,6 +19,7 @@ type Body = Input<'/api/v1/students/{id}', 'patch'>;
 const messages = {
   contact: 'Thông tin liên hệ không được dài quá 300 ký tự.',
   target_description: 'Mục tiêu học không được dài quá 2.000 ký tự.',
+  weekly_study_goal_days: 'Chọn mục tiêu từ 1 đến 7 ngày mỗi tuần.',
 };
 export function StudentProfileDetails({
   profile,
@@ -26,6 +28,7 @@ export function StudentProfileDetails({
   profile: StudentProfileRecord;
   showContact: boolean;
 }) {
+  const goalDays = profile.weekly_study_goal_days ?? 4;
   return (
     <dl className="detail-list">
       {showContact && (
@@ -37,6 +40,10 @@ export function StudentProfileDetails({
       <div>
         <dt>Mục tiêu học</dt>
         <dd className="prose">{profile.target_description || 'Chưa ghi mục tiêu học.'}</dd>
+      </div>
+      <div>
+        <dt>Mục tiêu tự học mỗi tuần</dt>
+        <dd>{goalDays} ngày/tuần</dd>
       </div>
     </dl>
   );
@@ -70,17 +77,26 @@ export function StudentProfile({ studentId }: { studentId: string }) {
           </h2>
           {profile && <p className="muted">{profile.display_name}</p>}
         </div>
-        {profile && (
-          <button
+        <div className="practice-badge-row">
+          <Link
             className="button secondary"
-            onClick={() => {
-              setMessage('');
-              setEditing(true);
-            }}
+            to="/doi-mat-khau"
+            state={{ returnTo: '/student/ho-so' }}
           >
-            Sửa thông tin học viên
-          </button>
-        )}
+            Đổi mật khẩu
+          </Link>
+          {profile && (
+            <button
+              className="button secondary"
+              onClick={() => {
+                setMessage('');
+                setEditing(true);
+              }}
+            >
+              Sửa thông tin học viên
+            </button>
+          )}
+        </div>
       </div>
       {message && <Notice>{message}</Notice>}
       {profile ? (
@@ -131,6 +147,7 @@ function ProfileEdit({
   const [values, setValues] = useState({
     contact: profile.contact ?? '',
     target_description: profile.target_description,
+    weekly_study_goal_days: profile.weekly_study_goal_days ?? 4,
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [choice, setChoice] = useState('');
@@ -154,7 +171,10 @@ function ProfileEdit({
     },
     matches: (row, body) =>
       (!Object.hasOwn(body, 'contact') || row.contact === body.contact) &&
-      (body.target_description === undefined || row.target_description === body.target_description),
+      (body.target_description === undefined ||
+        row.target_description === body.target_description) &&
+      (body.weekly_study_goal_days === undefined ||
+        (row.weekly_study_goal_days ?? 4) === body.weekly_study_goal_days),
     saved,
     current,
   });
@@ -174,6 +194,7 @@ function ProfileEdit({
       setValues({
         contact: edit.latest.contact ?? '',
         target_description: edit.latest.target_description,
+        weekly_study_goal_days: edit.latest.weekly_study_goal_days ?? 4,
       });
     setErrors({});
     edit.resolve();
@@ -205,10 +226,22 @@ function ProfileEdit({
           if (locked) return;
           const contact = values.contact.trim() || null,
             target = values.target_description.trim();
+          const baseGoalDays = baseline.weekly_study_goal_days ?? 4;
           const invalid: Record<string, string> = {};
           if (values.contact.trim().length > 300) invalid.contact = messages.contact;
           if (target.length > 2000) invalid.target_description = messages.target_description;
-          if (contact === baseline.contact && target === baseline.target_description)
+          if (
+            !Number.isInteger(values.weekly_study_goal_days) ||
+            values.weekly_study_goal_days < 1 ||
+            values.weekly_study_goal_days > 7
+          ) {
+            invalid.weekly_study_goal_days = messages.weekly_study_goal_days;
+          }
+          if (
+            contact === baseline.contact &&
+            target === baseline.target_description &&
+            values.weekly_study_goal_days === baseGoalDays
+          )
             invalid.target_description =
               'Thông tin chưa thay đổi. Sửa nội dung cần cập nhật hoặc đóng form.';
           setErrors(invalid);
@@ -218,6 +251,9 @@ function ProfileEdit({
             version: baseline.version,
             ...(contact !== baseline.contact && { contact }),
             ...(target !== baseline.target_description && { target_description: target }),
+            ...(values.weekly_study_goal_days !== baseGoalDays && {
+              weekly_study_goal_days: values.weekly_study_goal_days,
+            }),
           };
           setChoice('');
           void edit.submit(body, (error) => {
@@ -265,6 +301,27 @@ function ProfileEdit({
               (errors.target_description ? ' profile-target_description-error' : '')
             }
           />
+        </Field>
+        <Field
+          id="profile-weekly_study_goal_days"
+          label="Mục tiêu tự học mỗi tuần"
+          help="Số ngày bạn đặt mục tiêu duy trì thói quen học trong tuần (1–7 ngày)."
+          error={errors.weekly_study_goal_days}
+        >
+          <select
+            id="profile-weekly_study_goal_days"
+            disabled={locked}
+            value={String(values.weekly_study_goal_days)}
+            onChange={(event) =>
+              setValues({ ...values, weekly_study_goal_days: Number(event.target.value) })
+            }
+          >
+            {[1, 2, 3, 4, 5, 6, 7].map((days) => (
+              <option key={days} value={days}>
+                {days} ngày/tuần
+              </option>
+            ))}
+          </select>
         </Field>
         <p className="muted">
           Giáo viên xem được mục tiêu học. Thay đổi tại đây không tự sửa lộ trình đã công bố.
