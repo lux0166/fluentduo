@@ -115,6 +115,7 @@ export function PracticeWritingWorkspace({
       setLocalNotice(`Đã nhận phản hồi cho lượt ${pendingSubmittedAttempt.attemptNumber}/3.`);
       setPendingSubmittedAttempt(null);
     } else if (tracked.status === 'failed') {
+      setViewedAttemptNum(pendingSubmittedAttempt.attemptNumber);
       setLocalNotice('');
       setPendingSubmittedAttempt(null);
     }

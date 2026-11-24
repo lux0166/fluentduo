@@ -1679,7 +1679,7 @@ const APPROXIMATE_QUANTITY_PREFIX =
   /^\s+(?:\d+(?:[.,/]\d+)*(?:[-–]\d+(?:[.,/]\d+)*)?%?(?=$|[\s,.;:!?)\]])|(?:a|an)\s+(?:dozen|score|hundred|thousand|million|billion|half|third|quarter|few|couple)\b|(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million|billion|half|dozen|dozens)\b)/i;
 
 const RETURN_BACK_ADVERB_FOLLOWUP =
-  /^(?:$|[.,;:!?)]|\s+(?:to|from|into|in|at|on|by|for|with|before|after|again|soon|later|early|late|home|here|there|immediately|quickly|safely|tomorrow|yesterday|today|tonight|next|last|every|when|while|because|and|but|so|or)\b)/i;
+  /^(?:$|[.,;:!?)]|\s+(?:to|from|into|in|at|on|by|for|with|before|after|again|soon|later|early|late|home|here|there|immediately|quickly|safely|tomorrow|yesterday|today|tonight|next|last|every|when|while|because|and|but|so|or|the|a|an|this|that|these|those|my|your|his|her|its|our|their|it|them|me|us|him|all|both|some|any)\b)/i;
 
 function buildConcreteWritingErrors(normalizedEssay: string): WritingFeedbackPayload['errors'] {
   const errors: WritingFeedbackPayload['errors'] = [];

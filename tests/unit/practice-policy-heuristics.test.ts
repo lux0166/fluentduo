@@ -263,23 +263,49 @@ test('writing feedback handles he/she/it were outside subjunctive clauses and re
   );
 
   const adjectivalBackIssues = buildFixtureWritingAttemptFeedback({
-    essayText:
-      'Please return back issues of the journal to the library and return back home before dark.',
+    essayText: 'Please return back issues of the journal to the library after reading.',
     writingTaskType: 'general_writing',
     rubric: GENERAL_RUBRIC,
     criteria: WRITING_CRITERIA,
     previousScore: null,
     usage: { input_tokens: 40, output_tokens: 60, latency_ms: 1 },
   });
-  assert.equal(
-    adjectivalBackIssues.errors.filter((err) => err.category === 'grammar').length,
-    1,
-    `Expected only redundant "return back home" to be flagged: ${JSON.stringify(adjectivalBackIssues.errors)}`,
-  );
   assert.ok(
-    adjectivalBackIssues.errors.some(
+    !adjectivalBackIssues.errors.some(
+      (err) => err.category === 'grammar' && /return back/i.test(err.quote),
+    ),
+    `Did not expect adjectival "return back issues" to be flagged: ${JSON.stringify(adjectivalBackIssues.errors)}`,
+  );
+
+  const redundantBackHome = buildFixtureWritingAttemptFeedback({
+    essayText: 'We should return back home before dark.',
+    writingTaskType: 'general_writing',
+    rubric: GENERAL_RUBRIC,
+    criteria: WRITING_CRITERIA,
+    previousScore: null,
+    usage: { input_tokens: 30, output_tokens: 50, latency_ms: 1 },
+  });
+  assert.ok(
+    redundantBackHome.errors.some(
       (err) =>
         err.category === 'grammar' && err.quote === 'return back' && err.correction === 'return',
     ),
+    `Expected redundant "return back home" to be flagged: ${JSON.stringify(redundantBackHome.errors)}`,
+  );
+
+  const transitiveReturnBack = buildFixtureWritingAttemptFeedback({
+    essayText: 'Please return back the book to the library tomorrow.',
+    writingTaskType: 'general_writing',
+    rubric: GENERAL_RUBRIC,
+    criteria: WRITING_CRITERIA,
+    previousScore: null,
+    usage: { input_tokens: 35, output_tokens: 55, latency_ms: 1 },
+  });
+  assert.ok(
+    transitiveReturnBack.errors.some(
+      (err) =>
+        err.category === 'grammar' && err.quote === 'return back' && err.correction === 'return',
+    ),
+    `Expected transitive "return back the book" to be flagged: ${JSON.stringify(transitiveReturnBack.errors)}`,
   );
 });
