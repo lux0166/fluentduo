@@ -1675,6 +1675,9 @@ const PROGRESSIVE_FROM_BARE_VERB: Record<string, string> = {
   share: 'sharing',
 };
 
+const APPROXIMATE_QUANTITY_PREFIX =
+  /^\s+(?:\d[\d,./%-]*|(?:a|an)\s+(?:dozen|score|hundred|thousand|million|billion|half|third|quarter|few|couple)\b|(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million|billion|half|dozen|dozens)\b)/i;
+
 function buildConcreteWritingErrors(normalizedEssay: string): WritingFeedbackPayload['errors'] {
   const errors: WritingFeedbackPayload['errors'] = [];
   const seenQuotes = new Set<string>();
@@ -1708,10 +1711,9 @@ function buildConcreteWritingErrors(normalizedEssay: string): WritingFeedbackPay
         continue;
       }
     }
-    const pluralWas =
-      /\b(we|you|they)\s+was(?:\s+(discuss|talk|work|meet|plan|write|prepare|review|share))?\b/i.exec(
-        sentence,
-      );
+    const pluralWas = sentence.match(
+      /\b(we|you|they)\s+was(?:\s+(discuss|talk|work|meet|plan|write|prepare|review|share))?\b/i,
+    );
     if (pluralWas) {
       const pronoun = pluralWas[1] ?? 'we';
       const bareVerb = pluralWas[2]?.toLowerCase();
@@ -1725,8 +1727,13 @@ function buildConcreteWritingErrors(normalizedEssay: string): WritingFeedbackPay
           : `Chủ ngữ số nhiều "${pronoun}" luôn đi với "were", không dùng "was".`,
       });
     }
-    const singularWere = /\b(he|she|it)\s+were\b/i.exec(sentence);
-    if (singularWere && !/\b(?:if|wish|as if|as though)\b/i.test(sentence)) {
+    for (const singularWere of sentence.matchAll(/\b(he|she|it)\s+were\b/gi)) {
+      const clauseBeforeMatch =
+        sentence
+          .slice(0, singularWere.index ?? 0)
+          .split(/[,;:—–]/)
+          .pop() ?? '';
+      if (/\b(?:if|wish(?:es|ed)?|as\s+if|as\s+though)\b/i.test(clauseBeforeMatch)) continue;
       const pronoun = singularWere[1] ?? 'he';
       pushError({
         category: 'grammar',
@@ -1735,8 +1742,9 @@ function buildConcreteWritingErrors(normalizedEssay: string): WritingFeedbackPay
         explanation: `Trong câu trần thuật thông thường, chủ ngữ số ít "${pronoun}" đi với "was", không dùng "were".`,
       });
     }
-    const discussAbout = /\b(discuss(?:ed|ing|es)?)\s+about\b/i.exec(sentence);
-    if (discussAbout) {
+    for (const discussAbout of sentence.matchAll(/\b(discuss(?:ed|ing|es)?)\s+about\b/gi)) {
+      const trailing = sentence.slice((discussAbout.index ?? 0) + discussAbout[0].length);
+      if (APPROXIMATE_QUANTITY_PREFIX.test(trailing)) continue;
       pushError({
         category: 'grammar',
         quote: discussAbout[0],
@@ -1745,7 +1753,7 @@ function buildConcreteWritingErrors(normalizedEssay: string): WritingFeedbackPay
           'Động từ "discuss" là ngoại động từ, theo sau trực tiếp bởi tân ngữ và không đi kèm giới từ "about".',
       });
     }
-    const returnBack = /\b(return(?:ed|ing|s)?)\s+back\b/i.exec(sentence);
+    const returnBack = sentence.match(/\b(return(?:ed|ing|s)?)\s+back\b/i);
     if (returnBack) {
       pushError({
         category: 'grammar',

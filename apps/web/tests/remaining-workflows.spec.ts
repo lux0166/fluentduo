@@ -861,6 +861,7 @@ test('explicit logout does not leak previous user returnTo while deep links keep
   const teacherA = { ...account, id: id(80), display_name: 'Giáo viên Lan', roles: ['teacher'] };
   const teacherB = { ...account, id: id(81), display_name: 'Giáo viên Nam', roles: ['teacher'] };
   let activeActor: typeof teacherA | null = teacherA;
+  let logoutStatus = 204;
 
   await page.route('**/api/v1/**', (route) => {
     const path = new URL(route.request().url()).pathname.replace('/api/v1', '');
@@ -872,7 +873,9 @@ test('explicit logout does not leak previous user returnTo while deep links keep
     if (path === '/auth/csrf') return route.fulfill({ json: { csrf_token: 'fixture' } });
     if (path === '/auth/sessions/current' && route.request().method() === 'DELETE') {
       activeActor = null;
-      return route.fulfill({ status: 204 });
+      return logoutStatus === 401
+        ? route.fulfill({ status: 401, json: { code: 'UNAUTHENTICATED' } })
+        : route.fulfill({ status: 204 });
     }
     if (path === '/auth/sessions' && route.request().method() === 'POST') {
       activeActor = teacherB;
@@ -911,6 +914,16 @@ test('explicit logout does not leak previous user returnTo while deep links keep
   await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
   await expect(page).toHaveURL(/\/teacher\/thong-bao$/);
   await expect(page.getByRole('heading', { level: 1, name: 'Thông báo' })).toBeVisible();
+
+  logoutStatus = 401;
+  await page.locator('details.account summary').click();
+  await page.getByRole('button', { name: 'Đăng xuất', exact: true }).click();
+  await expect(page).toHaveURL(/\/dang-nhap$/);
+  await expect(page.getByText(/Phiên đăng nhập đã hết hạn/)).toHaveCount(0);
+  await page.getByLabel('Email', { exact: true }).fill('nam@example.invalid');
+  await page.getByLabel('Mật khẩu', { exact: true }).fill('ValidPassword123!');
+  await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
+  await expect(page).toHaveURL(/\/teacher$/);
 });
 
 test('booking loads booking-options once cleanly without aborting or refetching across weeks', async ({
@@ -976,4 +989,137 @@ test('booking loads booking-options once cleanly without aborting or refetching 
 
   expect(bookingOptionsRequests).toBe(1);
   expect(bookingOptionsAborts).toBe(0);
+});
+
+test('speaking practice surfaces failure notice cleanly when polled grading fails', async ({
+  page,
+}) => {
+  const sessionId = id(90);
+  const attemptId = id(91);
+  let queuedPosted = false;
+  let attemptFailed = false;
+  const speakingRubric = {
+    version: 'general-comm-v1',
+    title: 'Giao tiếp thực tế',
+    scale_min: 0,
+    scale_max: 100,
+    unit_label: 'điểm',
+  };
+  const baseSession = {
+    id: sessionId,
+    enrollment_id: enrollment.id,
+    skill: 'speaking',
+    mode: 'skill_practice',
+    difficulty_band: 'core',
+    writing_task_type: null,
+    speaking_part_kind: 'part2_cue_card',
+    topic_title: 'Luyện nói về kỹ năng mới',
+    status: 'ready',
+    resolved_rubric: speakingRubric,
+    prompt_payload: {
+      skill: 'speaking',
+      topic_title: 'Luyện nói về kỹ năng mới',
+      difficulty_band: 'core',
+      part_kind: 'part2_cue_card',
+      prompt_title: 'Describe a useful skill',
+      prompt_text: 'Talk about a practical skill you use at work.',
+      cue_points: ['What skill it is'],
+      follow_up_questions: ['How does it help your team?'],
+      model_outline: ['Introduce the skill and context.'],
+      prep_seconds: 30,
+      speaking_seconds: 60,
+    },
+    version: 1,
+    created_at: time,
+    attempts: [],
+  };
+  const queuedAttempt = {
+    id: attemptId,
+    attempt_number: 1,
+    status: 'queued',
+    transcript_text: null,
+    input_modality: 'typed_fallback',
+    submission_payload: {
+      transcript_text: 'I practice facilitating concise weekly retrospectives with my team.',
+    },
+    ai_feedback_payload: null,
+    error_code: null,
+    created_at: time,
+    updated_at: time,
+  };
+  const failedAttempt = {
+    ...queuedAttempt,
+    status: 'failed',
+    error_code: 'AI_PROVIDER_TIMEOUT',
+  };
+
+  await mockApi(page, 'student', (route, _url, path) => {
+    if (path === '/notifications') return route.fulfill({ json: { ...empty, unread_count: 0 } });
+    if (path.endsWith('/ai-consent'))
+      return route.fulfill({ json: { allowed: true, can_update: true, version: 1 } });
+    if (path.endsWith('/recommendations')) {
+      return route.fulfill({
+        json: {
+          audio_mode: 'browser_only',
+          ai_enabled: true,
+          ai_consent_allowed: true,
+          ai_consent_version: 1,
+          practice_access: 'full',
+          execution_mode: 'fixture',
+          resolved_rubric: speakingRubric,
+          daily_limit: 10,
+          daily_used: 0,
+          due_review_count: 0,
+          recommendations: [],
+          weakest_skills: [],
+        },
+      });
+    }
+    if (path === '/ai-practice/sessions') {
+      return route.fulfill({ json: { ...empty, items: [baseSession] } });
+    }
+    if (path === '/ai-practice/sessions/' + sessionId) {
+      const current = attemptFailed
+        ? { ...baseSession, status: 'in_progress', version: 3, attempts: [failedAttempt] }
+        : { ...baseSession, status: 'in_progress', version: 2, attempts: [queuedAttempt] };
+      if (!attemptFailed && queuedPosted) attemptFailed = true;
+      return route.fulfill({ json: queuedPosted ? current : baseSession });
+    }
+    if (path === '/ai-practice/sessions/' + sessionId + '/attempts') {
+      queuedPosted = true;
+      return route.fulfill({
+        status: 201,
+        json: {
+          session: { ...baseSession, status: 'in_progress', version: 2, attempts: [queuedAttempt] },
+          attempt: queuedAttempt,
+        },
+      });
+    }
+    if (path.endsWith('/review-cards')) {
+      return route.fulfill({
+        json: {
+          items: [],
+          next_cursor: null,
+          summary: {
+            due_count: 0,
+            active_count: 0,
+            mastered_count: 0,
+            box_counts: { box_1: 0, box_2: 0, box_3: 0, box_4: 0, box_5: 0 },
+          },
+        },
+      });
+    }
+  });
+
+  await page.goto('/student/tu-luyen?ho-so=' + enrollment.id);
+  await page
+    .getByLabel('Nội dung bài nói (nhận diện giọng nói hoặc nhập văn bản)', { exact: true })
+    .fill('I practice facilitating concise weekly retrospectives with my team.');
+  await page.getByTestId('speaking-submit-btn').click();
+  await expect(
+    page.getByText(
+      'Lần chấm bài nói thứ 1 không thành công (AI_PROVIDER_TIMEOUT). Bạn có thể thử nộp lại.',
+    ),
+  ).toBeVisible();
+  await expect(page.getByText(/AI đang phân tích nội dung bài nói/)).toHaveCount(0);
 });

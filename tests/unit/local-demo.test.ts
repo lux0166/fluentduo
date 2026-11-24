@@ -18,6 +18,7 @@ import type { Manifest } from '../../scripts/local-demo/manifest';
 import { controlServer, requestStop } from '../../scripts/local-demo/control';
 import { launch, stopOwned } from '../../scripts/local-demo/commands';
 import { browserFileFilter } from '../../scripts/local-demo/browser';
+import { waitUntilReady } from '../../scripts/local-demo/runtime';
 
 test('browser file selection isolates similarly named journeys on Windows and POSIX paths', () => {
   const filter = new RegExp(browserFileFilter('journey.spec.ts'));
@@ -183,4 +184,44 @@ test('invalid, mixed or traversing runner commands fail before provisioning', ()
 test('unknown failures cannot leak database URLs, credentials or submitted values', () => {
   const secret = 'postgresql://private:password@127.0.0.1:1/private';
   assert.doesNotMatch(safeFailure(new Error(secret)), /postgresql:\/\/|private:password/);
+});
+test('waitUntilReady enforces elapsed-time deadline, caps probe timeouts, and aborts when service exits', async () => {
+  let clock = 10_000;
+  const probeTimeouts: number[] = [];
+  const sleeps: number[] = [];
+  const timedOut = await waitUntilReady(
+    async (timeoutMs) => {
+      probeTimeouts.push(timeoutMs);
+      clock += Math.min(timeoutMs, 27_000);
+      return false;
+    },
+    () => false,
+    {
+      timeoutMs: 60_000,
+      probeTimeoutMs: 30_000,
+      retryDelayMs: 5_000,
+      now: () => clock,
+      sleep: async (ms) => {
+        sleeps.push(ms);
+        clock += ms;
+      },
+    },
+  );
+  assert.equal(timedOut, false);
+  assert.deepEqual(probeTimeouts, [30_000, 28_000]);
+  assert.deepEqual(sleeps, [5_000, 1_000]);
+  assert.equal(clock, 70_000);
+
+  let aborted = false;
+  await assert.rejects(
+    waitUntilReady(
+      async () => {
+        aborted = true;
+        return false;
+      },
+      () => aborted,
+      { timeoutMs: 60_000, now: () => 0, sleep: async () => undefined },
+    ),
+    /stopped before readiness/,
+  );
 });

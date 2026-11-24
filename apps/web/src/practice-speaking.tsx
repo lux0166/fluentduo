@@ -283,6 +283,7 @@ export function PracticeSpeakingWorkspace({
       setLocalNotice(`Đã nhận phản hồi bài nói lượt ${pendingSubmittedAttempt.attemptNumber}/3.`);
       setPendingSubmittedAttempt(null);
     } else if (tracked.status === 'failed') {
+      setViewedAttemptNum(pendingSubmittedAttempt.attemptNumber);
       setLocalNotice('');
       setPendingSubmittedAttempt(null);
     }
@@ -904,6 +905,13 @@ export function PracticeSpeakingWorkspace({
         <Notice>
           AI đang phân tích nội dung bài nói theo các tiêu chí rubric. Kết quả sẽ hiển thị ngay khi
           hoàn tất.
+        </Notice>
+      )}
+      {viewedAttempt?.status === 'failed' && (
+        <Notice error>
+          Lần chấm bài nói thứ {viewedAttempt.attempt_number} không thành công
+          {viewedAttempt.error_code ? ` (${viewedAttempt.error_code})` : ''}. Bạn có thể thử nộp
+          lại.
         </Notice>
       )}
 

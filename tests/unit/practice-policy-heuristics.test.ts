@@ -212,4 +212,35 @@ test('writing feedback handles he/she/it were outside subjunctive clauses and re
     !subjunctive.errors.some((err) => err.correction === 'he was' || err.quote === 'he were'),
     `Did not expect subjunctive clause to be flagged as indicative error: ${JSON.stringify(subjunctive.errors)}`,
   );
+
+  const mixedClause = buildFixtureWritingAttemptFeedback({
+    essayText: 'If it rains tomorrow, he were planning to work from home instead of commuting.',
+    writingTaskType: 'general_writing',
+    rubric: GENERAL_RUBRIC,
+    criteria: WRITING_CRITERIA,
+    previousScore: null,
+    usage: { input_tokens: 40, output_tokens: 60, latency_ms: 1 },
+  });
+  assert.ok(
+    mixedClause.errors.some(
+      (err) => err.category === 'grammar' && err.quote === 'he were' && err.correction === 'he was',
+    ),
+    `Expected main-clause "he were" to be flagged despite earlier "If" clause: ${JSON.stringify(mixedClause.errors)}`,
+  );
+
+  const approximateQuantity = buildFixtureWritingAttemptFeedback({
+    essayText:
+      'We discussed about ten proposals and reviewed about 12 budgets during the planning meeting.',
+    writingTaskType: 'general_writing',
+    rubric: GENERAL_RUBRIC,
+    criteria: WRITING_CRITERIA,
+    previousScore: null,
+    usage: { input_tokens: 40, output_tokens: 60, latency_ms: 1 },
+  });
+  assert.ok(
+    !approximateQuantity.errors.some(
+      (err) => err.category === 'grammar' && /discuss(?:ed|ing|es)? about/i.test(err.quote),
+    ),
+    `Did not expect approximate quantity "discussed about ten" to be flagged as grammar error: ${JSON.stringify(approximateQuantity.errors)}`,
+  );
 });

@@ -310,11 +310,12 @@ export function App() {
     }
   });
   const expire = useEffectEvent(() => {
+    const suppressReturnTo = skipReturnToRef.current;
     clearSessionToken();
     setSession(null);
-    setExpired(true);
+    setExpired(!suppressReturnTo);
     setAuthNotice('');
-    navigate('/dang-nhap', { replace: true, state: { returnTo } });
+    navigate('/dang-nhap', { replace: true, state: suppressReturnTo ? null : { returnTo } });
   });
   useEffect(() => {
     function onExpired() {
@@ -361,10 +362,18 @@ export function App() {
   const user = gate.user;
 
   async function logout() {
-    await request<void>('/auth/sessions/current', { method: 'DELETE' });
-    clearSessionToken();
     skipReturnToRef.current = true;
+    try {
+      await request<void>('/auth/sessions/current', { method: 'DELETE' });
+    } catch (error) {
+      if (!(error instanceof ApiError && error.status === 401)) {
+        skipReturnToRef.current = false;
+        throw error;
+      }
+    }
+    clearSessionToken();
     setSession(null);
+    setExpired(false);
     setAuthNotice('');
     navigate('/dang-nhap', { replace: true, state: null });
   }
