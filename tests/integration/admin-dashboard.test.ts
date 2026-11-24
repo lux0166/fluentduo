@@ -318,12 +318,14 @@ test('dashboard queues retain exact counts beyond previews and exclude inactive 
       );
     }
   }
-  for (const status of ['pending', 'pending', 'needs_information', 'rejected'] as const)
+  for (const status of ['pending', 'pending', 'needs_information', 'rejected'] as const) {
+    const admissionId = randomUUID();
     await ctx.fixtures.query(
       `INSERT INTO admission_requests(id,kind,display_name,email,motivation,availability,status,request_key,request_hash)
-    VALUES($1,'student','Queue applicant','queue@example.invalid','English for work','Evenings',$2,$3,'fixture')`,
-      [randomUUID(), status, randomUUID()],
+    VALUES($1,'student','Queue applicant',$2,'English for work','Evenings',$3,$4,'fixture')`,
+      [admissionId, `queue-${admissionId}@example.invalid`, status, randomUUID()],
     );
+  }
   const response = await client.request('GET', path);
   assert.equal(response.status, 200);
   const data = objectBody(response.body);

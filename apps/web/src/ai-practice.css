@@ -4,6 +4,11 @@
   min-width: 0;
 }
 
+.practice-shell .page-heading .button {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
 .practice-jump-target {
   scroll-margin-top: 128px;
 }

@@ -180,7 +180,28 @@ p {
   border-radius: 50%;
   font-size: 0.9rem;
   font-weight: 700;
+  line-height: 1;
   background: var(--fd-color-surface-subtle);
+}
+.shell-actions {
+  justify-self: end;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: nowrap;
+  flex: none;
+  gap: var(--fd-space-2);
+  min-width: 0;
+}
+.notification-link {
+  position: relative;
+  color: var(--fd-color-ink);
+  text-decoration: none;
+  flex: none;
+}
+.notification-link[aria-current='page'] {
+  background: var(--fd-color-ink);
+  color: var(--fd-color-surface);
 }
 .account-meta {
   display: grid;
@@ -441,14 +462,18 @@ p {
 }
 .balance-pair {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 12px;
   padding-top: 13px;
   border-top: 1px solid var(--fd-color-line);
 }
-.balance-pair > div + div {
+.balance-pair > div:nth-child(even) {
   border-left: 1px solid var(--fd-color-line);
   padding-left: 12px;
+}
+.balance-pair > div:nth-child(n + 3) {
+  padding-top: 8px;
+  border-top: 1px solid var(--fd-color-line);
 }
 .balance-pair dd {
   font-size: 1.16rem;
@@ -695,7 +720,7 @@ fieldset.field {
 .field .field-error {
   color: var(--fd-color-danger-text);
 }
-input,
+input:not([type='checkbox']):not([type='radio']),
 textarea,
 select {
   width: 100%;
@@ -707,9 +732,27 @@ select {
   background: var(--fd-color-surface);
   color: var(--fd-color-ink);
   font-size: 0.92rem;
+  scroll-margin-top: 120px;
+}
+input[type='checkbox'],
+input[type='radio'] {
+  width: 18px;
+  height: 18px;
+  min-width: 18px;
+  min-height: 18px;
+  padding: 0;
+  margin: 0;
+  flex: none;
+  accent-color: var(--brand-navy);
+  scroll-margin-top: 120px;
 }
 textarea {
   resize: vertical;
+}
+button,
+[tabindex='-1'],
+section[id] {
+  scroll-margin-top: 120px;
 }
 [aria-invalid='true'] {
   border-color: var(--fd-color-danger);
@@ -770,7 +813,7 @@ form {
 }
 .enrollment-switch {
   margin: 0 0 20px;
-  width: min(330px, 100%);
+  width: min(460px, 100%);
 }
 .detail-list {
   margin-bottom: 8px;
@@ -791,7 +834,8 @@ form {
 }
 .modal {
   width: min(calc(100% - 30px), 510px);
-  max-height: calc(100% - 32px);
+  max-height: calc(100dvh - 48px);
+  margin: auto;
   overflow: auto;
   padding: 0;
   border: 1px solid var(--fd-color-line);
@@ -901,6 +945,16 @@ form {
   justify-content: center;
   gap: 24px;
 }
+.auth-main {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+.auth-form .auth-help {
+  color: var(--fd-color-muted);
+  margin-block: 16px 0;
+  font-size: 0.8rem;
+}
 .auth-topbar {
   position: relative;
   z-index: 2;
@@ -941,42 +995,18 @@ form {
 .auth-register .text-link {
   display: inline;
 }
+@media (max-width: 1260px) and (min-width: 801px) {
+  .shell-header {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 10px;
+  }
+  .shell-header .nav-dock {
+    justify-self: center;
+  }
+}
 @media (max-width: 800px) {
   .shell-header .brand-logo {
     width: 144px;
-  }
-}
-@media (min-width: 801px) and (max-width: 1150px) {
-  .shell-header[data-role='student'],
-  .shell-header[data-role='teacher'] {
-    grid-template-columns: auto 1fr auto;
-    gap: 8px;
-  }
-  .shell-header[data-role='student'] .brand-logo,
-  .shell-header[data-role='teacher'] .brand-logo {
-    width: 135px;
-  }
-  .shell-header[data-role='student'] .account-meta,
-  .shell-header[data-role='teacher'] .account-meta {
-    display: none;
-  }
-  .nav-dock[data-role='student'],
-  .nav-dock[data-role='teacher'] {
-    justify-self: center;
-  }
-  .nav-dock[data-role='student'] {
-    gap: 2px;
-  }
-  .nav-dock[data-role='student'] a {
-    padding-inline: 8px;
-    gap: 5px;
-    font-size: 0.78rem;
-  }
-  .shell-header[data-role='student'] .brand-logo {
-    width: 120px;
-  }
-  .nav-dock[data-role='teacher'] a {
-    padding-inline: 10px;
   }
 }
 @media (min-width: 801px) and (max-width: 1280px) {
@@ -999,6 +1029,41 @@ form {
     font-size: 0.78rem;
   }
 }
+@media (min-width: 801px) and (max-width: 1180px) {
+  .shell-header[data-role='student'],
+  .shell-header[data-role='teacher'] {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 8px;
+  }
+  .shell-header[data-role='teacher'] .brand-logo {
+    width: 135px;
+  }
+  .shell-header[data-role='student'] .account-meta,
+  .shell-header[data-role='teacher'] .account-meta {
+    display: none;
+  }
+  .nav-dock[data-role='student'],
+  .nav-dock[data-role='teacher'] {
+    justify-self: center;
+  }
+  .nav-dock[data-role='student'],
+  .nav-dock[data-role='admin'] {
+    gap: 2px;
+  }
+  .nav-dock[data-role='student'] a,
+  .nav-dock[data-role='admin'] a {
+    padding-inline: 8px;
+    gap: 5px;
+    font-size: 0.78rem;
+  }
+  .shell-header[data-role='student'] .brand-logo,
+  .shell-header[data-role='admin'] .brand-logo {
+    width: 120px;
+  }
+  .nav-dock[data-role='teacher'] a {
+    padding-inline: 10px;
+  }
+}
 @media (min-width: 801px) and (max-width: 1000px) {
   .shell-header[data-role='admin'] .brand-logo {
     width: 115px;
@@ -1012,14 +1077,20 @@ form {
   }
 }
 @media (min-width: 801px) and (max-width: 940px) {
-  .shell-header[data-role='student'] .brand-logo {
+  .shell-header[data-role='admin'] {
+    padding-inline: 14px 10px;
+    gap: 6px;
+  }
+  .shell-header[data-role='student'] .brand-logo,
+  .shell-header[data-role='admin'] .brand-logo {
     width: 108px;
   }
-  .nav-dock[data-role='student'] a {
+  .nav-dock[data-role='student'] a,
+  .shell-header[data-role='admin'] .nav-dock a {
     flex-direction: column;
     gap: 2px;
-    padding: 5px 7px;
-    font-size: 0.71rem;
+    padding: 5px 6px;
+    font-size: 0.7rem;
     line-height: 1.2;
   }
 }
@@ -1093,7 +1164,7 @@ form {
     width: calc(100% - 34px);
   }
   .shell-header {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: minmax(0, 1fr) auto;
     min-height: 55px;
     padding: 6px 8px 6px 14px;
     top: 10px;
@@ -1138,8 +1209,17 @@ form {
     padding: 4px;
     gap: 2px;
   }
-  .nav-dock[data-role='teacher'] a,
   .nav-dock[data-role='admin'] a {
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    flex: 1 1 0;
+    padding: 5px 3px;
+    min-height: 48px;
+    align-self: stretch;
+    font-size: 0.66rem;
+  }
+  .nav-dock[data-role='teacher'] a {
     min-width: 0;
     flex: 1;
     padding-inline: 4px;
@@ -1152,7 +1232,7 @@ form {
     min-height: 48px;
     padding: 5px 2px;
     align-self: stretch;
-    font-size: 0.68rem;
+    font-size: 0.65rem;
   }
   .nav-dock[data-role='student'] a span,
   .nav-dock[data-role='teacher'] a span,
@@ -1187,6 +1267,12 @@ form {
   .shell-header,
   .shell-main {
     width: calc(100% - 24px);
+  }
+  .shell-header .account-meta {
+    display: none;
+  }
+  .shell-header .brand-logo {
+    width: clamp(120px, 42vw, 176px);
   }
   .page-heading {
     flex-wrap: wrap;

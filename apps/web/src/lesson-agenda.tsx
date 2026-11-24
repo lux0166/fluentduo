@@ -384,7 +384,7 @@ function AgendaForm({
       )}
       <div className="form-actions">
         <button type="button" className="button secondary" disabled={action.busy} onClick={close}>
-          Về chuẩn bị buổi học
+          Hủy
         </button>
         <button className="button primary" disabled={action.busy || Boolean(pending) || conflict}>
           {action.busy ? 'Đang lưu…' : mode === 'teaching' ? 'Lưu chuẩn bị' : 'Lưu câu hỏi'}

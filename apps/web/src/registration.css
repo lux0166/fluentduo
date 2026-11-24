@@ -167,6 +167,10 @@
   align-items: center;
   min-height: var(--fd-target-min);
 }
+.registration-success,
+.registration-card > h2 {
+  scroll-margin-top: 120px;
+}
 .registration-success {
   padding-block: 26px;
 }

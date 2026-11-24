@@ -176,14 +176,24 @@ export function LessonNotes({
   canEdit,
   revision,
   studentEnrollmentId,
+  hasNotes,
+  onSaved,
 }: {
   lessonId: string;
   canEdit: boolean;
   revision: number;
   studentEnrollmentId?: string | undefined;
+  hasNotes?: boolean | undefined;
+  onSaved?: () => void;
 }) {
-  const { result, reload } = useLoad(lessonId + ':' + revision, (signal) =>
-    getLessonNote(lessonId, signal),
+  const [created, setCreated] = useState(false);
+  useEffect(() => {
+    setCreated(false);
+  }, [lessonId]);
+  const shouldLoad = hasNotes !== false || created;
+  const { result, reload } = useLoad(
+    lessonId + ':' + revision + ':' + (shouldLoad ? '1' : '0'),
+    (signal) => (shouldLoad ? getLessonNote(lessonId, signal) : Promise.resolve(null)),
   );
   const [editing, setEditing] = useState<{ note: LessonNote | null }>();
   const [message, setMessage] = useState('');
@@ -221,6 +231,10 @@ export function LessonNotes({
         <NoteForm
           lessonId={lessonId}
           initial={editing.note}
+          onConfirmed={() => {
+            setCreated(true);
+            onSaved?.();
+          }}
           close={() => {
             returnFocus.current = true;
             setEditing(undefined);
@@ -228,6 +242,8 @@ export function LessonNotes({
           }}
           saved={(confirmation) => {
             returnFocus.current = true;
+            setCreated(true);
+            onSaved?.();
             setMessage(confirmation);
             setEditing(undefined);
             reload();
@@ -258,11 +274,13 @@ function sameStructured(
 function NoteForm({
   lessonId,
   initial,
+  onConfirmed,
   close,
   saved,
 }: {
   lessonId: string;
   initial: LessonNote | null;
+  onConfirmed?: () => void;
   close: () => void;
   saved: (confirmation: string) => void;
 }) {
@@ -285,6 +303,7 @@ function NoteForm({
   }, []);
   async function readLatest() {
     const row = await getLessonNote(lessonId, timeoutSignal());
+    if (row) onConfirmed?.();
     setLatest(row);
     return row;
   }
@@ -680,7 +699,7 @@ function NoteForm({
       )}
       <div className="form-actions">
         <button type="button" className="button secondary" disabled={action.busy} onClick={close}>
-          Về nhận xét
+          Hủy
         </button>
         <button className="button primary" disabled={action.busy || Boolean(pending) || conflict}>
           {action.busy ? 'Đang lưu…' : 'Lưu nhận xét'}

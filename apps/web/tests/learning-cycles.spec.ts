@@ -126,6 +126,7 @@ test('revision and reassessment complete across three sessions, preserve retries
       );
     await student.getByRole('button', { name: 'Nộp bản sửa', exact: true }).click();
     await expect(student.getByRole('status').filter({ hasText: 'Đã nộp bài.' })).toBeVisible();
+    await expect(student.getByText('Bài tập đã quá hạn nộp.', { exact: true })).toHaveCount(0);
     await teacher.reload();
     await teacher.getByLabel('Điểm (0–100)', { exact: true }).fill('80');
     await teacher.getByLabel('Nhận xét', { exact: true }).fill('Đã nêu lý do và ví dụ rõ ràng.');

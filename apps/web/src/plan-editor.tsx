@@ -459,7 +459,7 @@ export function PlanEditor({
         )}
         <div className="form-actions">
           <button type="button" className="button secondary" disabled={action.busy} onClick={close}>
-            Về lộ trình
+            Hủy
           </button>
           <button className="button primary" disabled={locked || conflict}>
             {action.busy ? 'Đang lưu…' : 'Lưu bản nháp'}

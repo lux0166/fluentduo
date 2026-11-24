@@ -1,13 +1,27 @@
 import { useSearchParams } from 'react-router';
 import { useState } from 'react';
 import type { ReactNode } from 'react';
-import { ApiError, collectPages, listPath, request, useLoad } from './api';
+import {
+  ApiError,
+  collectPages,
+  listPath,
+  mapConcurrent,
+  readStudentProfile,
+  request,
+  useLoad,
+} from './api';
 import type { Enrollment, Output } from './api';
 import { useCursorHistory } from './cursor-history';
 import { Empty, Field, Heading, LoadState } from './ui';
 
 export type Teacher = Output<'/api/v1/teachers'>['items'][number];
 type EnrollmentPage = Output<'/api/v1/enrollments'>;
+
+const enrollmentStatusLabels: Record<Enrollment['status'], string> = {
+  active: 'Đang học',
+  paused: 'Tạm dừng',
+  closed: 'Đã kết thúc',
+};
 
 export function loadTeachers(signal: AbortSignal) {
   return collectPages<Teacher>('/teachers', {}, signal);
@@ -27,6 +41,7 @@ export function EnrollmentArea({
   const [params, setParams] = useSearchParams();
   const [updates, setUpdates] = useState<{ scope: string; rows: Record<string, Enrollment> }>();
   const admin = scope.startsWith('admin:');
+  const teacher = scope.startsWith('teacher:');
   const selected = params.get('ho-so');
   const query = admin ? (params.get('tim-ho-so') ?? '') : '';
   const cursor = admin ? (params.get('sau-ho-so') ?? '') : '';
@@ -81,6 +96,32 @@ export function EnrollmentArea({
   const current = row ? withLatest(row) : undefined;
   const items = page?.items.map(withLatest) ?? [];
   if (current && !items.some((item) => item.id === current.id)) items.unshift(current);
+  const teacherStudentIds =
+    teacher && items.length > 1
+      ? [
+          ...new Set(
+            items.filter((item) => !item.student_display_name).map((item) => item.student_id),
+          ),
+        ].sort()
+      : [];
+  const teacherStudents = useLoad(
+    teacherStudentIds.length ? scope + ':students:' + teacherStudentIds.join(',') : '',
+    async (signal) => {
+      if (!teacherStudentIds.length) return new Map<string, string>();
+      const entries = await mapConcurrent(teacherStudentIds, 4, async (id) => {
+        try {
+          const profile = await readStudentProfile(id, signal);
+          return [id, profile.display_name] as const;
+        } catch {
+          return [id, ''] as const;
+        }
+      });
+      return new Map(entries.filter(([, name]) => Boolean(name)));
+    },
+    { retainOnReload: true },
+  );
+  const teacherStudentNames =
+    teacherStudents.result.state === 'ready' ? teacherStudents.result.data : undefined;
 
   function browse(nextQuery: string, nextCursor: string) {
     const next = new URLSearchParams(params);
@@ -139,15 +180,26 @@ export function EnrollmentArea({
                   Chọn hồ sơ học
                 </option>
               )}
-              {items.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {admin
-                    ? [item.student_display_name, item.course_title_snapshot, item.id]
-                        .filter(Boolean)
-                        .join(' · ')
-                    : item.course_title_snapshot}
-                </option>
-              ))}
+              {items.map((item) => {
+                const statusSuffix =
+                  item.status !== 'active' ? ' (' + enrollmentStatusLabels[item.status] + ')' : '';
+                return (
+                  <option key={item.id} value={item.id}>
+                    {admin
+                      ? [item.student_display_name, item.course_title_snapshot, item.id]
+                          .filter(Boolean)
+                          .join(' · ')
+                      : teacher
+                        ? [
+                            teacherStudentNames?.get(item.student_id) ?? item.student_display_name,
+                            item.course_title_snapshot,
+                          ]
+                            .filter(Boolean)
+                            .join(' · ') + statusSuffix
+                        : item.course_title_snapshot}
+                  </option>
+                );
+              })}
             </select>
           </Field>
         </div>

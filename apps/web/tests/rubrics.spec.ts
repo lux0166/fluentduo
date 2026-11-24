@@ -257,7 +257,7 @@ test('goal completion requires qualifying evidence across lineage and shows Viet
       { exact: true },
     ),
   ).toBeVisible();
-  await stageModal.getByRole('button', { name: 'Về lộ trình', exact: true }).click();
+  await stageModal.getByRole('button', { name: 'Hủy', exact: true }).click();
 
   // Record 2 independent assessments and link them as evidence for the goal item
   const plansRes = await page.request.get(

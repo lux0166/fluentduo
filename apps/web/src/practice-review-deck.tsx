@@ -178,8 +178,13 @@ export function PracticeReviewDeck({
             <div className="practice-stat-card">
               <span className="practice-stat-label">Hộp 5 · Thành thạo</span>
               <span className="practice-stat-value">
-                {result.data.summary.mastered_count} đã thuộc /{' '}
-                {result.data.summary.box_counts.box_5} thẻ
+                {result.data.summary.box_counts.box_5} thẻ · {result.data.summary.mastered_count}/
+                {result.data.summary.box_counts.box_1 +
+                  result.data.summary.box_counts.box_2 +
+                  result.data.summary.box_counts.box_3 +
+                  result.data.summary.box_counts.box_4 +
+                  result.data.summary.box_counts.box_5}{' '}
+                đã thuộc
               </span>
             </div>
           </div>

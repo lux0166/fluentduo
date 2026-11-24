@@ -17,7 +17,10 @@ import { hasMissingTaskContext } from '../domain/context-sanitizer';
 import {
   computeAggregatedWritingScores,
   containsPromptInjectionMarkup,
+  isEmailSalutationOrSignoff,
   normalizeWhitespace,
+  stripTrailingPunctuation,
+  truncateAtWordBoundary,
   validateAiStructuredOutput,
 } from '../domain/output-validator';
 import { buildAiPromptMessages } from '../domain/prompt-builder';
@@ -199,8 +202,14 @@ export class DeterministicFixtureAdapter implements AiProviderAdapter {
       ? `Band IELTS tổng hợp: ${aggregated.band_score ?? 0}/9 (quy đổi tạm tính ${aggregated.assignment_score_percent}/100 cho điểm bài tập; giáo viên quyết định điểm cuối 0–100).`
       : `Điểm tổng hợp theo thang ${context.rubric_meta.scale_min}–${context.rubric_meta.scale_max} ${context.rubric_meta.unit_label}: ${aggregated.suggested_score}/100.`;
 
-    const rawLeadQuote = quotes[0] ?? '';
-    const leadQuote = containsPromptInjectionMarkup(rawLeadQuote) ? '' : rawLeadQuote;
+    const rawLeadQuote =
+      quotes.find((q) => !containsPromptInjectionMarkup(q) && !isEmailSalutationOrSignoff(q)) ??
+      quotes[0] ??
+      '';
+    const leadQuote =
+      rawLeadQuote && !containsPromptInjectionMarkup(rawLeadQuote) ? rawLeadQuote : '';
+    const shortLead = leadQuote ? truncateAtWordBoundary(leadQuote, 100) : '';
+    const mediumLead = leadQuote ? truncateAtWordBoundary(leadQuote, 120) : '';
     return {
       task_kind: 'writing_review',
       rubric_version: context.rubric_version,
@@ -215,8 +224,8 @@ export class DeterministicFixtureAdapter implements AiProviderAdapter {
       scale_note: scaleNote,
       criterion_scores: criterionScores,
       strengths: [
-        leadQuote
-          ? `Bài viết có ý rõ ràng, thể hiện qua đoạn "${leadQuote.slice(0, 100)}".`
+        shortLead
+          ? `Bài viết có ý rõ ràng, thể hiện qua đoạn "${shortLead}".`
           : 'Bài viết trình bày được ý chính theo yêu cầu đề bài.',
       ],
       improvements: [
@@ -225,7 +234,7 @@ export class DeterministicFixtureAdapter implements AiProviderAdapter {
       suggested_feedback: [
         `Nhận xét đề xuất (${context.rubric_meta.title}):`,
         scaleNote,
-        leadQuote ? `Điểm nổi bật: "${leadQuote.slice(0, 120)}".` : '',
+        mediumLead ? `Điểm nổi bật: "${mediumLead}".` : '',
         'Cần cải thiện: mở rộng lập luận và kiểm tra lại độ chính xác ngữ pháp ở các câu phức.',
       ]
         .filter(Boolean)
@@ -256,10 +265,36 @@ export class DeterministicFixtureAdapter implements AiProviderAdapter {
 
     const linkedItems = prioritized.slice(0, 2);
     const targetSkill = context.focus_skill ?? linkedItems[0]?.skill ?? 'writing';
-    const objectiveSummary =
-      linkedItems.map((item) => item.objective).join('; ') ||
-      context.student_target_description ||
-      'Luyện tập kỹ năng giao tiếp và diễn đạt mạch lạc';
+    const skillLabels: Record<'listening' | 'speaking' | 'reading' | 'writing', string> = {
+      listening: 'Nghe',
+      speaking: 'Nói',
+      reading: 'Đọc',
+      writing: 'Viết',
+    };
+    const skillLabel = skillLabels[targetSkill];
+    const joinedObjectives = linkedItems
+      .map((item) => stripTrailingPunctuation(item.objective))
+      .filter(Boolean)
+      .join('; ');
+    const objectiveSummary = stripTrailingPunctuation(
+      joinedObjectives ||
+        context.student_target_description ||
+        'Luyện tập kỹ năng giao tiếp và diễn đạt mạch lạc',
+    );
+    const cleanTarget = stripTrailingPunctuation(context.student_target_description);
+    const cleanGuidance = context.teacher_guidance
+      ? stripTrailingPunctuation(context.teacher_guidance)
+      : '';
+    const skillRequirement: Record<'listening' | 'speaking' | 'reading' | 'writing', string> = {
+      listening:
+        'Yêu cầu: Nghe kỹ nội dung trọng tâm, tóm tắt 3–5 ý chính và nêu từ khóa/cấu trúc mới ghi nhận được.',
+      speaking:
+        'Yêu cầu: Trình bày câu trả lời nói khoảng 60–90 giây (kèm bản ghi nội dung/transcript và liên kết ghi âm HTTPS nếu có).',
+      reading:
+        'Yêu cầu: Đọc hiểu văn bản theo mục tiêu, tóm tắt ý chính từng đoạn và giải thích bằng từ ngữ của bạn.',
+      writing:
+        'Yêu cầu: Viết tối thiểu 180–250 từ (hoặc hoàn thành đầy đủ các ý chính), nêu rõ lập luận và 2 ví dụ minh họa thực tế.',
+    };
 
     const writingTaskType: WritingTaskType | null =
       targetSkill === 'writing'
@@ -270,14 +305,12 @@ export class DeterministicFixtureAdapter implements AiProviderAdapter {
 
     return {
       task_kind: 'assignment_suggestion',
-      title: `Bài luyện tập ${targetSkill}: ${objectiveSummary.slice(0, 80)}`,
+      title: `Bài luyện tập ${skillLabel}: ${truncateAtWordBoundary(objectiveSummary, 80)}`,
       instructions: [
         `Mục tiêu trọng tâm: ${objectiveSummary}.`,
-        context.student_target_description
-          ? `Bối cảnh học viên: ${context.student_target_description}.`
-          : '',
-        context.teacher_guidance ? `Định hướng giáo viên: ${context.teacher_guidance}.` : '',
-        'Yêu cầu: Viết tối thiểu 180–250 từ (hoặc hoàn thành đầy đủ các ý chính), nêu rõ lập luận và 2 ví dụ minh họa thực tế.',
+        cleanTarget ? `Bối cảnh học viên: ${cleanTarget}.` : '',
+        cleanGuidance ? `Định hướng giáo viên: ${cleanGuidance}.` : '',
+        skillRequirement[targetSkill],
       ]
         .filter(Boolean)
         .join('\n'),

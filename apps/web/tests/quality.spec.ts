@@ -153,6 +153,18 @@ test('feedback reads retry accessibly and an expired session removes the form be
   page,
 }) => {
   const lesson = await readyLearner(page);
+  await page.route('**/api/v1/lessons/' + lesson.id, async (route) => {
+    if (
+      route.request().method() !== 'GET' ||
+      new URL(route.request().url()).pathname !== '/api/v1/lessons/' + lesson.id
+    ) {
+      await route.continue();
+      return;
+    }
+    const response = await route.fetch();
+    const body = (await response.json()) as Record<string, unknown>;
+    await route.fulfill({ response, json: { ...body, has_feedback: true } });
+  });
   let fails = true;
   await page.route('**/api/v1/lessons/' + lesson.id + '/feedback', (route) =>
     fails

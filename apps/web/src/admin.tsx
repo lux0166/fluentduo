@@ -67,6 +67,7 @@ function AdminFile({
       student,
       teacher: teachers.find(({ id }) => id === enrollment.mentor_id),
       credits: credits.totals,
+      detailedCredits: credits.detailed_totals,
     };
   });
   return (
@@ -104,7 +105,7 @@ function AdminFile({
             </dl>
             <TextLink to={'/admin/thanh-toan?ho-so=' + enrollment.id}>Xem thanh toán</TextLink>
           </section>
-          <Balance credits={result.data.credits} />
+          <Balance credits={result.data.credits} detailed={result.data.detailedCredits} />
         </div>
       )}
       <AdminAiConsent key={enrollment.id} enrollment={enrollment} />
@@ -252,7 +253,12 @@ function Payments({ enrollment }: { enrollment: Enrollment }) {
       ),
       readStudentProfile(enrollment.student_id, signal),
     ]);
-    return { payments, credits: credits.totals, student };
+    return {
+      payments,
+      credits: credits.totals,
+      detailedCredits: credits.detailed_totals,
+      student,
+    };
   });
   useEffect(() => {
     if (
@@ -360,7 +366,7 @@ function Payments({ enrollment }: { enrollment: Enrollment }) {
               <Empty>Chưa có giao dịch cho hồ sơ này.</Empty>
             )}
           </section>
-          <Balance credits={result.data.credits} />
+          <Balance credits={result.data.credits} detailed={result.data.detailedCredits} />
         </div>
       )}
       <div className="section-gap">

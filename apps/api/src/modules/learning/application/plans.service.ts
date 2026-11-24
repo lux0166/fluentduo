@@ -8,6 +8,7 @@ import { AppError, checkVersion, required } from '../../../shared/errors/app-err
 import { Idempotency } from '../../../shared/idempotency/idempotency';
 import { enrollmentFor } from '../../academics/academics.public';
 import { appendAudit } from '../../audit/audit.public';
+import { deliverNotification } from '../../notifications/notifications.public';
 import { PlansRepository } from '../infrastructure/plans.repository';
 import {
   CURRENT_RUBRIC,
@@ -214,6 +215,13 @@ export class PlansService {
           previous_version: current.version,
           version: current.version + 1,
           revision: current.revision,
+        });
+        await deliverNotification(tx, {
+          userId: enrollment.student_id,
+          dedupeKey: `plan:${id}:published:${enrollment.student_id}`,
+          title: 'Lộ trình học mới đã được công bố',
+          body: 'Giáo viên vừa công bố lộ trình học tập mới cho bạn.',
+          now: this.clock.now(),
         });
         return { status: 200, body: await this.projection(tx, id) };
       },

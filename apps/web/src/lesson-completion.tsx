@@ -22,20 +22,26 @@ async function getLessonGoals(id: string, signal?: AbortSignal): Promise<GoalLin
 
 export function CompletionForm({
   lesson,
+  hasNotes,
   close,
   saved,
 }: {
   lesson: Lesson;
+  hasNotes?: boolean | undefined;
   close: () => void;
   saved: (row: Completed) => void;
 }) {
-  const { result, reload } = useLoad(lesson.id + ':' + lesson.version, async (signal) => {
-    const [note, goals] = await Promise.all([
-      getLessonNote(lesson.id, signal),
-      getLessonGoals(lesson.id, signal),
-    ]);
-    return { note, goals };
-  });
+  const shouldLoadNote = (hasNotes ?? lesson.has_notes) !== false;
+  const { result, reload } = useLoad(
+    lesson.id + ':' + lesson.version + ':' + (shouldLoadNote ? '1' : '0'),
+    async (signal) => {
+      const [note, goals] = await Promise.all([
+        shouldLoadNote ? getLessonNote(lesson.id, signal) : Promise.resolve(null),
+        getLessonGoals(lesson.id, signal),
+      ]);
+      return { note, goals };
+    },
+  );
   const [busy, setBusy] = useState(false);
   return (
     <Modal title="Xác nhận kết thúc buổi học" close={close} busy={busy}>
@@ -286,7 +292,7 @@ function CompletionFields({
         )}
         <div className="form-actions">
           <button type="button" className="button secondary" disabled={action.busy} onClick={close}>
-            Về buổi học
+            Hủy
           </button>
           <button className="button primary" disabled={action.busy || conflict}>
             {action.busy ? 'Đang xác nhận…' : pending ? 'Thử lại xác nhận' : 'Xác nhận buổi học'}

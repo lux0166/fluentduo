@@ -305,8 +305,9 @@ export function Registration({ kind }: { kind: Kind }) {
                           aria-describedby={errors.consent ? 'consent-error' : undefined}
                         />
                         <label htmlFor="consent">
-                          Tôi đồng ý để FluentDuo lưu thông tin đã cung cấp và liên hệ về{' '}
-                          {tutor ? 'hồ sơ ứng tuyển' : 'đăng ký đánh giá đầu vào'}.
+                          {`Tôi đồng ý để FluentDuo lưu thông tin đã cung cấp và liên hệ về ${
+                            tutor ? 'hồ sơ ứng tuyển' : 'đăng ký đánh giá đầu vào'
+                          }.`}
                         </label>
                       </div>
                       {errors.consent && (

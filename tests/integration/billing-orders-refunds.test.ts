@@ -636,4 +636,20 @@ test('F1–F3: legacy lot block + verification, FIFO pro-rata refunds, holds, un
   assert.equal(lotsView.legacy_blocked, false);
   assert.equal(lotsView.lots.length, 2);
   assert.equal(lotsView.lots[0]?.payment_version, 2);
+
+  // Verify credit ledger preserves backward-compatible totals while exposing detailed_totals
+  const ledgerRes = await s.request(
+    'GET',
+    `/api/v1/enrollments/${enrollmentId}/credit-ledger?limit=1`,
+  );
+  assert.equal(ledgerRes.status, 200);
+  const ledgerBody = ledgerRes.body as Record<string, unknown>;
+  assert.deepEqual(ledgerBody.totals, { available: 0, reserved: 3, consumed: 0 });
+  assert.deepEqual(ledgerBody.detailed_totals, {
+    available: 0,
+    lesson_reserved: 0,
+    refund_held: 3,
+    consumed: 0,
+    refunded: 2,
+  });
 });

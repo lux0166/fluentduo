@@ -6,6 +6,7 @@ import type { Actor } from '../../shared/authorization/actor';
 import { AppError, checkVersion, required } from '../../shared/errors/app-error';
 import { enrollmentFor } from '../academics/academics.public';
 import { appendAudit } from '../audit/audit.public';
+import { deliverNotification } from '../notifications/notifications.public';
 import { creditBalance } from './billing.public';
 import type { paymentAction, paymentInput } from './billing.dto';
 
@@ -97,6 +98,13 @@ export class BillingRepository {
          VALUES($1,$2,$3,$4,$4,0,0,$5,'confirmed_payment')`,
         [randomUUID(), payment.id, payment.enrollment_id, updated.credit_units, updated.amount_vnd],
       );
+      await deliverNotification(tx, {
+        userId: enrollment.student_id,
+        dedupeKey: `payment:${payment.id}:confirmed:${enrollment.student_id}`,
+        title: 'Đã xác nhận học phí',
+        body: `Khoản thanh toán ${updated.credit_units} buổi học đã được xác nhận và cộng vào số buổi còn lại của bạn.`,
+        now: updated.confirmed_at ?? new Date(),
+      });
     }
     await appendAudit(
       tx,

@@ -211,7 +211,7 @@ export async function prepareRun(
     );
     await writeFile(
       resolve(directory, 'access.txt'),
-      `Run: ${run.runId}\nOrigin: ${run.origin}\nBootstrap admin: ${configuration.BOOTSTRAP_ADMIN_EMAIL}\nInitial admin password: ${configuration.BOOTSTRAP_ADMIN_PASSWORD}\nLearner: minh@example.invalid\nTeacher A: lan@example.invalid\nTeacher B: nam@example.invalid\nAccount password: ${configuration.DEMO_PASSWORD}\nThe admin changes its initial password on first use. Changes are kept on restart.\n`,
+      `Run: ${run.runId}\nOrigin: ${run.origin}\nBootstrap admin: ${configuration.BOOTSTRAP_ADMIN_EMAIL}\nInitial admin password: ${configuration.BOOTSTRAP_ADMIN_PASSWORD}\nLearner: minh@example.invalid\nTeacher A: lan@example.invalid\nTeacher B: nam@example.invalid\nAccount password: ${configuration.DEMO_PASSWORD}\nThe admin changes its initial password on first use. Changes are kept on restart.\nLocal HTTPS CA: ${resolve(directory, 'caddy/pki/authorities/local/root.crt')}\nBrowser tip: Trust the local HTTPS CA above temporarily (or launch Chromium with Playwright SPKI pin) if opening ${run.origin} manually.\n`,
       { mode: 0o600, flag: 'wx' },
     );
     run.state = 'prepared';

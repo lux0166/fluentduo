@@ -44,6 +44,13 @@ test('multiple edited enrollments keep their confirmed states when switching the
   await page.goto('/admin/ho-so');
   const selection = page.getByLabel('Hồ sơ học', { exact: true });
   await expect(selection).toHaveValue(second.id);
+  const optionLabels = await selection.locator('option').allTextContents();
+  expect(
+    optionLabels.some((label) => label.includes('Lê Hoa · ' + first.course_title_snapshot)),
+  ).toBe(true);
+  expect(
+    optionLabels.some((label) => label.includes('Nguyễn Hà · ' + first.course_title_snapshot)),
+  ).toBe(true);
   let form = await openStatus(page, 'paused');
   await form.getByRole('button', { name: 'Lưu trạng thái hồ sơ', exact: true }).click();
   await expect(form).toHaveCount(0);

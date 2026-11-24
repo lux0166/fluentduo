@@ -7,6 +7,7 @@ import { Pagination } from '../../shared/database/pagination';
 import { AppError, checkVersion, required } from '../../shared/errors/app-error';
 import { appendAudit } from '../audit/audit.public';
 import { createRoleProfiles } from '../academics/academics.public';
+import { deliverAdminNotification } from '../notifications/notifications.public';
 import { PasswordHasher } from '../identity/application/password-hasher';
 import { UserRepository } from '../identity/infrastructure/user.repository';
 import type {
@@ -38,36 +39,75 @@ export class AdmissionsService {
 
   async submit(input: AdmissionInput, key: string) {
     const hash = createHash('sha256').update(JSON.stringify(input)).digest('hex');
-    return this.db.transaction(async (tx) => {
-      await tx.query(
-        `INSERT INTO admission_requests
-        (id,kind,display_name,email,motivation,availability,specialties,experience_years,profile_url,request_key,request_hash)
-        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT(request_key) DO NOTHING`,
-        [
-          randomUUID(),
-          input.kind,
-          input.display_name,
-          input.email,
-          input.motivation,
-          input.availability,
-          input.kind === 'tutor' ? input.specialties : null,
-          input.kind === 'tutor' ? input.experience_years : null,
-          input.kind === 'tutor' ? (input.profile_url ?? null) : null,
-          key,
-          hash,
-        ],
-      );
-      const row = required(
-        (
+    try {
+      return await this.db.transaction(async (tx) => {
+        const existing = (
           await tx.query<{ id: string; status: Admission['status']; request_hash: string }>(
             'SELECT id,status,request_hash FROM admission_requests WHERE request_key=$1 FOR UPDATE',
             [key],
           )
-        ).rows[0],
-      );
-      if (row.request_hash !== hash) throw new AppError(409, 'IDEMPOTENCY_KEY_REUSED');
-      return { receipt_code: row.id, status: row.status };
-    });
+        ).rows[0];
+        if (existing) {
+          if (existing.request_hash !== hash) throw new AppError(409, 'IDEMPOTENCY_KEY_REUSED');
+          return { receipt_code: existing.id, status: existing.status };
+        }
+        const inserted = await tx.query(
+          `INSERT INTO admission_requests
+          (id,kind,display_name,email,motivation,availability,specialties,experience_years,profile_url,request_key,request_hash)
+          VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT(request_key) DO NOTHING`,
+          [
+            randomUUID(),
+            input.kind,
+            input.display_name,
+            input.email,
+            input.motivation,
+            input.availability,
+            input.kind === 'tutor' ? input.specialties : null,
+            input.kind === 'tutor' ? input.experience_years : null,
+            input.kind === 'tutor' ? (input.profile_url ?? null) : null,
+            key,
+            hash,
+          ],
+        );
+        const row = required(
+          (
+            await tx.query<{ id: string; status: Admission['status']; request_hash: string }>(
+              'SELECT id,status,request_hash FROM admission_requests WHERE request_key=$1 FOR UPDATE',
+              [key],
+            )
+          ).rows[0],
+        );
+        if (row.request_hash !== hash) throw new AppError(409, 'IDEMPOTENCY_KEY_REUSED');
+        if (inserted.rowCount === 1) {
+          await deliverAdminNotification(tx, {
+            dedupePrefix: `admission:${row.id}:submitted`,
+            title:
+              input.kind === 'tutor' ? 'Hồ sơ đăng ký giáo viên mới' : 'Hồ sơ đăng ký học viên mới',
+            body: 'Có hồ sơ đăng ký mới vừa được gửi. Hãy kiểm tra và xử lý trong mục Hồ sơ đăng ký.',
+            now: new Date(),
+          });
+        }
+        return { receipt_code: row.id, status: row.status };
+      });
+    } catch (error) {
+      const pgError = error as { code?: string; constraint?: string } | null;
+      if (pgError?.code === '23505') {
+        const replay = (
+          await this.db.query<{ id: string; status: Admission['status']; request_hash: string }>(
+            'SELECT id,status,request_hash FROM admission_requests WHERE request_key=$1',
+            [key],
+          )
+        ).rows[0];
+        if (replay) {
+          if (replay.request_hash !== hash) throw new AppError(409, 'IDEMPOTENCY_KEY_REUSED');
+          return { receipt_code: replay.id, status: replay.status };
+        }
+        if (pgError.constraint === 'admission_requests_active_email_idx') {
+          throw new AppError(409, 'ADMISSION_ALREADY_PENDING');
+        }
+      }
+      throw error;
+    }
   }
 
   async list(actor: Actor, query: AdmissionQuery) {

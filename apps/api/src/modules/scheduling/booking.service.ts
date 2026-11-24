@@ -13,7 +13,10 @@ import {
 } from '../academics/academics.public';
 import { creditBalance, reserveCredit } from '../billing/billing.public';
 import { appendAudit } from '../audit/audit.public';
-import { scheduleLessonReminders } from '../notifications/notifications.public';
+import {
+  deliverNotification,
+  scheduleLessonReminders,
+} from '../notifications/notifications.public';
 import { AvailabilityRepository } from './availability.repository';
 import { LessonRepository } from './lesson.repository';
 import {
@@ -120,6 +123,26 @@ export class BookingService {
         );
         const credits = await reserveCredit(tx, actor, enrollment.id, lesson.id);
         await scheduleLessonReminders(tx, lesson, now);
+        if (actor.id !== lesson.teacher_id) {
+          await deliverNotification(tx, {
+            userId: lesson.teacher_id,
+            lessonId: lesson.id,
+            dedupeKey: `lesson:${lesson.id}:booked:${lesson.teacher_id}`,
+            title: 'Buổi học mới đã được đặt',
+            body: 'Bạn có một buổi học mới vừa được đặt trong lịch dạy.',
+            now,
+          });
+        }
+        if (actor.id !== lesson.student_id) {
+          await deliverNotification(tx, {
+            userId: lesson.student_id,
+            lessonId: lesson.id,
+            dedupeKey: `lesson:${lesson.id}:booked:${lesson.student_id}`,
+            title: 'Buổi học mới đã được đặt',
+            body: 'Một buổi học mới vừa được đặt vào lịch học của bạn.',
+            now,
+          });
+        }
         await appendAudit(tx, actor, 'lesson.booked', 'lesson', lesson.id, {
           version: lesson.version,
         });

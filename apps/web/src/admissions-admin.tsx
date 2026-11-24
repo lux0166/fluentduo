@@ -4,7 +4,7 @@ import { Link, useSearchParams } from 'react-router';
 import { collectPages, request, safeHttpsUrl, timeoutSignal, useAction, useLoad } from './api';
 import type { Input, Output } from './api';
 import { errorCode } from './copy';
-import { fullDay } from './dates';
+import { fullDay, timeLabel } from './dates';
 import { validPassword } from './setup-forms';
 import { Empty, Field, Heading, LoadState, Modal, Notice, PasswordInput } from './ui';
 import './registration.css';
@@ -124,12 +124,20 @@ export function AdmissionsAdmin() {
               </div>
               <dl className="detail-list">
                 <div>
+                  <dt>Mã hồ sơ</dt>
+                  <dd>
+                    <code title={item.id}>{item.id.slice(0, 8)}</code>
+                  </dd>
+                </div>
+                <div>
                   <dt>Email liên hệ</dt>
                   <dd>{item.email}</dd>
                 </div>
                 <div>
-                  <dt>Ngày gửi</dt>
-                  <dd>{fullDay(item.created_at)}</dd>
+                  <dt>Thời điểm gửi</dt>
+                  <dd>
+                    {fullDay(item.created_at)} · {timeLabel(item.created_at)}
+                  </dd>
                 </div>
                 <div>
                   <dt>Thời gian</dt>
@@ -212,6 +220,10 @@ export function AdmissionsAdmin() {
           <div className="admission-review">
             <p>
               <strong>{selected.display_name}</strong> · {selected.email}
+            </p>
+            <p className="muted">
+              Mã hồ sơ: <code>{selected.id}</code> · {fullDay(selected.created_at)} ·{' '}
+              {timeLabel(selected.created_at)}
             </p>
             <p className="muted">
               Ghi chú này chỉ lưu trong hồ sơ. Hãy liên hệ người đăng ký để trao đổi kết quả.

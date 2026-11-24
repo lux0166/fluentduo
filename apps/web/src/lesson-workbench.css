@@ -152,3 +152,6 @@
   min-height: var(--fd-target-min);
   padding-block: var(--fd-space-2);
 }
+.lesson-goal-confirm input[type='checkbox'] {
+  margin-top: 3px;
+}

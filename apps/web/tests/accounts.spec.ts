@@ -776,3 +776,27 @@ test('account module load failure offers a real page reload and direct URLs reop
       .getByText(fixture.student.email, { exact: true }),
   ).toBeVisible();
 });
+
+test('clicking Xem tài khoản on the first newly created row opens account details at 1280px and 850px', async ({
+  page,
+}) => {
+  await signIn(page, fixture.admin);
+  await page.goto('/admin/tai-khoan');
+  const { form, email } = await createForm(page);
+  await form.getByRole('button', { name: 'Tạo tài khoản', exact: true }).click();
+  await page.getByRole('dialog').getByLabel('Đóng', { exact: true }).click();
+
+  for (const width of [1280, 850]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/admin/tai-khoan');
+    const row = page.getByRole('article', { name: 'Tài khoản ' + email, exact: true });
+    await expect(row).toBeVisible();
+    const trigger = row.getByRole('button', { name: 'Xem tài khoản', exact: true });
+    await trigger.click();
+    const dialog = page.getByRole('dialog', { name: 'Thông tin tài khoản', exact: true });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByText(email, { exact: true })).toBeVisible();
+    await dialog.getByLabel('Đóng', { exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+  }
+});

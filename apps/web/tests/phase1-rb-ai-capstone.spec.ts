@@ -306,7 +306,7 @@ test('Phase 1 capstone: rubrics, VietQR webhook, lesson lifecycle, AI teacher re
         { exact: true },
       ),
     ).toBeVisible();
-    await stageModal.getByRole('button', { name: 'Về lộ trình', exact: true }).click();
+    await stageModal.getByRole('button', { name: 'Hủy', exact: true }).click();
 
     // Record independent evidence on the reviewed assignment
     await teacher.goto(`/teacher/hoc-vien/bai-tap/${createdAssignment.id}?ho-so=${f.enrollmentId}`);

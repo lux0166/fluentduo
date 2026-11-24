@@ -10,6 +10,7 @@ import {
 } from 'react';
 import type { FocusEvent, InputHTMLAttributes, ReactNode } from 'react';
 import {
+  IconArrowLeft,
   IconArrowRight,
   IconCalendar,
   IconCheck,
@@ -31,7 +32,7 @@ import {
   IconUsers,
 } from '@tabler/icons-react';
 import { Link, NavLink, useLocation } from 'react-router';
-import type { Credits, Lesson, Role } from './api';
+import type { Credits, DetailedCredits, Lesson, Role } from './api';
 import { copy, roles } from './copy';
 import { dateKey, fullDay, shortDay, shiftDay, timeRange } from './dates';
 import { isKeyboardInteraction, isMotionReduced, subscribeMotion } from './motion';
@@ -539,7 +540,15 @@ export function Modal({
   );
 }
 
-export function Balance({ credits, action }: { credits: Credits; action?: ReactNode }) {
+export function Balance({
+  credits,
+  detailed,
+  action,
+}: {
+  credits: Credits;
+  detailed?: DetailedCredits | undefined;
+  action?: ReactNode;
+}) {
   return (
     <section className="panel balance" aria-label="Số buổi học">
       <div className="panel-kicker">
@@ -548,17 +557,29 @@ export function Balance({ credits, action }: { credits: Credits; action?: ReactN
       <dl>
         <div className="balance-main">
           <dt>{copy.available}</dt>
-          <dd>{credits.available}</dd>
+          <dd>{detailed ? detailed.available : credits.available}</dd>
         </div>
         <div className="balance-pair">
           <div>
             <dt>{copy.reserved}</dt>
-            <dd>{credits.reserved}</dd>
+            <dd>{detailed ? detailed.lesson_reserved : credits.reserved}</dd>
           </div>
           <div>
             <dt>{copy.consumed}</dt>
-            <dd>{credits.consumed}</dd>
+            <dd>{detailed ? detailed.consumed : credits.consumed}</dd>
           </div>
+          {detailed && detailed.refund_held > 0 && (
+            <div>
+              <dt>Chờ hoàn tiền</dt>
+              <dd>{detailed.refund_held}</dd>
+            </div>
+          )}
+          {detailed && detailed.refunded > 0 && (
+            <div>
+              <dt>Đã hoàn tiền</dt>
+              <dd>{detailed.refunded}</dd>
+            </div>
+          )}
         </div>
       </dl>
       {action}
@@ -638,11 +659,20 @@ export function WeekControls({
   );
 }
 
-export function TextLink({ to, children }: { to: string; children: ReactNode }) {
+export function TextLink({
+  to,
+  direction = 'forward',
+  children,
+}: {
+  to: string;
+  direction?: 'forward' | 'back';
+  children: ReactNode;
+}) {
   return (
     <Link className="text-link" to={to}>
+      {direction === 'back' && <IconArrowLeft size={18} aria-hidden="true" />}
       {children}
-      <IconArrowRight size={18} aria-hidden="true" />
+      {direction === 'forward' && <IconArrowRight size={18} aria-hidden="true" />}
     </Link>
   );
 }

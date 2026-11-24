@@ -94,10 +94,14 @@ test('student completes Listening session (transcript unlocked post-submit), Spe
     }
     await listeningWs.getByRole('button', { name: /Nộp bài Nghe \(lượt 1\/3/ }).click();
 
-    // Post-Attempt-1 with wrong answers: score summary visible, transcript stays hidden while in_progress!
+    // Post-Attempt-1 with wrong answers: score summary visible, audio play count & speed stay intact, transcript stays hidden while in_progress!
     await expect(
       listeningWs.getByRole('region', { name: 'Kết quả lượt làm bài Nghe', exact: true }),
     ).toContainText('câu đúng');
+    await expect(listeningWs).toContainText('Đã phát: 1 lần');
+    await expect(
+      listeningWs.getByRole('button', { name: '0.85x (Chậm rõ)', exact: true }),
+    ).toHaveClass(/active-speed/);
     await expect(student.getByTestId('listening-transcript-revealed')).toHaveCount(0);
 
     // Complete session -> unlocks full transcript & answer keys cleanly!
@@ -146,6 +150,9 @@ test('student completes Listening session (transcript unlocked post-submit), Spe
     );
     await expect(student.getByTestId('speaking-omitted-criterion')).toContainText(
       'Chưa chấm ở chế độ văn bản/trình duyệt',
+    );
+    await expect(student.getByTestId('speaking-omitted-criterion')).not.toContainText(
+      'pronunciation_intelligibility',
     );
 
     // 4. Student interacts with the Leitner Spaced-Repetition Deck synced from the speaking attempt error

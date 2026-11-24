@@ -91,6 +91,15 @@ function formatSeconds(sec: number): string {
   return `${m}:${s < 10 ? '0' : ''}${s}`;
 }
 
+const OMITTED_CRITERION_LABELS: Record<string, string> = {
+  pronunciation: 'Phát âm (Pronunciation)',
+  pronunciation_intelligibility: 'Phát âm & Độ rõ tiếng',
+};
+
+function omittedCriterionLabel(code: string) {
+  return OMITTED_CRITERION_LABELS[code] ?? 'Phát âm (Pronunciation)';
+}
+
 const DEFAULT_SUPPORTED_AUDIO_MIMES = [
   'audio/wav',
   'audio/webm',
@@ -1042,7 +1051,7 @@ export function PracticeSpeakingWorkspace({
                 data-testid="speaking-omitted-criterion"
               >
                 <div className="ai-criterion-top">
-                  <strong>Phát âm (Pronunciation · {omittedCode})</strong>
+                  <strong>{omittedCriterionLabel(omittedCode)}</strong>
                   <span className="pill pending">Chưa chấm ở chế độ văn bản/trình duyệt</span>
                 </div>
                 <p className="muted" style={{ margin: 0 }}>

@@ -37,6 +37,7 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
   const [meeting, setMeeting] = useState(false);
   const [completing, setCompleting] = useState(false);
   const [assigning, setAssigning] = useState(false);
+  const [notesSaved, setNotesSaved] = useState(false);
   const [createdAssignment, setCreatedAssignment] = useState<Assignment>();
   const [message, setMessage] = useState('');
   const refresh = useAction();
@@ -91,7 +92,9 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
   const canTeach = user.roles.includes('teacher') && user.id === lesson.teacher_id;
   return (
     <>
-      <TextLink to="/teacher">Về lịch dạy</TextLink>
+      <TextLink direction="back" to="/teacher">
+        Về lịch dạy
+      </TextLink>
       <Heading
         title="Chi tiết buổi học"
         description={result.data.student.display_name + ' · ' + fullDay(lesson.starts_at)}
@@ -219,7 +222,14 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
           </button>
         </section>
       )}
-      <LessonNotes key={id} lessonId={id} canEdit={canTeach} revision={lesson.version} />
+      <LessonNotes
+        key={id}
+        lessonId={id}
+        canEdit={canTeach}
+        revision={lesson.version}
+        hasNotes={notesSaved || lesson.has_notes}
+        onSaved={() => setNotesSaved(true)}
+      />
       {canTeach && lesson.status !== 'cancelled' && (
         <section
           className="panel section-gap lesson-completion-panel"
@@ -295,6 +305,7 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
       {completing && (
         <CompletionForm
           lesson={lesson}
+          hasNotes={notesSaved || lesson.has_notes}
           close={() => {
             returnFocus.current = 'lesson-complete';
             setCompleting(false);

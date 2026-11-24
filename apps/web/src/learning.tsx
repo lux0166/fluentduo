@@ -179,9 +179,33 @@ function SubmissionForm({
         )}
         {student && !editable && (
           <>
-            {pastDue && !reviewed && <p className="muted">Bài tập đã quá hạn nộp.</p>}
+            {submission && !reviewed && !revisionRequested ? (
+              <p className="muted">
+                {pastDue
+                  ? 'Đã hết hạn chỉnh sửa. Bài làm của bạn đã được nộp và đang chờ giáo viên chấm.'
+                  : 'Bài làm đang chờ giáo viên chấm.'}
+              </p>
+            ) : (
+              pastDue &&
+              !reviewed &&
+              !revisionRequested && <p className="muted">Bài tập đã quá hạn nộp.</p>
+            )}
             {submission ? (
-              <p className="prose">{submission.answer_text}</p>
+              <>
+                <p className="prose">{submission.answer_text}</p>
+                {submission.answer_url && /^https:\/\//i.test(submission.answer_url) && (
+                  <p>
+                    <a
+                      className="text-link"
+                      href={submission.answer_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      Mở liên kết bản ghi âm (tab mới)
+                    </a>
+                  </p>
+                )}
+              </>
             ) : (
               <Empty>Bạn chưa nộp bài tập này.</Empty>
             )}
@@ -441,11 +465,17 @@ export function AssignmentDetail({
     const assignment = await request<Assignment>('/assignments/' + encodeURIComponent(id), {
       signal,
     });
-    return { assignment, submission: await getSubmission(id, signal) };
+    return {
+      assignment,
+      submission:
+        assignment.submission_state === 'not_submitted' ? null : await getSubmission(id, signal),
+    };
   });
   return (
     <>
-      <TextLink to={back}>{role === 'teacher' ? 'Về hồ sơ học viên' : 'Về bài tập'}</TextLink>
+      <TextLink direction="back" to={back}>
+        {role === 'teacher' ? 'Về hồ sơ học viên' : 'Về bài tập'}
+      </TextLink>
       {result.state !== 'ready' ? (
         <LoadState {...(result.state === 'error' && { message: result.message, retry: reload })} />
       ) : (

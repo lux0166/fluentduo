@@ -48,11 +48,43 @@ export async function cancelPendingSpacedReview(tx: SqlClient, lesson: Lesson): 
     [`lesson:${lesson.id}:spaced_24h:${lesson.student_id}`],
   );
 }
-export async function sendLowFitAlerts(
+export interface InstantNotification {
+  userId: string;
+  lessonId?: string | null | undefined;
+  dedupeKey: string;
+  title: string;
+  body: string;
+  now: Date;
+}
+
+export async function deliverNotification(
   tx: SqlClient,
-  lesson: Lesson,
-  contentFit: number,
-  now: Date,
+  input: InstantNotification,
+): Promise<void> {
+  await tx.query(
+    `INSERT INTO notifications(id,user_id,lesson_id,dedupe_key,title,body,due_at,status,delivered_at)
+     VALUES($1,$2,$3,$4,$5,$6,$7,'delivered',$7) ON CONFLICT(dedupe_key) DO NOTHING`,
+    [
+      randomUUID(),
+      input.userId,
+      input.lessonId ?? null,
+      input.dedupeKey,
+      input.title,
+      input.body,
+      input.now,
+    ],
+  );
+}
+
+export async function deliverAdminNotification(
+  tx: SqlClient,
+  input: {
+    lessonId?: string | null | undefined;
+    dedupePrefix: string;
+    title: string;
+    body: string;
+    now: Date;
+  },
 ): Promise<void> {
   const admins = (
     await tx.query<{ id: string }>(
@@ -60,20 +92,30 @@ export async function sendLowFitAlerts(
     )
   ).rows;
   for (const admin of admins) {
-    await tx.query(
-      `INSERT INTO notifications(id,user_id,lesson_id,dedupe_key,title,body,due_at,status,delivered_at)
-       VALUES($1,$2,$3,$4,$5,$6,$7,'delivered',$7) ON CONFLICT(dedupe_key) DO NOTHING`,
-      [
-        randomUUID(),
-        admin.id,
-        lesson.id,
-        `lesson:${lesson.id}:low_fit_alert:${admin.id}`,
-        'Cảnh báo mức độ phù hợp nội dung thấp',
-        `Một buổi học vừa nhận đánh giá mức độ phù hợp nội dung ${contentFit}/5. Vui lòng kiểm tra chất lượng buổi học.`,
-        now,
-      ],
-    );
+    await deliverNotification(tx, {
+      userId: admin.id,
+      lessonId: input.lessonId ?? null,
+      dedupeKey: `${input.dedupePrefix}:${admin.id}`,
+      title: input.title,
+      body: input.body,
+      now: input.now,
+    });
   }
+}
+
+export async function sendLowFitAlerts(
+  tx: SqlClient,
+  lesson: Lesson,
+  contentFit: number,
+  now: Date,
+): Promise<void> {
+  await deliverAdminNotification(tx, {
+    lessonId: lesson.id,
+    dedupePrefix: `lesson:${lesson.id}:low_fit_alert`,
+    title: 'Cảnh báo mức độ phù hợp nội dung thấp',
+    body: `Một buổi học vừa nhận đánh giá mức độ phù hợp nội dung ${contentFit}/5. Vui lòng kiểm tra chất lượng buổi học.`,
+    now,
+  });
 }
 export async function cancelLessonReminders(
   tx: SqlClient,

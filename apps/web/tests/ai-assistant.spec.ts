@@ -175,6 +175,33 @@ test('teacher uses AI assistant for assignment suggestion, writing review with q
     await expect(rejectDialog).not.toBeVisible();
     await expect(assignRegion).toContainText('Đã từ chối');
 
+    // 6. Speaking assignment supports recording HTTPS URL + hides Writing AI review panel
+    const speakingRes = await write(teacher, '/assignments', {
+      enrollment_id: f.enrollmentId,
+      title: 'Luyện nói 60 giây',
+      instructions: 'Trình bày đề xuất cải thiện quy trình nhóm.',
+      focus_skill: 'speaking',
+      due_at: new Date(now + 2 * 86_400_000).toISOString(),
+    });
+    expect(speakingRes.status()).toBe(201);
+    const speakingTask = (await speakingRes.json()) as Assignment;
+    await student.goto(`/student/bai-tap/${speakingTask.id}`);
+    await student
+      .getByLabel('Nội dung bài nói / ghi chú', { exact: true })
+      .fill('I recommend holding a short ten-minute standup every Monday morning.');
+    await student
+      .getByLabel('Liên kết bản ghi âm (tùy chọn, HTTPS)', { exact: true })
+      .fill('https://example.invalid/recordings/standup-demo.mp3');
+    await student.getByRole('button', { name: 'Nộp bài', exact: true }).click();
+    await expect(student.getByRole('status').filter({ hasText: 'Đã nộp bài.' })).toBeVisible();
+    await teacher.goto(`/teacher/hoc-vien/bai-tap/${speakingTask.id}?ho-so=${f.enrollmentId}`);
+    await expect(
+      teacher.getByRole('link', { name: 'Mở liên kết bản ghi âm (tab mới)', exact: true }),
+    ).toBeVisible();
+    await expect(
+      teacher.getByRole('region', { name: 'Trợ lý AI gợi ý chấm bài viết', exact: true }),
+    ).toHaveCount(0);
+
     for (const width of [390, 1440]) {
       await teacher.setViewportSize({ width, height: width < 768 ? 844 : 1024 });
       expect(

@@ -47,6 +47,7 @@ export class LearningHistoryRepository {
         AND ($4::text IS NULL OR event.entity_type=$4) AND ($5::uuid IS NULL OR event.entity_id=$5)
         AND ($6::timestamptz IS NULL OR (event.created_at,event.id)<($6,$7::uuid))
         AND event.action=ANY($8::text[])
+        AND NOT (event.action='lesson.cancelled' AND EXISTS(SELECT 1 FROM lesson_reschedules lr WHERE lr.previous_lesson_id=event.entity_id))
         AND EXISTS(SELECT 1 FROM enrollments scope WHERE scope.id=$1 AND ($9 OR scope.mentor_id=$10))
       ORDER BY event.created_at DESC,event.id DESC LIMIT $11`,
         [

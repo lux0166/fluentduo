@@ -9,6 +9,7 @@ import { Idempotency } from '../../../shared/idempotency/idempotency';
 import { enrollmentFor } from '../../academics/academics.public';
 import { lessonInEnrollment } from '../../scheduling/scheduling.public';
 import { appendAudit } from '../../audit/audit.public';
+import { deliverNotification } from '../../notifications/notifications.public';
 import { AssessmentsRepository } from '../infrastructure/assessments.repository';
 import { RubricsRepository } from '../infrastructure/rubrics.repository';
 import type {
@@ -36,11 +37,9 @@ export class AssessmentsService {
   ) {}
   private async projection(sql: SqlClient, id: string) {
     const row = required(await this.repo.find(sql, id));
-    const [scores, criterionScores, rubric] = await Promise.all([
-      this.repo.scores(sql, id),
-      this.repo.criterionScores(sql, id),
-      this.rubrics.find(sql, row.rubric_version),
-    ]);
+    const scores = await this.repo.scores(sql, id);
+    const criterionScores = await this.repo.criterionScores(sql, id);
+    const rubric = await this.rubrics.find(sql, row.rubric_version);
     const summary = rubric ? computeAssessmentOverallSummary(rubric, scores) : null;
     return {
       ...row,
@@ -79,14 +78,12 @@ export class AssessmentsService {
     );
     const result = this.pagination.page(rows, limit, scope);
     const ids = result.items.map((row) => row.id);
-    const [scores, criterionScores, rubricMap] = await Promise.all([
-      this.repo.scoresFor(this.db, ids),
-      this.repo.criterionScoresFor(this.db, ids),
-      this.rubrics.findMany(
-        this.db,
-        result.items.map((row) => row.rubric_version),
-      ),
-    ]);
+    const scores = await this.repo.scoresFor(this.db, ids);
+    const criterionScores = await this.repo.criterionScoresFor(this.db, ids);
+    const rubricMap = await this.rubrics.findMany(
+      this.db,
+      result.items.map((row) => row.rubric_version),
+    );
     return {
       ...result,
       items: result.items.map((row) => {
@@ -194,6 +191,21 @@ export class AssessmentsService {
           previous_version: current.version,
           version: current.version + 1,
         });
+        const target = (
+          await tx.query<{ student_id: string }>('SELECT student_id FROM enrollments WHERE id=$1', [
+            current.enrollment_id,
+          ])
+        ).rows[0];
+        if (target) {
+          await deliverNotification(tx, {
+            userId: target.student_id,
+            lessonId: current.lesson_id,
+            dedupeKey: `assessment:${id}:published:${target.student_id}`,
+            title: 'Kết quả đánh giá năng lực mới',
+            body: 'Giáo viên vừa công bố kết quả đánh giá năng lực cho bạn.',
+            now: this.clock.now(),
+          });
+        }
         return { status: 200, body: await this.projection(tx, id) };
       },
       async (tx) => {

@@ -658,7 +658,7 @@ test('plan forms and published content reflow at every required width and keep f
         .getByRole('button', { name: 'Lưu bản nháp', exact: true })
         .evaluate((node) => getComputedStyle(node).transitionDuration),
     ).toBe('0s');
-    await page.getByRole('button', { name: 'Về lộ trình', exact: true }).click();
+    await page.getByRole('button', { name: 'Hủy', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Lộ trình', exact: true })).toBeFocused();
     await learner.context().clearCookies();
     await learner.reload();

@@ -36,6 +36,15 @@ export class LessonQueryService {
       const now = this.clock.now();
       const staff = canManageLesson(actor, lesson);
       const student = actor.roles.includes('student') && actor.id === lesson.student_id;
+      const canReadFeedback = isAdmin(actor) || student;
+      const flags = (
+        await tx.query<{ has_notes: boolean; has_feedback: boolean }>(
+          `SELECT
+            EXISTS(SELECT 1 FROM lesson_notes WHERE lesson_id=$1) AS has_notes,
+            CASE WHEN $2 THEN EXISTS(SELECT 1 FROM lesson_feedback WHERE lesson_id=$1) ELSE false END AS has_feedback`,
+          [lesson.id, canReadFeedback],
+        )
+      ).rows[0];
       const scheduled = lesson.status === 'scheduled';
       const enrollment = (
         await tx.query<{ status: string; mentor_id: string }>(
@@ -73,6 +82,8 @@ export class LessonQueryService {
       const window = bookingWindow(now);
       return {
         ...lesson,
+        has_notes: flags?.has_notes ?? false,
+        ...(canReadFeedback && { has_feedback: flags?.has_feedback ?? false }),
         actions: {
           cancellation: cancelMode,
           can_reschedule: scheduled && (staff || student) && rescheduleBlock === null,

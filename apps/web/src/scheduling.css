@@ -58,7 +58,7 @@
   align-items: flex-end;
   justify-content: space-between;
   gap: var(--fd-space-4);
-  margin-bottom: var(--fd-space-5);
+  margin-bottom: var(--fd-space-4);
 }
 .booking-mode-bar[hidden] {
   display: none;
@@ -83,7 +83,7 @@
   gap: var(--fd-space-3);
   padding: var(--fd-space-3) var(--fd-space-4);
   border: 1px solid var(--fd-color-line);
-  border-radius: var(--fd-radius-md);
+  border-radius: var(--fd-radius-control);
   background: var(--fd-color-surface-subtle);
 }
 .series-preview-item > div {

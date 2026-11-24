@@ -252,7 +252,7 @@ export function AvailabilityForm({
         )}
         <div className="form-actions">
           <button className="button secondary" type="button" disabled={action.busy} onClick={close}>
-            Về giờ rảnh
+            Hủy
           </button>
           <button
             className="button primary"

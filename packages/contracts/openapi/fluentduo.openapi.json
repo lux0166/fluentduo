@@ -3760,6 +3760,44 @@
                         "consumed"
                       ],
                       "additionalProperties": false
+                    },
+                    "detailed_totals": {
+                      "type": "object",
+                      "properties": {
+                        "available": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "lesson_reserved": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "refund_held": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "consumed": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "refunded": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "available",
+                        "lesson_reserved",
+                        "refund_held",
+                        "consumed",
+                        "refunded"
+                      ],
+                      "additionalProperties": false
                     }
                   },
                   "required": [
@@ -9043,6 +9081,12 @@
                       "format": "uuid",
                       "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                     },
+                    "has_notes": {
+                      "type": "boolean"
+                    },
+                    "has_feedback": {
+                      "type": "boolean"
+                    },
                     "credits": {
                       "type": "object",
                       "properties": {
@@ -9324,6 +9368,12 @@
                             "type": "string",
                             "format": "uuid",
                             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "has_notes": {
+                            "type": "boolean"
+                          },
+                          "has_feedback": {
+                            "type": "boolean"
                           }
                         },
                         "required": [
@@ -9533,6 +9583,12 @@
                       "type": "string",
                       "format": "uuid",
                       "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "has_notes": {
+                      "type": "boolean"
+                    },
+                    "has_feedback": {
+                      "type": "boolean"
                     },
                     "actions": {
                       "type": "object",
@@ -9841,6 +9897,12 @@
                       "format": "uuid",
                       "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                     },
+                    "has_notes": {
+                      "type": "boolean"
+                    },
+                    "has_feedback": {
+                      "type": "boolean"
+                    },
                     "credits": {
                       "type": "object",
                       "properties": {
@@ -10110,6 +10172,12 @@
                       "format": "uuid",
                       "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                     },
+                    "has_notes": {
+                      "type": "boolean"
+                    },
+                    "has_feedback": {
+                      "type": "boolean"
+                    },
                     "credits": {
                       "type": "object",
                       "properties": {
@@ -10361,6 +10429,12 @@
                       "type": "string",
                       "format": "uuid",
                       "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "has_notes": {
+                      "type": "boolean"
+                    },
+                    "has_feedback": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -10607,6 +10681,12 @@
                       "type": "string",
                       "format": "uuid",
                       "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "has_notes": {
+                      "type": "boolean"
+                    },
+                    "has_feedback": {
+                      "type": "boolean"
                     },
                     "credits": {
                       "type": "object",
@@ -11175,6 +11255,12 @@
                             "type": "string",
                             "format": "uuid",
                             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "has_notes": {
+                            "type": "boolean"
+                          },
+                          "has_feedback": {
+                            "type": "boolean"
                           }
                         },
                         "required": [
@@ -23330,6 +23416,11 @@
                           "maximum": 9007199254740991
                         },
                         "cancelled": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "rescheduled": {
                           "type": "integer",
                           "minimum": 0,
                           "maximum": 9007199254740991
@@ -46262,6 +46353,7 @@
                               "reassessment.cancelled",
                               "lesson.booked",
                               "lesson.cancelled",
+                              "lesson.rescheduled",
                               "lesson.completed",
                               "lesson.meeting_updated",
                               "lesson_agenda.updated",

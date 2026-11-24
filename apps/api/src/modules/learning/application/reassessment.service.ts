@@ -43,13 +43,11 @@ export class ReassessmentService {
         ]),
       ),
     ];
-    const [resolved, rubricMap] = await Promise.all([
-      this.repo.resolved(sql, ids),
-      this.rubrics.findMany(
-        sql,
-        rows.map((row) => row.rubric_version),
-      ),
-    ]);
+    const resolved = await this.repo.resolved(sql, ids);
+    const rubricMap = await this.rubrics.findMany(
+      sql,
+      rows.map((row) => row.rubric_version),
+    );
     const scores = await this.assessments.scoresFor(
       sql,
       resolved.map((row) => row.id),

@@ -10,7 +10,10 @@ import { Idempotency } from '../../shared/idempotency/idempotency';
 import { canBookRegularLesson, enrollmentFor } from '../academics/academics.public';
 import { appendAudit } from '../audit/audit.public';
 import { creditBalance, reserveCredit } from '../billing/billing.public';
-import { scheduleLessonReminders } from '../notifications/notifications.public';
+import {
+  deliverNotification,
+  scheduleLessonReminders,
+} from '../notifications/notifications.public';
 import { AvailabilityRepository } from './availability.repository';
 import type { Availability } from './availability.repository';
 import { LessonRepository } from './lesson.repository';
@@ -246,6 +249,26 @@ export class LessonSeriesService {
           lessons.push(await this.lessons.find(tx, lessonId));
         }
         const credits = await creditBalance(tx, enrollment.id);
+        if (actor.id !== input.teacher_id) {
+          await deliverNotification(tx, {
+            userId: input.teacher_id,
+            lessonId: lessons[0]?.id ?? null,
+            dedupeKey: `series:${seriesId}:booked:${input.teacher_id}`,
+            title: 'Chuỗi buổi học hàng tuần mới',
+            body: `Bạn có chuỗi ${lessons.length} buổi học hàng tuần mới vừa được đặt.`,
+            now,
+          });
+        }
+        if (actor.id !== enrollment.student_id) {
+          await deliverNotification(tx, {
+            userId: enrollment.student_id,
+            lessonId: lessons[0]?.id ?? null,
+            dedupeKey: `series:${seriesId}:booked:${enrollment.student_id}`,
+            title: 'Chuỗi buổi học hàng tuần mới',
+            body: `Chuỗi ${lessons.length} buổi học hàng tuần mới vừa được đặt cho lịch học của bạn.`,
+            now,
+          });
+        }
         await appendAudit(tx, actor, 'lesson_series.booked', 'booking_series', seriesId, {
           version: 1,
         });

@@ -96,6 +96,7 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
   const activeSession = sessionSnapshot?.id === selectedSessionId ? sessionSnapshot : undefined;
   const [sessionLoadError, setSessionLoadError] = useState('');
   const [sessionRevision, setSessionRevision] = useState(0);
+  const [deckRevision, setDeckRevision] = useState(0);
 
   const [skill, setSkill] = useState<PracticeSkill>(() => parseSkillParam(initialSkillParam));
   const [mode, setMode] = useState<PracticeMode>(() =>
@@ -184,13 +185,17 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
     }
   }, [initialSessionId]);
 
-  const recommendations = useLoad(`ai-practice:${enrollment.id}`, async (signal) => {
-    const recs = await request<RecommendationsResponse>(
-      '/ai-practice/recommendations?enrollment_id=' + encodeURIComponent(enrollment.id),
-      { signal },
-    );
-    return { recs };
-  });
+  const recommendations = useLoad(
+    `ai-practice:${enrollment.id}`,
+    async (signal) => {
+      const recs = await request<RecommendationsResponse>(
+        '/ai-practice/recommendations?enrollment_id=' + encodeURIComponent(enrollment.id),
+        { signal },
+      );
+      return { recs };
+    },
+    { retainOnReload: true },
+  );
   const { result } = recommendations;
   const historyPath = listPath('/ai-practice/sessions', {
     enrollment_id: enrollment.id,
@@ -275,7 +280,10 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
         setSessionLoadError('');
         retryDelay = 500;
         if (isSessionPending(retained)) timer = window.setTimeout(readSession, 500);
-        else if (wasPending) reloadOverview();
+        else if (wasPending) {
+          reloadOverview();
+          setDeckRevision((revision) => revision + 1);
+        }
       } catch (caught) {
         if (controller.signal.aborted || selectedSessionRef.current !== selectedSessionId) return;
         setSessionLoadError(errorMessage(caught));
@@ -304,9 +312,12 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
 
   function handleSessionUpdated(nextSession: PracticeSession) {
     if (selectedSessionRef.current !== nextSession.id) return;
-    if (isSessionPending(retainSnapshot(nextSession)))
+    if (isSessionPending(retainSnapshot(nextSession))) {
       setSessionRevision((revision) => revision + 1);
-    else reload();
+    } else {
+      reload();
+      setDeckRevision((revision) => revision + 1);
+    }
   }
 
   function toggleConsent(nextAllowed: boolean, currentVersion: number) {
@@ -873,7 +884,10 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
             )}
           </section>
 
-          <PracticeReviewDeck enrollmentId={enrollment.id} />
+          <PracticeReviewDeck
+            key={`${enrollment.id}:${deckRevision}`}
+            enrollmentId={enrollment.id}
+          />
 
           <section
             className="panel practice-jump-target"

@@ -868,7 +868,7 @@ test('progress, history and related dialogs remain readable and keyboard accessi
       await page.setViewportSize({ width, height: 1024 });
       await page.goto('/admin/tien-bo?ho-so=' + fixture.enrollmentId);
       await expect(
-        page.getByText('Nguyễn Hà · Tiếng Anh trong công việc', { exact: true }),
+        page.locator('p', { hasText: /^Nguyễn Hà · Tiếng Anh trong công việc$/ }),
       ).toBeVisible();
       await expect(page.getByText('Tăng 15 điểm', { exact: true })).toBeVisible();
       await expect(

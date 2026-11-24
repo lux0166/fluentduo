@@ -479,7 +479,7 @@ test('lesson details, notes, meeting and completion forms reflow and keep keyboa
       expect(box.y).toBeGreaterThanOrEqual(header.y + header.height);
       expect(box.y + box.height).toBeLessThanOrEqual(dock.y > height / 2 ? dock.y : height);
       if (width === 320) await page.screenshot({ path: resolve(output, 'note-editor-320.png') });
-      await page.getByRole('button', { name: 'Về nhận xét', exact: true }).click();
+      await page.getByRole('button', { name: 'Hủy', exact: true }).click();
       await expect(page.getByRole('button', { name: 'Viết nhận xét', exact: true })).toBeFocused();
     }
     await setClock(Date.parse(ends()) + 1000);

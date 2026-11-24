@@ -7,7 +7,7 @@ import { isAdmin, requireRole } from '../../shared/authorization/actor';
 import { AppError } from '../../shared/errors/app-error';
 import { Idempotency } from '../../shared/idempotency/idempotency';
 import { enrollmentFor } from '../academics/academics.public';
-import { creditBalance } from './billing.public';
+import { creditBalance, detailedCreditBalance } from './billing.public';
 import { BillingRepository, PAYMENT_COLUMNS } from './billing.repository';
 import type { Payment } from './billing.repository';
 import type { paymentAction, paymentInput, paymentQuery } from './billing.dto';
@@ -114,9 +114,12 @@ export class BillingService {
           [enrollmentId, c?.created_at ?? null, c?.id ?? null, input.limit + 1],
         )
       ).rows;
+      const totals = await creditBalance(tx, enrollmentId);
+      const detailed_totals = await detailedCreditBalance(tx, enrollmentId);
       return {
         ...this.pages.page(rows, input.limit, scope),
-        totals: await creditBalance(tx, enrollmentId),
+        totals,
+        detailed_totals,
       };
     });
   }

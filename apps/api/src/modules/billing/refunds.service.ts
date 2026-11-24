@@ -10,6 +10,10 @@ import { AppError, checkVersion, required } from '../../shared/errors/app-error'
 import { Idempotency } from '../../shared/idempotency/idempotency';
 import { enrollmentFor } from '../academics/academics.public';
 import { appendAudit } from '../audit/audit.public';
+import {
+  deliverAdminNotification,
+  deliverNotification,
+} from '../notifications/notifications.public';
 import type {
   creditLotsOutput,
   refundActionInput,
@@ -177,6 +181,14 @@ export class RefundsService {
           reason: input.reason,
           version: created.version,
         });
+        if (!isAdmin(actor)) {
+          await deliverAdminNotification(tx, {
+            dedupePrefix: `refund:${created.id}:requested`,
+            title: 'Yêu cầu hoàn buổi mới',
+            body: 'Học viên vừa gửi yêu cầu hoàn buổi học. Hãy kiểm tra và xử lý trong mục Hoàn tiền.',
+            now,
+          });
+        }
         const balance = await detailedCreditBalance(tx, enrollment.id);
         return {
           status: 201,
@@ -277,7 +289,7 @@ export class RefundsService {
       input,
       async (tx) => {
         const enrollmentId = await this.repo.findEnrollmentId(tx, refundId);
-        await enrollmentFor(tx, actor, enrollmentId, 'billing', true);
+        const enrollment = await enrollmentFor(tx, actor, enrollmentId, 'billing', true);
         const refund = required(await this.repo.findById(tx, refundId, true));
         checkVersion(refund.version, input.version);
         if (!['pending', 'reconciliation_required'].includes(refund.status)) {
@@ -291,6 +303,13 @@ export class RefundsService {
           status: updated.status,
           reason: input.reason,
           version: updated.version,
+        });
+        await deliverNotification(tx, {
+          userId: enrollment.student_id,
+          dedupeKey: `refund:${refund.id}:approved:${enrollment.student_id}`,
+          title: 'Yêu cầu hoàn buổi đã được duyệt',
+          body: 'Yêu cầu hoàn buổi học của bạn đã được phê duyệt và đang chờ chuyển khoản.',
+          now,
         });
         const balance = await detailedCreditBalance(tx, enrollmentId);
         return {
@@ -345,7 +364,7 @@ export class RefundsService {
       input,
       async (tx) => {
         const enrollmentId = await this.repo.findEnrollmentId(tx, refundId);
-        await enrollmentFor(tx, actor, enrollmentId, 'billing', true);
+        const enrollment = await enrollmentFor(tx, actor, enrollmentId, 'billing', true);
         const refund = required(await this.repo.findById(tx, refundId, true));
         checkVersion(refund.version, input.version);
         if (!['pending', 'approved', 'reconciliation_required'].includes(refund.status)) {
@@ -359,6 +378,13 @@ export class RefundsService {
           status: updated.status,
           reason: input.reason,
           version: updated.version,
+        });
+        await deliverNotification(tx, {
+          userId: enrollment.student_id,
+          dedupeKey: `refund:${refund.id}:rejected:${enrollment.student_id}`,
+          title: 'Yêu cầu hoàn buổi bị từ chối',
+          body: 'Yêu cầu hoàn buổi học của bạn không được phê duyệt. Số buổi đã được trả lại vào tài khoản.',
+          now,
         });
         const balance = await detailedCreditBalance(tx, enrollmentId);
         return {
@@ -384,7 +410,7 @@ export class RefundsService {
       input,
       async (tx) => {
         const enrollmentId = await this.repo.findEnrollmentId(tx, refundId);
-        await enrollmentFor(tx, actor, enrollmentId, 'billing', true);
+        const enrollment = await enrollmentFor(tx, actor, enrollmentId, 'billing', true);
         const refund = required(await this.repo.findById(tx, refundId, true));
         checkVersion(refund.version, input.version);
         if (!['approved', 'reconciliation_required'].includes(refund.status)) {
@@ -405,6 +431,13 @@ export class RefundsService {
           status: updated.status,
           reason: input.reason,
           version: updated.version,
+        });
+        await deliverNotification(tx, {
+          userId: enrollment.student_id,
+          dedupeKey: `refund:${refund.id}:paid:${enrollment.student_id}`,
+          title: 'Đã hoàn tiền thành công',
+          body: 'Khoản hoàn tiền cho yêu cầu hoàn buổi học của bạn đã được thanh toán.',
+          now,
         });
         const balance = await detailedCreditBalance(tx, enrollmentId);
         return {
