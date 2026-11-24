@@ -1,7 +1,15 @@
 import { useSearchParams } from 'react-router';
 import { useState } from 'react';
 import type { ReactNode } from 'react';
-import { ApiError, collectPages, listPath, request, useLoad } from './api';
+import {
+  ApiError,
+  collectPages,
+  listPath,
+  mapConcurrent,
+  readStudentProfile,
+  request,
+  useLoad,
+} from './api';
 import type { Enrollment, Output } from './api';
 import { useCursorHistory } from './cursor-history';
 import { Empty, Field, Heading, LoadState } from './ui';
@@ -88,6 +96,32 @@ export function EnrollmentArea({
   const current = row ? withLatest(row) : undefined;
   const items = page?.items.map(withLatest) ?? [];
   if (current && !items.some((item) => item.id === current.id)) items.unshift(current);
+  const teacherStudentIds =
+    teacher && items.length > 1
+      ? [
+          ...new Set(
+            items.filter((item) => !item.student_display_name).map((item) => item.student_id),
+          ),
+        ].sort()
+      : [];
+  const teacherStudents = useLoad(
+    teacherStudentIds.length ? scope + ':students:' + teacherStudentIds.join(',') : '',
+    async (signal) => {
+      if (!teacherStudentIds.length) return new Map<string, string>();
+      const entries = await mapConcurrent(teacherStudentIds, 4, async (id) => {
+        try {
+          const profile = await readStudentProfile(id, signal);
+          return [id, profile.display_name] as const;
+        } catch {
+          return [id, ''] as const;
+        }
+      });
+      return new Map(entries.filter(([, name]) => Boolean(name)));
+    },
+    { retainOnReload: true },
+  );
+  const teacherStudentNames =
+    teacherStudents.result.state === 'ready' ? teacherStudents.result.data : undefined;
 
   function browse(nextQuery: string, nextCursor: string) {
     const next = new URLSearchParams(params);
@@ -156,7 +190,10 @@ export function EnrollmentArea({
                           .filter(Boolean)
                           .join(' · ')
                       : teacher
-                        ? [item.student_display_name, item.course_title_snapshot]
+                        ? [
+                            teacherStudentNames?.get(item.student_id) ?? item.student_display_name,
+                            item.course_title_snapshot,
+                          ]
                             .filter(Boolean)
                             .join(' · ') + statusSuffix
                         : item.course_title_snapshot}
