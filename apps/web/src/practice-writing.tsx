@@ -86,6 +86,10 @@ export function PracticeWritingWorkspace({
   );
   const [essayText, setEssayText] = useState<string>(() => getLatestWritingEssay(attempts));
   const [localNotice, setLocalNotice] = useState('');
+  const [pendingSubmittedAttempt, setPendingSubmittedAttempt] = useState<{
+    id: string;
+    attemptNumber: number;
+  } | null>(null);
 
   const submitAction = useAction();
   const completeAction = useAction();
@@ -93,6 +97,7 @@ export function PracticeWritingWorkspace({
   useEffect(() => {
     setEssayText(getLatestWritingEssay(attempts));
     setLocalNotice('');
+    setPendingSubmittedAttempt(null);
     setViewedAttemptNum(latestAttempt?.attempt_number ?? null);
   }, [session.id]);
 
@@ -101,6 +106,20 @@ export function PracticeWritingWorkspace({
       setViewedAttemptNum(latestAttempt.attempt_number);
     }
   }, [latestAttempt?.id]);
+
+  useEffect(() => {
+    if (!pendingSubmittedAttempt) return;
+    const tracked = attempts.find((att) => att.id === pendingSubmittedAttempt.id);
+    if (!tracked) return;
+    if (tracked.status === 'succeeded') {
+      setLocalNotice(`Đã nhận phản hồi cho lượt ${pendingSubmittedAttempt.attemptNumber}/3.`);
+      setPendingSubmittedAttempt(null);
+    } else if (tracked.status === 'failed') {
+      setViewedAttemptNum(pendingSubmittedAttempt.attemptNumber);
+      setLocalNotice('');
+      setPendingSubmittedAttempt(null);
+    }
+  }, [pendingSubmittedAttempt, attempts]);
 
   if (!prompt) {
     return (
@@ -144,6 +163,7 @@ export function PracticeWritingWorkspace({
     const trimmed = essayText.trim();
     if (!trimmed || !canSubmitAttempt) return;
     setLocalNotice('');
+    setPendingSubmittedAttempt(null);
     void submitAction.run(
       async () => {
         const res = await submitAction.send<AttemptSubmitResponse>(
@@ -156,11 +176,18 @@ export function PracticeWritingWorkspace({
         );
         onSessionUpdated(res.session);
         setViewedAttemptNum(res.attempt.attempt_number);
-        setLocalNotice(
-          res.attempt.status === 'queued' || res.attempt.status === 'running'
-            ? `Đã gửi bài viết lượt ${res.attempt.attempt_number}/3. Hệ thống đang chấm theo rubric…`
-            : `Đã nhận phản hồi cho lượt ${res.attempt.attempt_number}/3.`,
-        );
+        if (res.attempt.status === 'queued' || res.attempt.status === 'running') {
+          setPendingSubmittedAttempt({
+            id: res.attempt.id,
+            attemptNumber: res.attempt.attempt_number,
+          });
+        } else if (res.attempt.status === 'succeeded') {
+          setPendingSubmittedAttempt(null);
+          setLocalNotice(`Đã nhận phản hồi cho lượt ${res.attempt.attempt_number}/3.`);
+        } else {
+          setPendingSubmittedAttempt(null);
+          setLocalNotice('');
+        }
       },
       (caught) => errorMessage(caught),
     );
@@ -169,6 +196,7 @@ export function PracticeWritingWorkspace({
   function handleComplete() {
     if (!canComplete) return;
     setLocalNotice('');
+    setPendingSubmittedAttempt(null);
     void completeAction.run(
       async () => {
         const updated = await completeAction.send<PracticeSession>(
@@ -234,8 +262,14 @@ export function PracticeWritingWorkspace({
       {viewedAttempt?.status === 'failed' && (
         <Notice error>
           Lần chấm bài thứ {viewedAttempt.attempt_number} không thành công
-          {viewedAttempt.error_code ? ` (${viewedAttempt.error_code})` : ''}. Bạn có thể thử nộp
-          lại.
+          {viewedAttempt.error_code ? ` (${viewedAttempt.error_code})` : ''}.{' '}
+          {canSubmitAttempt
+            ? 'Bạn có thể thử nộp lại.'
+            : hasPendingAttempt
+              ? 'Hệ thống đang xử lý lượt nộp khác.'
+              : attempts.length >= 3
+                ? 'Bạn đã dùng hết 3 lượt nộp trong phiên này. Hãy tạo phiên luyện mới để tiếp tục.'
+                : 'Phiên luyện Viết không còn nhận thêm lượt nộp. Hãy tạo phiên luyện mới nếu bạn muốn thử lại.'}
         </Notice>
       )}
 

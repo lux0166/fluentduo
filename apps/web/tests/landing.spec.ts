@@ -130,6 +130,7 @@ test('landing controls remain usable at all requested widths', async ({ page }) 
 test('keyboard and reduced motion preserve content and feedback', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce', contrast: 'more' });
   await page.goto('/');
+  await expect(page.locator('#landing-main')).toBeVisible();
   await page.keyboard.press('Tab');
   await expect(page.getByRole('link', { name: 'Đến nội dung chính' })).toBeFocused();
   await page.keyboard.press('Enter');

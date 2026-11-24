@@ -1663,8 +1663,34 @@ export function buildFixturePracticePrompt(
   };
 }
 
+const PROGRESSIVE_FROM_BARE_VERB: Record<string, string> = {
+  discuss: 'discussing',
+  talk: 'talking',
+  work: 'working',
+  meet: 'meeting',
+  plan: 'planning',
+  write: 'writing',
+  prepare: 'preparing',
+  review: 'reviewing',
+  share: 'sharing',
+};
+
+const APPROXIMATE_QUANTITY_PREFIX =
+  /^\s+(?:\d+(?:[.,/]\d+)*(?:[-–]\d+(?:[.,/]\d+)*)?%?(?=$|[\s,.;:!?)\]])|(?:a|an)\s+(?:dozen|score|hundred|thousand|million|billion|half|third|quarter|few|couple)\b|(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million|billion|half|dozen|dozens)\b)/i;
+
+const RETURN_BACK_ADVERB_FOLLOWUP =
+  /^(?:$|[.,;:!?)]|\s+(?:to|from|into|in|at|on|by|for|with|before|after|again|soon|later|early|late|home|here|there|immediately|quickly|safely|tomorrow|yesterday|today|tonight|next|last|every|when|while|because|and|but|so|or|the|a|an|this|that|these|those|my|your|his|her|its|our|their|it|them|me|us|him|all|both|some|any)\b)/i;
+
 function buildConcreteWritingErrors(normalizedEssay: string): WritingFeedbackPayload['errors'] {
   const errors: WritingFeedbackPayload['errors'] = [];
+  const seenQuotes = new Set<string>();
+  const pushError = (item: WritingFeedbackPayload['errors'][number]) => {
+    if (errors.length >= 3 || seenQuotes.has(item.quote) || !normalizedEssay.includes(item.quote)) {
+      return;
+    }
+    seenQuotes.add(item.quote);
+    errors.push(item);
+  };
   const sentences = normalizedEssay
     .split(/(?<=[.!?])\s+/)
     .map((s) => s.trim())
@@ -1679,7 +1705,7 @@ function buildConcreteWritingErrors(normalizedEssay: string): WritingFeedbackPay
           ? sentence.slice(Math.max(0, idx), Math.min(sentence.length, idx + 20)).trim()
           : sentence;
       if (quote.length >= 3 && normalizedEssay.includes(quote)) {
-        errors.push({
+        pushError({
           category: 'grammar',
           quote,
           correction: quote.replace(/\bi\b/g, 'I'),
@@ -1688,6 +1714,58 @@ function buildConcreteWritingErrors(normalizedEssay: string): WritingFeedbackPay
         continue;
       }
     }
+    const pluralWas = sentence.match(
+      /\b(we|you|they)\s+was(?:\s+(discuss|talk|work|meet|plan|write|prepare|review|share))?\b/i,
+    );
+    if (pluralWas) {
+      const pronoun = pluralWas[1] ?? 'we';
+      const bareVerb = pluralWas[2]?.toLowerCase();
+      const progressive = bareVerb ? PROGRESSIVE_FROM_BARE_VERB[bareVerb] : undefined;
+      pushError({
+        category: 'grammar',
+        quote: pluralWas[0],
+        correction: progressive ? `${pronoun} were ${progressive}` : `${pronoun} were`,
+        explanation: progressive
+          ? `Chủ ngữ số nhiều "${pronoun}" đi với "were" (không dùng "was") và động từ sau "be" chia dạng "${progressive}" hoặc dùng thì quá khứ đơn.`
+          : `Chủ ngữ số nhiều "${pronoun}" luôn đi với "were", không dùng "was".`,
+      });
+    }
+    for (const singularWere of sentence.matchAll(/\b(he|she|it)\s+were\b/gi)) {
+      const clauseBeforeMatch =
+        sentence
+          .slice(0, singularWere.index ?? 0)
+          .split(/[,;:—–]/)
+          .pop() ?? '';
+      if (/\b(?:if|wish(?:es|ed)?|as\s+if|as\s+though)\b/i.test(clauseBeforeMatch)) continue;
+      const pronoun = singularWere[1] ?? 'he';
+      pushError({
+        category: 'grammar',
+        quote: singularWere[0],
+        correction: `${pronoun} was`,
+        explanation: `Trong câu trần thuật thông thường, chủ ngữ số ít "${pronoun}" đi với "was", không dùng "were".`,
+      });
+    }
+    for (const discussAbout of sentence.matchAll(/\b(discuss(?:ed|ing|es)?)\s+about\b/gi)) {
+      const trailing = sentence.slice((discussAbout.index ?? 0) + discussAbout[0].length);
+      if (APPROXIMATE_QUANTITY_PREFIX.test(trailing)) continue;
+      pushError({
+        category: 'grammar',
+        quote: discussAbout[0],
+        correction: discussAbout[1] ?? 'discuss',
+        explanation:
+          'Động từ "discuss" là ngoại động từ, theo sau trực tiếp bởi tân ngữ và không đi kèm giới từ "about".',
+      });
+    }
+    for (const returnBack of sentence.matchAll(/\b(return(?:ed|ing|s)?)\s+back\b/gi)) {
+      const trailing = sentence.slice((returnBack.index ?? 0) + returnBack[0].length);
+      if (!RETURN_BACK_ADVERB_FOLLOWUP.test(trailing)) continue;
+      pushError({
+        category: 'grammar',
+        quote: returnBack[0],
+        correction: returnBack[1] ?? 'return',
+        explanation: 'Động từ "return" đã mang nghĩa "quay lại / trả lại", không cần thêm "back".',
+      });
+    }
     const wordCount = sentence.split(/\s+/).filter(Boolean).length;
     if (
       wordCount <= 6 &&
@@ -1695,7 +1773,7 @@ function buildConcreteWritingErrors(normalizedEssay: string): WritingFeedbackPay
       !isEmailSalutationOrSignoff(sentence) &&
       errors.length === 0
     ) {
-      errors.push({
+      pushError({
         category: 'coherence',
         quote: sentence,
         correction: `${sentence.replace(/[.!?]+$/, '')}, because this helps readers follow the main reason clearly.`,

@@ -252,16 +252,67 @@ export async function verifyRun(run: Manifest) {
     );
   return env;
 }
-export async function secureGet(origin: string, path: string, ca: Buffer) {
+export const READINESS_TIMEOUT_MS = 60_000;
+const READINESS_PROBE_TIMEOUT_MS = 3_000;
+const READINESS_RETRY_DELAY_MS = 200;
+
+export async function waitUntilReady(
+  probe: (timeoutMs: number) => Promise<boolean>,
+  shouldAbort: () => boolean,
+  options: {
+    timeoutMs?: number;
+    probeTimeoutMs?: number;
+    retryDelayMs?: number;
+    now?: () => number;
+    sleep?: (ms: number) => Promise<void>;
+  } = {},
+): Promise<boolean> {
+  const timeoutMs = Math.max(1, options.timeoutMs ?? READINESS_TIMEOUT_MS);
+  const probeTimeoutMs = Math.max(1, options.probeTimeoutMs ?? READINESS_PROBE_TIMEOUT_MS);
+  const retryDelayMs = Math.max(1, options.retryDelayMs ?? READINESS_RETRY_DELAY_MS);
+  const now = options.now ?? Date.now;
+  const sleep = options.sleep ?? ((ms: number) => delay(ms));
+  const deadline = now() + timeoutMs;
+
+  for (let remaining = deadline - now(); remaining > 0; remaining = deadline - now()) {
+    if (shouldAbort()) {
+      throw new DemoFailure('A run service stopped before readiness. Inspect api.log/caddy.log.');
+    }
+
+    const ready = await probe(Math.min(probeTimeoutMs, remaining)).catch(() => false);
+    if (ready) return true;
+
+    if (shouldAbort()) {
+      throw new DemoFailure('A run service stopped before readiness. Inspect api.log/caddy.log.');
+    }
+    const remainingAfterProbe = deadline - now();
+    if (remainingAfterProbe <= 0) return false;
+
+    await sleep(Math.min(retryDelayMs, remainingAfterProbe));
+  }
+  return false;
+}
+
+export async function secureGet(
+  origin: string,
+  path: string,
+  ca: Buffer,
+  timeoutMs = READINESS_PROBE_TIMEOUT_MS,
+) {
+  const effectiveTimeout = Math.max(1, Math.trunc(timeoutMs));
   return new Promise<{ status: number; body: string }>((resolve, reject) => {
-    const req = request(new URL(path, origin), { ca, timeout: 3000 }, (res) => {
-      let body = '';
-      res.setEncoding('utf8');
-      res.on('data', (chunk) => {
-        body += String(chunk);
-      });
-      res.on('end', () => resolve({ status: res.statusCode ?? 0, body }));
-    });
+    const req = request(
+      new URL(path, origin),
+      { ca, timeout: effectiveTimeout, signal: AbortSignal.timeout(effectiveTimeout) },
+      (res) => {
+        let body = '';
+        res.setEncoding('utf8');
+        res.on('data', (chunk) => {
+          body += String(chunk);
+        });
+        res.on('end', () => resolve({ status: res.statusCode ?? 0, body }));
+      },
+    );
     req.once('timeout', () => req.destroy(new Error('timeout')));
     req.once('error', reject);
     req.end();
@@ -342,20 +393,15 @@ export async function startRun(run: Manifest, extraEnv: NodeJS.ProcessEnv = {}) 
       ),
     );
     const caFile = resolve(directory, 'caddy/pki/authorities/local/root.crt');
-    let ready = false;
-    for (let attempt = 0; attempt < 150; attempt++) {
-      if (
-        closing ||
-        children.some((item) => item.child.exitCode !== null || item.child.signalCode !== null)
-      )
-        throw new DemoFailure('A run service stopped before readiness. Inspect api.log/caddy.log.');
-      ready = await readFile(caFile)
-        .then((ca) => secureGet(run.origin, '/health/ready', ca))
-        .then((result) => result.status === 200)
-        .catch(() => false);
-      if (ready) break;
-      await delay(200);
-    }
+    const ready = await waitUntilReady(
+      (timeoutMs) =>
+        readFile(caFile)
+          .then((ca) => secureGet(run.origin, '/health/ready', ca, timeoutMs))
+          .then((result) => result.status === 200),
+      () =>
+        Boolean(closing) ||
+        children.some((item) => item.child.exitCode !== null || item.child.signalCode !== null),
+    );
     if (!ready)
       throw new DemoFailure('Local HTTPS readiness timed out. The owned services were stopped.');
     const ca = await readFile(caFile),

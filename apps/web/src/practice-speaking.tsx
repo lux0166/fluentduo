@@ -173,6 +173,10 @@ export function PracticeSpeakingWorkspace({
     'typed_fallback',
   );
   const [localNotice, setLocalNotice] = useState('');
+  const [pendingSubmittedAttempt, setPendingSubmittedAttempt] = useState<{
+    id: string;
+    attemptNumber: number;
+  } | null>(null);
   const [timerMode, setTimerMode] = useState<'idle' | 'prep' | 'speaking'>('idle');
   const [remainingSeconds, setRemainingSeconds] = useState<number>(0);
   const [isCapturing, setIsCapturing] = useState(false);
@@ -236,6 +240,7 @@ export function PracticeSpeakingWorkspace({
     setTranscriptText(getLatestSpeakingTranscript(attempts));
     setInputModality('typed_fallback');
     setLocalNotice('');
+    setPendingSubmittedAttempt(null);
     setTimerMode('idle');
     setRemainingSeconds(0);
     setIsCapturing(false);
@@ -269,6 +274,20 @@ export function PracticeSpeakingWorkspace({
       setViewedAttemptNum(latestAttempt.attempt_number);
     }
   }, [latestAttempt?.id]);
+
+  useEffect(() => {
+    if (!pendingSubmittedAttempt) return;
+    const tracked = attempts.find((att) => att.id === pendingSubmittedAttempt.id);
+    if (!tracked) return;
+    if (tracked.status === 'succeeded') {
+      setLocalNotice(`Đã nhận phản hồi bài nói lượt ${pendingSubmittedAttempt.attemptNumber}/3.`);
+      setPendingSubmittedAttempt(null);
+    } else if (tracked.status === 'failed') {
+      setViewedAttemptNum(pendingSubmittedAttempt.attemptNumber);
+      setLocalNotice('');
+      setPendingSubmittedAttempt(null);
+    }
+  }, [pendingSubmittedAttempt, attempts]);
 
   useEffect(() => {
     if (timerMode === 'idle' || remainingSeconds <= 0) {
@@ -563,6 +582,7 @@ export function PracticeSpeakingWorkspace({
     if (!canSubmitWithAudio && !trimmed) return;
     stopSpeechCapture(false);
     setLocalNotice('');
+    setPendingSubmittedAttempt(null);
     void submitAction.run(
       async () => {
         const submitSessGen = sessionGenRef.current;
@@ -630,12 +650,18 @@ export function PracticeSpeakingWorkspace({
         }
         onSessionUpdated(res.session);
         setViewedAttemptNum(res.attempt.attempt_number);
-        const criteriaText = canSubmitWithAudio ? '4/4 tiêu chí (gồm Phát âm)' : '3/4 tiêu chí';
-        setLocalNotice(
-          res.attempt.status === 'queued' || res.attempt.status === 'running'
-            ? `Đã gửi bài nói lượt ${res.attempt.attempt_number}/3. Hệ thống đang chấm ${criteriaText}…`
-            : `Đã nhận phản hồi bài nói lượt ${res.attempt.attempt_number}/3.`,
-        );
+        if (res.attempt.status === 'queued' || res.attempt.status === 'running') {
+          setPendingSubmittedAttempt({
+            id: res.attempt.id,
+            attemptNumber: res.attempt.attempt_number,
+          });
+        } else if (res.attempt.status === 'succeeded') {
+          setPendingSubmittedAttempt(null);
+          setLocalNotice(`Đã nhận phản hồi bài nói lượt ${res.attempt.attempt_number}/3.`);
+        } else {
+          setPendingSubmittedAttempt(null);
+          setLocalNotice('');
+        }
       },
       (caught) => errorMessage(caught),
     );
@@ -645,6 +671,7 @@ export function PracticeSpeakingWorkspace({
     if (!canComplete || waitingForCapture) return;
     stopSpeechCapture(false);
     setLocalNotice('');
+    setPendingSubmittedAttempt(null);
     void completeAction.run(
       async () => {
         const updated = await completeAction.send<PracticeSession>(
@@ -878,6 +905,19 @@ export function PracticeSpeakingWorkspace({
         <Notice>
           AI đang phân tích nội dung bài nói theo các tiêu chí rubric. Kết quả sẽ hiển thị ngay khi
           hoàn tất.
+        </Notice>
+      )}
+      {viewedAttempt?.status === 'failed' && (
+        <Notice error>
+          Lần chấm bài nói thứ {viewedAttempt.attempt_number} không thành công
+          {viewedAttempt.error_code ? ` (${viewedAttempt.error_code})` : ''}.{' '}
+          {canSubmitAttempt
+            ? 'Bạn có thể thử nộp lại.'
+            : hasPendingAttempt
+              ? 'Hệ thống đang xử lý lượt nộp khác.'
+              : attempts.length >= 3
+                ? 'Bạn đã dùng hết 3 lượt nộp trong phiên này. Hãy tạo phiên luyện mới để tiếp tục.'
+                : 'Phiên luyện Nói không còn nhận thêm lượt nộp. Hãy tạo phiên luyện mới nếu bạn muốn thử lại.'}
         </Notice>
       )}
 

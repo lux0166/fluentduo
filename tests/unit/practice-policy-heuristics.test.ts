@@ -144,3 +144,168 @@ test('writing feedback on a clean single-sentence essay does not emit an "In add
   );
   assert.ok(result.errors.length >= 1);
 });
+
+test('writing feedback catches subject-verb mismatches and redundant prepositions before fallback', () => {
+  const result = buildFixtureWritingAttemptFeedback({
+    essayText:
+      'Yesterday I go to office and meet many client. We was discuss about new project schedule.',
+    writingTaskType: 'general_writing',
+    rubric: GENERAL_RUBRIC,
+    criteria: WRITING_CRITERIA,
+    previousScore: null,
+    usage: { input_tokens: 45, output_tokens: 70, latency_ms: 1 },
+  });
+
+  assert.ok(
+    !result.errors.some((err) => err.correction.startsWith('In addition,')),
+    `Did not expect "In addition," fallback on ungrammatical sentence: ${JSON.stringify(result.errors)}`,
+  );
+  assert.ok(
+    result.errors.some(
+      (err) =>
+        err.category === 'grammar' &&
+        err.quote === 'We was discuss' &&
+        err.correction === 'We were discussing',
+    ),
+    `Expected "We was discuss" -> "We were discussing", got: ${JSON.stringify(result.errors)}`,
+  );
+  assert.ok(
+    result.errors.some(
+      (err) =>
+        err.category === 'grammar' && err.quote === 'discuss about' && err.correction === 'discuss',
+    ),
+    `Expected "discuss about" -> "discuss", got: ${JSON.stringify(result.errors)}`,
+  );
+});
+
+test('writing feedback handles he/she/it were outside subjunctive clauses and return back', () => {
+  const indicative = buildFixtureWritingAttemptFeedback({
+    essayText:
+      'He were late to the kickoff meeting. Please return back to the main office before noon.',
+    writingTaskType: 'general_writing',
+    rubric: GENERAL_RUBRIC,
+    criteria: WRITING_CRITERIA,
+    previousScore: null,
+    usage: { input_tokens: 40, output_tokens: 60, latency_ms: 1 },
+  });
+  assert.ok(
+    indicative.errors.some(
+      (err) => err.category === 'grammar' && err.quote === 'He were' && err.correction === 'He was',
+    ),
+  );
+  assert.ok(
+    indicative.errors.some(
+      (err) =>
+        err.category === 'grammar' && err.quote === 'return back' && err.correction === 'return',
+    ),
+  );
+
+  const subjunctive = buildFixtureWritingAttemptFeedback({
+    essayText: 'If he were available next Monday, we would finalize the roadmap earlier.',
+    writingTaskType: 'general_writing',
+    rubric: GENERAL_RUBRIC,
+    criteria: WRITING_CRITERIA,
+    previousScore: null,
+    usage: { input_tokens: 35, output_tokens: 55, latency_ms: 1 },
+  });
+  assert.ok(
+    !subjunctive.errors.some((err) => err.correction === 'he was' || err.quote === 'he were'),
+    `Did not expect subjunctive clause to be flagged as indicative error: ${JSON.stringify(subjunctive.errors)}`,
+  );
+
+  const mixedClause = buildFixtureWritingAttemptFeedback({
+    essayText: 'If it rains tomorrow, he were planning to work from home instead of commuting.',
+    writingTaskType: 'general_writing',
+    rubric: GENERAL_RUBRIC,
+    criteria: WRITING_CRITERIA,
+    previousScore: null,
+    usage: { input_tokens: 40, output_tokens: 60, latency_ms: 1 },
+  });
+  assert.ok(
+    mixedClause.errors.some(
+      (err) => err.category === 'grammar' && err.quote === 'he were' && err.correction === 'he was',
+    ),
+    `Expected main-clause "he were" to be flagged despite earlier "If" clause: ${JSON.stringify(mixedClause.errors)}`,
+  );
+
+  const approximateQuantity = buildFixtureWritingAttemptFeedback({
+    essayText:
+      'We discussed about ten proposals and reviewed about 12 budgets during the planning meeting.',
+    writingTaskType: 'general_writing',
+    rubric: GENERAL_RUBRIC,
+    criteria: WRITING_CRITERIA,
+    previousScore: null,
+    usage: { input_tokens: 40, output_tokens: 60, latency_ms: 1 },
+  });
+  assert.ok(
+    !approximateQuantity.errors.some(
+      (err) => err.category === 'grammar' && /discuss(?:ed|ing|es)? about/i.test(err.quote),
+    ),
+    `Did not expect approximate quantity "discussed about ten" to be flagged as grammar error: ${JSON.stringify(approximateQuantity.errors)}`,
+  );
+
+  const nonQuantityAlphanumeric = buildFixtureWritingAttemptFeedback({
+    essayText: 'We discussed about 3D printing during the planning meeting.',
+    writingTaskType: 'general_writing',
+    rubric: GENERAL_RUBRIC,
+    criteria: WRITING_CRITERIA,
+    previousScore: null,
+    usage: { input_tokens: 35, output_tokens: 55, latency_ms: 1 },
+  });
+  assert.ok(
+    nonQuantityAlphanumeric.errors.some(
+      (err) =>
+        err.category === 'grammar' &&
+        err.quote === 'discussed about' &&
+        err.correction === 'discussed',
+    ),
+    `Expected "discussed about 3D printing" to be flagged: ${JSON.stringify(nonQuantityAlphanumeric.errors)}`,
+  );
+
+  const adjectivalBackIssues = buildFixtureWritingAttemptFeedback({
+    essayText: 'Please return back issues of the journal to the library after reading.',
+    writingTaskType: 'general_writing',
+    rubric: GENERAL_RUBRIC,
+    criteria: WRITING_CRITERIA,
+    previousScore: null,
+    usage: { input_tokens: 40, output_tokens: 60, latency_ms: 1 },
+  });
+  assert.ok(
+    !adjectivalBackIssues.errors.some(
+      (err) => err.category === 'grammar' && /return back/i.test(err.quote),
+    ),
+    `Did not expect adjectival "return back issues" to be flagged: ${JSON.stringify(adjectivalBackIssues.errors)}`,
+  );
+
+  const redundantBackHome = buildFixtureWritingAttemptFeedback({
+    essayText: 'We should return back home before dark.',
+    writingTaskType: 'general_writing',
+    rubric: GENERAL_RUBRIC,
+    criteria: WRITING_CRITERIA,
+    previousScore: null,
+    usage: { input_tokens: 30, output_tokens: 50, latency_ms: 1 },
+  });
+  assert.ok(
+    redundantBackHome.errors.some(
+      (err) =>
+        err.category === 'grammar' && err.quote === 'return back' && err.correction === 'return',
+    ),
+    `Expected redundant "return back home" to be flagged: ${JSON.stringify(redundantBackHome.errors)}`,
+  );
+
+  const transitiveReturnBack = buildFixtureWritingAttemptFeedback({
+    essayText: 'Please return back the book to the library tomorrow.',
+    writingTaskType: 'general_writing',
+    rubric: GENERAL_RUBRIC,
+    criteria: WRITING_CRITERIA,
+    previousScore: null,
+    usage: { input_tokens: 35, output_tokens: 55, latency_ms: 1 },
+  });
+  assert.ok(
+    transitiveReturnBack.errors.some(
+      (err) =>
+        err.category === 'grammar' && err.quote === 'return back' && err.correction === 'return',
+    ),
+    `Expected transitive "return back the book" to be flagged: ${JSON.stringify(transitiveReturnBack.errors)}`,
+  );
+});

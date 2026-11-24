@@ -65,37 +65,41 @@ export function LessonBooking({
     setSlot(undefined);
     setSeriesPreview(undefined);
   }, [teacherId, start]);
+  const bookingOptions = useLoad(enrollment.id + ':booking-options:' + teacherId, (signal) =>
+    request<BookingOptions>(
+      '/enrollments/' +
+        enrollment.id +
+        '/booking-options?teacher_id=' +
+        encodeURIComponent(teacherId),
+      { signal },
+    ),
+  );
   const slots = useLoad(
-    enrollment.id + ':' + teacherId + ':' + start + ':' + teachers.result.state,
-    async (signal) => {
+    enrollment.id + ':slots:' + teacherId + ':' + start + ':' + (selectedTeacher ? '1' : '0'),
+    (signal) => {
+      if (!selectedTeacher) return Promise.resolve<Slot[]>([]);
       const search = new URLSearchParams({
         teacher_id: teacherId,
         enrollment_id: enrollment.id,
         from: midnight(start),
         to: midnight(shiftDay(start, 7)),
       });
-      const [times, options] = await Promise.all([
-        selectedTeacher
-          ? request<Slot[]>('/lesson-slots?' + search.toString(), { signal })
-          : Promise.resolve([]),
-        request<BookingOptions>(
-          '/enrollments/' +
-            enrollment.id +
-            '/booking-options?teacher_id=' +
-            encodeURIComponent(teacherId),
-          { signal },
-        ),
-      ]);
-      return {
-        times,
-        credits: options.credits,
-        options,
-        teacher: selectedTeacher?.display_name,
-      };
+      return request<Slot[]>('/lesson-slots?' + search.toString(), { signal });
     },
   );
 
-  const options = slots.result.state === 'ready' ? slots.result.data.options : undefined;
+  function reloadBooking() {
+    bookingOptions.reload();
+    slots.reload();
+  }
+
+  const options = bookingOptions.result.state === 'ready' ? bookingOptions.result.data : undefined;
+  const bookingError =
+    bookingOptions.result.state === 'error'
+      ? bookingOptions.result.message
+      : slots.result.state === 'error'
+        ? slots.result.message
+        : undefined;
   const today = dateKey(options?.earliest_slot);
   const limit = dateKey(options?.latest_slot);
   const seriesWeeks = requestedWeeks ?? options?.default_weeks;
@@ -116,7 +120,7 @@ export function LessonBooking({
   }
   const slotCounts = new Map<string, number>();
   if (slots.result.state === 'ready') {
-    for (const slot of slots.result.data.times) {
+    for (const slot of slots.result.data) {
       const date = dateKey(slot.starts_at);
       if (date >= today && date <= limit) slotCounts.set(date, (slotCounts.get(date) ?? 0) + 1);
     }
@@ -334,11 +338,12 @@ export function LessonBooking({
           </p>
         </section>
       )}
-      {studentBlock || teachers.result.state !== 'ready' ? null : slots.result.state !== 'ready' ? (
+      {studentBlock || teachers.result.state !== 'ready' ? null : !options ||
+        slots.result.state !== 'ready' ? (
         <LoadState
-          {...(slots.result.state === 'error' && {
-            message: slots.result.message,
-            retry: slots.reload,
+          {...(bookingError && {
+            message: bookingError,
+            retry: reloadBooking,
           })}
         />
       ) : (
@@ -348,7 +353,8 @@ export function LessonBooking({
               <div>
                 <h2>Chọn ngày học</h2>
                 <p>
-                  {slots.result.data.teacher ?? 'Chọn giáo viên để xem giờ trống'} · Giờ Việt Nam
+                  {selectedTeacher?.display_name ?? 'Chọn giáo viên để xem giờ trống'} · Giờ Việt
+                  Nam
                 </p>
               </div>
               <WeekControls
@@ -399,11 +405,11 @@ export function LessonBooking({
                   ? 'Hồ sơ đang tạm dừng hoặc đã kết thúc. Liên hệ quản trị nếu bạn muốn đặt thêm buổi học.'
                   : errorMessage(new ApiError(bookingBlock, 409))}
               </Empty>
-            ) : slots.result.data.times.length === 0 ? (
+            ) : slots.result.data.length === 0 ? (
               <Empty>{copy.noSlots}</Empty>
-            ) : slots.result.data.times.some((time) => dateKey(time.starts_at) === day) ? (
+            ) : slots.result.data.some((time) => dateKey(time.starts_at) === day) ? (
               <div className="time-grid">
-                {slots.result.data.times
+                {slots.result.data
                   .filter((time) => dateKey(time.starts_at) === day)
                   .map((time) => (
                     <button
@@ -425,7 +431,7 @@ export function LessonBooking({
             )}
           </section>
           <Balance
-            credits={slots.result.data.credits}
+            credits={options.credits}
             action={
               <Link className="button secondary" to={billingPath + '?ho-so=' + enrollment.id}>
                 Học phí &amp; hoàn buổi
@@ -440,9 +446,7 @@ export function LessonBooking({
             Giáo viên:{' '}
             {teachers.result.state === 'ready'
               ? teachers.result.data.find((row) => row.id === slot.teacher_id)?.display_name
-              : slots.result.state === 'ready'
-                ? slots.result.data.teacher
-                : ''}
+              : (selectedTeacher?.display_name ?? '')}
           </p>
           <p>
             {fullDay(slot.starts_at)} · {timeRange(slot.starts_at, slot.ends_at)} (giờ Việt Nam)
@@ -480,7 +484,7 @@ export function LessonBooking({
                     setSlot(undefined);
                     setConfirmation('Đã đặt buổi học. Bạn có thể xem buổi này trong lịch học.');
                     await refreshEnrollment().catch(() => undefined);
-                    slots.reload();
+                    reloadBooking();
                   },
                   (caught) => {
                     if (
@@ -497,7 +501,7 @@ export function LessonBooking({
                     ) {
                       setSlot(undefined);
                       void refreshEnrollment().catch(() => undefined);
-                      slots.reload();
+                      reloadBooking();
                       if (['TEACHER_UNAVAILABLE', 'NOT_FOUND'].includes(errorCode(caught)))
                         teachers.reload();
                     }
@@ -623,7 +627,7 @@ export function LessonBooking({
                       `Đã đặt chuỗi ${created.lessons.length} buổi học hàng tuần (${created.local_time}).`,
                     );
                     await refreshEnrollment().catch(() => undefined);
-                    slots.reload();
+                    reloadBooking();
                   },
                   (caught) => {
                     const code = errorCode(caught);
@@ -640,7 +644,7 @@ export function LessonBooking({
                     ) {
                       setSeriesPreview(undefined);
                       void refreshEnrollment().catch(() => undefined);
-                      slots.reload();
+                      reloadBooking();
                       if (code === 'TEACHER_UNAVAILABLE') teachers.reload();
                     }
                     return errorMessage(caught);
