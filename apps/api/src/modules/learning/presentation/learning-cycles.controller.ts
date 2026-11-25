@@ -138,7 +138,7 @@ export class LearningCyclesController {
   @ApiOutput(dueCheckpointPage)
   due(@Req() req: AuthRequest, @Query() query: unknown) {
     const p = parse(dueCheckpointQuery, query);
-    return this.checkpoints.due(actorFrom(req), p.limit, p.cursor, p.role);
+    return this.checkpoints.due(actorFrom(req), p.limit, p.cursor, p.role, p.status);
   }
   @Post('reassessment-checkpoints/:id/completions')
   @ApiInput(checkpointCompletion)

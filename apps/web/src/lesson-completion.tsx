@@ -94,7 +94,7 @@ function CompletionFields({
     document.getElementById('completion-attendance')?.focus();
   }, []);
   const goalFieldId = useId();
-  const initialGoalIds = goals?.items.map((item) => item.id) ?? [];
+  const initialGoalIds = goals?.items?.map((item) => item.id) ?? [];
   const goalsDirty =
     Boolean(goals?.can_edit) &&
     (selectedGoals.length !== initialGoalIds.length ||
@@ -102,7 +102,7 @@ function CompletionFields({
   const goalChoices = goals
     ? [
         ...new Map(
-          [...goals.available_items, ...goals.items].map((item) => [item.id, item]),
+          [...(goals.available_items ?? []), ...(goals.items ?? [])].map((item) => [item.id, item]),
         ).values(),
       ]
     : [];

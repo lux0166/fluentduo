@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { useParams } from 'react-router';
+import { Link, useParams } from 'react-router';
+import { IconChevronRight, IconClipboardText } from '@tabler/icons-react';
 import {
+  collectPages,
   readStudentProfile,
   request,
   safeHttpsUrl,
@@ -8,7 +10,10 @@ import {
   useAction,
   useLoad,
 } from './api';
-import type { Assignment, Lesson, User } from './api';
+import type { Assignment, Enrollment, Lesson, User } from './api';
+import { skillNames } from './assessment-data';
+import { AssignmentState, assignmentDeadline } from './assignment-state';
+import { errorCode } from './copy';
 import { fullDay, timeLabel, timeRange } from './dates';
 import { AssignForm } from './learning';
 import { LessonAgendaPanel, PreCompletionGoalPrompt } from './lesson-agenda';
@@ -19,6 +24,7 @@ import { ActivityGoals } from './activity-goals';
 import { TeachingContext } from './teaching-context';
 import { StaffLessonScheduleActions } from './staff-lesson-schedule';
 import {
+  Empty,
   Heading,
   keepFocusedControlVisible,
   LoadState,
@@ -38,7 +44,7 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
   const [completing, setCompleting] = useState(false);
   const [assigning, setAssigning] = useState(false);
   const [notesSaved, setNotesSaved] = useState(false);
-  const [createdAssignment, setCreatedAssignment] = useState<Assignment>();
+  const [createdAssignments, setCreatedAssignments] = useState<Assignment[]>([]);
   const [message, setMessage] = useState('');
   const refresh = useAction();
   function refreshLesson() {
@@ -54,12 +60,37 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
   const [now, setNow] = useState(Date.now);
   const { result, reload } = useLoad(id, async (signal) => {
     const lesson = await request<Lesson>('/lessons/' + encodeURIComponent(id), { signal });
-    const student = await readStudentProfile(lesson.student_id, signal);
-    return { lesson, student };
+    const [student, enrollment] = await Promise.all([
+      readStudentProfile(lesson.student_id, signal),
+      request<Enrollment>('/enrollments/' + encodeURIComponent(lesson.enrollment_id), {
+        signal,
+      }).catch((error) => {
+        if (errorCode(error) === 'NOT_FOUND') return null;
+        throw error;
+      }),
+    ]);
+    return { lesson, student, enrollment };
   });
   const current = result.state === 'ready' ? result.data.lesson : undefined;
   const lesson =
     updated?.id === id && (!current || updated.version >= current.version) ? updated : current;
+  const assignmentsLoad = useLoad(
+    lesson ? 'teacher-lesson-assignments:' + lesson.id + ':' + lesson.enrollment_id : '',
+    async (signal) => {
+      if (!lesson) return null;
+      try {
+        return await collectPages<Assignment>(
+          '/assignments',
+          { enrollment_id: lesson.enrollment_id, lesson_id: lesson.id },
+          signal,
+        );
+      } catch (error) {
+        if (errorCode(error) === 'NOT_FOUND') return [] as Assignment[];
+        throw error;
+      }
+    },
+    { retainOnReload: true },
+  );
   useEffect(() => {
     if (!lesson || lesson.status !== 'scheduled' || Date.parse(lesson.ends_at) <= now) return;
     const timer = window.setTimeout(
@@ -89,7 +120,25 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
     return (
       <LoadState {...(result.state === 'error' && { message: result.message, retry: reload })} />
     );
-  const canTeach = user.roles.includes('teacher') && user.id === lesson.teacher_id;
+  const canTeach =
+    user.roles.includes('teacher') &&
+    user.id === lesson.teacher_id &&
+    user.id !== lesson.student_id;
+  const enrollment = result.data.enrollment;
+  const isMentor = Boolean(
+    enrollment && user.id === enrollment.mentor_id && user.id !== enrollment.student_id,
+  );
+  const enrollmentClosed = enrollment?.status === 'closed';
+  const lessonAssignments = (() => {
+    const base =
+      assignmentsLoad.result.state === 'ready' && assignmentsLoad.result.data
+        ? assignmentsLoad.result.data.filter((item) => item.lesson_id === lesson.id)
+        : [];
+    const extras = createdAssignments.filter(
+      (created) => !base.some((item) => item.id === created.id),
+    );
+    return [...extras, ...base];
+  })();
   return (
     <>
       <TextLink direction="back" to="/teacher">
@@ -98,6 +147,16 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
       <Heading
         title="Chi tiết buổi học"
         description={result.data.student.display_name + ' · ' + fullDay(lesson.starts_at)}
+        aside={
+          isMentor ? (
+            <Link
+              className="button secondary"
+              to={'/teacher/hoc-vien?ho-so=' + lesson.enrollment_id}
+            >
+              Xem hồ sơ học viên
+            </Link>
+          ) : undefined
+        }
       />
       {message && <Notice>{message}</Notice>}
       {refresh.busy && (
@@ -121,7 +180,15 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
             </h2>
             <p>Giờ Việt Nam</p>
           </div>
-          <span className="pill">{lessonStatus[lesson.status]}</span>
+          <div className="form-actions">
+            {lesson.lesson_kind === 'diagnostic' && (
+              <span className="pill pending">Đánh giá đầu vào</span>
+            )}
+            {lesson.reschedule_count > 0 && (
+              <span className="pill">Đã đổi lịch {lesson.reschedule_count} lần</span>
+            )}
+            <span className="pill">{lessonStatus[lesson.status]}</span>
+          </div>
         </div>
         {canTeach && (
           <div className="lesson-meeting-area">
@@ -235,38 +302,59 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
           className="panel section-gap lesson-completion-panel"
           aria-labelledby="lesson-assign-title"
         >
-          <div>
-            <h2 id="lesson-assign-title">Bài tập sau buổi học</h2>
-            <p className="muted">
-              Giao nhanh bài tập gắn với buổi học và kỹ năng trọng tâm để học viên luyện tập.
-            </p>
-            {createdAssignment && (
-              <p className="lesson-goal-status">
-                Đã giao: <strong>{createdAssignment.title}</strong> ·{' '}
-                <TextLink
-                  to={
-                    '/teacher/hoc-vien/bai-tap/' +
-                    createdAssignment.id +
-                    '?ho-so=' +
-                    lesson.enrollment_id
-                  }
+          <div style={{ width: '100%' }}>
+            <div className="panel-heading">
+              <div>
+                <h2 id="lesson-assign-title">Bài tập sau buổi học</h2>
+                <p className="muted">
+                  Giao nhanh bài tập gắn với buổi học và kỹ năng trọng tâm để học viên luyện tập.
+                </p>
+              </div>
+              {!enrollmentClosed && (
+                <button
+                  id="lesson-assign-homework"
+                  className="button secondary"
+                  disabled={refresh.busy}
+                  onClick={() => {
+                    setMessage('');
+                    setAssigning(true);
+                  }}
                 >
-                  Xem bài tập
-                </TextLink>
-              </p>
+                  Giao bài tập cho buổi học
+                </button>
+              )}
+            </div>
+            {enrollmentClosed && (
+              <Notice>Hồ sơ học đã kết thúc nên không thể giao thêm bài tập mới.</Notice>
             )}
+            {lessonAssignments.map((task) => (
+              <Link
+                className="list-row task-link"
+                key={task.id}
+                to={'/teacher/hoc-vien/bai-tap/' + task.id + '?ho-so=' + lesson.enrollment_id}
+              >
+                <span className="tile-icon">
+                  <IconClipboardText size={21} aria-hidden="true" />
+                </span>
+                <span className="row-copy">
+                  <strong>{task.title}</strong>
+                  <span>
+                    {assignmentDeadline(task)}
+                    {task.focus_skill ? ' · ' + skillNames[task.focus_skill] : ''}
+                  </span>
+                </span>
+                <AssignmentState assignment={task} />
+                <IconChevronRight size={19} aria-hidden="true" />
+              </Link>
+            ))}
+            {assignmentsLoad.result.state === 'error' ? (
+              <LoadState message={assignmentsLoad.result.message} retry={assignmentsLoad.reload} />
+            ) : assignmentsLoad.result.state === 'loading' && lessonAssignments.length === 0 ? (
+              <LoadState />
+            ) : lessonAssignments.length === 0 ? (
+              <Empty>Chưa có bài tập nào gắn với buổi học này.</Empty>
+            ) : null}
           </div>
-          <button
-            id="lesson-assign-homework"
-            className="button secondary"
-            disabled={refresh.busy}
-            onClick={() => {
-              setMessage('');
-              setAssigning(true);
-            }}
-          >
-            Giao bài tập cho buổi học
-          </button>
         </section>
       )}
       {assigning && (
@@ -279,7 +367,10 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
           }}
           saved={(assignment) => {
             returnFocus.current = 'lesson-assign-homework';
-            setCreatedAssignment(assignment);
+            setCreatedAssignments((prev) => [
+              assignment,
+              ...prev.filter((item) => item.id !== assignment.id),
+            ]);
             setMessage('Đã giao bài tập cho buổi học.');
             setAssigning(false);
           }}

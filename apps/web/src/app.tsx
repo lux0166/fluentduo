@@ -125,6 +125,7 @@ function Workspace({
   return (
     <Shell
       role={role}
+      userId={user.id}
       name={user.display_name}
       unreadCount={
         notifications.result.state === 'ready' ? notifications.result.data.unread_count : undefined
@@ -232,7 +233,7 @@ function Workspace({
             {role !== 'student' && (
               <Route
                 path={'/' + role + '/chat-luong'}
-                element={<TeachingQuality key={role} user={user} />}
+                element={<TeachingQuality key={role} user={user} role={role} />}
               />
             )}
             <Route

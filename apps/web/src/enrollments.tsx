@@ -12,6 +12,7 @@ import {
 } from './api';
 import type { Enrollment, Output } from './api';
 import { useCursorHistory } from './cursor-history';
+import { useTeacherWorkspace } from './teacher-shell';
 import { Empty, Field, Heading, LoadState } from './ui';
 
 export type Teacher = Output<'/api/v1/teachers'>['items'][number];
@@ -42,6 +43,8 @@ export function EnrollmentArea({
   const [updates, setUpdates] = useState<{ scope: string; rows: Record<string, Enrollment> }>();
   const admin = scope.startsWith('admin:');
   const teacher = scope.startsWith('teacher:');
+  const workspace = useTeacherWorkspace();
+  const reuseWorkspace = teacher && workspace.inShell;
   const selected = params.get('ho-so');
   const query = admin ? (params.get('tim-ho-so') ?? '') : '';
   const cursor = admin ? (params.get('sau-ho-so') ?? '') : '';
@@ -49,16 +52,20 @@ export function EnrollmentArea({
     JSON.stringify(['enrollment', scope, query]),
     cursor,
   );
-  const list = useLoad(JSON.stringify([scope, query, cursor]), async (signal) => {
-    if (!admin) {
-      const items = await collectPages<Enrollment>('/enrollments', {}, signal);
-      return { items, next_cursor: null };
-    }
-    return request<EnrollmentPage>(
-      listPath('/enrollments', { q: query || undefined, cursor: cursor || undefined }),
-      { signal },
-    );
-  });
+  const list = useLoad(
+    reuseWorkspace ? 'workspace-enrollments:' + scope : JSON.stringify([scope, query, cursor]),
+    async (signal) => {
+      if (reuseWorkspace) return null;
+      if (!admin) {
+        const items = await collectPages<Enrollment>('/enrollments', {}, signal);
+        return { items, next_cursor: null };
+      }
+      return request<EnrollmentPage>(
+        listPath('/enrollments', { q: query || undefined, cursor: cursor || undefined }),
+        { signal },
+      );
+    },
+  );
   const detail = useLoad(JSON.stringify([scope, selected]), async (signal) => {
     if (!selected) return null;
     try {
@@ -68,7 +75,13 @@ export function EnrollmentArea({
       throw error;
     }
   });
-  const page = list.result.state === 'ready' ? list.result.data : undefined;
+  const page: { items: Enrollment[]; next_cursor: string | null } | undefined = reuseWorkspace
+    ? workspace.loading || workspace.failed
+      ? undefined
+      : { items: [...workspace.enrollments], next_cursor: null }
+    : list.result.state === 'ready'
+      ? (list.result.data ?? undefined)
+      : undefined;
   const firstActive = page?.items.find(({ status }) => status === 'active');
   const findDefault = admin && !query && !cursor && !firstActive && Boolean(page?.next_cursor);
   const active = useLoad(JSON.stringify([scope, findDefault]), (signal) =>
@@ -97,7 +110,7 @@ export function EnrollmentArea({
   const items = page?.items.map(withLatest) ?? [];
   if (current && !items.some((item) => item.id === current.id)) items.unshift(current);
   const teacherStudentIds =
-    teacher && items.length > 1
+    teacher && !reuseWorkspace && items.length > 1
       ? [
           ...new Set(
             items.filter((item) => !item.student_display_name).map((item) => item.student_id),
@@ -120,8 +133,11 @@ export function EnrollmentArea({
     },
     { retainOnReload: true },
   );
-  const teacherStudentNames =
-    teacherStudents.result.state === 'ready' ? teacherStudents.result.data : undefined;
+  const teacherStudentNames = reuseWorkspace
+    ? workspace.studentNames
+    : teacherStudents.result.state === 'ready'
+      ? teacherStudents.result.data
+      : undefined;
 
   function browse(nextQuery: string, nextCursor: string) {
     const next = new URLSearchParams(params);
@@ -134,6 +150,16 @@ export function EnrollmentArea({
   }
 
   const load = selected ? detail : list;
+  const listLoading =
+    !selected && (reuseWorkspace ? workspace.loading : load.result.state === 'loading');
+  const listError =
+    !selected && reuseWorkspace && workspace.failed
+      ? { message: 'Không tải được danh sách hồ sơ học.', retry: workspace.reloadEnrollments }
+      : !selected && load.result.state === 'error'
+        ? { message: load.result.message, retry: load.reload }
+        : selected && load.result.state === 'error'
+          ? { message: load.result.message, retry: load.reload }
+          : undefined;
   const loadingDefault = !selected && findDefault && active.result.state === 'loading';
   return (
     <>
@@ -233,7 +259,13 @@ export function EnrollmentArea({
           )}
         </div>
       )}
-      {selected && list.result.state === 'error' && (
+      {selected && reuseWorkspace && workspace.failed && (
+        <LoadState
+          message="Không tải được danh sách hồ sơ học."
+          retry={workspace.reloadEnrollments}
+        />
+      )}
+      {selected && !reuseWorkspace && list.result.state === 'error' && (
         <LoadState message={list.result.message} retry={list.reload} />
       )}
       {current ? (
@@ -251,10 +283,10 @@ export function EnrollmentArea({
             }
           })}
         </div>
-      ) : load.result.state === 'loading' || loadingDefault ? (
+      ) : listLoading || (selected && load.result.state === 'loading') || loadingDefault ? (
         <LoadState />
-      ) : load.result.state === 'error' ? (
-        <LoadState message={load.result.message} retry={load.reload} />
+      ) : listError ? (
+        <LoadState message={listError.message} retry={listError.retry} />
       ) : selected ? (
         <Empty>Hồ sơ này không có trong danh sách của bạn. Chọn một hồ sơ khác ở phía trên.</Empty>
       ) : (

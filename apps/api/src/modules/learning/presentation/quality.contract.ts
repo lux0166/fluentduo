@@ -17,7 +17,14 @@ export const feedbackOutput = z
     created_at: instant,
   })
   .strict();
-export const qualityQuery = z.object({ teacher_id: id, from: instant, to: instant }).strict();
+export const qualityQuery = z
+  .object({
+    teacher_id: id,
+    from: instant,
+    to: instant,
+    role: z.enum(['admin', 'teacher', 'student']).optional(),
+  })
+  .strict();
 export const qualityOutput = z
   .object({
     teacher_id: id,

@@ -37,8 +37,9 @@ import { copy, roles } from './copy';
 import { dateKey, fullDay, shortDay, shiftDay, timeRange } from './dates';
 import { isKeyboardInteraction, isMotionReduced, subscribeMotion } from './motion';
 import { MotionSettings } from './motion-settings';
+import { TeacherShell } from './teacher-shell';
 
-const navigation = {
+export const navigation = {
   student: [
     ['/student', 'Hôm nay', IconHome],
     ['/student/lich-hoc', 'Lịch học', IconCalendar],
@@ -50,6 +51,7 @@ const navigation = {
   teacher: [
     ['/teacher', 'Lịch dạy', IconCalendar],
     ['/teacher/hoc-vien', 'Học viên', IconLayoutList],
+    ['/teacher/bai-tap', 'Bài tập', IconClipboardText],
     ['/teacher/danh-gia', 'Đánh giá', IconChartBar],
     ['/teacher/gio-ranh', 'Giờ rảnh', IconCalendarTime],
   ],
@@ -78,7 +80,15 @@ export function Brand({ dark = false, compact = false }: { dark?: boolean; compa
   );
 }
 
-function AccountMenu({ name, role, account }: { name: string; role: Role; account: ReactNode }) {
+export function AccountMenu({
+  name,
+  role,
+  account,
+}: {
+  name: string;
+  role: Role;
+  account: ReactNode;
+}) {
   const ref = useRef<HTMLDetailsElement>(null);
   const pointerInside = useRef(false);
   const { pathname } = useLocation();
@@ -151,21 +161,29 @@ function AccountMenu({ name, role, account }: { name: string; role: Role; accoun
 
 export function Shell({
   role,
+  userId,
   name,
   unreadCount = 0,
   account,
   children,
 }: {
   role: Role;
+  userId?: string | undefined;
   name: string;
   unreadCount?: number | undefined;
   account: ReactNode;
   children: ReactNode;
 }) {
   const { pathname, search } = useLocation();
+  if (role === 'teacher') {
+    return (
+      <TeacherShell userId={userId ?? ''} name={name} unreadCount={unreadCount} account={account}>
+        {children}
+      </TeacherShell>
+    );
+  }
   const legacyFile =
     role === 'admin' && pathname === '/admin' && new URLSearchParams(search).has('ho-so');
-  const viewingLesson = role === 'teacher' && pathname.startsWith('/teacher/buoi-hoc/');
   return (
     <>
       <a className="skip-link" href="#main">
@@ -209,7 +227,7 @@ export function Shell({
                 {content}
               </Link>
             ) : (
-              <NavLink key={to} to={to} end={to === '/' + role && !viewingLesson}>
+              <NavLink key={to} to={to} end={to === '/' + role}>
                 {content}
               </NavLink>
             );

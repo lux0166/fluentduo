@@ -119,21 +119,36 @@ export class ReassessmentService {
         can_manage:
           actor.roles.includes('teacher') &&
           actor.id === enrollment.mentor_id &&
-          actor.id !== enrollment.student_id,
+          actor.id !== enrollment.student_id &&
+          enrollment.status !== 'closed',
       };
     });
   }
-  async due(actor: Actor, limit: number, cursor?: string, role?: Role) {
+  async due(
+    actor: Actor,
+    limit: number,
+    cursor?: string,
+    role?: Role,
+    status: 'due' | 'upcoming' | 'all' = 'due',
+  ) {
     return this.db.transaction(async (tx) => {
       await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
       if (role) {
         requireRole(actor, role);
         actor = { ...actor, roles: [role] };
       }
-      const scope = `due-reassessment:${actor.id}:${actor.roles.join(',')}`,
+      const scope = `due-reassessment:${actor.id}:${actor.roles.join(',')}:${status}`,
         before = this.pages.read(cursor, scope);
       const page = this.pages.page(
-        await this.repo.list(tx, actor, null, this.today(), limit + 1, before, 'due'),
+        await this.repo.list(
+          tx,
+          actor,
+          null,
+          this.today(),
+          limit + 1,
+          before,
+          status === 'all' ? undefined : status,
+        ),
         limit,
         scope,
       );

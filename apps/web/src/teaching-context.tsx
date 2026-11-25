@@ -30,12 +30,26 @@ const PRACTICE_SESSION_STATUS_LABELS: Record<string, string> = {
   expired: 'Hết hạn',
 };
 
+export type TeachingContextSection = 'goal' | 'plan' | 'assessment' | 'recent_lessons' | 'practice';
+
+const ALL_SECTIONS: readonly TeachingContextSection[] = [
+  'goal',
+  'plan',
+  'assessment',
+  'recent_lessons',
+  'practice',
+];
+
 export function TeachingContext({
   enrollmentId,
   revision,
+  sections = ALL_SECTIONS,
+  title = 'Lộ trình và kết quả học tập',
 }: {
   enrollmentId: string;
   revision: number;
+  sections?: readonly TeachingContextSection[];
+  title?: string;
 }) {
   const titleId = useId();
   const { result, reload } = useLoad(
@@ -53,7 +67,7 @@ export function TeachingContext({
   );
   return (
     <section className="section-gap teaching-context" aria-labelledby={titleId}>
-      <h2 id={titleId}>Lộ trình và kết quả học tập</h2>
+      <h2 id={titleId}>{title}</h2>
       {result.state !== 'ready' ? (
         <LoadState {...(result.state === 'error' && { message: result.message, retry: reload })} />
       ) : !result.data ? (
@@ -62,138 +76,159 @@ export function TeachingContext({
           trách.
         </Empty>
       ) : (
-        <ContextContent context={result.data} />
+        <ContextContent context={result.data} sections={sections} />
       )}
     </section>
   );
 }
 
-function ContextContent({ context }: { context: Context }) {
+function ContextContent({
+  context,
+  sections,
+}: {
+  context: Context;
+  sections: readonly TeachingContextSection[];
+}) {
   const practice = context.recent_practice_summary;
+  const recentLessons = context.recent_lessons ?? [];
+  const has = (section: TeachingContextSection) => sections.includes(section);
   return (
     <>
-      <div className="panel">
-        <h3>Mục tiêu của học viên</h3>
-        <p className="prose">
-          {context.target_description || 'Học viên chưa ghi mục tiêu học tập.'}
-        </p>
-        <p className="muted">Giáo viên phụ trách: {context.mentor_name}</p>
-      </div>
-      <details className="panel teaching-context-details">
-        <summary>Lộ trình đang học</summary>
-        {context.current_plan ? (
-          <PlanContent plan={context.current_plan.plan} progress={context.current_plan.progress} />
-        ) : (
-          <Empty>Chưa có lộ trình được công bố.</Empty>
-        )}
-      </details>
-      <details className="panel teaching-context-details">
-        <summary>Đánh giá năng lực gần nhất</summary>
-        {context.latest_assessment ? (
-          <AssessmentResult assessment={context.latest_assessment} />
-        ) : (
-          <Empty>Chưa có đánh giá năng lực được công bố.</Empty>
-        )}
-      </details>
-      <details className="panel teaching-context-details">
-        <summary>Tổng kết các buổi gần đây</summary>
-        {context.recent_lessons.length ? (
-          context.recent_lessons.map((lesson) => (
-            <article className="teaching-context-note" key={lesson.id}>
-              <h3>
-                {fullDay(lesson.starts_at)} · {timeRange(lesson.starts_at, lesson.ends_at)}
-              </h3>
-              <p className="muted">Giáo viên: {lesson.teacher_name}</p>
-              <p className="prose">{lesson.note.summary}</p>
-              {lesson.note.strengths && (
-                <>
-                  <h4>Điểm làm tốt</h4>
-                  <p className="prose">{lesson.note.strengths}</p>
-                </>
+      {has('goal') && (
+        <div className="panel">
+          <h3>Mục tiêu của học viên</h3>
+          <p className="prose">
+            {context.target_description || 'Học viên chưa ghi mục tiêu học tập.'}
+          </p>
+          <p className="muted">Giáo viên phụ trách: {context.mentor_name}</p>
+        </div>
+      )}
+      {has('plan') && (
+        <details className="panel teaching-context-details">
+          <summary>Lộ trình đang học</summary>
+          {context.current_plan ? (
+            <PlanContent
+              plan={context.current_plan.plan}
+              progress={context.current_plan.progress}
+            />
+          ) : (
+            <Empty>Chưa có lộ trình được công bố.</Empty>
+          )}
+        </details>
+      )}
+      {has('assessment') && (
+        <details className="panel teaching-context-details">
+          <summary>Đánh giá năng lực gần nhất</summary>
+          {context.latest_assessment ? (
+            <AssessmentResult assessment={context.latest_assessment} />
+          ) : (
+            <Empty>Chưa có đánh giá năng lực được công bố.</Empty>
+          )}
+        </details>
+      )}
+      {has('recent_lessons') && (
+        <details className="panel teaching-context-details">
+          <summary>Tổng kết các buổi gần đây</summary>
+          {recentLessons.length ? (
+            recentLessons.map((lesson) => (
+              <article className="teaching-context-note" key={lesson.id}>
+                <h3>
+                  {fullDay(lesson.starts_at)} · {timeRange(lesson.starts_at, lesson.ends_at)}
+                </h3>
+                <p className="muted">Giáo viên: {lesson.teacher_name}</p>
+                <p className="prose">{lesson.note.summary}</p>
+                {lesson.note.strengths && (
+                  <>
+                    <h4>Điểm làm tốt</h4>
+                    <p className="prose">{lesson.note.strengths}</p>
+                  </>
+                )}
+                {lesson.note.improvements && (
+                  <>
+                    <h4>Phần cần luyện thêm</h4>
+                    <p className="prose">{lesson.note.improvements}</p>
+                  </>
+                )}
+                <StructuredNoteDetails note={lesson.note} />
+              </article>
+            ))
+          ) : (
+            <Empty>Chưa có tổng kết từ buổi học đã hoàn thành.</Empty>
+          )}
+        </details>
+      )}
+      {has('practice') && practice && (
+        <details
+          className="panel teaching-context-details"
+          data-testid="teaching-context-practice-summary"
+        >
+          <summary>Tóm tắt tự luyện AI của học viên</summary>
+          <p className="muted">
+            Tóm tắt chẩn đoán chỉ đọc từ hoạt động tự luyện giữa giờ — không tự động thay đổi điểm
+            đánh giá hay lộ trình chính thức.
+          </p>
+          {practice.total_sessions === 0 &&
+          practice.due_review_count === 0 &&
+          practice.mastered_review_count === 0 ? (
+            <Empty>Học viên chưa có phiên tự luyện AI hoặc thẻ ôn tập Leitner nào.</Empty>
+          ) : (
+            <div className="section-gap">
+              <p className="prose">
+                Tổng số phiên tự luyện: <strong>{practice.total_sessions}</strong> (đã hoàn thành{' '}
+                <strong>{practice.completed_sessions}</strong> phiên) · Thẻ Leitner đến hạn:{' '}
+                <strong>{practice.due_review_count}</strong> · Thẻ đã thành thạo:{' '}
+                <strong>{practice.mastered_review_count}</strong>.
+              </p>
+              {practice.skill_breakdown.length > 0 && (
+                <div>
+                  <h4>Phân bổ tự luyện theo kỹ năng</h4>
+                  <ul className="lesson-structured-list">
+                    {practice.skill_breakdown.map((row) => (
+                      <li key={row.skill}>
+                        <strong>{skillNames[row.skill]}:</strong> {row.session_count} phiên
+                        {row.latest_band_estimate !== null
+                          ? ` · điểm ước tính gần nhất: ${row.latest_band_estimate}`
+                          : ''}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
               )}
-              {lesson.note.improvements && (
-                <>
-                  <h4>Phần cần luyện thêm</h4>
-                  <p className="prose">{lesson.note.improvements}</p>
-                </>
+              {practice.recurring_error_categories.length > 0 && (
+                <div>
+                  <h4>Nhóm lỗi đang ôn tập</h4>
+                  <p className="prose">
+                    {practice.recurring_error_categories
+                      .map((cat) => PRACTICE_CATEGORY_LABELS[cat] ?? cat)
+                      .join(' · ')}
+                  </p>
+                </div>
               )}
-              <StructuredNoteDetails note={lesson.note} />
-            </article>
-          ))
-        ) : (
-          <Empty>Chưa có tổng kết từ buổi học đã hoàn thành.</Empty>
-        )}
-      </details>
-      <details
-        className="panel teaching-context-details"
-        data-testid="teaching-context-practice-summary"
-      >
-        <summary>Tóm tắt tự luyện AI của học viên</summary>
-        <p className="muted">
-          Tóm tắt chẩn đoán chỉ đọc từ hoạt động tự luyện giữa giờ — không tự động thay đổi điểm
-          đánh giá hay lộ trình chính thức.
-        </p>
-        {practice.total_sessions === 0 &&
-        practice.due_review_count === 0 &&
-        practice.mastered_review_count === 0 ? (
-          <Empty>Học viên chưa có phiên tự luyện AI hoặc thẻ ôn tập Leitner nào.</Empty>
-        ) : (
-          <div className="section-gap">
-            <p className="prose">
-              Tổng số phiên tự luyện: <strong>{practice.total_sessions}</strong> (đã hoàn thành{' '}
-              <strong>{practice.completed_sessions}</strong> phiên) · Thẻ Leitner đến hạn:{' '}
-              <strong>{practice.due_review_count}</strong> · Thẻ đã thành thạo:{' '}
-              <strong>{practice.mastered_review_count}</strong>.
-            </p>
-            {practice.skill_breakdown.length > 0 && (
-              <div>
-                <h4>Phân bổ tự luyện theo kỹ năng</h4>
-                <ul className="lesson-structured-list">
-                  {practice.skill_breakdown.map((row) => (
-                    <li key={row.skill}>
-                      <strong>{skillNames[row.skill]}:</strong> {row.session_count} phiên
-                      {row.latest_band_estimate !== null
-                        ? ` · điểm ước tính gần nhất: ${row.latest_band_estimate}`
-                        : ''}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-            {practice.recurring_error_categories.length > 0 && (
-              <div>
-                <h4>Nhóm lỗi đang ôn tập</h4>
-                <p className="prose">
-                  {practice.recurring_error_categories
-                    .map((cat) => PRACTICE_CATEGORY_LABELS[cat] ?? cat)
-                    .join(' · ')}
-                </p>
-              </div>
-            )}
-            {practice.recent_sessions.length > 0 && (
-              <div>
-                <h4>Các phiên tự luyện gần nhất</h4>
-                <ul
-                  className="lesson-structured-list"
-                  data-testid="teaching-context-recent-sessions"
-                >
-                  {practice.recent_sessions.map((item) => (
-                    <li key={item.id}>
-                      <strong>{skillNames[item.skill]}</strong> · {item.topic_title} ·{' '}
-                      {PRACTICE_SESSION_STATUS_LABELS[item.status] ?? item.status} (
-                      {item.attempts_count}/3 lượt
-                      {item.latest_band_estimate !== null
-                        ? ` · ước tính ${item.latest_band_estimate}`
-                        : ''}
-                      ) · {fullDay(item.created_at)} {timeLabel(item.created_at)}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-          </div>
-        )}
-      </details>
+              {practice.recent_sessions.length > 0 && (
+                <div>
+                  <h4>Các phiên tự luyện gần nhất</h4>
+                  <ul
+                    className="lesson-structured-list"
+                    data-testid="teaching-context-recent-sessions"
+                  >
+                    {practice.recent_sessions.map((item) => (
+                      <li key={item.id}>
+                        <strong>{skillNames[item.skill]}</strong> · {item.topic_title} ·{' '}
+                        {PRACTICE_SESSION_STATUS_LABELS[item.status] ?? item.status} (
+                        {item.attempts_count}/3 lượt
+                        {item.latest_band_estimate !== null
+                          ? ` · ước tính ${item.latest_band_estimate}`
+                          : ''}
+                        ) · {fullDay(item.created_at)} {timeLabel(item.created_at)}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+          )}
+        </details>
+      )}
     </>
   );
 }

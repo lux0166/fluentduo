@@ -125,9 +125,27 @@ export const submissionInput = z
   })
   .strict();
 export const reviewInput = z.object({ score, feedback: text(5000), version }).strict();
+export const SUBMISSION_STATES = [
+  'not_submitted',
+  'submitted',
+  'reviewed',
+  'revision_requested',
+  'revision_expired',
+] as const;
 export const enrollmentQuery = z
   .object({
     enrollment_id: id,
+    limit: z.coerce.number().int().min(1).max(100).default(20),
+    cursor: z.string().max(1500).optional(),
+  })
+  .strict();
+export const assignmentQuery = z
+  .object({
+    enrollment_id: id.optional(),
+    lesson_id: id.optional(),
+    submission_state: z.enum(SUBMISSION_STATES).optional(),
+    focus_skill: z.enum(SKILLS).optional(),
+    role: z.enum(['admin', 'teacher', 'student']).optional(),
     limit: z.coerce.number().int().min(1).max(100).default(20),
     cursor: z.string().max(1500).optional(),
   })
@@ -146,5 +164,6 @@ export type CorrectionInput = z.infer<typeof correctionInput>;
 export type PlanInput = z.infer<typeof planInput>;
 export type PlanEdit = z.infer<typeof planEdit>;
 export type AssignmentInput = z.infer<typeof assignmentInput>;
+export type AssignmentQuery = z.infer<typeof assignmentQuery>;
 export type SubmissionInput = z.infer<typeof submissionInput>;
 export type ReviewInput = z.infer<typeof reviewInput>;

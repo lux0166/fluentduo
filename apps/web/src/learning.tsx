@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useParams } from 'react-router';
 import { getSubmission, request, timeoutSignal, useAction, useLoad } from './api';
-import type { Assignment, Input, Submission } from './api';
+import type { Assignment, Input, Output, Submission } from './api';
 import { assessmentSkills, skillNames } from './assessment-data';
 import type { Skill } from './assessment-data';
 import { ActivityGoals } from './activity-goals';
@@ -109,10 +109,12 @@ function SubmissionForm({
   role,
   assignment,
   initial,
+  initialCanReview = false,
 }: {
   role: 'admin' | 'student' | 'teacher';
   assignment: Assignment;
   initial: Submission | null;
+  initialCanReview?: boolean;
 }) {
   const [submission, setSubmission] = useState(initial);
   const [answer, setAnswer] = useState(initial?.answer_text ?? '');
@@ -122,7 +124,7 @@ function SubmissionForm({
   const [feedback, setFeedback] = useState(initial?.feedback ?? '');
   const [confirmation, setConfirmation] = useState('');
   const [deadlinePassed, setDeadlinePassed] = useState(false);
-  const [reviewPermission, setReviewPermission] = useState(false);
+  const [reviewPermission, setReviewPermission] = useState(initialCanReview);
   const canReview = role === 'teacher' && reviewPermission;
   const action = useAction();
   const reviewed = Boolean(submission?.reviewed_at);
@@ -458,22 +460,41 @@ export function AssignmentDetail({
   back,
 }: {
   role: 'admin' | 'teacher' | 'student';
-  back: string;
+  back?: string | undefined;
 }) {
   const id = useParams().id ?? '';
-  const { result, reload } = useLoad(id, async (signal) => {
+  const { result, reload } = useLoad(id + ':' + role, async (signal) => {
     const assignment = await request<Assignment>('/assignments/' + encodeURIComponent(id), {
       signal,
     });
+    const hasSubmission = assignment.submission_state !== 'not_submitted';
+    const [submission, canReview] = await Promise.all([
+      hasSubmission ? getSubmission(id, signal) : Promise.resolve(null),
+      hasSubmission && role === 'teacher'
+        ? request<Output<'/api/v1/assignments/{id}/submission-attempts'>>(
+            '/assignments/' + encodeURIComponent(id) + '/submission-attempts?limit=1',
+            { signal },
+          )
+            .then((attempts) => attempts.can_review)
+            .catch(() => false)
+        : Promise.resolve(false),
+    ]);
     return {
       assignment,
-      submission:
-        assignment.submission_state === 'not_submitted' ? null : await getSubmission(id, signal),
+      submission,
+      canReview,
     };
   });
+  const backHref =
+    back ??
+    (role === 'teacher'
+      ? result.state === 'ready'
+        ? '/teacher/hoc-vien?ho-so=' + result.data.assignment.enrollment_id
+        : '/teacher/bai-tap'
+      : '/' + role);
   return (
     <>
-      <TextLink direction="back" to={back}>
+      <TextLink direction="back" to={backHref}>
         {role === 'teacher' ? 'Về hồ sơ học viên' : 'Về bài tập'}
       </TextLink>
       {result.state !== 'ready' ? (
@@ -505,6 +526,7 @@ export function AssignmentDetail({
             role={role}
             assignment={result.data.assignment}
             initial={result.data.submission}
+            initialCanReview={result.data.canReview}
           />
         </>
       )}
