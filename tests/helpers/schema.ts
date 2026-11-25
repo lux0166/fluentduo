@@ -21,6 +21,7 @@ export const expectedPublicTables = [
   'ai_practice_attempts',
   'ai_practice_listening_audio',
   'ai_practice_review_cards',
+  'ai_practice_review_logs',
   'ai_practice_sessions',
   'ai_proposal_decisions',
   'assessment_criterion_scores',

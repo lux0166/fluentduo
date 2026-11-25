@@ -2510,6 +2510,11 @@
                     "timezone": {
                       "type": "string"
                     },
+                    "weekly_study_goal_days": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 7
+                    },
                     "version": {
                       "type": "integer",
                       "minimum": 1,
@@ -2522,6 +2527,7 @@
                     "contact",
                     "target_description",
                     "timezone",
+                    "weekly_study_goal_days",
                     "version"
                   ],
                   "additionalProperties": false
@@ -2599,6 +2605,11 @@
                     "type": "string",
                     "maxLength": 2000
                   },
+                  "weekly_study_goal_days": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 7
+                  },
                   "version": {
                     "type": "integer",
                     "minimum": 1,
@@ -2639,6 +2650,11 @@
                     "timezone": {
                       "type": "string"
                     },
+                    "weekly_study_goal_days": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 7
+                    },
                     "version": {
                       "type": "integer",
                       "minimum": 1,
@@ -2651,6 +2667,7 @@
                     "contact",
                     "target_description",
                     "timezone",
+                    "weekly_study_goal_days",
                     "version"
                   ],
                   "additionalProperties": false
@@ -33127,6 +33144,549 @@
         ]
       }
     },
+    "/api/v1/ai-practice/study-summary": {
+      "get": {
+        "operationId": "AiPracticeController_studySummary",
+        "parameters": [
+          {
+            "name": "enrollment_id",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "enrollment_id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "as_of_date": {
+                      "type": "string"
+                    },
+                    "timezone": {
+                      "type": "string",
+                      "enum": [
+                        "Asia/Ho_Chi_Minh"
+                      ]
+                    },
+                    "streak": {
+                      "type": "object",
+                      "properties": {
+                        "current_streak_days": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "longest_streak_days": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "studied_today": {
+                          "type": "boolean"
+                        },
+                        "last_activity_date": {
+                          "nullable": true,
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "current_streak_days",
+                        "longest_streak_days",
+                        "studied_today",
+                        "last_activity_date"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "weekly_goal": {
+                      "type": "object",
+                      "properties": {
+                        "week_start_date": {
+                          "type": "string"
+                        },
+                        "week_end_date": {
+                          "type": "string"
+                        },
+                        "target_days": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 7
+                        },
+                        "active_days": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "remaining_days": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "goal_met": {
+                          "type": "boolean"
+                        },
+                        "days": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "date": {
+                                "type": "string"
+                              },
+                              "is_today": {
+                                "type": "boolean"
+                              },
+                              "is_future": {
+                                "type": "boolean"
+                              },
+                              "active": {
+                                "type": "boolean"
+                              },
+                              "activity_count": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              }
+                            },
+                            "required": [
+                              "date",
+                              "is_today",
+                              "is_future",
+                              "active",
+                              "activity_count"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "week_start_date",
+                        "week_end_date",
+                        "target_days",
+                        "active_days",
+                        "remaining_days",
+                        "goal_met",
+                        "days"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "roadmap": {
+                      "type": "object",
+                      "properties": {
+                        "phase": {
+                          "type": "string",
+                          "enum": [
+                            "awaiting_diagnostic",
+                            "awaiting_plan",
+                            "active_plan",
+                            "reassessment_due",
+                            "plan_completed",
+                            "paused",
+                            "closed"
+                          ]
+                        },
+                        "plan_id": {
+                          "nullable": true,
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "plan_revision": {
+                          "nullable": true,
+                          "type": "integer",
+                          "minimum": 0,
+                          "exclusiveMinimum": true,
+                          "maximum": 9007199254740991
+                        },
+                        "plan_goal": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "completion_percent": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 100
+                        },
+                        "completed_goals": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "total_goals": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "overdue_goals": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "focus_goal": {
+                          "nullable": true,
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            },
+                            "sequence_no": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "exclusiveMinimum": true,
+                              "maximum": 9007199254740991
+                            },
+                            "skill": {
+                              "type": "string",
+                              "enum": [
+                                "listening",
+                                "speaking",
+                                "reading",
+                                "writing"
+                              ]
+                            },
+                            "objective": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "not_started",
+                                "in_progress",
+                                "completed"
+                              ]
+                            },
+                            "overdue": {
+                              "type": "boolean"
+                            },
+                            "target_date": {
+                              "nullable": true,
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "sequence_no",
+                            "skill",
+                            "objective",
+                            "status",
+                            "overdue",
+                            "target_date"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "reassessment_due": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "phase",
+                        "plan_id",
+                        "plan_revision",
+                        "plan_goal",
+                        "completion_percent",
+                        "completed_goals",
+                        "total_goals",
+                        "overdue_goals",
+                        "focus_goal",
+                        "reassessment_due"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "daily_plan": {
+                      "type": "object",
+                      "properties": {
+                        "estimated_total_minutes": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "completed_steps": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "total_steps": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "steps": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "step_id": {
+                                "type": "string"
+                              },
+                              "kind": {
+                                "type": "string",
+                                "enum": [
+                                  "diagnostic_onboarding",
+                                  "reassessment_checkpoint",
+                                  "homework_due",
+                                  "lesson_prep",
+                                  "review_cards",
+                                  "ai_practice"
+                                ]
+                              },
+                              "title": {
+                                "type": "string"
+                              },
+                              "detail": {
+                                "type": "string"
+                              },
+                              "estimated_minutes": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "status": {
+                                "type": "string",
+                                "enum": [
+                                  "pending",
+                                  "completed"
+                                ]
+                              },
+                              "action_href": {
+                                "type": "string"
+                              },
+                              "blocked_reason": {
+                                "nullable": true,
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "step_id",
+                              "kind",
+                              "title",
+                              "detail",
+                              "estimated_minutes",
+                              "status",
+                              "action_href",
+                              "blocked_reason"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "estimated_total_minutes",
+                        "completed_steps",
+                        "total_steps",
+                        "steps"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "vocab_deck": {
+                      "type": "object",
+                      "properties": {
+                        "due_count": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "active_count": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "mastered_count": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "learner_saved_count": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "reviewed_today_count": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "due_count",
+                        "active_count",
+                        "mastered_count",
+                        "learner_saved_count",
+                        "reviewed_today_count"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "skill_progress": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "skill": {
+                            "type": "string",
+                            "enum": [
+                              "listening",
+                              "speaking",
+                              "reading",
+                              "writing"
+                            ]
+                          },
+                          "baseline_score": {
+                            "nullable": true,
+                            "type": "number"
+                          },
+                          "baseline_normalized": {
+                            "nullable": true,
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 100
+                          },
+                          "latest_practice_score": {
+                            "nullable": true,
+                            "type": "number"
+                          },
+                          "previous_practice_score": {
+                            "nullable": true,
+                            "type": "number"
+                          },
+                          "delta": {
+                            "nullable": true,
+                            "type": "number"
+                          },
+                          "scale_max": {
+                            "nullable": true,
+                            "type": "number",
+                            "minimum": 0,
+                            "exclusiveMinimum": true
+                          },
+                          "unit_label": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "completed_attempts_count": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "points": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "date": {
+                                  "type": "string"
+                                },
+                                "score": {
+                                  "type": "number"
+                                },
+                                "normalized_score": {
+                                  "type": "number",
+                                  "minimum": 0,
+                                  "maximum": 100
+                                },
+                                "rubric_version": {
+                                  "type": "string"
+                                },
+                                "unit_label": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "date",
+                                "score",
+                                "normalized_score",
+                                "rubric_version",
+                                "unit_label"
+                              ],
+                              "additionalProperties": false
+                            }
+                          }
+                        },
+                        "required": [
+                          "skill",
+                          "baseline_score",
+                          "baseline_normalized",
+                          "latest_practice_score",
+                          "previous_practice_score",
+                          "delta",
+                          "scale_max",
+                          "unit_label",
+                          "completed_attempts_count",
+                          "points"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "enrollment_id",
+                    "as_of_date",
+                    "timezone",
+                    "streak",
+                    "weekly_goal",
+                    "roadmap",
+                    "daily_plan",
+                    "vocab_deck",
+                    "skill_progress"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "429": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "AI self-practice"
+        ]
+      }
+    },
     "/api/v1/ai-practice/sessions": {
       "post": {
         "operationId": "AiPracticeController_createSession",
@@ -45094,6 +45654,40 @@
             }
           },
           {
+            "name": "source_type",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "lesson_error",
+                "lesson_takeaway",
+                "ai_practice_error",
+                "learner_saved"
+              ]
+            }
+          },
+          {
+            "name": "learning_plan_item_id",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "q",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120
+            }
+          },
+          {
             "name": "due_only",
             "required": false,
             "in": "query",
@@ -45139,7 +45733,8 @@
                             "enum": [
                               "lesson_error",
                               "lesson_takeaway",
-                              "ai_practice_error"
+                              "ai_practice_error",
+                              "learner_saved"
                             ]
                           },
                           "source_id": {
@@ -45176,6 +45771,12 @@
                           "example_sentence": {
                             "nullable": true,
                             "type": "string"
+                          },
+                          "learning_plan_item_id": {
+                            "nullable": true,
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                           },
                           "leitner_box": {
                             "type": "integer",
@@ -45214,6 +45815,11 @@
                           "is_due": {
                             "type": "boolean"
                           },
+                          "version": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 2147483647
+                          },
                           "created_at": {
                             "type": "string",
                             "format": "date-time",
@@ -45236,6 +45842,7 @@
                           "prompt_front",
                           "answer_back",
                           "example_sentence",
+                          "learning_plan_item_id",
                           "leitner_box",
                           "due_at",
                           "last_reviewed_at",
@@ -45243,6 +45850,7 @@
                           "lapses",
                           "status",
                           "is_due",
+                          "version",
                           "created_at",
                           "updated_at"
                         ],
@@ -45374,6 +45982,739 @@
         "tags": [
           "AI self-practice"
         ]
+      },
+      "post": {
+        "operationId": "AiPracticeController_createReviewCard",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 64,
+              "maxLength": 64
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "enrollment_id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "skill": {
+                    "type": "string",
+                    "enum": [
+                      "listening",
+                      "speaking",
+                      "reading",
+                      "writing"
+                    ]
+                  },
+                  "category": {
+                    "type": "string",
+                    "enum": [
+                      "pronunciation",
+                      "grammar",
+                      "vocabulary",
+                      "fluency",
+                      "comprehension",
+                      "coherence"
+                    ]
+                  },
+                  "prompt_front": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  },
+                  "answer_back": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1000
+                  },
+                  "example_sentence": {
+                    "nullable": true,
+                    "type": "string",
+                    "maxLength": 500
+                  },
+                  "learning_plan_item_id": {
+                    "nullable": true,
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  }
+                },
+                "required": [
+                  "enrollment_id",
+                  "skill",
+                  "category",
+                  "prompt_front",
+                  "answer_back"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "card": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "enrollment_id": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "student_id": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "source_type": {
+                          "type": "string",
+                          "enum": [
+                            "lesson_error",
+                            "lesson_takeaway",
+                            "ai_practice_error",
+                            "learner_saved"
+                          ]
+                        },
+                        "source_id": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "skill": {
+                          "type": "string",
+                          "enum": [
+                            "listening",
+                            "speaking",
+                            "reading",
+                            "writing"
+                          ]
+                        },
+                        "category": {
+                          "type": "string",
+                          "enum": [
+                            "pronunciation",
+                            "grammar",
+                            "vocabulary",
+                            "fluency",
+                            "comprehension",
+                            "coherence"
+                          ]
+                        },
+                        "prompt_front": {
+                          "type": "string"
+                        },
+                        "answer_back": {
+                          "type": "string"
+                        },
+                        "example_sentence": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "learning_plan_item_id": {
+                          "nullable": true,
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "leitner_box": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 5
+                        },
+                        "due_at": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                        },
+                        "last_reviewed_at": {
+                          "nullable": true,
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                        },
+                        "repetitions": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "lapses": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "active",
+                            "mastered",
+                            "archived"
+                          ]
+                        },
+                        "is_due": {
+                          "type": "boolean"
+                        },
+                        "version": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 2147483647
+                        },
+                        "created_at": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                        },
+                        "updated_at": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "enrollment_id",
+                        "student_id",
+                        "source_type",
+                        "source_id",
+                        "skill",
+                        "category",
+                        "prompt_front",
+                        "answer_back",
+                        "example_sentence",
+                        "learning_plan_item_id",
+                        "leitner_box",
+                        "due_at",
+                        "last_reviewed_at",
+                        "repetitions",
+                        "lapses",
+                        "status",
+                        "is_due",
+                        "version",
+                        "created_at",
+                        "updated_at"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "summary": {
+                      "type": "object",
+                      "properties": {
+                        "due_count": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "active_count": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "mastered_count": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "archived_count": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "box_counts": {
+                          "type": "object",
+                          "properties": {
+                            "box_1": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "box_2": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "box_3": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "box_4": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "box_5": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "required": [
+                            "box_1",
+                            "box_2",
+                            "box_3",
+                            "box_4",
+                            "box_5"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "due_count",
+                        "active_count",
+                        "mastered_count",
+                        "archived_count",
+                        "box_counts"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "card",
+                    "summary"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "429": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "AI self-practice"
+        ]
+      }
+    },
+    "/api/v1/ai-practice/review-cards/{id}": {
+      "patch": {
+        "operationId": "AiPracticeController_patchReviewCard",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 64,
+              "maxLength": 64
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "prompt_front": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  },
+                  "answer_back": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1000
+                  },
+                  "example_sentence": {
+                    "nullable": true,
+                    "type": "string",
+                    "maxLength": 500
+                  },
+                  "skill": {
+                    "type": "string",
+                    "enum": [
+                      "listening",
+                      "speaking",
+                      "reading",
+                      "writing"
+                    ]
+                  },
+                  "category": {
+                    "type": "string",
+                    "enum": [
+                      "pronunciation",
+                      "grammar",
+                      "vocabulary",
+                      "fluency",
+                      "comprehension",
+                      "coherence"
+                    ]
+                  },
+                  "learning_plan_item_id": {
+                    "nullable": true,
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "active",
+                      "archived"
+                    ]
+                  },
+                  "version": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 2147483647
+                  }
+                },
+                "required": [
+                  "version"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "card": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "enrollment_id": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "student_id": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "source_type": {
+                          "type": "string",
+                          "enum": [
+                            "lesson_error",
+                            "lesson_takeaway",
+                            "ai_practice_error",
+                            "learner_saved"
+                          ]
+                        },
+                        "source_id": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "skill": {
+                          "type": "string",
+                          "enum": [
+                            "listening",
+                            "speaking",
+                            "reading",
+                            "writing"
+                          ]
+                        },
+                        "category": {
+                          "type": "string",
+                          "enum": [
+                            "pronunciation",
+                            "grammar",
+                            "vocabulary",
+                            "fluency",
+                            "comprehension",
+                            "coherence"
+                          ]
+                        },
+                        "prompt_front": {
+                          "type": "string"
+                        },
+                        "answer_back": {
+                          "type": "string"
+                        },
+                        "example_sentence": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "learning_plan_item_id": {
+                          "nullable": true,
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "leitner_box": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 5
+                        },
+                        "due_at": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                        },
+                        "last_reviewed_at": {
+                          "nullable": true,
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                        },
+                        "repetitions": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "lapses": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "active",
+                            "mastered",
+                            "archived"
+                          ]
+                        },
+                        "is_due": {
+                          "type": "boolean"
+                        },
+                        "version": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 2147483647
+                        },
+                        "created_at": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                        },
+                        "updated_at": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "enrollment_id",
+                        "student_id",
+                        "source_type",
+                        "source_id",
+                        "skill",
+                        "category",
+                        "prompt_front",
+                        "answer_back",
+                        "example_sentence",
+                        "learning_plan_item_id",
+                        "leitner_box",
+                        "due_at",
+                        "last_reviewed_at",
+                        "repetitions",
+                        "lapses",
+                        "status",
+                        "is_due",
+                        "version",
+                        "created_at",
+                        "updated_at"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "summary": {
+                      "type": "object",
+                      "properties": {
+                        "due_count": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "active_count": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "mastered_count": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "archived_count": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "box_counts": {
+                          "type": "object",
+                          "properties": {
+                            "box_1": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "box_2": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "box_3": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "box_4": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "box_5": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "required": [
+                            "box_1",
+                            "box_2",
+                            "box_3",
+                            "box_4",
+                            "box_5"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "due_count",
+                        "active_count",
+                        "mastered_count",
+                        "archived_count",
+                        "box_counts"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "card",
+                    "summary"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "429": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "AI self-practice"
+        ]
       }
     },
     "/api/v1/ai-practice/review-cards/{id}/reviews": {
@@ -45414,6 +46755,14 @@
                       "hard",
                       "good",
                       "easy"
+                    ]
+                  },
+                  "recall_mode": {
+                    "type": "string",
+                    "enum": [
+                      "flip",
+                      "cloze",
+                      "typed"
                     ]
                   }
                 },
@@ -45456,7 +46805,8 @@
                           "enum": [
                             "lesson_error",
                             "lesson_takeaway",
-                            "ai_practice_error"
+                            "ai_practice_error",
+                            "learner_saved"
                           ]
                         },
                         "source_id": {
@@ -45493,6 +46843,12 @@
                         "example_sentence": {
                           "nullable": true,
                           "type": "string"
+                        },
+                        "learning_plan_item_id": {
+                          "nullable": true,
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                         },
                         "leitner_box": {
                           "type": "integer",
@@ -45531,6 +46887,11 @@
                         "is_due": {
                           "type": "boolean"
                         },
+                        "version": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 2147483647
+                        },
                         "created_at": {
                           "type": "string",
                           "format": "date-time",
@@ -45553,6 +46914,7 @@
                         "prompt_front",
                         "answer_back",
                         "example_sentence",
+                        "learning_plan_item_id",
                         "leitner_box",
                         "due_at",
                         "last_reviewed_at",
@@ -45560,6 +46922,7 @@
                         "lapses",
                         "status",
                         "is_due",
+                        "version",
                         "created_at",
                         "updated_at"
                       ],

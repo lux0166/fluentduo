@@ -8,6 +8,7 @@ export default defineConfig(baseConfig, {
     '**/admin-dashboard.spec.ts',
     '**/audit-regressions.spec.ts',
     '**/landing.spec.ts',
+    '**/learner-study-loop.spec.ts',
     '**/quality-period.spec.ts',
     '**/remaining-workflows.spec.ts',
     '**/today-states.spec.ts',

@@ -53,6 +53,7 @@ import { pendingAssignments, taskStatus } from './today-tasks';
 import { ReassessmentReminder } from './reassessment';
 import { AssignmentState, assignmentDeadline } from './assignment-state';
 import { aiPracticeDescription, AiPracticeWorkspace } from './ai-practice';
+import { StudentDailyPlan } from './student-daily-plan';
 import './scheduling.css';
 import {
   Balance,
@@ -396,6 +397,7 @@ function Today({ enrollment }: { enrollment: Enrollment }) {
                 <span>Tự luyện AI</span>
               </Link>
             </div>
+            <StudentDailyPlan enrollment={enrollment} />
           </section>
         </>
       )}
@@ -880,6 +882,13 @@ function StudentPlan({ enrollment }: { enrollment: Enrollment }) {
                     encodeURIComponent(item.id) +
                     '&ky-nang=' +
                     item.skill
+                  : undefined
+              }
+              vocabHref={(item) =>
+                current.status === 'published'
+                  ? withEnrollment('/student/tu-luyen', enrollment) +
+                    '&muc=so-tu&muc-tieu=' +
+                    encodeURIComponent(item.id)
                   : undefined
               }
             />

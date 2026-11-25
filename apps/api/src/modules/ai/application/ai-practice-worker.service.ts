@@ -504,6 +504,7 @@ export class AiPracticeWorkerService implements OnModuleInit, OnModuleDestroy {
           student_id: session.student_id,
           skill: 'speaking',
           attempt_id: attemptId,
+          learning_plan_item_id: session.focus_goal_id,
           errors: graded.data.errors,
           now,
         });
@@ -655,6 +656,7 @@ export class AiPracticeWorkerService implements OnModuleInit, OnModuleDestroy {
         student_id: session.student_id,
         skill: 'writing',
         attempt_id: attemptId,
+        learning_plan_item_id: session.focus_goal_id,
         errors: graded.data.errors,
         now,
       });

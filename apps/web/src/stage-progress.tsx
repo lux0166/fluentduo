@@ -25,6 +25,7 @@ export function StageProgress({
   allowAdapt = false,
   onDraftCreated,
   practiceHref,
+  vocabHref,
 }: {
   plan: Plan;
   editable?: boolean;
@@ -32,6 +33,7 @@ export function StageProgress({
   allowAdapt?: boolean;
   onDraftCreated?: ((row: Plan, confirmation: string) => void) | undefined;
   practiceHref?: ((item: Plan['items'][number]) => string | undefined) | undefined;
+  vocabHref?: ((item: Plan['items'][number]) => string | undefined) | undefined;
 }) {
   const { result, reload } = useLoad(plan.id + ':' + plan.version, (signal) =>
     loadStageReport(plan.id, signal),
@@ -60,6 +62,7 @@ export function StageProgress({
         viewEvidence={setEvidenceItem}
         progress={result.state === 'ready' ? result.data : undefined}
         practiceHref={practiceHref}
+        vocabHref={vocabHref}
         updateStage={
           editable && plan.status === 'published' && result.state === 'ready'
             ? (item) => {
