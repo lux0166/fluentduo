@@ -137,6 +137,7 @@ export const lessonOutput = z
     series_id: id.nullable(),
     has_notes: z.boolean().optional(),
     has_feedback: z.boolean().optional(),
+    course_title_snapshot: z.string().optional(),
   })
   .strict();
 export const lessonWithCreditsOutput = lessonOutput.extend({ credits: creditsOutput }).strict();

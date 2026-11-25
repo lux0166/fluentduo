@@ -117,14 +117,9 @@ export function TeachingSchedule({ user }: { user: User }) {
   const { result, reload } = useLoad(
     user.id + ':' + start + ':' + (workspace.inShell ? 'shell' : 'solo'),
     async (signal) => {
-      const [lessons, availabilities, fallbackEnrollments] = await Promise.all([
+      const [lessons, fallbackEnrollments] = await Promise.all([
         collectPages<Lesson>(
           '/lessons',
-          { teacher_id: user.id, from: midnight(start), to: midnight(shiftDay(start, 7)) },
-          signal,
-        ),
-        collectPages<Availability>(
-          '/teacher-availabilities',
           { teacher_id: user.id, from: midnight(start), to: midnight(shiftDay(start, 7)) },
           signal,
         ),
@@ -150,13 +145,29 @@ export function TeachingSchedule({ user }: { user: User }) {
 
       return {
         items: lessons.sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at)),
-        availabilities,
         fallbackEnrollments,
         lessonNames: new Map(entries),
       };
     },
     { retainOnReload: true },
   );
+
+  const availabilitiesLoad = useLoad(
+    'teacher-schedule:avail:' + user.id + ':' + start,
+    (signal) =>
+      collectPages<Availability>(
+        '/teacher-availabilities',
+        { teacher_id: user.id, from: midnight(start), to: midnight(shiftDay(start, 7)) },
+        signal,
+      ),
+    { retainOnReload: true },
+  );
+  const availabilities = useMemo(
+    () => (availabilitiesLoad.result.state === 'ready' ? availabilitiesLoad.result.data : []),
+    [availabilitiesLoad.result],
+  );
+  const availabilitiesError =
+    availabilitiesLoad.result.state === 'error' ? availabilitiesLoad.result.message : '';
 
   const scheduleData = result.state === 'ready' ? result.data : undefined;
   const isReady = result.state === 'ready' && !workspace.loading;
@@ -183,23 +194,48 @@ export function TeachingSchedule({ user }: { user: User }) {
     [enrollments],
   );
 
+  const lessonCourseTitle = useCallback(
+    (lesson: Lesson) =>
+      lesson.course_title_snapshot?.trim() ||
+      enrollmentById.get(lesson.enrollment_id)?.course_title_snapshot?.trim() ||
+      '',
+    [enrollmentById],
+  );
+
   const profileIds = useMemo(() => new Set(enrollments.map((row) => row.id)), [enrollments]);
 
   const courses = useMemo(() => groupCoursesFromEnrollments(enrollments), [enrollments]);
 
   const courseOptions = useMemo(() => {
-    if (!courseFilter || courses.some((c) => c.courseTitle === courseFilter)) return courses;
-    return [{ courseTitle: courseFilter, count: 0, firstEnrollmentId: '' }, ...courses];
-  }, [courses, courseFilter]);
+    const byTitle = new Map(courses.map((c) => [c.courseTitle, { ...c }]));
+    const nonMentoredEnrollmentsByCourse = new Map<string, Set<string>>();
+    for (const lesson of scheduleData?.items ?? []) {
+      const title = lessonCourseTitle(lesson);
+      if (!title || byTitle.has(title)) continue;
+      let ids = nonMentoredEnrollmentsByCourse.get(title);
+      if (!ids) {
+        ids = new Set();
+        nonMentoredEnrollmentsByCourse.set(title, ids);
+      }
+      ids.add(lesson.enrollment_id);
+    }
+    const extraCourses = [...nonMentoredEnrollmentsByCourse.entries()]
+      .map(([courseTitle, ids]) => ({
+        courseTitle,
+        count: ids.size,
+        firstEnrollmentId: '',
+      }))
+      .sort((a, b) => b.count - a.count || a.courseTitle.localeCompare(b.courseTitle, 'vi'));
+    const combined = [...courses, ...extraCourses];
+    if (!courseFilter || combined.some((c) => c.courseTitle === courseFilter)) return combined;
+    return [{ courseTitle: courseFilter, count: 0, firstEnrollmentId: '' }, ...combined];
+  }, [courses, courseFilter, scheduleData?.items, lessonCourseTitle]);
 
   const visibleLessons = useMemo(() => {
     if (!scheduleData) return [];
     return scheduleData.items.filter((lesson) => {
       if (viewMode === 'day' && dateKey(lesson.starts_at) !== focusDay) return false;
-      if (courseFilter) {
-        const enrollment = enrollmentById.get(lesson.enrollment_id);
-        if (enrollment?.course_title_snapshot !== courseFilter) return false;
-      }
+      if (courseFilter && lessonCourseTitle(lesson) !== courseFilter) return false;
       if (statusFilter) {
         const classified = classifyLessonStatus(lesson, nowMs);
         if (statusFilter === 'scheduled') {
@@ -210,7 +246,7 @@ export function TeachingSchedule({ user }: { user: User }) {
       }
       return true;
     });
-  }, [scheduleData, viewMode, focusDay, courseFilter, statusFilter, enrollmentById, nowMs]);
+  }, [scheduleData, viewMode, focusDay, courseFilter, statusFilter, lessonCourseTitle, nowMs]);
 
   const selectedLesson = useMemo(
     () =>
@@ -238,13 +274,13 @@ export function TeachingSchedule({ user }: { user: User }) {
   );
 
   const scopedAvailabilities = useMemo(
-    () => availabilitiesForDays(scheduleData?.availabilities ?? [], timelineDays),
-    [scheduleData?.availabilities, timelineDays],
+    () => availabilitiesForDays(availabilities, timelineDays),
+    [availabilities, timelineDays],
   );
 
   const focusDayAvailabilities = useMemo(
-    () => dayAvailabilitiesForKey(scheduleData?.availabilities ?? [], focusDay),
-    [scheduleData?.availabilities, focusDay],
+    () => dayAvailabilitiesForKey(availabilities, focusDay),
+    [availabilities, focusDay],
   );
 
   const timelineWindow = useMemo(
@@ -258,15 +294,18 @@ export function TeachingSchedule({ user }: { user: User }) {
       { studentId: string; name: string; courseTitle: string; lessons: Lesson[] }
     >();
     for (const lesson of visibleLessons) {
-      const enrollment = enrollmentById.get(lesson.enrollment_id);
       const existing = byStudent.get(lesson.student_id);
       if (existing) {
         existing.lessons.push(lesson);
       } else {
         byStudent.set(lesson.student_id, {
           studentId: lesson.student_id,
-          name: resolveStudentName(lesson.student_id, names, enrollment?.student_display_name),
-          courseTitle: enrollment?.course_title_snapshot ?? 'Lịch học 1–1',
+          name: resolveStudentName(
+            lesson.student_id,
+            names,
+            enrollmentById.get(lesson.enrollment_id)?.student_display_name,
+          ),
+          courseTitle: lessonCourseTitle(lesson) || 'Lịch học 1–1',
           lessons: [lesson],
         });
       }
@@ -312,8 +351,9 @@ export function TeachingSchedule({ user }: { user: User }) {
 
   const retryLoad = useCallback(() => {
     reload();
+    availabilitiesLoad.reload();
     if (workspace.failed) workspace.reloadEnrollments();
-  }, [reload, workspace]);
+  }, [reload, availabilitiesLoad, workspace]);
 
   const handleClosePopover = useCallback((restoreFocus = false, fromOutsidePointer = false) => {
     if (fromOutsidePointer) {
@@ -366,13 +406,13 @@ export function TeachingSchedule({ user }: { user: User }) {
         suppressCleanupRef.current?.();
         return;
       }
-      const match = scheduleData?.availabilities.find((row) => row.id === availabilityId);
+      const match = availabilities.find((row) => row.id === availabilityId);
       if (!match) return;
       setSelectedLessonId(null);
       setNotice('');
       setAvailabilityDraft({ initial: match });
     },
-    [scheduleData?.availabilities],
+    [availabilities],
   );
 
   const subtitle =
@@ -392,10 +432,11 @@ export function TeachingSchedule({ user }: { user: User }) {
   const hoursCount = timelineWindow.endHour - timelineWindow.startHour;
   const trackMinWidth = Math.max(1040, hoursCount * HOUR_COLUMN_WIDTH_PX);
 
-  const availCountLabel =
-    viewMode === 'day'
+  const availCountLabel = availabilitiesError
+    ? 'Chưa tải được giờ rảnh'
+    : viewMode === 'day'
       ? `${focusDayAvailabilities.length} khung giờ rảnh trong ngày`
-      : `${scheduleData?.availabilities.length ?? 0} khung giờ rảnh trong tuần`;
+      : `${availabilities.length} khung giờ rảnh trong tuần`;
 
   const coverageRow = (
     <div className="schedule-coverage-bar">
@@ -456,6 +497,19 @@ export function TeachingSchedule({ user }: { user: User }) {
       <Heading title="Lịch dạy" description={subtitle} />
 
       {notice && <Notice>{notice}</Notice>}
+
+      {isReady && availabilitiesError && (
+        <div className="load-state">
+          <Notice error>Không thể tải khung giờ rảnh: {availabilitiesError}</Notice>
+          <button
+            type="button"
+            className="button secondary"
+            onClick={() => availabilitiesLoad.reload()}
+          >
+            Thử lại giờ rảnh
+          </button>
+        </div>
+      )}
 
       <div className="schedule-toolbar" role="region" aria-label="Điều khiển lịch dạy">
         <div className="schedule-toolbar-group">
@@ -721,10 +775,7 @@ export function TeachingSchedule({ user }: { user: User }) {
                     const dayLessons = visibleLessons.filter(
                       (lesson) => dateKey(lesson.starts_at) === day,
                     );
-                    const dayAvail = dayAvailabilitiesForKey(
-                      scheduleData?.availabilities ?? [],
-                      day,
-                    );
+                    const dayAvail = dayAvailabilitiesForKey(availabilities, day);
                     const isToday = day === todayKey;
                     const weekdayIdx =
                       viewMode === 'week'
@@ -889,7 +940,7 @@ export function TeachingSchedule({ user }: { user: User }) {
           lesson={selectedLesson}
           studentName={names.get(selectedLesson.student_id) ?? 'Buổi học 1–1'}
           courseTitle={
-            enrollmentById.get(selectedLesson.enrollment_id)?.course_title_snapshot ??
+            lessonCourseTitle(selectedLesson) ||
             (selectedLesson.lesson_kind === 'diagnostic' ? 'Buổi đánh giá đầu vào' : 'Buổi học 1–1')
           }
           hasProfile={profileIds.has(selectedLesson.enrollment_id)}
@@ -1073,14 +1124,14 @@ export function TeachingSchedule({ user }: { user: User }) {
             setAvailabilityDraft(null);
             updateUrlState({ focusDay: dateKey(row.starts_at) });
             setNotice(confirmation);
-            reload();
+            availabilitiesLoad.reload();
           }}
           onDeleted={
             availabilityDraft.initial
               ? (_id, confirmation) => {
                   setAvailabilityDraft(null);
                   setNotice(confirmation);
-                  reload();
+                  availabilitiesLoad.reload();
                 }
               : undefined
           }

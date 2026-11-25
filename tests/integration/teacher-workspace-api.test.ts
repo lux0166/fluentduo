@@ -236,12 +236,14 @@ test('teacher workspace Phase 1 & Phase 2 APIs enforce has_notes, role scoping, 
         z.object({
           id: z.uuid(),
           has_notes: z.boolean().optional(),
+          course_title_snapshot: z.string().optional(),
         }),
       ),
     })
     .parse(lessonsBefore.body).items;
   const row1Before = listBefore.find((r) => r.id === lesson1Id);
   assert.equal(row1Before?.has_notes, false);
+  assert.equal(row1Before?.course_title_snapshot, 'IELTS Teacher Workspace Course');
   assert.equal('has_feedback' in (row1Before as object), false);
 
   // Advance clock past both lessons (04:00Z) and complete lesson1 WITH summary note; leave lesson2 scheduled (overdue + missing meeting link)
@@ -281,6 +283,7 @@ test('teacher workspace Phase 1 & Phase 2 APIs enforce has_notes, role scoping, 
       completed_lessons: null,
       reason: 'Due today checkpoint',
     },
+    { 'Idempotency-Key': randomUUID() },
   );
   assert.equal(cpDueRes.status, 201, JSON.stringify(cpDueRes.body));
   const cpUpcomingRes = await t.request(
@@ -293,6 +296,7 @@ test('teacher workspace Phase 1 & Phase 2 APIs enforce has_notes, role scoping, 
       completed_lessons: null,
       reason: 'Future checkpoint',
     },
+    { 'Idempotency-Key': randomUUID() },
   );
   assert.equal(cpUpcomingRes.status, 201, JSON.stringify(cpUpcomingRes.body));
 
@@ -376,9 +380,9 @@ test('teacher workspace Phase 1 & Phase 2 APIs enforce has_notes, role scoping, 
     .items.map((r) => r.id);
   assert.deepEqual(filteredIds, [a1Id]);
 
-  // Student calling GET /assignments without enrollment_id still fails validation
+  // Student calling GET /assignments without enrollment_id fails the teacher-role check
   const sMissingEnr = await s.request('GET', '/api/v1/assignments');
-  assert.equal(sMissingEnr.status, 422);
+  assert.equal(sMissingEnr.status, 403);
 
   // Other teacher sees 0 of `teacher`'s assignments
   const oAssignments = await o.request('GET', '/api/v1/assignments?role=teacher');

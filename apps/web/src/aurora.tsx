@@ -357,6 +357,18 @@ export function Aurora({
       return undefined;
     }
 
+    const debugInfo = gl.getExtension('WEBGL_debug_renderer_info');
+    const renderer = String(
+      (debugInfo
+        ? gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL)
+        : gl.getParameter(gl.RENDERER)) ?? '',
+    );
+    if (/swiftshader|llvmpipe|software|mesa offscreen|basic render/i.test(renderer)) {
+      container.dataset.webgl = 'fallback';
+      gl.getExtension('WEBGL_lose_context')?.loseContext();
+      return undefined;
+    }
+
     const linked = linkProgram(gl);
     if (!linked) {
       container.dataset.webgl = 'fallback';

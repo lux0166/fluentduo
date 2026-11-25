@@ -47,8 +47,8 @@ export class LessonQueryService {
       ).rows[0];
       const scheduled = lesson.status === 'scheduled';
       const enrollment = (
-        await tx.query<{ status: string; mentor_id: string }>(
-          'SELECT status,mentor_id FROM enrollments WHERE id=$1',
+        await tx.query<{ status: string; mentor_id: string; course_title_snapshot: string }>(
+          'SELECT status,mentor_id,course_title_snapshot FROM enrollments WHERE id=$1',
           [lesson.enrollment_id],
         )
       ).rows[0];
@@ -84,6 +84,9 @@ export class LessonQueryService {
         ...lesson,
         has_notes: flags?.has_notes ?? false,
         ...(canReadFeedback && { has_feedback: flags?.has_feedback ?? false }),
+        ...(enrollment?.course_title_snapshot && {
+          course_title_snapshot: enrollment.course_title_snapshot,
+        }),
         actions: {
           cancellation: cancelMode,
           can_reschedule: scheduled && (staff || student) && rescheduleBlock === null,
@@ -107,13 +110,16 @@ export class LessonQueryService {
       throw new AppError(422, 'INVALID_TIME_RANGE');
     const scope = `lessons:${actor.id}:${input.from}:${input.to}:${input.status ?? ''}${input.teacher_id ? ':' + input.teacher_id : ''}`;
     const c = this.pages.read(input.cursor, scope);
-    const columns = LESSON_COLUMNS.replace(
-      'created_at',
-      `to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at`,
-    );
+    const columns = LESSON_COLUMNS.split(',')
+      .map((column) =>
+        column === 'created_at'
+          ? `to_char(l.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at`
+          : `l.${column}`,
+      )
+      .join(',');
     const rows = (
-      await this.db.query<Lesson & { has_notes: boolean }>(
-        `SELECT ${columns}, EXISTS(SELECT 1 FROM lesson_notes n WHERE n.lesson_id=lesson_details.id) AS has_notes FROM lesson_details WHERE ($1 OR (teacher_id=$2 AND $3) OR (student_id=$2 AND $4)) AND starts_at<$6 AND ends_at>$5 AND ($7::text IS NULL OR status=$7) AND ($8::timestamptz IS NULL OR (created_at,id)<($8::timestamptz,$9::uuid)) AND ($10::uuid IS NULL OR teacher_id=$10) ORDER BY created_at DESC,id DESC LIMIT $11`,
+      await this.db.query<Lesson & { has_notes: boolean; course_title_snapshot: string }>(
+        `SELECT ${columns}, e.course_title_snapshot, EXISTS(SELECT 1 FROM lesson_notes n WHERE n.lesson_id=l.id) AS has_notes FROM lesson_details l JOIN enrollments e ON e.id=l.enrollment_id WHERE ($1 OR (l.teacher_id=$2 AND $3) OR (l.student_id=$2 AND $4)) AND l.starts_at<$6 AND l.ends_at>$5 AND ($7::text IS NULL OR l.status=$7) AND ($8::timestamptz IS NULL OR (l.created_at,l.id)<($8::timestamptz,$9::uuid)) AND ($10::uuid IS NULL OR l.teacher_id=$10) ORDER BY l.created_at DESC,l.id DESC LIMIT $11`,
         [
           isAdmin(actor),
           actor.id,

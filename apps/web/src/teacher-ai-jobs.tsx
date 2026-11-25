@@ -74,7 +74,7 @@ export function TeacherAiJobs({ user }: { user: User }) {
     if (!hasActiveJob) return;
     const timer = window.setTimeout(() => reload(), 1500);
     return () => window.clearTimeout(timer);
-  }, [hasActiveJob, reload]);
+  }, [hasActiveJob, result, reload]);
 
   const enrollmentById = useMemo(() => {
     const map = new Map<string, Enrollment>();

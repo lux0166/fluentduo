@@ -9100,6 +9100,9 @@
                     "has_feedback": {
                       "type": "boolean"
                     },
+                    "course_title_snapshot": {
+                      "type": "string"
+                    },
                     "credits": {
                       "type": "object",
                       "properties": {
@@ -9387,6 +9390,9 @@
                           },
                           "has_feedback": {
                             "type": "boolean"
+                          },
+                          "course_title_snapshot": {
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -9602,6 +9608,9 @@
                     },
                     "has_feedback": {
                       "type": "boolean"
+                    },
+                    "course_title_snapshot": {
+                      "type": "string"
                     },
                     "actions": {
                       "type": "object",
@@ -9916,6 +9925,9 @@
                     "has_feedback": {
                       "type": "boolean"
                     },
+                    "course_title_snapshot": {
+                      "type": "string"
+                    },
                     "credits": {
                       "type": "object",
                       "properties": {
@@ -10191,6 +10203,9 @@
                     "has_feedback": {
                       "type": "boolean"
                     },
+                    "course_title_snapshot": {
+                      "type": "string"
+                    },
                     "credits": {
                       "type": "object",
                       "properties": {
@@ -10448,6 +10463,9 @@
                     },
                     "has_feedback": {
                       "type": "boolean"
+                    },
+                    "course_title_snapshot": {
+                      "type": "string"
                     }
                   },
                   "required": [
@@ -10700,6 +10718,9 @@
                     },
                     "has_feedback": {
                       "type": "boolean"
+                    },
+                    "course_title_snapshot": {
+                      "type": "string"
                     },
                     "credits": {
                       "type": "object",
@@ -11274,6 +11295,9 @@
                           },
                           "has_feedback": {
                             "type": "boolean"
+                          },
+                          "course_title_snapshot": {
+                            "type": "string"
                           }
                         },
                         "required": [

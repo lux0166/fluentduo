@@ -11,6 +11,7 @@ import { Empty, Heading, LoadState, Modal, Notice } from './ui';
 import { LearningLinks } from './learning-links';
 import { ReassessmentCheckpoints } from './reassessment';
 import { loadRubrics } from './rubric-catalog';
+import { useTeacherWorkspace } from './teacher-shell';
 
 export function Assessments({
   enrollment,
@@ -21,6 +22,7 @@ export function Assessments({
   user: User;
   role?: 'admin' | 'teacher';
 }) {
+  const workspace = useTeacherWorkspace();
   const [params, setParams] = useSearchParams();
   const [editing, setEditing] = useState<{ initial?: Assessment; correction?: boolean }>();
   const [publishing, setPublishing] = useState<Assessment>();
@@ -253,6 +255,7 @@ export function Assessments({
                     setMessage(
                       'Đã công bố đánh giá. Học viên có thể xem điểm và nhận xét từ bây giờ.',
                     );
+                    workspace.reloadEnrollments();
                     reload();
                   },
                   (error) => {
@@ -262,6 +265,7 @@ export function Assessments({
                       )
                     ) {
                       setPublishing(undefined);
+                      workspace.reloadEnrollments();
                       reload();
                     }
                     return errorMessage(error);

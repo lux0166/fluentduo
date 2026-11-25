@@ -9,6 +9,7 @@ import { PlanContent } from './learning';
 import { PlanEditor } from './plan-editor';
 import { StageProgress } from './stage-progress';
 import { AiPlanSuggestionPanel } from './ai-assistant';
+import { useTeacherWorkspace } from './teacher-shell';
 import { Empty, Field, keepFocusedControlVisible, LoadState, Modal, Notice } from './ui';
 
 export function TeacherPlans({
@@ -22,6 +23,7 @@ export function TeacherPlans({
   profile: Output<'/api/v1/students/{id}'>;
   onEditing: (value: boolean) => void;
 }) {
+  const workspace = useTeacherWorkspace();
   const [params, setParams] = useSearchParams();
   const [editing, setEditing] = useState<{
     initial: Plan | null;
@@ -264,11 +266,13 @@ export function TeacherPlans({
                     setPublishing(undefined);
                     returnFocus.current = true;
                     setMessage(copy.planPublished);
+                    workspace.reloadEnrollments();
                     reload();
                   },
                   (error) => {
                     if (['VERSION_CONFLICT', 'INVALID_STATE'].includes(errorCode(error))) {
                       setPublishing(undefined);
+                      workspace.reloadEnrollments();
                       reload();
                     }
                     return errorMessage(error);

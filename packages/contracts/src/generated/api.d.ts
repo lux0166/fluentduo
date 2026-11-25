@@ -4601,6 +4601,7 @@ export interface operations {
                             series_id: string | null;
                             has_notes?: boolean;
                             has_feedback?: boolean;
+                            course_title_snapshot?: string;
                         }[];
                         next_cursor: string | null;
                     };
@@ -4684,6 +4685,7 @@ export interface operations {
                         series_id: string | null;
                         has_notes?: boolean;
                         has_feedback?: boolean;
+                        course_title_snapshot?: string;
                         credits: {
                             available: number;
                             reserved: number;
@@ -4758,6 +4760,7 @@ export interface operations {
                         series_id: string | null;
                         has_notes?: boolean;
                         has_feedback?: boolean;
+                        course_title_snapshot?: string;
                         actions: {
                             /** @enum {string|null} */
                             cancellation: "release" | "consume" | null;
@@ -4853,6 +4856,7 @@ export interface operations {
                         series_id: string | null;
                         has_notes?: boolean;
                         has_feedback?: boolean;
+                        course_title_snapshot?: string;
                         credits: {
                             available: number;
                             reserved: number;
@@ -4937,6 +4941,7 @@ export interface operations {
                         series_id: string | null;
                         has_notes?: boolean;
                         has_feedback?: boolean;
+                        course_title_snapshot?: string;
                         credits: {
                             available: number;
                             reserved: number;
@@ -5019,6 +5024,7 @@ export interface operations {
                         series_id: string | null;
                         has_notes?: boolean;
                         has_feedback?: boolean;
+                        course_title_snapshot?: string;
                     };
                 };
             };
@@ -5100,6 +5106,7 @@ export interface operations {
                         series_id: string | null;
                         has_notes?: boolean;
                         has_feedback?: boolean;
+                        course_title_snapshot?: string;
                         credits: {
                             available: number;
                             reserved: number;
@@ -5277,6 +5284,7 @@ export interface operations {
                             series_id: string | null;
                             has_notes?: boolean;
                             has_feedback?: boolean;
+                            course_title_snapshot?: string;
                         }[];
                         credits: {
                             available: number;

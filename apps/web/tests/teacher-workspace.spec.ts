@@ -340,8 +340,20 @@ test('teacher workspace fixes timeline, sidebar a11y, popover, touch targets, CS
   await expect(closeBtn).toBeFocused();
 
   // Clicking empty track space with realistic mouse-hold delay while popover is open ONLY dismisses popover
+  const outsideTrackPoint = await page.evaluate(() => {
+    const pop = document.querySelector('.lesson-popover')?.getBoundingClientRect();
+    const scroll = document.querySelector('.schedule-grid-scroll')?.getBoundingClientRect();
+    const track = document
+      .querySelector('.schedule-track-row.is-today .schedule-track-canvas')
+      ?.getBoundingClientRect();
+    if (!pop || !scroll || !track) return { x: 760, y: 30 };
+    const candidateX = Math.max(pop.right + 28, track.left + 760);
+    const clampedClientX = Math.min(candidateX, scroll.right - 24);
+    const localX = Math.max(24, Math.round(clampedClientX - track.left));
+    return { x: localX, y: 30 };
+  });
   await page.locator('.schedule-track-row.is-today .schedule-track-canvas').click({
-    position: { x: 760, y: 30 },
+    position: outsideTrackPoint,
     delay: 120,
   });
   await expect(popover).toHaveCount(0);
@@ -1690,4 +1702,440 @@ test('inline reschedule/cancel modals, closed enrollment locks, lesson-linked as
     );
     expect(noOverflow, `No horizontal overflow on ${route} at 320px`).toBe(true);
   }
+});
+
+test('PR #21 regressions: decoupled availability retry, non-mentored course filter, slow AI job polling, and onboarding roster invalidation', async ({
+  page,
+}) => {
+  const teacherId = '00000000-0000-4000-8000-000000000210';
+  const studentMentoredId = '00000000-0000-4000-8000-000000000221';
+  const studentSubstituteId = '00000000-0000-4000-8000-000000000222';
+  const enrollmentMentoredId = '00000000-0000-4000-8000-000000000231';
+  const enrollmentSubstituteId = '00000000-0000-4000-8000-000000000232';
+  const assessmentId = '00000000-0000-4000-8000-000000000241';
+  const planId = '00000000-0000-4000-8000-000000000251';
+  const aiJobId = '00000000-0000-4000-8000-000000000261';
+
+  const today = dateKey();
+  const todayMidnightMs = Date.parse(midnight(today));
+
+  const teacher: User = {
+    id: teacherId,
+    display_name: 'Trần Lan',
+    email: 'teacher-reg@example.invalid',
+    status: 'active',
+    roles: ['teacher'],
+    must_change_password: false,
+    version: 1,
+    created_at: '2026-01-01T00:00:00Z',
+  };
+
+  let failAvailabilities = true;
+  let assessmentPublished = false;
+  let planPublished = false;
+  let onboardingStatus: Enrollment['onboarding_status'] = 'awaiting_diagnostic';
+  let enrollmentsFetchCount = 0;
+  let aiJobPollCount = 0;
+
+  await page.route('**/api/v1/**', async (route) => {
+    const req = route.request();
+    const url = new URL(req.url());
+    const path = url.pathname;
+
+    if (path === '/api/v1/auth/me') {
+      await route.fulfill({ json: teacher });
+      return;
+    }
+    if (path === '/api/v1/auth/csrf') {
+      await route.fulfill({ json: { csrf_token: 'reg-csrf' } });
+      return;
+    }
+    if (path === '/api/v1/notifications') {
+      await route.fulfill({ json: { items: [], next_cursor: null, unread_count: 0 } });
+      return;
+    }
+    if (path === '/api/v1/enrollments') {
+      enrollmentsFetchCount += 1;
+      await route.fulfill({
+        json: {
+          items: [
+            {
+              id: enrollmentMentoredId,
+              student_id: studentMentoredId,
+              mentor_id: teacherId,
+              course_id: '00000000-0000-4000-8000-000000000271',
+              course_title_snapshot: 'IELTS Speaking',
+              package_units_snapshot: 12,
+              onboarding_policy_snapshot: 'diagnostic_required',
+              onboarding_status: onboardingStatus,
+              status: 'active',
+              version: 1,
+              created_at: '2026-01-01T00:00:00Z',
+            },
+          ],
+          next_cursor: null,
+        },
+      });
+      return;
+    }
+    if (path === `/api/v1/enrollments/${enrollmentMentoredId}`) {
+      await route.fulfill({
+        json: {
+          id: enrollmentMentoredId,
+          student_id: studentMentoredId,
+          mentor_id: teacherId,
+          course_id: '00000000-0000-4000-8000-000000000271',
+          course_title_snapshot: 'IELTS Speaking',
+          package_units_snapshot: 12,
+          onboarding_policy_snapshot: 'diagnostic_required',
+          onboarding_status: onboardingStatus,
+          status: 'active',
+          version: 1,
+          created_at: '2026-01-01T00:00:00Z',
+        },
+      });
+      return;
+    }
+    if (path === `/api/v1/students/${studentMentoredId}`) {
+      await route.fulfill({
+        json: {
+          user_id: studentMentoredId,
+          display_name: 'Nguyễn Minh Hà',
+          email: 'ha@example.invalid',
+          phone: null,
+          goal: 'IELTS 7.0',
+          current_level: 'B1',
+          notes: null,
+          timezone: 'Asia/Ho_Chi_Minh',
+          version: 1,
+        },
+      });
+      return;
+    }
+    if (path === `/api/v1/students/${studentSubstituteId}`) {
+      await route.fulfill({
+        json: {
+          user_id: studentSubstituteId,
+          display_name: 'Hoàng Gia Hưng',
+          email: 'hung@example.invalid',
+          phone: null,
+          goal: 'Business English',
+          current_level: 'B2',
+          notes: null,
+          timezone: 'Asia/Ho_Chi_Minh',
+          version: 1,
+        },
+      });
+      return;
+    }
+    if (path === '/api/v1/teacher-availabilities') {
+      if (failAvailabilities) {
+        await route.fulfill({
+          status: 503,
+          json: { code: 'SERVICE_UNAVAILABLE', message: 'Availability backend unavailable' },
+        });
+        return;
+      }
+      await route.fulfill({
+        json: {
+          items: [
+            {
+              id: 'avail-recovered',
+              teacher_id: teacherId,
+              starts_at: new Date(todayMidnightMs + 9 * 3_600_000).toISOString(),
+              ends_at: new Date(todayMidnightMs + 12 * 3_600_000).toISOString(),
+              version: 1,
+              created_at: '2026-01-01T00:00:00Z',
+            },
+          ],
+          next_cursor: null,
+        },
+      });
+      return;
+    }
+    if (path === '/api/v1/lessons') {
+      const lessons: Lesson[] = [
+        {
+          id: '00000000-0000-4000-8000-000000000281',
+          enrollment_id: enrollmentMentoredId,
+          teacher_id: teacherId,
+          student_id: studentMentoredId,
+          availability_id: 'avail-recovered',
+          starts_at: new Date(todayMidnightMs + 10 * 3_600_000).toISOString(),
+          ends_at: new Date(todayMidnightMs + 11 * 3_600_000).toISOString(),
+          status: 'scheduled',
+          lesson_kind: 'regular',
+          meeting_url: 'https://meet.google.com/aaa-bbbb-ccc',
+          cancellation_policy: null,
+          cancellation_reason: null,
+          cancelled_at: null,
+          ended_at: null,
+          rescheduled_from_id: null,
+          reschedule_count: 0,
+          series_id: null,
+          has_notes: false,
+          course_title_snapshot: 'IELTS Speaking',
+          version: 1,
+          created_at: '2026-01-01T00:00:00Z',
+        },
+        {
+          id: '00000000-0000-4000-8000-000000000282',
+          enrollment_id: enrollmentSubstituteId,
+          teacher_id: teacherId,
+          student_id: studentSubstituteId,
+          availability_id: 'avail-recovered',
+          starts_at: new Date(todayMidnightMs + 14 * 3_600_000).toISOString(),
+          ends_at: new Date(todayMidnightMs + 15 * 3_600_000).toISOString(),
+          status: 'scheduled',
+          lesson_kind: 'regular',
+          meeting_url: 'https://meet.google.com/ddd-eeee-fff',
+          cancellation_policy: null,
+          cancellation_reason: null,
+          cancelled_at: null,
+          ended_at: null,
+          rescheduled_from_id: null,
+          reschedule_count: 0,
+          series_id: null,
+          has_notes: false,
+          course_title_snapshot: 'Tiếng Anh Thương Mại',
+          version: 1,
+          created_at: '2026-01-01T00:00:00Z',
+        },
+      ];
+      await route.fulfill({ json: { items: lessons, next_cursor: null } });
+      return;
+    }
+    if (path === '/api/v1/ai-jobs') {
+      aiJobPollCount += 1;
+      if (aiJobPollCount >= 2) {
+        await new Promise((resolve) => setTimeout(resolve, 1750));
+      }
+      await route.fulfill({
+        json: {
+          execution_mode: 'live',
+          used_today: 1,
+          daily_limit: 20,
+          items: [
+            {
+              id: aiJobId,
+              task_kind: 'assignment_suggestion',
+              status: aiJobPollCount === 1 ? 'running' : 'succeeded',
+              enrollment_id: enrollmentMentoredId,
+              input_payload: {},
+              model_name: 'gpt-4o-mini',
+              prompt_version: 'v1',
+              input_stale: false,
+              output: null,
+              decision: null,
+              error_code: null,
+              created_at: '2026-01-01T00:00:00Z',
+              completed_at: aiJobPollCount === 1 ? null : '2026-01-01T00:00:05Z',
+            },
+          ],
+          next_cursor: null,
+        },
+      });
+      return;
+    }
+    if (path === '/api/v1/assessments') {
+      await route.fulfill({
+        json: {
+          items: [
+            {
+              id: assessmentId,
+              enrollment_id: enrollmentMentoredId,
+              author_id: teacherId,
+              rubric_version: 'internal-v1',
+              status: assessmentPublished ? 'published' : 'draft',
+              supersedes_id: null,
+              comment: 'Baseline draft',
+              scores: [
+                { skill: 'listening', score: 60, rubric_criteria: [], rationale: 'Good' },
+                { skill: 'speaking', score: 60, rubric_criteria: [], rationale: 'Good' },
+                { skill: 'reading', score: 60, rubric_criteria: [], rationale: 'Good' },
+                { skill: 'writing', score: 60, rubric_criteria: [], rationale: 'Good' },
+              ],
+              version: assessmentPublished ? 2 : 1,
+              assessed_at: '2026-01-01T00:00:00Z',
+              created_at: '2026-01-01T00:00:00Z',
+              published_at: assessmentPublished ? '2026-01-01T01:00:00Z' : null,
+            },
+          ],
+          next_cursor: null,
+        },
+      });
+      return;
+    }
+    if (path === `/api/v1/assessments/${assessmentId}/publications` && req.method() === 'POST') {
+      assessmentPublished = true;
+      onboardingStatus = 'awaiting_plan';
+      await route.fulfill({
+        json: {
+          id: assessmentId,
+          enrollment_id: enrollmentMentoredId,
+          author_id: teacherId,
+          rubric_version: 'internal-v1',
+          status: 'published',
+          supersedes_id: null,
+          comment: 'Baseline draft',
+          scores: [
+            { skill: 'listening', score: 60, rubric_criteria: [], rationale: 'Good' },
+            { skill: 'speaking', score: 60, rubric_criteria: [], rationale: 'Good' },
+            { skill: 'reading', score: 60, rubric_criteria: [], rationale: 'Good' },
+            { skill: 'writing', score: 60, rubric_criteria: [], rationale: 'Good' },
+          ],
+          version: 2,
+          assessed_at: '2026-01-01T00:00:00Z',
+          created_at: '2026-01-01T00:00:00Z',
+          published_at: '2026-01-01T01:00:00Z',
+        },
+      });
+      return;
+    }
+    if (path === `/api/v1/enrollments/${enrollmentMentoredId}/learning-plans`) {
+      await route.fulfill({
+        json: {
+          items: [
+            {
+              id: planId,
+              enrollment_id: enrollmentMentoredId,
+              revision: 1,
+              status: planPublished ? 'published' : 'draft',
+              goal: 'IELTS 7.0 in 12 weeks',
+              items: [
+                {
+                  id: '00000000-0000-4000-8000-000000000259',
+                  sequence_no: 1,
+                  skill: 'speaking',
+                  objective: 'Part 2 fluency',
+                  target_score: 70,
+                  target_date: null,
+                  goal_requirement: null,
+                },
+              ],
+              base_plan_id: null,
+              version: planPublished ? 2 : 1,
+              created_at: '2026-01-01T00:00:00Z',
+              published_at: planPublished ? '2026-01-01T02:00:00Z' : null,
+            },
+          ],
+          next_cursor: null,
+        },
+      });
+      return;
+    }
+    if (path === `/api/v1/learning-plans/${planId}/stage-progress`) {
+      await route.fulfill({
+        json: {
+          plan_id: planId,
+          revision: 1,
+          as_of_date: today,
+          prior_completed_count: 0,
+          suggested_mode: null,
+          summary: {
+            total: 1,
+            not_started: 1,
+            in_progress: 0,
+            completed: 0,
+            overdue: 0,
+            completion_percent: 0,
+          },
+          items: [
+            {
+              item_id: '00000000-0000-4000-8000-000000000259',
+              sequence_no: 1,
+              skill: 'speaking',
+              objective: 'Part 2 fluency',
+              stage_status: 'not_started',
+              qualifying_evidence_count: 0,
+              goal_requirement: null,
+            },
+          ],
+        },
+      });
+      return;
+    }
+    if (path === `/api/v1/learning-plans/${planId}/publications` && req.method() === 'POST') {
+      planPublished = true;
+      onboardingStatus = 'ready';
+      await route.fulfill({
+        json: {
+          id: planId,
+          enrollment_id: enrollmentMentoredId,
+          revision: 1,
+          status: 'published',
+          goal: 'IELTS 7.0 in 12 weeks',
+          items: [
+            {
+              id: '00000000-0000-4000-8000-000000000259',
+              sequence_no: 1,
+              skill: 'speaking',
+              objective: 'Part 2 fluency',
+              target_score: 70,
+              target_date: null,
+              goal_requirement: null,
+            },
+          ],
+          base_plan_id: null,
+          version: 2,
+          created_at: '2026-01-01T00:00:00Z',
+          published_at: '2026-01-01T02:00:00Z',
+        },
+      });
+      return;
+    }
+    await route.fulfill({ json: { items: [], next_cursor: null } });
+  });
+
+  // 1 & 2. Decoupled availability retry + non-mentored lesson course filter
+  await page.setViewportSize({ width: 1280, height: 840 });
+  await page.goto('/teacher');
+  await expect(page.locator('.schedule-block', { hasText: 'Nguyễn Minh Hà' })).toBeVisible();
+  await expect(page.locator('.schedule-block', { hasText: 'Hoàng Gia Hưng' })).toBeVisible();
+  await expect(page.getByText(/Không thể tải khung giờ rảnh/)).toBeVisible();
+  failAvailabilities = false;
+  await page.getByRole('button', { name: 'Thử lại giờ rảnh', exact: true }).click();
+  await expect(page.locator('.schedule-availability-band').first()).toBeVisible();
+
+  await page.getByLabel('Lọc theo khóa học', { exact: true }).selectOption('Tiếng Anh Thương Mại');
+  await expect(page.locator('.schedule-block', { hasText: 'Hoàng Gia Hưng' })).toBeVisible();
+  await expect(page.locator('.schedule-block', { hasText: 'Nguyễn Minh Hà' })).toHaveCount(0);
+
+  // 3. Slow AI job poll (>1500ms) is not aborted and renders completion
+  await page.getByRole('link', { name: 'Trợ lý AI', exact: true }).click();
+  const aiListRegion = page.getByRole('region', { name: 'Danh sách tác vụ AI', exact: true });
+  await expect(aiListRegion.getByText('Đang xử lý', { exact: true })).toBeVisible();
+  await expect(aiListRegion.getByText('Hoàn tất', { exact: true })).toBeVisible({ timeout: 10000 });
+  expect(aiJobPollCount).toBe(2);
+
+  // 4. Publishing assessment & learning plan via SPA navigation invalidates TeacherShell enrollments on /teacher/hoc-vien
+  const primaryNav = page.getByRole('navigation', { name: 'Điều hướng chính', exact: true });
+  await primaryNav.getByRole('link', { name: 'Học viên', exact: true }).click();
+  const rosterRegion = page.getByRole('region', { name: 'Danh sách học viên', exact: true });
+  await expect(rosterRegion.getByText('Chờ buổi đầu vào', { exact: true })).toBeVisible();
+  const fetchesBeforeOnboarding = enrollmentsFetchCount;
+
+  await rosterRegion.getByRole('link', { name: 'Đánh giá', exact: true }).click();
+  await page.getByRole('button', { name: 'Công bố đánh giá', exact: true }).click();
+  const assessModal = page.getByRole('dialog', { name: 'Công bố đánh giá', exact: true });
+  await assessModal.getByRole('button', { name: 'Công bố đánh giá', exact: true }).click();
+  await expect(
+    page.getByText('Đã công bố đánh giá. Học viên có thể xem điểm và nhận xét từ bây giờ.', {
+      exact: true,
+    }),
+  ).toBeVisible();
+
+  await primaryNav.getByRole('link', { name: 'Học viên', exact: true }).click();
+  await rosterRegion.getByRole('link', { name: 'Mở hồ sơ' }).click();
+  await page.getByRole('button', { name: 'Công bố lộ trình', exact: true }).click();
+  const planModal = page.getByRole('dialog', { name: 'Công bố lộ trình', exact: true });
+  await planModal.getByRole('button', { name: 'Công bố lộ trình', exact: true }).click();
+  await expect(
+    page.getByText('Đã công bố lộ trình. Học viên có thể xem từ bây giờ.', { exact: true }),
+  ).toBeVisible();
+
+  expect(enrollmentsFetchCount).toBeGreaterThanOrEqual(fetchesBeforeOnboarding + 2);
+  await primaryNav.getByRole('link', { name: 'Học viên', exact: true }).click();
+  await expect(rosterRegion.getByText('Sẵn sàng học', { exact: true })).toBeVisible();
+  await expect(rosterRegion.getByText('Chờ buổi đầu vào', { exact: true })).toHaveCount(0);
 });
