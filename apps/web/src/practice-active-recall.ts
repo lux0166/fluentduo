@@ -78,6 +78,13 @@ export function normalizeRecallText(text: string): string {
     .trim();
 }
 
+const VIETNAMESE_CHAR_RE =
+  /[àáảãạăằắẳẵặâầấẩẫậđèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵÀÁẢÃẠĂẰẮẲẴẶÂẦẤẨẪẬĐÈÉẺẼẸÊỀẾỂỄỆÌÍỈĨỊÒÓỎÕỌÔỒỐỔỖỘƠỜỚỞỠỢÙÚỦŨỤƯỪỨỬỮỰỲÝỶỸỴ]/;
+
+export function containsVietnameseDiacritics(text: string): boolean {
+  return VIETNAMESE_CHAR_RE.test(text);
+}
+
 export function extractTargetAnswer(card: {
   answer_back: string;
   example_sentence: string | null;
@@ -86,6 +93,56 @@ export function extractTargetAnswer(card: {
   if (example) return example;
   const beforeDash = card.answer_back.split(/\s+[—–-]\s+/)[0]?.trim();
   return beforeDash || card.answer_back.trim();
+}
+
+export function extractSpeechText(card: {
+  prompt_front: string;
+  answer_back: string;
+  example_sentence: string | null;
+}): { text: string; lang: 'en-US' | 'vi-VN' } {
+  const example = card.example_sentence?.trim();
+  if (example && !containsVietnameseDiacritics(example)) {
+    return { text: example, lang: 'en-US' };
+  }
+  const backCore = card.answer_back.split(/\s+[—–-]\s+/)[0]?.trim() || card.answer_back.trim();
+  if (backCore && !containsVietnameseDiacritics(backCore)) {
+    return { text: backCore, lang: 'en-US' };
+  }
+  const front = card.prompt_front.trim();
+  if (front && !containsVietnameseDiacritics(front)) {
+    return { text: front, lang: 'en-US' };
+  }
+  const fallback = extractTargetAnswer(card);
+  return { text: fallback, lang: containsVietnameseDiacritics(fallback) ? 'vi-VN' : 'en-US' };
+}
+
+export function resolveTypedRecallTarget(card: {
+  prompt_front: string;
+  answer_back: string;
+  example_sentence: string | null;
+}): { target: string; promptLabel: string } {
+  const example = card.example_sentence?.trim();
+  const normalizedFront = normalizeRecallText(card.prompt_front);
+  const normalizedExample = example ? normalizeRecallText(example) : '';
+  const exampleHiddenFromFront =
+    Boolean(normalizedExample) && !normalizedFront.includes(normalizedExample);
+
+  if (example && exampleHiddenFromFront) {
+    return {
+      target: example,
+      promptLabel: containsVietnameseDiacritics(example)
+        ? 'Nhập lại đáp án hoặc câu ví dụ chuẩn trước khi lật thẻ.'
+        : 'Nhập lại cụm từ/câu đúng bằng tiếng Anh trước khi xem đáp án.',
+    };
+  }
+
+  const backCore = card.answer_back.split(/\s+[—–-]\s+/)[0]?.trim() || card.answer_back.trim();
+  return {
+    target: backCore,
+    promptLabel: containsVietnameseDiacritics(backCore)
+      ? 'Nhập lại nghĩa hoặc đáp án đúng trước khi xem mặt sau.'
+      : 'Nhập lại cụm từ/câu đúng bằng tiếng Anh trước khi xem đáp án.',
+  };
 }
 
 export function buildClozeChallenge(card: {

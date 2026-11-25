@@ -338,7 +338,12 @@ export class AiPracticeRepository {
          id,enrollment_id,student_id,source_type,source_id,skill,category,
          prompt_front,answer_back,example_sentence,learning_plan_item_id,now
        )
-       ON CONFLICT (enrollment_id,source_type,source_id) DO NOTHING`,
+       ON CONFLICT (enrollment_id,source_type,source_id) DO UPDATE
+       SET learning_plan_item_id = EXCLUDED.learning_plan_item_id,
+           version = ai_practice_review_cards.version + 1,
+           updated_at = EXCLUDED.updated_at
+       WHERE ai_practice_review_cards.learning_plan_item_id IS NULL
+         AND EXCLUDED.learning_plan_item_id IS NOT NULL`,
       [
         ids,
         enrollmentIds,
@@ -420,11 +425,21 @@ export class AiPracticeRepository {
            SELECT llg.item_id
            FROM lesson_learning_goals llg
            JOIN learning_plan_items lpi ON lpi.id=llg.item_id
+           JOIN learning_plans lp ON lp.id=lpi.plan_id
            WHERE llg.lesson_id=l.id
-           ORDER BY lpi.sequence_no ASC
+             AND lp.enrollment_id=$1
+           ORDER BY (lp.status = 'published') DESC, lp.revision DESC, lpi.sequence_no ASC
            LIMIT 1
          ) lg ON TRUE
          WHERE l.enrollment_id=$1
+           AND NOT EXISTS (
+             SELECT 1
+             FROM ai_practice_review_cards c
+             WHERE c.enrollment_id=$1
+               AND c.source_type='lesson_error'
+               AND c.source_id=ei.id
+               AND (c.learning_plan_item_id IS NOT NULL OR lg.item_id IS NULL)
+           )
          ORDER BY ln.updated_at DESC,ei.sequence_no ASC
          LIMIT 100`,
         [enrollmentId],
@@ -464,11 +479,21 @@ export class AiPracticeRepository {
            SELECT llg.item_id
            FROM lesson_learning_goals llg
            JOIN learning_plan_items lpi ON lpi.id=llg.item_id
+           JOIN learning_plans lp ON lp.id=lpi.plan_id
            WHERE llg.lesson_id=l.id
-           ORDER BY lpi.sequence_no ASC
+             AND lp.enrollment_id=$1
+           ORDER BY (lp.status = 'published') DESC, lp.revision DESC, lpi.sequence_no ASC
            LIMIT 1
          ) lg ON TRUE
          WHERE l.enrollment_id=$1
+           AND NOT EXISTS (
+             SELECT 1
+             FROM ai_practice_review_cards c
+             WHERE c.enrollment_id=$1
+               AND c.source_type='lesson_takeaway'
+               AND c.source_id=lt.id
+               AND (c.learning_plan_item_id IS NOT NULL OR lg.item_id IS NULL)
+           )
          ORDER BY ln.updated_at DESC,lt.sequence_no ASC
          LIMIT 100`,
         [enrollmentId],
@@ -1759,6 +1784,46 @@ export class AiPracticeRepository {
     return row?.weekly_study_goal_days ?? 4;
   }
 
+  async listEnrollmentActiveDateKeys(
+    sql: SqlClient,
+    enrollmentId: string,
+    studentId: string,
+  ): Promise<string[]> {
+    const rows = (
+      await sql.query<{ date_key: string }>(
+        `SELECT DISTINCT to_char(t.ts AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM-DD') AS date_key
+         FROM (
+           SELECT l.ended_at AS ts
+           FROM lessons l
+           WHERE l.enrollment_id=$1
+             AND l.status='completed'
+             AND l.ended_at IS NOT NULL
+           UNION ALL
+           SELECT sa.created_at AS ts
+           FROM submission_attempts sa
+           JOIN submissions s ON s.id=sa.submission_id
+           JOIN assignments a ON a.id=s.assignment_id
+           WHERE a.enrollment_id=$1
+           UNION ALL
+           SELECT COALESCE(pa.completed_at, pa.created_at) AS ts
+           FROM ai_practice_attempts pa
+           JOIN ai_practice_sessions ps ON ps.id=pa.session_id
+           WHERE ps.enrollment_id=$1
+             AND ps.student_id=$2
+             AND pa.status='succeeded'
+           UNION ALL
+           SELECT rl.reviewed_at AS ts
+           FROM ai_practice_review_logs rl
+           WHERE rl.enrollment_id=$1
+             AND rl.student_id=$2
+         ) t
+         ORDER BY date_key ASC`,
+        [enrollmentId, studentId],
+      )
+    ).rows;
+    return rows.map((r) => r.date_key);
+  }
+
   async listEnrollmentActivityInstants(
     sql: SqlClient,
     enrollmentId: string,
@@ -1768,31 +1833,34 @@ export class AiPracticeRepository {
     Array<{
       occurred_at: string;
       kind: 'lesson' | 'assignment' | 'ai_practice' | 'review_log';
+      skill: PracticeSkill | null;
     }>
   > {
     return (
       await sql.query<{
         occurred_at: string;
         kind: 'lesson' | 'assignment' | 'ai_practice' | 'review_log';
+        skill: PracticeSkill | null;
       }>(
         `SELECT to_char(t.ts AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS occurred_at,
-                t.kind
+                t.kind,
+                t.skill
          FROM (
-           SELECT l.ended_at AS ts, 'lesson'::text AS kind
+           SELECT l.ended_at AS ts, 'lesson'::text AS kind, NULL::text AS skill
            FROM lessons l
            WHERE l.enrollment_id=$1
              AND l.status='completed'
              AND l.ended_at IS NOT NULL
              AND l.ended_at>=$3::timestamptz
            UNION ALL
-           SELECT sa.created_at AS ts, 'assignment'::text AS kind
+           SELECT sa.created_at AS ts, 'assignment'::text AS kind, NULL::text AS skill
            FROM submission_attempts sa
            JOIN submissions s ON s.id=sa.submission_id
            JOIN assignments a ON a.id=s.assignment_id
            WHERE a.enrollment_id=$1
              AND sa.created_at>=$3::timestamptz
            UNION ALL
-           SELECT COALESCE(pa.completed_at, pa.created_at) AS ts, 'ai_practice'::text AS kind
+           SELECT COALESCE(pa.completed_at, pa.created_at) AS ts, 'ai_practice'::text AS kind, ps.skill
            FROM ai_practice_attempts pa
            JOIN ai_practice_sessions ps ON ps.id=pa.session_id
            WHERE ps.enrollment_id=$1
@@ -1800,7 +1868,7 @@ export class AiPracticeRepository {
              AND pa.status='succeeded'
              AND COALESCE(pa.completed_at, pa.created_at)>=$3::timestamptz
            UNION ALL
-           SELECT rl.reviewed_at AS ts, 'review_log'::text AS kind
+           SELECT rl.reviewed_at AS ts, 'review_log'::text AS kind, NULL::text AS skill
            FROM ai_practice_review_logs rl
            WHERE rl.enrollment_id=$1
              AND rl.student_id=$2
@@ -1944,6 +2012,7 @@ export class AiPracticeRepository {
            AND l.status='scheduled'
            AND l.ends_at>$2::timestamptz
            AND l.starts_at<=($2::timestamptz + INTERVAL '48 hours')
+           AND length(btrim(COALESCE(la.student_questions, ''))) = 0
          ORDER BY l.starts_at ASC, l.id ASC
          LIMIT 1`,
         [enrollmentId, asOfIso],
@@ -1956,13 +2025,15 @@ export class AiPracticeRepository {
                 a.title,
                 CASE
                   WHEN s.id IS NULL THEN 'not_submitted'
-                  WHEN s.revision_due_at > $2::timestamptz THEN 'revision_requested'
-                  ELSE 'revision_expired'
+                  ELSE 'revision_requested'
                 END AS submission_state
          FROM assignment_details a
          LEFT JOIN submission_details s ON s.assignment_id=a.id
          WHERE a.enrollment_id=$1
-           AND (s.id IS NULL OR s.revision_request_id IS NOT NULL)
+           AND (
+             (s.id IS NULL AND a.due_at>$2::timestamptz)
+             OR (s.revision_request_id IS NOT NULL AND s.revision_due_at>$2::timestamptz)
+           )
          ORDER BY COALESCE(s.revision_due_at, a.due_at) ASC, a.id ASC
          LIMIT 1`,
         [enrollmentId, asOfIso],

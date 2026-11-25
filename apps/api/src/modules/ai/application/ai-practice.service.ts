@@ -33,6 +33,7 @@ import type {
   PracticeRecommendationsView,
   PracticeSessionListView,
   PracticeSessionView,
+  PracticeSkill,
   ReviewCardDecisionInput,
   ReviewCardDecisionView,
   ReviewCardListView,
@@ -376,14 +377,19 @@ export class AiPracticeService {
       const now = this.clock.now();
       const nowIso = now.toISOString();
       const todayKey = toVietnamDateKey(now);
-      const sinceIso = new Date(now.getTime() - 62 * 86_400_000).toISOString();
+      const recentSinceIso = new Date(now.getTime() - 14 * 86_400_000).toISOString();
 
       const weeklyGoalDays = await this.repo.findStudentWeeklyGoalDays(tx, actor.id);
+      const activeDateKeys = await this.repo.listEnrollmentActiveDateKeys(
+        tx,
+        enrollmentId,
+        actor.id,
+      );
       const activityRows = await this.repo.listEnrollmentActivityInstants(
         tx,
         enrollmentId,
         actor.id,
-        sinceIso,
+        recentSinceIso,
       );
       const publishedPlan = await this.repo.findPublishedPlanWithStages(tx, enrollmentId);
       const openCheckpoint = await this.repo.findOpenReassessmentCheckpoint(tx, enrollmentId);
@@ -397,17 +403,21 @@ export class AiPracticeService {
       const recCtx = await this.computeRecommendationContext(tx, actor, enrollment, now);
       const scoreHistory = await this.repo.listPracticeScoreHistory(tx, enrollmentId, actor.id);
 
-      const activityInstants = activityRows.map((row) => row.occurred_at);
-      const streak = computeStudyStreak(activityInstants, now);
-      const weeklyGoal = computeWeeklyStudyWindow(activityInstants, weeklyGoalDays, now);
+      const streak = computeStudyStreak(activeDateKeys, now);
+      const weeklyGoal = computeWeeklyStudyWindow(
+        activityRows.map((row) => row.occurred_at),
+        weeklyGoalDays,
+        now,
+      );
 
       let reviewedTodayCount = 0;
-      let practiceAttemptsTodayCount = 0;
+      const practiceSkillsTodaySet = new Set<PracticeSkill>();
       for (const row of activityRows) {
         if (toVietnamDateKey(row.occurred_at) !== todayKey) continue;
         if (row.kind === 'review_log') reviewedTodayCount += 1;
-        else if (row.kind === 'ai_practice') practiceAttemptsTodayCount += 1;
+        else if (row.kind === 'ai_practice' && row.skill) practiceSkillsTodaySet.add(row.skill);
       }
+      const practiceAttemptSkillsToday = [...practiceSkillsTodaySet];
 
       const stageSummary = publishedPlan ? summarizeStages(publishedPlan.rows, now) : null;
       const skillByItemId = new Map(
@@ -450,7 +460,7 @@ export class AiPracticeService {
         upcomingLesson48h: schedulingContext.upcomingLesson48h,
         dueReviewCount: recCtx.dueReviewCount,
         reviewedTodayCount,
-        practiceAttemptsTodayCount,
+        practiceAttemptSkillsToday,
         recommendations: recCtx.recommendations,
       });
 

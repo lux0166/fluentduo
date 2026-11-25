@@ -46353,6 +46353,15 @@
         "operationId": "AiPracticeController_patchReviewCard",
         "parameters": [
           {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
             "in": "header",
             "name": "X-CSRF-Token",
             "required": true,
@@ -46749,7 +46758,6 @@
                     ]
                   },
                   "recall_mode": {
-                    "default": "flip",
                     "type": "string",
                     "enum": [
                       "flip",

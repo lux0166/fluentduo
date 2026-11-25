@@ -303,7 +303,7 @@ test('buildDailyStudyPlan respects AI disabled, closed enrollment, and completed
     upcomingLesson48h: null,
     dueReviewCount: 3,
     reviewedTodayCount: 0,
-    practiceAttemptsTodayCount: 0,
+    practiceAttemptSkillsToday: [],
     recommendations: [disabledRec],
   });
   assert.equal(planWithoutAi.steps.length, 1);
@@ -325,7 +325,7 @@ test('buildDailyStudyPlan respects AI disabled, closed enrollment, and completed
     upcomingLesson48h: { id: 'l-1', has_student_prep: false },
     dueReviewCount: 0,
     reviewedTodayCount: 2,
-    practiceAttemptsTodayCount: 1,
+    practiceAttemptSkillsToday: ['writing'],
     recommendations: [{ ...disabledRec, runnable: true, availability_status: 'ready' }],
   });
   assert.equal(planWithAiDone.steps.length, 4);
@@ -335,9 +335,50 @@ test('buildDailyStudyPlan respects AI disabled, closed enrollment, and completed
   assert.equal(planWithAiDone.steps[2]?.status, 'completed');
   assert.equal(planWithAiDone.steps[3]?.kind, 'ai_practice');
   assert.equal(planWithAiDone.steps[3]?.status, 'completed');
+
+  // Skill mismatch between preferredRec and focus_goal or completed attempt today:
+  const crossSkillPlan = buildDailyStudyPlan({
+    enrollmentId: 'e-1',
+    mentorId: 'm-1',
+    hasAvailableCredits: true,
+    hasScheduledDiagnosticLesson: false,
+    roadmap: activeRoadmap,
+    urgentAssignment: null,
+    upcomingLesson48h: null,
+    dueReviewCount: 0,
+    reviewedTodayCount: 0,
+    practiceAttemptSkillsToday: ['speaking'],
+    recommendations: [
+      {
+        ...disabledRec,
+        recommendation_id: 'rec-read',
+        skill: 'reading',
+        focus_goal_id: null,
+        runnable: true,
+        availability_status: 'ready',
+      },
+    ],
+  });
+  assert.equal(crossSkillPlan.steps.length, 1);
+  assert.equal(crossSkillPlan.steps[0]?.kind, 'ai_practice');
+  assert.equal(crossSkillPlan.steps[0]?.status, 'pending');
+  assert.ok(!crossSkillPlan.steps[0]?.action_href.includes('muc-tieu='));
 });
 
-test('computePracticeSkillProgress builds baseline, latest delta, and 8-point cap per skill', () => {
+test('computeStudyStreak accepts YYYY-MM-DD keys directly beyond 62 days', () => {
+  const now = new Date('2026-11-24T05:00:00Z');
+  const keys: string[] = [];
+  for (let i = 0; i < 75; i += 1) {
+    const dt = new Date(Date.UTC(2026, 8, 11 + i));
+    keys.push(dt.toISOString().slice(0, 10));
+  }
+  const streak = computeStudyStreak(keys, now);
+  assert.equal(streak.current_streak_days, 75);
+  assert.equal(streak.longest_streak_days, 75);
+  assert.equal(streak.studied_today, true);
+});
+
+test('computePracticeSkillProgress builds baseline, latest delta, 8-point cap, and null delta across incompatible rubrics', () => {
   const attempts = Array.from({ length: 10 }, (_, idx) => ({
     skill: 'writing' as const,
     score: 5.0 + idx * 0.25,
@@ -347,11 +388,44 @@ test('computePracticeSkillProgress builds baseline, latest delta, and 8-point ca
     rubric_version: 'ielts-academic-v1',
     completed_at: `2026-11-${String(10 + idx).padStart(2, '0')}T08:00:00Z`,
   }));
-  const progress = computePracticeSkillProgress(attempts, [
+  const mixedAttempts = [
+    ...attempts,
+    {
+      skill: 'reading' as const,
+      score: 70,
+      scale_min: 0,
+      scale_max: 100,
+      unit_label: '%',
+      rubric_version: 'general-comm-v1',
+      completed_at: '2026-11-20T08:00:00Z',
+    },
+    {
+      skill: 'reading' as const,
+      score: 6.5,
+      scale_min: 0,
+      scale_max: 9,
+      unit_label: 'band',
+      rubric_version: 'ielts-academic-v1',
+      completed_at: '2026-11-24T08:00:00Z',
+    },
+    {
+      skill: 'listening' as const,
+      score: 6.5,
+      scale_min: 0,
+      scale_max: 9,
+      unit_label: 'band',
+      rubric_version: 'ielts-academic-v1',
+      completed_at: '2026-11-24T08:00:00Z',
+    },
+  ];
+  const progress = computePracticeSkillProgress(mixedAttempts, [
     { skill: 'writing', score: 5.5, scale_min: 0, scale_max: 9, unit_label: 'band' },
+    { skill: 'listening', score: 70, scale_min: 0, scale_max: 100, unit_label: 'điểm' },
   ]);
   const writing = progress.find((item) => item.skill === 'writing');
   const reading = progress.find((item) => item.skill === 'reading');
+  const listening = progress.find((item) => item.skill === 'listening');
+  const speaking = progress.find((item) => item.skill === 'speaking');
   assert.equal(progress.length, 4);
   assert.equal(writing?.completed_attempts_count, 10);
   assert.equal(writing?.points.length, 8);
@@ -359,6 +433,10 @@ test('computePracticeSkillProgress builds baseline, latest delta, and 8-point ca
   assert.equal(writing?.previous_practice_score, 7.0);
   assert.equal(writing?.delta, 0.25);
   assert.equal(writing?.baseline_score, 5.5);
-  assert.equal(reading?.completed_attempts_count, 0);
-  assert.equal(reading?.latest_practice_score, null);
+  assert.equal(reading?.points.length, 2);
+  assert.equal(reading?.delta, null);
+  assert.equal(reading?.previous_practice_score, null);
+  assert.equal(listening?.delta, null);
+  assert.equal(speaking?.completed_attempts_count, 0);
+  assert.equal(speaking?.latest_practice_score, null);
 });

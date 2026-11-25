@@ -448,7 +448,7 @@ test('student weekly goal, vocab CRUD/cap/dedupe, recall logging, and synced car
     await disabledAiHarness.close();
   }
 
-  // 4. Create card with literal % / _ characters to verify SQL ILIKE escaping
+  // 4. Create card with literal % / _ characters + decoy cards to verify SQL ILIKE escaping
   const wildcardCard = await harness.practiceService.createReviewCard(
     student,
     {
@@ -458,6 +458,28 @@ test('student weekly goal, vocab CRUD/cap/dedupe, recall logging, and synced car
       prompt_front: 'save 50% with _fast track',
       answer_back: 'tiết kiệm 50%',
       learning_plan_item_id: secondGoalId,
+    },
+    randomUUID(),
+  );
+  await harness.practiceService.createReviewCard(
+    student,
+    {
+      enrollment_id: enrollmentId,
+      skill: 'writing',
+      category: 'vocabulary',
+      prompt_front: 'save 50X later',
+      answer_back: 'decoy percent',
+    },
+    randomUUID(),
+  );
+  await harness.practiceService.createReviewCard(
+    student,
+    {
+      enrollment_id: enrollmentId,
+      skill: 'writing',
+      category: 'vocabulary',
+      prompt_front: 'save with Xfast track',
+      answer_back: 'decoy underscore',
     },
     randomUUID(),
   );
@@ -498,6 +520,15 @@ test('student weekly goal, vocab CRUD/cap/dedupe, recall logging, and synced car
   });
   assert.equal(filteredList.items.length, 1);
   assert.equal(filteredList.items[0]?.id, wildcardCard.body.card.id);
+
+  const underscoreFiltered = await harness.practiceService.listReviewCards(student, {
+    enrollment_id: enrollmentId,
+    source_type: 'learner_saved',
+    q: '_fast',
+    limit: 20,
+  });
+  assert.equal(underscoreFiltered.items.length, 1);
+  assert.equal(underscoreFiltered.items[0]?.id, wildcardCard.body.card.id);
 
   // Inherited learning_plan_item_id on synced lesson_error
   const lessonSynced = await harness.practiceService.listReviewCards(student, {
@@ -567,6 +598,31 @@ test('student weekly goal, vocab CRUD/cap/dedupe, recall logging, and synced car
   assert.equal(logRow?.recall_mode, 'cloze');
   assert.equal(logRow?.rating, 'good');
   assert.equal(logRow?.next_box, 2);
+
+  // Omitted recall_mode idempotency replay must not fail IDEMPOTENCY_MISMATCH and defaults log to 'flip'
+  const omittedModeKey = randomUUID();
+  const omittedFirst = await harness.practiceService.reviewCard(
+    student,
+    syncedCard.id,
+    { rating: 'hard' },
+    omittedModeKey,
+  );
+  const omittedReplay = await harness.practiceService.reviewCard(
+    student,
+    syncedCard.id,
+    { rating: 'hard' },
+    omittedModeKey,
+  );
+  assert.deepEqual(omittedReplay.body.card, omittedFirst.body.card);
+  const omittedLogs = (
+    await harness.fixtures.query<{ recall_mode: string; rating: string }>(
+      `SELECT recall_mode,rating FROM ai_practice_review_logs WHERE card_id=$1`,
+      [syncedCard.id],
+    )
+  ).rows;
+  assert.equal(omittedLogs.length, 1);
+  assert.equal(omittedLogs[0]?.recall_mode, 'flip');
+  assert.equal(omittedLogs[0]?.rating, 'hard');
 
   // 6. Paused / closed enrollment rejects mutations; 500-card cap enforced
   await harness.fixtures.query(`UPDATE enrollments SET status='paused' WHERE id=$1`, [
@@ -768,13 +824,151 @@ test('getStudySummary is strictly read-only, computes VN streak/weekly goal, roa
     randomUUID(),
   );
 
+  // Seed historical >62-day 5-day streak in Sept 2026 -> longest_streak_days = 5 while current remains 2
+  for (const day of [1, 2, 3, 4, 5]) {
+    const histLessonId = randomUUID();
+    const histAvailId = randomUUID();
+    const histStart = new Date(`2026-09-0${day}T03:00:00Z`);
+    const histEnd = new Date(`2026-09-0${day}T04:00:00Z`);
+    await harness.fixtures.query(
+      'INSERT INTO teacher_availabilities(id,teacher_id,starts_at,ends_at) VALUES($1,$2,$3,$4)',
+      [histAvailId, mentor.id, histStart, histEnd],
+    );
+    await harness.fixtures.query(
+      `INSERT INTO lessons(id,enrollment_id,availability_id,starts_at,status,lesson_kind,ended_at)
+       VALUES($1,$2,$3,$4,'completed','regular',$5)`,
+      [histLessonId, enrollmentId, histAvailId, histStart, histEnd],
+    );
+  }
+
+  // Seed upcoming 48h lessons: already-prepped morning lesson must be skipped in favor of unprepared afternoon lesson
+  const morningLessonId = randomUUID();
+  const morningAvailId = randomUUID();
+  const morningStart = new Date('2026-11-24T10:00:00Z');
+  const morningEnd = new Date('2026-11-24T11:00:00Z');
+  await harness.fixtures.query(
+    'INSERT INTO teacher_availabilities(id,teacher_id,starts_at,ends_at) VALUES($1,$2,$3,$4)',
+    [morningAvailId, mentor.id, morningStart, morningEnd],
+  );
+  await harness.fixtures.query(
+    `INSERT INTO lessons(id,enrollment_id,availability_id,starts_at,status,lesson_kind)
+     VALUES($1,$2,$3,$4,'scheduled','regular')`,
+    [morningLessonId, enrollmentId, morningAvailId, morningStart],
+  );
+  await harness.fixtures.query(
+    `INSERT INTO lesson_agendas(lesson_id,focus_prompt,warmup_tasks,student_questions,updated_at)
+     VALUES($1,'Practice articles','Review workbook','How should I avoid article slips?',$2)`,
+    [morningLessonId, new Date('2026-11-24T02:00:00Z')],
+  );
+
+  const afternoonLessonId = randomUUID();
+  const afternoonAvailId = randomUUID();
+  const afternoonStart = new Date('2026-11-24T14:00:00Z');
+  const afternoonEnd = new Date('2026-11-24T15:00:00Z');
+  await harness.fixtures.query(
+    'INSERT INTO teacher_availabilities(id,teacher_id,starts_at,ends_at) VALUES($1,$2,$3,$4)',
+    [afternoonAvailId, mentor.id, afternoonStart, afternoonEnd],
+  );
+  await harness.fixtures.query(
+    `INSERT INTO lessons(id,enrollment_id,availability_id,starts_at,status,lesson_kind)
+     VALUES($1,$2,$3,$4,'scheduled','regular')`,
+    [afternoonLessonId, enrollmentId, afternoonAvailId, afternoonStart],
+  );
+
+  // Seed expired revision request (Nov 18-20, outside current streak & week) + active future unsubmitted assignment
+  const expiredAssignId = randomUUID();
+  const expiredSubId = randomUUID();
+  await harness.fixtures.query(
+    `INSERT INTO assignments(id,enrollment_id,teacher_id,title,instructions,focus_skill,due_at,created_at)
+     VALUES($1,$2,$3,'Expired revision essay','Rewrite paragraphs','writing',$4,$5)`,
+    [
+      expiredAssignId,
+      enrollmentId,
+      mentor.id,
+      new Date('2026-11-19T10:00:00Z'),
+      new Date('2026-11-17T10:00:00Z'),
+    ],
+  );
+  await harness.fixtures.query(
+    `INSERT INTO submissions(id,assignment_id,answer_text,submitted_at,reviewer_id,reviewed_at,score,feedback,version)
+     VALUES($1,$2,'Draft answer',$3,$4,$5,60,'Revise thesis',1)`,
+    [
+      expiredSubId,
+      expiredAssignId,
+      new Date('2026-11-18T09:00:00Z'),
+      mentor.id,
+      new Date('2026-11-18T12:00:00Z'),
+    ],
+  );
+  const expiredReviewRow = (
+    await harness.fixtures.query<{ id: string }>(
+      `SELECT r.id
+       FROM submission_attempt_reviews r
+       JOIN submission_attempts a ON a.id=r.attempt_id
+       WHERE a.submission_id=$1
+       ORDER BY a.attempt_no DESC
+       LIMIT 1`,
+      [expiredSubId],
+    )
+  ).rows[0];
+  assert.ok(expiredReviewRow);
+  await harness.fixtures.query(
+    `INSERT INTO submission_revision_requests(id,review_id,request_no,requested_by,instructions,due_at,created_at)
+     VALUES($1,$2,1,$3,'Fix thesis before Nov 20',$4,$5)`,
+    [
+      randomUUID(),
+      expiredReviewRow.id,
+      mentor.id,
+      new Date('2026-11-20T10:00:00Z'),
+      new Date('2026-11-18T13:00:00Z'),
+    ],
+  );
+
+  const activeAssignId = randomUUID();
+  await harness.fixtures.query(
+    `INSERT INTO assignments(id,enrollment_id,teacher_id,title,instructions,focus_skill,due_at,created_at)
+     VALUES($1,$2,$3,'Active future reading task','Summarize article','reading',$4,$5)`,
+    [
+      activeAssignId,
+      enrollmentId,
+      mentor.id,
+      new Date('2026-11-26T10:00:00Z'),
+      new Date('2026-11-24T01:00:00Z'),
+    ],
+  );
+
   const activeSummary = await harness.practiceService.getStudySummary(student, enrollmentId);
   assert.equal(activeSummary.roadmap.phase, 'active_plan');
   assert.equal(activeSummary.roadmap.overdue_goals, 1);
   assert.equal(activeSummary.roadmap.focus_goal?.id, plan.items[0]?.id);
   assert.equal(activeSummary.streak.studied_today, true);
   assert.equal(activeSummary.streak.current_streak_days, 2);
+  assert.equal(activeSummary.streak.longest_streak_days, 5);
   assert.equal(activeSummary.weekly_goal.active_days, 2);
+  const lessonPrepStep = activeSummary.daily_plan.steps.find((s) => s.kind === 'lesson_prep');
+  assert.ok(lessonPrepStep);
+  const lessonPrepText = [
+    lessonPrepStep.step_id,
+    lessonPrepStep.title,
+    lessonPrepStep.detail,
+    lessonPrepStep.action_href,
+  ].join(' ');
+  assert.ok(lessonPrepText.includes(afternoonLessonId));
+  assert.ok(!lessonPrepText.includes(morningLessonId));
+  const assignmentStep = activeSummary.daily_plan.steps.find((s) => s.kind === 'homework_due');
+  assert.ok(assignmentStep);
+  const assignmentText = [
+    assignmentStep.step_id,
+    assignmentStep.title,
+    assignmentStep.detail,
+    assignmentStep.action_href,
+  ].join(' ');
+  assert.ok(
+    assignmentText.includes('Active future reading task') ||
+      assignmentText.includes(activeAssignId),
+  );
+  assert.ok(!assignmentText.includes('Expired revision essay'));
+  assert.ok(!assignmentText.includes(expiredAssignId));
   const readingProgress = activeSummary.skill_progress.find((s) => s.skill === 'reading');
   assert.equal(readingProgress?.completed_attempts_count, 1);
   assert.equal(readingProgress?.baseline_score, 70);
@@ -782,7 +976,7 @@ test('getStudySummary is strictly read-only, computes VN streak/weekly goal, roa
   // Seed due reassessment checkpoint -> reassessment_due
   await harness.fixtures.query(
     `INSERT INTO reassessment_checkpoints(id,enrollment_id,baseline_assessment_id,plan_id,trigger_kind,due_date,baseline_completed_count,reason,created_by,created_at)
-     VALUES($1,$2,$3,$4,'date','2026-11-24',1,'Checkpoint due today',$5,$6)`,
+     VALUES($1,$2,$3,$4,'date','2026-11-24',6,'Checkpoint due today',$5,$6)`,
     [
       randomUUID(),
       enrollmentId,

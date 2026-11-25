@@ -150,6 +150,9 @@ const SKILL_NAMES_VI: Record<PracticeSkill, string> = {
 };
 
 export function toVietnamDateKey(input: Date | string): string {
+  if (typeof input === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(input)) {
+    return input;
+  }
   const date = typeof input === 'string' ? new Date(input) : input;
   if (!Number.isFinite(date.getTime())) {
     throw new Error('Invalid activity timestamp');
@@ -374,7 +377,7 @@ export function buildDailyStudyPlan(input: {
   } | null;
   dueReviewCount: number;
   reviewedTodayCount: number;
-  practiceAttemptsTodayCount: number;
+  practiceAttemptSkillsToday: readonly PracticeSkill[];
   recommendations: readonly PracticeRecommendationItem[];
 }): DailyStudyPlan {
   if (input.roadmap.phase === 'closed' || input.roadmap.phase === 'paused') {
@@ -478,14 +481,18 @@ export function buildDailyStudyPlan(input: {
     runnableRecs[0];
 
   if (preferredRec) {
-    const goalId = preferredRec.focus_goal_id ?? input.roadmap.focus_goal?.id ?? null;
+    const goalId =
+      preferredRec.focus_goal_id ??
+      (input.roadmap.focus_goal?.skill === preferredRec.skill ? input.roadmap.focus_goal.id : null);
     steps.push({
       step_id: `step-practice-${preferredRec.recommendation_id}`,
       kind: 'ai_practice',
       title: `Luyện ${SKILL_NAMES_VI[preferredRec.skill]}: ${preferredRec.topic_title}`,
       detail: preferredRec.rationale,
       estimated_minutes: 8,
-      status: input.practiceAttemptsTodayCount > 0 ? 'completed' : 'pending',
+      status: input.practiceAttemptSkillsToday.includes(preferredRec.skill)
+        ? 'completed'
+        : 'pending',
       action_href:
         `/student/tu-luyen?${profileQuery}&muc=luyen-bai&ky-nang=${preferredRec.skill}` +
         (goalId ? `&muc-tieu=${encodeURIComponent(goalId)}` : ''),
@@ -520,19 +527,29 @@ export function computePracticeSkillProgress(
     unit_label: string;
   }>,
 ): PracticeSkillProgressItem[] {
+  interface TrackedProgressPoint {
+    point: SkillProgressPoint;
+    scaleMin: number;
+    scaleMax: number;
+  }
+
   const baselineMap = new Map(latestAssessmentScores.map((row) => [row.skill, row]));
-  const bySkill = new Map<PracticeSkill, SkillProgressPoint[]>();
+  const bySkill = new Map<PracticeSkill, TrackedProgressPoint[]>();
   const scaleBySkill = new Map<PracticeSkill, { scaleMax: number; unitLabel: string }>();
 
   for (const row of attempts) {
     const normalized = normalizeScorePercent(row.score, row.scale_min, row.scale_max);
     const list = bySkill.get(row.skill) ?? [];
     list.push({
-      date: toVietnamDateKey(row.completed_at),
-      score: Math.round(row.score * 100) / 100,
-      normalized_score: normalized,
-      rubric_version: row.rubric_version,
-      unit_label: row.unit_label,
+      point: {
+        date: toVietnamDateKey(row.completed_at),
+        score: Math.round(row.score * 100) / 100,
+        normalized_score: normalized,
+        rubric_version: row.rubric_version,
+        unit_label: row.unit_label,
+      },
+      scaleMin: row.scale_min,
+      scaleMax: row.scale_max,
     });
     bySkill.set(row.skill, list);
     scaleBySkill.set(row.skill, { scaleMax: row.scale_max, unitLabel: row.unit_label });
@@ -540,10 +557,13 @@ export function computePracticeSkillProgress(
 
   return SKILLS.map((skill) => {
     const baseline = baselineMap.get(skill);
-    const allPoints = bySkill.get(skill) ?? [];
-    const points = allPoints.slice(-8);
-    const latest = points.length > 0 ? points[points.length - 1] : undefined;
-    const previous = points.length > 1 ? points[points.length - 2] : undefined;
+    const allTracked = bySkill.get(skill) ?? [];
+    const trackedSlice = allTracked.slice(-8);
+    const points = trackedSlice.map((entry) => entry.point);
+    const latestEntry = trackedSlice.length > 0 ? trackedSlice[trackedSlice.length - 1] : undefined;
+    const prevEntry = trackedSlice.length > 1 ? trackedSlice[trackedSlice.length - 2] : undefined;
+    const latest = latestEntry?.point;
+    const previous = prevEntry?.point;
     const scaleInfo = scaleBySkill.get(skill);
 
     const baselineNormalized =
@@ -553,10 +573,28 @@ export function computePracticeSkillProgress(
 
     const latestScore = latest?.score ?? null;
     const prevScore = previous?.score ?? null;
+    const prevCompatible = Boolean(
+      latestEntry &&
+      prevEntry &&
+      latestEntry.point.rubric_version === prevEntry.point.rubric_version &&
+      latestEntry.point.unit_label === prevEntry.point.unit_label &&
+      latestEntry.scaleMin === prevEntry.scaleMin &&
+      latestEntry.scaleMax === prevEntry.scaleMax,
+    );
+    const baselineCompatible = Boolean(
+      latestEntry &&
+      baseline &&
+      latestEntry.point.unit_label === baseline.unit_label &&
+      latestEntry.scaleMin === baseline.scale_min &&
+      latestEntry.scaleMax === baseline.scale_max,
+    );
+
     const delta =
       latestScore !== null && prevScore !== null
-        ? Math.round((latestScore - prevScore) * 100) / 100
-        : latestScore !== null && baseline && latest && latest.unit_label === baseline.unit_label
+        ? prevCompatible
+          ? Math.round((latestScore - prevScore) * 100) / 100
+          : null
+        : latestScore !== null && baseline && baselineCompatible
           ? Math.round((latestScore - baseline.score) * 100) / 100
           : null;
 
@@ -565,13 +603,13 @@ export function computePracticeSkillProgress(
       baseline_score: baseline ? Math.round(baseline.score * 100) / 100 : null,
       baseline_normalized: baselineNormalized,
       latest_practice_score: latestScore,
-      previous_practice_score: prevScore,
+      previous_practice_score: prevCompatible ? prevScore : null,
       delta,
       scale_max: latest
         ? (scaleInfo?.scaleMax ?? baseline?.scale_max ?? null)
         : (baseline?.scale_max ?? null),
       unit_label: latest?.unit_label ?? baseline?.unit_label ?? null,
-      completed_attempts_count: allPoints.length,
+      completed_attempts_count: allTracked.length,
       points,
     };
   });

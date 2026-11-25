@@ -13886,7 +13886,9 @@ export interface operations {
             header: {
                 "X-CSRF-Token": string;
             };
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -13993,10 +13995,7 @@ export interface operations {
                 "application/json": {
                     /** @enum {string} */
                     rating: "again" | "hard" | "good" | "easy";
-                    /**
-                     * @default flip
-                     * @enum {string}
-                     */
+                    /** @enum {string} */
                     recall_mode?: "flip" | "cloze" | "typed";
                 };
             };

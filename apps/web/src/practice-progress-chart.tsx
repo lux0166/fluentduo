@@ -68,6 +68,17 @@ export function PracticeProgressChart({ skills }: { skills: readonly SkillProgre
                   ) / 10
                 : null;
 
+            const baselineMatchesScale =
+              item.scale_max !== null &&
+              item.scale_max > 0 &&
+              (item.latest_practice_score === null ||
+                (item.baseline_score !== null &&
+                  item.baseline_score <= item.scale_max &&
+                  (item.baseline_normalized === null ||
+                    Math.abs(
+                      (item.baseline_score / item.scale_max) * 100 - item.baseline_normalized,
+                    ) <= 2)));
+
             const polylinePoints = coords.map((c) => `${c.x},${c.y}`).join(' ');
 
             return (
@@ -87,7 +98,7 @@ export function PracticeProgressChart({ skills }: { skills: readonly SkillProgre
                   <span>
                     Đầu vào:{' '}
                     {item.baseline_score !== null
-                      ? `${item.baseline_score}${item.scale_max ? '/' + item.scale_max : ''}`
+                      ? `${item.baseline_score}${baselineMatchesScale ? '/' + item.scale_max : ''}`
                       : 'Chưa có'}
                   </span>
                   <span>

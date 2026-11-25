@@ -452,6 +452,15 @@
   gap: var(--fd-space-2);
 }
 
+.practice-tab-panel {
+  display: grid;
+  gap: var(--fd-space-4);
+}
+
+.practice-tab-panel[hidden] {
+  display: none;
+}
+
 .practice-focus-tabs .button {
   min-height: var(--fd-target-min);
 }
@@ -772,6 +781,11 @@
 
   .recall-input-row {
     flex-direction: column;
+  }
+
+  .recall-input-row input {
+    flex: 0 1 auto;
+    width: 100%;
   }
 }
 

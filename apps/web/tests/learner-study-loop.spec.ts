@@ -747,6 +747,9 @@ async function setupStudyLoopRoutes(
           example_sentence: (body.example_sentence as string | null) ?? null,
         }),
         ...(body.status === 'active' || body.status === 'archived' ? { status: body.status } : {}),
+        ...(target.status === 'archived' && body.status === 'active'
+          ? { due_at: NOW, is_due: true }
+          : {}),
         version: target.version + 1,
         updated_at: NOW,
       };
@@ -922,11 +925,13 @@ test('vocab notebook supports create with 409 error feedback, filters, cloze/typ
   await deck.getByLabel('Tìm trong sổ từ').fill('sustainable');
   await deck.getByRole('button', { name: 'Tìm kiếm thẻ' }).click();
   await expect(deck.getByText('discuss about the issue')).toHaveCount(0);
-  expect(
-    recordedQueries.some(
-      (q) => q.get('source_type') === 'learner_saved' && q.get('q') === 'sustainable',
-    ),
-  ).toBe(true);
+  await expect
+    .poll(() =>
+      recordedQueries.some(
+        (q) => q.get('source_type') === 'learner_saved' && q.get('q') === 'sustainable',
+      ),
+    )
+    .toBe(true);
 
   // Active recall modes: cloze + typed
   const card = deck.locator('article').filter({ hasText: 'sustainable urbanism' });
@@ -951,7 +956,7 @@ test('vocab notebook supports create with 409 error feedback, filters, cloze/typ
   await firstCard.getByRole('button', { name: /Rất nhớ \(\+2 hộp\)/ }).click();
   expect(recordedReviews.at(-1)?.body).toMatchObject({ rating: 'easy', recall_mode: 'typed' });
 
-  // Edit learner_saved card + archive + restore
+  // Edit learner_saved card + archive + restore returns card to due queue
   await firstCard.getByRole('button', { name: 'Sửa thẻ' }).click();
   const editDialog = page.getByRole('dialog');
   await editDialog
@@ -966,11 +971,14 @@ test('vocab notebook supports create with 409 error feedback, filters, cloze/typ
   const archivedCard = deck.locator('article').filter({ hasText: 'mitigate environmental impact' });
   await archivedCard.getByRole('button', { name: 'Khôi phục' }).click();
   await expect(deck.getByText('Đã khôi phục thẻ về hàng đợi ôn tập hôm nay.')).toBeVisible();
+  await deck.getByLabel('Trạng thái thẻ').selectOption('');
+  await deck.getByRole('button', { name: 'Chỉ thẻ đến hạn' }).click();
+  await expect(deck.getByText('mitigate environmental impact', { exact: true })).toBeVisible();
   expect(recordedPatches.some((p) => p.body.status === 'archived')).toBe(true);
   expect(recordedPatches.some((p) => p.body.status === 'active')).toBe(true);
 });
 
-test('1-click Lưu vào sổ từ works from lesson notes and completed Reading practice, and Tiến bộ renders 4-skill SVG chart', async ({
+test('1-click Lưu vào sổ từ works from lesson notes and completed Reading practice, and Tiến bộ renders 4-skill SVG chart & opens session cleanly', async ({
   page,
 }) => {
   const createdPayloads: Record<string, unknown>[] = [];
@@ -996,13 +1004,16 @@ test('1-click Lưu vào sổ từ works from lesson notes and completed Reading 
     prompt_front: 'curb carbon emissions',
   });
 
-  // 2. From completed Reading practice session on /student/tu-luyen
+  // 2. From completed Reading practice session on /student/tu-luyen (and fallback goal option shown in modal)
   await page.goto(`/student/tu-luyen?ho-so=${enrollment.id}&phien=${readingSessionId}`);
   const questionCard = page.locator('.practice-question-card');
   await questionCard.getByRole('button', { name: 'Lưu vào sổ từ' }).click();
   const readingModal = page.getByRole('dialog');
   await expect(readingModal.getByLabel('Mặt trước (Từ / cụm từ / lỗi cần nhớ)')).toHaveValue(
     /What key benefit do urban wetlands provide/,
+  );
+  await expect(readingModal.getByLabel('Gắn với mục tiêu lộ trình (tùy chọn)')).toHaveValue(
+    goalTwoId,
   );
   await readingModal.getByRole('button', { name: 'Lưu vào sổ từ' }).click();
   await expect(readingModal).toHaveCount(0);
@@ -1013,7 +1024,15 @@ test('1-click Lưu vào sổ từ works from lesson notes and completed Reading 
     learning_plan_item_id: goalTwoId,
   });
 
-  // 3. Tiến bộ tab renders 4-skill SVG chart and session history
+  // Preserve custom topic hint when switching focus tabs and back
+  const topicInput = page.getByLabel('Chủ đề mong muốn (tùy chọn)');
+  await topicInput.fill('Renewable energy cities');
+  await page.getByRole('button', { name: 'Sổ từ', exact: true }).click();
+  await expect(page.getByTestId('practice-review-deck')).toBeVisible();
+  await page.getByRole('button', { name: 'Luyện bài', exact: true }).click();
+  await expect(topicInput).toHaveValue('Renewable energy cities');
+
+  // 3. Tiến bộ tab renders 4-skill SVG chart and clicking Đang mở switches cleanly to practice workspace
   await page.goto(`/student/tu-luyen?ho-so=${enrollment.id}&muc=tien-bo`);
   const chart = page.getByTestId('practice-progress-chart');
   await expect(chart).toBeVisible();
@@ -1021,7 +1040,10 @@ test('1-click Lưu vào sổ từ works from lesson notes and completed Reading 
   await expect(chart.locator('svg polyline')).toHaveCount(3);
   await expect(chart.locator('svg circle.sparkline-dot')).toHaveCount(7);
   await expect(chart.locator('svg line.sparkline-baseline')).toHaveCount(3);
-  await expect(page.locator('#practice-history')).toBeVisible();
+  const historyPanel = page.locator('#practice-history');
+  await expect(historyPanel).toBeVisible();
+  await historyPanel.getByRole('button', { name: 'Đang mở', exact: true }).click();
+  await expect(page.getByTestId('practice-reading-workspace')).toBeVisible();
 });
 
 for (const viewport of [
@@ -1033,14 +1055,28 @@ for (const viewport of [
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
     await setupStudyLoopRoutes(page);
 
-    for (const url of [
-      `/student?ho-so=${enrollment.id}`,
-      `/student/tu-luyen?ho-so=${enrollment.id}&muc=so-tu`,
-      `/student/tu-luyen?ho-so=${enrollment.id}&muc=tien-bo`,
-      '/student/ho-so',
-    ]) {
-      await page.goto(url);
-      await page.waitForLoadState('networkidle');
+    const routes: Array<{ url: string; waitFor: () => Promise<void> }> = [
+      {
+        url: `/student?ho-so=${enrollment.id}`,
+        waitFor: () => expect(page.getByTestId('student-daily-plan')).toBeVisible(),
+      },
+      {
+        url: `/student/tu-luyen?ho-so=${enrollment.id}&muc=so-tu`,
+        waitFor: () => expect(page.getByTestId('practice-review-deck')).toBeVisible(),
+      },
+      {
+        url: `/student/tu-luyen?ho-so=${enrollment.id}&muc=tien-bo`,
+        waitFor: () => expect(page.getByTestId('practice-progress-chart')).toBeVisible(),
+      },
+      {
+        url: '/student/ho-so',
+        waitFor: () => expect(page.locator('section.student-profile')).toBeVisible(),
+      },
+    ];
+
+    for (const entry of routes) {
+      await page.goto(entry.url);
+      await entry.waitFor();
       const overflow = await page.evaluate(
         () => document.documentElement.scrollWidth - window.innerWidth,
       );

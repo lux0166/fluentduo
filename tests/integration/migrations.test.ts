@@ -185,13 +185,14 @@ test('migration 0029 reconciles duplicate active admission_requests before addin
   }
 });
 
-test('migration 0030 enforces weekly_study_goal_days bounds, review card integrity, deduplication, retired-plan safety, and append-only logs', async () => {
+test('migration 0030 backfills lesson goal links, enforces weekly_study_goal_days bounds, review card integrity, deduplication, retired-plan safety, and append-only logs', async () => {
   const adminUrl = process.env.RESTORE_ADMIN_DATABASE_URL ?? process.env.TEST_ADMIN_DATABASE_URL;
   if (!adminUrl) throw new Error('Explicit test database administrator URL required');
   const suffix = randomUUID().replaceAll('-', '');
   const database = `fluentduo_migration_${suffix}_test`;
   const target = new URL(adminUrl);
   target.pathname = `/${database}`;
+  const directory = resolve('.data', `migration-0030-test-${suffix}`);
   const admin = new Client({ connectionString: adminUrl });
   await admin.connect();
   let created = false;
@@ -200,18 +201,34 @@ test('migration 0030 enforces weekly_study_goal_days bounds, review card integri
       throw new Error('Unsafe test target');
     await admin.query(`CREATE DATABASE "${database}"`);
     created = true;
-    await migrate(target.href);
+    await mkdir(directory, { recursive: true });
+    const pre0030Migrations = (await readdir(resolve('database/migrations')))
+      .filter((name) => /^\d{4}_[a-z0-9_]+\.sql$/.test(name) && name < '0030_')
+      .sort();
+    for (const name of pre0030Migrations) {
+      await copyFile(resolve('database/migrations', name), resolve(directory, name));
+    }
+    await migrate(target.href, directory);
 
-    const db = new Client({ connectionString: target.href });
-    await db.connect();
+    const studentA = randomUUID();
+    const studentB = randomUUID();
+    const teacherId = randomUUID();
+    const courseId = randomUUID();
+    const enrollmentA = randomUUID();
+    const enrollmentB = randomUUID();
+    const prePlanId = randomUUID();
+    const preGoalId = randomUUID();
+    const preAvailId = randomUUID();
+    const preLessonId = randomUUID();
+    const preErrorId = randomUUID();
+    const preTakeawayId = randomUUID();
+    const preErrorCardId = randomUUID();
+    const preTakeawayCardId = randomUUID();
+
+    const preDb = new Client({ connectionString: target.href });
+    await preDb.connect();
     try {
-      const studentA = randomUUID();
-      const studentB = randomUUID();
-      const teacherId = randomUUID();
-      const courseId = randomUUID();
-      const enrollmentA = randomUUID();
-      const enrollmentB = randomUUID();
-      await db.query(
+      await preDb.query(
         `INSERT INTO users(id,email,password_hash,display_name,must_change_password) VALUES
            ($1,$4,'h','Student A',FALSE),
            ($2,$5,'h','Student B',FALSE),
@@ -225,24 +242,90 @@ test('migration 0030 enforces weekly_study_goal_days bounds, review card integri
           `t-${suffix}@example.invalid`,
         ],
       );
-      await db.query(
+      await preDb.query(
         `INSERT INTO user_roles(user_id,role) VALUES ($1,'student'),($2,'student'),($3,'teacher')`,
         [studentA, studentB, teacherId],
       );
-      await db.query(`INSERT INTO student_profiles(user_id) VALUES ($1),($2)`, [
+      await preDb.query(`INSERT INTO student_profiles(user_id) VALUES ($1),($2)`, [
         studentA,
         studentB,
       ]);
-      await db.query(`INSERT INTO teacher_profiles(user_id) VALUES ($1)`, [teacherId]);
-      await db.query(
+      await preDb.query(`INSERT INTO teacher_profiles(user_id) VALUES ($1)`, [teacherId]);
+      await preDb.query(
         `INSERT INTO courses(id,code,title,package_units,price_vnd) VALUES ($1,$2,'IELTS Track',10,1000000)`,
         [courseId, `C-${suffix.slice(0, 8)}`],
       );
-      await db.query(
+      await preDb.query(
         `INSERT INTO enrollments(id,student_id,mentor_id,course_id,course_title_snapshot,package_units_snapshot,agreed_price_vnd)
          VALUES ($1,$3,$5,$6,'IELTS Track',10,1000000),($2,$4,$5,$6,'IELTS Track',10,1000000)`,
         [enrollmentA, enrollmentB, studentA, studentB, teacherId, courseId],
       );
+      await preDb.query(
+        `INSERT INTO learning_plans(id,enrollment_id,author_id,revision,goal,status,published_at)
+         VALUES ($1,$2,$3,1,'Pre-0030 goal','published',CURRENT_TIMESTAMP - INTERVAL '10 days')`,
+        [prePlanId, enrollmentA, teacherId],
+      );
+      await preDb.query(
+        `INSERT INTO learning_plan_items(id,plan_id,sequence_no,skill,objective)
+         VALUES ($1,$2,1,'writing','Pre-0030 objective')`,
+        [preGoalId, prePlanId],
+      );
+      await preDb.query(
+        `INSERT INTO teacher_availabilities(id,teacher_id,starts_at,ends_at)
+         VALUES ($1,$2,'2026-10-01T09:00:00Z','2026-10-01T10:00:00Z')`,
+        [preAvailId, teacherId],
+      );
+      await preDb.query(
+        `INSERT INTO lessons(id,enrollment_id,availability_id,starts_at,status,lesson_kind,ended_at)
+         VALUES ($1,$2,$3,'2026-10-01T09:00:00Z','completed','regular','2026-10-01T10:00:00Z')`,
+        [preLessonId, enrollmentA, preAvailId],
+      );
+      await preDb.query(`INSERT INTO lesson_learning_goals(lesson_id,item_id) VALUES ($1,$2)`, [
+        preLessonId,
+        preGoalId,
+      ]);
+      await preDb.query(
+        `INSERT INTO lesson_notes(lesson_id,summary,strengths,improvements) VALUES ($1,'Sum','Good','Tense')`,
+        [preLessonId],
+      );
+      await preDb.query(
+        `INSERT INTO lesson_error_items(id,lesson_id,sequence_no,category,learner_expression,corrected_expression,explanation)
+         VALUES ($1,$2,1,'grammar','pre bad','pre fixed','Use past tense')`,
+        [preErrorId, preLessonId],
+      );
+      await preDb.query(
+        `INSERT INTO lesson_takeaways(id,lesson_id,sequence_no,phrase,usage_note)
+         VALUES ($1,$2,1,'pre takeaway','usage')`,
+        [preTakeawayId, preLessonId],
+      );
+      await preDb.query(
+        `INSERT INTO ai_practice_review_cards(id,enrollment_id,student_id,source_type,source_id,skill,category,prompt_front,answer_back,status)
+         VALUES
+           ($1,$3,$4,'lesson_error',$5,'writing','grammar','pre error','pre fixed','active'),
+           ($2,$3,$4,'lesson_takeaway',$6,'speaking','vocabulary','pre takeaway','usage','active')`,
+        [preErrorCardId, preTakeawayCardId, enrollmentA, studentA, preErrorId, preTakeawayId],
+      );
+    } finally {
+      await preDb.end();
+    }
+
+    assert.deepEqual(await migrate(target.href), ['0030_learner_study_loop_and_vocab.sql']);
+
+    const db = new Client({ connectionString: target.href });
+    await db.connect();
+    try {
+      const backfilled = (
+        await db.query<{ id: string; learning_plan_item_id: string | null }>(
+          `SELECT id,learning_plan_item_id FROM ai_practice_review_cards WHERE id = ANY($1::uuid[])`,
+          [[preErrorCardId, preTakeawayCardId]],
+        )
+      ).rows;
+      assert.equal(backfilled.length, 2);
+      for (const row of backfilled) {
+        assert.equal(row.learning_plan_item_id, preGoalId);
+      }
+
+      await db.query(`UPDATE learning_plans SET status='retired' WHERE id=$1`, [prePlanId]);
 
       // 1. weekly_study_goal_days defaults to 4 and rejects out-of-range values
       const defaultGoal = (
@@ -272,8 +355,8 @@ test('migration 0030 enforces weekly_study_goal_days bounds, review card integri
       const goalPublishedB = randomUUID();
       await db.query(
         `INSERT INTO learning_plans(id,enrollment_id,author_id,revision,goal,status,published_at) VALUES
-           ($1,$4,$6,1,'Old goal','retired',CURRENT_TIMESTAMP - INTERVAL '5 days'),
-           ($2,$4,$6,2,'Current goal','published',CURRENT_TIMESTAMP),
+           ($1,$4,$6,2,'Old goal','retired',CURRENT_TIMESTAMP - INTERVAL '5 days'),
+           ($2,$4,$6,3,'Current goal','published',CURRENT_TIMESTAMP),
            ($3,$5,$6,1,'Other goal','published',CURRENT_TIMESTAMP)`,
         [retiredPlanA, publishedPlanA, publishedPlanB, enrollmentA, enrollmentB, teacherId],
       );
@@ -409,5 +492,6 @@ test('migration 0030 enforces weekly_study_goal_days bounds, review card integri
     if (created && /^fluentduo_migration_[a-f0-9]{32}_test$/.test(database))
       await admin.query(`DROP DATABASE "${database}"`);
     await admin.end();
+    await rm(directory, { recursive: true, force: true });
   }
 });

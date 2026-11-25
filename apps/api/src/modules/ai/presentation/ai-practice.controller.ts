@@ -12,7 +12,7 @@ import {
   Req,
   Res,
 } from '@nestjs/common';
-import { ApiBody, ApiConsumes, ApiCookieAuth, ApiTags } from '@nestjs/swagger';
+import { ApiBody, ApiConsumes, ApiCookieAuth, ApiParam, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { ApiInput, ApiOutput, ApiQueryInput, id, parse } from '../../../bootstrap/input';
 import { actorFrom } from '../../../shared/authorization/actor';
@@ -41,6 +41,12 @@ import {
 } from '../ai-practice.dto';
 import { AiPracticeService } from '../application/ai-practice.service';
 import { parseAudioAttemptRequest } from '../infrastructure/audio-upload';
+
+const reviewCardIdParameter = {
+  name: 'id',
+  required: true,
+  schema: { type: 'string', format: 'uuid' },
+} as const;
 
 @ApiTags('AI self-practice')
 @ApiCookieAuth()
@@ -202,6 +208,7 @@ export class AiPracticeController {
   }
 
   @Patch('review-cards/:id')
+  @ApiParam(reviewCardIdParameter)
   @ApiInput(patchReviewCardInput)
   @ApiOutput(reviewCardMutationOutput)
   patchReviewCard(@Req() req: AuthRequest, @Param('id') cardId: string, @Body() body: unknown) {

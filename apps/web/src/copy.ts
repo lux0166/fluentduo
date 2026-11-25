@@ -167,7 +167,7 @@ const errors: Record<string, string> = {
   UNSUPPORTED_MEDIA_TYPE: 'Yêu cầu tải lên tệp âm thanh cần định dạng multipart/form-data.',
   REVIEW_CARD_EXISTS: 'Từ hoặc câu này đã có trong sổ từ của hồ sơ học hiện tại.',
   REVIEW_CARD_LIMIT_REACHED:
-    'Sổ từ tự tạo của hồ sơ này đã đạt giới hạn 500 thẻ. Hãy lưu trữ hoặc chỉnh sửa thẻ cũ.',
+    'Sổ từ tự tạo của hồ sơ này đã đạt giới hạn 500 thẻ. Bạn có thể chỉnh sửa trực tiếp các thẻ đã lưu.',
   CARD_TEXT_IMMUTABLE:
     'Thẻ đồng bộ từ buổi học hoặc bài tự luyện không thể sửa nội dung gốc; bạn chỉ có thể lưu trữ hoặc gắn mục tiêu.',
 };

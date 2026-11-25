@@ -820,7 +820,7 @@ export type ReviewCardMutationView = z.infer<typeof reviewCardMutationOutput>;
 export const reviewCardDecisionInput = z
   .object({
     rating: z.enum(REVIEW_CARD_RATINGS),
-    recall_mode: z.enum(REVIEW_CARD_RECALL_MODES).default('flip').optional(),
+    recall_mode: z.enum(REVIEW_CARD_RECALL_MODES).optional(),
   })
   .strict();
 export type ReviewCardDecisionInput = z.infer<typeof reviewCardDecisionInput>;

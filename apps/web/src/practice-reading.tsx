@@ -4,7 +4,7 @@ import { useAction } from './api';
 import type { Output } from './api';
 import { errorMessage } from './copy';
 import { PracticeCardEditor } from './practice-card-editor';
-import type { CardEditorInitial } from './practice-card-editor';
+import type { CardEditorInitial, PlanGoalOption } from './practice-card-editor';
 import { Empty, Notice } from './ui';
 
 type PracticeSession = Output<'/api/v1/ai-practice/sessions/{id}'>;
@@ -39,11 +39,13 @@ export function PracticeReadingWorkspace({
   session,
   onSessionUpdated,
   canSaveVocab = false,
+  planGoals = [],
   onCardSaved,
 }: {
   session: PracticeSession;
   onSessionUpdated: (next: PracticeSession) => void;
   canSaveVocab?: boolean;
+  planGoals?: readonly PlanGoalOption[];
   onCardSaved?: () => void;
 }) {
   const prompt = session.prompt_payload?.skill === 'reading' ? session.prompt_payload : null;
@@ -412,6 +414,7 @@ export function PracticeReadingWorkspace({
         <PracticeCardEditor
           enrollmentId={session.enrollment_id}
           initial={saveCardInitial}
+          planGoals={planGoals}
           onClose={() => setSaveCardInitial(null)}
           onSaved={() => {
             setSaveCardInitial(null);

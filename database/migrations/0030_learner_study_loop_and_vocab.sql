@@ -30,6 +30,44 @@ CREATE INDEX ai_practice_review_cards_goal_idx
     ON ai_practice_review_cards (enrollment_id, learning_plan_item_id, status)
     WHERE learning_plan_item_id IS NOT NULL;
 
+UPDATE ai_practice_review_cards c
+SET learning_plan_item_id = lg.item_id
+FROM lesson_error_items ei
+JOIN lessons l ON l.id = ei.lesson_id
+JOIN LATERAL (
+    SELECT llg.item_id
+    FROM lesson_learning_goals llg
+    JOIN learning_plan_items lpi ON lpi.id = llg.item_id
+    JOIN learning_plans lp ON lp.id = lpi.plan_id
+    WHERE llg.lesson_id = l.id
+      AND lp.enrollment_id = l.enrollment_id
+    ORDER BY (lp.status = 'published') DESC, lp.revision DESC, lpi.sequence_no ASC
+    LIMIT 1
+) lg ON TRUE
+WHERE c.source_type = 'lesson_error'
+  AND c.source_id = ei.id
+  AND l.enrollment_id = c.enrollment_id
+  AND c.learning_plan_item_id IS NULL;
+
+UPDATE ai_practice_review_cards c
+SET learning_plan_item_id = lg.item_id
+FROM lesson_takeaways lt
+JOIN lessons l ON l.id = lt.lesson_id
+JOIN LATERAL (
+    SELECT llg.item_id
+    FROM lesson_learning_goals llg
+    JOIN learning_plan_items lpi ON lpi.id = llg.item_id
+    JOIN learning_plans lp ON lp.id = lpi.plan_id
+    WHERE llg.lesson_id = l.id
+      AND lp.enrollment_id = l.enrollment_id
+    ORDER BY (lp.status = 'published') DESC, lp.revision DESC, lpi.sequence_no ASC
+    LIMIT 1
+) lg ON TRUE
+WHERE c.source_type = 'lesson_takeaway'
+  AND c.source_id = lt.id
+  AND l.enrollment_id = c.enrollment_id
+  AND c.learning_plan_item_id IS NULL;
+
 CREATE FUNCTION guard_review_card_integrity() RETURNS TRIGGER LANGUAGE plpgsql AS $$
 DECLARE
     v_student_id UUID;

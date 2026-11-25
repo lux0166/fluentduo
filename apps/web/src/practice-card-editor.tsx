@@ -255,6 +255,9 @@ export function PracticeCardEditor({
               onChange={(event) => setGoalId(event.target.value)}
             >
               <option value="">Không gắn mục tiêu cụ thể</option>
+              {goalId && !planGoals.some((goal) => goal.id === goalId) && (
+                <option value={goalId}>Mục tiêu lộ trình đang gắn</option>
+              )}
               {planGoals.map((goal) => (
                 <option key={goal.id} value={goal.id}>
                   Mục tiêu {goal.sequence_no} ({skillNames[goal.skill]}): {goal.objective}

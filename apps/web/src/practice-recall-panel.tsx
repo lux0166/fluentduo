@@ -4,7 +4,8 @@ import type { Output } from './api';
 import {
   buildClozeChallenge,
   evaluateRecallAnswer,
-  extractTargetAnswer,
+  extractSpeechText,
+  resolveTypedRecallTarget,
 } from './practice-active-recall';
 import type { RecallEvaluation, RecallMode, SuggestedRating } from './practice-active-recall';
 
@@ -41,15 +42,19 @@ export function PracticeActiveRecall({
     [card.prompt_front, card.answer_back, card.example_sentence],
   );
 
-  const expectedText = useMemo(
+  const typedTarget = useMemo(
     () =>
-      mode === 'cloze' && cloze
-        ? cloze.missingWords.join(' ')
-        : extractTargetAnswer({
-            answer_back: card.answer_back,
-            example_sentence: card.example_sentence,
-          }),
-    [mode, cloze, card.answer_back, card.example_sentence],
+      resolveTypedRecallTarget({
+        prompt_front: card.prompt_front,
+        answer_back: card.answer_back,
+        example_sentence: card.example_sentence,
+      }),
+    [card.prompt_front, card.answer_back, card.example_sentence],
+  );
+
+  const expectedText = useMemo(
+    () => (mode === 'cloze' && cloze ? cloze.missingWords.join(' ') : typedTarget.target),
+    [mode, cloze, typedTarget.target],
   );
 
   useEffect(() => {
@@ -76,14 +81,15 @@ export function PracticeActiveRecall({
       setSpeechNote('Trình duyệt hiện tại chưa hỗ trợ đọc phát âm tự động.');
       return;
     }
-    const textToSpeak = extractTargetAnswer({
+    const speech = extractSpeechText({
+      prompt_front: card.prompt_front,
       answer_back: card.answer_back,
       example_sentence: card.example_sentence,
     });
-    if (!textToSpeak) return;
+    if (!speech.text) return;
     window.speechSynthesis.cancel();
-    const utterance = new SpeechSynthesisUtterance(textToSpeak);
-    utterance.lang = 'en-US';
+    const utterance = new SpeechSynthesisUtterance(speech.text);
+    utterance.lang = speech.lang;
     utterance.rate = 0.95;
     window.speechSynthesis.speak(utterance);
   }
@@ -156,11 +162,7 @@ export function PracticeActiveRecall({
               <small className="muted">Gợi ý: {cloze.hint}</small>
             </div>
           )}
-          {mode === 'typed' && (
-            <small className="muted">
-              Nhập lại cụm từ/câu đúng bằng tiếng Anh trước khi xem đáp án.
-            </small>
-          )}
+          {mode === 'typed' && <small className="muted">{typedTarget.promptLabel}</small>}
           <div className="recall-input-row">
             <input
               type="text"
