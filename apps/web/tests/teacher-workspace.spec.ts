@@ -341,7 +341,7 @@ test('teacher workspace fixes timeline, sidebar a11y, popover, touch targets, CS
 
   // Clicking empty track space with realistic mouse-hold delay while popover is open ONLY dismisses popover
   await page.locator('.schedule-track-row.is-today .schedule-track-canvas').click({
-    position: { x: 640, y: 30 },
+    position: { x: 760, y: 30 },
     delay: 120,
   });
   await expect(popover).toHaveCount(0);

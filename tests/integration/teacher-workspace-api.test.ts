@@ -20,7 +20,7 @@ const scoreValues = (score: number) =>
   }));
 
 test('teacher workspace Phase 1 & Phase 2 APIs enforce has_notes, role scoping, closed reassessment guard, optional assignments, and dashboard read-only snapshot', async () => {
-  ctx.clock.instant = new Date('2026-10-24T00:00:00Z');
+  ctx.clock.instant = new Date('2026-10-23T22:00:00Z');
   const admin = await ctx.actor('admin');
   const teacher = await ctx.actor('teacher');
   const otherTeacher = await ctx.actor('teacher');

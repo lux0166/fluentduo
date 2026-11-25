@@ -350,6 +350,7 @@ export function Aurora({
       antialias: false,
       depth: false,
       stencil: false,
+      failIfMajorPerformanceCaveat: true,
     });
     if (!gl) {
       container.dataset.webgl = 'fallback';
