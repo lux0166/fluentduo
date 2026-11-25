@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { collectPages, request, useAction, useLoad } from './api';
+import type { Lesson } from './api';
 import { AvailabilityForm } from './availability-form';
 import { availabilityTimeLabel } from './availability-data';
 import type { Availability } from './availability-data';
@@ -53,12 +54,26 @@ export function TeacherAvailability({
     reload();
   }
   const { result, reload } = useLoad(teacherId + ':' + start, async (signal) => {
-    const rows = await collectPages<Availability>(
-      '/teacher-availabilities',
-      { teacher_id: teacherId, from: midnight(start), to: midnight(shiftDay(start, 7)) },
-      signal,
-    );
-    return rows.sort((a, b) => a.starts_at.localeCompare(b.starts_at) || a.id.localeCompare(b.id));
+    const [rows, lessons] = await Promise.all([
+      collectPages<Availability>(
+        '/teacher-availabilities',
+        { teacher_id: teacherId, from: midnight(start), to: midnight(shiftDay(start, 7)) },
+        signal,
+      ),
+      collectPages<Lesson>(
+        '/lessons',
+        { teacher_id: teacherId, from: midnight(start), to: midnight(shiftDay(start, 7)) },
+        signal,
+      ).catch(() => [] as Lesson[]),
+    ]);
+    const lessonCounts = new Map<string, number>();
+    for (const lesson of lessons) {
+      lessonCounts.set(lesson.availability_id, (lessonCounts.get(lesson.availability_id) ?? 0) + 1);
+    }
+    return {
+      rows: rows.sort((a, b) => a.starts_at.localeCompare(b.starts_at) || a.id.localeCompare(b.id)),
+      lessonCounts,
+    };
   });
   useEffect(() => {
     if (!editing && !removing && result.state !== 'loading' && returnFocus.current) {
@@ -115,52 +130,56 @@ export function TeacherAvailability({
           <LoadState
             {...(result.state === 'error' && { message: result.message, retry: reload })}
           />
-        ) : !result.data.length ? (
+        ) : !result.data.rows.length ? (
           <Empty>Chưa có khung giờ rảnh trong tuần này.</Empty>
         ) : (
-          result.data.map((row) => (
-            <article
-              className="availability-row"
-              key={row.id}
-              aria-label={'Giờ rảnh ' + availabilityTimeLabel(row.starts_at)}
-            >
-              <dl>
-                <div>
-                  <dt>Bắt đầu</dt>
-                  <dd>{availabilityTimeLabel(row.starts_at)}</dd>
+          result.data.rows.map((row) => {
+            const bookedCount = result.data.lessonCounts.get(row.id) ?? 0;
+            return (
+              <article
+                className="availability-row"
+                key={row.id}
+                aria-label={'Giờ rảnh ' + availabilityTimeLabel(row.starts_at)}
+              >
+                <dl>
+                  <div>
+                    <dt>Bắt đầu</dt>
+                    <dd>{availabilityTimeLabel(row.starts_at)}</dd>
+                  </div>
+                  <div>
+                    <dt>Kết thúc</dt>
+                    <dd>{availabilityTimeLabel(row.ends_at)}</dd>
+                  </div>
+                </dl>
+                <div className="availability-actions">
+                  {bookedCount > 0 && <span className="pill">Có {bookedCount} buổi học</span>}
+                  <button
+                    id={'availability-edit-' + row.id}
+                    className="button secondary"
+                    onClick={() => {
+                      action.clearError();
+                      setMessage('');
+                      setEditing({ row });
+                    }}
+                  >
+                    Sửa giờ rảnh
+                  </button>
+                  <button
+                    id={'availability-delete-' + row.id}
+                    className="button secondary"
+                    onClick={() => {
+                      action.clearError();
+                      setMessage('');
+                      setUnknownDelete(false);
+                      setRemoving(row);
+                    }}
+                  >
+                    Xóa giờ rảnh
+                  </button>
                 </div>
-                <div>
-                  <dt>Kết thúc</dt>
-                  <dd>{availabilityTimeLabel(row.ends_at)}</dd>
-                </div>
-              </dl>
-              <div className="availability-actions">
-                <button
-                  id={'availability-edit-' + row.id}
-                  className="button secondary"
-                  onClick={() => {
-                    action.clearError();
-                    setMessage('');
-                    setEditing({ row });
-                  }}
-                >
-                  Sửa giờ rảnh
-                </button>
-                <button
-                  id={'availability-delete-' + row.id}
-                  className="button secondary"
-                  onClick={() => {
-                    action.clearError();
-                    setMessage('');
-                    setUnknownDelete(false);
-                    setRemoving(row);
-                  }}
-                >
-                  Xóa giờ rảnh
-                </button>
-              </div>
-            </article>
-          ))
+              </article>
+            );
+          })
         )}
       </section>
       <div className="section-gap">
@@ -190,6 +209,12 @@ export function TeacherAvailability({
       {removing && (
         <Modal title="Xóa giờ rảnh" close={closeRemoval} busy={action.busy}>
           <p>Xóa khung giờ rảnh này? Học viên sẽ không thể đặt thêm buổi trong khoảng này.</p>
+          {result.state === 'ready' && (result.data.lessonCounts.get(removing.id) ?? 0) > 0 && (
+            <Notice>
+              Khung giờ này đang có {result.data.lessonCounts.get(removing.id)} buổi học nên hệ
+              thống sẽ giữ lại để bảo vệ lịch học.
+            </Notice>
+          )}
           <p className="muted">
             {availabilityTimeLabel(removing.starts_at)}
             <br />

@@ -60,17 +60,49 @@ export class AssignmentsRepository {
   }
   async list(
     sql: SqlClient,
-    enrollmentId: string,
+    filter: {
+      enrollmentId: string | null;
+      teacherId: string | null;
+      mentorOrTeacherId: string | null;
+      lessonId: string | null;
+      submissionState: Assignment['submission_state'] | null;
+      focusSkill: Skill | null;
+    },
     limit: number,
     before: string | null,
     beforeId: string | null,
-    teacherId: string | null = null,
     now?: Date,
   ) {
     return (
       await sql.query<Assignment>(
-        `SELECT ${columns('$6')} ${assignmentFrom} WHERE a.enrollment_id=$1 AND ($2::timestamptz IS NULL OR (a.created_at,a.id)<($2,$3::uuid)) AND ($5::uuid IS NULL OR a.teacher_id=$5) ORDER BY a.created_at DESC,a.id DESC LIMIT $4`,
-        [enrollmentId, before, beforeId, limit, teacherId, now ?? null],
+        `WITH base AS (
+          SELECT ${columns('$6')}
+          FROM assignment_details a
+          JOIN enrollments e ON e.id = a.enrollment_id
+          LEFT JOIN submission_details s ON s.assignment_id = a.id
+          WHERE ($1::uuid IS NULL OR a.enrollment_id = $1)
+            AND ($4::uuid IS NULL OR a.teacher_id = $4)
+            AND ($5::uuid IS NULL OR (e.student_id <> $5 AND (a.teacher_id = $5 OR e.mentor_id = $5)))
+            AND ($7::uuid IS NULL OR a.lesson_id = $7)
+            AND ($2::timestamptz IS NULL OR (a.created_at, a.id) < ($2, $3::uuid))
+        )
+        SELECT * FROM base
+        WHERE ($8::text IS NULL OR submission_state = $8)
+          AND ($9::text IS NULL OR focus_skill = $9)
+        ORDER BY created_at DESC, id DESC
+        LIMIT $10`,
+        [
+          filter.enrollmentId,
+          before,
+          beforeId,
+          filter.teacherId,
+          filter.mentorOrTeacherId,
+          now ?? null,
+          filter.lessonId,
+          filter.submissionState,
+          filter.focusSkill,
+          limit,
+        ],
       )
     ).rows;
   }

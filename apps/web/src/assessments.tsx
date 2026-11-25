@@ -36,7 +36,10 @@ export function Assessments({
     return { rows, profile, rubrics };
   });
   const writable =
-    role === 'teacher' && user.roles.includes('teacher') && user.id === enrollment.mentor_id;
+    role === 'teacher' &&
+    user.roles.includes('teacher') &&
+    user.id === enrollment.mentor_id &&
+    enrollment.status !== 'closed';
   useEffect(() => {
     if (editing) wasEditing.current = true;
     else if (wasEditing.current && result.state === 'ready') {
@@ -135,7 +138,11 @@ export function Assessments({
             )}
           </section>
           {!writable && (
-            <Notice>Chỉ giáo viên phụ trách hồ sơ này được ghi nhận và công bố đánh giá.</Notice>
+            <Notice>
+              {enrollment.status === 'closed'
+                ? 'Hồ sơ đã kết thúc nên không thể ghi nhận hoặc chỉnh sửa đánh giá.'
+                : 'Chỉ giáo viên phụ trách hồ sơ này được ghi nhận và công bố đánh giá.'}
+            </Notice>
           )}
           {current ? (
             <>

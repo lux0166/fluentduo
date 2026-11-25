@@ -84,6 +84,10 @@ export class AcademicsService {
     );
   }
   async enrollments(actor: Actor, input: z.infer<typeof enrollmentQuery>) {
+    if (input.role) {
+      requireRole(actor, input.role);
+      actor = { ...actor, roles: [input.role] };
+    }
     if (input.q) requireRole(actor, 'admin');
     const page = await this.repo.enrollments(actor, input);
     return { ...page, items: page.items.map((row) => enrollmentRead(actor, row)) };

@@ -37,6 +37,7 @@ export const enrollmentQuery = pageInput
     student_id: id.optional(),
     status: z.enum(['active', 'paused', 'closed']).optional(),
     q: text(120).optional(),
+    role: z.enum(['admin', 'teacher', 'student']).optional(),
   })
   .strict();
 export const enrollmentPatch = z

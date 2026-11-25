@@ -1,10 +1,9 @@
 import { useState } from 'react';
 import { Link, Route, Routes, useSearchParams } from 'react-router';
 import { IconChevronRight, IconClipboardText } from '@tabler/icons-react';
-import { collectPages, mapConcurrent, readStudentProfile, useLoad } from './api';
-import type { Assignment, Enrollment, Lesson, User } from './api';
+import { collectPages, readStudentProfile, useLoad } from './api';
+import type { Assignment, Enrollment, User } from './api';
 import { skillNames } from './assessment-data';
-import { midnight, shiftDay, weekStart } from './dates';
 import { EnrollmentArea } from './enrollments';
 import { AssignForm, AssignmentDetail } from './learning';
 import { Assessments } from './assessments';
@@ -13,84 +12,19 @@ import { TeacherAvailability } from './teacher-availability';
 import { TeacherLesson } from './teacher-lesson';
 import { RubricDirectory } from './rubric-directory';
 import { LearningProgress } from './learning-progress';
-import { ReassessmentReminder } from './reassessment';
 import { AssignmentState, assignmentDeadline } from './assignment-state';
 import { LearningLinks } from './learning-links';
 import { LearningHistory } from './learning-history';
 import { StudentProfileDetails } from './student-profile';
 import { AiAssignmentSuggestionPanel } from './ai-assistant';
-import { Empty, Heading, LessonRow, LoadState, Notice, TextLink, WeekControls } from './ui';
-
-function TeachingSchedule() {
-  const [start, setStart] = useState(weekStart);
-  const { result, reload } = useLoad(start, async (signal) => {
-    const [items, profiles] = await Promise.all([
-      collectPages<Lesson>(
-        '/lessons',
-        { from: midnight(start), to: midnight(shiftDay(start, 7)) },
-        signal,
-      ),
-      collectPages<Enrollment>('/enrollments', {}, signal),
-    ]);
-    const ids = [...new Set(items.map((item) => item.student_id))];
-    const names = await mapConcurrent(ids, 4, async (id) => {
-      const student = await readStudentProfile(id, signal);
-      return [id, student.display_name] as const;
-    });
-    return {
-      items: items.sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at)),
-      names: new Map(names),
-      profileIds: new Set(profiles.map((profile) => profile.id)),
-    };
-  });
-  return (
-    <>
-      <Heading
-        title="Lịch dạy"
-        description="Xem giờ học, mở phòng học và ghi nhận kết quả từng buổi."
-        aside={
-          <Link className="button secondary" to="/teacher/chat-luong">
-            Chất lượng giảng dạy
-          </Link>
-        }
-      />
-      <section className="panel">
-        <div className="panel-heading">
-          <div>
-            <h2>Buổi dạy trong tuần</h2>
-            <p>Giờ Việt Nam</p>
-          </div>
-          <WeekControls start={start} change={setStart} />
-        </div>
-        <ReassessmentReminder role="teacher" />
-        {result.state !== 'ready' ? (
-          <LoadState
-            {...(result.state === 'error' && { message: result.message, retry: reload })}
-          />
-        ) : result.data.items.length ? (
-          result.data.items.map((lesson) => (
-            <LessonRow
-              key={lesson.id}
-              lesson={lesson}
-              name={result.data.names.get(lesson.student_id) ?? 'Buổi học 1–1'}
-            >
-              <div className="lesson-row-actions">
-                <TextLink to={'/teacher/buoi-hoc/' + lesson.id}>Xem buổi học</TextLink>
-                {result.data.profileIds.has(lesson.enrollment_id) && (
-                  <TextLink to={'/teacher/hoc-vien?ho-so=' + lesson.enrollment_id}>
-                    Xem hồ sơ
-                  </TextLink>
-                )}
-              </div>
-            </LessonRow>
-          ))
-        ) : (
-          <Empty>Tuần này chưa có buổi dạy được đặt.</Empty>
-        )}
-      </section>
-    </>
-  );
-}
+import { TeachingSchedule } from './teacher-schedule';
+import { TeachingContext } from './teaching-context';
+import { TeacherToday } from './teacher-today';
+import { TeacherRoster } from './teacher-roster';
+import { TeacherAssignments } from './teacher-assignments';
+import { TeacherAiJobs } from './teacher-ai-jobs';
+import { TeacherLessonHistory } from './teacher-lesson-history';
+import { Empty, Heading, LoadState, Notice, TextLink } from './ui';
 
 function StudentFile({ enrollment, user }: { enrollment: Enrollment; user: User }) {
   const [assign, setAssign] = useState(false);
@@ -119,6 +53,16 @@ function StudentFile({ enrollment, user }: { enrollment: Enrollment; user: User 
         }
       />
       {confirmation && <Notice>{confirmation}</Notice>}
+      {enrollment.status === 'active' &&
+        (enrollment.onboarding_status === 'awaiting_diagnostic' ||
+          enrollment.onboarding_status === 'awaiting_plan') && (
+          <Notice>
+            {enrollment.onboarding_status === 'awaiting_diagnostic'
+              ? 'Học viên cần hoàn tất đánh giá đầu vào trước khi kích hoạt lộ trình học tập.'
+              : 'Học viên đã có đánh giá đầu vào — vui lòng thiết lập và lưu lộ trình học tập.'}{' '}
+            <Link to={'/teacher/danh-gia?ho-so=' + enrollment.id}>Đi tới đánh giá năng lực</Link>
+          </Notice>
+        )}
       <LearningLinks role="teacher" enrollment={enrollment} />
       {result.state !== 'ready' ? (
         <LoadState {...(result.state === 'error' && { message: result.message, retry: reload })} />
@@ -137,12 +81,22 @@ function StudentFile({ enrollment, user }: { enrollment: Enrollment; user: User 
             onEditing={setEditingPlan}
           />
           {!editingPlan && (
+            <TeachingContext
+              enrollmentId={enrollment.id}
+              revision={enrollment.version}
+              sections={['recent_lessons', 'practice']}
+              title="Tổng kết buổi học & tự luyện AI"
+            />
+          )}
+          {!editingPlan && (
             <section className="panel section-gap">
               <div className="panel-heading">
                 <h2>Bài tập</h2>
-                <button className="button primary" onClick={() => setAssign(true)}>
-                  Giao bài tập
-                </button>
+                {enrollment.status !== 'closed' && (
+                  <button className="button primary" onClick={() => setAssign(true)}>
+                    Giao bài tập
+                  </button>
+                )}
               </div>
               {result.data.tasks.length ? (
                 result.data.tasks.map((task) => (
@@ -233,7 +187,11 @@ export function TeacherArea({ user }: { user: User }) {
           </EnrollmentArea>
         }
       />
-      <Route index element={<TeachingSchedule />} />
+      <Route index element={<TeachingSchedule user={user} />} />
+      <Route path="hom-nay" element={<TeacherToday user={user} />} />
+      <Route path="bai-tap" element={<TeacherAssignments user={user} />} />
+      <Route path="tac-vu-ai" element={<TeacherAiJobs user={user} />} />
+      <Route path="lich-su-buoi-hoc" element={<TeacherLessonHistory user={user} />} />
       <Route path="thang-danh-gia" element={<RubricDirectory role="teacher" />} />
       <Route path="gio-ranh" element={<TeacherAvailability teacherId={user.id} />} />
       <Route path="buoi-hoc/:id" element={<TeacherLesson user={user} />} />
@@ -254,21 +212,32 @@ export function TeacherArea({ user }: { user: User }) {
       <Route
         path="hoc-vien"
         element={
-          <EnrollmentArea
-            scope="teacher:files"
-            heading={{
-              title: 'Hồ sơ học viên',
-              description: 'Xem lộ trình và bài tập của học viên.',
-            }}
-          >
-            {(enrollment) => <StudentFile enrollment={enrollment} user={user} />}
-          </EnrollmentArea>
+          params.get('ho-so') ? (
+            <EnrollmentArea
+              scope="teacher:files"
+              heading={{
+                title: 'Hồ sơ học viên',
+                description: 'Xem lộ trình và bài tập của học viên.',
+              }}
+            >
+              {(enrollment) => <StudentFile enrollment={enrollment} user={user} />}
+            </EnrollmentArea>
+          ) : (
+            <TeacherRoster user={user} />
+          )
         }
       />
       <Route
         path="hoc-vien/bai-tap/:id"
         element={
-          <AssignmentDetail role="teacher" back={'/teacher/hoc-vien?' + params.toString()} />
+          <AssignmentDetail
+            role="teacher"
+            back={
+              params.get('ho-so')
+                ? '/teacher/hoc-vien?ho-so=' + encodeURIComponent(params.get('ho-so')!)
+                : undefined
+            }
+          />
         }
       />
       <Route

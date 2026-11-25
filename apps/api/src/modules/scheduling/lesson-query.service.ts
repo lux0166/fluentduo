@@ -112,8 +112,8 @@ export class LessonQueryService {
       `to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at`,
     );
     const rows = (
-      await this.db.query<Lesson>(
-        `SELECT ${columns} FROM lesson_details WHERE ($1 OR (teacher_id=$2 AND $3) OR (student_id=$2 AND $4)) AND starts_at<$6 AND ends_at>$5 AND ($7::text IS NULL OR status=$7) AND ($8::timestamptz IS NULL OR (created_at,id)<($8::timestamptz,$9::uuid)) AND ($10::uuid IS NULL OR teacher_id=$10) ORDER BY created_at DESC,id DESC LIMIT $11`,
+      await this.db.query<Lesson & { has_notes: boolean }>(
+        `SELECT ${columns}, EXISTS(SELECT 1 FROM lesson_notes n WHERE n.lesson_id=lesson_details.id) AS has_notes FROM lesson_details WHERE ($1 OR (teacher_id=$2 AND $3) OR (student_id=$2 AND $4)) AND starts_at<$6 AND ends_at>$5 AND ($7::text IS NULL OR status=$7) AND ($8::timestamptz IS NULL OR (created_at,id)<($8::timestamptz,$9::uuid)) AND ($10::uuid IS NULL OR teacher_id=$10) ORDER BY created_at DESC,id DESC LIMIT $11`,
         [
           isAdmin(actor),
           actor.id,

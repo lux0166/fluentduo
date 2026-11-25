@@ -24,11 +24,12 @@ type Report = Output<'/api/v1/reports/teaching-quality'>;
 type Teacher = Output<'/api/v1/users'>['items'][number];
 const number = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 });
 const percent = new Intl.NumberFormat('vi-VN', { style: 'percent', maximumFractionDigits: 1 });
-export function TeachingQuality({ user }: { user: User }) {
+export function TeachingQuality({ user, role }: { user: User; role?: 'admin' | 'teacher' }) {
   const [params, setParams] = useSearchParams();
   const [defaults] = useState(defaultHistoryRange);
   const [defaultMonth] = useState(() => defaultQualityMonth());
-  const admin = user.roles.includes('admin');
+  const admin = (role ?? (user.roles.includes('admin') ? 'admin' : 'teacher')) === 'admin';
+  const scopeRole = admin ? 'admin' : 'teacher';
   const selected = params.get('giao-vien') ?? (admin ? '' : user.id);
   const from = params.get('tu') ?? defaults.from,
     to = params.get('den') ?? defaults.to;
@@ -39,14 +40,19 @@ export function TeachingQuality({ user }: { user: User }) {
   const visibility = useFormFocusVisibility();
   const target = useRef<HTMLHeadingElement>(null);
   const returnFocus = useRef(false);
-  const teachers = useLoad(user.id + ':quality-teachers', (signal) =>
+  const teachers = useLoad(user.id + ':' + scopeRole + ':quality-teachers', (signal) =>
     admin ? collectPages<Teacher>('/users', { role: 'teacher' }, signal) : Promise.resolve([user]),
   );
   const { result, reload } = useLoad(
-    user.id + ':quality:' + selected + ':' + (admin ? from + ':' + to : month),
+    user.id + ':' + scopeRole + ':quality:' + selected + ':' + (admin ? from + ':' + to : month),
     async (signal) => {
       if (!selected || range.error || !range.from || !range.to) return null;
-      const query = new URLSearchParams({ teacher_id: selected, from: range.from, to: range.to });
+      const query = new URLSearchParams({
+        teacher_id: selected,
+        from: range.from,
+        to: range.to,
+        role: scopeRole,
+      });
       return request<Report>('/reports/teaching-quality?' + query, { signal });
     },
   );

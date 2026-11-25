@@ -1,0 +1,719 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import type { ReactNode } from 'react';
+import {
+  IconBell,
+  IconBellRinging,
+  IconBooks,
+  IconChartBar,
+  IconChecklist,
+  IconChevronRight,
+  IconHistory,
+  IconHome,
+  IconLayoutSidebar,
+  IconSearch,
+  IconSelector,
+  IconSparkles,
+  IconUser,
+  IconX,
+} from '@tabler/icons-react';
+import { Link, NavLink, useLocation, useNavigate } from 'react-router';
+import { collectPages, mapConcurrent, readStudentProfile, useLoad } from './api';
+import type { Enrollment } from './api';
+import { Aurora } from './aurora';
+import { useMotion } from './motion';
+import {
+  avatarTone,
+  formatLiveVietnamClock,
+  groupCoursesFromEnrollments,
+  resolveStudentName,
+  studentInitials,
+  teacherBreadcrumb,
+} from './teacher-schedule-data';
+import { AccountMenu, Modal, navigation } from './ui';
+
+const TEACHER_AURORA_STOPS = ['#3b8278', '#5fa68c', '#4b7aa1'] as const;
+
+export interface TeacherWorkspaceContextValue {
+  inShell: boolean;
+  loading: boolean;
+  failed: boolean;
+  enrollments: readonly Enrollment[];
+  studentNames: ReadonlyMap<string, string>;
+  reloadEnrollments: () => void;
+}
+
+const emptyNames: ReadonlyMap<string, string> = new Map();
+
+const TeacherWorkspaceContext = createContext<TeacherWorkspaceContextValue>({
+  inShell: false,
+  loading: false,
+  failed: false,
+  enrollments: [],
+  studentNames: emptyNames,
+  reloadEnrollments: () => {},
+});
+
+export function useTeacherWorkspace() {
+  return useContext(TeacherWorkspaceContext);
+}
+
+const FOCUSABLE_SELECTOR =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+function readIsMobileViewport(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
+  return window.matchMedia('(max-width: 800px)').matches;
+}
+
+export function TeacherShell({
+  userId,
+  name,
+  unreadCount = 0,
+  account,
+  children,
+}: {
+  userId: string;
+  name: string;
+  unreadCount?: number | undefined;
+  account: ReactNode;
+  children: ReactNode;
+}) {
+  const { pathname, search } = useLocation();
+  const navigate = useNavigate();
+  const { reduced } = useMotion();
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+  const [isMobileViewport, setIsMobileViewport] = useState(readIsMobileViewport);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchTerm, setSearchTerm] = useState('');
+  const [nowMs, setNowMs] = useState(Date.now);
+
+  const sidebarRef = useRef<HTMLElement>(null);
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const skipLinkRef = useRef<HTMLAnchorElement>(null);
+  const drawerCloseRef = useRef<HTMLButtonElement>(null);
+  const toggleBtnRef = useRef<HTMLButtonElement>(null);
+  const restoreToggleFocusRef = useRef(false);
+
+  const enrollmentsLoad = useLoad(
+    'teacher-shell:enrollments:' + userId,
+    async (signal) => {
+      try {
+        const raw = await collectPages<Enrollment>('/enrollments', { role: 'teacher' }, signal);
+        const rows = raw.filter(
+          (item) => (!userId || item.mentor_id === userId) && item.student_id !== userId,
+        );
+        const names = new Map<string, string>();
+        const missingIds: string[] = [];
+        for (const row of rows) {
+          const inlineName = row.student_display_name?.trim();
+          if (inlineName) {
+            names.set(row.student_id, inlineName);
+          } else if (!names.has(row.student_id) && !missingIds.includes(row.student_id)) {
+            missingIds.push(row.student_id);
+          }
+        }
+        if (missingIds.length > 0) {
+          const resolved = await mapConcurrent(missingIds, 4, async (id) => {
+            try {
+              const profile = await readStudentProfile(id, signal);
+              return [id, profile.display_name] as const;
+            } catch {
+              return [id, 'Học viên'] as const;
+            }
+          });
+          for (const [id, displayName] of resolved) {
+            names.set(id, displayName);
+          }
+        }
+        return { enrollments: rows, names, failed: false };
+      } catch {
+        return { enrollments: [] as Enrollment[], names: new Map<string, string>(), failed: true };
+      }
+    },
+    { retainOnReload: true },
+  );
+
+  const reloadEnrollmentsRef = useRef(enrollmentsLoad.reload);
+  useEffect(() => {
+    reloadEnrollmentsRef.current = enrollmentsLoad.reload;
+  }, [enrollmentsLoad.reload]);
+  const reloadEnrollments = useCallback(() => reloadEnrollmentsRef.current(), []);
+
+  const enrollments = useMemo(
+    () => (enrollmentsLoad.result.state === 'ready' ? enrollmentsLoad.result.data.enrollments : []),
+    [enrollmentsLoad.result],
+  );
+  const studentNames = useMemo<ReadonlyMap<string, string>>(
+    () =>
+      enrollmentsLoad.result.state === 'ready' ? enrollmentsLoad.result.data.names : emptyNames,
+    [enrollmentsLoad.result],
+  );
+  const enrollmentsFailed =
+    enrollmentsLoad.result.state === 'ready' && enrollmentsLoad.result.data.failed;
+  const courses = useMemo(() => groupCoursesFromEnrollments(enrollments), [enrollments]);
+
+  const workspaceContextValue = useMemo<TeacherWorkspaceContextValue>(
+    () => ({
+      inShell: true,
+      loading: enrollmentsLoad.result.state === 'loading',
+      failed: enrollmentsFailed,
+      enrollments,
+      studentNames,
+      reloadEnrollments,
+    }),
+    [enrollmentsLoad.result.state, enrollmentsFailed, enrollments, studentNames, reloadEnrollments],
+  );
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(max-width: 800px)');
+    const sync = (matches: boolean) => {
+      setIsMobileViewport(matches);
+      if (!matches) setMobileDrawerOpen(false);
+    };
+    sync(mq.matches);
+    const onChange = (event: MediaQueryListEvent) => sync(event.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+
+  useEffect(() => {
+    setMobileDrawerOpen(false);
+  }, [pathname, search]);
+
+  const drawerActive = mobileDrawerOpen && isMobileViewport;
+
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        if (!searchOpen && document.querySelector('dialog[open]')) return;
+        event.preventDefault();
+        restoreToggleFocusRef.current = false;
+        setMobileDrawerOpen(false);
+        setSearchTerm('');
+        setSearchOpen((prev) => !prev);
+      } else if (event.key === 'Escape' && drawerActive && !searchOpen) {
+        event.preventDefault();
+        restoreToggleFocusRef.current = true;
+        setMobileDrawerOpen(false);
+      } else if (event.key === 'Tab' && drawerActive && !searchOpen && sidebarRef.current) {
+        const focusables = [
+          ...sidebarRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
+        ].filter((el) => el.offsetParent !== null);
+        if (focusables.length === 0) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (event.shiftKey) {
+          if (
+            document.activeElement === first ||
+            !sidebarRef.current.contains(document.activeElement)
+          ) {
+            event.preventDefault();
+            last?.focus();
+          }
+        } else if (
+          document.activeElement === last ||
+          !sidebarRef.current.contains(document.activeElement)
+        ) {
+          event.preventDefault();
+          first?.focus();
+        }
+      }
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [drawerActive, searchOpen]);
+
+  useEffect(() => {
+    const viewport = viewportRef.current;
+    const skipLink = skipLinkRef.current;
+    if (!drawerActive) {
+      if (viewport) {
+        viewport.inert = false;
+        viewport.removeAttribute('aria-hidden');
+      }
+      if (skipLink) {
+        skipLink.inert = false;
+        skipLink.removeAttribute('aria-hidden');
+      }
+      if (restoreToggleFocusRef.current) {
+        restoreToggleFocusRef.current = false;
+        toggleBtnRef.current?.focus();
+      }
+      return;
+    }
+
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    if (viewport) {
+      viewport.inert = true;
+      viewport.setAttribute('aria-hidden', 'true');
+    }
+    if (skipLink) {
+      skipLink.inert = true;
+      skipLink.setAttribute('aria-hidden', 'true');
+    }
+    drawerCloseRef.current?.focus();
+
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      if (viewport) {
+        viewport.inert = false;
+        viewport.removeAttribute('aria-hidden');
+      }
+      if (skipLink) {
+        skipLink.inert = false;
+        skipLink.removeAttribute('aria-hidden');
+      }
+    };
+  }, [drawerActive]);
+
+  const viewingLesson = pathname.startsWith('/teacher/buoi-hoc/');
+  const breadcrumb = teacherBreadcrumb(pathname);
+  const desktopCollapsed = sidebarCollapsed && !isMobileViewport;
+
+  const activeCourseFilter = useMemo(() => {
+    if (pathname !== '/teacher') return '';
+    return new URLSearchParams(search).get('khoa')?.trim() ?? '';
+  }, [pathname, search]);
+
+  function courseFilterHref(courseTitle: string): string {
+    const params = pathname === '/teacher' ? new URLSearchParams(search) : new URLSearchParams();
+    if (activeCourseFilter === courseTitle) {
+      params.delete('khoa');
+    } else {
+      params.set('khoa', courseTitle);
+    }
+    const qs = params.toString();
+    return qs ? '/teacher?' + qs : '/teacher';
+  }
+
+  const quickEntries = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    const pages = [
+      { label: 'Lịch dạy', sub: 'Xem lịch theo tuần hoặc ngày', to: '/teacher' },
+      { label: 'Hôm nay', sub: 'Việc cần xử lý trong ngày', to: '/teacher/hom-nay' },
+      { label: 'Học viên', sub: 'Danh sách & hồ sơ học viên', to: '/teacher/hoc-vien' },
+      { label: 'Bài tập', sub: 'Hộp thư bài tập cần chấm', to: '/teacher/bai-tap' },
+      { label: 'Đánh giá năng lực', sub: 'Chấm điểm 4 kỹ năng', to: '/teacher/danh-gia' },
+      { label: 'Giờ rảnh', sub: 'Quản lý khung giờ nhận dạy', to: '/teacher/gio-ranh' },
+      { label: 'Trợ lý AI', sub: 'Tác vụ & gợi ý AI đã tạo', to: '/teacher/tac-vu-ai' },
+      {
+        label: 'Lịch sử buổi dạy',
+        sub: 'Tra cứu các buổi đã dạy & nhận xét',
+        to: '/teacher/lich-su-buoi-hoc',
+      },
+      { label: 'Chất lượng giảng dạy', sub: 'Tổng kết tháng giảng dạy', to: '/teacher/chat-luong' },
+      { label: 'Thang đánh giá', sub: 'Tra cứu tiêu chí chấm điểm', to: '/teacher/thang-danh-gia' },
+      { label: 'Thông báo', sub: 'Cảnh báo & cập nhật mới', to: '/teacher/thong-bao' },
+      { label: 'Thông tin cá nhân', sub: 'Tài khoản & múi giờ', to: '/teacher/thong-tin' },
+    ];
+    const studentItems = enrollments
+      .filter((item) => item.status !== 'closed')
+      .map((item) => ({
+        label: resolveStudentName(item.student_id, studentNames, item.student_display_name),
+        sub: item.course_title_snapshot,
+        to: '/teacher/hoc-vien?ho-so=' + item.id,
+      }));
+    const all = [...studentItems, ...pages];
+    if (!q) return all.slice(0, 10);
+    return all
+      .filter(
+        (entry) => entry.label.toLowerCase().includes(q) || entry.sub.toLowerCase().includes(q),
+      )
+      .slice(0, 12);
+  }, [enrollments, studentNames, searchTerm]);
+
+  function handleSidebarToggle() {
+    if (isMobileViewport) {
+      setMobileDrawerOpen((open) => !open);
+    } else {
+      setSidebarCollapsed((collapsed) => !collapsed);
+    }
+  }
+
+  function closeMobileDrawer() {
+    restoreToggleFocusRef.current = true;
+    setMobileDrawerOpen(false);
+  }
+
+  function openQuickSearch() {
+    restoreToggleFocusRef.current = false;
+    setMobileDrawerOpen(false);
+    setSearchTerm('');
+    setSearchOpen(true);
+  }
+
+  return (
+    <TeacherWorkspaceContext.Provider value={workspaceContextValue}>
+      <div
+        className={
+          'teacher-workspace' +
+          (desktopCollapsed ? ' sidebar-collapsed' : '') +
+          (drawerActive ? ' drawer-open' : '')
+        }
+      >
+        <a ref={skipLinkRef} className="skip-link" href="#main">
+          Đến nội dung chính
+        </a>
+        {drawerActive && (
+          <div className="teacher-drawer-backdrop" aria-hidden="true" onClick={closeMobileDrawer} />
+        )}
+        <aside
+          ref={sidebarRef}
+          className="teacher-sidebar"
+          role={drawerActive ? 'dialog' : undefined}
+          aria-modal={drawerActive ? 'true' : undefined}
+          aria-label="Thanh bên giảng viên"
+          onClick={(event) => {
+            if (
+              drawerActive &&
+              event.target instanceof Element &&
+              event.target.closest('a[href]')
+            ) {
+              restoreToggleFocusRef.current = false;
+              setMobileDrawerOpen(false);
+            }
+          }}
+        >
+          <div className="teacher-sidebar-chrome">
+            <div className="teacher-sidebar-toprow">
+              <Link
+                className="teacher-brand-card"
+                to="/teacher"
+                aria-label="FluentDuo · Lịch dạy"
+                title={desktopCollapsed ? 'FluentDuo · Lịch dạy' : undefined}
+              >
+                <span className="teacher-brand-mark" aria-hidden="true">
+                  <img src="/brand/fluentduo-symbol.svg" alt="" width={20} height={20} />
+                </span>
+                <span className="teacher-brand-copy">
+                  <strong>FluentDuo</strong>
+                  <span>Khu vực giảng viên</span>
+                </span>
+                <IconSelector size={15} className="teacher-brand-chevron" aria-hidden="true" />
+              </Link>
+              {drawerActive && (
+                <button
+                  ref={drawerCloseRef}
+                  type="button"
+                  className="icon-button teacher-drawer-close"
+                  onClick={closeMobileDrawer}
+                  aria-label="Đóng thanh bên"
+                >
+                  <IconX size={18} aria-hidden="true" />
+                </button>
+              )}
+            </div>
+            <button
+              type="button"
+              className="teacher-sidebar-search"
+              title={desktopCollapsed ? 'Tìm nhanh… (Ctrl+K)' : undefined}
+              onClick={openQuickSearch}
+            >
+              <IconSearch size={16} aria-hidden="true" />
+              <span className="teacher-sidebar-search-label">Tìm nhanh…</span>
+              <kbd className="teacher-sidebar-kbd" aria-hidden="true">
+                Ctrl K
+              </kbd>
+            </button>
+          </div>
+
+          <span className="teacher-nav-group-label" aria-hidden="true">
+            GIẢNG DẠY
+          </span>
+          <nav className="nav-dock teacher-nav" data-role="teacher" aria-label="Điều hướng chính">
+            {navigation.teacher.map(([to, title, Icon]) => (
+              <NavLink
+                key={to}
+                to={to}
+                end={to === '/teacher' && !viewingLesson}
+                title={desktopCollapsed ? title : undefined}
+              >
+                <Icon size={18} stroke={1.75} aria-hidden="true" />
+                <span>{title}</span>
+              </NavLink>
+            ))}
+          </nav>
+
+          <div className="teacher-sidebar-extra">
+            <div className="teacher-sidebar-section">
+              <span className="teacher-nav-group-label">VẬN HÀNH &amp; CHẤT LƯỢNG</span>
+              <NavLink
+                className="teacher-side-link"
+                to="/teacher/hom-nay"
+                title={desktopCollapsed ? 'Hôm nay' : undefined}
+              >
+                <IconChecklist size={17} stroke={1.75} aria-hidden="true" />
+                <span className="teacher-side-label">Hôm nay</span>
+              </NavLink>
+              <NavLink
+                className="teacher-side-link"
+                to="/teacher/tac-vu-ai"
+                title={desktopCollapsed ? 'Trợ lý AI' : undefined}
+              >
+                <IconSparkles size={17} stroke={1.75} aria-hidden="true" />
+                <span className="teacher-side-label">Trợ lý AI</span>
+              </NavLink>
+              <NavLink
+                className="teacher-side-link"
+                to="/teacher/lich-su-buoi-hoc"
+                title={desktopCollapsed ? 'Lịch sử buổi dạy' : undefined}
+              >
+                <IconHistory size={17} stroke={1.75} aria-hidden="true" />
+                <span className="teacher-side-label">Lịch sử buổi dạy</span>
+              </NavLink>
+              <NavLink
+                className="teacher-side-link"
+                to="/teacher/chat-luong"
+                title={desktopCollapsed ? 'Chất lượng giảng dạy' : undefined}
+              >
+                <IconChartBar size={17} stroke={1.75} aria-hidden="true" />
+                <span className="teacher-side-label">Chất lượng giảng dạy</span>
+              </NavLink>
+              <NavLink
+                className="teacher-side-link"
+                to="/teacher/thang-danh-gia"
+                title={desktopCollapsed ? 'Thang đánh giá' : undefined}
+              >
+                <IconBooks size={17} stroke={1.75} aria-hidden="true" />
+                <span className="teacher-side-label">Thang đánh giá</span>
+              </NavLink>
+              <NavLink
+                className="teacher-side-link"
+                to="/teacher/thong-bao"
+                title={
+                  desktopCollapsed
+                    ? unreadCount > 0
+                      ? `Cảnh báo (${unreadCount} chưa đọc)`
+                      : 'Cảnh báo'
+                    : undefined
+                }
+              >
+                <IconBellRinging size={17} stroke={1.75} aria-hidden="true" />
+                <span className="teacher-side-label">Cảnh báo</span>
+                {unreadCount > 0 && (
+                  <span className="teacher-side-badge">
+                    {unreadCount > 99 ? '99+' : unreadCount}
+                  </span>
+                )}
+              </NavLink>
+            </div>
+
+            {courses.length > 0 && (
+              <div className="teacher-sidebar-section teacher-course-section">
+                <span className="teacher-nav-group-label">KHÓA HỌC PHỤ TRÁCH</span>
+                <div className="teacher-course-list">
+                  {courses.slice(0, 6).map((course) => {
+                    const isActive = activeCourseFilter === course.courseTitle;
+                    return (
+                      <Link
+                        key={course.courseTitle}
+                        className={'teacher-course-item' + (isActive ? ' is-active' : '')}
+                        to={courseFilterHref(course.courseTitle)}
+                        aria-current={isActive ? 'true' : undefined}
+                        title={
+                          isActive
+                            ? `Đang lọc: ${course.courseTitle} · Nhấn để bỏ lọc`
+                            : `Lọc lịch dạy theo ${course.courseTitle}`
+                        }
+                      >
+                        <span
+                          className={
+                            'teacher-course-dot course-tone-' + avatarTone(course.courseTitle)
+                          }
+                          aria-hidden="true"
+                        />
+                        <span className="teacher-course-name">{course.courseTitle}</span>
+                        <span className="teacher-course-count">{course.count}</span>
+                      </Link>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            <div className="teacher-sidebar-footer">
+              <NavLink
+                className="teacher-side-link"
+                to="/teacher/thong-tin"
+                title={desktopCollapsed ? 'Thông tin cá nhân' : undefined}
+              >
+                <IconUser size={17} stroke={1.75} aria-hidden="true" />
+                <span className="teacher-side-label">Thông tin cá nhân</span>
+              </NavLink>
+              <Link
+                className="teacher-side-link"
+                to="/"
+                title={desktopCollapsed ? 'Giới thiệu FluentDuo' : undefined}
+              >
+                <IconHome size={17} stroke={1.75} aria-hidden="true" />
+                <span className="teacher-side-label">Giới thiệu FluentDuo</span>
+              </Link>
+              <Link
+                className="teacher-sidebar-profile"
+                to="/teacher/thong-tin"
+                title={desktopCollapsed ? `${name} · Giảng viên` : undefined}
+              >
+                <span className={'teacher-avatar tone-' + avatarTone(name)} aria-hidden="true">
+                  {studentInitials(name)}
+                </span>
+                <span className="teacher-profile-meta">
+                  <strong>{name}</strong>
+                  <span>Giảng viên</span>
+                </span>
+              </Link>
+            </div>
+          </div>
+        </aside>
+
+        <div ref={viewportRef} className="teacher-viewport">
+          <div className="teacher-aurora-stage" aria-hidden="true">
+            <Aurora
+              colorStops={TEACHER_AURORA_STOPS}
+              amplitude={1}
+              blend={0.89}
+              height={0.48}
+              speed={0.7}
+              glow={0.75}
+              scale={1.1}
+              brightness={0.92}
+              layers={2}
+              opacity={0.68}
+              lightMode
+              mouseInteraction={!reduced}
+              intro={false}
+              paused={reduced}
+            />
+          </div>
+          <header className="shell-header teacher-topbar" data-role="teacher">
+            <div className="teacher-topbar-left">
+              <button
+                ref={toggleBtnRef}
+                type="button"
+                className="icon-button teacher-sidebar-toggle"
+                onClick={handleSidebarToggle}
+                aria-label={
+                  isMobileViewport
+                    ? mobileDrawerOpen
+                      ? 'Đóng thanh bên'
+                      : 'Mở thanh bên'
+                    : sidebarCollapsed
+                      ? 'Mở rộng thanh bên'
+                      : 'Thu gọn thanh bên'
+                }
+                aria-expanded={isMobileViewport ? mobileDrawerOpen : !sidebarCollapsed}
+              >
+                <IconLayoutSidebar size={18} stroke={1.75} aria-hidden="true" />
+              </button>
+              <nav className="teacher-breadcrumb" aria-label="Vị trí trang">
+                <Link to="/teacher" className="teacher-breadcrumb-root">
+                  {breadcrumb.section}
+                </Link>
+                <IconChevronRight size={14} className="teacher-breadcrumb-sep" aria-hidden="true" />
+                <span className="teacher-breadcrumb-current">{breadcrumb.page}</span>
+              </nav>
+            </div>
+
+            <div className="shell-actions">
+              <div className="teacher-live-clock" aria-hidden="true">
+                <span className="teacher-live-dot" />
+                <span>{formatLiveVietnamClock(nowMs)}</span>
+              </div>
+              <NavLink
+                className="icon-button notification-link"
+                to="/teacher/thong-bao"
+                aria-label="Thông báo"
+                aria-describedby={unreadCount ? 'unread-notification-count' : undefined}
+              >
+                <IconBell size={19} stroke={1.75} aria-hidden="true" />
+                {unreadCount > 0 && (
+                  <>
+                    <span className="notification-count" aria-hidden="true">
+                      {unreadCount > 99 ? '99+' : unreadCount}
+                    </span>
+                    <span className="notification-count-description" id="unread-notification-count">
+                      {unreadCount} thông báo chưa đọc
+                    </span>
+                  </>
+                )}
+              </NavLink>
+              <AccountMenu name={name} role="teacher" account={account} />
+            </div>
+          </header>
+
+          <main className="shell-main teacher-main" id="main" tabIndex={-1}>
+            {children}
+          </main>
+        </div>
+
+        {searchOpen && (
+          <Modal
+            title="Tìm nhanh"
+            close={() => setSearchOpen(false)}
+            initialFocusId="teacher-quick-search-input"
+          >
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                const first = quickEntries[0];
+                if (first) {
+                  setSearchOpen(false);
+                  void navigate(first.to);
+                }
+              }}
+            >
+              <div className="field">
+                <label htmlFor="teacher-quick-search-input">
+                  Tìm học viên, khóa học hoặc trang
+                </label>
+                <input
+                  id="teacher-quick-search-input"
+                  type="search"
+                  placeholder="Nhập tên học viên, khóa học…"
+                  value={searchTerm}
+                  onChange={(event) => setSearchTerm(event.target.value)}
+                />
+              </div>
+              <div className="teacher-search-results" role="list">
+                {quickEntries.length === 0 ? (
+                  <p className="muted">Không tìm thấy mục phù hợp.</p>
+                ) : (
+                  quickEntries.map((entry) => (
+                    <button
+                      key={entry.to + ':' + entry.label}
+                      type="button"
+                      role="listitem"
+                      className="teacher-search-item"
+                      onClick={() => {
+                        setSearchOpen(false);
+                        void navigate(entry.to);
+                      }}
+                    >
+                      <strong>{entry.label}</strong>
+                      <span>{entry.sub}</span>
+                    </button>
+                  ))
+                )}
+              </div>
+            </form>
+          </Modal>
+        )}
+      </div>
+    </TeacherWorkspaceContext.Provider>
+  );
+}

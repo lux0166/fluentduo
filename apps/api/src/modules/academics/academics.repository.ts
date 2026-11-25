@@ -169,7 +169,7 @@ export class AcademicsRepository {
   }
   async enrollments(actor: Actor, input: z.infer<typeof enrollmentQuery>) {
     const scope =
-      `enrollments:${actor.id}:${input.student_id ?? ''}:${input.status ?? ''}` +
+      `enrollments:${actor.id}:${actor.roles.join(',')}:${input.student_id ?? ''}:${input.status ?? ''}` +
       (input.q ? ':' + input.q : '');
     const c = this.pages.read(input.cursor, scope);
     const rows = (

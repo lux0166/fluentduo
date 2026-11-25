@@ -95,6 +95,7 @@ export const listAiJobsQuery = pageInput
     assignment_id: id.optional(),
     task_kind: z.enum(AI_TASK_KINDS).optional(),
     status: z.enum(AI_JOB_STATUSES).optional(),
+    role: z.enum(['admin', 'teacher', 'student']).optional(),
   })
   .strict();
 export type ListAiJobsQuery = z.infer<typeof listAiJobsQuery>;

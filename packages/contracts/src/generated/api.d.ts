@@ -1296,6 +1296,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/teacher/dashboard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Teacher-scoped daily action hub snapshot in a single REPEATABLE READ, READ ONLY transaction. */
+        get: operations["TeacherDashboardController_overview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/ai-jobs": {
         parameters: {
             query?: never;
@@ -2274,6 +2291,7 @@ export interface operations {
                 student_id?: string;
                 status?: "active" | "paused" | "closed";
                 q?: string;
+                role?: "admin" | "teacher" | "student";
             };
             header?: never;
             path?: never;
@@ -5899,6 +5917,7 @@ export interface operations {
                 limit?: number;
                 cursor?: string;
                 role?: "student" | "teacher" | "admin";
+                status?: "due" | "upcoming" | "all";
             };
             header?: never;
             path?: never;
@@ -8208,8 +8227,12 @@ export interface operations {
     };
     AssignmentsController_list: {
         parameters: {
-            query: {
-                enrollment_id: string;
+            query?: {
+                enrollment_id?: string;
+                lesson_id?: string;
+                submission_state?: "not_submitted" | "submitted" | "reviewed" | "revision_requested" | "revision_expired";
+                focus_skill?: "listening" | "speaking" | "reading" | "writing";
+                role?: "admin" | "teacher" | "student";
                 limit?: number;
                 cursor?: string;
             };
@@ -8909,6 +8932,7 @@ export interface operations {
                 teacher_id: string;
                 from: string;
                 to: string;
+                role?: "admin" | "teacher" | "student";
             };
             header?: never;
             path?: never;
@@ -9264,6 +9288,200 @@ export interface operations {
             503: components["responses"]["Problem"];
         };
     };
+    TeacherDashboardController_overview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: date-time */
+                        as_of: string;
+                        /** Format: date */
+                        today: string;
+                        counts: {
+                            active_students: number;
+                            active_enrollments: number;
+                            lessons_today: number;
+                            overdue_lessons: number;
+                            missing_meeting_links: number;
+                            pending_grading: number;
+                            awaiting_onboarding: number;
+                            due_reassessments: number;
+                            pending_ai_jobs: number;
+                        };
+                        lessons_today: {
+                            count: number;
+                            items: {
+                                /** Format: uuid */
+                                id: string;
+                                /** Format: uuid */
+                                enrollment_id: string;
+                                /** Format: uuid */
+                                student_id: string;
+                                student_name: string;
+                                course_title: string;
+                                /** Format: date-time */
+                                starts_at: string;
+                                /** Format: date-time */
+                                ends_at: string;
+                                /** @enum {string} */
+                                status: "scheduled" | "completed" | "no_show";
+                                /** @enum {string} */
+                                lesson_kind: "diagnostic" | "regular";
+                                /** Format: uri */
+                                meeting_url: string | null;
+                                has_notes: boolean;
+                            }[];
+                        };
+                        overdue_lessons: {
+                            count: number;
+                            items: {
+                                /** Format: uuid */
+                                id: string;
+                                /** Format: uuid */
+                                enrollment_id: string;
+                                /** Format: uuid */
+                                student_id: string;
+                                student_name: string;
+                                course_title: string;
+                                /** Format: date-time */
+                                starts_at: string;
+                                /** Format: date-time */
+                                ends_at: string;
+                                /** @enum {string} */
+                                status: "scheduled" | "completed" | "no_show";
+                                /** @enum {string} */
+                                lesson_kind: "diagnostic" | "regular";
+                                /** Format: uri */
+                                meeting_url: string | null;
+                                has_notes: boolean;
+                            }[];
+                        };
+                        missing_meeting_link_lessons: {
+                            count: number;
+                            items: {
+                                /** Format: uuid */
+                                id: string;
+                                /** Format: uuid */
+                                enrollment_id: string;
+                                /** Format: uuid */
+                                student_id: string;
+                                student_name: string;
+                                course_title: string;
+                                /** Format: date-time */
+                                starts_at: string;
+                                /** Format: date-time */
+                                ends_at: string;
+                                /** @enum {string} */
+                                status: "scheduled" | "completed" | "no_show";
+                                /** @enum {string} */
+                                lesson_kind: "diagnostic" | "regular";
+                                /** Format: uri */
+                                meeting_url: string | null;
+                                has_notes: boolean;
+                            }[];
+                        };
+                        pending_grading_assignments: {
+                            count: number;
+                            items: {
+                                /** Format: uuid */
+                                id: string;
+                                /** Format: uuid */
+                                enrollment_id: string;
+                                /** Format: uuid */
+                                student_id: string;
+                                student_name: string;
+                                course_title: string;
+                                title: string;
+                                /** @enum {string|null} */
+                                focus_skill: "listening" | "speaking" | "reading" | "writing" | null;
+                                /** Format: date-time */
+                                submitted_at: string;
+                                /** Format: date-time */
+                                due_at: string;
+                                /** Format: date-time */
+                                action_due_at: string;
+                            }[];
+                        };
+                        awaiting_onboarding_enrollments: {
+                            count: number;
+                            items: {
+                                /** Format: uuid */
+                                enrollment_id: string;
+                                /** Format: uuid */
+                                student_id: string;
+                                student_name: string;
+                                course_title: string;
+                                /** @enum {string} */
+                                onboarding_status: "not_applicable" | "awaiting_diagnostic" | "awaiting_plan" | "ready";
+                                /** Format: date-time */
+                                created_at: string;
+                            }[];
+                        };
+                        due_reassessments: {
+                            count: number;
+                            items: {
+                                /** Format: uuid */
+                                id: string;
+                                /** Format: uuid */
+                                enrollment_id: string;
+                                /** Format: uuid */
+                                student_id: string;
+                                student_name: string;
+                                course_title: string;
+                                reason: string;
+                                /** @enum {string} */
+                                trigger_kind: "date" | "completed_lessons";
+                                /** Format: date */
+                                due_date: string | null;
+                                completed_lessons: number | null;
+                                /** Format: date-time */
+                                created_at: string;
+                            }[];
+                        };
+                        pending_ai_jobs: {
+                            count: number;
+                            items: {
+                                /** Format: uuid */
+                                id: string;
+                                /** Format: uuid */
+                                enrollment_id: string;
+                                /** Format: uuid */
+                                student_id: string;
+                                student_name: string;
+                                course_title: string;
+                                /** @enum {string} */
+                                task_kind: "assignment_suggestion" | "plan_adaptation_suggestion" | "writing_review";
+                                /** @enum {string} */
+                                status: "queued" | "running" | "succeeded" | "failed" | "stale" | "cancelled";
+                                /** Format: date-time */
+                                created_at: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
     AiController_list: {
         parameters: {
             query?: {
@@ -9273,6 +9491,7 @@ export interface operations {
                 assignment_id?: string;
                 task_kind?: "assignment_suggestion" | "plan_adaptation_suggestion" | "writing_review";
                 status?: "queued" | "running" | "succeeded" | "failed" | "stale" | "cancelled";
+                role?: "admin" | "teacher" | "student";
             };
             header?: never;
             path?: never;

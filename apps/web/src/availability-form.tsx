@@ -15,17 +15,30 @@ import { Field, LoadState, Modal, Notice } from './ui';
 export function AvailabilityForm({
   teacherId,
   initial,
+  prefill,
   close,
   saved,
+  onDeleted,
 }: {
   teacherId: string;
   initial?: Availability | undefined;
+  prefill?: { starts_at: string; ends_at: string } | undefined;
   close: () => void;
   saved: (row: Availability, message: string) => void;
+  onDeleted?: ((id: string, message: string) => void) | undefined;
 }) {
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [values, setValues] = useState({
-    starts_at: initial ? localAvailabilityTime(initial.starts_at) : '',
-    ends_at: initial ? localAvailabilityTime(initial.ends_at) : '',
+    starts_at: initial
+      ? localAvailabilityTime(initial.starts_at)
+      : prefill
+        ? localAvailabilityTime(prefill.starts_at)
+        : '',
+    ends_at: initial
+      ? localAvailabilityTime(initial.ends_at)
+      : prefill
+        ? localAvailabilityTime(prefill.ends_at)
+        : '',
   });
   const [version, setVersion] = useState(initial?.version ?? 0),
     [errors, setErrors] = useState<Record<string, string>>({});
@@ -250,13 +263,69 @@ export function AvailabilityForm({
             )}
           </div>
         )}
+        {confirmingDelete && initial && onDeleted && (
+          <div className="availability-conflict" role="alert">
+            <p>
+              Xóa khung giờ rảnh này? Nếu đã có buổi học được đặt trong khung giờ, hệ thống sẽ giữ
+              lại để bảo vệ lịch học.
+            </p>
+            <div className="form-actions">
+              <button
+                type="button"
+                className="button secondary"
+                disabled={action.busy}
+                onClick={() => setConfirmingDelete(false)}
+              >
+                Giữ khung giờ
+              </button>
+              <button
+                type="button"
+                className="button destructive"
+                disabled={action.busy}
+                onClick={() =>
+                  void action.run(
+                    async () => {
+                      await request('/teacher-availabilities/' + initial.id, {
+                        method: 'DELETE',
+                        body: { version },
+                      });
+                      onDeleted(initial.id, 'Đã xóa giờ rảnh.');
+                    },
+                    (error) =>
+                      errorCode(error) === 'CONTAINS_LESSONS'
+                        ? 'Khung giờ này đã có buổi học nên không thể xóa. Hãy kiểm tra lịch dạy.'
+                        : serverFields(error, availabilityFields).ends_at ||
+                          (error instanceof Error && errorCode(error) === 'VERSION_CONFLICT'
+                            ? 'Khung giờ đã thay đổi. Đóng và mở lại để tải bản mới.'
+                            : 'Không thể xóa khung giờ rảnh.'),
+                  )
+                }
+              >
+                {action.busy ? 'Đang xóa…' : 'Xác nhận xóa'}
+              </button>
+            </div>
+          </div>
+        )}
         <div className="form-actions">
+          {initial && onDeleted && !confirmingDelete && (
+            <button
+              className="button secondary"
+              type="button"
+              disabled={locked}
+              onClick={() => {
+                action.clearError();
+                setConfirmingDelete(true);
+              }}
+            >
+              Xóa giờ rảnh
+            </button>
+          )}
           <button className="button secondary" type="button" disabled={action.busy} onClick={close}>
             Hủy
           </button>
           <button
             className="button primary"
-            disabled={locked || conflict || limits.result.state !== 'ready'}
+            disabled={locked || conflict || confirmingDelete || limits.result.state !== 'ready'}
           >
             {action.busy ? 'Đang lưu…' : 'Lưu giờ rảnh'}
           </button>
