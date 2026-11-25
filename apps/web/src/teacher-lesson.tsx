@@ -60,7 +60,7 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
   const [now, setNow] = useState(Date.now);
   const { result, reload } = useLoad(id, async (signal) => {
     const lesson = await request<Lesson>('/lessons/' + encodeURIComponent(id), { signal });
-    const [student, enrollment, linkedAssignments] = await Promise.all([
+    const [student, enrollment] = await Promise.all([
       readStudentProfile(lesson.student_id, signal),
       request<Enrollment>('/enrollments/' + encodeURIComponent(lesson.enrollment_id), {
         signal,
@@ -68,20 +68,29 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
         if (errorCode(error) === 'NOT_FOUND') return null;
         throw error;
       }),
-      collectPages<Assignment>(
-        '/assignments',
-        { enrollment_id: lesson.enrollment_id, lesson_id: lesson.id },
-        signal,
-      ).catch((error) => {
-        if (errorCode(error) === 'NOT_FOUND') return [] as Assignment[];
-        throw error;
-      }),
     ]);
-    return { lesson, student, enrollment, linkedAssignments };
+    return { lesson, student, enrollment };
   });
   const current = result.state === 'ready' ? result.data.lesson : undefined;
   const lesson =
     updated?.id === id && (!current || updated.version >= current.version) ? updated : current;
+  const assignmentsLoad = useLoad(
+    lesson ? 'teacher-lesson-assignments:' + lesson.id + ':' + lesson.enrollment_id : '',
+    async (signal) => {
+      if (!lesson) return null;
+      try {
+        return await collectPages<Assignment>(
+          '/assignments',
+          { enrollment_id: lesson.enrollment_id, lesson_id: lesson.id },
+          signal,
+        );
+      } catch (error) {
+        if (errorCode(error) === 'NOT_FOUND') return [] as Assignment[];
+        throw error;
+      }
+    },
+    { retainOnReload: true },
+  );
   useEffect(() => {
     if (!lesson || lesson.status !== 'scheduled' || Date.parse(lesson.ends_at) <= now) return;
     const timer = window.setTimeout(
@@ -121,7 +130,10 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
   );
   const enrollmentClosed = enrollment?.status === 'closed';
   const lessonAssignments = (() => {
-    const base = result.data.linkedAssignments.filter((item) => item.lesson_id === lesson.id);
+    const base =
+      assignmentsLoad.result.state === 'ready' && assignmentsLoad.result.data
+        ? assignmentsLoad.result.data.filter((item) => item.lesson_id === lesson.id)
+        : [];
     const extras = createdAssignments.filter(
       (created) => !base.some((item) => item.id === created.id),
     );
@@ -315,30 +327,33 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
             {enrollmentClosed && (
               <Notice>Hồ sơ học đã kết thúc nên không thể giao thêm bài tập mới.</Notice>
             )}
-            {lessonAssignments.length > 0 ? (
-              lessonAssignments.map((task) => (
-                <Link
-                  className="list-row task-link"
-                  key={task.id}
-                  to={'/teacher/hoc-vien/bai-tap/' + task.id + '?ho-so=' + lesson.enrollment_id}
-                >
-                  <span className="tile-icon">
-                    <IconClipboardText size={21} aria-hidden="true" />
+            {lessonAssignments.map((task) => (
+              <Link
+                className="list-row task-link"
+                key={task.id}
+                to={'/teacher/hoc-vien/bai-tap/' + task.id + '?ho-so=' + lesson.enrollment_id}
+              >
+                <span className="tile-icon">
+                  <IconClipboardText size={21} aria-hidden="true" />
+                </span>
+                <span className="row-copy">
+                  <strong>{task.title}</strong>
+                  <span>
+                    {assignmentDeadline(task)}
+                    {task.focus_skill ? ' · ' + skillNames[task.focus_skill] : ''}
                   </span>
-                  <span className="row-copy">
-                    <strong>{task.title}</strong>
-                    <span>
-                      {assignmentDeadline(task)}
-                      {task.focus_skill ? ' · ' + skillNames[task.focus_skill] : ''}
-                    </span>
-                  </span>
-                  <AssignmentState assignment={task} />
-                  <IconChevronRight size={19} aria-hidden="true" />
-                </Link>
-              ))
-            ) : (
+                </span>
+                <AssignmentState assignment={task} />
+                <IconChevronRight size={19} aria-hidden="true" />
+              </Link>
+            ))}
+            {assignmentsLoad.result.state === 'error' ? (
+              <LoadState message={assignmentsLoad.result.message} retry={assignmentsLoad.reload} />
+            ) : assignmentsLoad.result.state === 'loading' && lessonAssignments.length === 0 ? (
+              <LoadState />
+            ) : lessonAssignments.length === 0 ? (
               <Empty>Chưa có bài tập nào gắn với buổi học này.</Empty>
-            )}
+            ) : null}
           </div>
         </section>
       )}

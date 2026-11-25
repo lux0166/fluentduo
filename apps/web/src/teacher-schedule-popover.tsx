@@ -70,11 +70,21 @@ export function LessonDetailPopover({
       }
     },
   );
-  const resolvedLesson =
-    detailLoad.result.state === 'ready' && detailLoad.result.data ? detailLoad.result.data : lesson;
+  const fetchedLesson =
+    detailLoad.result.state === 'ready' &&
+    detailLoad.result.data &&
+    detailLoad.result.data.id === lesson.id &&
+    typeof detailLoad.result.data.starts_at === 'string' &&
+    typeof detailLoad.result.data.ends_at === 'string'
+      ? detailLoad.result.data
+      : null;
+  const resolvedLesson = fetchedLesson ?? lesson;
   const actions = resolvedLesson.actions;
-  const isOverdue =
-    lesson.status === 'scheduled' && canEditMeeting && nowMs >= Date.parse(lesson.ends_at);
+  const isScheduled = resolvedLesson.status === 'scheduled';
+  const canEditMeetingResolved =
+    canEditMeeting && isScheduled && (actions?.can_edit_meeting ?? true);
+  const isOverdue = isScheduled && canEditMeeting && nowMs >= Date.parse(resolvedLesson.ends_at);
+  const resolvedHasNotes = resolvedLesson.has_notes ?? lesson.has_notes;
 
   const updatePosition = useCallback(() => {
     if (typeof window === 'undefined') return;
@@ -221,8 +231,8 @@ export function LessonDetailPopover({
     };
   }, [onClose, triggerRef, updatePosition]);
 
-  const status = classifyLessonStatus(lesson, nowMs);
-  const meetingLink = safeHttpsUrl(lesson.meeting_url);
+  const status = classifyLessonStatus(resolvedLesson, nowMs);
+  const meetingLink = safeHttpsUrl(resolvedLesson.meeting_url);
 
   return (
     <>
@@ -237,7 +247,7 @@ export function LessonDetailPopover({
       >
         <div className="lesson-popover-head">
           <span
-            className={'lesson-popover-initials tone-' + avatarTone(lesson.student_id)}
+            className={'lesson-popover-initials tone-' + avatarTone(resolvedLesson.student_id)}
             aria-hidden="true"
           >
             {studentInitials(studentName)}
@@ -265,14 +275,17 @@ export function LessonDetailPopover({
           <div>
             <dt>Thời gian</dt>
             <dd>
-              {formatPopoverTime(lesson.starts_at, lesson.ends_at)} · {fullDay(lesson.starts_at)}
+              {formatPopoverTime(resolvedLesson.starts_at, resolvedLesson.ends_at)} ·{' '}
+              {fullDay(resolvedLesson.starts_at)}
             </dd>
           </div>
           <div>
             <dt>Học viên</dt>
             <dd className="lesson-popover-student-cell">
               <span
-                className={'lesson-popover-mini-avatar tone-' + avatarTone(lesson.student_id)}
+                className={
+                  'lesson-popover-mini-avatar tone-' + avatarTone(resolvedLesson.student_id)
+                }
                 aria-hidden="true"
               >
                 {studentInitials(studentName)}
@@ -300,11 +313,11 @@ export function LessonDetailPopover({
                   Chưa có liên kết
                 </span>
               )}
-              {canEditMeeting && (
+              {canEditMeetingResolved && (
                 <button
                   type="button"
                   className="lesson-popover-inline-btn"
-                  onClick={() => onEditMeeting(lesson)}
+                  onClick={() => onEditMeeting(resolvedLesson)}
                 >
                   <IconLink size={14} aria-hidden="true" />
                   <span>{meetingLink ? 'Sửa link' : 'Thêm link'}</span>
@@ -315,7 +328,7 @@ export function LessonDetailPopover({
           <div>
             <dt>Nhận xét</dt>
             <dd>
-              {lesson.has_notes ? (
+              {resolvedHasNotes ? (
                 <span className="meta-ok">
                   <IconCheck size={14} className="meta-ok-icon" aria-hidden="true" />
                   Đã lưu nhận xét
@@ -330,7 +343,9 @@ export function LessonDetailPopover({
           </div>
         </dl>
 
-        {(isOverdue || actions?.can_reschedule || actions?.cancellation) && (
+        {(isOverdue ||
+          (isScheduled && actions?.can_reschedule) ||
+          (isScheduled && actions?.cancellation)) && (
           <div className="lesson-popover-secondary-actions">
             {isOverdue && onCompleteLesson && (
               <button
@@ -341,7 +356,7 @@ export function LessonDetailPopover({
                 Xác nhận kết thúc
               </button>
             )}
-            {actions?.can_reschedule && onRescheduleLesson && (
+            {isScheduled && actions?.can_reschedule && onRescheduleLesson && (
               <button
                 type="button"
                 className="button secondary lesson-popover-action-btn"
@@ -350,7 +365,7 @@ export function LessonDetailPopover({
                 Đổi giờ học
               </button>
             )}
-            {actions?.cancellation && onCancelLesson && (
+            {isScheduled && actions?.cancellation && onCancelLesson && (
               <button
                 type="button"
                 className="button secondary lesson-popover-action-btn"
@@ -365,7 +380,7 @@ export function LessonDetailPopover({
         <div className="lesson-popover-actions">
           <Link
             className="button primary lesson-popover-primary"
-            to={'/teacher/buoi-hoc/' + lesson.id}
+            to={'/teacher/buoi-hoc/' + resolvedLesson.id}
           >
             <span>Mở buổi học</span>
             <IconChevronRight size={16} aria-hidden="true" />
@@ -373,7 +388,7 @@ export function LessonDetailPopover({
           {hasProfile && (
             <Link
               className="button secondary lesson-popover-secondary"
-              to={'/teacher/hoc-vien?ho-so=' + lesson.enrollment_id}
+              to={'/teacher/hoc-vien?ho-so=' + resolvedLesson.enrollment_id}
             >
               <IconMessage size={16} aria-hidden="true" />
               <span>Hồ sơ học viên</span>

@@ -1313,6 +1313,7 @@ test('inline reschedule/cancel modals, closed enrollment locks, lesson-linked as
   const rescheduledPayloads: unknown[] = [];
   const cancelledPayloads: unknown[] = [];
   let createdCount = 0;
+  let lessonAssignmentsAttempts = 0;
 
   await page.route('**/api/v1/**', async (route) => {
     const req = route.request();
@@ -1385,6 +1386,7 @@ test('inline reschedule/cancel modals, closed enrollment locks, lesson-linked as
       return route.fulfill({
         json: {
           ...lesson,
+          meeting_url: 'https://meet.google.com/updated-room',
           actions: {
             cancellation: 'release',
             can_reschedule: true,
@@ -1517,6 +1519,12 @@ test('inline reschedule/cancel modals, closed enrollment locks, lesson-linked as
       });
     }
     if (path === '/api/v1/assignments') {
+      if (url.searchParams.get('lesson_id') === lessonId) {
+        lessonAssignmentsAttempts += 1;
+        if (lessonAssignmentsAttempts === 1) {
+          return route.fulfill({ status: 503, json: { code: 'SERVICE_UNAVAILABLE' } });
+        }
+      }
       return route.fulfill({
         json: {
           items: [
@@ -1573,11 +1581,20 @@ test('inline reschedule/cancel modals, closed enrollment locks, lesson-linked as
     return route.fulfill({ json: { items: [], next_cursor: null } });
   });
 
-  // 1. Inline RescheduleModal & Cancel Modal from LessonDetailPopover
+  // 1. Popover uses refreshed lesson + Inline RescheduleModal & Cancel Modal from LessonDetailPopover
   await page.setViewportSize({ width: 1280, height: 860 });
   await page.goto('/teacher?ngay=' + futureDay);
   await page.locator('.schedule-block').first().click();
   const popover = page.getByRole('dialog', { name: 'Chi tiết nhanh buổi học', exact: true });
+  await expect(popover).toBeVisible();
+  await expect(popover.locator('.lesson-popover-ext')).toHaveAttribute(
+    'href',
+    'https://meet.google.com/updated-room',
+  );
+  await popover.getByRole('button', { name: 'Sửa link', exact: true }).click();
+  await expect(page.getByRole('textbox')).toHaveValue('https://meet.google.com/updated-room');
+  await page.keyboard.press('Escape');
+  await page.locator('.schedule-block').first().click();
   await expect(popover).toBeVisible();
   await popover.getByRole('button', { name: 'Đổi giờ học', exact: true }).click();
   const rescheduleDialog = page.getByRole('dialog', { name: 'Đổi giờ học', exact: true });
@@ -1622,11 +1639,15 @@ test('inline reschedule/cancel modals, closed enrollment locks, lesson-linked as
   ).toBeVisible();
   await expect(page.getByRole('button', { name: 'Thêm đánh giá', exact: true })).toHaveCount(0);
 
-  // 3. TeacherLesson badges, mentor profile link, and creating multiple lesson-linked assignments
+  // 3. TeacherLesson stays usable if assignments fail initially, then recovers on Retry + badges & multiple assignments
   await page.goto('/teacher/buoi-hoc/' + lessonId);
   await expect(page.getByRole('link', { name: 'Xem hồ sơ học viên', exact: true })).toBeVisible();
   await expect(page.getByText('Đánh giá đầu vào', { exact: true })).toBeVisible();
   await expect(page.getByText('Đã đổi lịch 1 lần', { exact: true })).toBeVisible();
+  await expect(
+    page.getByText('Chưa có bài tập nào gắn với buổi học này.', { exact: true }),
+  ).toHaveCount(0);
+  await page.getByRole('button', { name: 'Thử lại', exact: true }).click();
   await expect(page.getByText('Bài tập gắn buổi học cũ', { exact: true })).toBeVisible();
 
   const dueLocal = `${shiftDay(today, 5)}T18:00`;
