@@ -285,6 +285,29 @@ for (const action of ['stop', 'leave'] as const) {
   });
 }
 
+test('switching to Sổ từ stops active speaking capture while preserving draft', async ({
+  page,
+}) => {
+  await installMicrophoneFixture(page);
+  await page.goto('/student/tu-luyen?phien=' + speaking.id);
+  const transcript = page.getByLabel(/Nội dung bài nói/);
+  await transcript.fill('Speaking draft preserved.');
+  await page.getByTestId('speaking-start-rec-btn').click();
+  await page.evaluate(() => Reflect.get(window, 'audioFixture').grant());
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'audioFixture').starts)).toBe(1);
+  await expect(page.getByTestId('speaking-stop-rec-btn')).toBeVisible();
+
+  const focusTabs = page.getByRole('navigation', { name: 'Chọn khu vực tự luyện' });
+  await focusTabs.getByRole('button', { name: 'Sổ từ' }).click();
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'audioFixture').stops)).toBe(1);
+  await page.evaluate(() => Reflect.get(window, 'audioFixture').finish());
+
+  await focusTabs.getByRole('button', { name: 'Luyện bài' }).click();
+  await expect(page.getByTestId('speaking-start-rec-btn')).toBeVisible();
+  await expect(page.getByTestId('speaking-start-rec-btn')).toBeEnabled();
+  await expect(transcript).toHaveValue('Speaking draft preserved.');
+});
+
 test('practice checks an unchanged queued session across a transient error and refreshes the selected session', async ({
   page,
 }) => {

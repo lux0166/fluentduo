@@ -338,12 +338,7 @@ export class AiPracticeRepository {
          id,enrollment_id,student_id,source_type,source_id,skill,category,
          prompt_front,answer_back,example_sentence,learning_plan_item_id,now
        )
-       ON CONFLICT (enrollment_id,source_type,source_id) DO UPDATE
-       SET learning_plan_item_id = EXCLUDED.learning_plan_item_id,
-           version = ai_practice_review_cards.version + 1,
-           updated_at = EXCLUDED.updated_at
-       WHERE ai_practice_review_cards.learning_plan_item_id IS NULL
-         AND EXCLUDED.learning_plan_item_id IS NOT NULL`,
+       ON CONFLICT (enrollment_id,source_type,source_id) DO NOTHING`,
       [
         ids,
         enrollmentIds,
@@ -438,7 +433,6 @@ export class AiPracticeRepository {
              WHERE c.enrollment_id=$1
                AND c.source_type='lesson_error'
                AND c.source_id=ei.id
-               AND (c.learning_plan_item_id IS NOT NULL OR lg.item_id IS NULL)
            )
          ORDER BY ln.updated_at DESC,ei.sequence_no ASC
          LIMIT 100`,
@@ -492,7 +486,6 @@ export class AiPracticeRepository {
              WHERE c.enrollment_id=$1
                AND c.source_type='lesson_takeaway'
                AND c.source_id=lt.id
-               AND (c.learning_plan_item_id IS NOT NULL OR lg.item_id IS NULL)
            )
          ORDER BY ln.updated_at DESC,lt.sequence_no ASC
          LIMIT 100`,

@@ -1063,6 +1063,7 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
                   key={activeSession.id}
                   session={activeSession}
                   audioMode={result.data.recs.audio_mode}
+                  isVisible={showPracticeSection}
                   onSessionUpdated={handleSessionUpdated}
                 />
               ) : activeSession.skill === 'speaking' ? (
@@ -1072,6 +1073,7 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
                   audioMode={result.data.recs.audio_mode}
                   supportedAudioMimes={result.data.recs.supported_audio_mimes}
                   attemptAudioReplays={speakingReplays[activeSession.id] ?? {}}
+                  isVisible={showPracticeSection}
                   onAttemptAudioSaved={handleSpeakingAudioSaved}
                   onSessionUpdated={handleSessionUpdated}
                 />

@@ -562,6 +562,21 @@ test('student weekly goal, vocab CRUD/cap/dedupe, recall logging, and synced car
   });
   assert.equal(restoredSynced.card.status, 'active');
 
+  // Explicitly clearing a synced card's goal must not be overwritten by subsequent sync runs
+  const clearedSynced = await harness.practiceService.patchReviewCard(student, syncedCard.id, {
+    learning_plan_item_id: null,
+    version: restoredSynced.card.version,
+  });
+  assert.equal(clearedSynced.card.learning_plan_item_id, null);
+  const relistedLessonSynced = await harness.practiceService.listReviewCards(student, {
+    enrollment_id: enrollmentId,
+    source_type: 'lesson_error',
+    limit: 20,
+  });
+  const relistedCard = relistedLessonSynced.items.find((item) => item.id === syncedCard.id);
+  assert.equal(relistedCard?.learning_plan_item_id, null);
+  assert.equal(relistedCard?.version, clearedSynced.card.version);
+
   // Patch learner card + version conflict
   const patchedCard = await harness.practiceService.patchReviewCard(
     student,
