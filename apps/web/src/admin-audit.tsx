@@ -58,7 +58,6 @@ export function AdminAudit() {
   const [initialRange] = useState(defaultHistoryRange);
   const [filters, setFilters] = useState({ ...initialRange, entityType: '', entityId: '' });
   const [quickSearch, setQuickSearch] = useState('');
-  const [actionFilter, setActionFilter] = useState('');
   const [actorFilter, setActorFilter] = useState('');
   const [cursors, setCursors] = useState<string[]>([]);
   const [validation, setValidation] = useState('');
@@ -77,15 +76,10 @@ export function AdminAudit() {
   const { result, reload } = useLoad(path, (signal) => request<AuditPage>(path, { signal }));
 
   const items = result.state === 'ready' ? result.data.items : [];
-  const availableActions = useMemo(
-    () => Array.from(new Set(items.map((item) => item.action))).sort(),
-    [items],
-  );
   const filteredItems = useMemo(() => {
     const keyword = quickSearch.trim().toLowerCase();
     const actorKeyword = actorFilter.trim().toLowerCase();
     return items.filter((event) => {
-      if (actionFilter && event.action !== actionFilter) return false;
       if (actorKeyword) {
         const actorValue = (event.actor_id ?? 'hệ thống').toLowerCase();
         if (!actorValue.includes(actorKeyword)) return false;
@@ -104,7 +98,7 @@ export function AdminAudit() {
         .toLowerCase();
       return haystack.includes(keyword);
     });
-  }, [items, actionFilter, actorFilter, quickSearch]);
+  }, [items, actorFilter, quickSearch]);
 
   return (
     <div className="flex min-w-0 flex-col gap-5">
@@ -214,7 +208,7 @@ export function AdminAudit() {
               </div>
             </div>
 
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)_auto]">
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_auto]">
               <div className="flex min-w-0 flex-col gap-1">
                 <Label htmlFor="audit-search" className="text-xs text-muted-foreground">
                   Tìm nhanh trên trang
@@ -230,24 +224,6 @@ export function AdminAudit() {
                     className="h-9 pl-8"
                   />
                 </div>
-              </div>
-
-              <div className="flex min-w-0 flex-col gap-1">
-                <Label htmlFor="audit-action" className="text-xs text-muted-foreground">
-                  Hành động
-                </Label>
-                <AdminSelect
-                  id="audit-action"
-                  value={actionFilter}
-                  onChange={(event) => setActionFilter(event.target.value)}
-                >
-                  <option value="">Tất cả hành động</option>
-                  {availableActions.map((action) => (
-                    <option key={action} value={action}>
-                      {formatAuditAction(action)}
-                    </option>
-                  ))}
-                </AdminSelect>
               </div>
 
               <div className="flex min-w-0 flex-col gap-1">

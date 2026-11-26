@@ -1,5 +1,4 @@
 import { Route, Routes, useLocation } from 'react-router';
-import { EnrollmentArea } from './enrollments';
 import { Empty, Heading, TextLink } from './ui';
 import { AdmissionsAdmin } from './admissions-admin';
 import { Courses } from './courses';
@@ -9,9 +8,10 @@ import { LearningHistory } from './learning-history';
 import { AccountsEntry } from './accounts-entry';
 import { AdminDashboard } from './admin-dashboard';
 import { AdminAudit } from './admin-audit';
-import { AdminAcademics, AdminAssignmentDetail } from './admin-academics';
+import { AdminAcademicSubnav, AdminAcademics, AdminAssignmentDetail } from './admin-academics';
 import { AdminAiJobDetail, AdminAiJobs } from './admin-ai-jobs';
-import { RubricDirectory } from './rubric-directory';
+import { AdminRubricDirectory } from './admin/admin-rubric-directory';
+import { AdminEnrollmentSection } from './admin/admin-enrollment-toolbar';
 import {
   AdminAvailability,
   AdminLesson,
@@ -47,7 +47,7 @@ export function AdminArea(props: AccountsProps) {
         element={<AdminAcademics key="assignments" view="assignments" actor={props.actor} />}
       />
       <Route path="bai-tap/:id" element={<AdminAssignmentDetail />} />
-      <Route path="thang-danh-gia" element={<RubricDirectory role="admin" />} />
+      <Route path="thang-danh-gia" element={<AdminRubricDirectory />} />
       <Route path="tac-vu-ai" element={<AdminAiJobs />} />
       <Route path="tac-vu-ai/:id" element={<AdminAiJobDetail />} />
       <Route path="lich-hoc" element={<AdminSchedule />} />
@@ -57,29 +57,51 @@ export function AdminArea(props: AccountsProps) {
       <Route
         path="lich-su"
         element={
-          <EnrollmentArea
+          <AdminEnrollmentSection
             scope="admin:history"
             heading={{
               title: 'Nhật ký thay đổi',
-              description: 'Theo dõi lịch sử lộ trình, đánh giá và bài tập.',
+              description: 'Lịch sử lộ trình, đánh giá và bài tập.',
             }}
           >
-            {(enrollment) => <LearningHistory enrollment={enrollment} role="admin" />}
-          </EnrollmentArea>
+            {(enrollment) => (
+              <div className="flex flex-col gap-5">
+                <div className="flex flex-col gap-1">
+                  <h1 className="text-2xl font-semibold tracking-tight">Nhật ký thay đổi</h1>
+                  <p className="text-sm text-muted-foreground">
+                    Lịch sử lộ trình, đánh giá và bài tập.
+                  </p>
+                </div>
+                <AdminAcademicSubnav enrollmentId={enrollment.id} />
+                <LearningHistory enrollment={enrollment} role="admin" />
+              </div>
+            )}
+          </AdminEnrollmentSection>
         }
       />
       <Route
         path="tien-bo"
         element={
-          <EnrollmentArea
+          <AdminEnrollmentSection
             scope="admin:progress"
             heading={{
               title: 'Tiến bộ học tập',
-              description: 'Theo dõi kết quả đánh giá và thay đổi qua từng giai đoạn.',
+              description: 'Kết quả đánh giá và thay đổi theo giai đoạn.',
             }}
           >
-            {(enrollment) => <LearningProgress enrollment={enrollment} role="admin" />}
-          </EnrollmentArea>
+            {(enrollment) => (
+              <div className="flex flex-col gap-5">
+                <div className="flex flex-col gap-1">
+                  <h1 className="text-2xl font-semibold tracking-tight">Tiến bộ học tập</h1>
+                  <p className="text-sm text-muted-foreground">
+                    Kết quả đánh giá và thay đổi theo giai đoạn.
+                  </p>
+                </div>
+                <AdminAcademicSubnav enrollmentId={enrollment.id} />
+                <LearningProgress enrollment={enrollment} role="admin" />
+              </div>
+            )}
+          </AdminEnrollmentSection>
         }
       />
       <Route path="dang-ky" element={<AdmissionsAdmin />} />

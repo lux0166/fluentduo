@@ -31,6 +31,11 @@ const Notifications = lazy(() =>
 const TeachingQuality = lazy(() =>
   import('./teaching-quality').then((module) => ({ default: module.TeachingQuality })),
 );
+const AdminTeachingQuality = lazy(() =>
+  import('./admin/admin-teaching-quality').then((module) => ({
+    default: module.AdminTeachingQuality,
+  })),
+);
 const StudentProfile = lazy(() =>
   import('./student-profile').then((module) => ({ default: module.StudentProfile })),
 );
@@ -230,9 +235,12 @@ function Workspace({
                 element={<StaffProfile user={user} role={role} />}
               />
             )}
-            {role !== 'student' && (
+            {role === 'admin' && (
+              <Route path="/admin/chat-luong" element={<AdminTeachingQuality user={user} />} />
+            )}
+            {role === 'teacher' && (
               <Route
-                path={'/' + role + '/chat-luong'}
+                path="/teacher/chat-luong"
                 element={<TeachingQuality key={role} user={user} role={role} />}
               />
             )}

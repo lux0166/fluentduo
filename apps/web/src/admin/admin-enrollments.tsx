@@ -1006,199 +1006,210 @@ function AdminEnrollmentWorkspace({
   const [profileMessage, setProfileMessage] = useState('');
   const profileHeadingRef = useRef<HTMLHeadingElement>(null);
 
-  const { result, reload } = useLoad(
-    `admin-file:${enrollment.id}:${enrollment.version}`,
+  const mentorLoad = useLoad(
+    `admin-file-mentor:${enrollment.id}:${enrollment.mentor_id}:${enrollment.mentor_display_name ?? ''}`,
     async (signal) => {
-      const [student, credits, mentorName] = await Promise.all([
-        readStudentProfile(enrollment.student_id, signal),
-        request<Output<'/api/v1/enrollments/{id}/credit-ledger'>>(
-          `/enrollments/${enrollment.id}/credit-ledger?limit=1`,
-          { signal },
-        ),
-        enrollment.mentor_display_name
-          ? Promise.resolve(enrollment.mentor_display_name)
-          : collectPages<Output<'/api/v1/users'>['items'][number]>(
-              '/users',
-              { role: 'teacher' },
-              signal,
-            ).then(
-              (teachers) => teachers.find(({ id }) => id === enrollment.mentor_id)?.display_name,
-            ),
-      ]);
-      return {
-        student,
-        teacherName: mentorName,
-        credits: credits.totals,
-        detailedCredits: credits.detailed_totals,
-      };
+      if (enrollment.mentor_display_name) return enrollment.mentor_display_name;
+      try {
+        const teachers = await collectPages<Output<'/api/v1/users'>['items'][number]>(
+          '/users',
+          { role: 'teacher' },
+          signal,
+        );
+        return teachers.find(({ id }) => id === enrollment.mentor_id)?.display_name ?? null;
+      } catch {
+        return null;
+      }
     },
   );
 
-  const profile =
-    result.state === 'ready'
-      ? savedProfile?.user_id === enrollment.student_id
-        ? savedProfile
-        : result.data.student
-      : undefined;
+  const studentLoad = useLoad(
+    `admin-file-student:${enrollment.id}:${enrollment.student_id}`,
+    (signal) => readStudentProfile(enrollment.student_id, signal),
+  );
+
+  const creditsLoad = useLoad(
+    `admin-file-credits:${enrollment.id}:${enrollment.version}`,
+    (signal) =>
+      request<Output<'/api/v1/enrollments/{id}/credit-ledger'>>(
+        `/enrollments/${enrollment.id}/credit-ledger?limit=1`,
+        { signal },
+      ),
+  );
+
+  const studentRecord = studentLoad.result.state === 'ready' ? studentLoad.result.data : undefined;
+  const profile = savedProfile?.user_id === enrollment.student_id ? savedProfile : studentRecord;
+  const teacherName =
+    enrollment.mentor_display_name ??
+    (mentorLoad.result.state === 'ready' ? mentorLoad.result.data : undefined);
 
   return (
     <div className="flex flex-col gap-5">
       <EnrollmentSubnav enrollmentId={enrollment.id} />
 
-      {result.state !== 'ready' ? (
-        <LoadState {...(result.state === 'error' && { message: result.message, retry: reload })} />
-      ) : (
-        <div className="grid gap-5 lg:grid-cols-12">
-          <div className="flex min-w-0 flex-col gap-5 lg:col-span-7">
-            <Card
-              aria-labelledby="record-management-title"
-              className="record-management gap-4 py-5 shadow-none"
-            >
-              <CardHeader className="flex flex-row items-start justify-between gap-3 px-5 pb-0">
-                <div className="flex min-w-0 flex-col gap-1">
-                  <CardDescription className="text-xs font-medium tracking-wide uppercase">
-                    Hồ sơ & Trạng thái
-                  </CardDescription>
-                  <h2
-                    id="record-management-title"
-                    data-slot="card-title"
-                    className="text-xl font-semibold tracking-tight"
-                  >
-                    {profile?.display_name ?? result.data.student.display_name}
-                  </h2>
+      <div className="grid gap-5 lg:grid-cols-12">
+        <div className="flex min-w-0 flex-col gap-5 lg:col-span-7">
+          <Card
+            aria-labelledby="record-management-title"
+            className="record-management gap-4 py-5 shadow-none"
+          >
+            <CardHeader className="flex flex-row items-start justify-between gap-3 px-5 pb-0">
+              <div className="flex min-w-0 flex-col gap-1">
+                <CardDescription className="text-xs font-medium tracking-wide uppercase">
+                  Hồ sơ & Trạng thái
+                </CardDescription>
+                <h2
+                  id="record-management-title"
+                  data-slot="card-title"
+                  className="text-xl font-semibold tracking-tight"
+                >
+                  {profile?.display_name ?? enrollment.student_display_name ?? 'Học viên'}
+                </h2>
+              </div>
+              <Badge variant={STATUS_BADGE_VARIANTS[enrollment.status]} className="pill shrink-0">
+                {enrollmentStatuses[enrollment.status]}
+              </Badge>
+            </CardHeader>
+
+            <CardContent className="flex flex-col gap-4 px-5">
+              <dl className="detail-list grid gap-3 text-sm sm:grid-cols-2">
+                <div className="flex flex-col gap-0.5 rounded-lg border bg-muted/30 p-3">
+                  <dt className="text-xs text-muted-foreground">Khóa học</dt>
+                  <dd className="font-medium text-foreground">
+                    {enrollment.course_title_snapshot}
+                  </dd>
                 </div>
-                <Badge variant={STATUS_BADGE_VARIANTS[enrollment.status]} className="pill shrink-0">
-                  {enrollmentStatuses[enrollment.status]}
-                </Badge>
-              </CardHeader>
-
-              <CardContent className="flex flex-col gap-4 px-5">
-                <dl className="detail-list grid gap-3 text-sm sm:grid-cols-2">
-                  <div className="flex flex-col gap-0.5 rounded-lg border bg-muted/30 p-3">
-                    <dt className="text-xs text-muted-foreground">Khóa học</dt>
-                    <dd className="font-medium text-foreground">
-                      {enrollment.course_title_snapshot}
-                    </dd>
-                  </div>
-                  <div className="flex flex-col gap-0.5 rounded-lg border bg-muted/30 p-3">
-                    <dt className="text-xs text-muted-foreground">Giáo viên phụ trách</dt>
-                    <dd className="font-medium text-foreground">
-                      {result.data.teacherName ?? 'Chưa có thông tin'}
-                    </dd>
-                  </div>
-                  <div className="flex flex-col gap-0.5 rounded-lg border bg-muted/30 p-3">
-                    <dt className="text-xs text-muted-foreground">Chính sách đầu vào</dt>
-                    <dd>{onboardingPolicies[enrollment.onboarding_policy_snapshot]}</dd>
-                  </div>
-                  <div className="flex flex-col gap-0.5 rounded-lg border bg-muted/30 p-3">
-                    <dt className="text-xs text-muted-foreground">Trạng thái đầu vào</dt>
-                    <dd>{onboardingStatuses[enrollment.onboarding_status]}</dd>
-                  </div>
-                </dl>
-
-                {manageMessage && (
-                  <Alert role="status">
-                    <AlertDescription>{manageMessage}</AlertDescription>
-                  </Alert>
-                )}
-
-                <Separator />
-
-                <div className="flex flex-wrap gap-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => {
-                      setManageMessage('');
-                      setOperation('mentor');
-                    }}
-                  >
-                    Đổi giáo viên phụ trách
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => {
-                      setManageMessage('');
-                      setOperation('status');
-                    }}
-                  >
-                    Cập nhật trạng thái hồ sơ
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => {
-                      setManageMessage('');
-                      setOperation('onboarding_policy');
-                    }}
-                  >
-                    Cập nhật chính sách đầu vào
-                  </Button>
+                <div className="flex flex-col gap-0.5 rounded-lg border bg-muted/30 p-3">
+                  <dt className="text-xs text-muted-foreground">Giáo viên phụ trách</dt>
+                  <dd className="font-medium text-foreground">
+                    {teacherName ?? 'Chưa có thông tin'}
+                  </dd>
                 </div>
-              </CardContent>
+                <div className="flex flex-col gap-0.5 rounded-lg border bg-muted/30 p-3">
+                  <dt className="text-xs text-muted-foreground">Chính sách đầu vào</dt>
+                  <dd>{onboardingPolicies[enrollment.onboarding_policy_snapshot]}</dd>
+                </div>
+                <div className="flex flex-col gap-0.5 rounded-lg border bg-muted/30 p-3">
+                  <dt className="text-xs text-muted-foreground">Trạng thái đầu vào</dt>
+                  <dd>{onboardingStatuses[enrollment.onboarding_status]}</dd>
+                </div>
+              </dl>
 
-              <EnrollmentEditDialog
-                enrollment={enrollment}
-                operation={operation}
-                current={updated}
-                close={() => setOperation(undefined)}
-                saved={(row, op) => {
-                  updated(row);
-                  setOperation(undefined);
-                  setManageMessage(
-                    op === 'mentor'
-                      ? 'Đã đổi giáo viên phụ trách. Các buổi đã đặt giữ nguyên giáo viên.'
-                      : op === 'onboarding_policy'
-                        ? `Đã cập nhật chính sách đầu vào: ${onboardingPolicies[row.onboarding_policy_snapshot].toLowerCase()}.`
-                        : `Đã cập nhật trạng thái hồ sơ: ${enrollmentStatuses[row.status].toLowerCase()}.`,
-                  );
-                }}
-              />
-            </Card>
+              {manageMessage && (
+                <Alert role="status">
+                  <AlertDescription>{manageMessage}</AlertDescription>
+                </Alert>
+              )}
 
-            {profile && (
-              <Card
-                aria-labelledby="student-profile-title"
-                className="student-profile gap-4 py-5 shadow-none"
-              >
-                <CardHeader className="flex flex-row items-start justify-between gap-3 px-5 pb-0">
-                  <div className="flex flex-col gap-0.5">
-                    <h2
-                      id="student-profile-title"
-                      ref={profileHeadingRef}
-                      tabIndex={-1}
-                      data-slot="card-title"
-                      className="text-base font-semibold"
-                    >
-                      Thông tin học viên
-                    </h2>
-                    <CardDescription className="text-xs">{profile.display_name}</CardDescription>
-                  </div>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => {
-                      setProfileMessage('');
-                      setEditingProfile(true);
-                    }}
-                  >
-                    <IconUserEdit data-icon="inline-start" />
-                    Sửa thông tin học viên
-                  </Button>
-                </CardHeader>
+              <Separator />
 
-                <CardContent className="flex flex-col gap-3 px-5 text-sm">
-                  {profileMessage && (
-                    <Alert role="status">
-                      <AlertDescription>{profileMessage}</AlertDescription>
-                    </Alert>
-                  )}
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setManageMessage('');
+                    setOperation('mentor');
+                  }}
+                >
+                  Đổi giáo viên phụ trách
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setManageMessage('');
+                    setOperation('status');
+                  }}
+                >
+                  Cập nhật trạng thái hồ sơ
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setManageMessage('');
+                    setOperation('onboarding_policy');
+                  }}
+                >
+                  Cập nhật chính sách đầu vào
+                </Button>
+              </div>
+            </CardContent>
 
+            <EnrollmentEditDialog
+              enrollment={enrollment}
+              operation={operation}
+              current={updated}
+              close={() => setOperation(undefined)}
+              saved={(row, op) => {
+                updated(row);
+                setOperation(undefined);
+                setManageMessage(
+                  op === 'mentor'
+                    ? 'Đã đổi giáo viên phụ trách. Các buổi đã đặt giữ nguyên giáo viên.'
+                    : op === 'onboarding_policy'
+                      ? `Đã cập nhật chính sách đầu vào: ${onboardingPolicies[row.onboarding_policy_snapshot].toLowerCase()}.`
+                      : `Đã cập nhật trạng thái hồ sơ: ${enrollmentStatuses[row.status].toLowerCase()}.`,
+                );
+              }}
+            />
+          </Card>
+
+          <Card
+            aria-labelledby="student-profile-title"
+            className="student-profile gap-4 py-5 shadow-none"
+          >
+            <CardHeader className="flex flex-row items-start justify-between gap-3 px-5 pb-0">
+              <div className="flex flex-col gap-0.5">
+                <h2
+                  id="student-profile-title"
+                  ref={profileHeadingRef}
+                  tabIndex={-1}
+                  data-slot="card-title"
+                  className="text-base font-semibold"
+                >
+                  Thông tin học viên
+                </h2>
+                <CardDescription className="text-xs">
+                  {profile?.display_name ?? enrollment.student_display_name ?? 'Học viên'}
+                </CardDescription>
+              </div>
+              {profile && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setProfileMessage('');
+                    setEditingProfile(true);
+                  }}
+                >
+                  <IconUserEdit data-icon="inline-start" />
+                  Sửa thông tin học viên
+                </Button>
+              )}
+            </CardHeader>
+
+            <CardContent className="flex flex-col gap-3 px-5 text-sm">
+              {profileMessage && (
+                <Alert role="status">
+                  <AlertDescription>{profileMessage}</AlertDescription>
+                </Alert>
+              )}
+
+              {studentLoad.result.state !== 'ready' && !profile ? (
+                <LoadState
+                  {...(studentLoad.result.state === 'error' && {
+                    message: studentLoad.result.message,
+                    retry: studentLoad.reload,
+                  })}
+                />
+              ) : (
+                profile && (
                   <dl className="detail-list flex flex-col gap-3">
                     <div>
                       <dt className="text-xs text-muted-foreground">Thông tin liên hệ</dt>
@@ -1219,49 +1230,60 @@ function AdminEnrollmentWorkspace({
                       </dd>
                     </div>
                   </dl>
-                </CardContent>
+                )
+              )}
+            </CardContent>
 
-                <StudentProfileEditDialog
-                  profile={profile}
-                  open={editingProfile}
-                  current={setSavedProfile}
-                  close={() => setEditingProfile(false)}
-                  saved={(row) => {
-                    setSavedProfile(row);
-                    setEditingProfile(false);
-                    setProfileMessage(
-                      'Đã cập nhật thông tin học viên. Lộ trình đã công bố giữ nguyên.',
-                    );
-                  }}
-                />
-              </Card>
+            {profile && (
+              <StudentProfileEditDialog
+                profile={profile}
+                open={editingProfile}
+                current={setSavedProfile}
+                close={() => setEditingProfile(false)}
+                saved={(row) => {
+                  setSavedProfile(row);
+                  setEditingProfile(false);
+                  setProfileMessage(
+                    'Đã cập nhật thông tin học viên. Lộ trình đã công bố giữ nguyên.',
+                  );
+                }}
+              />
             )}
-          </div>
+          </Card>
+        </div>
 
-          <div className="flex min-w-0 flex-col gap-5 lg:col-span-5">
-            <Card role="region" aria-label="Số buổi học" className="gap-4 py-5 shadow-none">
-              <CardHeader className="flex flex-row items-start justify-between gap-3 px-5 pb-0">
-                <div className="flex items-start gap-2.5">
-                  <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
-                    <IconWallet className="size-4" />
-                  </span>
-                  <div className="flex flex-col gap-0.5">
-                    <CardTitle className="text-base font-semibold">Thanh toán & Buổi học</CardTitle>
-                    <CardDescription className="text-xs">
-                      Số dư buổi và công nợ hồ sơ.
-                    </CardDescription>
-                  </div>
+        <div className="flex min-w-0 flex-col gap-5 lg:col-span-5">
+          <Card role="region" aria-label="Số buổi học" className="gap-4 py-5 shadow-none">
+            <CardHeader className="flex flex-row items-start justify-between gap-3 px-5 pb-0">
+              <div className="flex items-start gap-2.5">
+                <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
+                  <IconWallet className="size-4" />
+                </span>
+                <div className="flex flex-col gap-0.5">
+                  <CardTitle className="text-base font-semibold">Thanh toán & Buổi học</CardTitle>
+                  <CardDescription className="text-xs">
+                    Số dư buổi và công nợ hồ sơ.
+                  </CardDescription>
                 </div>
-              </CardHeader>
+              </div>
+            </CardHeader>
 
-              <CardContent className="flex flex-col gap-4 px-5">
+            <CardContent className="flex flex-col gap-4 px-5">
+              {creditsLoad.result.state !== 'ready' ? (
+                <LoadState
+                  {...(creditsLoad.result.state === 'error' && {
+                    message: creditsLoad.result.message,
+                    retry: creditsLoad.reload,
+                  })}
+                />
+              ) : (
                 <dl className="flex flex-col gap-3">
                   <div className="balance-main flex items-baseline justify-between gap-3 rounded-lg border bg-muted/40 px-4 py-3">
                     <dt className="text-sm font-medium text-muted-foreground">{copy.available}</dt>
                     <dd className="text-3xl font-semibold tracking-tight text-foreground tabular-nums">
-                      {result.data.detailedCredits
-                        ? result.data.detailedCredits.available
-                        : result.data.credits.available}
+                      {creditsLoad.result.data.detailed_totals
+                        ? creditsLoad.result.data.detailed_totals.available
+                        : creditsLoad.result.data.totals.available}
                     </dd>
                   </div>
 
@@ -1269,35 +1291,37 @@ function AdminEnrollmentWorkspace({
                     <div className="flex flex-col gap-0.5 rounded-lg border p-3">
                       <dt className="text-xs text-muted-foreground">{copy.reserved}</dt>
                       <dd className="text-base font-semibold tabular-nums">
-                        {result.data.detailedCredits
-                          ? result.data.detailedCredits.lesson_reserved
-                          : result.data.credits.reserved}
+                        {creditsLoad.result.data.detailed_totals
+                          ? creditsLoad.result.data.detailed_totals.lesson_reserved
+                          : creditsLoad.result.data.totals.reserved}
                       </dd>
                     </div>
                     <div className="flex flex-col gap-0.5 rounded-lg border p-3">
                       <dt className="text-xs text-muted-foreground">{copy.consumed}</dt>
                       <dd className="text-base font-semibold tabular-nums">
-                        {result.data.detailedCredits
-                          ? result.data.detailedCredits.consumed
-                          : result.data.credits.consumed}
+                        {creditsLoad.result.data.detailed_totals
+                          ? creditsLoad.result.data.detailed_totals.consumed
+                          : creditsLoad.result.data.totals.consumed}
                       </dd>
                     </div>
-                    {result.data.detailedCredits && result.data.detailedCredits.refund_held > 0 && (
-                      <div className="flex flex-col gap-0.5 rounded-lg border p-3">
-                        <dt className="text-xs text-muted-foreground">Chờ hoàn tiền</dt>
-                        <dd className="text-base font-semibold tabular-nums">
-                          {result.data.detailedCredits.refund_held}
-                        </dd>
-                      </div>
-                    )}
-                    {result.data.detailedCredits && result.data.detailedCredits.refunded > 0 && (
-                      <div className="flex flex-col gap-0.5 rounded-lg border p-3">
-                        <dt className="text-xs text-muted-foreground">Đã hoàn tiền</dt>
-                        <dd className="text-base font-semibold tabular-nums">
-                          {result.data.detailedCredits.refunded}
-                        </dd>
-                      </div>
-                    )}
+                    {creditsLoad.result.data.detailed_totals &&
+                      creditsLoad.result.data.detailed_totals.refund_held > 0 && (
+                        <div className="flex flex-col gap-0.5 rounded-lg border p-3">
+                          <dt className="text-xs text-muted-foreground">Chờ hoàn tiền</dt>
+                          <dd className="text-base font-semibold tabular-nums">
+                            {creditsLoad.result.data.detailed_totals.refund_held}
+                          </dd>
+                        </div>
+                      )}
+                    {creditsLoad.result.data.detailed_totals &&
+                      creditsLoad.result.data.detailed_totals.refunded > 0 && (
+                        <div className="flex flex-col gap-0.5 rounded-lg border p-3">
+                          <dt className="text-xs text-muted-foreground">Đã hoàn tiền</dt>
+                          <dd className="text-base font-semibold tabular-nums">
+                            {creditsLoad.result.data.detailed_totals.refunded}
+                          </dd>
+                        </div>
+                      )}
                   </div>
 
                   {enrollment.agreed_price_vnd !== undefined && (
@@ -1309,28 +1333,28 @@ function AdminEnrollmentWorkspace({
                     </div>
                   )}
                 </dl>
+              )}
 
-                <div className="flex flex-wrap gap-2">
-                  <Button asChild size="sm">
-                    <Link to={`/admin/thanh-toan?ho-so=${enrollment.id}`}>
-                      <IconCreditCard data-icon="inline-start" />
-                      Xem thanh toán
-                    </Link>
-                  </Button>
-                  <Button asChild variant="outline" size="sm">
-                    <Link to={`/admin/lich-hoc?ho-so=${enrollment.id}`}>
-                      <IconCalendar data-icon="inline-start" />
-                      Lịch học
-                    </Link>
-                  </Button>
-                </div>
-              </CardContent>
-            </Card>
+              <div className="flex flex-wrap gap-2">
+                <Button asChild size="sm">
+                  <Link to={`/admin/thanh-toan?ho-so=${enrollment.id}`}>
+                    <IconCreditCard data-icon="inline-start" />
+                    Xem thanh toán
+                  </Link>
+                </Button>
+                <Button asChild variant="outline" size="sm">
+                  <Link to={`/admin/lich-hoc?ho-so=${enrollment.id}`}>
+                    <IconCalendar data-icon="inline-start" />
+                    Lịch học
+                  </Link>
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
 
-            <AdminAiConsentCard key={enrollment.id} enrollment={enrollment} />
-          </div>
+          <AdminAiConsentCard key={enrollment.id} enrollment={enrollment} />
         </div>
-      )}
+      </div>
     </div>
   );
 }
