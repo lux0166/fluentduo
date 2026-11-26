@@ -442,29 +442,6 @@ function AdminShellInner({
             navLabel="Điều hướng chính"
           />
         </ScrollArea>
-
-        <div className="border-t border-sidebar-border p-2.5">
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={toggleSidebarCollapsed}
-            aria-label={sidebarCollapsed ? 'Mở rộng thanh bên' : 'Thu gọn thanh bên'}
-            className={cn(
-              'w-full text-muted-foreground hover:text-foreground',
-              sidebarCollapsed ? 'justify-center px-0' : 'justify-start gap-2',
-            )}
-          >
-            {sidebarCollapsed ? (
-              <IconLayoutSidebarLeftExpand className="size-4" />
-            ) : (
-              <>
-                <IconLayoutSidebarLeftCollapse className="size-4" data-icon="inline-start" />
-                <span>Thu gọn menu</span>
-              </>
-            )}
-          </Button>
-        </div>
       </aside>
 
       {/* Mobile Navigation Drawer */}
@@ -515,6 +492,30 @@ function AdminShellInner({
               >
                 <IconMenu2 className="size-5" />
               </Button>
+
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    onClick={toggleSidebarCollapsed}
+                    aria-label={sidebarCollapsed ? 'Mở rộng thanh bên' : 'Thu gọn thanh bên'}
+                    className="hidden md:inline-flex size-8 shrink-0 text-muted-foreground hover:text-foreground"
+                  >
+                    {sidebarCollapsed ? (
+                      <IconLayoutSidebarLeftExpand className="size-4" />
+                    ) : (
+                      <IconLayoutSidebarLeftCollapse className="size-4" />
+                    )}
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>
+                  {sidebarCollapsed ? 'Mở rộng menu' : 'Thu gọn menu'}
+                </TooltipContent>
+              </Tooltip>
+
+              <span aria-hidden="true" className="hidden md:block h-4 w-px bg-border" />
 
               <Breadcrumb className="min-w-0">
                 <BreadcrumbList className="flex-nowrap truncate">

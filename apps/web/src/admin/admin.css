@@ -153,6 +153,11 @@ html[data-admin-theme='dark'] [data-admin-portal] {
     font: inherit;
     color: inherit;
   }
+
+  .admin-workspace button:not(.button),
+  [data-admin-portal] button:not(.button) {
+    border: 0;
+  }
 }
 
 /* Override legacy element rules inside .admin-workspace & portals */
