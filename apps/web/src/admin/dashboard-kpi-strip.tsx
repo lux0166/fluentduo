@@ -73,7 +73,7 @@ export function DashboardKpiStrip({ data }: { data: DashboardData }) {
         <CardHeader className="flex flex-row items-center justify-between gap-2 px-4 pb-0">
           <h3
             data-slot="card-title"
-            className="text-xs font-semibold tracking-wide text-muted-foreground uppercase"
+            className="text-xs font-medium tracking-wide text-muted-foreground uppercase"
           >
             Tiền đã thu
           </h3>
@@ -82,7 +82,7 @@ export function DashboardKpiStrip({ data }: { data: DashboardData }) {
           </span>
         </CardHeader>
         <CardContent className="flex flex-col gap-1.5 px-4">
-          <div className="text-2xl font-bold tracking-tight tabular-nums">
+          <div className="text-2xl font-semibold tracking-tight tabular-nums">
             {formatVnd(data.receipts.amount_vnd)}
           </div>
           <div className="flex flex-wrap items-center justify-between gap-1 text-xs text-muted-foreground">
@@ -105,7 +105,7 @@ export function DashboardKpiStrip({ data }: { data: DashboardData }) {
           <h3
             id="admin-refunds-heading"
             data-slot="card-title"
-            className="text-xs font-semibold tracking-wide text-muted-foreground uppercase"
+            className="text-xs font-medium tracking-wide text-muted-foreground uppercase"
           >
             Tiền đã hoàn
           </h3>
@@ -114,7 +114,7 @@ export function DashboardKpiStrip({ data }: { data: DashboardData }) {
           </span>
         </CardHeader>
         <CardContent className="flex flex-col gap-1.5 px-4">
-          <div className="text-2xl font-bold tracking-tight tabular-nums">
+          <div className="text-2xl font-semibold tracking-tight tabular-nums">
             {formatVnd(data.refunds.amount_vnd)}
           </div>
           <div className="flex flex-wrap items-center justify-between gap-1 text-xs text-muted-foreground">
@@ -122,7 +122,7 @@ export function DashboardKpiStrip({ data }: { data: DashboardData }) {
             {firstRefundEnrollmentId ? (
               <Link
                 to={`/admin/thanh-toan?ho-so=${firstRefundEnrollmentId}`}
-                className="font-semibold text-[var(--accent-brand)] hover:underline"
+                className="font-medium text-[var(--accent-brand)] hover:underline"
               >
                 Xem hồ sơ hoàn tiền
               </Link>
@@ -140,7 +140,7 @@ export function DashboardKpiStrip({ data }: { data: DashboardData }) {
 
       <Card className="gap-3 py-4 shadow-none">
         <CardHeader className="flex flex-row items-center justify-between gap-2 px-4 pb-0">
-          <CardTitle className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+          <CardTitle className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
             Học viên hoạt động
           </CardTitle>
           <span className="flex size-7 items-center justify-center rounded-md bg-blue-500/10 text-blue-600 dark:text-blue-400">
@@ -148,7 +148,7 @@ export function DashboardKpiStrip({ data }: { data: DashboardData }) {
           </span>
         </CardHeader>
         <CardContent className="flex flex-col gap-1.5 px-4">
-          <div className="text-2xl font-bold tracking-tight tabular-nums">
+          <div className="text-2xl font-semibold tracking-tight tabular-nums">
             {data.counts.active_students}
           </div>
           <div className="text-xs text-muted-foreground tabular-nums">
@@ -160,7 +160,7 @@ export function DashboardKpiStrip({ data }: { data: DashboardData }) {
 
       <Card className="gap-3 py-4 shadow-none">
         <CardHeader className="flex flex-row items-center justify-between gap-2 px-4 pb-0">
-          <CardTitle className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+          <CardTitle className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
             Hàng đợi xử lý
           </CardTitle>
           <span
@@ -175,7 +175,9 @@ export function DashboardKpiStrip({ data }: { data: DashboardData }) {
           </span>
         </CardHeader>
         <CardContent className="flex flex-col gap-1.5 px-4">
-          <div className="text-2xl font-bold tracking-tight tabular-nums">{pendingQueueTotal}</div>
+          <div className="text-2xl font-semibold tracking-tight tabular-nums">
+            {pendingQueueTotal}
+          </div>
           <div className="text-xs text-muted-foreground tabular-nums">
             {data.pending_payments.count} thu · {data.pending_refunds.count} hoàn ·{' '}
             {data.admissions.pending + data.admissions.needs_information} đăng ký ·{' '}

@@ -34,11 +34,14 @@ const statusName: Record<Job['status'], string> = {
   stale: 'Dữ liệu đã thay đổi',
   cancelled: 'Đã hủy',
 };
-const statusVariant: Record<Job['status'], 'default' | 'secondary' | 'destructive' | 'outline'> = {
-  queued: 'outline',
-  running: 'default',
-  succeeded: 'secondary',
-  failed: 'destructive',
+const statusVariant: Record<
+  Job['status'],
+  'success' | 'warning' | 'info' | 'danger' | 'secondary' | 'outline'
+> = {
+  queued: 'warning',
+  running: 'info',
+  succeeded: 'success',
+  failed: 'danger',
   stale: 'outline',
   cancelled: 'secondary',
 };
@@ -75,7 +78,7 @@ export function AdminAiJobs() {
           <div className="space-y-1">
             <CardTitle className="text-base font-semibold">Hàng đợi tác vụ</CardTitle>
             {result.state === 'ready' && (
-              <Badge variant={result.data.ai_enabled ? 'default' : 'secondary'}>
+              <Badge variant={result.data.ai_enabled ? 'success' : 'secondary'}>
                 {result.data.ai_enabled ? 'AI đang bật' : 'AI đang tắt'}
               </Badge>
             )}
@@ -257,7 +260,7 @@ export function AdminAiJobDetail() {
                 </div>
                 <div className="space-y-1 rounded-lg border border-border bg-background/50 p-3">
                   <dt className="text-xs text-muted-foreground">Số lần thử</dt>
-                  <dd className="font-semibold tabular-nums">{result.data.attempt_count}</dd>
+                  <dd className="font-medium tabular-nums">{result.data.attempt_count}</dd>
                 </div>
                 <div className="space-y-1 rounded-lg border border-border bg-background/50 p-3">
                   <dt className="text-xs text-muted-foreground">Thời điểm tạo</dt>

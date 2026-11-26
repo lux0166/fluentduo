@@ -129,7 +129,7 @@ export function DashboardCharts({ data }: { data: DashboardData }) {
                           <span className="text-muted-foreground">
                             {name === 'receipts_vnd' ? 'Thực thu' : 'Hoàn tiền'}
                           </span>
-                          <span className="font-mono font-semibold tabular-nums">
+                          <span className="font-mono font-medium tabular-nums">
                             {formatVnd(Number(value))}
                           </span>
                         </div>
@@ -162,7 +162,7 @@ export function DashboardCharts({ data }: { data: DashboardData }) {
               <div className="flex flex-col gap-1">
                 <div className="flex items-center justify-between text-xs">
                   <span className="text-muted-foreground">Hoàn thành</span>
-                  <span className="font-semibold tabular-nums">
+                  <span className="font-medium tabular-nums">
                     {summary.completed} ({pct(summary.completed)}%)
                   </span>
                 </div>
@@ -171,7 +171,7 @@ export function DashboardCharts({ data }: { data: DashboardData }) {
               <div className="flex flex-col gap-1">
                 <div className="flex items-center justify-between text-xs">
                   <span className="text-muted-foreground">Đã lên lịch</span>
-                  <span className="font-semibold tabular-nums">
+                  <span className="font-medium tabular-nums">
                     {summary.scheduled} ({pct(summary.scheduled)}%)
                   </span>
                 </div>
@@ -180,7 +180,7 @@ export function DashboardCharts({ data }: { data: DashboardData }) {
               <div className="flex flex-col gap-1">
                 <div className="flex items-center justify-between text-xs">
                   <span className="text-muted-foreground">Vắng mặt / Hủy</span>
-                  <span className="font-semibold tabular-nums">
+                  <span className="font-medium tabular-nums">
                     {summary.no_show + summary.cancelled}
                   </span>
                 </div>
@@ -206,14 +206,14 @@ export function DashboardCharts({ data }: { data: DashboardData }) {
               </h3>
               <div className="flex items-center gap-2">
                 <Badge
-                  variant={data.bank_exceptions > 0 ? 'destructive' : 'secondary'}
+                  variant={data.bank_exceptions > 0 ? 'danger' : 'secondary'}
                   className="tabular-nums"
                 >
                   {data.bank_exceptions}
                 </Badge>
                 <Link
                   to="/admin/thanh-toan/doi-soat"
-                  className="text-xs font-semibold text-foreground underline-offset-4 hover:underline"
+                  className="text-xs font-normal text-foreground underline-offset-4 hover:underline"
                 >
                   Mở hộp thư đối soát
                 </Link>
@@ -224,14 +224,14 @@ export function DashboardCharts({ data }: { data: DashboardData }) {
               <span className="text-muted-foreground">Đăng ký chờ duyệt</span>
               <div className="flex items-center gap-2">
                 <Badge
-                  variant={data.admissions.pending > 0 ? 'default' : 'secondary'}
+                  variant={data.admissions.pending > 0 ? 'warning' : 'secondary'}
                   className="tabular-nums"
                 >
                   {data.admissions.pending}
                 </Badge>
                 <Link
                   to="/admin/dang-ky?trang-thai=pending"
-                  className="text-xs font-semibold text-foreground underline-offset-4 hover:underline"
+                  className="text-xs font-normal text-foreground underline-offset-4 hover:underline"
                 >
                   Xem hàng đợi
                 </Link>
@@ -242,14 +242,14 @@ export function DashboardCharts({ data }: { data: DashboardData }) {
               <span className="text-muted-foreground">Thiếu thông tin</span>
               <div className="flex items-center gap-2">
                 <Badge
-                  variant={data.admissions.needs_information > 0 ? 'outline' : 'secondary'}
+                  variant={data.admissions.needs_information > 0 ? 'warning' : 'secondary'}
                   className="tabular-nums"
                 >
                   {data.admissions.needs_information}
                 </Badge>
                 <Link
                   to="/admin/dang-ky?trang-thai=needs_information"
-                  className="text-xs font-semibold text-foreground underline-offset-4 hover:underline"
+                  className="text-xs font-normal text-foreground underline-offset-4 hover:underline"
                 >
                   Kiểm tra
                 </Link>

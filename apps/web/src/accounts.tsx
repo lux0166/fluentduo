@@ -393,7 +393,7 @@ export function Accounts(props: AccountsProps) {
                             className="grid items-center gap-3 px-4 py-3 md:grid-cols-[minmax(0,1.8fr)_minmax(0,1fr)_auto_auto] md:gap-4"
                           >
                             <div className="min-w-0">
-                              <h3 className="truncate text-sm font-semibold text-foreground">
+                              <h3 className="truncate text-sm font-medium text-foreground">
                                 {row.display_name}
                               </h3>
                               <p className="truncate text-xs text-muted-foreground">{row.email}</p>
@@ -402,7 +402,7 @@ export function Accounts(props: AccountsProps) {
                               {row.roles.map((r) => roles[r]).join(', ')}
                             </p>
                             <div>
-                              <Badge variant={row.status === 'active' ? 'default' : 'secondary'}>
+                              <Badge variant={row.status === 'active' ? 'success' : 'secondary'}>
                                 {accountStates[row.status]}
                               </Badge>
                             </div>

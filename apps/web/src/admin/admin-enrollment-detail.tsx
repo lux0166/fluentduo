@@ -59,14 +59,22 @@ export function AdminEnrollmentDetail({
           <Card className="xl:col-span-2 gap-4 py-4 shadow-none">
             <CardHeader className="flex flex-row items-start justify-between gap-3 px-4 pb-0">
               <div className="space-y-1">
-                <CardDescription className="text-[11px] font-semibold tracking-wider uppercase">
+                <CardDescription className="text-[11px] font-medium tracking-wider uppercase">
                   Hồ sơ học
                 </CardDescription>
-                <CardTitle className="text-xl font-bold tracking-tight">
+                <CardTitle className="text-xl font-semibold tracking-tight">
                   {result.data.student.display_name}
                 </CardTitle>
               </div>
-              <Badge variant={enrollment.status === 'active' ? 'default' : 'secondary'}>
+              <Badge
+                variant={
+                  enrollment.status === 'active'
+                    ? 'success'
+                    : enrollment.status === 'paused'
+                      ? 'warning'
+                      : 'secondary'
+                }
+              >
                 {enrollmentStatuses[enrollment.status]}
               </Badge>
             </CardHeader>
@@ -87,7 +95,7 @@ export function AdminEnrollmentDetail({
                       ? 'Học phí thỏa thuận'
                       : 'Số buổi còn lại'}
                   </dt>
-                  <dd className="font-semibold tabular-nums">
+                  <dd className="font-medium tabular-nums">
                     {enrollment.agreed_price_vnd !== undefined
                       ? formatVnd(enrollment.agreed_price_vnd)
                       : `${enrollment.credits_available ?? result.data.credits.available} buổi`}

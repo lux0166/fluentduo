@@ -103,7 +103,7 @@ export function AdminDashboard() {
     <div className="flex flex-col gap-5">
       <div className="flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between">
         <div className="space-y-1">
-          <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Tổng quan trung tâm</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">Tổng quan trung tâm</h1>
           <p className="text-sm text-muted-foreground">
             {data
               ? `Kỳ ${data.from} → ${data.to} · Cập nhật tới ${data.today}`

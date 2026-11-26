@@ -55,7 +55,7 @@ html[data-admin-theme='light'],
   --card-foreground: #111318;
   --popover: #ffffff;
   --popover-foreground: #111318;
-  --primary: #111318;
+  --primary: #0d1c4d;
   --primary-foreground: #ffffff;
   --secondary: #f1f2f5;
   --secondary-foreground: #111318;
@@ -69,7 +69,7 @@ html[data-admin-theme='light'],
   --destructive-foreground: #ffffff;
   --border: #e6e8ec;
   --input: #d0d5dd;
-  --ring: #111318;
+  --ring: #35516f;
   --chart-1: #10b981;
   --chart-2: #f04b2d;
   --chart-3: #2563eb;
@@ -77,12 +77,12 @@ html[data-admin-theme='light'],
   --chart-5: #64748b;
   --sidebar: #f4f5f7;
   --sidebar-foreground: #111318;
-  --sidebar-primary: #111318;
+  --sidebar-primary: #0d1c4d;
   --sidebar-primary-foreground: #ffffff;
   --sidebar-accent: #ffffff;
   --sidebar-accent-foreground: #111318;
   --sidebar-border: #e6e8ec;
-  --sidebar-ring: #111318;
+  --sidebar-ring: #35516f;
 }
 
 html[data-admin-theme='dark'],
@@ -96,8 +96,8 @@ html[data-admin-theme='dark'] [data-admin-portal] {
   --card-foreground: #f3f4f6;
   --popover: #1a1d24;
   --popover-foreground: #f3f4f6;
-  --primary: #f3f4f6;
-  --primary-foreground: #111318;
+  --primary: #3262e8;
+  --primary-foreground: #ffffff;
   --secondary: #1e2028;
   --secondary-foreground: #f3f4f6;
   --muted: #1e2028;
@@ -110,7 +110,7 @@ html[data-admin-theme='dark'] [data-admin-portal] {
   --destructive-foreground: #ffffff;
   --border: #262934;
   --input: #343948;
-  --ring: #9ca3af;
+  --ring: #60a5fa;
   --chart-1: #34d399;
   --chart-2: #fb7185;
   --chart-3: #60a5fa;
@@ -118,12 +118,12 @@ html[data-admin-theme='dark'] [data-admin-portal] {
   --chart-5: #94a3b8;
   --sidebar: #0c0d10;
   --sidebar-foreground: #f3f4f6;
-  --sidebar-primary: #f3f4f6;
-  --sidebar-primary-foreground: #111318;
+  --sidebar-primary: #3262e8;
+  --sidebar-primary-foreground: #ffffff;
   --sidebar-accent: #1b1e25;
   --sidebar-accent-foreground: #f3f4f6;
   --sidebar-border: #262934;
-  --sidebar-ring: #9ca3af;
+  --sidebar-ring: #60a5fa;
 }
 
 /* Scope Tailwind-equivalent reset strictly to Admin workspace and portals */
@@ -208,10 +208,40 @@ html[data-admin-theme='dark'] [data-admin-portal] {
     border-color: var(--border);
   }
 
+  .admin-workspace .page-heading h1 {
+    font-size: 1.5rem;
+    line-height: 1.3;
+    font-weight: 600;
+    letter-spacing: -0.025em;
+  }
+
+  .admin-workspace .page-heading p {
+    font-size: 0.875rem;
+    font-weight: 400;
+    margin-top: 4px;
+    color: var(--muted-foreground);
+  }
+
+  .admin-workspace .panel-heading h2,
+  .admin-workspace .panel h2,
+  .admin-workspace .panel h3 {
+    font-weight: 600;
+  }
+
+  .admin-workspace .button,
+  .admin-workspace .icon-button,
+  .admin-workspace .billing-tab,
+  .admin-workspace .pill,
+  .admin-workspace .week-controls,
+  .admin-workspace .eyebrow {
+    font-weight: 500;
+  }
+
   .admin-workspace .button.primary {
     background: var(--primary);
     color: var(--primary-foreground);
     border-color: var(--primary);
+    box-shadow: none;
   }
 
   .admin-workspace .button.secondary {
@@ -224,8 +254,18 @@ html[data-admin-theme='dark'] [data-admin-portal] {
     background: var(--accent);
   }
 
-  .admin-workspace .text-link {
+  .admin-workspace .billing-tab[aria-pressed='true'],
+  .admin-workspace .subnav a[aria-current='page'] {
+    background: var(--primary);
+    color: var(--primary-foreground);
+    border-color: var(--primary);
+    font-weight: 500;
+  }
+
+  .admin-workspace .text-link,
+  .admin-workspace .text-button {
     color: var(--foreground);
+    font-weight: 400;
   }
 
   .admin-workspace .skip-link {
@@ -238,7 +278,7 @@ html[data-admin-theme='dark'] [data-admin-portal] {
     background: var(--primary);
     color: var(--primary-foreground);
     font-size: 0.875rem;
-    font-weight: 600;
+    font-weight: 500;
     text-decoration: none;
   }
 
@@ -259,7 +299,7 @@ html[data-admin-theme='dark'] [data-admin-portal] {
     background: var(--card);
     color: var(--foreground);
     font-size: 0.8125rem;
-    font-weight: 600;
+    font-weight: 500;
     text-decoration: none;
     white-space: nowrap;
   }
@@ -334,6 +374,21 @@ html[data-admin-theme='dark'] [data-admin-portal] {
   }
 
   .admin-workspace .detail-list dd {
+    color: var(--foreground);
+    font-weight: 400;
+  }
+
+  .admin-workspace .row-copy strong,
+  .admin-workspace .account-meta strong,
+  .admin-workspace .balance h2,
+  .admin-workspace .day-button strong,
+  .admin-workspace .qr-value {
+    font-weight: 500;
+  }
+
+  .admin-workspace .balance dd,
+  .admin-workspace .balance-pair dd {
+    font-weight: 600;
     color: var(--foreground);
   }
 

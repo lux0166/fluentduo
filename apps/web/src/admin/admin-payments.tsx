@@ -317,7 +317,7 @@ export function AdminPaymentsHub({ enrollment }: { enrollment: Enrollment }) {
                             <IconReceipt className="size-4" />
                           </span>
                           <div className="min-w-0 space-y-0.5 text-sm">
-                            <div className="font-semibold tabular-nums">
+                            <div className="font-medium tabular-nums">
                               {formatVnd(payment.amount_vnd)} · {payment.credit_units} buổi
                             </div>
                             <div className="text-xs text-muted-foreground">
@@ -334,9 +334,9 @@ export function AdminPaymentsHub({ enrollment }: { enrollment: Enrollment }) {
                           <Badge
                             variant={
                               payment.status === 'confirmed'
-                                ? 'default'
+                                ? 'success'
                                 : payment.status === 'pending'
-                                  ? 'outline'
+                                  ? 'warning'
                                   : 'secondary'
                             }
                           >

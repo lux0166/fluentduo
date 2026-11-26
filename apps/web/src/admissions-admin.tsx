@@ -189,7 +189,7 @@ export function AdmissionsAdmin() {
               >
                 <CardHeader className="flex flex-row items-start justify-between gap-3 px-4 pb-0">
                   <div className="space-y-0.5">
-                    <p className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                    <p className="text-[11px] font-medium tracking-wider text-muted-foreground uppercase">
                       {item.kind === 'tutor' ? 'Ứng tuyển giáo viên' : 'Đăng ký học'}
                     </p>
                     <CardTitle className="text-base font-semibold">{item.display_name}</CardTitle>
@@ -197,10 +197,12 @@ export function AdmissionsAdmin() {
                   <Badge
                     variant={
                       item.status === 'accepted'
-                        ? 'default'
+                        ? 'success'
                         : item.status === 'rejected'
-                          ? 'destructive'
-                          : 'outline'
+                          ? 'danger'
+                          : item.status === 'needs_information'
+                            ? 'info'
+                            : 'warning'
                     }
                   >
                     {statusNames[item.status]}

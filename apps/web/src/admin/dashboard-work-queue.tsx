@@ -20,7 +20,7 @@ type UnifiedQueueRow = {
   key: string;
   kind: Exclude<QueueKind, 'all'>;
   kindLabel: string;
-  badgeVariant: 'default' | 'secondary' | 'destructive' | 'outline';
+  badgeVariant: 'success' | 'warning' | 'info' | 'danger' | 'secondary' | 'outline';
   subject: string;
   detail: string;
   statusLabel: string;
@@ -52,7 +52,7 @@ export function DashboardWorkQueue({ data }: { data: DashboardData }) {
         key: `overdue:${lesson.id}`,
         kind: 'lessons',
         kindLabel: 'Buổi quá hạn',
-        badgeVariant: 'destructive',
+        badgeVariant: 'danger',
         subject: lesson.student_name,
         detail: `${lesson.teacher_name} · ${shortDay(lesson.starts_at)} ${timeRange(lesson.starts_at, lesson.ends_at)}`,
         statusLabel: LESSON_STATUS_LABEL[lesson.status],
@@ -66,7 +66,7 @@ export function DashboardWorkQueue({ data }: { data: DashboardData }) {
         key: `payment:${payment.id}`,
         kind: 'payments',
         kindLabel: 'Chờ thu tiền',
-        badgeVariant: 'default',
+        badgeVariant: 'warning',
         subject: payment.student_name,
         detail: formatVnd(payment.amount_vnd),
         statusLabel: 'Chờ xác nhận',
@@ -80,7 +80,7 @@ export function DashboardWorkQueue({ data }: { data: DashboardData }) {
         key: `refund:${refund.id}`,
         kind: 'refunds',
         kindLabel: 'Hoàn tiền',
-        badgeVariant: 'outline',
+        badgeVariant: 'warning',
         subject: refund.student_name,
         detail: formatVnd(refund.amount_vnd),
         statusLabel: REFUND_STATUS_LABEL[refund.status],
@@ -94,7 +94,7 @@ export function DashboardWorkQueue({ data }: { data: DashboardData }) {
         key: `credit:${credit.enrollment_id}`,
         kind: 'credits',
         kindLabel: 'Sắp hết buổi',
-        badgeVariant: 'outline',
+        badgeVariant: 'info',
         subject: credit.student_name,
         detail: `${credit.course_title} · còn ${credit.available} buổi (${credit.reserved} giữ chỗ)`,
         statusLabel: 'Cần gia hạn',
@@ -209,7 +209,7 @@ export function DashboardWorkQueue({ data }: { data: DashboardData }) {
                     <TableCell className="text-right">
                       <Link
                         to={row.actionTo}
-                        className="text-xs font-semibold text-foreground underline-offset-4 hover:underline"
+                        className="text-xs font-normal text-foreground underline-offset-4 hover:underline"
                       >
                         {row.actionLabel}
                       </Link>

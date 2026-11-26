@@ -438,14 +438,14 @@ export function Courses() {
                           <TableCell className="tabular-nums">
                             {course.package_units} buổi
                           </TableCell>
-                          <TableCell className="font-semibold tabular-nums">
+                          <TableCell className="tabular-nums">
                             {vnd.format(course.price_vnd)}
                           </TableCell>
                           <TableCell className="text-xs text-muted-foreground">
                             {onboardingPolicies[course.onboarding_policy]}
                           </TableCell>
                           <TableCell>
-                            <Badge variant={course.active ? 'default' : 'secondary'}>
+                            <Badge variant={course.active ? 'success' : 'secondary'}>
                               {course.active ? 'Đang áp dụng' : 'Ngừng áp dụng'}
                             </Badge>
                           </TableCell>

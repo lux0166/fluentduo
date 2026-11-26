@@ -121,7 +121,7 @@ function SidebarNavContent({
           className="flex flex-col gap-1 px-2.5"
         >
           {!collapsed && (
-            <div className="px-2.5 pb-1 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+            <div className="px-2.5 pb-1 text-[11px] font-medium tracking-wider text-muted-foreground uppercase">
               {group.label}
             </div>
           )}
@@ -138,7 +138,7 @@ function SidebarNavContent({
                     'flex min-h-9 items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13.5px] font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring',
                     collapsed && 'justify-center px-0',
                     active
-                      ? 'bg-[var(--sidebar-accent)] text-[var(--sidebar-accent-foreground)] font-semibold shadow-xs border border-border/70'
+                      ? 'bg-[var(--sidebar-accent)] text-[var(--sidebar-accent-foreground)] font-medium shadow-xs border border-border/70'
                       : 'text-muted-foreground hover:bg-[var(--sidebar-accent)]/70 hover:text-foreground',
                   )}
                 >
@@ -426,7 +426,7 @@ function AdminShellInner({
                   height={33}
                   className="h-auto w-[144px] shrink-0"
                 />
-                <span className="rounded bg-secondary px-1.5 py-0.5 text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">
+                <span className="rounded bg-secondary px-1.5 py-0.5 text-[10px] font-medium tracking-wider text-muted-foreground uppercase">
                   Admin
                 </span>
               </span>
@@ -448,7 +448,7 @@ function AdminShellInner({
       <Sheet open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
         <SheetContent side="left" className="w-[272px] p-0 bg-sidebar text-sidebar-foreground">
           <SheetHeader className="border-b border-sidebar-border px-4 py-3.5 text-left">
-            <SheetTitle className="flex items-center gap-2 text-base font-bold">
+            <SheetTitle className="flex items-center gap-2 text-base font-semibold">
               <img
                 src={brandLogoSrc}
                 alt="FluentDuo"
@@ -456,7 +456,7 @@ function AdminShellInner({
                 height={33}
                 className="h-auto w-[144px] shrink-0"
               />
-              <span className="rounded bg-secondary px-1.5 py-0.5 text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">
+              <span className="rounded bg-secondary px-1.5 py-0.5 text-[10px] font-medium tracking-wider text-muted-foreground uppercase">
                 Admin
               </span>
             </SheetTitle>
@@ -536,7 +536,7 @@ function AdminShellInner({
                   )}
                   <BreadcrumbSeparator className="hidden sm:inline-flex" />
                   <BreadcrumbItem className="min-w-0">
-                    <BreadcrumbPage className="truncate font-semibold">
+                    <BreadcrumbPage className="truncate font-medium">
                       {breadcrumb.pageLabel}
                     </BreadcrumbPage>
                   </BreadcrumbItem>
@@ -598,7 +598,7 @@ function AdminShellInner({
                     <Badge
                       variant="destructive"
                       aria-hidden="true"
-                      className="h-5 min-w-5 px-1.5 text-[11px] font-bold tabular-nums"
+                      className="h-5 min-w-5 px-1.5 text-[11px] font-medium tabular-nums"
                     >
                       {unreadCount}
                     </Badge>
@@ -641,7 +641,7 @@ function AdminShellInner({
                 className={cn(
                   'flex min-h-[44px] min-w-[44px] flex-col items-center justify-center gap-0.5 rounded-lg px-1 py-1 text-[10px] font-medium leading-tight no-underline transition-colors',
                   active
-                    ? 'bg-primary text-primary-foreground font-semibold'
+                    ? 'bg-primary text-primary-foreground font-medium'
                     : 'bg-card text-muted-foreground hover:bg-accent hover:text-foreground',
                 )}
               >
