@@ -58,6 +58,7 @@ import {
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { LoadState } from '../ui';
+import { AdminSelect } from './admin-select';
 import { AdminCreditLedgerCard } from './payments/admin-payments-ledger';
 import { AdminReconciliationCard } from './payments/admin-payments-reconciliation';
 import { AdminRefundsCard } from './payments/admin-payments-refunds';
@@ -77,9 +78,6 @@ const PAYMENT_STATUS_VARIANTS: Record<Payment['status'], 'warning' | 'success' |
   confirmed: 'success',
   voided: 'secondary',
 };
-
-const SELECT_CLASS =
-  'h-9 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm text-foreground outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50';
 
 function resolveTabFromHash(hash: string): PaymentTab {
   switch (hash) {
@@ -190,15 +188,10 @@ function PaymentFormDialog({
 
             <Field>
               <FieldLabel htmlFor="payment-method">Phương thức</FieldLabel>
-              <select
-                id="payment-method"
-                name="method"
-                defaultValue="bank_transfer"
-                className={SELECT_CLASS}
-              >
+              <AdminSelect id="payment-method" name="method" defaultValue="bank_transfer">
                 <option value="cash">Tiền mặt</option>
                 <option value="bank_transfer">Chuyển khoản</option>
-              </select>
+              </AdminSelect>
             </Field>
 
             <Field data-invalid={referenceError ? true : undefined}>
@@ -326,7 +319,7 @@ export function AdminPaymentsHub({
             <CardTitle className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
               Buổi còn lại
             </CardTitle>
-            <span className="flex size-7 items-center justify-center rounded-md bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+            <span className="flex size-7 items-center justify-center rounded-md bg-muted text-muted-foreground">
               <IconCoins className="size-4" />
             </span>
           </CardHeader>
@@ -347,7 +340,7 @@ export function AdminPaymentsHub({
             <CardTitle className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
               Đã thu xác nhận
             </CardTitle>
-            <span className="flex size-7 items-center justify-center rounded-md bg-blue-500/10 text-blue-600 dark:text-blue-400">
+            <span className="flex size-7 items-center justify-center rounded-md bg-muted text-muted-foreground">
               <IconWallet className="size-4" />
             </span>
           </CardHeader>
@@ -368,7 +361,7 @@ export function AdminPaymentsHub({
             <CardTitle className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
               Chờ xác nhận
             </CardTitle>
-            <span className="flex size-7 items-center justify-center rounded-md bg-amber-500/10 text-amber-600 dark:text-amber-400">
+            <span className="flex size-7 items-center justify-center rounded-md bg-muted text-muted-foreground">
               <IconClockHour4 className="size-4" />
             </span>
           </CardHeader>
@@ -889,7 +882,7 @@ export function AdminPaymentsPage() {
               <label htmlFor="enrollment" className="sr-only">
                 Hồ sơ học
               </label>
-              <select
+              <AdminSelect
                 id="enrollment"
                 aria-label="Hồ sơ học"
                 value={current?.id ?? ''}
@@ -898,7 +891,6 @@ export function AdminPaymentsPage() {
                   next.set('ho-so', event.target.value);
                   setParams(next);
                 }}
-                className={SELECT_CLASS}
               >
                 {!current && (
                   <option value="" disabled>
@@ -912,7 +904,7 @@ export function AdminPaymentsPage() {
                       .join(' · ')}
                   </option>
                 ))}
-              </select>
+              </AdminSelect>
             </div>
           )}
 

@@ -183,11 +183,14 @@ html[data-admin-theme='dark'] [data-admin-portal] {
     font-variant-numeric: tabular-nums;
   }
 
-  /* Bridge shared account menu, notification link & notifications page tokens inside admin */
+  /* Bridge shared account menu, notification link & shared views tokens inside admin */
   html[data-admin-theme='dark'] .admin-workspace {
+    --fd-color-canvas: #0c0d10;
+    --fd-color-paper: #15171c;
     --fd-color-surface: #15171c;
     --fd-color-surface-subtle: #1e2028;
     --fd-color-ink: #f3f4f6;
+    --fd-color-on-ink: #ffffff;
     --fd-color-muted: #9ca3af;
     --fd-color-line: #262934;
     --fd-color-focus: #60a5fa;
@@ -201,7 +204,27 @@ html[data-admin-theme='dark'] [data-admin-portal] {
     --fd-color-danger-soft: #2c1517;
   }
 
+  /* Strict 3-weight typography ceiling (400 / 500 / 600) across Admin workspace & portals */
+  .admin-workspace strong,
+  .admin-workspace th,
+  .admin-workspace label,
+  [data-admin-portal] strong,
+  [data-admin-portal] th,
+  [data-admin-portal] label {
+    font-weight: 500;
+  }
+
+  .admin-workspace h1,
+  .admin-workspace h2,
+  .admin-workspace h3,
+  .admin-workspace .history-event-heading h3,
+  .admin-workspace .quality-stats dd {
+    font-weight: 600;
+  }
+
   .admin-workspace .panel {
+    min-width: 0;
+    padding: clamp(1rem, 2vw, 1.5rem);
     border-radius: var(--radius-xl);
     border: 1px solid var(--border);
     background: var(--card);
@@ -231,12 +254,20 @@ html[data-admin-theme='dark'] [data-admin-portal] {
   .admin-workspace .panel h2,
   .admin-workspace .panel h3 {
     font-weight: 600;
+    letter-spacing: -0.015em;
+  }
+
+  .admin-workspace .panel-heading p {
+    color: var(--muted-foreground);
   }
 
   .admin-workspace .button,
   .admin-workspace .icon-button,
   .admin-workspace .billing-tab,
   .admin-workspace .pill,
+  .admin-workspace .panel-kicker,
+  .admin-workspace .tile-icon,
+  .admin-workspace .date-tile,
   .admin-workspace .week-controls,
   .admin-workspace .eyebrow {
     font-weight: 500;
@@ -392,36 +423,95 @@ html[data-admin-theme='dark'] [data-admin-portal] {
   }
 
   .admin-workspace .balance dd,
-  .admin-workspace .balance-pair dd {
+  .admin-workspace .balance-main dd,
+  .admin-workspace .balance-pair dd,
+  .admin-workspace .balance-chip dd,
+  .admin-workspace .learning-skill dd,
+  .admin-workspace .learning-totals dd,
+  .admin-workspace .feedback-scores dd {
     font-weight: 600;
     color: var(--foreground);
   }
 
+  /* Align legacy .pill with shadcn soft-tinted Badge for shared views */
   .admin-workspace .pill {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 0.25rem;
+    min-height: 1.375rem;
+    padding: 0.125rem 0.5rem;
+    border-radius: 9999px;
     border: 1px solid var(--border);
     background: var(--secondary);
-    color: var(--foreground);
+    color: var(--secondary-foreground);
+    font-size: 0.75rem;
+    line-height: 1.333;
+    font-weight: 500;
+    white-space: nowrap;
   }
 
   .admin-workspace .pill.positive {
-    background: color-mix(in oklab, var(--chart-1) 15%, transparent);
-    color: var(--chart-1);
-    border-color: color-mix(in oklab, var(--chart-1) 35%, transparent);
+    border-color: rgb(167 243 208 / 0.8);
+    background: #ecfdf5;
+    color: #065f46;
   }
 
   .admin-workspace .pill.pending {
-    background: color-mix(in oklab, var(--chart-4) 15%, transparent);
-    color: var(--chart-4);
-    border-color: color-mix(in oklab, var(--chart-4) 35%, transparent);
+    border-color: rgb(253 230 138 / 0.8);
+    background: #fffbeb;
+    color: #92400e;
+  }
+
+  .admin-workspace .pill.danger {
+    border-color: rgb(254 205 211 / 0.8);
+    background: #fff1f2;
+    color: #9f1239;
+  }
+
+  .admin-workspace .notification-heading .notification-unread {
+    border-color: rgb(191 219 254 / 0.8);
+    background: #eff6ff;
+    color: #1e40af;
+  }
+
+  html[data-admin-theme='dark'] .admin-workspace .pill.positive {
+    border-color: rgb(16 185 129 / 0.25);
+    background: rgb(16 185 129 / 0.15);
+    color: #6ee7b7;
+  }
+
+  html[data-admin-theme='dark'] .admin-workspace .pill.pending {
+    border-color: rgb(245 158 11 / 0.25);
+    background: rgb(245 158 11 / 0.15);
+    color: #fcd34d;
+  }
+
+  html[data-admin-theme='dark'] .admin-workspace .pill.danger {
+    border-color: rgb(244 63 94 / 0.25);
+    background: rgb(244 63 94 / 0.15);
+    color: #fda4af;
+  }
+
+  html[data-admin-theme='dark'] .admin-workspace .notification-heading .notification-unread {
+    border-color: rgb(59 130 246 / 0.25);
+    background: rgb(59 130 246 / 0.15);
+    color: #93c5fd;
   }
 
   .admin-workspace .field input,
   .admin-workspace .field select,
   .admin-workspace .field textarea {
-    background: var(--background);
+    background: var(--card);
     color: var(--foreground);
     border: 1px solid var(--input);
     border-radius: var(--radius-md);
+  }
+
+  html[data-admin-theme='dark'] .admin-workspace .field input,
+  html[data-admin-theme='dark'] .admin-workspace .field select,
+  html[data-admin-theme='dark'] .admin-workspace .field textarea {
+    background: color-mix(in oklab, var(--input) 30%, transparent);
   }
 
   .admin-workspace .quality-table th,

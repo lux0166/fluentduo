@@ -77,7 +77,7 @@ export function DashboardKpiStrip({ data }: { data: DashboardData }) {
           >
             Tiền đã thu
           </h3>
-          <span className="flex size-7 items-center justify-center rounded-md bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+          <span className="flex size-7 items-center justify-center rounded-md bg-muted text-muted-foreground">
             <IconCash className="size-4" />
           </span>
         </CardHeader>
@@ -109,7 +109,7 @@ export function DashboardKpiStrip({ data }: { data: DashboardData }) {
           >
             Tiền đã hoàn
           </h3>
-          <span className="flex size-7 items-center justify-center rounded-md bg-amber-500/10 text-amber-600 dark:text-amber-400">
+          <span className="flex size-7 items-center justify-center rounded-md bg-muted text-muted-foreground">
             <IconReceiptRefund className="size-4" />
           </span>
         </CardHeader>
@@ -143,7 +143,7 @@ export function DashboardKpiStrip({ data }: { data: DashboardData }) {
           <CardTitle className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
             Học viên hoạt động
           </CardTitle>
-          <span className="flex size-7 items-center justify-center rounded-md bg-blue-500/10 text-blue-600 dark:text-blue-400">
+          <span className="flex size-7 items-center justify-center rounded-md bg-muted text-muted-foreground">
             <IconUsersGroup className="size-4" />
           </span>
         </CardHeader>
@@ -163,14 +163,7 @@ export function DashboardKpiStrip({ data }: { data: DashboardData }) {
           <CardTitle className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
             Hàng đợi xử lý
           </CardTitle>
-          <span
-            className={cn(
-              'flex size-7 items-center justify-center rounded-md',
-              pendingQueueTotal > 0
-                ? 'bg-[var(--accent-brand)]/10 text-[var(--accent-brand)]'
-                : 'bg-muted text-muted-foreground',
-            )}
-          >
+          <span className="flex size-7 items-center justify-center rounded-md bg-muted text-muted-foreground">
             <IconAlertCircle className="size-4" />
           </span>
         </CardHeader>
