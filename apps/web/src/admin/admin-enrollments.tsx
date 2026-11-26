@@ -1,18 +1,22 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { Link, NavLink, useLocation } from 'react-router';
+import { Link, NavLink, useLocation, useSearchParams } from 'react-router';
 import {
+  IconAlertTriangle,
   IconArrowRight,
   IconAward,
   IconCalendar,
   IconCreditCard,
   IconRobot,
+  IconSearch,
   IconUserEdit,
+  IconUsers,
   IconWallet,
   IconX,
 } from '@tabler/icons-react';
 import {
   cacheStudentProfile,
   collectPages,
+  listPath,
   readStudentProfile,
   request,
   timeoutSignal,
@@ -43,8 +47,26 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from '@/components/ui/empty';
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field';
+import { Input as TextInput } from '@/components/ui/input';
 import { Separator } from '@/components/ui/separator';
+import { Skeleton } from '@/components/ui/skeleton';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
 import { Textarea } from '@/components/ui/textarea';
 import { AdminEnrollmentSection } from './admin-enrollment-toolbar';
 import { AdminSelect } from './admin-select';
@@ -1353,16 +1375,330 @@ function AdminEnrollmentWorkspace({
   );
 }
 
+const DIRECTORY_STATUS_OPTIONS: ReadonlyArray<{
+  value: '' | Enrollment['status'];
+  label: string;
+}> = [
+  { value: '', label: 'Tất cả' },
+  { value: 'active', label: 'Đang học' },
+  { value: 'paused', label: 'Tạm dừng' },
+  { value: 'closed', label: 'Đã đóng' },
+];
+
+const DIRECTORY_SKELETON_ROWS = [0, 1, 2, 3, 4] as const;
+
+function AdminEnrollmentDirectorySkeleton() {
+  return (
+    <Table aria-label="Đang tải danh sách hồ sơ học">
+      <TableHeader>
+        <TableRow className="bg-muted/40 hover:bg-muted/40">
+          <TableHead className="px-4">Học viên</TableHead>
+          <TableHead className="px-4">Khóa học</TableHead>
+          <TableHead className="px-4">Giáo viên</TableHead>
+          <TableHead className="px-4">Buổi còn lại</TableHead>
+          <TableHead className="px-4">Trạng thái</TableHead>
+          <TableHead className="px-4">Ngày tạo</TableHead>
+          <TableHead className="px-4 text-right">Thao tác</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {DIRECTORY_SKELETON_ROWS.map((row) => (
+          <TableRow key={row}>
+            <TableCell className="px-4">
+              <div className="flex flex-col gap-1.5">
+                <Skeleton className="h-4 w-32" />
+                <Skeleton className="h-3 w-20" />
+              </div>
+            </TableCell>
+            <TableCell className="px-4">
+              <Skeleton className="h-4 w-36" />
+            </TableCell>
+            <TableCell className="px-4">
+              <Skeleton className="h-4 w-28" />
+            </TableCell>
+            <TableCell className="px-4">
+              <Skeleton className="h-5 w-16 rounded-full" />
+            </TableCell>
+            <TableCell className="px-4">
+              <Skeleton className="h-5 w-20 rounded-full" />
+            </TableCell>
+            <TableCell className="px-4">
+              <Skeleton className="h-4 w-20" />
+            </TableCell>
+            <TableCell className="px-4 text-right">
+              <Skeleton className="ml-auto h-8 w-24 rounded-md" />
+            </TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
+  );
+}
+
+/** Directory table view for browsing and filtering admin enrollments (?xem=danh-sach). */
+function AdminEnrollmentDirectory() {
+  const [searchInput, setSearchInput] = useState('');
+  const [query, setQuery] = useState('');
+  const [status, setStatus] = useState<'' | Enrollment['status']>('');
+  const [lowCreditsOnly, setLowCreditsOnly] = useState(false);
+  const [cursor, setCursor] = useState<string | undefined>();
+
+  const path = listPath('/enrollments', {
+    q: query || undefined,
+    status: status || undefined,
+    limit: '20',
+    cursor,
+  });
+
+  const { result, reload } = useLoad(path, (signal) =>
+    request<Output<'/api/v1/enrollments'>>(path, { signal }),
+  );
+
+  const page = result.state === 'ready' ? result.data : undefined;
+  const items = page?.items ?? [];
+  const visibleItems = lowCreditsOnly
+    ? items.filter((item) => item.credits_available != null && item.credits_available <= 2)
+    : items;
+  const nextCursor = page?.next_cursor ?? null;
+  const hasFilters = Boolean(query || status || lowCreditsOnly);
+
+  function resetFilters() {
+    setSearchInput('');
+    setQuery('');
+    setStatus('');
+    setLowCreditsOnly(false);
+    setCursor(undefined);
+  }
+
+  return (
+    <Card aria-label="Danh sách hồ sơ học" className="gap-0 overflow-hidden py-0">
+      <CardHeader className="flex flex-col gap-3 border-b px-4 py-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5">
+            <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
+              <IconUsers className="size-4" />
+            </span>
+            <CardTitle className="text-base font-semibold">Danh sách hồ sơ</CardTitle>
+          </div>
+          {page && (
+            <span className="text-xs text-muted-foreground tabular-nums">
+              {visibleItems.length} hồ sơ trên trang
+            </span>
+          )}
+        </div>
+
+        <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center">
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              setQuery(searchInput.trim());
+              setCursor(undefined);
+            }}
+            className="flex min-w-0 flex-1 flex-wrap items-center gap-2 sm:flex-nowrap"
+          >
+            <label htmlFor="enrollment-directory-search" className="sr-only">
+              Tìm theo học viên, mã hồ sơ hoặc khóa học
+            </label>
+            <TextInput
+              id="enrollment-directory-search"
+              type="search"
+              maxLength={120}
+              value={searchInput}
+              onChange={(event) => {
+                const next = event.target.value;
+                setSearchInput(next);
+                if (!next.trim() && query) {
+                  setQuery('');
+                  setCursor(undefined);
+                }
+              }}
+              placeholder="Tìm học viên, mã hồ sơ hoặc khóa học..."
+              aria-label="Tìm theo học viên, mã hồ sơ hoặc khóa học"
+              className="min-w-0 flex-1"
+            />
+            <Button type="submit" variant="outline" size="sm" className="shrink-0">
+              <IconSearch data-icon="inline-start" />
+              Tìm
+            </Button>
+          </form>
+
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <label htmlFor="enrollment-directory-status" className="sr-only">
+              Trạng thái hồ sơ
+            </label>
+            <AdminSelect
+              id="enrollment-directory-status"
+              aria-label="Trạng thái hồ sơ"
+              value={status}
+              onChange={(event) => {
+                setStatus(event.target.value as '' | Enrollment['status']);
+                setCursor(undefined);
+              }}
+              className="w-full sm:w-40"
+            >
+              {DIRECTORY_STATUS_OPTIONS.map((option) => (
+                <option key={option.value || 'all'} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </AdminSelect>
+
+            <Button
+              type="button"
+              variant={lowCreditsOnly ? 'default' : 'outline'}
+              size="sm"
+              aria-pressed={lowCreditsOnly}
+              onClick={() => setLowCreditsOnly((prev) => !prev)}
+            >
+              <IconAlertTriangle data-icon="inline-start" />
+              Sắp hết buổi
+            </Button>
+          </div>
+        </div>
+      </CardHeader>
+
+      <CardContent className="p-0">
+        {result.state === 'loading' ? (
+          <AdminEnrollmentDirectorySkeleton />
+        ) : result.state === 'error' ? (
+          <div className="p-6">
+            <LoadState message={result.message} retry={reload} />
+          </div>
+        ) : visibleItems.length === 0 ? (
+          <div className="p-6">
+            <Empty className="py-10 md:py-10">
+              <EmptyHeader>
+                <EmptyMedia variant="icon" className="bg-muted text-muted-foreground">
+                  <IconUsers className="size-5" />
+                </EmptyMedia>
+                <EmptyTitle className="text-base font-medium">
+                  {hasFilters ? 'Không có hồ sơ phù hợp' : 'Chưa có hồ sơ học'}
+                </EmptyTitle>
+                <EmptyDescription>
+                  {hasFilters ? 'Thử đổi từ khóa hoặc bộ lọc.' : 'Tạo hồ sơ mới để bắt đầu.'}
+                </EmptyDescription>
+              </EmptyHeader>
+              {hasFilters && (
+                <EmptyContent>
+                  <Button type="button" variant="outline" size="sm" onClick={resetFilters}>
+                    Xóa bộ lọc
+                  </Button>
+                </EmptyContent>
+              )}
+            </Empty>
+          </div>
+        ) : (
+          <Table aria-label="Bảng danh sách hồ sơ học">
+            <TableHeader>
+              <TableRow className="bg-muted/40 hover:bg-muted/40">
+                <TableHead className="px-4">Học viên</TableHead>
+                <TableHead className="px-4">Khóa học</TableHead>
+                <TableHead className="px-4">Giáo viên</TableHead>
+                <TableHead className="px-4">Buổi còn lại</TableHead>
+                <TableHead className="px-4">Trạng thái</TableHead>
+                <TableHead className="px-4">Ngày tạo</TableHead>
+                <TableHead className="px-4 text-right">Thao tác</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {visibleItems.map((item) => {
+                const isLowCredits = item.credits_available != null && item.credits_available <= 2;
+                return (
+                  <TableRow key={item.id}>
+                    <TableCell className="px-4">
+                      <div className="flex flex-col gap-0.5">
+                        <span className="font-medium text-foreground">
+                          {item.student_display_name ?? 'Học viên'}
+                        </span>
+                        <span className="font-mono text-xs text-muted-foreground">
+                          #{item.id.slice(0, 8)}
+                        </span>
+                      </div>
+                    </TableCell>
+                    <TableCell className="max-w-[220px] px-4 whitespace-normal text-foreground">
+                      {item.course_title_snapshot}
+                    </TableCell>
+                    <TableCell className="px-4 text-foreground">
+                      {item.mentor_display_name ?? 'Chưa phân công'}
+                    </TableCell>
+                    <TableCell className="px-4 tabular-nums">
+                      {item.credits_available == null ? (
+                        <span className="text-muted-foreground">—</span>
+                      ) : isLowCredits ? (
+                        <Badge variant="warning" className="tabular-nums">
+                          {item.credits_available} buổi
+                        </Badge>
+                      ) : (
+                        <span className="text-foreground">{item.credits_available} buổi</span>
+                      )}
+                    </TableCell>
+                    <TableCell className="px-4">
+                      <Badge variant={STATUS_BADGE_VARIANTS[item.status]}>
+                        {enrollmentStatuses[item.status]}
+                      </Badge>
+                    </TableCell>
+                    <TableCell className="px-4 text-xs whitespace-nowrap text-muted-foreground tabular-nums">
+                      {calendarDate(item.created_at)}
+                    </TableCell>
+                    <TableCell className="px-4 text-right">
+                      <Button asChild variant="outline" size="sm">
+                        <Link to={`/admin/ho-so?ho-so=${encodeURIComponent(item.id)}`}>
+                          Mở hồ sơ
+                        </Link>
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+        )}
+
+        {(cursor || nextCursor) && (
+          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border px-4 py-3">
+            {cursor && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setCursor(undefined)}
+              >
+                Về đầu
+              </Button>
+            )}
+            {nextCursor && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setCursor(nextCursor)}
+              >
+                Trang sau
+              </Button>
+            )}
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
 /** Admin Enrollments page (/admin/ho-so and legacy /admin?ho-so=). */
 export function AdminEnrollmentsPage() {
   const { state, search } = useLocation();
+  const [params] = useSearchParams();
+  const isListView = params.get('xem') === 'danh-sach';
+  const selectedId = params.get('ho-so');
+  const detailHref = selectedId
+    ? `/admin/ho-so?ho-so=${encodeURIComponent(selectedId)}`
+    : '/admin/ho-so';
   const createdId =
     state && typeof state === 'object' && 'createdEnrollmentId' in state
       ? (state as { createdEnrollmentId?: string }).createdEnrollmentId
       : undefined;
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex min-w-0 flex-col gap-5">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="flex min-w-0 flex-col gap-1">
           <h1 className="text-2xl font-semibold tracking-tight">Hồ sơ học</h1>
@@ -1384,19 +1720,55 @@ export function AdminEnrollmentsPage() {
         </div>
       </div>
 
-      {createdId && createdId === new URLSearchParams(search).get('ho-so') && (
-        <Alert role="status">
-          <AlertDescription>
-            Đã tạo hồ sơ học. Hãy ghi nhận và xác nhận thanh toán để cấp số buổi cho học viên.
-          </AlertDescription>
-        </Alert>
-      )}
+      <nav
+        aria-label="Chế độ xem hồ sơ học"
+        className="flex min-w-0 flex-wrap items-center gap-1 border-b border-border"
+      >
+        <Link
+          to={detailHref}
+          aria-current={!isListView ? 'page' : undefined}
+          className={cn(
+            'relative inline-flex min-h-9 items-center px-3 py-2 text-sm font-medium whitespace-nowrap transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50',
+            !isListView
+              ? 'text-foreground after:absolute after:inset-x-2 after:bottom-0 after:h-0.5 after:rounded-full after:bg-primary'
+              : 'text-muted-foreground hover:text-foreground',
+          )}
+        >
+          Chi tiết hồ sơ
+        </Link>
+        <Link
+          to="/admin/ho-so?xem=danh-sach"
+          aria-current={isListView ? 'page' : undefined}
+          className={cn(
+            'relative inline-flex min-h-9 items-center px-3 py-2 text-sm font-medium whitespace-nowrap transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50',
+            isListView
+              ? 'text-foreground after:absolute after:inset-x-2 after:bottom-0 after:h-0.5 after:rounded-full after:bg-primary'
+              : 'text-muted-foreground hover:text-foreground',
+          )}
+        >
+          Danh sách hồ sơ
+        </Link>
+      </nav>
 
-      <AdminEnrollmentSection scope="admin:enrollments">
-        {(enrollment, updated) => (
-          <AdminEnrollmentWorkspace enrollment={enrollment} updated={updated} />
-        )}
-      </AdminEnrollmentSection>
+      {isListView ? (
+        <AdminEnrollmentDirectory />
+      ) : (
+        <>
+          {createdId && createdId === new URLSearchParams(search).get('ho-so') && (
+            <Alert role="status">
+              <AlertDescription>
+                Đã tạo hồ sơ học. Hãy ghi nhận và xác nhận thanh toán để cấp số buổi cho học viên.
+              </AlertDescription>
+            </Alert>
+          )}
+
+          <AdminEnrollmentSection scope="admin:enrollments">
+            {(enrollment, updated) => (
+              <AdminEnrollmentWorkspace enrollment={enrollment} updated={updated} />
+            )}
+          </AdminEnrollmentSection>
+        </>
+      )}
     </div>
   );
 }
