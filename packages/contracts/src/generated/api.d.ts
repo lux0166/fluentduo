@@ -1736,6 +1736,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/lessons/{id}/vocab-cards": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["LessonVocabController_listLessonVocabCards"];
+        put?: never;
+        post: operations["LessonVocabController_pushLessonVocabCards"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/notifications": {
         parameters: {
             query?: never;
@@ -14867,7 +14883,7 @@ export interface operations {
                 enrollment_id: string;
                 status?: "active" | "mastered" | "archived";
                 skill?: "listening" | "speaking" | "reading" | "writing";
-                source_type?: "lesson_error" | "lesson_takeaway" | "ai_practice_error" | "learner_saved";
+                source_type?: "lesson_error" | "lesson_takeaway" | "ai_practice_error" | "learner_saved" | "teacher_pushed";
                 learning_plan_item_id?: string;
                 q?: string;
                 due_only?: "true" | "false";
@@ -14892,7 +14908,7 @@ export interface operations {
                             /** Format: uuid */
                             student_id: string;
                             /** @enum {string} */
-                            source_type: "lesson_error" | "lesson_takeaway" | "ai_practice_error" | "learner_saved";
+                            source_type: "lesson_error" | "lesson_takeaway" | "ai_practice_error" | "learner_saved" | "teacher_pushed";
                             /** Format: uuid */
                             source_id: string;
                             /** @enum {string} */
@@ -14991,7 +15007,7 @@ export interface operations {
                             /** Format: uuid */
                             student_id: string;
                             /** @enum {string} */
-                            source_type: "lesson_error" | "lesson_takeaway" | "ai_practice_error" | "learner_saved";
+                            source_type: "lesson_error" | "lesson_takeaway" | "ai_practice_error" | "learner_saved" | "teacher_pushed";
                             /** Format: uuid */
                             source_id: string;
                             /** @enum {string} */
@@ -15091,7 +15107,7 @@ export interface operations {
                             /** Format: uuid */
                             student_id: string;
                             /** @enum {string} */
-                            source_type: "lesson_error" | "lesson_takeaway" | "ai_practice_error" | "learner_saved";
+                            source_type: "lesson_error" | "lesson_takeaway" | "ai_practice_error" | "learner_saved" | "teacher_pushed";
                             /** Format: uuid */
                             source_id: string;
                             /** @enum {string} */
@@ -15182,7 +15198,7 @@ export interface operations {
                             /** Format: uuid */
                             student_id: string;
                             /** @enum {string} */
-                            source_type: "lesson_error" | "lesson_takeaway" | "ai_practice_error" | "learner_saved";
+                            source_type: "lesson_error" | "lesson_takeaway" | "ai_practice_error" | "learner_saved" | "teacher_pushed";
                             /** Format: uuid */
                             source_id: string;
                             /** @enum {string} */
@@ -15226,6 +15242,153 @@ export interface operations {
                                 box_5: number;
                             };
                         };
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    LessonVocabController_listLessonVocabCards: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            enrollment_id: string;
+                            /** Format: uuid */
+                            student_id: string;
+                            /** @enum {string} */
+                            source_type: "teacher_pushed";
+                            /** Format: uuid */
+                            source_lesson_id: string;
+                            /** Format: uuid */
+                            created_by: string;
+                            /** @enum {string} */
+                            skill: "listening" | "speaking" | "reading" | "writing";
+                            /** @enum {string} */
+                            category: "pronunciation" | "grammar" | "vocabulary" | "fluency" | "comprehension" | "coherence";
+                            prompt_front: string;
+                            answer_back: string;
+                            example_sentence: string | null;
+                            /** Format: uuid */
+                            learning_plan_item_id: string | null;
+                            leitner_box: number;
+                            /** Format: date-time */
+                            due_at: string;
+                            /** @enum {string} */
+                            status: "active" | "mastered" | "archived";
+                            version: number;
+                            /** Format: date-time */
+                            created_at: string;
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    LessonVocabController_pushLessonVocabCards: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    cards: {
+                        prompt_front: string;
+                        answer_back: string;
+                        example_sentence?: string | null;
+                        /** @enum {string} */
+                        skill: "listening" | "speaking" | "reading" | "writing";
+                        /** @enum {string} */
+                        category: "pronunciation" | "grammar" | "vocabulary" | "fluency" | "comprehension" | "coherence";
+                        /** Format: uuid */
+                        learning_plan_item_id?: string | null;
+                    }[];
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        created_count: number;
+                        skipped_duplicate_count: number;
+                        items: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            enrollment_id: string;
+                            /** Format: uuid */
+                            student_id: string;
+                            /** @enum {string} */
+                            source_type: "teacher_pushed";
+                            /** Format: uuid */
+                            source_lesson_id: string;
+                            /** Format: uuid */
+                            created_by: string;
+                            /** @enum {string} */
+                            skill: "listening" | "speaking" | "reading" | "writing";
+                            /** @enum {string} */
+                            category: "pronunciation" | "grammar" | "vocabulary" | "fluency" | "comprehension" | "coherence";
+                            prompt_front: string;
+                            answer_back: string;
+                            example_sentence: string | null;
+                            /** Format: uuid */
+                            learning_plan_item_id: string | null;
+                            leitner_box: number;
+                            /** Format: date-time */
+                            due_at: string;
+                            /** @enum {string} */
+                            status: "active" | "mastered" | "archived";
+                            version: number;
+                            /** Format: date-time */
+                            created_at: string;
+                        }[];
                     };
                 };
             };

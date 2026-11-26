@@ -9,8 +9,14 @@ import { AiRepository } from './infrastructure/ai.repository';
 import { AiConsentController } from './presentation/ai-consent.controller';
 import { AiPracticeController } from './presentation/ai-practice.controller';
 import { AiController } from './presentation/ai.controller';
+import { LessonVocabController } from './presentation/lesson-vocab.controller';
 
-export const AI_CONTROLLERS = [AiController, AiConsentController, AiPracticeController];
+export const AI_CONTROLLERS = [
+  AiController,
+  AiConsentController,
+  AiPracticeController,
+  LessonVocabController,
+];
 export const AI_PROVIDERS = [
   AiRepository,
   AiPracticeRepository,
