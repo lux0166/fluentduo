@@ -567,17 +567,24 @@ function AdminShellInner({
                 className="notification-link"
                 to="/admin/thong-bao"
                 aria-current={pathname === '/admin/thong-bao' ? 'page' : undefined}
-                aria-label={unreadCount > 0 ? `Thông báo (${unreadCount} chưa đọc)` : 'Thông báo'}
+                aria-label="Thông báo"
+                aria-describedby={unreadCount > 0 ? 'unread-notification-count' : undefined}
               >
                 <IconBell className="size-4 shrink-0" />
                 <span className="hidden sm:inline">Thông báo</span>
                 {unreadCount > 0 && (
-                  <Badge
-                    variant="destructive"
-                    className="h-5 min-w-5 px-1.5 text-[11px] font-bold tabular-nums"
-                  >
-                    {unreadCount}
-                  </Badge>
+                  <>
+                    <Badge
+                      variant="destructive"
+                      aria-hidden="true"
+                      className="h-5 min-w-5 px-1.5 text-[11px] font-bold tabular-nums"
+                    >
+                      {unreadCount}
+                    </Badge>
+                    <span className="sr-only" id="unread-notification-count">
+                      {unreadCount} thông báo chưa đọc
+                    </span>
+                  </>
                 )}
               </Link>
 

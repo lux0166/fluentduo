@@ -109,7 +109,7 @@ function PaymentFormDialog({
           <DialogTitle>Ghi nhận thanh toán</DialogTitle>
           <DialogDescription>
             <strong>{studentName}</strong> · {enrollment.course_title_snapshot} · Mã hồ sơ{' '}
-            <span className="font-mono text-xs">{enrollment.id.slice(-8)}</span>
+            <span className="font-mono text-xs">{enrollment.id}</span>
           </DialogDescription>
         </DialogHeader>
 
