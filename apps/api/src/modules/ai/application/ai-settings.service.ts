@@ -1,7 +1,7 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import type { OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import type { Actor } from '../../../shared/authorization/actor';
-import { requireRole } from '../../../shared/authorization/actor';
+import { requirePermission } from '../../../shared/authorization/actor';
 import { MemoryThrottleStore, ThrottleStore } from '../../../shared/authorization/throttle-store';
 import { Clock } from '../../../shared/clock/clock';
 import { AppConfig, isSafeOutboundHttpsUrl } from '../../../shared/config/app-config';
@@ -316,7 +316,7 @@ export class AiSettingsService implements OnModuleInit, OnModuleDestroy {
   }
 
   async getAdminView(actor: Actor): Promise<AiSettingsView> {
-    requireRole(actor, 'admin');
+    requirePermission(actor, 'ai.settings.manage');
     const resolved = await this.getEffective(true);
     return this.toAdminView(resolved);
   }
@@ -326,7 +326,7 @@ export class AiSettingsService implements OnModuleInit, OnModuleDestroy {
     input: UpdateAiSettingsInput,
     idempotencyKey: unknown,
   ): Promise<{ status: number; body: AiSettingsView }> {
-    requireRole(actor, 'admin');
+    requirePermission(actor, 'ai.settings.manage');
 
     let latestResolved: ResolvedAiConfig | null = null;
     const result = await this.idem.execute(
@@ -438,7 +438,7 @@ export class AiSettingsService implements OnModuleInit, OnModuleDestroy {
         return { status: 200, body: this.toAdminView(resolved) };
       },
       () => {
-        requireRole(actor, 'admin');
+        requirePermission(actor, 'ai.settings.manage');
       },
     );
 
@@ -457,7 +457,7 @@ export class AiSettingsService implements OnModuleInit, OnModuleDestroy {
     input: ResetAiSettingsInput,
     idempotencyKey: unknown,
   ): Promise<{ status: number; body: AiSettingsView }> {
-    requireRole(actor, 'admin');
+    requirePermission(actor, 'ai.settings.manage');
 
     let latestResolved: ResolvedAiConfig | null = null;
     const result = await this.idem.execute(
@@ -483,7 +483,7 @@ export class AiSettingsService implements OnModuleInit, OnModuleDestroy {
         return { status: 200, body: this.toAdminView(resolved) };
       },
       () => {
-        requireRole(actor, 'admin');
+        requirePermission(actor, 'ai.settings.manage');
       },
     );
 
@@ -508,7 +508,7 @@ export class AiSettingsService implements OnModuleInit, OnModuleDestroy {
   }
 
   async testConnection(actor: Actor, input: TestAiSettingsInput): Promise<TestAiSettingsView> {
-    requireRole(actor, 'admin');
+    requirePermission(actor, 'ai.settings.manage');
     await this.throttleStore.hit(
       `ai-settings-test:${actor.id}`,
       TEST_RATE_LIMIT,

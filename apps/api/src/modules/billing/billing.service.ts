@@ -3,7 +3,11 @@ import { z } from 'zod';
 import { Database } from '../../shared/database/database';
 import { Pagination } from '../../shared/database/pagination';
 import type { Actor } from '../../shared/authorization/actor';
-import { isAdmin, requireRole } from '../../shared/authorization/actor';
+import {
+  isAdminWithAnyPermission,
+  isAdminWithPermission,
+  requirePermission,
+} from '../../shared/authorization/actor';
 import { AppError } from '../../shared/errors/app-error';
 import { Idempotency } from '../../shared/idempotency/idempotency';
 import { enrollmentFor } from '../academics/academics.public';
@@ -21,7 +25,7 @@ export class BillingService {
     @Inject(BillingRepository) private readonly repo: BillingRepository,
   ) {}
   create(actor: Actor, input: z.infer<typeof paymentInput>, key: unknown) {
-    requireRole(actor, 'admin');
+    requirePermission(actor, 'billing.manage');
     return this.idem.execute(
       actor,
       'POST /payment-records',
@@ -31,7 +35,7 @@ export class BillingService {
         status: 201,
         body: await this.repo.create(tx, actor, input),
       }),
-      () => requireRole(actor, 'admin'),
+      () => requirePermission(actor, 'billing.manage'),
     );
   }
   action(
@@ -41,7 +45,7 @@ export class BillingService {
     kind: 'confirm' | 'void',
     key: unknown,
   ) {
-    requireRole(actor, 'admin');
+    requirePermission(actor, 'billing.manage');
     if (!z.uuid().safeParse(id).success) throw new AppError(422, 'VALIDATION_FAILED');
     const operation =
       kind === 'confirm'
@@ -53,22 +57,23 @@ export class BillingService {
       key,
       input,
       async (tx) => ({ status: 200, body: await this.repo.action(tx, actor, id, input, kind) }),
-      () => requireRole(actor, 'admin'),
+      () => requirePermission(actor, 'billing.manage'),
     );
   }
   async list(actor: Actor, input: z.infer<typeof paymentQuery>) {
-    requireRole(actor, 'admin', 'student');
+    const canAdminRead = isAdminWithAnyPermission(actor, 'billing.view', 'billing.manage');
+    if (!canAdminRead && !actor.roles.includes('student')) throw new AppError(403, 'FORBIDDEN');
     if (input.enrollment_id) await enrollmentFor(this.db, actor, input.enrollment_id, 'billing');
     const scope =
       `payments:${actor.id}:${input.enrollment_id ?? ''}` +
       (input.status ? ':' + input.status : '');
     const c = this.pages.read(input.cursor, scope);
-    const admin = isAdmin(actor);
+    const canManage = isAdminWithPermission(actor, 'billing.manage');
     const rows = (
       await this.db.query<
         Payment & { can_confirm: boolean; can_void: boolean; student_display_name?: string | null }
       >(
-        `SELECT ($1 AND p.status='pending' AND e.status<>'closed') AS can_confirm, ($1 AND p.status='pending') AS can_void, CASE WHEN $1 THEN s.display_name ELSE NULL END AS student_display_name, ${PAYMENT_COLUMNS.split(
+        `SELECT ($8 AND p.status='pending' AND e.status<>'closed') AS can_confirm, ($8 AND p.status='pending') AS can_void, CASE WHEN $1 THEN s.display_name ELSE NULL END AS student_display_name, ${PAYMENT_COLUMNS.split(
           ',',
         )
           .map((c) =>
@@ -80,18 +85,19 @@ export class BillingService {
             ',',
           )} FROM payment_records p JOIN enrollments e ON e.id=p.enrollment_id JOIN users s ON s.id=e.student_id WHERE ($1 OR e.student_id=$2) AND ($3::uuid IS NULL OR p.enrollment_id=$3) AND ($4::timestamptz IS NULL OR (p.created_at,p.id)<($4::timestamptz,$5::uuid)) AND ($7::text IS NULL OR p.status=$7) ORDER BY p.created_at DESC,p.id DESC LIMIT $6`,
         [
-          admin,
+          canAdminRead,
           actor.id,
           input.enrollment_id ?? null,
           c?.created_at ?? null,
           c?.id ?? null,
           input.limit + 1,
           input.status ?? null,
+          canManage,
         ],
       )
     ).rows.map(({ student_display_name, ...row }) => ({
       ...row,
-      ...(admin && student_display_name && { student_display_name }),
+      ...(canAdminRead && student_display_name && { student_display_name }),
     }));
     return this.pages.page(rows, input.limit, scope);
   }

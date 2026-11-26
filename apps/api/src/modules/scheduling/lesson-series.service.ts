@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import type { z } from 'zod';
 import type { Actor } from '../../shared/authorization/actor';
-import { requireRole } from '../../shared/authorization/actor';
+import { isAdminWithPermission } from '../../shared/authorization/actor';
 import { Clock } from '../../shared/clock/clock';
 import { Database } from '../../shared/database/database';
 import { AppError, required } from '../../shared/errors/app-error';
@@ -44,7 +44,9 @@ export class LessonSeriesService {
   ) {}
 
   async preview(actor: Actor, input: z.input<typeof seriesPreviewInput>) {
-    requireRole(actor, 'admin', 'student');
+    if (!isAdminWithPermission(actor, 'scheduling.manage') && !actor.roles.includes('student')) {
+      throw new AppError(403, 'FORBIDDEN');
+    }
     const now = this.clock.now();
     const anchor = new Date(input.anchor_starts_at);
     const weeks = input.weeks ?? SERIES_MAX_WEEKS;
@@ -153,7 +155,9 @@ export class LessonSeriesService {
   }
 
   book(actor: Actor, input: z.infer<typeof seriesBookInput>, key: unknown) {
-    requireRole(actor, 'admin', 'student');
+    if (!isAdminWithPermission(actor, 'scheduling.manage') && !actor.roles.includes('student')) {
+      throw new AppError(403, 'FORBIDDEN');
+    }
     return this.idem.execute(
       actor,
       'POST /lesson-series',
@@ -288,6 +292,12 @@ export class LessonSeriesService {
         };
       },
       async (tx) => {
+        if (
+          !isAdminWithPermission(actor, 'scheduling.manage') &&
+          !actor.roles.includes('student')
+        ) {
+          throw new AppError(403, 'FORBIDDEN');
+        }
         await enrollmentFor(tx, actor, input.enrollment_id, 'book', true);
       },
     );

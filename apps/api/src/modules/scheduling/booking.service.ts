@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { z } from 'zod';
 import type { Actor } from '../../shared/authorization/actor';
-import { requireRole } from '../../shared/authorization/actor';
+import { isAdminWithPermission } from '../../shared/authorization/actor';
 import { Clock } from '../../shared/clock/clock';
 import { Database } from '../../shared/database/database';
 import { Idempotency } from '../../shared/idempotency/idempotency';
@@ -39,7 +39,9 @@ export class BookingService {
     @Inject(Database) private readonly db: Database,
   ) {}
   async options(actor: Actor, enrollmentId: string, teacherId: string) {
-    requireRole(actor, 'admin', 'student');
+    if (!isAdminWithPermission(actor, 'scheduling.manage') && !actor.roles.includes('student')) {
+      throw new AppError(403, 'FORBIDDEN');
+    }
     return this.db.transaction(async (tx) => {
       await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
       const enrollment = await enrollmentFor(tx, actor, enrollmentId, 'book');
@@ -83,7 +85,9 @@ export class BookingService {
     });
   }
   book(actor: Actor, input: z.infer<typeof bookingInput>, key: unknown) {
-    requireRole(actor, 'admin', 'student');
+    if (!isAdminWithPermission(actor, 'scheduling.manage') && !actor.roles.includes('student')) {
+      throw new AppError(403, 'FORBIDDEN');
+    }
     return this.idem.execute(
       actor,
       'POST /lessons',
@@ -149,6 +153,12 @@ export class BookingService {
         return { status: 201, body: { ...lesson, credits } };
       },
       async (tx) => {
+        if (
+          !isAdminWithPermission(actor, 'scheduling.manage') &&
+          !actor.roles.includes('student')
+        ) {
+          throw new AppError(403, 'FORBIDDEN');
+        }
         await enrollmentFor(tx, actor, input.enrollment_id, 'book', true);
       },
     );

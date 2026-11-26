@@ -3,7 +3,7 @@ import type { z } from 'zod';
 import { Database } from '../../shared/database/database';
 import type { Transaction } from '../../shared/database/database';
 import type { Actor } from '../../shared/authorization/actor';
-import { requireRole } from '../../shared/authorization/actor';
+import { isAdminWithPermission, requireRole } from '../../shared/authorization/actor';
 import { Clock } from '../../shared/clock/clock';
 import { AppConfig } from '../../shared/config/app-config';
 import { AppError, checkVersion } from '../../shared/errors/app-error';
@@ -42,7 +42,13 @@ export class LessonStateService {
     return lessonFor(tx, actor, id, permission, true);
   }
   cancel(actor: Actor, id: string, input: z.infer<typeof cancellationInput>, key: unknown) {
-    requireRole(actor, 'admin', 'teacher', 'student');
+    if (
+      !isAdminWithPermission(actor, 'scheduling.manage') &&
+      !actor.roles.includes('teacher') &&
+      !actor.roles.includes('student')
+    ) {
+      throw new AppError(403, 'FORBIDDEN');
+    }
     return this.idem.execute(
       actor,
       `POST /lessons/${id}/cancellations`,
@@ -53,6 +59,8 @@ export class LessonStateService {
         checkVersion(row.version, input.version);
         if (row.status !== 'scheduled') throw new AppError(409, 'INVALID_STATE');
         const center = canManageLesson(actor, row);
+        const isStudent = actor.roles.includes('student') && row.student_id === actor.id;
+        if (!center && !isStudent) throw new AppError(404, 'NOT_FOUND');
         const now = this.clock.now();
         const kind = cancellationKind(
           !center,
@@ -92,6 +100,13 @@ export class LessonStateService {
         return { status: 200, body: { ...updated, credits } };
       },
       async (tx) => {
+        if (
+          !isAdminWithPermission(actor, 'scheduling.manage') &&
+          !actor.roles.includes('teacher') &&
+          !actor.roles.includes('student')
+        ) {
+          throw new AppError(403, 'FORBIDDEN');
+        }
         await this.lock(tx, actor, id);
       },
     );
@@ -144,7 +159,9 @@ export class LessonStateService {
     );
   }
   meeting(actor: Actor, id: string, input: z.infer<typeof meetingInput>) {
-    requireRole(actor, 'admin', 'teacher');
+    if (!isAdminWithPermission(actor, 'scheduling.manage') && !actor.roles.includes('teacher')) {
+      throw new AppError(403, 'FORBIDDEN');
+    }
     const url = new URL(input.meeting_url);
     const allowed = this.config.env.MEETING_HOSTS.split(',').map((v) => v.trim().toLowerCase());
     if (

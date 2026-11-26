@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { z } from 'zod';
 import type { Actor } from '../../shared/authorization/actor';
-import { requireRole } from '../../shared/authorization/actor';
+import { requireAnyPermission, requirePermission } from '../../shared/authorization/actor';
 import { Clock } from '../../shared/clock/clock';
 import { AppConfig, SANDBOX_WEBHOOK_FALLBACK_SECRET } from '../../shared/config/app-config';
 import { Database } from '../../shared/database/database';
@@ -230,7 +230,7 @@ export class WebhookReconciliationService {
   }
 
   async listEvents(actor: Actor, input: z.infer<typeof webhookEventQuery>) {
-    requireRole(actor, 'admin');
+    requireAnyPermission(actor, 'billing.view', 'billing.manage');
     return this.db.transaction(async (tx) => {
       await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
       const scope = `webhook_events:${actor.id}:${input.status ?? ''}`;
@@ -263,7 +263,7 @@ export class WebhookReconciliationService {
     input: z.infer<typeof webhookResolutionInput>,
     key: unknown,
   ) {
-    requireRole(actor, 'admin');
+    requirePermission(actor, 'billing.manage');
     return this.idem.execute(
       actor,
       `POST /billing/webhook-events/${eventId}/resolutions`,
@@ -350,7 +350,7 @@ export class WebhookReconciliationService {
         );
         return { status: 200, body: toWebhookEventDto(reconciled) };
       },
-      () => requireRole(actor, 'admin'),
+      () => requirePermission(actor, 'billing.manage'),
     );
   }
 
@@ -381,7 +381,7 @@ export class WebhookReconciliationService {
     paymentId: string,
     input: z.infer<typeof lotVerificationInput>,
   ): Promise<CreditLotRow> {
-    requireRole(actor, 'admin');
+    requirePermission(actor, 'billing.manage');
     return this.db.transaction(async (tx) => {
       const meta = required(await this.repo.findPaymentMeta(tx, paymentId));
       await enrollmentFor(tx, actor, meta.enrollment_id, 'billing', true);

@@ -1,9 +1,10 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Actor } from '../../shared/authorization/actor';
-import { isAdmin, requireRole } from '../../shared/authorization/actor';
+import { isAdminWithAnyPermission } from '../../shared/authorization/actor';
 import { Database } from '../../shared/database/database';
 import { Clock } from '../../shared/clock/clock';
 import { Pagination } from '../../shared/database/pagination';
+import { AppError, required } from '../../shared/errors/app-error';
 import { enrollmentFor } from '../academics/academics.public';
 import { auditWindow } from './audit-window';
 import { LEARNING_HISTORY_ACTIONS, learningHistoryEvent } from './learning-history.contract';
@@ -20,12 +21,30 @@ export class LearningHistoryService {
     @Inject(LearningHistoryRepository) private readonly repo: LearningHistoryRepository,
   ) {}
   async list(actor: Actor, enrollmentId: string, input: LearningHistoryInput) {
-    requireRole(actor, 'admin', 'teacher');
-    await enrollmentFor(this.db, actor, enrollmentId, isAdmin(actor) ? 'read' : 'mentor');
+    const canAdminRead = isAdminWithAnyPermission(
+      actor,
+      'academics.view',
+      'academics.manage',
+      'audit.view',
+    );
+    if (!canAdminRead && !actor.roles.includes('teacher')) {
+      throw new AppError(403, 'FORBIDDEN');
+    }
+    if (canAdminRead) {
+      required(
+        (
+          await this.db.query<{ id: string }>('SELECT id FROM enrollments WHERE id=$1', [
+            enrollmentId,
+          ])
+        ).rows[0],
+      );
+    } else {
+      await enrollmentFor(this.db, actor, enrollmentId, 'mentor');
+    }
     const filter = {
       enrollment_id: enrollmentId,
       actor_id: actor.id,
-      admin: isAdmin(actor),
+      admin: canAdminRead,
       entity_type: input.entity_type,
       entity_id: input.entity_id,
       ...auditWindow(this.clock.now(), input),

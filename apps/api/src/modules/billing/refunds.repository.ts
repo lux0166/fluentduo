@@ -3,7 +3,7 @@ import { Injectable } from '@nestjs/common';
 import { DatabaseError } from 'pg';
 import type { SqlClient } from '../../shared/database/database';
 import type { Actor } from '../../shared/authorization/actor';
-import { isAdmin } from '../../shared/authorization/actor';
+import { isAdminWithAnyPermission } from '../../shared/authorization/actor';
 import { AppError, required } from '../../shared/errors/app-error';
 import type { CreditLotRow } from './webhook-reconciliation.repository';
 
@@ -423,7 +423,7 @@ export class RefundsRepository {
       limit: number;
     },
   ): Promise<RefundRequestRow[]> {
-    const admin = isAdmin(actor);
+    const admin = isAdminWithAnyPermission(actor, 'billing.view', 'billing.manage');
     return (
       await sql.query<RefundRequestRow>(
         `SELECT ${REFUND_COLUMNS}, CASE WHEN $1 THEN s.display_name ELSE NULL END AS student_display_name

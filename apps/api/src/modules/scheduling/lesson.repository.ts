@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import type { SqlClient } from '../../shared/database/database';
-import { isAdmin } from '../../shared/authorization/actor';
+import { isAdminWithPermission } from '../../shared/authorization/actor';
 import type { Actor, Role } from '../../shared/authorization/actor';
 import { required } from '../../shared/errors/app-error';
 import type { LessonKind } from '../academics/academics.public';
@@ -93,7 +93,7 @@ export class LessonRepository {
            )`,
           [
             id,
-            isAdmin(actor),
+            isAdminWithPermission(actor, 'scheduling.manage'),
             actor.id,
             actor.roles.includes('teacher'),
             permission === 'read' && actor.roles.includes('student'),

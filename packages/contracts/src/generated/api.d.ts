@@ -143,6 +143,22 @@ export interface paths {
         patch: operations["UserController_patch"];
         trace?: never;
     };
+    "/api/v1/users/{id}/roles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["UserController_updateRoles"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/users/{id}/password-resets": {
         parameters: {
             query?: never;
@@ -157,6 +173,54 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/permissions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["RbacController_listPermissions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/roles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["RbacController_listRoles"];
+        put?: never;
+        post: operations["RbacController_createRole"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/roles/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["RbacController_deleteRole"];
+        options?: never;
+        head?: never;
+        patch: operations["RbacController_updateRole"];
         trace?: never;
     };
     "/api/v1/courses": {
@@ -1884,6 +1948,13 @@ export interface operations {
                             /** Format: date-time */
                             created_at: string;
                             roles: ("admin" | "teacher" | "student")[];
+                            permissions: ("dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "audit.view")[];
+                            admin_roles: {
+                                /** Format: uuid */
+                                id: string;
+                                slug: string;
+                                name: string;
+                            }[];
                         };
                         csrf_token: string;
                     };
@@ -1957,6 +2028,13 @@ export interface operations {
                         /** Format: date-time */
                         created_at: string;
                         roles: ("admin" | "teacher" | "student")[];
+                        permissions: ("dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "audit.view")[];
+                        admin_roles: {
+                            /** Format: uuid */
+                            id: string;
+                            slug: string;
+                            name: string;
+                        }[];
                     };
                 };
             };
@@ -2042,6 +2120,13 @@ export interface operations {
                             /** Format: date-time */
                             created_at: string;
                             roles: ("admin" | "teacher" | "student")[];
+                            permissions: ("dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "audit.view")[];
+                            admin_roles: {
+                                /** Format: uuid */
+                                id: string;
+                                slug: string;
+                                name: string;
+                            }[];
                         }[];
                         next_cursor: string | null;
                     };
@@ -2075,6 +2160,7 @@ export interface operations {
                     email: string;
                     display_name: string;
                     roles: ("admin" | "teacher" | "student")[];
+                    admin_role_ids?: string[];
                     temporary_password: string;
                 };
             };
@@ -2098,6 +2184,13 @@ export interface operations {
                         /** Format: date-time */
                         created_at: string;
                         roles: ("admin" | "teacher" | "student")[];
+                        permissions: ("dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "audit.view")[];
+                        admin_roles: {
+                            /** Format: uuid */
+                            id: string;
+                            slug: string;
+                            name: string;
+                        }[];
                     };
                 };
             };
@@ -2140,6 +2233,13 @@ export interface operations {
                         /** Format: date-time */
                         created_at: string;
                         roles: ("admin" | "teacher" | "student")[];
+                        permissions: ("dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "audit.view")[];
+                        admin_roles: {
+                            /** Format: uuid */
+                            id: string;
+                            slug: string;
+                            name: string;
+                        }[];
                     };
                 };
             };
@@ -2193,6 +2293,73 @@ export interface operations {
                         /** Format: date-time */
                         created_at: string;
                         roles: ("admin" | "teacher" | "student")[];
+                        permissions: ("dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "audit.view")[];
+                        admin_roles: {
+                            /** Format: uuid */
+                            id: string;
+                            slug: string;
+                            name: string;
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    UserController_updateRoles: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    version: number;
+                    roles?: ("admin" | "teacher" | "student")[];
+                    admin_role_ids?: string[];
+                    reason: string;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: email */
+                        email: string;
+                        display_name: string;
+                        /** @enum {string} */
+                        status: "active" | "blocked";
+                        must_change_password: boolean;
+                        version: number;
+                        /** Format: date-time */
+                        created_at: string;
+                        roles: ("admin" | "teacher" | "student")[];
+                        permissions: ("dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "audit.view")[];
+                        admin_roles: {
+                            /** Format: uuid */
+                            id: string;
+                            slug: string;
+                            name: string;
+                        }[];
                     };
                 };
             };
@@ -2232,6 +2399,230 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    RbacController_listPermissions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            /** @enum {string} */
+                            code: "dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "audit.view";
+                            /** @enum {string} */
+                            group: "overview" | "finance" | "academics" | "operations" | "system";
+                            label: string;
+                            description: string;
+                            sensitive: boolean;
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    RbacController_listRoles: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            /** Format: uuid */
+                            id: string;
+                            slug: string;
+                            name: string;
+                            description: string;
+                            is_system: boolean;
+                            permissions: ("dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "audit.view")[];
+                            assigned_user_count: number;
+                            version: number;
+                            /** Format: date-time */
+                            created_at: string;
+                            /** Format: date-time */
+                            updated_at: string;
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    RbacController_createRole: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    slug: string;
+                    name: string;
+                    /** @default  */
+                    description?: string;
+                    permissions: ("dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "audit.view")[];
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        slug: string;
+                        name: string;
+                        description: string;
+                        is_system: boolean;
+                        permissions: ("dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "audit.view")[];
+                        assigned_user_count: number;
+                        version: number;
+                        /** Format: date-time */
+                        created_at: string;
+                        /** Format: date-time */
+                        updated_at: string;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    RbacController_deleteRole: {
+        parameters: {
+            query: {
+                version: number;
+            };
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    RbacController_updateRole: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    version: number;
+                    name?: string;
+                    description?: string;
+                    permissions?: ("dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "audit.view")[];
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        slug: string;
+                        name: string;
+                        description: string;
+                        is_system: boolean;
+                        permissions: ("dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "audit.view")[];
+                        assigned_user_count: number;
+                        version: number;
+                        /** Format: date-time */
+                        created_at: string;
+                        /** Format: date-time */
+                        updated_at: string;
+                    };
+                };
             };
             400: components["responses"]["Problem"];
             401: components["responses"]["Problem"];

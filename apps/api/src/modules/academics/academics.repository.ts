@@ -4,7 +4,7 @@ import type { z } from 'zod';
 import { Database } from '../../shared/database/database';
 import type { SqlClient } from '../../shared/database/database';
 import type { Actor } from '../../shared/authorization/actor';
-import { isAdmin } from '../../shared/authorization/actor';
+import { isAdminWithAnyPermission, isAdminWithPermission } from '../../shared/authorization/actor';
 import { Pagination } from '../../shared/database/pagination';
 import { AppError, checkVersion, required } from '../../shared/errors/app-error';
 import { appendAudit } from '../audit/audit.public';
@@ -195,7 +195,15 @@ export class AcademicsRepository {
            AND ($10::text IS NULL OR strpos(lower(u.display_name),lower($10))>0 OR strpos(e.id::text,lower($10))>0)
          ORDER BY e.created_at DESC,e.id DESC LIMIT $9`,
         [
-          isAdmin(actor),
+          isAdminWithAnyPermission(
+            actor,
+            'academics.view',
+            'academics.manage',
+            'billing.view',
+            'billing.manage',
+            'scheduling.view',
+            'scheduling.manage',
+          ),
           actor.id,
           actor.roles.includes('student'),
           actor.roles.includes('teacher'),
@@ -240,7 +248,16 @@ export class AcademicsRepository {
   }
   async student(sql: SqlClient, actor: Actor, studentId: string, lock = false): Promise<Profile> {
     const owner = actor.id === studentId && actor.roles.includes('student');
-    let allowed = isAdmin(actor) || owner;
+    const canAdminRead = isAdminWithAnyPermission(
+      actor,
+      'academics.view',
+      'academics.manage',
+      'billing.view',
+      'billing.manage',
+      'scheduling.view',
+      'scheduling.manage',
+    );
+    let allowed = canAdminRead || owner;
     let mentor = false;
     if (!allowed && actor.roles.includes('teacher')) {
       const relationship = (
@@ -265,7 +282,7 @@ export class AcademicsRepository {
     );
     // Historical teachers still need identity for their own lessons. Learning targets
     // are available to substitutes through the time-scoped teaching context only.
-    if (!isAdmin(actor) && !owner) {
+    if (!canAdminRead && !owner) {
       row.contact = null;
       if (!mentor) row.target_description = '';
     }
@@ -277,7 +294,10 @@ export class AcademicsRepository {
     studentId: string,
     input: z.infer<typeof studentPatch>,
   ) {
-    if (!isAdmin(actor) && !(actor.roles.includes('student') && actor.id === studentId))
+    if (
+      !isAdminWithPermission(actor, 'academics.manage') &&
+      !(actor.roles.includes('student') && actor.id === studentId)
+    )
       throw new AppError(404, 'NOT_FOUND');
     const row = await this.student(tx, actor, studentId, true);
     checkVersion(row.version, input.version);

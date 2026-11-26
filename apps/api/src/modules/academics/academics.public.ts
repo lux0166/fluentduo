@@ -1,6 +1,6 @@
 import type { SqlClient } from '../../shared/database/database';
 import type { Actor, Role } from '../../shared/authorization/actor';
-import { isAdmin } from '../../shared/authorization/actor';
+import { isAdminWithAnyPermission, isAdminWithPermission } from '../../shared/authorization/actor';
 import { AppError, required } from '../../shared/errors/app-error';
 import type { OnboardingPolicy, OnboardingStatus } from './onboarding.policy';
 
@@ -89,12 +89,25 @@ export async function enrollmentFor(
     actor.roles.includes('teacher') &&
     actor.id === enrollment.mentor_id &&
     actor.id !== enrollment.student_id;
+  const canAdminRead = isAdminWithAnyPermission(
+    actor,
+    'academics.view',
+    'academics.manage',
+    'billing.view',
+    'billing.manage',
+    'scheduling.view',
+    'scheduling.manage',
+  );
+  const canAdminBilling = isAdminWithAnyPermission(actor, 'billing.view', 'billing.manage');
+  const canAdminBook = isAdminWithPermission(actor, 'scheduling.manage');
   const allowed =
     permission === 'mentor'
       ? mentor
       : permission === 'read'
-        ? isAdmin(actor) || student || mentor
-        : isAdmin(actor) || student;
+        ? canAdminRead || student || mentor
+        : permission === 'billing'
+          ? canAdminBilling || student
+          : canAdminBook || student;
   if (!allowed) throw new AppError(404, 'NOT_FOUND');
   return enrollment;
 }

@@ -1,9 +1,9 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { isAdmin, requireRole } from '../../../shared/authorization/actor';
+import { isAdminWithAnyPermission } from '../../../shared/authorization/actor';
 import type { Actor } from '../../../shared/authorization/actor';
 import { Database } from '../../../shared/database/database';
 import { Clock } from '../../../shared/clock/clock';
-import { required } from '../../../shared/errors/app-error';
+import { AppError, required } from '../../../shared/errors/app-error';
 import { TeachingContextRepository } from '../infrastructure/teaching-context.repository';
 import { PlansRepository } from '../infrastructure/plans.repository';
 import { AssessmentsRepository } from '../infrastructure/assessments.repository';
@@ -21,13 +21,14 @@ export class TeachingContextService {
     @Inject(StageProgressRepository) private readonly stages: StageProgressRepository,
   ) {}
   async get(actor: Actor, enrollmentId: string) {
-    requireRole(actor, 'admin', 'teacher');
+    const canAdminRead = isAdminWithAnyPermission(actor, 'academics.view', 'academics.manage');
+    if (!canAdminRead && !actor.roles.includes('teacher')) throw new AppError(403, 'FORBIDDEN');
     return this.db.transaction(async (tx) => {
       // Authorize and project from one snapshot, including concurrent handovers,
       // cancellations and grading. No educational write is performed here.
       await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
       const profile = required(
-        await this.context.authorizedProfile(tx, enrollmentId, actor.id, isAdmin(actor)),
+        await this.context.authorizedProfile(tx, enrollmentId, actor.id, canAdminRead),
       );
       const [plan] = await this.plans.list(tx, enrollmentId, 'published', true, 1);
       const assessmentId = await this.context.latestAssessmentId(tx, enrollmentId);

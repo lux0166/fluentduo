@@ -3,7 +3,7 @@ import { Injectable } from '@nestjs/common';
 import { DatabaseError } from 'pg';
 import type { SqlClient } from '../../shared/database/database';
 import type { Actor } from '../../shared/authorization/actor';
-import { isAdmin } from '../../shared/authorization/actor';
+import { isAdminWithAnyPermission } from '../../shared/authorization/actor';
 import { required } from '../../shared/errors/app-error';
 import { generateOrderCode } from './payment.policy';
 
@@ -194,7 +194,7 @@ export class PaymentOrdersRepository {
          ORDER BY o.created_at DESC, o.id DESC
          LIMIT $8`,
         [
-          isAdmin(actor),
+          isAdminWithAnyPermission(actor, 'billing.view', 'billing.manage'),
           actor.id,
           filters.enrollment_id ?? null,
           filters.status ?? null,

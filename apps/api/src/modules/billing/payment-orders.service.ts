@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { z } from 'zod';
 import type { Actor } from '../../shared/authorization/actor';
-import { requireRole } from '../../shared/authorization/actor';
+import { isAdminWithAnyPermission, isAdminWithPermission } from '../../shared/authorization/actor';
 import { Clock } from '../../shared/clock/clock';
 import { AppConfig } from '../../shared/config/app-config';
 import { Database } from '../../shared/database/database';
@@ -54,7 +54,12 @@ export class PaymentOrdersService {
   ) {}
 
   async quote(actor: Actor, enrollmentId: string, units?: number) {
-    requireRole(actor, 'admin', 'student');
+    if (
+      !isAdminWithAnyPermission(actor, 'billing.view', 'billing.manage') &&
+      !actor.roles.includes('student')
+    ) {
+      throw new AppError(403, 'FORBIDDEN');
+    }
     const enrollment = await enrollmentFor(this.db, actor, enrollmentId, 'billing');
     const creditUnits =
       units ?? Math.min(DEFAULT_PAYMENT_ORDER_UNITS, enrollment.package_units_snapshot);
@@ -83,7 +88,10 @@ export class PaymentOrdersService {
   }
 
   create(actor: Actor, input: z.infer<typeof paymentOrderInput>, key: unknown) {
-    requireRole(actor, 'admin', 'student');
+    const canManage = isAdminWithPermission(actor, 'billing.manage');
+    if (!canManage && !actor.roles.includes('student')) {
+      throw new AppError(403, 'FORBIDDEN');
+    }
     return this.idem.execute(
       actor,
       'POST /payment-orders',
@@ -91,6 +99,9 @@ export class PaymentOrdersService {
       input,
       async (tx) => {
         const enrollment = await enrollmentFor(tx, actor, input.enrollment_id, 'billing', true);
+        if (!canManage && enrollment.student_id !== actor.id) {
+          throw new AppError(404, 'NOT_FOUND');
+        }
         if (enrollment.status === 'closed') throw new AppError(409, 'ENROLLMENT_CLOSED');
         const amountVnd = computeOrderAmountVnd(
           enrollment.agreed_price_vnd,
@@ -120,14 +131,25 @@ export class PaymentOrdersService {
         return { status: 201, body: toPaymentOrderDto(row) };
       },
       async (tx) => {
-        requireRole(actor, 'admin', 'student');
-        await enrollmentFor(tx, actor, input.enrollment_id, 'billing', true);
+        const canManageReplay = isAdminWithPermission(actor, 'billing.manage');
+        if (!canManageReplay && !actor.roles.includes('student')) {
+          throw new AppError(403, 'FORBIDDEN');
+        }
+        const enrollment = await enrollmentFor(tx, actor, input.enrollment_id, 'billing', true);
+        if (!canManageReplay && enrollment.student_id !== actor.id) {
+          throw new AppError(404, 'NOT_FOUND');
+        }
       },
     );
   }
 
   async list(actor: Actor, input: z.infer<typeof paymentOrderQuery>) {
-    requireRole(actor, 'admin', 'student');
+    if (
+      !isAdminWithAnyPermission(actor, 'billing.view', 'billing.manage') &&
+      !actor.roles.includes('student')
+    ) {
+      throw new AppError(403, 'FORBIDDEN');
+    }
     return this.db.transaction(async (tx) => {
       await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
       if (input.enrollment_id) {
@@ -148,7 +170,12 @@ export class PaymentOrdersService {
   }
 
   async get(actor: Actor, orderId: string): Promise<PaymentOrderDto> {
-    requireRole(actor, 'admin', 'student');
+    if (
+      !isAdminWithAnyPermission(actor, 'billing.view', 'billing.manage') &&
+      !actor.roles.includes('student')
+    ) {
+      throw new AppError(403, 'FORBIDDEN');
+    }
     return this.db.transaction(async (tx) => {
       await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
       const row = required(await this.repo.findById(tx, orderId, this.clock.now(), false));
@@ -163,7 +190,10 @@ export class PaymentOrdersService {
     input: z.infer<typeof paymentOrderCancelInput>,
     key: unknown,
   ) {
-    requireRole(actor, 'admin', 'student');
+    const canManage = isAdminWithPermission(actor, 'billing.manage');
+    if (!canManage && !actor.roles.includes('student')) {
+      throw new AppError(403, 'FORBIDDEN');
+    }
     return this.idem.execute(
       actor,
       `POST /payment-orders/${orderId}/cancellations`,
@@ -171,7 +201,10 @@ export class PaymentOrdersService {
       input,
       async (tx) => {
         const enrollmentId = await this.repo.findEnrollmentId(tx, orderId);
-        await enrollmentFor(tx, actor, enrollmentId, 'billing', true);
+        const enrollment = await enrollmentFor(tx, actor, enrollmentId, 'billing', true);
+        if (!canManage && enrollment.student_id !== actor.id) {
+          throw new AppError(404, 'NOT_FOUND');
+        }
         const now = this.clock.now();
         const order = required(await this.repo.findById(tx, orderId, now, true));
         checkVersion(order.version, input.version);
@@ -187,9 +220,15 @@ export class PaymentOrdersService {
         return { status: 200, body: toPaymentOrderDto(updated) };
       },
       async (tx) => {
-        requireRole(actor, 'admin', 'student');
+        const canManageReplay = isAdminWithPermission(actor, 'billing.manage');
+        if (!canManageReplay && !actor.roles.includes('student')) {
+          throw new AppError(403, 'FORBIDDEN');
+        }
         const enrollmentId = await this.repo.findEnrollmentId(tx, orderId);
-        await enrollmentFor(tx, actor, enrollmentId, 'billing', true);
+        const enrollment = await enrollmentFor(tx, actor, enrollmentId, 'billing', true);
+        if (!canManageReplay && enrollment.student_id !== actor.id) {
+          throw new AppError(404, 'NOT_FOUND');
+        }
       },
     );
   }

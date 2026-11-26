@@ -1,7 +1,13 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { z } from 'zod';
 import type { Actor } from '../../shared/authorization/actor';
-import { isAdmin, requireRole } from '../../shared/authorization/actor';
+import {
+  isAdminWithAnyPermission,
+  isAdminWithPermission,
+  requireAnyPermission,
+  requirePermission,
+  requireRole,
+} from '../../shared/authorization/actor';
 import { Database } from '../../shared/database/database';
 import { AppError, checkVersion } from '../../shared/errors/app-error';
 import { Idempotency } from '../../shared/idempotency/idempotency';
@@ -19,6 +25,15 @@ import type {
   studentPatch,
 } from './academics.dto';
 
+const ENROLLMENT_READ_PERMISSIONS = [
+  'academics.view',
+  'academics.manage',
+  'billing.view',
+  'billing.manage',
+  'scheduling.view',
+  'scheduling.manage',
+] as const;
+
 function enrollmentRead(
   actor: Actor,
   row: Enrollment & {
@@ -34,12 +49,13 @@ function enrollmentRead(
     credits_available: creditsAvailable,
     ...educational
   } = row;
-  const admin = isAdmin(actor);
+  const admin = isAdminWithAnyPermission(actor, ...ENROLLMENT_READ_PERMISSIONS);
+  const canRecordPayment = isAdminWithPermission(actor, 'billing.manage');
   const ownsPayment = actor.roles.includes('student') && actor.id === row.student_id;
   return {
     ...educational,
     ...((admin || ownsPayment) && { agreed_price_vnd: price }),
-    ...(admin && { can_record_payment: row.status !== 'closed' }),
+    ...(admin && { can_record_payment: canRecordPayment && row.status !== 'closed' }),
     ...(admin && name !== undefined && { student_display_name: name }),
     ...(admin && mentorName !== undefined && { mentor_display_name: mentorName }),
     ...(admin && creditsAvailable !== undefined && { credits_available: creditsAvailable }),
@@ -54,11 +70,11 @@ export class AcademicsService {
     @Inject(Idempotency) private readonly idem?: Idempotency,
   ) {}
   async createCourse(actor: Actor, input: z.input<typeof courseInput>) {
-    requireRole(actor, 'admin');
+    requirePermission(actor, 'academics.manage');
     return this.db.transaction((tx) => this.repo.createCourse(tx, actor, input));
   }
   patchCourse(actor: Actor, id: string, input: z.infer<typeof coursePatch>) {
-    requireRole(actor, 'admin');
+    requirePermission(actor, 'academics.manage');
     return this.db.transaction(async (tx) => {
       const row = await this.repo.course(tx, id, true);
       checkVersion(row.version, input.version);
@@ -74,7 +90,7 @@ export class AcademicsService {
     return this.repo.courses(input);
   }
   async createEnrollment(actor: Actor, input: z.infer<typeof enrollmentInput>) {
-    requireRole(actor, 'admin');
+    requirePermission(actor, 'academics.manage');
     if (input.student_id === input.mentor_id) throw new AppError(422, 'SELF_MENTORING_NOT_ALLOWED');
     return this.db.transaction((tx) => this.repo.createEnrollment(tx, actor, input));
   }
@@ -83,7 +99,7 @@ export class AcademicsService {
     input: z.infer<typeof enrollmentInput>,
     key: unknown,
   ) {
-    requireRole(actor, 'admin');
+    requirePermission(actor, 'academics.manage');
     if (!this.idem) throw new Error('Idempotency provider is required');
     return this.idem.execute(
       actor,
@@ -95,26 +111,30 @@ export class AcademicsService {
           throw new AppError(422, 'SELF_MENTORING_NOT_ALLOWED');
         return { status: 201, body: await this.repo.createEnrollment(tx, actor, input) };
       },
-      () => requireRole(actor, 'admin'),
+      () => requirePermission(actor, 'academics.manage'),
     );
   }
   async enrollments(actor: Actor, input: z.infer<typeof enrollmentQuery>) {
     if (input.role) {
       requireRole(actor, input.role);
+      if (input.role === 'admin') {
+        requireAnyPermission(actor, ...ENROLLMENT_READ_PERMISSIONS);
+      }
       actor = { ...actor, roles: [input.role] };
     }
-    if (input.q) requireRole(actor, 'admin');
+    if (input.q) requireAnyPermission(actor, ...ENROLLMENT_READ_PERMISSIONS);
     const page = await this.repo.enrollments(actor, input);
     return { ...page, items: page.items.map((row) => enrollmentRead(actor, row)) };
   }
   async enrollment(actor: Actor, id: string) {
     const row = await enrollmentFor(this.db, actor, id);
-    if (!isAdmin(actor)) return enrollmentRead(actor, row);
+    if (!isAdminWithAnyPermission(actor, ...ENROLLMENT_READ_PERMISSIONS))
+      return enrollmentRead(actor, row);
     const student = await this.repo.student(this.db, actor, row.student_id);
     return enrollmentRead(actor, { ...row, student_display_name: student.display_name });
   }
   patchEnrollment(actor: Actor, id: string, input: z.infer<typeof enrollmentPatch>) {
-    requireRole(actor, 'admin');
+    requirePermission(actor, 'academics.manage');
     return this.db.transaction(async (tx) => {
       const row = await enrollmentFor(tx, actor, id, 'read', true);
       checkVersion(row.version, input.version);

@@ -5,11 +5,27 @@ import { resolve } from 'node:path';
 import { test } from 'node:test';
 import { parse } from '../../apps/api/src/bootstrap/input';
 import { userOutput } from '../../apps/api/src/bootstrap/output-schemas';
+import { enrollmentFor } from '../../apps/api/src/modules/academics/academics.public';
+import { AcademicsService } from '../../apps/api/src/modules/academics/academics.service';
+import { DashboardService } from '../../apps/api/src/modules/admin/dashboard.service';
+import { AdmissionsService } from '../../apps/api/src/modules/admissions/admissions.service';
+import { AiSettingsService } from '../../apps/api/src/modules/ai/application/ai-settings.service';
+import { AiService } from '../../apps/api/src/modules/ai/application/ai.service';
+import { AiProviderRegistry } from '../../apps/api/src/modules/ai/infrastructure/ai-provider';
+import { AiSettingsRepository } from '../../apps/api/src/modules/ai/infrastructure/ai-settings.repository';
+import { AuditService } from '../../apps/api/src/modules/audit/audit.service';
+import { LearningHistoryService } from '../../apps/api/src/modules/audit/learning-history.service';
+import { BillingService } from '../../apps/api/src/modules/billing/billing.service';
+import { PaymentOrdersService } from '../../apps/api/src/modules/billing/payment-orders.service';
+import { RefundsService } from '../../apps/api/src/modules/billing/refunds.service';
+import { WebhookReconciliationService } from '../../apps/api/src/modules/billing/webhook-reconciliation.service';
 import { RbacService } from '../../apps/api/src/modules/identity/application/rbac.service';
 import { UserService } from '../../apps/api/src/modules/identity/application/user.service';
 import type { AdminRoleRow } from '../../apps/api/src/modules/identity/infrastructure/rbac.repository';
 import { SessionRepository } from '../../apps/api/src/modules/identity/infrastructure/session.repository';
 import type { SafeUser } from '../../apps/api/src/modules/identity/infrastructure/user.repository';
+import { QualityService } from '../../apps/api/src/modules/learning/application/quality.service';
+import { LessonStateService } from '../../apps/api/src/modules/scheduling/lesson-state.service';
 import {
   createUserInput,
   patchUserInput,
@@ -38,9 +54,12 @@ import {
   SYSTEM_ROLE_IDS,
   type AdminPermission,
 } from '../../apps/api/src/shared/authorization/permissions';
+import { MemoryThrottleStore } from '../../apps/api/src/shared/authorization/throttle-store';
 import { Clock } from '../../apps/api/src/shared/clock/clock';
+import { AppConfig } from '../../apps/api/src/shared/config/app-config';
 import { Pagination } from '../../apps/api/src/shared/database/pagination';
 import { AppError } from '../../apps/api/src/shared/errors/app-error';
+import type { Idempotency } from '../../apps/api/src/shared/idempotency/idempotency';
 import { expectedPublicTables } from '../helpers/schema';
 
 class FixedClock extends Clock {
@@ -933,4 +952,871 @@ test('UserService enforces RBAC privilege escalation, self-demotion, last active
   assert.ok(teachersPage.items.length >= 1);
   const studentsPage = await service.list(academicViewer, { role: 'student', limit: 20 });
   assert.ok(studentsPage.items.length >= 1);
+});
+
+const makeConfig = () =>
+  new AppConfig({
+    NODE_ENV: 'test',
+    DATABASE_URL: 'postgresql://unused:unused@127.0.0.1:5432/fluentduo_test',
+    APP_ORIGIN: 'https://test.example.invalid',
+    CSRF_SECRET: 'test-csrf-secret-value-at-least-32-chars',
+  });
+
+function createFakeIdem(
+  sql: { query: (q: string, values?: readonly unknown[]) => Promise<unknown> } = {
+    query: async () => ({ rows: [], rowCount: 0 }),
+  },
+) {
+  return {
+    execute: async (
+      _actor: Actor,
+      _operation: string,
+      _key: unknown,
+      _payload: unknown,
+      work: (tx: typeof sql) => Promise<{
+        status: number;
+        body: unknown;
+      }>,
+    ) => work(sql),
+  } as unknown as Idempotency;
+}
+
+test('DashboardService.overview enforces dashboard.view at entry and inside FOR SHARE DB transaction', async () => {
+  const capturedSql: string[] = [];
+  let allowInDb = true;
+  const fakeTx = {
+    query: async (sql: string) => {
+      capturedSql.push(sql);
+      if (sql.includes('FOR SHARE OF u, r')) {
+        return { rows: allowInDb ? [{ id: 'u1' }] : [], rowCount: allowInDb ? 1 : 0 };
+      }
+      if (sql.includes('jsonb_build_object')) {
+        return {
+          rows: [
+            {
+              data: {
+                counts: {
+                  active_students: 0,
+                  active_teachers: 0,
+                  active_enrollments: 0,
+                  active_courses: 0,
+                },
+                receipts: { amount_vnd: 0, count: 0 },
+                refunds: { amount_vnd: 0, count: 0 },
+                previous_period: {
+                  from: '2026-11-25',
+                  to: '2026-11-25',
+                  receipts: { amount_vnd: 0, count: 0 },
+                  refunds: { amount_vnd: 0, count: 0 },
+                },
+                lessons_summary: { completed: 0, scheduled: 0, no_show: 0, cancelled: 0 },
+                series: [],
+                bank_exceptions: 0,
+                pending_refunds: { count: 0, items: [] },
+                lessons_today: { count: 0, items: [] },
+                overdue_lessons: { count: 0, items: [] },
+                pending_payments: { count: 0, items: [] },
+                admissions: { pending: 0, needs_information: 0 },
+                low_credits: { count: 0, items: [] },
+              },
+            },
+          ],
+          rowCount: 1,
+        };
+      }
+      return { rows: [], rowCount: 0 };
+    },
+  };
+  const service = new DashboardService(
+    { transaction: async <T>(work: (tx: typeof fakeTx) => Promise<T>) => work(fakeTx) } as never,
+    new FixedClock(),
+  );
+  const query = { from: '2026-11-26', to: '2026-11-26' };
+
+  const billingOnly = makeActor(
+    '00000000-0000-4000-8000-000000000201',
+    ['admin'],
+    ['billing.view'],
+  );
+  const dualStudentNoDash = makeActor(
+    '00000000-0000-4000-8000-000000000202',
+    ['admin', 'student'],
+    ['billing.view'],
+  );
+  const dashViewer = makeActor(
+    '00000000-0000-4000-8000-000000000203',
+    ['admin'],
+    ['dashboard.view'],
+  );
+
+  await assert.rejects(() => service.overview(billingOnly, query), appError(403, 'FORBIDDEN'));
+  await assert.rejects(
+    () => service.overview(dualStudentNoDash, query),
+    appError(403, 'FORBIDDEN'),
+  );
+  assert.equal(capturedSql.length, 0);
+
+  const ok = await service.overview(dashViewer, query);
+  assert.equal(ok.today, '2026-11-26');
+  assert.match(capturedSql[0] ?? '', /FOR SHARE OF u, r/);
+  assert.match(capturedSql[0] ?? '', /arp\.permission='dashboard\.view'/);
+
+  allowInDb = false;
+  await assert.rejects(() => service.overview(dashViewer, query), appError(403, 'FORBIDDEN'));
+});
+
+test('enrollmentFor and AcademicsService enforce cross-domain reads and prevent dual-role bypass', async () => {
+  const ownStudentId = '00000000-0000-4000-8000-000000000301';
+  const otherStudentId = '00000000-0000-4000-8000-000000000302';
+  const mentorId = '00000000-0000-4000-8000-000000000303';
+  const ownEnrollmentId = '00000000-0000-4000-8000-000000000311';
+  const otherEnrollmentId = '00000000-0000-4000-8000-000000000312';
+
+  const makeEnrollmentRow = (id: string, student_id: string) => ({
+    id,
+    student_id,
+    mentor_id: mentorId,
+    course_id: '00000000-0000-4000-8000-000000000320',
+    course_title_snapshot: 'IELTS',
+    package_units_snapshot: 10,
+    agreed_price_vnd: 5000000,
+    onboarding_policy_snapshot: 'flexible' as const,
+    onboarding_status: 'not_applicable' as const,
+    status: 'active' as const,
+    version: 1,
+    created_at: new Date('2026-11-26T00:00:00Z'),
+  });
+
+  const sql = {
+    query: async (_q: string, values: readonly unknown[] = []) => {
+      const id = String(values[0]);
+      if (id === ownEnrollmentId) {
+        return { rows: [makeEnrollmentRow(ownEnrollmentId, ownStudentId)], rowCount: 1 };
+      }
+      if (id === otherEnrollmentId) {
+        return { rows: [makeEnrollmentRow(otherEnrollmentId, otherStudentId)], rowCount: 1 };
+      }
+      return { rows: [], rowCount: 0 };
+    },
+  };
+
+  for (const perm of [
+    'academics.view',
+    'academics.manage',
+    'billing.view',
+    'billing.manage',
+    'scheduling.view',
+    'scheduling.manage',
+  ] as const) {
+    const actor = makeActor('00000000-0000-4000-8000-000000000399', ['admin'], [perm]);
+    const row = await enrollmentFor(sql as never, actor, otherEnrollmentId, 'read');
+    assert.equal(row.id, otherEnrollmentId);
+  }
+
+  for (const perm of ['users.view', 'dashboard.view', 'ai.view', 'audit.view'] as const) {
+    const actor = makeActor('00000000-0000-4000-8000-000000000399', ['admin'], [perm]);
+    await assert.rejects(
+      () => enrollmentFor(sql as never, actor, otherEnrollmentId, 'read'),
+      appError(404, 'NOT_FOUND'),
+    );
+  }
+
+  const dualStudentBillingView = makeActor(ownStudentId, ['admin', 'student'], ['billing.view']);
+  await enrollmentFor(sql as never, dualStudentBillingView, otherEnrollmentId, 'read');
+  await enrollmentFor(sql as never, dualStudentBillingView, otherEnrollmentId, 'billing');
+  await assert.rejects(
+    () => enrollmentFor(sql as never, dualStudentBillingView, otherEnrollmentId, 'book'),
+    appError(404, 'NOT_FOUND'),
+  );
+  await enrollmentFor(sql as never, dualStudentBillingView, ownEnrollmentId, 'book');
+
+  const academicsService = new AcademicsService(
+    { transaction: async <T>(work: (tx: typeof sql) => Promise<T>) => work(sql) } as never,
+    {
+      createCourse: async () => ({ id: 'c1' }),
+      enrollments: async () => ({ items: [], next_cursor: null }),
+    } as never,
+    createFakeIdem(sql),
+  );
+  const academicsViewer = makeActor(
+    '00000000-0000-4000-8000-000000000398',
+    ['admin'],
+    ['academics.view'],
+  );
+  const usersViewer = makeActor('00000000-0000-4000-8000-000000000397', ['admin'], ['users.view']);
+  await assert.rejects(
+    () =>
+      academicsService.createCourse(academicsViewer, {
+        code: 'C1',
+        title: 'Course',
+        package_units: 10,
+        price_vnd: 1000000,
+      }),
+    appError(403, 'FORBIDDEN'),
+  );
+  await assert.rejects(
+    async () => {
+      await academicsService.patchEnrollment(academicsViewer, otherEnrollmentId, {
+        version: 1,
+        reason: 'Not allowed',
+      });
+    },
+    appError(403, 'FORBIDDEN'),
+  );
+  await assert.rejects(
+    () => academicsService.enrollments(usersViewer, { limit: 20, role: 'admin', q: 'x' }),
+    appError(403, 'FORBIDDEN'),
+  );
+  assert.deepEqual(
+    (await academicsService.enrollments(academicsViewer, { limit: 20, role: 'admin', q: 'x' }))
+      .items,
+    [],
+  );
+});
+
+test('Billing, PaymentOrders, WebhookReconciliation, and Refunds isolate billing.manage vs billing.refunds.approve and dual-role students', async () => {
+  const ownStudentId = '00000000-0000-4000-8000-000000000401';
+  const otherStudentId = '00000000-0000-4000-8000-000000000402';
+  const ownEnrollmentId = '00000000-0000-4000-8000-000000000411';
+  const otherEnrollmentId = '00000000-0000-4000-8000-000000000412';
+  const ownPendingRefundId = '00000000-0000-4000-8000-000000000421';
+  const ownApprovedRefundId = '00000000-0000-4000-8000-000000000422';
+  const otherPendingRefundId = '00000000-0000-4000-8000-000000000423';
+  const paymentId = '00000000-0000-4000-8000-000000000431';
+  const eventId = '00000000-0000-4000-8000-000000000441';
+
+  const makeEnr = (id: string, student_id: string) => ({
+    id,
+    student_id,
+    mentor_id: '00000000-0000-4000-8000-000000000403',
+    course_id: '00000000-0000-4000-8000-000000000404',
+    course_title_snapshot: 'Course',
+    package_units_snapshot: 10,
+    agreed_price_vnd: 5000000,
+    onboarding_policy_snapshot: 'flexible' as const,
+    onboarding_status: 'not_applicable' as const,
+    status: 'active' as const,
+    version: 1,
+    created_at: new Date('2026-11-26T00:00:00Z'),
+  });
+
+  const sql = {
+    query: async (q: string, values: readonly unknown[] = []) => {
+      if (q.includes('FROM enrollments e WHERE e.id=$1')) {
+        const id = String(values[0]);
+        if (id === ownEnrollmentId)
+          return { rows: [makeEnr(ownEnrollmentId, ownStudentId)], rowCount: 1 };
+        if (id === otherEnrollmentId)
+          return { rows: [makeEnr(otherEnrollmentId, otherStudentId)], rowCount: 1 };
+      }
+      if (q.includes('SELECT id FROM enrollments WHERE id=$1 FOR UPDATE')) {
+        return { rows: [{ id: String(values[0]) }], rowCount: 1 };
+      }
+      if (q.includes('FROM credit_ledger_details')) {
+        return {
+          rows: [{ available: 10, lesson_reserved: 0, refund_held: 0, consumed: 0, refunded: 0 }],
+          rowCount: 1,
+        };
+      }
+      if (q.includes('FROM credit_entries')) {
+        return { rows: [{ available: 10, reserved: 0, consumed: 0 }], rowCount: 1 };
+      }
+      return { rows: [], rowCount: 0 };
+    },
+  };
+  const fakeDb = {
+    query: sql.query,
+    transaction: async <T>(work: (tx: typeof sql) => Promise<T>) => work(sql),
+  };
+
+  const billingService = new BillingService(
+    fakeDb as never,
+    makePagination(),
+    createFakeIdem(sql),
+    {
+      create: async () => ({ id: paymentId }),
+      action: async () => ({ id: paymentId }),
+    } as never,
+  );
+  const paymentOrdersService = new PaymentOrdersService(
+    fakeDb as never,
+    makePagination(),
+    createFakeIdem(sql),
+    new FixedClock(),
+    makeConfig(),
+    {
+      create: async (_tx: unknown, input: { enrollment_id: string; credit_units: number }) => ({
+        id: '00000000-0000-4000-8000-000000000450',
+        enrollment_id: input.enrollment_id,
+        created_by: ownStudentId,
+        provider: 'vietqr_sandbox',
+        order_code: 'FDTEST123456',
+        bank_bin: '970436',
+        account_number: '123456789',
+        account_name: 'FLUENTDUO',
+        amount_vnd: 1000000,
+        credit_units: input.credit_units,
+        status: 'pending' as const,
+        payment_id: null,
+        expires_at: '2026-11-27T00:00:00.000Z',
+        paid_at: null,
+        cancelled_at: null,
+        version: 1,
+        created_at: '2026-11-26T12:00:00.000Z',
+      }),
+    } as never,
+  );
+  const webhookService = new WebhookReconciliationService(
+    fakeDb as never,
+    makePagination(),
+    createFakeIdem(sql),
+    new FixedClock(),
+    makeConfig(),
+    {
+      listEvents: async () => [],
+    } as never,
+  );
+
+  const refundStore = new Map([
+    [
+      ownPendingRefundId,
+      {
+        id: ownPendingRefundId,
+        enrollment_id: ownEnrollmentId,
+        requested_by: ownStudentId,
+        units: 1,
+        amount_vnd: 500000,
+        reason: 'Need refund',
+        status: 'pending' as const,
+        reviewed_by: null,
+        reviewed_at: null,
+        review_note: null,
+        paid_by: null,
+        paid_at: null,
+        payout_reference: null,
+        version: 1,
+        created_at: '2026-11-26T10:00:00.000Z',
+      },
+    ],
+    [
+      ownApprovedRefundId,
+      {
+        id: ownApprovedRefundId,
+        enrollment_id: ownEnrollmentId,
+        requested_by: ownStudentId,
+        units: 1,
+        amount_vnd: 500000,
+        reason: 'Approved',
+        status: 'approved' as const,
+        reviewed_by: 'admin',
+        reviewed_at: '2026-11-26T11:00:00.000Z',
+        review_note: 'ok',
+        paid_by: null,
+        paid_at: null,
+        payout_reference: null,
+        version: 1,
+        created_at: '2026-11-26T10:00:00.000Z',
+      },
+    ],
+    [
+      otherPendingRefundId,
+      {
+        id: otherPendingRefundId,
+        enrollment_id: otherEnrollmentId,
+        requested_by: otherStudentId,
+        units: 1,
+        amount_vnd: 500000,
+        reason: 'Other',
+        status: 'pending' as const,
+        reviewed_by: null,
+        reviewed_at: null,
+        review_note: null,
+        paid_by: null,
+        paid_at: null,
+        payout_reference: null,
+        version: 1,
+        created_at: '2026-11-26T10:00:00.000Z',
+      },
+    ],
+  ]);
+
+  const refundsService = new RefundsService(
+    fakeDb as never,
+    makePagination(),
+    createFakeIdem(sql),
+    new FixedClock(),
+    {
+      findEnrollmentId: async (_tx: unknown, refundId: string) => {
+        const row = refundStore.get(refundId);
+        if (!row) throw new Error(`Missing refund ${refundId}`);
+        return row.enrollment_id;
+      },
+      findById: async (_tx: unknown, refundId: string) => refundStore.get(refundId),
+      markCancelled: async (_tx: unknown, refundId: string) => {
+        const row = refundStore.get(refundId);
+        if (!row) throw new Error(`Missing refund ${refundId}`);
+        return {
+          ...row,
+          status: 'cancelled' as const,
+          version: 2,
+        };
+      },
+      markApproved: async (_tx: unknown, refundId: string) => {
+        const row = refundStore.get(refundId);
+        if (!row) throw new Error(`Missing refund ${refundId}`);
+        return {
+          ...row,
+          status: 'approved' as const,
+          version: 2,
+        };
+      },
+      releaseLotsForRefund: async () => [],
+      insertCreditMovement: async () => undefined,
+      allocationsForRefunds: async () => new Map(),
+    } as never,
+  );
+
+  const billingViewOnly = makeActor(
+    '00000000-0000-4000-8000-000000000491',
+    ['admin'],
+    ['billing.view'],
+  );
+  const billingManageOnly = makeActor(
+    '00000000-0000-4000-8000-000000000492',
+    ['admin'],
+    ['billing.manage'],
+  );
+  const refundApproverOnly = makeActor(
+    '00000000-0000-4000-8000-000000000493',
+    ['admin'],
+    ['billing.refunds.approve'],
+  );
+  const dualStudentBillingViewer = makeActor(ownStudentId, ['admin', 'student'], ['billing.view']);
+
+  // billing.view cannot mutate payments or webhooks
+  await assert.rejects(
+    async () => {
+      await billingService.create(
+        billingViewOnly,
+        {
+          enrollment_id: otherEnrollmentId,
+          amount_vnd: 500000,
+          credit_units: 1,
+          method: 'cash',
+          reference: 'R1',
+        },
+        'k1',
+      );
+    },
+    appError(403, 'FORBIDDEN'),
+  );
+  await assert.rejects(
+    async () => {
+      await webhookService.resolve(
+        billingViewOnly,
+        eventId,
+        { action: 'ignore', reason: 'test', version: 1 },
+        'k2',
+      );
+    },
+    appError(403, 'FORBIDDEN'),
+  );
+
+  // billing.manage CAN mutate payments & view webhooks, CANNOT approve/reject/settle/uncertain/cancel refunds
+  await billingService.create(
+    billingManageOnly,
+    {
+      enrollment_id: otherEnrollmentId,
+      amount_vnd: 500000,
+      credit_units: 1,
+      method: 'cash',
+      reference: 'R2',
+    },
+    'k3',
+  );
+  const eventsPage = await webhookService.listEvents(billingManageOnly, { limit: 20 });
+  assert.deepEqual(eventsPage.items, []);
+
+  for (const fn of [
+    async () => {
+      await refundsService.approve(
+        billingManageOnly,
+        otherPendingRefundId,
+        { version: 1, reason: 'ok' },
+        'k4',
+      );
+    },
+    async () => {
+      await refundsService.reject(
+        billingManageOnly,
+        otherPendingRefundId,
+        { version: 1, reason: 'no' },
+        'k5',
+      );
+    },
+    async () => {
+      await refundsService.markUncertainTransfer(billingManageOnly, otherPendingRefundId, {
+        version: 1,
+        reason: 'check',
+      });
+    },
+    async () => {
+      await refundsService.settle(
+        billingManageOnly,
+        ownApprovedRefundId,
+        { version: 1, payout_reference: 'PAY-1', reason: 'paid' },
+        'k6',
+      );
+    },
+    async () => {
+      await refundsService.cancel(
+        billingManageOnly,
+        otherPendingRefundId,
+        { version: 1, reason: 'x' },
+        'k7',
+      );
+    },
+  ]) {
+    await assert.rejects(fn, appError(403, 'FORBIDDEN'));
+  }
+
+  // billing.refunds.approve CAN approve refunds even without billing.view, CANNOT create payments
+  const approved = await refundsService.approve(
+    refundApproverOnly,
+    otherPendingRefundId,
+    { version: 1, reason: 'Approved' },
+    'k8',
+  );
+  assert.equal(approved.status, 200);
+  await assert.rejects(
+    async () => {
+      await billingService.create(
+        refundApproverOnly,
+        {
+          enrollment_id: otherEnrollmentId,
+          amount_vnd: 500000,
+          credit_units: 1,
+          method: 'cash',
+          reference: 'R3',
+        },
+        'k9',
+      );
+    },
+    appError(403, 'FORBIDDEN'),
+  );
+
+  // Dual-role student + billing.view isolation
+  await assert.rejects(
+    async () => {
+      await paymentOrdersService.create(
+        dualStudentBillingViewer,
+        { enrollment_id: otherEnrollmentId, credit_units: 2 },
+        'k10',
+      );
+    },
+    appError(404, 'NOT_FOUND'),
+  );
+  const ownOrder = await paymentOrdersService.create(
+    dualStudentBillingViewer,
+    { enrollment_id: ownEnrollmentId, credit_units: 2 },
+    'k11',
+  );
+  assert.equal(ownOrder.status, 201);
+
+  await assert.rejects(
+    async () => {
+      await refundsService.cancel(
+        dualStudentBillingViewer,
+        otherPendingRefundId,
+        { version: 1, reason: 'Steal cancel' },
+        'k12',
+      );
+    },
+    appError(404, 'NOT_FOUND'),
+  );
+  await assert.rejects(
+    async () => {
+      await refundsService.cancel(
+        dualStudentBillingViewer,
+        ownApprovedRefundId,
+        { version: 1, reason: 'Cancel approved as student' },
+        'k13',
+      );
+    },
+    appError(409, 'INVALID_STATE'),
+  );
+  const ownCancelled = await refundsService.cancel(
+    dualStudentBillingViewer,
+    ownPendingRefundId,
+    { version: 1, reason: 'Changed mind' },
+    'k14',
+  );
+  assert.equal(ownCancelled.status, 200);
+});
+
+test('AiSettingsService, AiService, AdmissionsService, AuditService, LearningHistoryService, QualityService, and LessonStateService enforce domain permissions', async () => {
+  const ownStudentId = '00000000-0000-4000-8000-000000000501';
+  const otherStudentId = '00000000-0000-4000-8000-000000000502';
+  const enrollmentId = '00000000-0000-4000-8000-000000000511';
+  const lessonId = '00000000-0000-4000-8000-000000000521';
+
+  const aiSettingsDb = {
+    query: async () => ({ rows: [], rowCount: 0 }),
+    transaction: async <T>(
+      work: (tx: { query: () => Promise<{ rows: never[]; rowCount: number }> }) => Promise<T>,
+    ) => work({ query: async () => ({ rows: [], rowCount: 0 }) }),
+  };
+  const aiSettingsService = new AiSettingsService(
+    aiSettingsDb as never,
+    makeConfig(),
+    new FixedClock(),
+    createFakeIdem(),
+    new AiSettingsRepository(),
+    new MemoryThrottleStore(),
+  );
+
+  const aiNoSettings = makeActor(
+    '00000000-0000-4000-8000-000000000591',
+    ['admin'],
+    ['ai.view', 'ai.manage'],
+  );
+  const aiSettingsMgr = makeActor(
+    '00000000-0000-4000-8000-000000000592',
+    ['admin'],
+    ['ai.settings.manage'],
+  );
+
+  await assert.rejects(
+    () => aiSettingsService.getAdminView(aiNoSettings),
+    appError(403, 'FORBIDDEN'),
+  );
+  await assert.rejects(
+    () =>
+      aiSettingsService.updateSettings(
+        aiNoSettings,
+        {
+          version: 0,
+          ai_enabled: true,
+          execution_mode: 'fixture',
+          provider: 'deterministic_fixture',
+          api_url: null,
+          model: 'm',
+          daily_user_limit: 10,
+          learner_daily_limit: 10,
+          max_input_chars: 1000,
+          max_audio_bytes: 102400,
+          audio_mode: 'browser_only',
+          consent_default: 'allowed',
+          tts_model: null,
+          tts_voice: null,
+          tts_api_url: null,
+          timeout_ms: 5000,
+        },
+        'k1',
+      ),
+    appError(403, 'FORBIDDEN'),
+  );
+  await assert.rejects(
+    () => aiSettingsService.resetSettings(aiNoSettings, { version: 0 }, 'k2'),
+    appError(403, 'FORBIDDEN'),
+  );
+  await assert.rejects(
+    () => aiSettingsService.testConnection(aiNoSettings, {}),
+    appError(403, 'FORBIDDEN'),
+  );
+  const settingsView = await aiSettingsService.getAdminView(aiSettingsMgr);
+  assert.equal(settingsView.version, 0);
+
+  const aiServiceDb = {
+    query: async () => ({ rows: [], rowCount: 0 }),
+    transaction: async <T>(
+      work: (tx: { query: () => Promise<{ rows: never[]; rowCount: number }> }) => Promise<T>,
+    ) => work({ query: async () => ({ rows: [], rowCount: 0 }) }),
+  };
+  const aiService = new AiService(
+    aiServiceDb as never,
+    makeConfig(),
+    new FixedClock(),
+    makePagination(),
+    createFakeIdem(),
+    {
+      findEnrollment: async () => ({
+        id: enrollmentId,
+        student_id: otherStudentId,
+        mentor_id: '00000000-0000-4000-8000-000000000503',
+        status: 'active',
+        target_description: 'Goal',
+      }),
+      findAiConsent: async () => null,
+      hasOwnedAssignmentInEnrollment: async () => false,
+    } as never,
+    new AiProviderRegistry(makeConfig()),
+    {} as never,
+  );
+  const aiViewer = makeActor('00000000-0000-4000-8000-000000000593', ['admin'], ['ai.view']);
+  const dashOnly = makeActor('00000000-0000-4000-8000-000000000594', ['admin'], ['dashboard.view']);
+  const consentView = await aiService.getConsent(aiViewer, enrollmentId);
+  assert.equal(consentView.can_update, false);
+  await assert.rejects(
+    () => aiService.setConsent(aiViewer, enrollmentId, { allowed: false, version: 0 }, 'k3'),
+    appError(403, 'FORBIDDEN'),
+  );
+  await assert.rejects(
+    () => aiService.listJobs(dashOnly, { limit: 20 }),
+    appError(403, 'FORBIDDEN'),
+  );
+
+  const admissionsService = new AdmissionsService(
+    { query: async () => ({ rows: [], rowCount: 0 }) } as never,
+    makePagination(),
+    {} as never,
+    {} as never,
+  );
+  const admissionsViewer = makeActor(
+    '00000000-0000-4000-8000-000000000595',
+    ['admin'],
+    ['admissions.view'],
+  );
+  const academicsViewer = makeActor(
+    '00000000-0000-4000-8000-000000000596',
+    ['admin'],
+    ['academics.view'],
+  );
+  assert.deepEqual((await admissionsService.list(admissionsViewer, { limit: 20 })).items, []);
+  await assert.rejects(
+    () => admissionsService.list(academicsViewer, { limit: 20 }),
+    appError(403, 'FORBIDDEN'),
+  );
+  await assert.rejects(
+    () =>
+      admissionsService.decide(admissionsViewer, '00000000-0000-4000-8000-000000000599', {
+        status: 'rejected',
+        note: 'No',
+        version: 1,
+      }),
+    appError(403, 'FORBIDDEN'),
+  );
+
+  const auditService = new AuditService({} as never, new FixedClock(), makePagination(), {
+    list: async () => [],
+  } as never);
+  const auditViewer = makeActor('00000000-0000-4000-8000-000000000597', ['admin'], ['audit.view']);
+  await assert.rejects(
+    () => auditService.list(academicsViewer, { limit: 20 }),
+    appError(403, 'FORBIDDEN'),
+  );
+  assert.deepEqual((await auditService.list(auditViewer, { limit: 20 })).items, []);
+
+  const learningHistory = new LearningHistoryService(
+    {
+      query: async () => ({ rows: [{ id: enrollmentId }], rowCount: 1 }),
+    } as never,
+    new FixedClock(),
+    makePagination(),
+    { list: async () => [] } as never,
+  );
+  const billingViewer = makeActor(
+    '00000000-0000-4000-8000-000000000598',
+    ['admin'],
+    ['billing.view'],
+  );
+  await assert.rejects(
+    () => learningHistory.list(billingViewer, enrollmentId, { limit: 20 }),
+    appError(403, 'FORBIDDEN'),
+  );
+  assert.deepEqual(
+    (await learningHistory.list(auditViewer, enrollmentId, { limit: 20 })).items,
+    [],
+  );
+
+  const lessonRow = {
+    id: lessonId,
+    enrollment_id: enrollmentId,
+    student_id: otherStudentId,
+    teacher_id: '00000000-0000-4000-8000-000000000503',
+    availability_id: '00000000-0000-4000-8000-000000000531',
+    starts_at: new Date('2026-11-27T10:00:00Z'),
+    ends_at: new Date('2026-11-27T11:00:00Z'),
+    status: 'completed' as const,
+    lesson_kind: 'regular' as const,
+    meeting_url: null,
+    cancellation_policy: null,
+    cancellation_reason: null,
+    cancelled_at: null,
+    ended_at: new Date('2026-11-27T11:00:00Z'),
+    version: 1,
+    created_at: new Date('2026-11-26T00:00:00Z'),
+    rescheduled_from_id: null,
+    reschedule_count: 0,
+    series_id: null,
+  };
+  const qualityTx = {
+    query: async (q: string) => {
+      if (q.includes('FROM lesson_details')) return { rows: [lessonRow], rowCount: 1 };
+      return { rows: [], rowCount: 0 };
+    },
+  };
+  const qualityService = new QualityService(
+    {
+      transaction: async <T>(work: (tx: typeof qualityTx) => Promise<T>) => work(qualityTx),
+    } as never,
+    new FixedClock(),
+    {
+      feedback: async () => ({
+        lesson_id: lessonId,
+        satisfaction: 5,
+        content_fit: 5,
+        comment: 'Great',
+        created_at: '2026-11-27T12:00:00.000Z',
+      }),
+    } as never,
+  );
+  const dualStudentBilling = makeActor(ownStudentId, ['admin', 'student'], ['billing.view']);
+  const qualityViewer = makeActor(
+    '00000000-0000-4000-8000-000000000590',
+    ['admin'],
+    ['quality.view'],
+  );
+  await assert.rejects(
+    () => qualityService.getFeedback(dualStudentBilling, lessonId),
+    appError(404, 'NOT_FOUND'),
+  );
+  assert.equal((await qualityService.getFeedback(qualityViewer, lessonId)).satisfaction, 5);
+  await assert.rejects(
+    () =>
+      qualityService.report(academicsViewer, {
+        teacher_id: '00000000-0000-4000-8000-000000000503',
+        from: '2026-11-01T00:00:00Z',
+        to: '2026-11-26T00:00:00Z',
+      }),
+    appError(403, 'FORBIDDEN'),
+  );
+
+  const lessonStateService = new LessonStateService(
+    {
+      transaction: async <T>(work: (tx: typeof qualityTx) => Promise<T>) => work(qualityTx),
+    } as never,
+    createFakeIdem(),
+    new FixedClock(),
+    makeConfig(),
+    { lock: async () => ({ id: lessonRow.availability_id }) } as never,
+    {
+      reference: async () => {
+        throw new AppError(404, 'NOT_FOUND');
+      },
+    } as never,
+    {} as never,
+  );
+  const dualStudentSchedViewer = makeActor(ownStudentId, ['admin', 'student'], ['scheduling.view']);
+  await assert.rejects(
+    async () => {
+      await lessonStateService.cancel(
+        dualStudentSchedViewer,
+        lessonId,
+        { reason: 'Cancel other', version: 1, accept_late_charge: false },
+        'k15',
+      );
+    },
+    appError(404, 'NOT_FOUND'),
+  );
 });

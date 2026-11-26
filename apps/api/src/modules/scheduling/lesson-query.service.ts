@@ -4,7 +4,7 @@ import { Database } from '../../shared/database/database';
 import { Clock } from '../../shared/clock/clock';
 import { Pagination } from '../../shared/database/pagination';
 import type { Actor } from '../../shared/authorization/actor';
-import { isAdmin } from '../../shared/authorization/actor';
+import { isAdminWithAnyPermission } from '../../shared/authorization/actor';
 import { AppError } from '../../shared/errors/app-error';
 import { LessonRepository } from './lesson.repository';
 import { canManageLesson, LESSON_COLUMNS, lessonFor } from './scheduling.public';
@@ -36,7 +36,9 @@ export class LessonQueryService {
       const now = this.clock.now();
       const staff = canManageLesson(actor, lesson);
       const student = actor.roles.includes('student') && actor.id === lesson.student_id;
-      const canReadFeedback = isAdmin(actor) || student;
+      const canReadFeedback =
+        isAdminWithAnyPermission(actor, 'scheduling.view', 'scheduling.manage', 'quality.view') ||
+        student;
       const flags = (
         await tx.query<{ has_notes: boolean; has_feedback: boolean }>(
           `SELECT
@@ -117,7 +119,7 @@ export class LessonQueryService {
           : `l.${column}`,
       )
       .join(',');
-    const admin = isAdmin(actor);
+    const admin = isAdminWithAnyPermission(actor, 'scheduling.view', 'scheduling.manage');
     const rows = (
       await this.db.query<
         Lesson & {

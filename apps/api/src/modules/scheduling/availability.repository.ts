@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import type { SqlClient } from '../../shared/database/database';
 import type { Actor } from '../../shared/authorization/actor';
-import { isAdmin } from '../../shared/authorization/actor';
+import { isAdminWithAnyPermission, isAdminWithPermission } from '../../shared/authorization/actor';
 import { AppError, required } from '../../shared/errors/app-error';
 import { appendAudit } from '../audit/audit.public';
 
@@ -73,8 +73,16 @@ export class AvailabilityRepository {
     await appendAudit(tx, actor, 'availability.created', 'availability', row.id);
     return row;
   }
-  assertOwner(actor: Actor, row: Pick<Availability, 'teacher_id'>): void {
-    if (!isAdmin(actor) && !(actor.roles.includes('teacher') && actor.id === row.teacher_id))
+  assertOwner(
+    actor: Actor,
+    row: Pick<Availability, 'teacher_id'>,
+    mode: 'read' | 'manage' = 'manage',
+  ): void {
+    const allowedAdmin =
+      mode === 'read'
+        ? isAdminWithAnyPermission(actor, 'scheduling.view', 'scheduling.manage')
+        : isAdminWithPermission(actor, 'scheduling.manage');
+    if (!allowedAdmin && !(actor.roles.includes('teacher') && actor.id === row.teacher_id))
       throw new AppError(404, 'NOT_FOUND');
   }
   async patch(tx: SqlClient, actor: Actor, row: Availability, start: Date, end: Date) {

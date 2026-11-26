@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import type { Actor, Role } from '../../shared/authorization/actor';
-import { requireRole } from '../../shared/authorization/actor';
+import { requireAnyPermission, requirePermission } from '../../shared/authorization/actor';
 import { Database } from '../../shared/database/database';
 import { Pagination } from '../../shared/database/pagination';
 import { AppError, checkVersion, required } from '../../shared/errors/app-error';
@@ -111,7 +111,7 @@ export class AdmissionsService {
   }
 
   async list(actor: Actor, query: AdmissionQuery) {
-    requireRole(actor, 'admin');
+    requireAnyPermission(actor, 'admissions.view', 'admissions.manage');
     const scope = `admissions:${query.kind ?? ''}:${query.status ?? ''}:${query.q ?? ''}`;
     const cursor = this.pagination.read(query.cursor, scope);
     const pattern = query.q ? `%${query.q.replace(/[\\%_]/g, '\\$&')}%` : null;
@@ -135,7 +135,7 @@ export class AdmissionsService {
   }
 
   async decide(actor: Actor, admissionId: string, input: DecisionInput) {
-    requireRole(actor, 'admin');
+    requirePermission(actor, 'admissions.manage');
     const precheck = required(
       (
         await this.db.query<{ status: Admission['status']; version: number }>(

@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Actor } from '../../shared/authorization/actor';
-import { requireRole } from '../../shared/authorization/actor';
+import { requirePermission } from '../../shared/authorization/actor';
 import { Database } from '../../shared/database/database';
 import { Clock } from '../../shared/clock/clock';
 import { AppError } from '../../shared/errors/app-error';
@@ -14,13 +14,15 @@ export class DashboardService {
     @Inject(Clock) private readonly clock: Clock,
   ) {}
   async overview(actor: Actor, input: DashboardQuery) {
-    requireRole(actor, 'admin');
+    requirePermission(actor, 'dashboard.view');
     return this.db.transaction(async (tx) => {
       // Hold permission rows through the read. A blocked account or removed role
       // observed after the session guard must not expose a center-wide report.
       const permission = await tx.query(
         `SELECT u.id FROM users u JOIN user_roles r ON r.user_id=u.id
-        WHERE u.id=$1 AND u.status='active' AND NOT u.must_change_password AND r.role='admin' FOR SHARE OF u,r`,
+        WHERE u.id=$1 AND u.status='active' AND NOT u.must_change_password AND r.role='admin'
+          AND EXISTS(SELECT 1 FROM user_admin_roles uar JOIN admin_role_permissions arp ON arp.role_id=uar.role_id WHERE uar.user_id=u.id AND arp.permission='dashboard.view')
+        FOR SHARE OF u, r`,
         [actor.id],
       );
       if (!permission.rows.length) throw new AppError(403, 'FORBIDDEN');
