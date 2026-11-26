@@ -1,0 +1,294 @@
+export type AdminNavGroupId = 'overview' | 'finance' | 'academics' | 'operations' | 'system';
+
+export type AdminNavItem = {
+  id: string;
+  to: string;
+  label: string;
+  shortLabel: string;
+  group: AdminNavGroupId;
+  exact?: boolean;
+  matchPrefixes?: string[];
+  keywords: string[];
+};
+
+export type AdminNavGroup = {
+  id: AdminNavGroupId;
+  label: string;
+  items: AdminNavItem[];
+};
+
+export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
+  {
+    id: 'overview',
+    label: 'Tổng quan',
+    items: [
+      {
+        id: 'dashboard',
+        to: '/admin',
+        label: 'Tổng quan',
+        shortLabel: 'Tổng quan',
+        group: 'overview',
+        exact: true,
+        keywords: ['dashboard', 'tong quan', 'kpi', 'doanh thu', 'chi so'],
+      },
+    ],
+  },
+  {
+    id: 'finance',
+    label: 'Tài chính',
+    items: [
+      {
+        id: 'payments',
+        to: '/admin/thanh-toan',
+        label: 'Thanh toán',
+        shortLabel: 'Thanh toán',
+        group: 'finance',
+        matchPrefixes: ['/admin/thanh-toan'],
+        keywords: ['thanh toan', 'vietqr', 'hoan tien', 'doi soat', 'so buoi', 'bien lai'],
+      },
+    ],
+  },
+  {
+    id: 'academics',
+    label: 'Học vụ',
+    items: [
+      {
+        id: 'enrollments',
+        to: '/admin/ho-so',
+        label: 'Hồ sơ học',
+        shortLabel: 'Hồ sơ',
+        group: 'academics',
+        matchPrefixes: ['/admin/ho-so', '/admin/ho-so-moi', '/admin/tien-bo', '/admin/lich-su'],
+        keywords: ['ho so', 'ghi danh', 'hoc vien', 'lo trinh', 'mentor'],
+      },
+      {
+        id: 'admissions',
+        to: '/admin/dang-ky',
+        label: 'Hồ sơ đăng ký',
+        shortLabel: 'Đăng ký',
+        group: 'academics',
+        matchPrefixes: ['/admin/dang-ky'],
+        keywords: ['tuyen sinh', 'dang ky', 'nhap hoc', 'tu van', 'duyet'],
+      },
+      {
+        id: 'courses',
+        to: '/admin/khoa-hoc',
+        label: 'Khóa học',
+        shortLabel: 'Khóa học',
+        group: 'academics',
+        matchPrefixes: ['/admin/khoa-hoc'],
+        keywords: ['khoa hoc', 'hoc phi', 'goi hoc', 'catalog'],
+      },
+      {
+        id: 'academics-detail',
+        to: '/admin/lo-trinh',
+        label: 'Lộ trình & bài tập',
+        shortLabel: 'Học vụ',
+        group: 'academics',
+        matchPrefixes: [
+          '/admin/lo-trinh',
+          '/admin/danh-gia',
+          '/admin/bai-tap',
+          '/admin/thang-danh-gia',
+        ],
+        keywords: ['lo trinh', 'bai tap', 'thang danh gia', 'rubric', 'hoc vu'],
+      },
+    ],
+  },
+  {
+    id: 'operations',
+    label: 'Vận hành',
+    items: [
+      {
+        id: 'schedule',
+        to: '/admin/lich-hoc',
+        label: 'Lịch học',
+        shortLabel: 'Lịch học',
+        group: 'operations',
+        matchPrefixes: ['/admin/lich-hoc', '/admin/buoi-hoc'],
+        keywords: ['lich hoc', 'buoi hoc', 'diem danh', 'phong hoc'],
+      },
+      {
+        id: 'availability',
+        to: '/admin/gio-ranh',
+        label: 'Giờ rảnh GV',
+        shortLabel: 'Giờ rảnh',
+        group: 'operations',
+        matchPrefixes: ['/admin/gio-ranh'],
+        keywords: ['gio ranh', 'lich trong', 'giao vien', 'slot', 'ca day'],
+      },
+      {
+        id: 'quality',
+        to: '/admin/chat-luong',
+        label: 'Chất lượng dạy',
+        shortLabel: 'Chất lượng',
+        group: 'operations',
+        matchPrefixes: ['/admin/chat-luong', '/admin/hoc-vu/giao-vien'],
+        keywords: ['chat luong', 'nhan xet', 'giao vien', 'ky danh gia'],
+      },
+    ],
+  },
+  {
+    id: 'system',
+    label: 'Hệ thống',
+    items: [
+      {
+        id: 'accounts',
+        to: '/admin/tai-khoan',
+        label: 'Tài khoản',
+        shortLabel: 'Tài khoản',
+        group: 'system',
+        matchPrefixes: ['/admin/tai-khoan'],
+        keywords: ['tai khoan', 'nguoi dung', 'mat khau', 'phan quyen'],
+      },
+      {
+        id: 'ai-jobs',
+        to: '/admin/tac-vu-ai',
+        label: 'Tác vụ AI',
+        shortLabel: 'Tác vụ AI',
+        group: 'system',
+        matchPrefixes: ['/admin/tac-vu-ai'],
+        keywords: ['ai', 'tac vu ai', 'hang doi', 'cham diem'],
+      },
+      {
+        id: 'audit',
+        to: '/admin/kiem-toan',
+        label: 'Nhật ký kiểm toán',
+        shortLabel: 'Kiểm toán',
+        group: 'system',
+        matchPrefixes: ['/admin/kiem-toan'],
+        keywords: ['kiem toan', 'audit', 'nhat ky', 'log', 'lich su'],
+      },
+    ],
+  },
+];
+
+export const ADMIN_NAV_ITEMS: AdminNavItem[] = ADMIN_NAV_GROUPS.flatMap((group) => group.items);
+
+export const ADMIN_MOBILE_DOCK_IDS = [
+  'dashboard',
+  'enrollments',
+  'courses',
+  'payments',
+  'admissions',
+] as const;
+
+export const ADMIN_MOBILE_DOCK: AdminNavItem[] = ADMIN_MOBILE_DOCK_IDS.map((id) => {
+  const found = ADMIN_NAV_ITEMS.find((item) => item.id === id);
+  if (!found) {
+    throw new Error(`Missing mobile dock nav item: ${id}`);
+  }
+  return found;
+});
+
+/** Match the active admin nav item using exact or prefix rules. */
+export function isNavItemActive(item: AdminNavItem, pathname: string, search = ''): boolean {
+  const normalized = pathname.replace(/\/+$/, '') || '/';
+  const legacyFile = normalized === '/admin' && new URLSearchParams(search).has('ho-so');
+  if (item.id === 'dashboard') {
+    return normalized === '/admin' && !legacyFile;
+  }
+  if (item.id === 'enrollments' && legacyFile) {
+    return true;
+  }
+  if (item.exact) {
+    return normalized === item.to;
+  }
+  if (normalized === item.to) {
+    return true;
+  }
+  if (
+    item.matchPrefixes?.some(
+      (prefix) => normalized === prefix || normalized.startsWith(`${prefix}/`),
+    )
+  ) {
+    return true;
+  }
+  return false;
+}
+
+export type AdminBreadcrumbInfo = {
+  groupLabel: string;
+  pageLabel: string;
+  groupHref: string;
+};
+
+/** Resolve breadcrumb labels for any admin or shared utility route. */
+export function resolveAdminBreadcrumb(pathname: string, search = ''): AdminBreadcrumbInfo {
+  const normalized = pathname.replace(/\/+$/, '') || '/';
+  if (normalized === '/admin' && new URLSearchParams(search).has('ho-so')) {
+    return { groupLabel: 'Học vụ', pageLabel: 'Hồ sơ học', groupHref: '/admin/ho-so' };
+  }
+  if (normalized === '/admin/thong-bao' || normalized === '/thong-bao') {
+    return { groupLabel: 'Tài khoản', pageLabel: 'Thông báo', groupHref: '/admin' };
+  }
+  if (normalized === '/ho-so-nhan-vien') {
+    return { groupLabel: 'Tài khoản', pageLabel: 'Hồ sơ nhân sự', groupHref: '/admin' };
+  }
+  if (normalized === '/admin/thanh-toan/doi-soat') {
+    return {
+      groupLabel: 'Tài chính',
+      pageLabel: 'Đối soát chuyển khoản',
+      groupHref: '/admin/thanh-toan',
+    };
+  }
+  if (normalized === '/admin/thanh-toan/cho-xu-ly') {
+    return {
+      groupLabel: 'Tài chính',
+      pageLabel: 'Hàng đợi thanh toán',
+      groupHref: '/admin/thanh-toan',
+    };
+  }
+  if (normalized === '/admin/ho-so-moi') {
+    return { groupLabel: 'Học vụ', pageLabel: 'Tạo hồ sơ học', groupHref: '/admin/ho-so' };
+  }
+  if (normalized === '/admin/tien-bo') {
+    return { groupLabel: 'Học vụ', pageLabel: 'Tiến bộ học tập', groupHref: '/admin/ho-so' };
+  }
+  if (normalized === '/admin/lich-su') {
+    return { groupLabel: 'Học vụ', pageLabel: 'Nhật ký thay đổi', groupHref: '/admin/ho-so' };
+  }
+  if (normalized === '/admin/danh-gia') {
+    return { groupLabel: 'Học vụ', pageLabel: 'Đánh giá', groupHref: '/admin/lo-trinh' };
+  }
+  if (normalized === '/admin/bai-tap' || normalized.startsWith('/admin/bai-tap/')) {
+    return { groupLabel: 'Học vụ', pageLabel: 'Bài tập', groupHref: '/admin/lo-trinh' };
+  }
+  if (normalized === '/admin/thang-danh-gia') {
+    return { groupLabel: 'Học vụ', pageLabel: 'Thang đánh giá', groupHref: '/admin/lo-trinh' };
+  }
+  if (normalized.startsWith('/admin/buoi-hoc/')) {
+    return { groupLabel: 'Vận hành', pageLabel: 'Chi tiết buổi học', groupHref: '/admin/lich-hoc' };
+  }
+  if (normalized === '/admin/lich-hoc/dat') {
+    return { groupLabel: 'Vận hành', pageLabel: 'Đặt lịch học', groupHref: '/admin/lich-hoc' };
+  }
+  if (normalized.startsWith('/admin/hoc-vu/giao-vien/')) {
+    return {
+      groupLabel: 'Vận hành',
+      pageLabel: 'Hiệu suất giáo viên',
+      groupHref: '/admin/chat-luong',
+    };
+  }
+  if (normalized.startsWith('/admin/tac-vu-ai/')) {
+    return {
+      groupLabel: 'Hệ thống',
+      pageLabel: 'Chi tiết tác vụ AI',
+      groupHref: '/admin/tac-vu-ai',
+    };
+  }
+
+  for (const group of ADMIN_NAV_GROUPS) {
+    for (const item of group.items) {
+      if (isNavItemActive(item, normalized, search)) {
+        return {
+          groupLabel: group.label,
+          pageLabel: item.label,
+          groupHref: item.to,
+        };
+      }
+    }
+  }
+
+  return { groupLabel: 'Tổng quan', pageLabel: 'Quản trị', groupHref: '/admin' };
+}

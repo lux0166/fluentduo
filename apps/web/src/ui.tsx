@@ -38,6 +38,7 @@ import { dateKey, fullDay, shortDay, shiftDay, timeRange } from './dates';
 import { isKeyboardInteraction, isMotionReduced, subscribeMotion } from './motion';
 import { MotionSettings } from './motion-settings';
 import { TeacherShell } from './teacher-shell';
+import { AdminShell } from './admin/admin-shell';
 
 export const navigation = {
   student: [
@@ -174,7 +175,7 @@ export function Shell({
   account: ReactNode;
   children: ReactNode;
 }) {
-  const { pathname, search } = useLocation();
+  const { pathname } = useLocation();
   if (role === 'teacher') {
     return (
       <TeacherShell userId={userId ?? ''} name={name} unreadCount={unreadCount} account={account}>
@@ -182,8 +183,16 @@ export function Shell({
       </TeacherShell>
     );
   }
-  const legacyFile =
-    role === 'admin' && pathname === '/admin' && new URLSearchParams(search).has('ho-so');
+  if (role === 'admin') {
+    return (
+      <AdminShell
+        unreadCount={unreadCount}
+        accountMenu={<AccountMenu name={name} role="admin" account={account} />}
+      >
+        {children}
+      </AdminShell>
+    );
+  }
   return (
     <>
       <a className="skip-link" href="#main">
@@ -196,32 +205,14 @@ export function Shell({
         <nav className="nav-dock" data-role={role} aria-label="Điều hướng chính">
           {navigation[role].map(([to, title, Icon]) => {
             const grouped =
-              (to === '/student/lo-trinh' &&
-                ['/student/tien-bo', '/student/lich-su-hoc'].includes(pathname)) ||
-              (to === '/admin/ho-so' &&
-                ([
-                  '/admin/tien-bo',
-                  '/admin/lich-su',
-                  '/admin/ho-so-moi',
-                  '/admin/danh-gia',
-                  '/admin/lo-trinh',
-                  '/admin/bai-tap',
-                  '/admin/thang-danh-gia',
-                ].includes(pathname) ||
-                  pathname.startsWith('/admin/bai-tap/') ||
-                  (pathname === '/admin' && new URLSearchParams(search).has('ho-so'))));
+              to === '/student/lo-trinh' &&
+              ['/student/tien-bo', '/student/lich-su-hoc'].includes(pathname);
             const content = (
               <>
                 <Icon size={19} stroke={1.75} aria-hidden="true" />
                 <span>{title}</span>
               </>
             );
-            if (to === '/admin' && legacyFile)
-              return (
-                <Link key={to} to={to}>
-                  {content}
-                </Link>
-              );
             return grouped ? (
               <Link key={to} to={to} aria-current="page">
                 {content}

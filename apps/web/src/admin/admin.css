@@ -162,6 +162,108 @@ html[data-admin-theme='dark'] {
   [data-admin-portal] .tabular-nums {
     font-variant-numeric: tabular-nums;
   }
+
+  /* Bridge shared account menu, notification link & notifications page tokens inside admin */
+  html[data-admin-theme='dark'] .admin-workspace {
+    --fd-color-surface: #15171c;
+    --fd-color-surface-subtle: #1e2028;
+    --fd-color-ink: #f3f4f6;
+    --fd-color-muted: #9ca3af;
+    --fd-color-line: #262934;
+    --fd-color-focus: #60a5fa;
+  }
+
+  .admin-workspace .skip-link {
+    position: absolute;
+    left: -9999px;
+    top: 8px;
+    z-index: 100;
+    padding: 8px 14px;
+    border-radius: var(--radius-md);
+    background: var(--primary);
+    color: var(--primary-foreground);
+    font-size: 0.875rem;
+    font-weight: 600;
+    text-decoration: none;
+  }
+
+  .admin-workspace .skip-link:focus {
+    left: 12px;
+  }
+
+  .admin-workspace .notification-link {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 44px;
+    min-width: 44px;
+    padding: 0 10px;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border);
+    background: var(--card);
+    color: var(--foreground);
+    font-size: 0.8125rem;
+    font-weight: 600;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+
+  .admin-workspace .notification-link:hover {
+    background: var(--accent);
+  }
+
+  .admin-workspace .notification-link[aria-current='page'] {
+    background: var(--primary);
+    color: var(--primary-foreground);
+    border-color: var(--primary);
+  }
+
+  .admin-workspace .account summary {
+    min-height: 44px;
+    padding: 4px 10px 4px 4px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--card);
+    color: var(--foreground);
+    cursor: pointer;
+  }
+
+  .admin-workspace .account summary:hover {
+    background: var(--accent);
+  }
+
+  .admin-workspace .account-avatar {
+    width: 34px;
+    height: 34px;
+    background: var(--secondary);
+    color: var(--foreground);
+  }
+
+  .admin-workspace .account-meta strong {
+    color: var(--foreground);
+    max-width: 145px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .admin-workspace .account-meta > span {
+    color: var(--muted-foreground);
+  }
+
+  @media (max-width: 639px) {
+    .admin-workspace .account-meta {
+      display: none;
+    }
+  }
+
+  .admin-workspace .account-menu {
+    z-index: 60;
+    background: var(--popover);
+    color: var(--popover-foreground);
+    border-color: var(--border);
+  }
 }
 
 /* Ensure zero running animation when reduced motion or keyboard dialog trigger is active */

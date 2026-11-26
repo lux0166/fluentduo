@@ -230,26 +230,29 @@ for (const width of [1440, 1281, 1250, 1200, 1151, 1024, 1001, 801, 768, 390, 32
         () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
       ),
     ).toBe(true);
-    if (width > 800) {
-      const header = page.locator('.shell-header');
-      const frame = await header.boundingBox();
-      const brand = await header.locator('.brand-logo').boundingBox();
-      const nav = await header.locator('.nav-dock').boundingBox();
-      if (!frame || !brand || !nav) throw new Error('Admin header must be visible');
-      expect(brand.x + brand.width).toBeLessThanOrEqual(nav.x);
-      for (const control of await header
+    if (width >= 768) {
+      const sidebar = page.locator('[data-admin-sidebar]');
+      const topbar = page.locator('[data-admin-topbar]');
+      const main = page.locator('#main');
+      const sidebarBox = await sidebar.boundingBox();
+      const topbarBox = await topbar.boundingBox();
+      const mainBox = await main.boundingBox();
+      if (!sidebarBox || !topbarBox || !mainBox)
+        throw new Error('Admin sidebar and topbar must be visible');
+      expect(sidebarBox.x + sidebarBox.width).toBeLessThanOrEqual(mainBox.x + 1);
+      for (const control of await topbar
         .locator('.notification-link, .account summary, .account-avatar, .account-meta:visible')
         .all()) {
         const box = await control.boundingBox();
-        if (!box) throw new Error('Admin header control must be visible');
-        expect(box.x).toBeGreaterThanOrEqual(nav.x + nav.width);
-        expect(box.x + box.width).toBeLessThanOrEqual(frame.x + frame.width);
+        if (!box) throw new Error('Admin topbar control must be visible');
+        expect(box.x + box.width).toBeLessThanOrEqual(topbarBox.x + topbarBox.width + 1);
       }
-    }
-    for (const link of await page.locator('.nav-dock a').all()) {
-      await expect(link).toBeInViewport();
-      const box = await link.boundingBox();
-      expect(box && box.width >= 44 && box.height >= 44).toBe(true);
+    } else {
+      for (const link of await page.locator('.nav-dock a').all()) {
+        await expect(link).toBeInViewport();
+        const box = await link.boundingBox();
+        expect(box && box.width >= 44 && box.height >= 44).toBe(true);
+      }
     }
     const folder = resolve(import.meta.dirname, '../../../.data/admin-dashboard-visual');
     await mkdir(folder, { recursive: true });

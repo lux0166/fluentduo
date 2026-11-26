@@ -1,0 +1,73 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import {
+  ADMIN_MOBILE_DOCK,
+  ADMIN_NAV_GROUPS,
+  ADMIN_NAV_ITEMS,
+  isNavItemActive,
+  resolveAdminBreadcrumb,
+} from '../src/admin/admin-nav';
+
+test('admin navigation defines all 5 domain groups and 12 core routes without duplicates', () => {
+  assert.equal(ADMIN_NAV_GROUPS.length, 5);
+  assert.equal(ADMIN_NAV_ITEMS.length, 12);
+  const paths = ADMIN_NAV_ITEMS.map((item) => item.to);
+  assert.equal(new Set(paths).size, paths.length);
+  assert.equal(ADMIN_MOBILE_DOCK.length, 5);
+});
+
+test('isNavItemActive uses exact matching for /admin and supports /admin?ho-so= compat', () => {
+  const dashboard = ADMIN_NAV_ITEMS.find((item) => item.id === 'dashboard');
+  const enrollments = ADMIN_NAV_ITEMS.find((item) => item.id === 'enrollments');
+  const schedule = ADMIN_NAV_ITEMS.find((item) => item.id === 'schedule');
+  const quality = ADMIN_NAV_ITEMS.find((item) => item.id === 'quality');
+  assert.ok(dashboard && enrollments && schedule && quality);
+
+  assert.equal(isNavItemActive(dashboard, '/admin'), true);
+  assert.equal(isNavItemActive(dashboard, '/admin/'), true);
+  assert.equal(isNavItemActive(dashboard, '/admin', '?ho-so=123'), false);
+  assert.equal(isNavItemActive(enrollments, '/admin', '?ho-so=123'), true);
+  assert.equal(isNavItemActive(dashboard, '/admin/thanh-toan'), false);
+
+  assert.equal(isNavItemActive(schedule, '/admin/lich-hoc'), true);
+  assert.equal(isNavItemActive(schedule, '/admin/buoi-hoc/lesson-123'), true);
+  assert.equal(isNavItemActive(quality, '/admin/hoc-vu/giao-vien/teacher-1'), true);
+});
+
+test('resolveAdminBreadcrumb resolves grouped labels and sub-page breadcrumbs', () => {
+  assert.deepEqual(resolveAdminBreadcrumb('/admin'), {
+    groupLabel: 'Tổng quan',
+    pageLabel: 'Tổng quan',
+    groupHref: '/admin',
+  });
+  assert.deepEqual(resolveAdminBreadcrumb('/admin', '?ho-so=123'), {
+    groupLabel: 'Học vụ',
+    pageLabel: 'Hồ sơ học',
+    groupHref: '/admin/ho-so',
+  });
+  assert.deepEqual(resolveAdminBreadcrumb('/admin/dang-ky'), {
+    groupLabel: 'Học vụ',
+    pageLabel: 'Hồ sơ đăng ký',
+    groupHref: '/admin/dang-ky',
+  });
+  assert.deepEqual(resolveAdminBreadcrumb('/admin/gio-ranh'), {
+    groupLabel: 'Vận hành',
+    pageLabel: 'Giờ rảnh GV',
+    groupHref: '/admin/gio-ranh',
+  });
+  assert.deepEqual(resolveAdminBreadcrumb('/admin/buoi-hoc/abc'), {
+    groupLabel: 'Vận hành',
+    pageLabel: 'Chi tiết buổi học',
+    groupHref: '/admin/lich-hoc',
+  });
+  assert.deepEqual(resolveAdminBreadcrumb('/admin/thanh-toan'), {
+    groupLabel: 'Tài chính',
+    pageLabel: 'Thanh toán',
+    groupHref: '/admin/thanh-toan',
+  });
+  assert.deepEqual(resolveAdminBreadcrumb('/admin/thong-bao'), {
+    groupLabel: 'Tài khoản',
+    pageLabel: 'Thông báo',
+    groupHref: '/admin',
+  });
+});

@@ -12,10 +12,7 @@ function readInitialTheme(): AdminTheme {
     const stored = localStorage.getItem(storageKey);
     if (stored === 'dark' || stored === 'light') return stored;
   } catch {
-    // Fallback to system preference / light when storage is unavailable.
-  }
-  if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
-    return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    // Fallback to light when storage is unavailable.
   }
   return 'light';
 }
