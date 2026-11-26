@@ -35,18 +35,24 @@ test('dashboard rejects impossible, reversed, non-date, oversized and unexpected
 });
 
 test('previousDashboardWindow computes equal-length immediately preceding VN range', () => {
-  assert.deepEqual(previousDashboardWindow(parse(dashboardQuery, { from: '2026-10-01', to: '2026-10-07' })), {
-    from: '2026-09-24',
-    to: '2026-09-30',
-    from_instant: '2026-09-23T17:00:00.000Z',
-    to_exclusive: '2026-09-30T17:00:00.000Z',
-  });
-  assert.deepEqual(previousDashboardWindow(parse(dashboardQuery, { from: '2026-10-24', to: '2026-10-24' })), {
-    from: '2026-10-23',
-    to: '2026-10-23',
-    from_instant: '2026-10-22T17:00:00.000Z',
-    to_exclusive: '2026-10-23T17:00:00.000Z',
-  });
+  assert.deepEqual(
+    previousDashboardWindow(parse(dashboardQuery, { from: '2026-10-01', to: '2026-10-07' })),
+    {
+      from: '2026-09-24',
+      to: '2026-09-30',
+      from_instant: '2026-09-23T17:00:00.000Z',
+      to_exclusive: '2026-09-30T17:00:00.000Z',
+    },
+  );
+  assert.deepEqual(
+    previousDashboardWindow(parse(dashboardQuery, { from: '2026-10-24', to: '2026-10-24' })),
+    {
+      from: '2026-10-23',
+      to: '2026-10-23',
+      from_instant: '2026-10-22T17:00:00.000Z',
+      to_exclusive: '2026-10-23T17:00:00.000Z',
+    },
+  );
 });
 
 test('dashboardOutput validates previous_period, lessons_summary and series', () => {
@@ -84,7 +90,12 @@ test('dashboardOutput validates previous_period, lessons_summary and series', ()
     pending_payments: { count: 0, items: [] },
     admissions: { pending: 0, needs_information: 0 },
     overdue_lessons: { count: 0, items: [] },
-    low_credits: { count: 0, items: [{ enrollment_id: id, student_name: 'An', course_title: 'C', available: 1, reserved: 0 }] },
+    low_credits: {
+      count: 0,
+      items: [
+        { enrollment_id: id, student_name: 'An', course_title: 'C', available: 1, reserved: 0 },
+      ],
+    },
   });
   assert.equal(parsed.series.length, 1);
 });
