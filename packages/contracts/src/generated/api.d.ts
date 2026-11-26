@@ -1409,6 +1409,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/teacher/roster": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Zero-N+1 mentored enrollment radar with credit units, lesson cadence, overdue/pending assignments, due reassessments, and active-only risk flags. */
+        get: operations["TeacherWorkspaceController_roster"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/teacher/teaching-summary": {
         parameters: {
             query?: never;
@@ -10003,6 +10020,83 @@ export interface operations {
                                 created_at: string;
                             }[];
                         };
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    TeacherWorkspaceController_roster: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: date-time */
+                        as_of: string;
+                        counts: {
+                            total: number;
+                            active: number;
+                            at_risk: number;
+                            low_credits: number;
+                            unbooked_over_7d: number;
+                            overdue_assignments: number;
+                            due_reassessments: number;
+                            awaiting_onboarding: number;
+                            closed: number;
+                        };
+                        items: {
+                            /** Format: uuid */
+                            enrollment_id: string;
+                            /** Format: uuid */
+                            student_id: string;
+                            student_name: string;
+                            /** Format: uuid */
+                            mentor_id: string;
+                            /** Format: uuid */
+                            course_id: string;
+                            course_title: string;
+                            package_units: number;
+                            /** @enum {string} */
+                            onboarding_policy: "flexible" | "diagnostic_required";
+                            /** @enum {string} */
+                            onboarding_status: "not_applicable" | "awaiting_diagnostic" | "awaiting_plan" | "ready";
+                            /** @enum {string} */
+                            status: "active" | "paused" | "closed";
+                            version: number;
+                            available_lesson_units: number;
+                            booked_lesson_units: number;
+                            completed_lessons_count: number;
+                            /** Format: date-time */
+                            last_completed_lesson_at: string | null;
+                            /** Format: date-time */
+                            next_scheduled_lesson_at: string | null;
+                            days_since_last_lesson: number | null;
+                            overdue_assignments_count: number;
+                            pending_grading_count: number;
+                            reassessment_due: boolean;
+                            risk_flags: ("low_credits" | "unbooked_over_7d" | "overdue_assignments" | "reassessment_due")[];
+                            /** Format: date-time */
+                            created_at: string;
+                        }[];
                     };
                 };
             };

@@ -4,7 +4,11 @@ import { ApiOutput, ApiQueryInput, parse } from '../../../bootstrap/input';
 import { actorFrom } from '../../../shared/authorization/actor';
 import type { AuthRequest } from '../../../shared/authorization/actor';
 import { TeacherDashboardService } from '../application/teacher-dashboard.service';
-import { teachingSummaryOutput, teachingSummaryQuery } from './teacher-dashboard.contract';
+import {
+  teacherRosterOutput,
+  teachingSummaryOutput,
+  teachingSummaryQuery,
+} from './teacher-dashboard.contract';
 
 @ApiCookieAuth()
 @ApiTags('Teacher workspace')
@@ -13,6 +17,16 @@ export class TeacherWorkspaceController {
   constructor(
     @Inject(TeacherDashboardService) private readonly dashboard: TeacherDashboardService,
   ) {}
+
+  @Get('roster')
+  @ApiOperation({
+    description:
+      'Zero-N+1 mentored enrollment radar with credit units, lesson cadence, overdue/pending assignments, due reassessments, and active-only risk flags.',
+  })
+  @ApiOutput(teacherRosterOutput)
+  roster(@Req() req: AuthRequest) {
+    return this.dashboard.roster(actorFrom(req));
+  }
 
   @Get('teaching-summary')
   @ApiOperation({

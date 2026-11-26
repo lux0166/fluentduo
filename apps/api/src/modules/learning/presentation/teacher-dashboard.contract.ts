@@ -1,6 +1,10 @@
 import { z } from 'zod';
 import { id, instant } from '../../../bootstrap/input';
-import { LESSON_KINDS, ONBOARDING_STATUSES } from '../../academics/onboarding.policy';
+import {
+  LESSON_KINDS,
+  ONBOARDING_POLICIES,
+  ONBOARDING_STATUSES,
+} from '../../academics/onboarding.policy';
 import { AI_JOB_STATUSES, AI_TASK_KINDS } from '../../ai/ai.dto';
 import { SKILLS } from '../learning.public';
 
@@ -154,5 +158,64 @@ export const teachingSummaryOutput = z
   })
   .strict();
 
+export const ROSTER_RISK_FLAGS = [
+  'low_credits',
+  'unbooked_over_7d',
+  'overdue_assignments',
+  'reassessment_due',
+] as const;
+
+export const rosterRiskFlag = z.enum(ROSTER_RISK_FLAGS);
+
+export const teacherRosterItem = z
+  .object({
+    enrollment_id: id,
+    student_id: id,
+    student_name: z.string(),
+    mentor_id: id,
+    course_id: id,
+    course_title: z.string(),
+    package_units: z.number().int().positive(),
+    onboarding_policy: z.enum(ONBOARDING_POLICIES),
+    onboarding_status: z.enum(ONBOARDING_STATUSES),
+    status: z.enum(['active', 'paused', 'closed']),
+    version: z.number().int().positive(),
+    available_lesson_units: z.number().int(),
+    booked_lesson_units: count,
+    completed_lessons_count: count,
+    last_completed_lesson_at: instant.nullable(),
+    next_scheduled_lesson_at: instant.nullable(),
+    days_since_last_lesson: count.nullable(),
+    overdue_assignments_count: count,
+    pending_grading_count: count,
+    reassessment_due: z.boolean(),
+    risk_flags: z.array(rosterRiskFlag),
+    created_at: instant,
+  })
+  .strict();
+
+export const teacherRosterOutput = z
+  .object({
+    as_of: instant,
+    counts: z
+      .object({
+        total: count,
+        active: count,
+        at_risk: count,
+        low_credits: count,
+        unbooked_over_7d: count,
+        overdue_assignments: count,
+        due_reassessments: count,
+        awaiting_onboarding: count,
+        closed: count,
+      })
+      .strict(),
+    items: z.array(teacherRosterItem),
+  })
+  .strict();
+
 export type TeacherDashboard = z.infer<typeof teacherDashboardOutput>;
 export type TeachingSummary = z.infer<typeof teachingSummaryOutput>;
+export type RosterRiskFlag = z.infer<typeof rosterRiskFlag>;
+export type TeacherRosterItem = z.infer<typeof teacherRosterItem>;
+export type TeacherRoster = z.infer<typeof teacherRosterOutput>;

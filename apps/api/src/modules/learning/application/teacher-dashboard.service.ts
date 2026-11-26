@@ -3,18 +3,52 @@ import type { Actor } from '../../../shared/authorization/actor';
 import { requireRole } from '../../../shared/authorization/actor';
 import { Clock } from '../../../shared/clock/clock';
 import { Database } from '../../../shared/database/database';
+import type { SqlClient } from '../../../shared/database/database';
 import { AppError } from '../../../shared/errors/app-error';
 import { ONBOARDING_STATUS_SQL } from '../../academics/academics.public';
+import type { OnboardingPolicy, OnboardingStatus } from '../../academics/onboarding.policy';
 import {
   teacherDashboardOutput,
   teacherDashboardWindow,
+  teacherRosterOutput,
   teachingSummaryOutput,
   vietnamMonthWindow,
 } from '../presentation/teacher-dashboard.contract';
-import type { TeacherDashboard, TeachingSummary } from '../presentation/teacher-dashboard.contract';
+import type {
+  RosterRiskFlag,
+  TeacherDashboard,
+  TeacherRoster,
+  TeacherRosterItem,
+  TeachingSummary,
+} from '../presentation/teacher-dashboard.contract';
+
+const DAY_MS = 86_400_000;
 
 const TS = (column: string, alias: string) =>
   `to_char(${column} AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS ${alias}`;
+
+interface RosterQueryRow {
+  enrollment_id: string;
+  student_id: string;
+  student_name: string;
+  mentor_id: string;
+  course_id: string;
+  course_title: string;
+  package_units: number;
+  onboarding_policy: OnboardingPolicy;
+  onboarding_status: OnboardingStatus;
+  status: 'active' | 'paused' | 'closed';
+  version: number;
+  available_lesson_units: number;
+  booked_lesson_units: number;
+  completed_lessons_count: number;
+  last_completed_lesson_at: string | null;
+  next_scheduled_lesson_at: string | null;
+  overdue_assignments_count: number;
+  pending_grading_count: number;
+  reassessment_due: boolean;
+  created_at: string;
+}
 
 @Injectable()
 export class TeacherDashboardService {
@@ -27,12 +61,7 @@ export class TeacherDashboardService {
     requireRole(actor, 'teacher');
     return this.db.transaction(async (tx) => {
       await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
-      const permission = await tx.query(
-        `SELECT u.id FROM users u JOIN user_roles r ON r.user_id=u.id
-         WHERE u.id=$1 AND u.status='active' AND NOT u.must_change_password AND r.role='teacher'`,
-        [actor.id],
-      );
-      if (!permission.rows.length) throw new AppError(403, 'FORBIDDEN');
+      await this.verifyActiveTeacher(tx, actor.id);
 
       const now = this.clock.now();
       const window = teacherDashboardWindow(now);
@@ -202,12 +231,7 @@ export class TeacherDashboardService {
     requireRole(actor, 'teacher');
     return this.db.transaction(async (tx) => {
       await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
-      const permission = await tx.query(
-        `SELECT u.id FROM users u JOIN user_roles r ON r.user_id=u.id
-         WHERE u.id=$1 AND u.status='active' AND NOT u.must_change_password AND r.role='teacher'`,
-        [actor.id],
-      );
-      if (!permission.rows.length) throw new AppError(403, 'FORBIDDEN');
+      await this.verifyActiveTeacher(tx, actor.id);
 
       const now = this.clock.now();
       const window = vietnamMonthWindow(input.month, now);
@@ -237,6 +261,195 @@ export class TeacherDashboardService {
         month: window.month,
         timezone: 'Asia/Ho_Chi_Minh',
         ...row,
+      });
+    });
+  }
+
+  private async verifyActiveTeacher(tx: SqlClient, teacherId: string): Promise<void> {
+    const permission = await tx.query(
+      `SELECT u.id FROM users u JOIN user_roles r ON r.user_id=u.id
+       WHERE u.id=$1 AND u.status='active' AND NOT u.must_change_password AND r.role='teacher'`,
+      [teacherId],
+    );
+    if (!permission.rows.length) throw new AppError(403, 'FORBIDDEN');
+  }
+
+  async roster(actor: Actor): Promise<TeacherRoster> {
+    requireRole(actor, 'teacher');
+    return this.db.transaction(async (tx) => {
+      await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+      await this.verifyActiveTeacher(tx, actor.id);
+
+      const now = this.clock.now();
+      const window = teacherDashboardWindow(now);
+      const nowMs = now.getTime();
+
+      const rows = (
+        await tx.query<RosterQueryRow>(
+          `
+          WITH mentored AS MATERIALIZED (
+            SELECT e.id AS enrollment_id, e.student_id, u.display_name AS student_name,
+                   e.mentor_id, e.course_id, e.course_title_snapshot AS course_title,
+                   e.package_units_snapshot AS package_units,
+                   e.onboarding_policy_snapshot AS onboarding_policy,
+                   (${ONBOARDING_STATUS_SQL}) AS onboarding_status,
+                   e.status, e.version, ${TS('e.created_at', 'created_at')}
+            FROM enrollments e
+            JOIN users u ON u.id=e.student_id
+            WHERE e.mentor_id=$1 AND e.student_id<>$1
+          ),
+          lesson_stats AS MATERIALIZED (
+            SELECT l.enrollment_id,
+                   COUNT(*) FILTER (WHERE l.status='completed')::int AS completed_lessons_count,
+                   to_char((MAX(l.starts_at) FILTER (WHERE l.status='completed')) AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS last_completed_lesson_at,
+                   to_char((MIN(l.starts_at) FILTER (WHERE l.status='scheduled' AND l.ends_at >= $2::timestamptz)) AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS next_scheduled_lesson_at
+            FROM lesson_details l
+            JOIN mentored m ON m.enrollment_id=l.enrollment_id
+            GROUP BY l.enrollment_id
+          ),
+          credit_stats AS MATERIALIZED (
+            SELECT cl.enrollment_id,
+                   COALESCE(SUM(cl.available_delta),0)::int AS available_lesson_units,
+                   COALESCE(SUM(CASE WHEN cl.lesson_id IS NOT NULL THEN cl.reserved_delta ELSE 0 END),0)::int AS booked_lesson_units
+            FROM credit_ledger_details cl
+            JOIN mentored m ON m.enrollment_id=cl.enrollment_id
+            GROUP BY cl.enrollment_id
+          ),
+          assignment_stats AS MATERIALIZED (
+            SELECT a.enrollment_id,
+                   COUNT(*) FILTER (
+                     WHERE (s.id IS NULL AND a.due_at < $2::timestamptz)
+                        OR (s.revision_request_id IS NOT NULL AND s.revision_due_at <= $2::timestamptz)
+                   )::int AS overdue_assignments_count,
+                   COUNT(*) FILTER (
+                     WHERE s.id IS NOT NULL AND s.reviewed_at IS NULL AND s.revision_request_id IS NULL
+                   )::int AS pending_grading_count
+            FROM assignment_details a
+            JOIN mentored m ON m.enrollment_id=a.enrollment_id
+            LEFT JOIN submission_details s ON s.assignment_id=a.id
+            GROUP BY a.enrollment_id
+          ),
+          due_reassessments AS MATERIALIZED (
+            SELECT DISTINCT c.enrollment_id
+            FROM reassessment_checkpoints c
+            JOIN mentored m ON m.enrollment_id=c.enrollment_id
+            LEFT JOIN lesson_stats ls ON ls.enrollment_id=c.enrollment_id
+            LEFT JOIN reassessment_checkpoint_outcomes o ON o.checkpoint_id=c.id
+            LEFT JOIN reassessment_checkpoint_cancellations x ON x.checkpoint_id=c.id
+            WHERE o.assessment_id IS NULL AND x.reason IS NULL
+              AND (
+                (c.trigger_kind='date' AND to_char(c.due_date,'YYYY-MM-DD') <= $3)
+                OR (c.trigger_kind='completed_lessons' AND COALESCE(ls.completed_lessons_count,0) - c.baseline_completed_count >= c.completed_lessons)
+              )
+          )
+          SELECT m.enrollment_id, m.student_id, m.student_name, m.mentor_id, m.course_id,
+                 m.course_title, m.package_units, m.onboarding_policy, m.onboarding_status,
+                 m.status, m.version, m.created_at,
+                 COALESCE(cs.available_lesson_units,0)::int AS available_lesson_units,
+                 COALESCE(cs.booked_lesson_units,0)::int AS booked_lesson_units,
+                 COALESCE(ls.completed_lessons_count,0)::int AS completed_lessons_count,
+                 ls.last_completed_lesson_at,
+                 ls.next_scheduled_lesson_at,
+                 COALESCE(ast.overdue_assignments_count,0)::int AS overdue_assignments_count,
+                 COALESCE(ast.pending_grading_count,0)::int AS pending_grading_count,
+                 (dr.enrollment_id IS NOT NULL) AS reassessment_due
+          FROM mentored m
+          LEFT JOIN lesson_stats ls ON ls.enrollment_id=m.enrollment_id
+          LEFT JOIN credit_stats cs ON cs.enrollment_id=m.enrollment_id
+          LEFT JOIN assignment_stats ast ON ast.enrollment_id=m.enrollment_id
+          LEFT JOIN due_reassessments dr ON dr.enrollment_id=m.enrollment_id`,
+          [actor.id, now, window.today],
+        )
+      ).rows;
+
+      const items: TeacherRosterItem[] = rows.map((row) => {
+        const lastCompletedMs = row.last_completed_lesson_at
+          ? Date.parse(row.last_completed_lesson_at)
+          : null;
+        const daysSinceLastLesson =
+          lastCompletedMs !== null
+            ? Math.max(0, Math.floor((nowMs - lastCompletedMs) / DAY_MS))
+            : null;
+        const referenceMs = lastCompletedMs ?? Date.parse(row.created_at);
+
+        const riskFlags: RosterRiskFlag[] = [];
+        if (row.status === 'active') {
+          if (row.available_lesson_units + row.booked_lesson_units <= 2) {
+            riskFlags.push('low_credits');
+          }
+          if (row.next_scheduled_lesson_at === null && nowMs - referenceMs > 7 * DAY_MS) {
+            riskFlags.push('unbooked_over_7d');
+          }
+          if (row.overdue_assignments_count > 0) {
+            riskFlags.push('overdue_assignments');
+          }
+          if (row.reassessment_due) {
+            riskFlags.push('reassessment_due');
+          }
+        }
+
+        return {
+          enrollment_id: row.enrollment_id,
+          student_id: row.student_id,
+          student_name: row.student_name,
+          mentor_id: row.mentor_id,
+          course_id: row.course_id,
+          course_title: row.course_title,
+          package_units: row.package_units,
+          onboarding_policy: row.onboarding_policy,
+          onboarding_status: row.onboarding_status,
+          status: row.status,
+          version: row.version,
+          available_lesson_units: row.available_lesson_units,
+          booked_lesson_units: row.booked_lesson_units,
+          completed_lessons_count: row.completed_lessons_count,
+          last_completed_lesson_at: row.last_completed_lesson_at,
+          next_scheduled_lesson_at: row.next_scheduled_lesson_at,
+          days_since_last_lesson: daysSinceLastLesson,
+          overdue_assignments_count: row.overdue_assignments_count,
+          pending_grading_count: row.pending_grading_count,
+          reassessment_due: row.reassessment_due,
+          risk_flags: riskFlags,
+          created_at: row.created_at,
+        };
+      });
+
+      items.sort((a, b) => {
+        const activeDiff = Number(b.status === 'active') - Number(a.status === 'active');
+        if (activeDiff !== 0) return activeDiff;
+        const atRiskDiff = Number(b.risk_flags.length > 0) - Number(a.risk_flags.length > 0);
+        if (atRiskDiff !== 0) return atRiskDiff;
+        const flagCountDiff = b.risk_flags.length - a.risk_flags.length;
+        if (flagCountDiff !== 0) return flagCountDiff;
+        const nameDiff = a.student_name.localeCompare(b.student_name, 'vi');
+        if (nameDiff !== 0) return nameDiff;
+        return a.enrollment_id.localeCompare(b.enrollment_id);
+      });
+
+      const counts = {
+        total: items.length,
+        active: items.filter((item) => item.status === 'active').length,
+        at_risk: items.filter((item) => item.risk_flags.length > 0).length,
+        low_credits: items.filter((item) => item.risk_flags.includes('low_credits')).length,
+        unbooked_over_7d: items.filter((item) => item.risk_flags.includes('unbooked_over_7d'))
+          .length,
+        overdue_assignments: items.filter((item) => item.risk_flags.includes('overdue_assignments'))
+          .length,
+        due_reassessments: items.filter((item) => item.risk_flags.includes('reassessment_due'))
+          .length,
+        awaiting_onboarding: items.filter(
+          (item) =>
+            item.status === 'active' &&
+            (item.onboarding_status === 'awaiting_diagnostic' ||
+              item.onboarding_status === 'awaiting_plan'),
+        ).length,
+        closed: items.filter((item) => item.status === 'closed').length,
+      };
+
+      return teacherRosterOutput.parse({
+        as_of: now.toISOString(),
+        counts,
+        items,
       });
     });
   }
