@@ -431,7 +431,7 @@ export function TeacherGradingQueue({ user }: { user: User }) {
                   onClick={() => setSnippetModal({ open: true, editing: null })}
                 >
                   <IconPlus size={16} aria-hidden="true" />
-                  <span>+ Tạo mẫu mới</span>
+                  <span>Tạo mẫu mới</span>
                 </button>
               </div>
 

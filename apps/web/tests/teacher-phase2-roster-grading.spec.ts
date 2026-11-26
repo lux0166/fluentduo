@@ -445,7 +445,7 @@ test('phase 2 teacher roster radar, zero N+1 profile calls, FIFO grading queue, 
   await expect(feedbackBox).toHaveValue(/topic sentences|cohesion|linking/i);
 
   // 4. Create custom snippet and verify persistence across reload
-  await page.getByRole('button', { name: '+ Tạo mẫu mới', exact: true }).click();
+  await page.getByRole('button', { name: 'Tạo mẫu mới', exact: true }).click();
   const snippetModal = page.getByRole('dialog', { name: 'Tạo mẫu nhận xét mới', exact: true });
   await expect(snippetModal).toBeVisible();
   await snippetModal.getByLabel('Tiêu đề mẫu', { exact: true }).fill('Clear thesis statement');
@@ -462,14 +462,39 @@ test('phase 2 teacher roster radar, zero N+1 profile calls, FIFO grading queue, 
   await page.reload();
   await expect(customSnippetBtn).toBeVisible();
 
-  // Check responsive 2-column -> stacked 320px layout with active queue items
-  for (const width of [1440, 1024, 320]) {
-    await page.setViewportSize({ width, height: 844 });
+  // Check active queue item with AiWritingReviewPanel mounted across [1440, 1024, 768, 390, 320] in Light & Dark mode
+  await expect(page.locator('.ai-assistant-panel .ai-mode-pill')).toBeVisible();
+  const assertNoOverflowOr700OrSparkles = async (label: string) => {
     const noOverflow = await page.evaluate(
       () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
     );
-    expect(noOverflow, `No horizontal overflow on grading queue at ${width}px`).toBe(true);
+    expect(noOverflow, `No horizontal overflow (${label})`).toBe(true);
+    const has700OrSparkles = await page.evaluate(() => {
+      const root = document.querySelector('.teacher-workspace');
+      if (!root) return false;
+      if (root.querySelector('svg.tabler-icon-sparkles')) return true;
+      for (const el of root.querySelectorAll('*')) {
+        if (Number(getComputedStyle(el).fontWeight) >= 700) return true;
+      }
+      return false;
+    });
+    expect(has700OrSparkles, `No >=700 font-weight or IconSparkles (${label})`).toBe(false);
+  };
+
+  for (const width of [1440, 1024, 768, 390, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    await assertNoOverflowOr700OrSparkles(`active queue light ${width}px`);
   }
+  await expect(page.locator('html')).not.toHaveClass(/teacher-theme-transitioning/);
+  await page.locator('.teacher-theme-toggle').click();
+  await expect(page.locator('.teacher-workspace')).toHaveAttribute('data-theme', 'dark');
+  for (const width of [1440, 1024, 768, 390, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    await assertNoOverflowOr700OrSparkles(`active queue dark ${width}px`);
+  }
+  await page.evaluate(() => localStorage.removeItem('fluentduo:teacher-theme'));
+  await page.reload();
+  await expect(page.locator('.teacher-workspace')).toHaveAttribute('data-theme', 'light');
   await page.setViewportSize({ width: 1440, height: 900 });
 
   // 5. Skip temporarily rotates queue item #1 to the end, then rotates back

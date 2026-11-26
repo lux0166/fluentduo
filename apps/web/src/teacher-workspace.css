@@ -2706,6 +2706,10 @@ html.teacher-theme-transitioning * {
   color: var(--fd-color-accent-text);
 }
 
+.teacher-workspace .ai-mode-pill {
+  font-weight: 500;
+}
+
 .teacher-workspace .teacher-roster-avatar-wrap {
   position: relative;
   flex: none;
