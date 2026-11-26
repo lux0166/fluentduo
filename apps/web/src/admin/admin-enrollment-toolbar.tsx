@@ -59,7 +59,7 @@ export function AdminEnrollmentToolbar({
   className?: string | undefined;
 }) {
   return (
-    <Card className={cn('py-3 shadow-none', className)}>
+    <Card className={cn('py-3', className)}>
       <CardContent className="flex flex-col gap-2.5 px-4 lg:flex-row lg:items-center lg:justify-between">
         <form
           key={query}

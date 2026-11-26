@@ -428,7 +428,7 @@ export function Courses() {
         </Alert>
       )}
 
-      <Card aria-labelledby="course-list-title" className="gap-0 py-0 shadow-none">
+      <Card aria-labelledby="course-list-title" className="gap-0 py-0">
         <CardHeader className="flex flex-col gap-3 border-b px-4 py-4 sm:px-5 lg:flex-row lg:items-end lg:justify-between">
           <CardTitle id="course-list-title" className="text-base font-semibold">
             Danh sách khóa học

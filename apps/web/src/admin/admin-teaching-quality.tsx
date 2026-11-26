@@ -123,7 +123,7 @@ export function AdminTeachingQuality({ user }: { user: User }) {
         </p>
       </div>
 
-      <Card aria-label="Bộ lọc báo cáo" className="gap-4 py-4 shadow-none">
+      <Card aria-label="Bộ lọc báo cáo" className="gap-4 py-4">
         <CardContent className="px-4">
           {teachers.result.state !== 'ready' ? (
             <LoadState
@@ -318,7 +318,7 @@ function ReportContent({ report, name }: { report: Report; name: string | undefi
 
   return (
     <div className="flex flex-col gap-4">
-      <Card className="gap-3 py-4 shadow-none">
+      <Card className="gap-3 py-4">
         <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3 px-4 pb-0">
           <div className="flex min-w-0 flex-col gap-1">
             {name && <CardTitle className="text-base font-semibold">{name}</CardTitle>}
@@ -368,7 +368,7 @@ function ReportContent({ report, name }: { report: Report; name: string | undefi
       </dl>
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <Card className="gap-4 py-4 shadow-none">
+        <Card className="gap-4 py-4">
           <CardHeader className="border-b px-4 pb-4">
             <CardTitle className="text-base font-semibold">
               Tỷ lệ hoàn thành &amp; phản hồi
@@ -405,7 +405,7 @@ function ReportContent({ report, name }: { report: Report; name: string | undefi
           </CardContent>
         </Card>
 
-        <Card className="gap-4 py-4 shadow-none">
+        <Card className="gap-4 py-4">
           <CardHeader className="border-b px-4 pb-4">
             <h3 className="text-base font-semibold leading-none">Điểm phản hồi trung bình</h3>
             <CardDescription className="text-xs">
@@ -442,7 +442,7 @@ function ReportContent({ report, name }: { report: Report; name: string | undefi
         </Card>
       </div>
 
-      <Card className="gap-0 py-0 shadow-none">
+      <Card className="gap-0 py-0">
         <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 border-b px-4 py-4">
           <div className="flex flex-col gap-0.5">
             <CardTitle className="text-base font-semibold">Bảng tổng hợp chỉ số</CardTitle>

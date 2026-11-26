@@ -182,7 +182,7 @@ function AdminPlans({ enrollment }: { enrollment: Enrollment }) {
         </Empty>
       ) : (
         <>
-          <Card className="py-3 shadow-none" aria-label="Chọn phiên bản lộ trình">
+          <Card className="py-3" aria-label="Chọn phiên bản lộ trình">
             <CardContent className="flex flex-col gap-3 px-4 sm:flex-row sm:items-end sm:justify-between">
               <div className="flex min-w-0 flex-col gap-1.5 sm:max-w-sm sm:flex-1">
                 <Label
@@ -267,7 +267,7 @@ function AdminAssignments({ enrollment }: { enrollment: Enrollment }) {
         </p>
       </div>
 
-      <Card className="gap-0 py-0 shadow-none" aria-label="Bài tập trong hồ sơ học">
+      <Card className="gap-0 py-0" aria-label="Bài tập trong hồ sơ học">
         <CardHeader className="flex flex-col gap-1 border-b px-4 py-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex flex-col gap-0.5">
             <CardTitle className="text-base font-semibold">Danh sách bài tập</CardTitle>
@@ -429,7 +429,7 @@ export function AdminAssignmentDetail() {
 
       <div className="grid gap-4 lg:grid-cols-3">
         <div className="flex min-w-0 flex-col gap-4 lg:col-span-2">
-          <Card className="gap-3 py-4 shadow-none">
+          <Card className="gap-3 py-4">
             <CardHeader className="flex flex-row items-center justify-between gap-3 border-b px-4 pb-3">
               <CardTitle className="text-base font-semibold">Yêu cầu bài tập</CardTitle>
               {assignment.focus_skill && (
@@ -443,7 +443,7 @@ export function AdminAssignmentDetail() {
             </CardContent>
           </Card>
 
-          <Card className="gap-3 py-4 shadow-none">
+          <Card className="gap-3 py-4">
             <CardHeader className="flex flex-row items-center justify-between gap-3 border-b px-4 pb-3">
               <CardTitle className="text-base font-semibold">Bài nộp</CardTitle>
               <Badge variant={assignmentStateVariant[assignment.submission_state]}>
@@ -496,7 +496,7 @@ export function AdminAssignmentDetail() {
         </div>
 
         <div className="flex min-w-0 flex-col gap-4">
-          <Card className="gap-3 py-4 shadow-none">
+          <Card className="gap-3 py-4">
             <CardHeader className="border-b px-4 pb-3">
               <CardTitle className="text-base font-semibold">
                 {reviewed

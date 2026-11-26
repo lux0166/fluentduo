@@ -108,7 +108,7 @@ export function AdminAudit() {
         aside={<TextLink to="/admin">Về tổng quan</TextLink>}
       />
 
-      <Card aria-labelledby="audit-results" className="gap-0 overflow-hidden py-0 shadow-none">
+      <Card aria-labelledby="audit-results" className="gap-0 overflow-hidden py-0">
         <CardHeader className="flex flex-col gap-4 border-b px-4 py-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>

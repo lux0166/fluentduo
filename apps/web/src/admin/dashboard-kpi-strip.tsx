@@ -69,7 +69,7 @@ export function DashboardKpiStrip({ data }: { data: DashboardData }) {
 
   return (
     <section aria-label="Chỉ số trọng tâm" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-      <Card className="gap-3 py-4 shadow-none">
+      <Card className="gap-3 py-4">
         <CardHeader className="flex flex-row items-center justify-between gap-2 px-4 pb-0">
           <h3
             data-slot="card-title"
@@ -96,11 +96,7 @@ export function DashboardKpiStrip({ data }: { data: DashboardData }) {
         </CardContent>
       </Card>
 
-      <Card
-        role="region"
-        aria-labelledby="admin-refunds-heading"
-        className="gap-3 py-4 shadow-none"
-      >
+      <Card role="region" aria-labelledby="admin-refunds-heading" className="gap-3 py-4">
         <CardHeader className="flex flex-row items-center justify-between gap-2 px-4 pb-0">
           <h3
             id="admin-refunds-heading"
@@ -138,7 +134,7 @@ export function DashboardKpiStrip({ data }: { data: DashboardData }) {
         </CardContent>
       </Card>
 
-      <Card className="gap-3 py-4 shadow-none">
+      <Card className="gap-3 py-4">
         <CardHeader className="flex flex-row items-center justify-between gap-2 px-4 pb-0">
           <CardTitle className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
             Học viên hoạt động
@@ -158,7 +154,7 @@ export function DashboardKpiStrip({ data }: { data: DashboardData }) {
         </CardContent>
       </Card>
 
-      <Card className="gap-3 py-4 shadow-none">
+      <Card className="gap-3 py-4">
         <CardHeader className="flex flex-row items-center justify-between gap-2 px-4 pb-0">
           <CardTitle className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
             Hàng đợi xử lý

@@ -166,7 +166,7 @@ export function AdminCreditLedgerCard({
   const [open, setOpen] = useState(defaultOpen);
 
   return (
-    <Card className="py-0 shadow-none">
+    <Card className="py-0">
       <Collapsible open={open} onOpenChange={setOpen}>
         <CollapsibleTrigger asChild>
           <button

@@ -357,7 +357,7 @@ export function Accounts(props: AccountsProps) {
 
       <Card
         aria-labelledby="accounts-list-title"
-        className="gap-0 overflow-hidden py-0 shadow-none"
+        className="gap-0 overflow-hidden py-0"
         {...visibility}
       >
         <CardHeader className="flex flex-col gap-3 border-b px-4 py-4">

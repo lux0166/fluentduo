@@ -214,7 +214,7 @@ export function AdmissionsAdmin() {
       )}
 
       <section aria-label="Tổng quan hồ sơ đăng ký" className="grid gap-4 sm:grid-cols-3">
-        <Card className="gap-2 py-4 shadow-none">
+        <Card className="gap-2 py-4">
           <CardHeader className="flex flex-row items-center justify-between gap-2 px-4 pb-0">
             <CardTitle className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
               Chờ duyệt
@@ -230,7 +230,7 @@ export function AdmissionsAdmin() {
           </CardContent>
         </Card>
 
-        <Card className="gap-2 py-4 shadow-none">
+        <Card className="gap-2 py-4">
           <CardHeader className="flex flex-row items-center justify-between gap-2 px-4 pb-0">
             <CardTitle className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
               Cần bổ sung
@@ -246,7 +246,7 @@ export function AdmissionsAdmin() {
           </CardContent>
         </Card>
 
-        <Card className="gap-2 py-4 shadow-none">
+        <Card className="gap-2 py-4">
           <CardHeader className="flex flex-row items-center justify-between gap-2 px-4 pb-0">
             <CardTitle className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
               Đã duyệt
@@ -263,7 +263,7 @@ export function AdmissionsAdmin() {
         </Card>
       </section>
 
-      <Card className="gap-0 py-0 shadow-none">
+      <Card className="gap-0 py-0">
         <CardHeader className="flex flex-col gap-3 border-b px-4 py-4 sm:px-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <CardTitle className="text-base font-semibold">Danh sách hồ sơ</CardTitle>

@@ -179,7 +179,7 @@ export function AdminSchedule() {
       </div>
 
       <section aria-label="Tổng hợp lịch tuần" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Card className="gap-2 py-4 shadow-none">
+        <Card className="gap-2 py-4">
           <CardHeader className="flex flex-row items-center justify-between gap-2 px-4 pb-0">
             <CardTitle className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
               Tổng buổi trong tuần
@@ -195,7 +195,7 @@ export function AdminSchedule() {
           </CardContent>
         </Card>
 
-        <Card className="gap-2 py-4 shadow-none">
+        <Card className="gap-2 py-4">
           <CardHeader className="flex flex-row items-center justify-between gap-2 px-4 pb-0">
             <CardTitle className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
               Đã đặt
@@ -211,7 +211,7 @@ export function AdminSchedule() {
           </CardContent>
         </Card>
 
-        <Card className="gap-2 py-4 shadow-none">
+        <Card className="gap-2 py-4">
           <CardHeader className="flex flex-row items-center justify-between gap-2 px-4 pb-0">
             <CardTitle className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
               Đã hoàn thành
@@ -227,7 +227,7 @@ export function AdminSchedule() {
           </CardContent>
         </Card>
 
-        <Card className="gap-2 py-4 shadow-none">
+        <Card className="gap-2 py-4">
           <CardHeader className="flex flex-row items-center justify-between gap-2 px-4 pb-0">
             <CardTitle className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
               Hủy / Vắng
@@ -244,7 +244,7 @@ export function AdminSchedule() {
         </Card>
       </section>
 
-      <Card aria-labelledby="admin-schedule-week" className="gap-0 py-0 shadow-none">
+      <Card aria-labelledby="admin-schedule-week" className="gap-0 py-0">
         <CardHeader className="flex flex-col gap-4 border-b px-4 py-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-col gap-0.5">
@@ -494,7 +494,7 @@ export function AdminAvailability() {
         </Empty>
       ) : (
         <>
-          <Card className="py-3 shadow-none">
+          <Card className="py-3">
             <CardContent className="flex flex-wrap items-end justify-between gap-3 px-4">
               <div className="flex min-w-0 flex-1 flex-col gap-1.5 sm:max-w-sm">
                 <Label
@@ -635,7 +635,7 @@ function AdminLessonDetail({ id, actor }: { id: string; actor: User }) {
       )}
 
       <div className="grid gap-4 lg:grid-cols-3">
-        <Card aria-labelledby="admin-lesson-time" className="gap-4 py-4 shadow-none lg:col-span-2">
+        <Card aria-labelledby="admin-lesson-time" className="gap-4 py-4 lg:col-span-2">
           <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3 border-b px-4 pb-4">
             <div className="flex flex-col gap-0.5">
               <CardTitle id="admin-lesson-time" className="text-lg font-semibold tabular-nums">
@@ -726,7 +726,7 @@ function AdminLessonDetail({ id, actor }: { id: string; actor: User }) {
           </CardContent>
         </Card>
 
-        <Card aria-label="Điều chỉnh lịch học" className="gap-4 py-4 shadow-none">
+        <Card aria-label="Điều chỉnh lịch học" className="gap-4 py-4">
           <CardHeader className="border-b px-4 pb-4">
             <h2
               ref={scheduleHeadingRef}

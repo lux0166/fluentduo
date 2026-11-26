@@ -314,7 +314,7 @@ export function AdminPaymentsHub({
         aria-label="Tóm tắt tài chính hồ sơ"
         className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4"
       >
-        <Card className="gap-2 py-3.5 shadow-none">
+        <Card className="gap-2 py-3.5">
           <CardHeader className="flex flex-row items-center justify-between gap-2 px-4 pb-0">
             <CardTitle className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
               Buổi còn lại
@@ -335,7 +335,7 @@ export function AdminPaymentsHub({
           </CardContent>
         </Card>
 
-        <Card className="gap-2 py-3.5 shadow-none">
+        <Card className="gap-2 py-3.5">
           <CardHeader className="flex flex-row items-center justify-between gap-2 px-4 pb-0">
             <CardTitle className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
               Đã thu xác nhận
@@ -356,7 +356,7 @@ export function AdminPaymentsHub({
           </CardContent>
         </Card>
 
-        <Card className="gap-2 py-3.5 shadow-none">
+        <Card className="gap-2 py-3.5">
           <CardHeader className="flex flex-row items-center justify-between gap-2 px-4 pb-0">
             <CardTitle className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
               Chờ xác nhận
@@ -377,7 +377,7 @@ export function AdminPaymentsHub({
           </CardContent>
         </Card>
 
-        <Card className="gap-2 py-3.5 shadow-none">
+        <Card className="gap-2 py-3.5">
           <CardHeader className="flex flex-row items-center justify-between gap-2 px-4 pb-0">
             <CardTitle className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
               Tổng giao dịch
@@ -448,7 +448,7 @@ export function AdminPaymentsHub({
           >
             {show('giao-dich') && (
               <div id="giao-dich">
-                <Card className="gap-3 py-4 shadow-none">
+                <Card className="gap-3 py-4">
                   <CardHeader className="px-4 pb-0">
                     <CardTitle className="text-base font-semibold">Giao dịch</CardTitle>
                     <CardDescription className="text-xs">
@@ -850,7 +850,7 @@ export function AdminPaymentsPage() {
         </div>
       </div>
 
-      <Card className="py-3 shadow-none">
+      <Card className="py-3">
         <CardContent className="flex flex-col gap-2.5 px-4 lg:flex-row lg:items-center lg:justify-between">
           <form
             key={query}

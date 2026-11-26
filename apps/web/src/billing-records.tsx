@@ -101,7 +101,7 @@ export function AdminBillingQueue() {
         </Button>
       </div>
 
-      <Card className="gap-0 py-0 shadow-none" aria-label="Hàng đợi xử lý học phí">
+      <Card className="gap-0 py-0" aria-label="Hàng đợi xử lý học phí">
         <CardHeader className="flex flex-col gap-3 border-b px-4 py-4 sm:flex-row sm:items-end sm:justify-between">
           <div className="flex flex-col gap-0.5">
             <CardTitle className="text-base font-semibold">{workQueues[queue]}</CardTitle>

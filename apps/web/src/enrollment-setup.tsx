@@ -183,7 +183,7 @@ export function EnrollmentSetup() {
       </div>
 
       {options.result.state === 'loading' ? (
-        <Card className="py-6 shadow-none">
+        <Card className="py-6">
           <CardContent className="flex items-center justify-center gap-2 px-5 text-sm text-muted-foreground">
             <Spinner />
             <span>Đang tải…</span>
@@ -201,7 +201,7 @@ export function EnrollmentSetup() {
       ) : !options.result.data.students.length ||
         !options.result.data.teachers.length ||
         !options.result.data.courses.length ? (
-        <Card className="py-4 shadow-none">
+        <Card className="py-4">
           <CardContent className="px-5">
             <Empty className="border border-dashed">
               <EmptyHeader>
@@ -236,7 +236,7 @@ export function EnrollmentSetup() {
           </CardContent>
         </Card>
       ) : (
-        <Card aria-labelledby="enrollment-form-title" className="gap-5 py-5 shadow-none">
+        <Card aria-labelledby="enrollment-form-title" className="gap-5 py-5">
           <CardHeader className="border-b px-5 pb-4">
             <CardTitle id="enrollment-form-title" className="text-base font-semibold">
               Thông tin học tập

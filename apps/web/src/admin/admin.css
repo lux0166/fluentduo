@@ -55,7 +55,7 @@ html[data-admin-theme='light'],
   --card-foreground: #111318;
   --popover: #ffffff;
   --popover-foreground: #111318;
-  --primary: #0d1c4d;
+  --primary: #dc3f22;
   --primary-foreground: #ffffff;
   --secondary: #f1f2f5;
   --secondary-foreground: #111318;
@@ -69,7 +69,8 @@ html[data-admin-theme='light'],
   --destructive-foreground: #ffffff;
   --border: #e6e8ec;
   --input: #d0d5dd;
-  --ring: #35516f;
+  --ring: #f04b2d;
+  --admin-card-shadow: 0 1px 2px rgba(16, 24, 40, 0.04), 0 2px 6px -1px rgba(16, 24, 40, 0.04);
   --chart-1: #10b981;
   --chart-2: #f04b2d;
   --chart-3: #2563eb;
@@ -77,12 +78,12 @@ html[data-admin-theme='light'],
   --chart-5: #64748b;
   --sidebar: #f4f5f7;
   --sidebar-foreground: #111318;
-  --sidebar-primary: #0d1c4d;
+  --sidebar-primary: #dc3f22;
   --sidebar-primary-foreground: #ffffff;
   --sidebar-accent: #ffffff;
   --sidebar-accent-foreground: #111318;
   --sidebar-border: #e6e8ec;
-  --sidebar-ring: #35516f;
+  --sidebar-ring: #f04b2d;
 }
 
 html[data-admin-theme='dark'],
@@ -96,7 +97,7 @@ html[data-admin-theme='dark'] [data-admin-portal] {
   --card-foreground: #f3f4f6;
   --popover: #1a1d24;
   --popover-foreground: #f3f4f6;
-  --primary: #3262e8;
+  --primary: #e85032;
   --primary-foreground: #ffffff;
   --secondary: #1e2028;
   --secondary-foreground: #f3f4f6;
@@ -110,7 +111,8 @@ html[data-admin-theme='dark'] [data-admin-portal] {
   --destructive-foreground: #ffffff;
   --border: #262934;
   --input: #343948;
-  --ring: #60a5fa;
+  --ring: #ff6b4a;
+  --admin-card-shadow: 0 1px 3px rgba(0, 0, 0, 0.3), 0 2px 6px -1px rgba(0, 0, 0, 0.22);
   --chart-1: #34d399;
   --chart-2: #fb7185;
   --chart-3: #60a5fa;
@@ -118,12 +120,12 @@ html[data-admin-theme='dark'] [data-admin-portal] {
   --chart-5: #94a3b8;
   --sidebar: #0c0d10;
   --sidebar-foreground: #f3f4f6;
-  --sidebar-primary: #3262e8;
+  --sidebar-primary: #e85032;
   --sidebar-primary-foreground: #ffffff;
   --sidebar-accent: #1b1e25;
   --sidebar-accent-foreground: #f3f4f6;
   --sidebar-border: #262934;
-  --sidebar-ring: #60a5fa;
+  --sidebar-ring: #ff6b4a;
 }
 
 /* Scope Tailwind-equivalent reset strictly to Admin workspace and portals */
@@ -156,7 +158,9 @@ html[data-admin-theme='dark'] [data-admin-portal] {
 
   .admin-workspace button:not(.button),
   [data-admin-portal] button:not(.button) {
-    border: 0;
+    border-width: 0;
+    border-style: solid;
+    border-color: var(--border);
   }
 }
 
@@ -193,7 +197,7 @@ html[data-admin-theme='dark'] [data-admin-portal] {
     --fd-color-on-ink: #ffffff;
     --fd-color-muted: #9ca3af;
     --fd-color-line: #262934;
-    --fd-color-focus: #60a5fa;
+    --fd-color-focus: #ff6b4a;
     --fd-color-accent: #ff6b4a;
     --fd-color-accent-soft: #2a1815;
     --fd-color-success: #34d399;
@@ -229,7 +233,7 @@ html[data-admin-theme='dark'] [data-admin-portal] {
     border: 1px solid var(--border);
     background: var(--card);
     color: var(--card-foreground);
-    box-shadow: none;
+    box-shadow: var(--admin-card-shadow);
   }
 
   .admin-workspace .list-row {

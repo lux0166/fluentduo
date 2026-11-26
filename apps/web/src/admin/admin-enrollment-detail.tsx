@@ -56,7 +56,7 @@ export function AdminEnrollmentDetail({
         <LoadState {...(result.state === 'error' && { message: result.message, retry: reload })} />
       ) : (
         <div className="grid gap-4 xl:grid-cols-3">
-          <Card className="xl:col-span-2 gap-4 py-4 shadow-none">
+          <Card className="xl:col-span-2 gap-4 py-4">
             <CardHeader className="flex flex-row items-start justify-between gap-3 px-4 pb-0">
               <div className="space-y-1">
                 <CardDescription className="text-[11px] font-medium tracking-wider uppercase">

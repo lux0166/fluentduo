@@ -80,7 +80,7 @@ export function AdminRubricDirectory() {
           </EmptyHeader>
         </Empty>
       ) : (
-        <Card className="gap-0 py-0 shadow-none" aria-label="Chi tiết thang đánh giá">
+        <Card className="gap-0 py-0" aria-label="Chi tiết thang đánh giá">
           <CardHeader className="flex flex-col gap-4 border-b px-4 py-4 lg:flex-row lg:items-start lg:justify-between">
             <div className="flex min-w-0 flex-col gap-2">
               <div className="flex flex-wrap items-center gap-2">

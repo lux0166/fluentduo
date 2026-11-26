@@ -838,7 +838,7 @@ function AdminAiConsentCard({ enrollment }: { enrollment: Enrollment }) {
   const consentPath = '/enrollments/' + encodeURIComponent(enrollment.id) + '/ai-consent';
 
   return (
-    <Card aria-labelledby="admin-ai-consent" className="gap-4 py-5 shadow-none">
+    <Card aria-labelledby="admin-ai-consent" className="gap-4 py-5">
       <CardHeader className="flex flex-row items-start justify-between gap-3 px-5 pb-0">
         <div className="flex items-start gap-2.5">
           <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
@@ -1049,10 +1049,7 @@ function AdminEnrollmentWorkspace({
 
       <div className="grid gap-5 lg:grid-cols-12">
         <div className="flex min-w-0 flex-col gap-5 lg:col-span-7">
-          <Card
-            aria-labelledby="record-management-title"
-            className="record-management gap-4 py-5 shadow-none"
-          >
+          <Card aria-labelledby="record-management-title" className="record-management gap-4 py-5">
             <CardHeader className="flex flex-row items-start justify-between gap-3 px-5 pb-0">
               <div className="flex min-w-0 flex-col gap-1">
                 <CardDescription className="text-xs font-medium tracking-wide uppercase">
@@ -1159,10 +1156,7 @@ function AdminEnrollmentWorkspace({
             />
           </Card>
 
-          <Card
-            aria-labelledby="student-profile-title"
-            className="student-profile gap-4 py-5 shadow-none"
-          >
+          <Card aria-labelledby="student-profile-title" className="student-profile gap-4 py-5">
             <CardHeader className="flex flex-row items-start justify-between gap-3 px-5 pb-0">
               <div className="flex flex-col gap-0.5">
                 <h2
@@ -1253,7 +1247,7 @@ function AdminEnrollmentWorkspace({
         </div>
 
         <div className="flex min-w-0 flex-col gap-5 lg:col-span-5">
-          <Card role="region" aria-label="Số buổi học" className="gap-4 py-5 shadow-none">
+          <Card role="region" aria-label="Số buổi học" className="gap-4 py-5">
             <CardHeader className="flex flex-row items-start justify-between gap-3 px-5 pb-0">
               <div className="flex items-start gap-2.5">
                 <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">

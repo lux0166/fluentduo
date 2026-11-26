@@ -242,7 +242,7 @@ export function AdminVietQrCard({
 
   return (
     <section aria-label="Lệnh thanh toán VietQR">
-      <Card className="gap-4 py-4 shadow-none">
+      <Card className="gap-4 py-4">
         <CardHeader className="flex flex-row items-start justify-between gap-3 px-4 pb-0">
           <div className="flex flex-col gap-1">
             <h2 data-slot="card-title" className="text-base leading-none font-semibold">

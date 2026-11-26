@@ -574,7 +574,7 @@ export function AdminAiSettingsPage() {
             className="grid min-w-0 gap-5 lg:grid-cols-12 lg:items-start"
           >
             <div className="flex min-w-0 flex-col gap-5 lg:col-span-7">
-              <Card className="gap-0 overflow-hidden py-0 shadow-none">
+              <Card className="gap-0 overflow-hidden py-0">
                 <CardHeader className="flex flex-row items-center justify-between gap-3 border-b px-4 py-4">
                   <div className="flex min-w-0 flex-col gap-1">
                     <CardTitle className="text-base font-semibold">Kết nối &amp; Mô hình</CardTitle>
@@ -777,7 +777,7 @@ export function AdminAiSettingsPage() {
               </Card>
 
               <Collapsible open={advancedOpen} onOpenChange={setAdvancedOpen}>
-                <Card className="gap-0 overflow-hidden py-0 shadow-none">
+                <Card className="gap-0 overflow-hidden py-0">
                   <CollapsibleTrigger asChild>
                     <button
                       type="button"
@@ -1081,7 +1081,7 @@ export function AdminAiSettingsPage() {
             </div>
 
             <div className="flex min-w-0 flex-col gap-5 lg:col-span-5">
-              <Card className="gap-0 overflow-hidden py-0 shadow-none">
+              <Card className="gap-0 overflow-hidden py-0">
                 <CardHeader className="flex flex-row items-center justify-between gap-3 border-b px-4 py-4">
                   <div className="flex min-w-0 flex-col gap-1">
                     <CardTitle className="text-base font-semibold">Trạng thái hiện hành</CardTitle>
@@ -1151,7 +1151,7 @@ export function AdminAiSettingsPage() {
                 </CardContent>
               </Card>
 
-              <Card className="gap-0 overflow-hidden py-0 shadow-none">
+              <Card className="gap-0 overflow-hidden py-0">
                 <CardHeader className="flex flex-row items-center justify-between gap-3 border-b px-4 py-4">
                   <div className="flex min-w-0 flex-col gap-1">
                     <CardTitle className="text-base font-semibold">

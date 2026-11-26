@@ -57,7 +57,7 @@ export function DashboardCharts({ data }: { data: DashboardData }) {
 
   return (
     <section aria-label="Biểu đồ và vận hành" className="grid gap-4 lg:grid-cols-3">
-      <Card className="lg:col-span-2 gap-4 py-4 shadow-none">
+      <Card className="lg:col-span-2 gap-4 py-4">
         <CardHeader className="flex flex-col gap-3 px-4 pb-0 sm:flex-row sm:items-center sm:justify-between">
           <div className="space-y-0.5">
             <CardTitle className="text-base font-semibold">Dòng tiền trong kỳ</CardTitle>
@@ -149,7 +149,7 @@ export function DashboardCharts({ data }: { data: DashboardData }) {
         </CardContent>
       </Card>
 
-      <Card className="gap-4 py-4 shadow-none">
+      <Card className="gap-4 py-4">
         <CardHeader className="px-4 pb-0">
           <CardTitle className="text-base font-semibold">Vận hành & hàng đợi</CardTitle>
           <CardDescription className="text-xs">

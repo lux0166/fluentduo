@@ -227,7 +227,7 @@ export function AdminRefundsCard({
 
   return (
     <section aria-label="Hoàn tiền theo thứ tự FIFO">
-      <Card className="gap-4 py-4 shadow-none">
+      <Card className="gap-4 py-4">
         <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3 px-4 pb-0">
           <div className="flex flex-col gap-1">
             <h2 data-slot="card-title" className="text-base leading-none font-semibold">

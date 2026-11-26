@@ -143,7 +143,7 @@ export function AdminAiJobs() {
           aria-label="Tổng quan tác vụ AI"
           className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4"
         >
-          <Card className="gap-2.5 py-4 shadow-none">
+          <Card className="gap-2.5 py-4">
             <CardHeader className="flex flex-row items-center justify-between gap-2 px-4 pb-0">
               <CardTitle className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
                 Trạng thái AI
@@ -162,7 +162,7 @@ export function AdminAiJobs() {
             </CardContent>
           </Card>
 
-          <Card className="gap-2.5 py-4 shadow-none">
+          <Card className="gap-2.5 py-4">
             <CardHeader className="flex flex-row items-center justify-between gap-2 px-4 pb-0">
               <CardTitle className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
                 Mô hình mặc định
@@ -181,7 +181,7 @@ export function AdminAiJobs() {
             </CardContent>
           </Card>
 
-          <Card className="gap-2.5 py-4 shadow-none">
+          <Card className="gap-2.5 py-4">
             <CardHeader className="flex flex-row items-center justify-between gap-2 px-4 pb-0">
               <CardTitle className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
                 Lượt dùng hôm nay
@@ -198,7 +198,7 @@ export function AdminAiJobs() {
             </CardContent>
           </Card>
 
-          <Card className="gap-2.5 py-4 shadow-none">
+          <Card className="gap-2.5 py-4">
             <CardHeader className="flex flex-row items-center justify-between gap-2 px-4 pb-0">
               <CardTitle className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
                 Trang hiện tại
@@ -219,7 +219,7 @@ export function AdminAiJobs() {
         </section>
       )}
 
-      <Card aria-label="Danh sách tác vụ AI" className="gap-0 overflow-hidden py-0 shadow-none">
+      <Card aria-label="Danh sách tác vụ AI" className="gap-0 overflow-hidden py-0">
         <CardHeader className="flex flex-col gap-3 border-b px-4 py-4 sm:flex-row sm:items-end sm:justify-between">
           <div className="flex flex-wrap items-center gap-2">
             <CardTitle className="text-base font-semibold">Hàng đợi tác vụ</CardTitle>
@@ -411,7 +411,7 @@ export function AdminAiJobDetail() {
           )}
 
           <div className="grid gap-4 lg:grid-cols-2">
-            <Card aria-label="Thông số thực thi" className="gap-3 py-4 shadow-none">
+            <Card aria-label="Thông số thực thi" className="gap-3 py-4">
               <CardHeader className="border-b px-4 pb-3">
                 <CardTitle className="text-base font-semibold">Thông số thực thi</CardTitle>
               </CardHeader>
@@ -447,7 +447,7 @@ export function AdminAiJobDetail() {
               </CardContent>
             </Card>
 
-            <Card aria-label="Mốc thời gian và đối tượng" className="gap-3 py-4 shadow-none">
+            <Card aria-label="Mốc thời gian và đối tượng" className="gap-3 py-4">
               <CardHeader className="border-b px-4 pb-3">
                 <CardTitle className="text-base font-semibold">Thời gian &amp; Đối tượng</CardTitle>
               </CardHeader>
@@ -483,7 +483,7 @@ export function AdminAiJobDetail() {
           </div>
 
           <div className="grid gap-4 lg:grid-cols-2">
-            <Card aria-label="Dữ liệu đầu vào" className="gap-3 py-4 shadow-none">
+            <Card aria-label="Dữ liệu đầu vào" className="gap-3 py-4">
               <CardHeader className="border-b px-4 pb-3">
                 <CardTitle className="text-base font-semibold">Dữ liệu đầu vào</CardTitle>
               </CardHeader>
@@ -494,7 +494,7 @@ export function AdminAiJobDetail() {
               </CardContent>
             </Card>
 
-            <Card aria-label="Dữ liệu đầu ra" className="gap-3 py-4 shadow-none">
+            <Card aria-label="Dữ liệu đầu ra" className="gap-3 py-4">
               <CardHeader className="border-b px-4 pb-3">
                 <CardTitle className="text-base font-semibold">Dữ liệu đầu ra</CardTitle>
               </CardHeader>

@@ -138,7 +138,7 @@ export function DashboardWorkQueue({ data }: { data: DashboardData }) {
   );
 
   return (
-    <Card className="gap-3 py-4 shadow-none">
+    <Card className="gap-3 py-4">
       <CardHeader className="flex flex-col gap-3 px-4 pb-0 sm:flex-row sm:items-center sm:justify-between">
         <CardTitle className="text-base font-semibold">Việc cần xử lý & lịch hôm nay</CardTitle>
         <Tabs value={filter} onValueChange={(next) => setFilter(next as QueueKind)}>
