@@ -173,7 +173,7 @@ export function AdminRefundsCard({
           });
           setNotice('Đã xác minh lô dữ liệu cũ và mở lại chức năng hoàn tiền FIFO.');
         } else if (modal.kind === 'uncertain') {
-          await modalAction.send(`/refund-requests/${modal.refund.id}/bank-reconciliations`, {
+          await modalAction.send(`/refund-requests/${modal.refund.id}/uncertain-transfers`, {
             method: 'POST',
             body: { version: modal.refund.version, reason: actionReason.trim() },
           });

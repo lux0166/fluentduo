@@ -12,6 +12,8 @@ import {
   IconClockHour4,
   IconExternalLink,
   IconLink,
+  IconMessageDots,
+  IconNotes,
   IconRefresh,
   IconUser,
 } from '@tabler/icons-react';
@@ -24,13 +26,27 @@ import {
   useAction,
   useLoad,
 } from './api';
-import type { Input, Lesson, User } from './api';
+import type { Input, Lesson, Output, User } from './api';
 import { errorCode, errorMessage } from './copy';
-import { dateKey, fullDay, midnight, shiftDay, shortDay, timeRange, weekStart } from './dates';
+import {
+  dateKey,
+  fullDay,
+  midnight,
+  shiftDay,
+  shortDay,
+  timeLabel,
+  timeRange,
+  weekStart,
+} from './dates';
 import { historyRange } from './history-data';
 import { LessonBooking } from './lesson-booking';
 import { MeetingForm } from './lesson-meeting';
-import { preserveLessonFlags } from './lesson-notes';
+import {
+  errorCategoryLabels,
+  getLessonNote,
+  preserveLessonFlags,
+  type LessonNote,
+} from './lesson-notes';
 import { RescheduleModal } from './lesson-reschedule';
 import { TeacherAvailability } from './teacher-availability';
 import { LoadState, lessonStatus } from './ui';
@@ -538,6 +554,36 @@ export function AdminAvailability() {
   );
 }
 
+type LessonFeedback = Output<'/api/v1/lessons/{id}/feedback'>;
+
+const NOTE_SECTIONS = [
+  { key: 'summary', label: 'Tổng kết buổi học' },
+  { key: 'strengths', label: 'Điểm làm tốt' },
+  { key: 'improvements', label: 'Phần cần luyện thêm' },
+] as const;
+
+const FEEDBACK_RATING_LABELS = {
+  satisfaction: ['Rất không hài lòng', 'Chưa hài lòng', 'Bình thường', 'Hài lòng', 'Rất hài lòng'],
+  content_fit: [
+    'Hoàn toàn chưa phù hợp',
+    'Chưa phù hợp',
+    'Phù hợp một phần',
+    'Phù hợp',
+    'Rất phù hợp',
+  ],
+} as const;
+
+async function getLessonFeedback(id: string, signal?: AbortSignal) {
+  try {
+    return await request<LessonFeedback>(`/lessons/${encodeURIComponent(id)}/feedback`, {
+      ...(signal && { signal }),
+    });
+  } catch (error) {
+    if (errorCode(error) === 'NOT_FOUND') return null;
+    throw error;
+  }
+}
+
 export function AdminLesson({ actor }: { actor: User }) {
   const { id } = useParams();
   return <AdminLessonDetail key={id} id={id ?? ''} actor={actor} />;
@@ -560,6 +606,20 @@ function AdminLessonDetail({ id, actor }: { id: string; actor: User }) {
   const { result, reload } = useLoad('admin-lesson:' + id, (signal) =>
     request<Lesson>('/lessons/' + id, { signal }),
   );
+  const baseLesson = result.state === 'ready' ? result.data : undefined;
+  const activeLesson =
+    updated && (!baseLesson || updated.version >= baseLesson.version) ? updated : baseLesson;
+  const shouldLoadNotes = activeLesson?.has_notes === true;
+  const shouldLoadFeedback = activeLesson?.has_feedback === true;
+
+  const notesLoad = useLoad(`admin-lesson-notes:${id}:${shouldLoadNotes ? '1' : '0'}`, (signal) =>
+    shouldLoadNotes ? getLessonNote(id, signal) : Promise.resolve(null),
+  );
+  const feedbackLoad = useLoad(
+    `admin-lesson-feedback:${id}:${shouldLoadFeedback ? '1' : '0'}`,
+    (signal) => (shouldLoadFeedback ? getLessonFeedback(id, signal) : Promise.resolve(null)),
+  );
+
   const resolvedName = result.state === 'ready' ? result.data.student_display_name : undefined;
   const studentId = result.state === 'ready' && !resolvedName ? result.data.student_id : undefined;
   const profile = useLoad(studentId ?? 'has-name', (signal) =>
@@ -586,13 +646,13 @@ function AdminLessonDetail({ id, actor }: { id: string; actor: User }) {
     requestAnimationFrame(() => scheduleHeadingRef.current?.focus({ preventScroll: true }));
   }
 
-  if (result.state !== 'ready') {
+  if (result.state !== 'ready' || !activeLesson) {
     return (
       <LoadState {...(result.state === 'error' && { message: result.message, retry: reload })} />
     );
   }
 
-  const lesson = updated && updated.version >= result.data.version ? updated : result.data;
+  const lesson = activeLesson;
   const studentName =
     lesson.student_display_name ??
     (profile.result.state === 'ready' ? profile.result.data : 'Học viên');
@@ -787,6 +847,11 @@ function AdminLessonDetail({ id, actor }: { id: string; actor: User }) {
         </Card>
       </div>
 
+      <div className="grid gap-4 lg:grid-cols-2">
+        <AdminLessonNotesCard result={notesLoad.result} reload={notesLoad.reload} />
+        <AdminLessonFeedbackCard result={feedbackLoad.result} reload={feedbackLoad.reload} />
+      </div>
+
       <Dialog
         open={dialog === 'cancel' && Boolean(schedule?.cancellation)}
         onOpenChange={(next) => !next && !scheduleAction.busy && setDialog(undefined)}
@@ -919,5 +984,245 @@ function AdminLessonDetail({ id, actor }: { id: string; actor: User }) {
         />
       )}
     </div>
+  );
+}
+
+function AdminLessonCardState({
+  state,
+  loadingText,
+  reload,
+}: {
+  state: { state: 'loading' } | { state: 'error'; message: string };
+  loadingText: string;
+  reload: () => void;
+}) {
+  if (state.state === 'loading') {
+    return (
+      <p role="status" className="text-sm text-muted-foreground">
+        {loadingText}
+      </p>
+    );
+  }
+  return (
+    <Alert variant="destructive" className="flex flex-wrap items-center justify-between gap-2">
+      <AlertDescription>{state.message}</AlertDescription>
+      <Button type="button" variant="outline" size="sm" onClick={reload}>
+        <IconRefresh data-icon="inline-start" />
+        Thử lại
+      </Button>
+    </Alert>
+  );
+}
+
+function AdminLessonNotesCard({
+  result,
+  reload,
+}: {
+  result:
+    | { state: 'loading' }
+    | { state: 'ready'; data: LessonNote | null }
+    | { state: 'error'; message: string };
+  reload: () => void;
+}) {
+  const note = result.state === 'ready' ? result.data : null;
+  return (
+    <Card aria-labelledby="admin-lesson-notes-title" className="gap-4 py-4">
+      <CardHeader className="flex flex-row items-start justify-between gap-3 border-b px-4 pb-4">
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <h2
+            id="admin-lesson-notes-title"
+            data-slot="card-title"
+            className="text-base leading-none font-semibold"
+          >
+            Ghi chú buổi học
+          </h2>
+          <CardDescription className="text-xs">
+            Tổng kết và điểm cần luyện từ giáo viên.
+          </CardDescription>
+        </div>
+        <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
+          <IconNotes className="size-4" />
+        </span>
+      </CardHeader>
+
+      <CardContent className="flex flex-col gap-4 px-4">
+        {result.state !== 'ready' ? (
+          <AdminLessonCardState
+            state={result}
+            loadingText="Đang tải ghi chú buổi học…"
+            reload={reload}
+          />
+        ) : !note ? (
+          <p className="text-sm text-muted-foreground">Chưa có ghi chú buổi học.</p>
+        ) : (
+          <>
+            {NOTE_SECTIONS.map(
+              (section) =>
+                note[section.key] && (
+                  <div key={section.key} className="flex flex-col gap-1 rounded-lg bg-muted/40 p-3">
+                    <span className="text-xs font-medium text-muted-foreground">
+                      {section.label}
+                    </span>
+                    <p className="text-sm break-words whitespace-pre-wrap text-foreground">
+                      {note[section.key]}
+                    </p>
+                  </div>
+                ),
+            )}
+
+            {note.error_items.length > 0 && (
+              <div className="flex flex-col gap-2">
+                <h3 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+                  Lỗi cần sửa
+                </h3>
+                <ul className="flex flex-col gap-2">
+                  {note.error_items.map((item) => (
+                    <li
+                      key={item.id}
+                      className="flex flex-col gap-1.5 rounded-lg border border-border bg-muted/30 p-3"
+                    >
+                      <Badge variant="secondary">{errorCategoryLabels[item.category]}</Badge>
+                      <p className="flex flex-wrap items-baseline gap-1.5 text-sm break-words">
+                        <span className="text-muted-foreground line-through">
+                          {item.learner_expression}
+                        </span>
+                        <span aria-hidden="true" className="text-muted-foreground">
+                          →
+                        </span>
+                        <span className="font-medium text-foreground">
+                          {item.corrected_expression}
+                        </span>
+                      </p>
+                      {item.explanation && (
+                        <p className="text-xs break-words whitespace-pre-wrap text-muted-foreground">
+                          {item.explanation}
+                        </p>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {note.takeaways.length > 0 && (
+              <div className="flex flex-col gap-2">
+                <h3 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+                  Cụm từ cần ghi nhớ
+                </h3>
+                <ul className="flex flex-col gap-2">
+                  {note.takeaways.map((item) => (
+                    <li
+                      key={item.id}
+                      className="flex flex-col gap-1 rounded-lg border border-border bg-muted/30 p-3"
+                    >
+                      <p className="text-sm font-medium break-words text-foreground">
+                        {item.phrase}
+                      </p>
+                      {item.usage_note && (
+                        <p className="text-xs break-words whitespace-pre-wrap text-muted-foreground">
+                          {item.usage_note}
+                        </p>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            <p className="text-xs text-muted-foreground">
+              Cập nhật {fullDay(note.updated_at)} · {timeLabel(note.updated_at)}
+            </p>
+          </>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function AdminLessonFeedbackCard({
+  result,
+  reload,
+}: {
+  result:
+    | { state: 'loading' }
+    | { state: 'ready'; data: LessonFeedback | null }
+    | { state: 'error'; message: string };
+  reload: () => void;
+}) {
+  const feedback = result.state === 'ready' ? result.data : null;
+  const ratings = feedback
+    ? [
+        {
+          label: 'Mức độ hài lòng',
+          score: feedback.satisfaction,
+          meaning: FEEDBACK_RATING_LABELS.satisfaction[feedback.satisfaction - 1],
+        },
+        {
+          label: 'Mức độ phù hợp nội dung',
+          score: feedback.content_fit,
+          meaning: FEEDBACK_RATING_LABELS.content_fit[feedback.content_fit - 1],
+        },
+      ]
+    : [];
+
+  return (
+    <Card aria-labelledby="admin-lesson-feedback-title" className="gap-4 py-4">
+      <CardHeader className="flex flex-row items-start justify-between gap-3 border-b px-4 pb-4">
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <h2
+            id="admin-lesson-feedback-title"
+            data-slot="card-title"
+            className="text-base leading-none font-semibold"
+          >
+            Phản hồi học viên
+          </h2>
+          <CardDescription className="text-xs">Đánh giá của học viên sau buổi học.</CardDescription>
+        </div>
+        <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
+          <IconMessageDots className="size-4" />
+        </span>
+      </CardHeader>
+
+      <CardContent className="flex flex-col gap-4 px-4">
+        {result.state !== 'ready' ? (
+          <AdminLessonCardState
+            state={result}
+            loadingText="Đang tải phản hồi học viên…"
+            reload={reload}
+          />
+        ) : !feedback ? (
+          <p className="text-sm text-muted-foreground">Học viên chưa gửi phản hồi.</p>
+        ) : (
+          <>
+            <dl className="grid gap-3 sm:grid-cols-2">
+              {ratings.map((item) => (
+                <div key={item.label} className="flex flex-col gap-0.5 rounded-lg bg-muted/40 p-3">
+                  <dt className="text-xs font-medium text-muted-foreground">{item.label}</dt>
+                  <dd className="flex flex-wrap items-baseline gap-1.5">
+                    <span className="text-base font-semibold tabular-nums text-foreground">
+                      {item.score}/5
+                    </span>
+                    {item.meaning && (
+                      <span className="text-xs text-muted-foreground">· {item.meaning}</span>
+                    )}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+
+            <div className="flex flex-col gap-1 rounded-lg bg-muted/40 p-3">
+              <span className="text-xs font-medium text-muted-foreground">Nhận xét</span>
+              <p className="text-sm break-words whitespace-pre-wrap text-foreground">
+                {feedback.comment || 'Không có nhận xét kèm theo.'}
+              </p>
+            </div>
+
+            <p className="text-xs text-muted-foreground">
+              Đã gửi {fullDay(feedback.created_at)} · {timeLabel(feedback.created_at)}
+            </p>
+          </>
+        )}
+      </CardContent>
+    </Card>
   );
 }
