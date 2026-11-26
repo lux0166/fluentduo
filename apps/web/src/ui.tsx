@@ -32,7 +32,7 @@ import {
   IconUsers,
 } from '@tabler/icons-react';
 import { Link, NavLink, useLocation } from 'react-router';
-import type { Credits, DetailedCredits, Lesson, Role } from './api';
+import type { Credits, DetailedCredits, Lesson, Role, User } from './api';
 import { copy, roles } from './copy';
 import { dateKey, fullDay, shortDay, shiftDay, timeRange } from './dates';
 import { isKeyboardInteraction, isMotionReduced, subscribeMotion } from './motion';
@@ -162,6 +162,7 @@ export function AccountMenu({
 
 export function Shell({
   role,
+  user,
   userId,
   name,
   unreadCount = 0,
@@ -169,6 +170,7 @@ export function Shell({
   children,
 }: {
   role: Role;
+  user?: User | undefined;
   userId?: string | undefined;
   name: string;
   unreadCount?: number | undefined;
@@ -186,6 +188,7 @@ export function Shell({
   if (role === 'admin') {
     return (
       <AdminShell
+        user={user}
         unreadCount={unreadCount}
         accountMenu={<AccountMenu name={name} role="admin" account={account} />}
       >

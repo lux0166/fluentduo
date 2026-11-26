@@ -81,6 +81,7 @@ import {
 } from '@/components/ui/table';
 import { Textarea } from '@/components/ui/textarea';
 import { AdminEnrollmentSection } from '@/admin/admin-enrollment-toolbar';
+import { hasAdminPermission, useAdminUser } from '@/admin/admin-permissions';
 import { AdminSelect } from '@/admin/admin-select';
 
 function staffTeachers(signal: AbortSignal) {
@@ -109,6 +110,9 @@ async function scheduleStudentName(id: string, signal: AbortSignal) {
 }
 
 export function AdminSchedule() {
+  const adminUser = useAdminUser();
+  const canManageScheduling =
+    adminUser === undefined || hasAdminPermission(adminUser, 'scheduling.manage');
   const [params, setParams] = useSearchParams();
   const week = params.get('tuan') ?? dateKey();
   const start = historyRange(week, week, 1).error ? weekStart() : weekStart(week);
@@ -185,12 +189,14 @@ export function AdminSchedule() {
               Giờ rảnh giáo viên
             </Link>
           </Button>
-          <Button asChild size="sm">
-            <Link to="/admin/lich-hoc/dat">
-              <IconCalendarPlus data-icon="inline-start" />
-              Đặt lịch cho học viên
-            </Link>
-          </Button>
+          {canManageScheduling && (
+            <Button asChild size="sm">
+              <Link to="/admin/lich-hoc/dat">
+                <IconCalendarPlus data-icon="inline-start" />
+                Đặt lịch cho học viên
+              </Link>
+            </Button>
+          )}
         </div>
       </div>
 
@@ -590,6 +596,7 @@ export function AdminLesson({ actor }: { actor: User }) {
 }
 
 function AdminLessonDetail({ id, actor }: { id: string; actor: User }) {
+  const canManageScheduling = hasAdminPermission(actor, 'scheduling.manage');
   const [params] = useSearchParams();
   const navigate = useNavigate();
   const { search, state } = useLocation();
@@ -767,7 +774,7 @@ function AdminLessonDetail({ id, actor }: { id: string; actor: User }) {
                   <span className="text-xs text-muted-foreground">({meetingLink.host})</span>
                 </>
               )}
-              {lesson.actions?.can_edit_meeting && (
+              {canManageScheduling && lesson.actions?.can_edit_meeting && (
                 <Button
                   type="button"
                   variant="outline"
@@ -813,7 +820,9 @@ function AdminLessonDetail({ id, actor }: { id: string; actor: User }) {
               )
             )}
 
-            {schedule && (schedule.can_reschedule || schedule.cancellation) ? (
+            {canManageScheduling &&
+            schedule &&
+            (schedule.can_reschedule || schedule.cancellation) ? (
               <div className="flex flex-wrap items-center gap-2">
                 {schedule.can_reschedule && (
                   <Button

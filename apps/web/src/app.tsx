@@ -4,6 +4,11 @@ import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-r
 import { ApiError, clearSessionToken, request, sessionGateState, useAction, useLoad } from './api';
 import type { Output, User } from './api';
 import { roles } from './copy';
+import {
+  hasAdminPermission,
+  hasAnyAdminPermission,
+  type AdminPermission,
+} from './admin/admin-permissions';
 import { Brand, Empty, Heading, LoadState, Notice, Shell } from './ui';
 import { WorkspaceArea } from './workspace-area';
 
@@ -53,6 +58,23 @@ const AdminProfilePage = lazy(() =>
     default: module.AdminProfilePage,
   })),
 );
+const AdminForbiddenPage = lazy(() =>
+  import('./admin/admin-forbidden').then((module) => ({
+    default: module.AdminForbiddenPage,
+  })),
+);
+
+function RequireAdminPermission({
+  user,
+  anyOf,
+  children,
+}: {
+  user: User;
+  anyOf: readonly AdminPermission[];
+  children: ReactNode;
+}) {
+  return hasAnyAdminPermission(user, anyOf) ? <>{children}</> : <AdminForbiddenPage user={user} />;
+}
 
 class ChunkErrorBoundary extends Component<
   { children: ReactNode; standalone?: boolean },
@@ -140,6 +162,7 @@ function Workspace({
   return (
     <Shell
       role={role}
+      user={user}
       userId={user.id}
       name={user.display_name}
       unreadCount={
@@ -183,7 +206,8 @@ function Workspace({
               Thông tin cá nhân
             </Link>
           )}
-          {role !== 'student' && (
+          {(role === 'teacher' ||
+            (role === 'admin' && hasAdminPermission(user, 'quality.view'))) && (
             <Link
               className="button secondary"
               to={'/' + role + '/chat-luong'}
@@ -252,7 +276,14 @@ function Workspace({
               />
             )}
             {role === 'admin' && (
-              <Route path="/admin/chat-luong" element={<AdminTeachingQuality user={user} />} />
+              <Route
+                path="/admin/chat-luong"
+                element={
+                  <RequireAdminPermission user={user} anyOf={['quality.view']}>
+                    <AdminTeachingQuality user={user} />
+                  </RequireAdminPermission>
+                }
+              />
             )}
             {role === 'teacher' && (
               <Route

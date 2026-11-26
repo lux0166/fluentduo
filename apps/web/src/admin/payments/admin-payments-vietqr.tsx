@@ -31,6 +31,7 @@ import { Field, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { LoadState } from '../../ui';
+import { hasAdminPermission, useAdminUser } from '../admin-permissions';
 
 const ORDER_STATUS_LABELS: Record<PaymentOrderStatus, string> = {
   pending: 'Chờ chuyển khoản',
@@ -87,6 +88,9 @@ export function AdminVietQrCard({
   onOrdersChanged?: (() => void) | undefined;
   revision?: number | undefined;
 }) {
+  const adminUser = useAdminUser();
+  const canManageBilling =
+    adminUser === undefined || hasAdminPermission(adminUser, 'billing.manage');
   const [units, setUnits] = useState<string>();
   const [selectedId, setSelectedId] = useState<string>();
   const [createOpen, setCreateOpen] = useState(false);
@@ -253,18 +257,20 @@ export function AdminVietQrCard({
             </CardDescription>
           </div>
           <div className="flex items-center gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                createAction.clearError();
-                setCreateOpen(true);
-              }}
-            >
-              <IconQrcode data-icon="inline-start" />
-              Tạo mã VietQR
-            </Button>
+            {canManageBilling && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  createAction.clearError();
+                  setCreateOpen(true);
+                }}
+              >
+                <IconQrcode data-icon="inline-start" />
+                Tạo mã VietQR
+              </Button>
+            )}
             <Button
               type="button"
               variant="outline"
@@ -421,22 +427,24 @@ export function AdminVietQrCard({
                       </div>
                     </dl>
 
-                    {activeOrder.status === 'pending' && activeOrder.can_cancel && (
-                      <div className="pt-1">
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          onClick={() => {
-                            cancelAction.clearError();
-                            setCancelReason('');
-                            setCancelTarget(activeOrder);
-                          }}
-                        >
-                          Hủy lệnh chuyển khoản
-                        </Button>
-                      </div>
-                    )}
+                    {canManageBilling &&
+                      activeOrder.status === 'pending' &&
+                      activeOrder.can_cancel && (
+                        <div className="pt-1">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => {
+                              cancelAction.clearError();
+                              setCancelReason('');
+                              setCancelTarget(activeOrder);
+                            }}
+                          >
+                            Hủy lệnh chuyển khoản
+                          </Button>
+                        </div>
+                      )}
                   </div>
                 </>
               )}

@@ -4,9 +4,18 @@ import {
   ADMIN_MOBILE_DOCK,
   ADMIN_NAV_GROUPS,
   ADMIN_NAV_ITEMS,
+  filterAdminNavGroups,
+  filterAdminNavItems,
   isNavItemActive,
   resolveAdminBreadcrumb,
 } from '../src/admin/admin-nav';
+import {
+  ADMIN_PERMISSIONS,
+  firstAllowedAdminPath,
+  hasAdminPermission,
+  hasAnyAdminPermission,
+  isPermissionSubset,
+} from '../src/admin/admin-permissions';
 
 test('admin navigation defines all 5 domain groups and 12 core routes without duplicates', () => {
   assert.equal(ADMIN_NAV_GROUPS.length, 5);
@@ -87,4 +96,45 @@ test('resolveAdminBreadcrumb resolves grouped labels and sub-page breadcrumbs', 
     pageLabel: 'Chi tiết tác vụ AI',
     groupHref: '/admin/tac-vu-ai',
   });
+  assert.deepEqual(resolveAdminBreadcrumb('/admin/tai-khoan/vai-tro'), {
+    groupLabel: 'Hệ thống',
+    pageLabel: 'Vai trò & Phân quyền',
+    groupHref: '/admin/tai-khoan',
+  });
+});
+
+test('filterAdminNavGroups and firstAllowedAdminPath enforce RBAC permissions fail-closed', () => {
+  const superAdmin = { permissions: [...ADMIN_PERMISSIONS] };
+  assert.equal(filterAdminNavGroups(superAdmin).flatMap((g) => g.items).length, 12);
+  assert.equal(firstAllowedAdminPath(superAdmin), '/admin');
+
+  const financeAdmin = {
+    permissions: ['billing.view', 'billing.manage', 'billing.refunds.approve'],
+  };
+  const financeGroups = filterAdminNavGroups(financeAdmin);
+  assert.deepEqual(
+    financeGroups.map((g) => g.id),
+    ['finance'],
+  );
+  assert.deepEqual(
+    financeGroups.flatMap((g) => g.items.map((i) => i.id)),
+    ['payments'],
+  );
+  assert.deepEqual(
+    filterAdminNavItems(ADMIN_MOBILE_DOCK, financeAdmin).map((i) => i.id),
+    ['payments'],
+  );
+  assert.equal(firstAllowedAdminPath(financeAdmin), '/admin/thanh-toan');
+
+  const zeroPermsUser = { permissions: [] };
+  assert.equal(filterAdminNavGroups(zeroPermsUser).length, 0);
+  assert.equal(firstAllowedAdminPath(zeroPermsUser), '/admin/thong-tin');
+  assert.equal(hasAdminPermission(zeroPermsUser, 'dashboard.view'), false);
+
+  const legacyMockUser = { roles: ['admin'] };
+  assert.equal(hasAnyAdminPermission(legacyMockUser, ['dashboard.view']), true);
+  assert.equal(filterAdminNavGroups(legacyMockUser).flatMap((g) => g.items).length, 12);
+
+  assert.equal(isPermissionSubset(['billing.view'], ['billing.view', 'billing.manage']), true);
+  assert.equal(isPermissionSubset(['rbac.manage'], ['billing.view', 'billing.manage']), false);
 });

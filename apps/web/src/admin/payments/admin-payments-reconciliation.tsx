@@ -35,6 +35,7 @@ import { Field, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { LoadState } from '../../ui';
+import { hasAdminPermission, useAdminUser } from '../admin-permissions';
 
 const WEBHOOK_STATUS_LABELS: Record<WebhookEventStatus, string> = {
   received: 'Đang tiếp nhận',
@@ -63,6 +64,9 @@ export function AdminReconciliationCard({
   enrollment?: Enrollment | undefined;
   onChanged?: (() => void) | undefined;
 }) {
+  const adminUser = useAdminUser();
+  const canManageBilling =
+    adminUser === undefined || hasAdminPermission(adminUser, 'billing.manage');
   const [filter, setFilter] = useState<WebhookEventStatus | 'all'>('needs_review');
   const [reconcileTarget, setReconcileTarget] = useState<WebhookEvent>();
   const [ignoreTarget, setIgnoreTarget] = useState<WebhookEvent>();
@@ -247,19 +251,21 @@ export function AdminReconciliationCard({
                           Trạng thái lô: Dữ liệu cũ chưa đối soát
                         </span>
                       </div>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => {
-                          action.clearError();
-                          setReason('');
-                          setVerifyTarget(lot);
-                        }}
-                      >
-                        <IconShieldCheck data-icon="inline-start" />
-                        Xác minh nguồn thu
-                      </Button>
+                      {canManageBilling && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            action.clearError();
+                            setReason('');
+                            setVerifyTarget(lot);
+                          }}
+                        >
+                          <IconShieldCheck data-icon="inline-start" />
+                          Xác minh nguồn thu
+                        </Button>
+                      )}
                     </div>
                   ))}
                 </div>
@@ -325,7 +331,7 @@ export function AdminReconciliationCard({
                     </Badge>
                   </div>
 
-                  {item.status === 'needs_review' && (
+                  {canManageBilling && item.status === 'needs_review' && (
                     <div className="flex flex-wrap items-center gap-2">
                       <Button type="button" size="sm" onClick={() => openReconcileModal(item)}>
                         <IconCheck data-icon="inline-start" />

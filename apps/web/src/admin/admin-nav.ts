@@ -1,3 +1,9 @@
+import {
+  hasAnyAdminPermission,
+  type AdminPermission,
+  type PermissionAwareUser,
+} from './admin-permissions';
+
 export type AdminNavGroupId = 'overview' | 'finance' | 'academics' | 'operations' | 'system';
 
 export type AdminNavItem = {
@@ -9,6 +15,7 @@ export type AdminNavItem = {
   exact?: boolean;
   matchPrefixes?: string[];
   keywords: string[];
+  requiredPermissions?: readonly AdminPermission[];
 };
 
 export type AdminNavGroup = {
@@ -30,6 +37,7 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
         group: 'overview',
         exact: true,
         keywords: ['dashboard', 'tong quan', 'kpi', 'doanh thu', 'chi so'],
+        requiredPermissions: ['dashboard.view'],
       },
     ],
   },
@@ -45,6 +53,7 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
         group: 'finance',
         matchPrefixes: ['/admin/thanh-toan'],
         keywords: ['thanh toan', 'vietqr', 'hoan tien', 'doi soat', 'so buoi', 'bien lai'],
+        requiredPermissions: ['billing.view', 'billing.manage', 'billing.refunds.approve'],
       },
     ],
   },
@@ -60,6 +69,7 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
         group: 'academics',
         matchPrefixes: ['/admin/ho-so', '/admin/ho-so-moi', '/admin/tien-bo', '/admin/lich-su'],
         keywords: ['ho so', 'ghi danh', 'hoc vien', 'lo trinh', 'mentor'],
+        requiredPermissions: ['academics.view', 'academics.manage'],
       },
       {
         id: 'admissions',
@@ -69,6 +79,7 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
         group: 'academics',
         matchPrefixes: ['/admin/dang-ky'],
         keywords: ['tuyen sinh', 'dang ky', 'nhap hoc', 'tu van', 'duyet'],
+        requiredPermissions: ['admissions.view', 'admissions.manage'],
       },
       {
         id: 'courses',
@@ -78,6 +89,7 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
         group: 'academics',
         matchPrefixes: ['/admin/khoa-hoc'],
         keywords: ['khoa hoc', 'hoc phi', 'goi hoc', 'catalog'],
+        requiredPermissions: ['academics.view', 'academics.manage'],
       },
       {
         id: 'academics-detail',
@@ -92,6 +104,7 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
           '/admin/thang-danh-gia',
         ],
         keywords: ['lo trinh', 'bai tap', 'thang danh gia', 'rubric', 'hoc vu'],
+        requiredPermissions: ['academics.view', 'academics.manage'],
       },
     ],
   },
@@ -107,6 +120,7 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
         group: 'operations',
         matchPrefixes: ['/admin/lich-hoc', '/admin/buoi-hoc'],
         keywords: ['lich hoc', 'buoi hoc', 'diem danh', 'phong hoc'],
+        requiredPermissions: ['scheduling.view', 'scheduling.manage'],
       },
       {
         id: 'availability',
@@ -116,6 +130,7 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
         group: 'operations',
         matchPrefixes: ['/admin/gio-ranh'],
         keywords: ['gio ranh', 'lich trong', 'giao vien', 'slot', 'ca day'],
+        requiredPermissions: ['scheduling.view', 'scheduling.manage'],
       },
       {
         id: 'quality',
@@ -125,6 +140,7 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
         group: 'operations',
         matchPrefixes: ['/admin/chat-luong', '/admin/hoc-vu/giao-vien'],
         keywords: ['chat luong', 'nhan xet', 'giao vien', 'ky danh gia'],
+        requiredPermissions: ['quality.view'],
       },
     ],
   },
@@ -140,6 +156,7 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
         group: 'system',
         matchPrefixes: ['/admin/tai-khoan'],
         keywords: ['tai khoan', 'nguoi dung', 'mat khau', 'phan quyen'],
+        requiredPermissions: ['users.view', 'users.manage', 'rbac.manage'],
       },
       {
         id: 'ai-jobs',
@@ -158,6 +175,7 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
           'gemini',
           'openai',
         ],
+        requiredPermissions: ['ai.view', 'ai.manage', 'ai.settings.manage'],
       },
       {
         id: 'audit',
@@ -167,6 +185,7 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
         group: 'system',
         matchPrefixes: ['/admin/kiem-toan'],
         keywords: ['kiem toan', 'audit', 'nhat ky', 'log', 'lich su'],
+        requiredPermissions: ['audit.view'],
       },
     ],
   },
@@ -189,6 +208,34 @@ export const ADMIN_MOBILE_DOCK: AdminNavItem[] = ADMIN_MOBILE_DOCK_IDS.map((id) 
   }
   return found;
 });
+
+/** Check whether a navigation item is visible for the given admin user. */
+export function isAdminNavItemAllowed(
+  item: AdminNavItem,
+  user: PermissionAwareUser | null | undefined,
+): boolean {
+  if (!item.requiredPermissions || item.requiredPermissions.length === 0) return true;
+  if (user === undefined) return true;
+  return hasAnyAdminPermission(user, item.requiredPermissions);
+}
+
+/** Filter sidebar navigation groups by the user's granted admin permissions, dropping empty groups. */
+export function filterAdminNavGroups(
+  user: PermissionAwareUser | null | undefined,
+): AdminNavGroup[] {
+  return ADMIN_NAV_GROUPS.map((group) => ({
+    ...group,
+    items: group.items.filter((item) => isAdminNavItemAllowed(item, user)),
+  })).filter((group) => group.items.length > 0);
+}
+
+/** Filter flat admin navigation items by the user's granted admin permissions. */
+export function filterAdminNavItems(
+  items: readonly AdminNavItem[],
+  user: PermissionAwareUser | null | undefined,
+): AdminNavItem[] {
+  return items.filter((item) => isAdminNavItemAllowed(item, user));
+}
 
 /** Match the active admin nav item using exact or prefix rules. */
 export function isNavItemActive(item: AdminNavItem, pathname: string, search = ''): boolean {
@@ -287,6 +334,13 @@ export function resolveAdminBreadcrumb(pathname: string, search = ''): AdminBrea
       groupLabel: 'Hệ thống',
       pageLabel: 'Cấu hình AI',
       groupHref: '/admin/tac-vu-ai',
+    };
+  }
+  if (normalized === '/admin/tai-khoan/vai-tro') {
+    return {
+      groupLabel: 'Hệ thống',
+      pageLabel: 'Vai trò & Phân quyền',
+      groupHref: '/admin/tai-khoan',
     };
   }
   if (normalized.startsWith('/admin/tac-vu-ai/')) {

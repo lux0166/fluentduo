@@ -1,5 +1,7 @@
+import type { ReactNode } from 'react';
 import { Route, Routes, useLocation } from 'react-router';
 import { Empty, Heading, TextLink } from './ui';
+import type { User } from './api';
 import { AdmissionsAdmin } from './admissions-admin';
 import { Courses } from './courses';
 import { EnrollmentSetup } from './enrollment-setup';
@@ -11,6 +13,9 @@ import { AdminAudit } from './admin-audit';
 import { AdminAcademicSubnav, AdminAcademics, AdminAssignmentDetail } from './admin-academics';
 import { AdminAiJobDetail, AdminAiJobs } from './admin-ai-jobs';
 import { AdminAiSettingsPage } from './admin/admin-ai-settings';
+import { AdminForbiddenPage } from './admin/admin-forbidden';
+import { hasAnyAdminPermission, type AdminPermission } from './admin/admin-permissions';
+import { AdminRolesPage } from './admin/admin-roles';
 import { AdminRubricDirectory } from './admin/admin-rubric-directory';
 import { AdminEnrollmentSection } from './admin/admin-enrollment-toolbar';
 import {
@@ -25,40 +30,124 @@ import { AdminPaymentsPage } from './admin/admin-payments';
 import { AdminReconciliationCard } from './admin/payments/admin-payments-reconciliation';
 import { AdminEnrollmentsPage } from './admin/admin-enrollments';
 
-function AdminIndex() {
+/** Guard an admin route by required permission(s), rendering a 403 page when unauthorized. */
+export function RequireAdminPermission({
+  user,
+  anyOf,
+  children,
+}: {
+  user: User;
+  anyOf: readonly AdminPermission[];
+  children: ReactNode;
+}) {
+  return hasAnyAdminPermission(user, anyOf) ? <>{children}</> : <AdminForbiddenPage user={user} />;
+}
+
+function AdminIndex({ actor }: { actor: User }) {
   const { search } = useLocation();
-  return new URLSearchParams(search).has('ho-so') ? <AdminEnrollmentsPage /> : <AdminDashboard />;
+  if (new URLSearchParams(search).has('ho-so')) {
+    return (
+      <RequireAdminPermission
+        user={actor}
+        anyOf={[
+          'academics.view',
+          'academics.manage',
+          'billing.view',
+          'billing.manage',
+          'scheduling.view',
+          'scheduling.manage',
+        ]}
+      >
+        <AdminEnrollmentsPage />
+      </RequireAdminPermission>
+    );
+  }
+  return (
+    <RequireAdminPermission user={actor} anyOf={['dashboard.view']}>
+      <AdminDashboard />
+    </RequireAdminPermission>
+  );
 }
 
 export function AdminArea(props: AccountsProps) {
+  const guard = (anyOf: readonly AdminPermission[], element: ReactNode) => (
+    <RequireAdminPermission user={props.actor} anyOf={anyOf}>
+      {element}
+    </RequireAdminPermission>
+  );
+
   return (
     <Routes>
-      <Route path="tai-khoan" element={<AccountsEntry {...props} />} />
-      <Route path="kiem-toan" element={<AdminAudit />} />
+      <Route
+        path="tai-khoan"
+        element={guard(['users.view', 'users.manage', 'rbac.manage'], <AccountsEntry {...props} />)}
+      />
+      <Route
+        path="tai-khoan/vai-tro"
+        element={guard(['rbac.manage'], <AdminRolesPage user={props.actor} />)}
+      />
+      <Route path="kiem-toan" element={guard(['audit.view'], <AdminAudit />)} />
       <Route
         path="danh-gia"
-        element={<AdminAcademics key="assessments" view="assessments" actor={props.actor} />}
+        element={guard(
+          ['academics.view', 'academics.manage'],
+          <AdminAcademics key="assessments" view="assessments" actor={props.actor} />,
+        )}
       />
       <Route
         path="lo-trinh"
-        element={<AdminAcademics key="plans" view="plans" actor={props.actor} />}
+        element={guard(
+          ['academics.view', 'academics.manage'],
+          <AdminAcademics key="plans" view="plans" actor={props.actor} />,
+        )}
       />
       <Route
         path="bai-tap"
-        element={<AdminAcademics key="assignments" view="assignments" actor={props.actor} />}
+        element={guard(
+          ['academics.view', 'academics.manage'],
+          <AdminAcademics key="assignments" view="assignments" actor={props.actor} />,
+        )}
       />
-      <Route path="bai-tap/:id" element={<AdminAssignmentDetail />} />
-      <Route path="thang-danh-gia" element={<AdminRubricDirectory />} />
-      <Route path="tac-vu-ai" element={<AdminAiJobs />} />
-      <Route path="tac-vu-ai/cau-hinh" element={<AdminAiSettingsPage />} />
-      <Route path="tac-vu-ai/:id" element={<AdminAiJobDetail />} />
-      <Route path="lich-hoc" element={<AdminSchedule />} />
-      <Route path="lich-hoc/dat" element={<AdminScheduleBooking />} />
-      <Route path="gio-ranh" element={<AdminAvailability />} />
-      <Route path="buoi-hoc/:id" element={<AdminLesson actor={props.actor} />} />
+      <Route
+        path="bai-tap/:id"
+        element={guard(['academics.view', 'academics.manage'], <AdminAssignmentDetail />)}
+      />
+      <Route
+        path="thang-danh-gia"
+        element={guard(['academics.view', 'academics.manage'], <AdminRubricDirectory />)}
+      />
+      <Route
+        path="tac-vu-ai"
+        element={guard(['ai.view', 'ai.manage', 'ai.settings.manage'], <AdminAiJobs />)}
+      />
+      <Route
+        path="tac-vu-ai/cau-hinh"
+        element={guard(['ai.settings.manage'], <AdminAiSettingsPage />)}
+      />
+      <Route
+        path="tac-vu-ai/:id"
+        element={guard(['ai.view', 'ai.manage', 'ai.settings.manage'], <AdminAiJobDetail />)}
+      />
+      <Route
+        path="lich-hoc"
+        element={guard(['scheduling.view', 'scheduling.manage'], <AdminSchedule />)}
+      />
+      <Route path="lich-hoc/dat" element={guard(['scheduling.manage'], <AdminScheduleBooking />)} />
+      <Route
+        path="gio-ranh"
+        element={guard(['scheduling.view', 'scheduling.manage'], <AdminAvailability />)}
+      />
+      <Route
+        path="buoi-hoc/:id"
+        element={guard(
+          ['scheduling.view', 'scheduling.manage'],
+          <AdminLesson actor={props.actor} />,
+        )}
+      />
       <Route
         path="lich-su"
-        element={
+        element={guard(
+          ['academics.view', 'academics.manage'],
           <AdminEnrollmentSection
             scope="admin:history"
             heading={{
@@ -78,12 +167,13 @@ export function AdminArea(props: AccountsProps) {
                 <LearningHistory enrollment={enrollment} role="admin" />
               </div>
             )}
-          </AdminEnrollmentSection>
-        }
+          </AdminEnrollmentSection>,
+        )}
       />
       <Route
         path="tien-bo"
-        element={
+        element={guard(
+          ['academics.view', 'academics.manage'],
           <AdminEnrollmentSection
             scope="admin:progress"
             heading={{
@@ -103,17 +193,24 @@ export function AdminArea(props: AccountsProps) {
                 <LearningProgress enrollment={enrollment} role="admin" />
               </div>
             )}
-          </AdminEnrollmentSection>
-        }
+          </AdminEnrollmentSection>,
+        )}
       />
-      <Route path="dang-ky" element={<AdmissionsAdmin />} />
-      <Route path="khoa-hoc" element={<Courses />} />
-      <Route path="ho-so-moi" element={<EnrollmentSetup />} />
-      <Route path="ho-so" element={<AdminEnrollmentsPage />} />
-      <Route index element={<AdminIndex />} />
+      <Route
+        path="dang-ky"
+        element={guard(['admissions.view', 'admissions.manage'], <AdmissionsAdmin />)}
+      />
+      <Route path="khoa-hoc" element={guard(['academics.view', 'academics.manage'], <Courses />)} />
+      <Route path="ho-so-moi" element={guard(['academics.manage'], <EnrollmentSetup />)} />
+      <Route
+        path="ho-so"
+        element={guard(['academics.view', 'academics.manage'], <AdminEnrollmentsPage />)}
+      />
+      <Route index element={<AdminIndex actor={props.actor} />} />
       <Route
         path="thanh-toan/doi-soat"
-        element={
+        element={guard(
+          ['billing.view', 'billing.manage', 'billing.refunds.approve'],
           <div className="flex flex-col gap-5">
             <Heading
               title="Đối soát chuyển khoản"
@@ -121,11 +218,23 @@ export function AdminArea(props: AccountsProps) {
               aside={<TextLink to="/admin">Về tổng quan</TextLink>}
             />
             <AdminReconciliationCard />
-          </div>
-        }
+          </div>,
+        )}
       />
-      <Route path="thanh-toan/cho-xu-ly" element={<AdminBillingQueue />} />
-      <Route path="thanh-toan" element={<AdminPaymentsPage />} />
+      <Route
+        path="thanh-toan/cho-xu-ly"
+        element={guard(
+          ['billing.view', 'billing.manage', 'billing.refunds.approve'],
+          <AdminBillingQueue />,
+        )}
+      />
+      <Route
+        path="thanh-toan"
+        element={guard(
+          ['billing.view', 'billing.manage', 'billing.refunds.approve'],
+          <AdminPaymentsPage />,
+        )}
+      />
       <Route
         path="*"
         element={

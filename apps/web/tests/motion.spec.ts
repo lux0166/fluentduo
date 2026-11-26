@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { User } from '../src/api';
+import { ADMIN_PERMISSIONS } from '../src/admin/admin-permissions';
 
 type Recording = { target: Element; animation: Animation };
 declare global {
@@ -229,6 +230,10 @@ test('shared dialogs obey forced motion while keyboard opening stays immediate',
     version: 1,
     created_at: '2026-11-13T00:00:00Z',
     roles: ['admin'],
+    permissions: [...ADMIN_PERMISSIONS],
+    admin_roles: [
+      { id: '00000000-0000-4000-8000-000000000099', slug: 'super_admin', name: 'Quản trị tối cao' },
+    ],
   };
   const writes: string[] = [];
   await page.route('**/api/v1/**', async (route) => {

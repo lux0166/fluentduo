@@ -19,6 +19,11 @@ test('formatAuditAction and formatAuditEntity resolve known keys and humanize un
   assert.equal(formatAuditAction('ai.settings.updated'), 'Cập nhật cấu hình AI');
   assert.equal(formatAuditAction('ai.settings.reset'), 'Khôi phục cấu hình AI mặc định');
   assert.equal(formatAuditAction('ai.settings.tested'), 'Kiểm tra kết nối AI');
+  assert.equal(formatAuditEntity('rbac_role'), 'Vai trò quản trị');
+  assert.equal(formatAuditAction('rbac_role.created'), 'Tạo vai trò quản trị');
+  assert.equal(formatAuditAction('rbac_role.updated'), 'Cập nhật vai trò quản trị');
+  assert.equal(formatAuditAction('rbac_role.deleted'), 'Xóa vai trò quản trị');
+  assert.equal(formatAuditAction('user.roles_updated'), 'Cập nhật vai trò tài khoản');
   assert.equal(formatAuditAction('custom.new_event'), 'custom · new event');
   assert.equal(formatAuditEntity('custom_entity'), 'custom entity');
 });

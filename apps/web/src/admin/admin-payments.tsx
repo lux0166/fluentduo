@@ -58,6 +58,7 @@ import {
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { LoadState } from '../ui';
+import { hasAdminPermission, useAdminUser } from './admin-permissions';
 import { AdminSelect } from './admin-select';
 import { AdminCreditLedgerCard } from './payments/admin-payments-ledger';
 import { AdminReconciliationCard } from './payments/admin-payments-reconciliation';
@@ -242,6 +243,9 @@ export function AdminPaymentsHub({
 }) {
   const { hash, search } = useLocation();
   const navigate = useNavigate();
+  const adminUser = useAdminUser();
+  const canManageBilling =
+    adminUser === undefined || hasAdminPermission(adminUser, 'billing.manage');
   const [internalRecordOpen, setInternalRecordOpen] = useState(false);
   const [target, setTarget] = useState<{ payment: Payment; kind: 'confirm' | 'void' }>();
   const [reason, setReason] = useState('');
@@ -412,6 +416,7 @@ export function AdminPaymentsHub({
         </Tabs>
 
         {controlledRecordOpen === undefined &&
+          canManageBilling &&
           (enrollment.can_record_payment ?? enrollment.status !== 'closed') && (
             <Button
               type="button"
@@ -501,7 +506,7 @@ export function AdminPaymentsHub({
                                 </TableCell>
                                 <TableCell className="text-right">
                                   <div className="flex flex-wrap justify-end gap-1.5">
-                                    {payment.can_confirm && (
+                                    {canManageBilling && payment.can_confirm && (
                                       <Button
                                         type="button"
                                         variant="outline"
@@ -512,7 +517,7 @@ export function AdminPaymentsHub({
                                         Xác nhận thanh toán
                                       </Button>
                                     )}
-                                    {payment.can_void && (
+                                    {canManageBilling && payment.can_void && (
                                       <Button
                                         type="button"
                                         variant="ghost"
@@ -524,7 +529,8 @@ export function AdminPaymentsHub({
                                         Hủy giao dịch
                                       </Button>
                                     )}
-                                    {!payment.can_confirm && !payment.can_void && (
+                                    {(!canManageBilling ||
+                                      (!payment.can_confirm && !payment.can_void)) && (
                                       <span className="text-xs text-muted-foreground">—</span>
                                     )}
                                   </div>
@@ -613,7 +619,7 @@ export function AdminPaymentsHub({
         )}
       </div>
 
-      {studentName && (
+      {studentName && canManageBilling && (
         <PaymentFormDialog
           enrollment={enrollment}
           studentName={studentName}
@@ -742,6 +748,9 @@ export function AdminPaymentsHub({
 /** Complete shadcn Admin Payments page owning enrollment selection, header CTAs, and Bento Finance Hub. */
 export function AdminPaymentsPage() {
   const [params, setParams] = useSearchParams();
+  const adminUser = useAdminUser();
+  const canManageBilling =
+    adminUser === undefined || hasAdminPermission(adminUser, 'billing.manage');
   const [recordOpen, setRecordOpen] = useState(false);
   const [resolvedStudentNames, setResolvedStudentNames] = useState<Record<string, string>>({});
 
@@ -836,17 +845,19 @@ export function AdminPaymentsPage() {
           <Button asChild variant="outline" size="sm">
             <Link to="/admin/thanh-toan/doi-soat">Đối soát chuyển khoản</Link>
           </Button>
-          {current && (current.can_record_payment ?? current.status !== 'closed') && (
-            <Button
-              type="button"
-              size="sm"
-              onClick={() => setRecordOpen(true)}
-              disabled={!headerStudentName}
-            >
-              <IconPlus data-icon="inline-start" />
-              Ghi nhận thanh toán
-            </Button>
-          )}
+          {current &&
+            canManageBilling &&
+            (current.can_record_payment ?? current.status !== 'closed') && (
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => setRecordOpen(true)}
+                disabled={!headerStudentName}
+              >
+                <IconPlus data-icon="inline-start" />
+                Ghi nhận thanh toán
+              </Button>
+            )}
         </div>
       </div>
 

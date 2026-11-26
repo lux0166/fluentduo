@@ -176,6 +176,16 @@ const errors: Record<string, string> = {
     'Sổ từ tự tạo của hồ sơ này đã đạt giới hạn 500 thẻ. Bạn có thể chỉnh sửa trực tiếp các thẻ đã lưu.',
   CARD_TEXT_IMMUTABLE:
     'Thẻ đồng bộ từ buổi học hoặc bài tự luyện không thể sửa nội dung gốc; bạn chỉ có thể lưu trữ hoặc gắn mục tiêu.',
+  PRIVILEGE_ESCALATION:
+    'Bạn không thể cấp hoặc chỉnh sửa quyền vượt quá phạm vi quyền hiện tại của mình.',
+  SELF_PERMISSION_DEMOTION:
+    'Bạn không thể tự hạ quyền quản trị của chính tài khoản đang đăng nhập.',
+  SYSTEM_ROLE_IMMUTABLE: 'Vai trò hệ thống này không thể chỉnh sửa quyền hoặc xóa.',
+  ROLE_IN_USE:
+    'Vai trò đang được gán cho nhân sự nên không thể xóa. Hãy gỡ vai trò khỏi các tài khoản trước.',
+  ROLE_SLUG_EXISTS: 'Mã định danh vai trò này đã tồn tại. Vui lòng chọn mã khác.',
+  LAST_ACTIVE_ADMIN:
+    'Không thể gỡ quyền Quản trị tối cao của tài khoản quản trị đang hoạt động cuối cùng.',
 };
 
 export function errorCode(error: unknown) {

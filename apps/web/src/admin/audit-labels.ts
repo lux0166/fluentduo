@@ -20,6 +20,7 @@ export const AUDIT_ENTITY_LABELS: Record<string, string> = {
   ai_job: 'Tác vụ AI',
   ai_consent: 'Đồng thuận AI',
   ai_settings: 'Cấu hình AI',
+  rbac_role: 'Vai trò quản trị',
   rubric: 'Thang đánh giá',
   notification: 'Thông báo',
 };
@@ -29,6 +30,10 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   user_updated: 'Cập nhật tài khoản',
   user_blocked: 'Khóa tài khoản',
   user_unblocked: 'Mở khóa tài khoản',
+  'user.roles_updated': 'Cập nhật vai trò tài khoản',
+  'rbac_role.created': 'Tạo vai trò quản trị',
+  'rbac_role.updated': 'Cập nhật vai trò quản trị',
+  'rbac_role.deleted': 'Xóa vai trò quản trị',
   password_reset: 'Đặt lại mật khẩu',
   password_changed: 'Đổi mật khẩu',
   session_revoked: 'Thu hồi phiên đăng nhập',

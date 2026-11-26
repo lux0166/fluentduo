@@ -12,6 +12,9 @@ import { AccountEdit } from './account-edit';
 import { AccountReset } from './account-reset';
 import { AccountCreate } from './account-create';
 import { Empty, Heading, keepFocusedControlVisible, LoadState, useFormFocusVisibility } from './ui';
+import { AdminAccountRolesDialog } from '@/admin/admin-account-roles-dialog';
+import { hasAdminPermission, isPermissionSubset } from '@/admin/admin-permissions';
+import { AdminAccountsSubnav } from '@/admin/admin-roles';
 import { AdminSelect } from '@/admin/admin-select';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -39,11 +42,19 @@ function AccountDetails({
   const { result, reload } = useLoad(id, (signal) => readAccount(id, signal));
   const [latest, setLatest] = useState<Account>();
   const [operation, setOperation] = useState<'name' | 'status' | 'reset'>();
+  const [roleOpen, setRoleOpen] = useState(false);
   const [message, setMessage] = useState('');
   const returnId = useRef('');
   const title = useRef<HTMLHeadingElement>(null);
   const returnFocus = useRef(false);
   const row = latest ?? (result.state === 'ready' ? result.data : undefined);
+  const canManageUsers = hasAdminPermission(actor, 'users.manage');
+  const canManageRbac = hasAdminPermission(actor, 'rbac.manage');
+  const canMutateTarget =
+    canManageUsers &&
+    (!Array.isArray(actor.permissions) ||
+      !Array.isArray(row?.permissions) ||
+      isPermissionSubset(row.permissions, actor.permissions));
 
   useEffect(() => {
     if (returnFocus.current && result.state !== 'loading') {
@@ -190,6 +201,11 @@ function AccountDetails({
                       {roles[r]}
                     </Badge>
                   ))}
+                  {row.admin_roles?.map((ar) => (
+                    <Badge key={ar.id} variant="secondary">
+                      {ar.name}
+                    </Badge>
+                  ))}
                 </dd>
               </div>
               <div className="grid gap-1 px-3.5 py-2.5 sm:grid-cols-[120px_minmax(0,1fr)] sm:items-center sm:gap-3">
@@ -218,36 +234,65 @@ function AccountDetails({
 
             <div className="flex flex-col gap-1 text-xs text-muted-foreground">
               {actor.id === row.id && <p>Đây là tài khoản bạn đang dùng.</p>}
-              <p>Vai trò được gán khi tạo tài khoản.</p>
+              {!canManageRbac && <p>Vai trò được gán khi tạo tài khoản.</p>}
             </div>
 
-            <div className="flex flex-wrap gap-2 pt-1">
-              {(['name', 'status', 'reset'] as const).map((action) => (
-                <Button
-                  key={action}
-                  id={'account-' + action + '-trigger'}
-                  type="button"
-                  variant={action === 'status' && row.status === 'active' ? 'outline' : 'outline'}
-                  size="sm"
-                  onClick={() => {
-                    setMessage('');
-                    returnId.current = 'account-' + action + '-trigger';
-                    setOperation(action);
-                  }}
-                >
-                  {action === 'name'
-                    ? 'Sửa tên hiển thị'
-                    : action === 'reset'
-                      ? 'Đặt lại mật khẩu'
-                      : row.status === 'active'
-                        ? 'Khóa tài khoản'
-                        : 'Mở khóa tài khoản'}
-                </Button>
-              ))}
-            </div>
+            {(canMutateTarget || canManageRbac) && (
+              <div className="flex flex-wrap gap-2 pt-1">
+                {canMutateTarget &&
+                  (['name', 'status', 'reset'] as const).map((action) => (
+                    <Button
+                      key={action}
+                      id={'account-' + action + '-trigger'}
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        setMessage('');
+                        returnId.current = 'account-' + action + '-trigger';
+                        setOperation(action);
+                      }}
+                    >
+                      {action === 'name'
+                        ? 'Sửa tên hiển thị'
+                        : action === 'reset'
+                          ? 'Đặt lại mật khẩu'
+                          : row.status === 'active'
+                            ? 'Khóa tài khoản'
+                            : 'Mở khóa tài khoản'}
+                    </Button>
+                  ))}
+                {canManageRbac && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      setMessage('');
+                      setRoleOpen(true);
+                    }}
+                  >
+                    Phân quyền
+                  </Button>
+                )}
+              </div>
+            )}
           </div>
         )}
       </SheetContent>
+      {row && canManageRbac && (
+        <AdminAccountRolesDialog
+          account={row}
+          actor={actor}
+          open={roleOpen}
+          onClose={() => setRoleOpen(false)}
+          onSaved={(updated) => {
+            setRoleOpen(false);
+            current(updated);
+            setMessage('Đã cập nhật vai trò tài khoản.');
+          }}
+        />
+      )}
     </Sheet>
   );
 }
@@ -265,7 +310,10 @@ export function Accounts(props: AccountsProps) {
     cursor,
   );
   const [creating, setCreating] = useState(false);
+  const [roleTarget, setRoleTarget] = useState<Account>();
   const [message, setMessage] = useState('');
+  const canManageUsers = hasAdminPermission(props.actor, 'users.manage');
+  const canManageRbac = hasAdminPermission(props.actor, 'rbac.manage');
   const focus = useRef('');
   const visibility = useFormFocusVisibility();
   const valid =
@@ -331,19 +379,23 @@ export function Accounts(props: AccountsProps) {
         title="Tài khoản"
         description="Quản lý đăng nhập, vai trò và trạng thái."
         aside={
-          <Button
-            type="button"
-            size="sm"
-            onClick={() => {
-              setMessage('');
-              setCreating(true);
-            }}
-          >
-            <IconPlus data-icon="inline-start" />
-            <span>Tạo tài khoản</span>
-          </Button>
+          canManageUsers ? (
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => {
+                setMessage('');
+                setCreating(true);
+              }}
+            >
+              <IconPlus data-icon="inline-start" />
+              <span>Tạo tài khoản</span>
+            </Button>
+          ) : undefined
         }
       />
+
+      <AdminAccountsSubnav active="accounts" canManageRbac={canManageRbac} />
 
       {message && (
         <div
@@ -528,13 +580,31 @@ export function Accounts(props: AccountsProps) {
                                   {roles[r]}
                                 </Badge>
                               ))}
+                              {row.admin_roles?.map((ar) => (
+                                <Badge key={ar.id} variant="secondary">
+                                  {ar.name}
+                                </Badge>
+                              ))}
                             </div>
                             <div className="min-w-0">
                               <Badge variant={row.status === 'active' ? 'success' : 'secondary'}>
                                 {accountStates[row.status]}
                               </Badge>
                             </div>
-                            <div className="flex justify-start md:justify-end">
+                            <div className="flex flex-wrap justify-start gap-2 md:justify-end">
+                              {canManageRbac && (
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => {
+                                    setMessage('');
+                                    setRoleTarget(row);
+                                  }}
+                                >
+                                  Phân quyền
+                                </Button>
+                              )}
                               <Button
                                 id={'account-row-' + row.id}
                                 type="button"
@@ -611,8 +681,9 @@ export function Accounts(props: AccountsProps) {
         </CardContent>
       </Card>
 
-      {creating && (
+      {creating && canManageUsers && (
         <AccountCreate
+          actor={props.actor}
           close={() => setCreating(false)}
           saved={(row) => {
             setCreating(false);
@@ -624,6 +695,21 @@ export function Accounts(props: AccountsProps) {
           view={(row) => {
             setCreating(false);
             choose(row.id);
+          }}
+        />
+      )}
+
+      {roleTarget && canManageRbac && (
+        <AdminAccountRolesDialog
+          account={roleTarget}
+          actor={props.actor}
+          open
+          onClose={() => setRoleTarget(undefined)}
+          onSaved={(updated) => {
+            setRoleTarget(undefined);
+            setMessage('Đã cập nhật vai trò tài khoản.');
+            if (updated.id === props.actor.id) props.ownUpdated(updated);
+            reload();
           }}
         />
       )}

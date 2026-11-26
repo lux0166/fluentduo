@@ -122,6 +122,8 @@ test('password-change validation, logout and the expired-session notice survive 
     display_name: 'Học viên',
     status: 'active',
     roles: ['student'],
+    permissions: [],
+    admin_roles: [],
     must_change_password: true,
     version: 1,
     created_at: '2026-01-01T00:00:00Z',

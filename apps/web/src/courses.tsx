@@ -3,6 +3,7 @@ import { IconBooks, IconPlus, IconSearch, IconX } from '@tabler/icons-react';
 import { useSearchParams } from 'react-router';
 import { request, useAction, useLoad } from './api';
 import type { Input, Output } from './api';
+import { hasAdminPermission, useAdminUser } from './admin/admin-permissions';
 import { AdminSelect } from './admin/admin-select';
 import { errorCode, errorMessage, onboardingPolicies } from './copy';
 import { focusField, serverFields, uncertainWrite, vnd } from './setup-forms';
@@ -371,6 +372,9 @@ function CourseEditDialogBody({
 
 /** Admin Courses page (/admin/khoa-hoc). */
 export function Courses() {
+  const adminUser = useAdminUser();
+  const canManageAcademics =
+    adminUser === undefined || hasAdminPermission(adminUser, 'academics.manage');
   const [searchParams, setSearchParams] = useSearchParams();
   const rawStatus = searchParams.get('trang-thai');
   const status =
@@ -416,10 +420,12 @@ export function Courses() {
           <h1 className="text-2xl font-semibold tracking-tight">Khóa học</h1>
           <p className="text-sm text-muted-foreground">Quản lý số buổi và học phí khóa học.</p>
         </div>
-        <Button type="button" size="sm" onClick={() => setCreating(true)}>
-          <IconPlus data-icon="inline-start" />
-          Thêm khóa học
-        </Button>
+        {canManageAcademics && (
+          <Button type="button" size="sm" onClick={() => setCreating(true)}>
+            <IconPlus data-icon="inline-start" />
+            Thêm khóa học
+          </Button>
+        )}
       </div>
 
       {message && (
@@ -575,17 +581,21 @@ export function Courses() {
                     </div>
 
                     <div className="flex md:justify-end">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => {
-                          setMessage('');
-                          setEditing(course);
-                        }}
-                      >
-                        Cập nhật khóa học
-                      </Button>
+                      {canManageAcademics ? (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            setMessage('');
+                            setEditing(course);
+                          }}
+                        >
+                          Cập nhật khóa học
+                        </Button>
+                      ) : (
+                        <span className="text-xs text-muted-foreground">—</span>
+                      )}
                     </div>
                   </article>
                 ))}

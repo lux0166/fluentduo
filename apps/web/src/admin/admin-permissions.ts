@@ -1,4 +1,5 @@
-import type { Output } from '../api';
+import { createContext, createElement, useContext, type ReactNode } from 'react';
+import type { Output, User } from '../api';
 import { errorCode, errorMessage } from '../copy';
 
 export type AdminPermission = Output<'/api/v1/admin/permissions'>['items'][number]['code'];
@@ -294,3 +295,24 @@ export function rbacErrorMessage(error: unknown): string {
   const code = errorCode(error);
   return RBAC_ERRORS[code] ?? errorMessage(error);
 }
+
+const AdminPermissionsContext = createContext<User | undefined>(undefined);
+
+/** Provides the authenticated admin user to nested Admin workspace components. */
+export function AdminPermissionsProvider({
+  user,
+  children,
+}: {
+  user?: User | undefined;
+  children: ReactNode;
+}) {
+  return createElement(AdminPermissionsContext.Provider, { value: user }, children);
+}
+
+/** Reads the current admin user when inside AdminShell, or undefined outside it. */
+export function useAdminUser(): User | undefined {
+  return useContext(AdminPermissionsContext);
+}
+
+/** Alias for useAdminUser for explicit call sites. */
+export const useCurrentAdminUser = useAdminUser;

@@ -13,6 +13,7 @@ import {
 import { Link, useSearchParams } from 'react-router';
 import { collectPages, request, safeHttpsUrl, timeoutSignal, useAction, useLoad } from './api';
 import type { Input, Output } from './api';
+import { hasAdminPermission, useAdminUser } from './admin/admin-permissions';
 import { AdminSelect } from './admin/admin-select';
 import { errorCode } from './copy';
 import { fullDay, timeLabel } from './dates';
@@ -65,6 +66,11 @@ const STATUS_BADGE_VARIANTS: Record<
 
 /** Admin Admissions review page (/admin/dang-ky). */
 export function AdmissionsAdmin() {
+  const adminUser = useAdminUser();
+  const canManageAdmissions =
+    adminUser === undefined || hasAdminPermission(adminUser, 'admissions.manage');
+  const canManageAcademics =
+    adminUser === undefined || hasAdminPermission(adminUser, 'academics.manage');
   const [search, setSearch] = useSearchParams();
   const requestedKind = search.get('loai') ?? '';
   const kind = requestedKind === 'student' || requestedKind === 'tutor' ? requestedKind : '';
@@ -197,7 +203,7 @@ export function AdmissionsAdmin() {
           <h1 className="text-2xl font-semibold tracking-tight">Hồ sơ đăng ký</h1>
           <p className="text-sm text-muted-foreground">Xem xét đăng ký và cấp tài khoản.</p>
         </div>
-        {acceptedStudent && (
+        {acceptedStudent && canManageAcademics && (
           <Button asChild variant="outline" size="sm">
             <Link to={'/admin/ho-so-moi?hoc-vien=' + acceptedStudent}>
               Tạo hồ sơ học
@@ -478,32 +484,36 @@ export function AdmissionsAdmin() {
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2 lg:justify-end">
-                        {item.kind === 'student' && item.status === 'accepted' && item.user_id && (
-                          <Button asChild variant="outline" size="sm">
-                            <Link to={'/admin/ho-so-moi?hoc-vien=' + item.user_id}>
-                              Tạo hồ sơ học
+                        {canManageAcademics &&
+                          item.kind === 'student' &&
+                          item.status === 'accepted' &&
+                          item.user_id && (
+                            <Button asChild variant="outline" size="sm">
+                              <Link to={'/admin/ho-so-moi?hoc-vien=' + item.user_id}>
+                                Tạo hồ sơ học
+                                <IconArrowRight data-icon="inline-end" />
+                              </Link>
+                            </Button>
+                          )}
+                        {canManageAdmissions &&
+                          (item.status === 'pending' || item.status === 'needs_information') && (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() => {
+                                action.clearError();
+                                setNote('');
+                                setShowPassword(false);
+                                setPasswordError('');
+                                setDecision('needs_information');
+                                setSelected(item);
+                              }}
+                            >
+                              Xem xét hồ sơ
                               <IconArrowRight data-icon="inline-end" />
-                            </Link>
-                          </Button>
-                        )}
-                        {(item.status === 'pending' || item.status === 'needs_information') && (
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={() => {
-                              action.clearError();
-                              setNote('');
-                              setShowPassword(false);
-                              setPasswordError('');
-                              setDecision('needs_information');
-                              setSelected(item);
-                            }}
-                          >
-                            Xem xét hồ sơ
-                            <IconArrowRight data-icon="inline-end" />
-                          </Button>
-                        )}
+                            </Button>
+                          )}
                       </div>
                     </article>
                   );

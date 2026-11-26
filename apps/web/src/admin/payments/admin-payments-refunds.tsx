@@ -47,6 +47,7 @@ import { Field, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { LoadState } from '../../ui';
+import { hasAdminPermission, useAdminUser } from '../admin-permissions';
 
 const REFUND_STATUS_LABELS: Record<RefundStatus, string> = {
   pending: 'Chờ duyệt',
@@ -83,6 +84,11 @@ export function AdminRefundsCard({
   enrollment: Enrollment;
   onChanged?: (() => void) | undefined;
 }) {
+  const adminUser = useAdminUser();
+  const canManageBilling =
+    adminUser === undefined || hasAdminPermission(adminUser, 'billing.manage');
+  const canApproveRefunds =
+    adminUser === undefined || hasAdminPermission(adminUser, 'billing.refunds.approve');
   const [quoteUnits, setQuoteUnits] = useState(1);
   const [requestReason, setRequestReason] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
@@ -238,19 +244,21 @@ export function AdminRefundsCard({
             </CardDescription>
           </div>
           <div className="flex items-center gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={!readyData || maxRefundable < 1 || readyData.lotsData.legacy_blocked}
-              onClick={() => {
-                createAction.clearError();
-                setCreateOpen(true);
-              }}
-            >
-              <IconPlus data-icon="inline-start" />
-              Tạo yêu cầu hoàn tiền
-            </Button>
+            {canManageBilling && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={!readyData || maxRefundable < 1 || readyData.lotsData.legacy_blocked}
+                onClick={() => {
+                  createAction.clearError();
+                  setCreateOpen(true);
+                }}
+              >
+                <IconPlus data-icon="inline-start" />
+                Tạo yêu cầu hoàn tiền
+              </Button>
+            )}
             <Button
               type="button"
               variant="outline"
@@ -377,64 +385,66 @@ export function AdminRefundsCard({
                           </Badge>
                         </div>
 
-                        <div className="flex flex-wrap items-center gap-2">
-                          {['pending', 'reconciliation_required'].includes(refund.status) && (
-                            <Button
-                              type="button"
-                              size="sm"
-                              onClick={() => openModal({ kind: 'approve', refund })}
-                            >
-                              <IconCheck data-icon="inline-start" />
-                              Duyệt hoàn tiền
-                            </Button>
-                          )}
-                          {['approved', 'reconciliation_required'].includes(refund.status) && (
-                            <Button
-                              type="button"
-                              size="sm"
-                              onClick={() => openModal({ kind: 'settle', refund })}
-                            >
-                              <IconCash data-icon="inline-start" />
-                              Xác nhận chi trả
-                            </Button>
-                          )}
-                          {['pending', 'approved'].includes(refund.status) && (
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              onClick={() => openModal({ kind: 'uncertain', refund })}
-                            >
-                              <IconAlertTriangle data-icon="inline-start" />
-                              Cần đối soát
-                            </Button>
-                          )}
-                          {['pending', 'approved', 'reconciliation_required'].includes(
-                            refund.status,
-                          ) && (
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              onClick={() => openModal({ kind: 'reject', refund })}
-                            >
-                              <IconX data-icon="inline-start" />
-                              Từ chối
-                            </Button>
-                          )}
-                          {['pending', 'approved', 'reconciliation_required'].includes(
-                            refund.status,
-                          ) && (
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              onClick={() => openModal({ kind: 'cancel', refund })}
-                            >
-                              Hủy yêu cầu
-                            </Button>
-                          )}
-                        </div>
+                        {canApproveRefunds && (
+                          <div className="flex flex-wrap items-center gap-2">
+                            {['pending', 'reconciliation_required'].includes(refund.status) && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                onClick={() => openModal({ kind: 'approve', refund })}
+                              >
+                                <IconCheck data-icon="inline-start" />
+                                Duyệt hoàn tiền
+                              </Button>
+                            )}
+                            {['approved', 'reconciliation_required'].includes(refund.status) && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                onClick={() => openModal({ kind: 'settle', refund })}
+                              >
+                                <IconCash data-icon="inline-start" />
+                                Xác nhận chi trả
+                              </Button>
+                            )}
+                            {['pending', 'approved'].includes(refund.status) && (
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() => openModal({ kind: 'uncertain', refund })}
+                              >
+                                <IconAlertTriangle data-icon="inline-start" />
+                                Cần đối soát
+                              </Button>
+                            )}
+                            {['pending', 'approved', 'reconciliation_required'].includes(
+                              refund.status,
+                            ) && (
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() => openModal({ kind: 'reject', refund })}
+                              >
+                                <IconX data-icon="inline-start" />
+                                Từ chối
+                              </Button>
+                            )}
+                            {['pending', 'approved', 'reconciliation_required'].includes(
+                              refund.status,
+                            ) && (
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() => openModal({ kind: 'cancel', refund })}
+                              >
+                                Hủy yêu cầu
+                              </Button>
+                            )}
+                          </div>
+                        )}
                       </div>
                     ))}
                   </div>
@@ -491,7 +501,7 @@ export function AdminRefundsCard({
                                   ? 'Đã xác thực'
                                   : 'Dữ liệu cũ chưa đối soát'}
                               </Badge>
-                              {lot.lot_source === 'legacy_unreconciled' && (
+                              {canManageBilling && lot.lot_source === 'legacy_unreconciled' && (
                                 <Button
                                   type="button"
                                   variant="outline"

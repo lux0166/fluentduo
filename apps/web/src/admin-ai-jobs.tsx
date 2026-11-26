@@ -14,6 +14,7 @@ import type { Output } from './api';
 import { usePageCursor } from './cursor-history';
 import { calendarDate, timeLabel } from './dates';
 import { Empty, Heading, LoadState, PageControls, TextLink } from './ui';
+import { hasAdminPermission, useAdminUser } from '@/admin/admin-permissions';
 import { AdminSelect } from '@/admin/admin-select';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -75,12 +76,19 @@ const AI_SUBNAV_TABS: ReadonlyArray<{ to: string; label: string; end?: boolean }
 
 /** Crisp borderless underline tab strip shared across Admin AI pages. */
 export function AdminAiSubnav() {
+  const adminUser = useAdminUser();
+  const canManageAiSettings =
+    adminUser === undefined || hasAdminPermission(adminUser, 'ai.settings.manage');
+  const tabs = canManageAiSettings
+    ? AI_SUBNAV_TABS
+    : AI_SUBNAV_TABS.filter((tab) => tab.to !== '/admin/tac-vu-ai/cau-hinh');
+
   return (
     <nav
       aria-label="Điều hướng tác vụ AI"
       className="flex min-w-0 flex-wrap items-center gap-1 border-b border-border"
     >
-      {AI_SUBNAV_TABS.map((tab) => (
+      {tabs.map((tab) => (
         <NavLink
           key={tab.to}
           to={tab.to}

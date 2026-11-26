@@ -21,7 +21,7 @@ import {
   IconUserPlus,
   IconUsersGroup,
 } from '@tabler/icons-react';
-import { request } from '../api';
+import { request, type User } from '../api';
 import { cn } from '@/lib/utils';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { Button } from '@/components/ui/button';
@@ -49,12 +49,20 @@ import { Toaster } from '@/components/ui/sonner';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import {
   ADMIN_MOBILE_DOCK,
-  ADMIN_NAV_GROUPS,
   ADMIN_NAV_ITEMS,
+  filterAdminNavGroups,
+  filterAdminNavItems,
   isNavItemActive,
   resolveAdminBreadcrumb,
+  type AdminNavGroup,
   type AdminNavItem,
 } from './admin-nav';
+import {
+  AdminPermissionsProvider,
+  firstAllowedAdminPath,
+  hasAnyAdminPermission,
+  useAdminUser,
+} from './admin-permissions';
 import { AdminShellProvider, useAdminShell } from './admin-context';
 import { applyAdminThemeToDocument, useAdminTheme } from './admin-theme';
 
@@ -99,12 +107,14 @@ function renderNavIcon(id: string, className = 'size-4 shrink-0') {
 }
 
 function SidebarNavContent({
+  groups,
   collapsed,
   pathname,
   search,
   navLabel,
   onNavigate,
 }: {
+  groups: readonly AdminNavGroup[];
   collapsed: boolean;
   pathname: string;
   search: string;
@@ -113,7 +123,7 @@ function SidebarNavContent({
 }) {
   return (
     <nav aria-label={navLabel} className="flex flex-col gap-5 py-3">
-      {ADMIN_NAV_GROUPS.map((group) => (
+      {groups.map((group) => (
         <div
           key={group.id}
           role="group"
@@ -168,12 +178,20 @@ function SidebarNavContent({
 
 function AdminCommandPalette() {
   const { commandOpen, setCommandOpen } = useAdminShell();
+  const user = useAdminUser();
   const navigate = useNavigate();
   const [query, setQuery] = useState('');
   const [users, setUsers] = useState<UserSearchItem[]>([]);
   const [courses, setCourses] = useState<CourseSearchItem[]>([]);
   const [admissions, setAdmissions] = useState<AdmissionSearchItem[]>([]);
   const [searching, setSearching] = useState(false);
+
+  const canSearchUsers =
+    user === undefined || hasAnyAdminPermission(user, ['users.view', 'users.manage']);
+  const canSearchCourses =
+    user === undefined || hasAnyAdminPermission(user, ['academics.view', 'academics.manage']);
+  const canSearchAdmissions =
+    user === undefined || hasAnyAdminPermission(user, ['admissions.view', 'admissions.manage']);
 
   const trimmedQuery = query.trim();
 
@@ -187,9 +205,13 @@ function AdminCommandPalette() {
     }
   }, [commandOpen]);
 
-  // Lazy server search runs ONLY when the command palette is open with >= 2 chars.
+  // Lazy server search runs ONLY when the command palette is open with >= 2 chars and matching permissions.
   useEffect(() => {
-    if (!commandOpen || trimmedQuery.length < 2) {
+    if (
+      !commandOpen ||
+      trimmedQuery.length < 2 ||
+      (!canSearchUsers && !canSearchCourses && !canSearchAdmissions)
+    ) {
       setUsers([]);
       setCourses([]);
       setAdmissions([]);
@@ -202,15 +224,21 @@ function AdminCommandPalette() {
       setSearching(true);
       const q = encodeURIComponent(trimmedQuery);
       void Promise.allSettled([
-        request<{ items: UserSearchItem[] }>(`/users?q=${q}&limit=5`, {
-          signal: controller.signal,
-        }),
-        request<{ items: CourseSearchItem[] }>(`/courses?q=${q}&limit=5`, {
-          signal: controller.signal,
-        }),
-        request<{ items: AdmissionSearchItem[] }>(`/admissions?q=${q}&limit=5`, {
-          signal: controller.signal,
-        }),
+        canSearchUsers
+          ? request<{ items: UserSearchItem[] }>(`/users?q=${q}&limit=5`, {
+              signal: controller.signal,
+            })
+          : Promise.resolve({ items: [] as UserSearchItem[] }),
+        canSearchCourses
+          ? request<{ items: CourseSearchItem[] }>(`/courses?q=${q}&limit=5`, {
+              signal: controller.signal,
+            })
+          : Promise.resolve({ items: [] as CourseSearchItem[] }),
+        canSearchAdmissions
+          ? request<{ items: AdmissionSearchItem[] }>(`/admissions?q=${q}&limit=5`, {
+              signal: controller.signal,
+            })
+          : Promise.resolve({ items: [] as AdmissionSearchItem[] }),
       ]).then(([uRes, cRes, aRes]) => {
         if (controller.signal.aborted) return;
         setUsers(uRes.status === 'fulfilled' ? uRes.value.items : []);
@@ -224,17 +252,19 @@ function AdminCommandPalette() {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [commandOpen, trimmedQuery]);
+  }, [commandOpen, trimmedQuery, canSearchUsers, canSearchCourses, canSearchAdmissions]);
+
+  const allowedNavItems = useMemo(() => filterAdminNavItems(ADMIN_NAV_ITEMS, user), [user]);
 
   const filteredNavItems = useMemo(() => {
-    if (!trimmedQuery) return ADMIN_NAV_ITEMS;
+    if (!trimmedQuery) return allowedNavItems;
     const needle = trimmedQuery.toLowerCase();
-    return ADMIN_NAV_ITEMS.filter(
+    return allowedNavItems.filter(
       (item: AdminNavItem) =>
         item.label.toLowerCase().includes(needle) ||
         item.keywords.some((kw) => kw.includes(needle)),
     );
-  }, [trimmedQuery]);
+  }, [allowedNavItems, trimmedQuery]);
 
   const goTo = (to: string) => {
     setCommandOpen(false);
@@ -359,6 +389,7 @@ function AdminShellInner({
 }) {
   const { pathname, search } = useLocation();
   const isMobile = useIsMobile();
+  const user = useAdminUser();
   const { theme, toggleTheme } = useAdminTheme();
   const {
     sidebarCollapsed,
@@ -379,6 +410,9 @@ function AdminShellInner({
     setMobileMenuOpen(false);
   }, [pathname, setMobileMenuOpen]);
 
+  const navGroups = useMemo(() => filterAdminNavGroups(user), [user]);
+  const mobileDockItems = useMemo(() => filterAdminNavItems(ADMIN_MOBILE_DOCK, user), [user]);
+  const homeHref = useMemo(() => (user ? firstAllowedAdminPath(user) : '/admin'), [user]);
   const breadcrumb = useMemo(() => resolveAdminBreadcrumb(pathname, search), [pathname, search]);
   const brandLogoSrc =
     theme === 'dark' ? '/brand/fluentduo-logo-dark.svg' : '/brand/fluentduo-logo.svg';
@@ -405,7 +439,7 @@ function AdminShellInner({
           )}
         >
           <Link
-            to="/admin"
+            to={homeHref}
             aria-label="FluentDuo Quản trị"
             className="flex items-center gap-2 text-foreground no-underline outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-md"
           >
@@ -436,6 +470,7 @@ function AdminShellInner({
 
         <ScrollArea className="flex-1">
           <SidebarNavContent
+            groups={navGroups}
             collapsed={sidebarCollapsed}
             pathname={pathname}
             search={search}
@@ -463,6 +498,7 @@ function AdminShellInner({
           </SheetHeader>
           <ScrollArea className="h-[calc(100dvh-60px)]">
             <SidebarNavContent
+              groups={navGroups}
               collapsed={false}
               pathname={pathname}
               search={search}
@@ -521,7 +557,7 @@ function AdminShellInner({
                 <BreadcrumbList className="flex-nowrap truncate">
                   <BreadcrumbItem className="hidden sm:inline-flex">
                     <BreadcrumbLink asChild>
-                      <Link to="/admin">Quản trị</Link>
+                      <Link to={homeHref}>Quản trị</Link>
                     </BreadcrumbLink>
                   </BreadcrumbItem>
                   {breadcrumb.groupLabel !== breadcrumb.pageLabel && (
@@ -625,13 +661,13 @@ function AdminShellInner({
         </div>
       </div>
 
-      {/* Mobile 5-Tab Bottom Navigation Dock (only mounted on viewports < 768px) */}
-      {isMobile && (
+      {/* Mobile Bottom Navigation Dock (only mounted on viewports < 768px) */}
+      {isMobile && mobileDockItems.length > 0 && (
         <nav
           aria-label="Thanh điều hướng nhanh"
-          className="nav-dock fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 gap-0.5 border-t border-border bg-card px-1 py-1 md:hidden"
+          className="nav-dock fixed inset-x-0 bottom-0 z-30 grid grid-flow-col auto-cols-fr gap-0.5 border-t border-border bg-card px-1 py-1 md:hidden"
         >
-          {ADMIN_MOBILE_DOCK.map((item) => {
+          {mobileDockItems.map((item) => {
             const active = isNavItemActive(item, pathname, search);
             return (
               <Link
@@ -660,22 +696,26 @@ function AdminShellInner({
 
 /** Redesigned responsive Admin workspace shell with collapsible sidebar, topbar, command palette, and theme switcher. */
 export function AdminShell({
+  user,
   unreadCount = 0,
   accountMenu,
   children,
 }: {
+  user?: User | undefined;
   unreadCount?: number | undefined;
   accountMenu: ReactNode;
   children: ReactNode;
 }) {
   return (
     <TooltipProvider delayDuration={150}>
-      <AdminShellProvider>
-        <AdminShellInner unreadCount={unreadCount} accountMenu={accountMenu}>
-          {children}
-        </AdminShellInner>
-        <Toaster position="bottom-right" />
-      </AdminShellProvider>
+      <AdminPermissionsProvider user={user}>
+        <AdminShellProvider>
+          <AdminShellInner unreadCount={unreadCount} accountMenu={accountMenu}>
+            {children}
+          </AdminShellInner>
+          <Toaster position="bottom-right" />
+        </AdminShellProvider>
+      </AdminPermissionsProvider>
     </TooltipProvider>
   );
 }

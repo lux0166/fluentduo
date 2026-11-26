@@ -69,6 +69,7 @@ import {
 } from '@/components/ui/table';
 import { Textarea } from '@/components/ui/textarea';
 import { AdminEnrollmentSection } from './admin-enrollment-toolbar';
+import { hasAdminPermission, hasAnyAdminPermission, useAdminUser } from './admin-permissions';
 import { AdminSelect } from './admin-select';
 
 type EnrollmentPatch = Input<'/api/v1/enrollments/{id}', 'patch'>;
@@ -848,6 +849,9 @@ function StudentProfileEditBody({
 }
 
 function AdminAiConsentCard({ enrollment }: { enrollment: Enrollment }) {
+  const adminUser = useAdminUser();
+  const canManageAiConsent =
+    adminUser === undefined || hasAnyAdminPermission(adminUser, ['ai.manage', 'academics.manage']);
   const { result, reload } = useAiConsent(enrollment.id);
   const action = useAction();
   const [target, setTarget] = useState<Consent>();
@@ -912,7 +916,7 @@ function AdminAiConsentCard({ enrollment }: { enrollment: Enrollment }) {
                 Dịch vụ AI hiện đang tắt trên hệ thống.
               </p>
             )}
-            {result.data.can_update && (
+            {result.data.can_update && canManageAiConsent && (
               <div className="flex flex-wrap gap-2">
                 <Button
                   type="button"
@@ -1021,6 +1025,9 @@ function AdminEnrollmentWorkspace({
   enrollment: Enrollment;
   updated: (row: Enrollment) => void;
 }) {
+  const adminUser = useAdminUser();
+  const canManageAcademics =
+    adminUser === undefined || hasAdminPermission(adminUser, 'academics.manage');
   const [operation, setOperation] = useState<Operation>();
   const [manageMessage, setManageMessage] = useState('');
   const [savedProfile, setSavedProfile] = useState<StudentProfileRecord>();
@@ -1120,43 +1127,47 @@ function AdminEnrollmentWorkspace({
                 </Alert>
               )}
 
-              <Separator />
+              {canManageAcademics && (
+                <>
+                  <Separator />
 
-              <div className="flex flex-wrap gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => {
-                    setManageMessage('');
-                    setOperation('mentor');
-                  }}
-                >
-                  Đổi giáo viên phụ trách
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => {
-                    setManageMessage('');
-                    setOperation('status');
-                  }}
-                >
-                  Cập nhật trạng thái hồ sơ
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => {
-                    setManageMessage('');
-                    setOperation('onboarding_policy');
-                  }}
-                >
-                  Cập nhật chính sách đầu vào
-                </Button>
-              </div>
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        setManageMessage('');
+                        setOperation('mentor');
+                      }}
+                    >
+                      Đổi giáo viên phụ trách
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        setManageMessage('');
+                        setOperation('status');
+                      }}
+                    >
+                      Cập nhật trạng thái hồ sơ
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        setManageMessage('');
+                        setOperation('onboarding_policy');
+                      }}
+                    >
+                      Cập nhật chính sách đầu vào
+                    </Button>
+                  </div>
+                </>
+              )}
             </CardContent>
 
             <EnrollmentEditDialog
@@ -1194,7 +1205,7 @@ function AdminEnrollmentWorkspace({
                   {profile?.display_name ?? enrollment.student_display_name ?? 'Học viên'}
                 </CardDescription>
               </div>
-              {profile && (
+              {profile && canManageAcademics && (
                 <Button
                   type="button"
                   variant="outline"
@@ -1685,6 +1696,10 @@ function AdminEnrollmentDirectory() {
 
 /** Admin Enrollments page (/admin/ho-so and legacy /admin?ho-so=). */
 export function AdminEnrollmentsPage() {
+  const adminUser = useAdminUser();
+  const canManageAcademics =
+    adminUser === undefined || hasAdminPermission(adminUser, 'academics.manage');
+  const canViewQuality = adminUser === undefined || hasAdminPermission(adminUser, 'quality.view');
   const { state, search } = useLocation();
   const [params] = useSearchParams();
   const isListView = params.get('xem') === 'danh-sach';
@@ -1704,20 +1719,26 @@ export function AdminEnrollmentsPage() {
           <h1 className="text-2xl font-semibold tracking-tight">Hồ sơ học</h1>
           <p className="text-sm text-muted-foreground">Quản lý hồ sơ, giáo viên và buổi học.</p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button asChild variant="outline" size="sm">
-            <Link to="/admin/chat-luong">
-              <IconAward data-icon="inline-start" />
-              Chất lượng giảng dạy
-            </Link>
-          </Button>
-          <Button asChild size="sm">
-            <Link to="/admin/ho-so-moi">
-              Tạo hồ sơ học
-              <IconArrowRight data-icon="inline-end" />
-            </Link>
-          </Button>
-        </div>
+        {(canViewQuality || canManageAcademics) && (
+          <div className="flex flex-wrap items-center gap-2">
+            {canViewQuality && (
+              <Button asChild variant="outline" size="sm">
+                <Link to="/admin/chat-luong">
+                  <IconAward data-icon="inline-start" />
+                  Chất lượng giảng dạy
+                </Link>
+              </Button>
+            )}
+            {canManageAcademics && (
+              <Button asChild size="sm">
+                <Link to="/admin/ho-so-moi">
+                  Tạo hồ sơ học
+                  <IconArrowRight data-icon="inline-end" />
+                </Link>
+              </Button>
+            )}
+          </div>
+        )}
       </div>
 
       <nav

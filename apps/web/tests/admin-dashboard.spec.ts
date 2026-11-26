@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import { mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import type { User } from '../src/api';
+import { ADMIN_PERMISSIONS } from '../src/admin/admin-permissions';
 
 const id = '00000000-0000-4000-8000-000000000001';
 const user: User = {
@@ -9,6 +10,10 @@ const user: User = {
   display_name: 'Quản trị',
   email: 'dashboard@example.invalid',
   roles: ['admin'],
+  permissions: [...ADMIN_PERMISSIONS],
+  admin_roles: [
+    { id: '00000000-0000-4000-8000-000000000099', slug: 'super_admin', name: 'Quản trị tối cao' },
+  ],
   status: 'active',
   version: 1,
   must_change_password: false,

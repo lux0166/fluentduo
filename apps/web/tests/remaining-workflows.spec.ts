@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
+import { ADMIN_PERMISSION_GROUPS, ADMIN_PERMISSIONS } from '../src/admin/admin-permissions';
 
 const id = (part: number) => '00000000-0000-4000-8000-' + String(part).padStart(12, '0');
 const time = '2026-11-01T08:00:00Z';
@@ -1568,6 +1569,483 @@ test('admin opens pure shadcn account profile page and stays responsive', async 
     'href',
     '/admin/tac-vu-ai/cau-hinh',
   );
+
+  for (const width of [1440, 390, 320]) {
+    await page.setViewportSize({ width, height: width >= 768 ? 900 : 844 });
+    const fits = await page.evaluate(
+      () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+    );
+    expect(fits).toBe(true);
+  }
+});
+
+test('super admin manages custom RBAC roles and super_admin stays protected at all widths', async ({
+  page,
+}) => {
+  const permissionCatalog = ADMIN_PERMISSION_GROUPS.flatMap((group) => group.permissions);
+  const superAdminRole = {
+    id: id(101),
+    slug: 'super_admin',
+    name: 'Quản trị tối cao',
+    description: 'Toàn quyền quản trị hệ thống.',
+    is_system: true,
+    permissions: [...ADMIN_PERMISSIONS],
+    assigned_user_count: 1,
+    version: 1,
+    created_at: time,
+    updated_at: time,
+  };
+  const financeRole = {
+    id: id(102),
+    slug: 'finance_admin',
+    name: 'Tài chính',
+    description: 'Quản lý thanh toán và đối soát.',
+    is_system: true,
+    permissions: ['billing.view', 'billing.manage', 'billing.refunds.approve'],
+    assigned_user_count: 2,
+    version: 1,
+    created_at: time,
+    updated_at: time,
+  };
+  let roles = [superAdminRole, financeRole];
+  let createdBody: Record<string, unknown> | undefined;
+  let updatedBody: Record<string, unknown> | undefined;
+  let deletedQueryVersion: string | null = null;
+
+  await page.route('**/api/v1/**', (route) => {
+    const url = new URL(route.request().url());
+    const path = url.pathname.replace('/api/v1', '');
+    const method = route.request().method();
+    if (path === '/auth/me') {
+      return route.fulfill({
+        json: {
+          ...account,
+          roles: ['admin'],
+          permissions: [...ADMIN_PERMISSIONS],
+          admin_roles: [
+            { id: superAdminRole.id, slug: superAdminRole.slug, name: superAdminRole.name },
+          ],
+          created_at: time,
+        },
+      });
+    }
+    if (path === '/auth/csrf') return route.fulfill({ json: { csrf_token: 'fixture' } });
+    if (path === '/notifications') return route.fulfill({ json: { ...empty, unread_count: 0 } });
+    if (path === '/admin/permissions') return route.fulfill({ json: { items: permissionCatalog } });
+    if (path === '/admin/roles' && method === 'GET')
+      return route.fulfill({ json: { items: roles } });
+    if (path === '/admin/roles' && method === 'POST') {
+      createdBody = route.request().postDataJSON();
+      const customRole = {
+        id: id(103),
+        slug: String(createdBody?.slug ?? 'academic_coordinator'),
+        name: String(createdBody?.name ?? 'Điều phối học vụ'),
+        description: String(createdBody?.description ?? ''),
+        is_system: false,
+        permissions: (createdBody?.permissions as string[]) ?? ['academics.view'],
+        assigned_user_count: 0,
+        version: 1,
+        created_at: time,
+        updated_at: time,
+      };
+      roles = [...roles, customRole];
+      return route.fulfill({ status: 201, json: customRole });
+    }
+    if (path === `/admin/roles/${id(103)}` && method === 'PATCH') {
+      updatedBody = route.request().postDataJSON();
+      const existingRole = roles.find((r) => r.id === id(103));
+      if (!existingRole) return route.fulfill({ status: 404, json: { code: 'NOT_FOUND' } });
+      const nextRole = {
+        ...existingRole,
+        name: String(updatedBody?.name ?? ''),
+        description: String(updatedBody?.description ?? ''),
+        permissions: (updatedBody?.permissions as string[]) ?? [],
+        version: 2,
+      };
+      roles = roles.map((r) => (r.id === id(103) ? nextRole : r));
+      return route.fulfill({ json: nextRole });
+    }
+    if (path === `/admin/roles/${id(103)}` && method === 'DELETE') {
+      deletedQueryVersion = url.searchParams.get('version');
+      roles = roles.filter((r) => r.id !== id(103));
+      return route.fulfill({ status: 204 });
+    }
+    return route.fulfill({ status: 404, json: { code: 'NOT_FOUND' } });
+  });
+
+  await page.goto('/admin/tai-khoan/vai-tro');
+  await expect(page.getByRole('heading', { name: 'Vai trò & Phân quyền' })).toBeVisible();
+  await expect(page.getByText('Vai trò được bảo vệ')).toBeVisible();
+  await expect(page.getByLabel('Tên vai trò')).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Lưu vai trò' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Xóa vai trò' })).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Tạo vai trò mới' }).click();
+  await page.getByLabel('Tên vai trò').fill('Điều phối học vụ');
+  await page.getByLabel('Mã định danh (slug)').fill('academic_coordinator');
+  await page.getByLabel('Mô tả').fill('Điều phối khóa học và hồ sơ học');
+  await page.getByLabel('Xem học vụ & khóa học').check();
+  await page.getByRole('button', { name: 'Lưu vai trò' }).click();
+  await expect(page.getByText('Đã tạo vai trò mới.')).toBeVisible();
+  expect(createdBody).toEqual({
+    slug: 'academic_coordinator',
+    name: 'Điều phối học vụ',
+    description: 'Điều phối khóa học và hồ sơ học',
+    permissions: ['academics.view'],
+  });
+
+  await page.getByLabel('Tên vai trò').fill('Điều phối học vụ V2');
+  await page.getByLabel('Quản lý khóa học & ghi danh').check();
+  await page.getByRole('button', { name: 'Lưu vai trò' }).click();
+  await expect(page.getByText('Đã lưu thay đổi vai trò.')).toBeVisible();
+  expect(updatedBody).toEqual({
+    version: 1,
+    name: 'Điều phối học vụ V2',
+    description: 'Điều phối khóa học và hồ sơ học',
+    permissions: ['academics.view', 'academics.manage'],
+  });
+
+  for (const width of [1440, 390, 320]) {
+    await page.setViewportSize({ width, height: width >= 768 ? 900 : 844 });
+    const fits = await page.evaluate(
+      () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+    );
+    expect(fits).toBe(true);
+  }
+
+  await page.getByRole('button', { name: 'Xóa vai trò' }).click();
+  const deleteDialog = page.getByRole('dialog', { name: /Xóa vai trò/ });
+  await deleteDialog.getByRole('button', { name: 'Xác nhận xóa' }).click();
+  await expect(deleteDialog).toHaveCount(0);
+  await expect(page.getByText('Đã xóa vai trò.')).toBeVisible();
+  expect(deletedQueryVersion).toBe('2');
+});
+
+test('super admin assigns RBAC admin roles to a user account via PUT /users/:id/roles', async ({
+  page,
+}) => {
+  const superAdminRole = {
+    id: id(110),
+    slug: 'super_admin',
+    name: 'Quản trị tối cao',
+    description: 'Toàn quyền.',
+    is_system: true,
+    permissions: [...ADMIN_PERMISSIONS],
+    assigned_user_count: 1,
+    version: 1,
+    created_at: time,
+    updated_at: time,
+  };
+  const financeRole = {
+    id: id(111),
+    slug: 'finance_admin',
+    name: 'Tài chính',
+    description: 'Phụ trách thanh toán.',
+    is_system: true,
+    permissions: ['billing.view', 'billing.manage', 'billing.refunds.approve'],
+    assigned_user_count: 0,
+    version: 1,
+    created_at: time,
+    updated_at: time,
+  };
+  const actorUser = {
+    ...account,
+    id: id(120),
+    display_name: 'Admin Chính',
+    email: 'super@example.invalid',
+    roles: ['admin'],
+    permissions: [...ADMIN_PERMISSIONS],
+    admin_roles: [{ id: superAdminRole.id, slug: superAdminRole.slug, name: superAdminRole.name }],
+    created_at: time,
+  };
+  let staffUser = {
+    ...account,
+    id: id(121),
+    display_name: 'Nhân viên Lan',
+    email: 'lan@example.invalid',
+    roles: ['teacher'],
+    permissions: [] as string[],
+    admin_roles: [] as Array<{ id: string; slug: string; name: string }>,
+    created_at: time,
+  };
+  let putRolesBody: Record<string, unknown> | undefined;
+
+  await page.route('**/api/v1/**', (route) => {
+    const url = new URL(route.request().url());
+    const path = url.pathname.replace('/api/v1', '');
+    const method = route.request().method();
+    if (path === '/auth/me') return route.fulfill({ json: actorUser });
+    if (path === '/auth/csrf') return route.fulfill({ json: { csrf_token: 'fixture' } });
+    if (path === '/notifications') return route.fulfill({ json: { ...empty, unread_count: 0 } });
+    if (path === '/users' && method === 'GET') {
+      return route.fulfill({ json: { items: [actorUser, staffUser], next_cursor: null } });
+    }
+    if (path === '/admin/roles' && method === 'GET') {
+      return route.fulfill({ json: { items: [superAdminRole, financeRole] } });
+    }
+    if (path === `/users/${staffUser.id}/roles` && method === 'PUT') {
+      putRolesBody = route.request().postDataJSON();
+      staffUser = {
+        ...staffUser,
+        roles: ['teacher', 'admin'],
+        permissions: [...financeRole.permissions],
+        admin_roles: [{ id: financeRole.id, slug: financeRole.slug, name: financeRole.name }],
+        version: 2,
+      };
+      return route.fulfill({ json: staffUser });
+    }
+    return route.fulfill({ status: 404, json: { code: 'NOT_FOUND' } });
+  });
+
+  await page.goto('/admin/tai-khoan');
+  const staffRow = page.getByRole('article', { name: 'Tài khoản lan@example.invalid' });
+  await expect(staffRow).toBeVisible();
+  await staffRow.getByRole('button', { name: 'Phân quyền', exact: true }).click();
+
+  const dialog = page.getByRole('dialog', { name: 'Phân vai trò tài khoản' });
+  await expect(dialog).toBeVisible();
+  await dialog.getByLabel('Quản trị').check();
+  await dialog.getByLabel('Tài chính').check();
+  await dialog.getByLabel('Lý do thay đổi').fill('Phụ trách thu chi trung tâm');
+  await dialog.getByRole('button', { name: 'Lưu phân quyền' }).click();
+
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByText('Đã cập nhật vai trò tài khoản.').first()).toBeVisible();
+  await expect(staffRow.getByText('Tài chính', { exact: true })).toBeVisible();
+  expect(putRolesBody).toEqual({
+    version: 1,
+    roles: ['teacher', 'admin'],
+    admin_role_ids: [financeRole.id],
+    reason: 'Phụ trách thu chi trung tâm',
+  });
+});
+
+test('restricted finance_admin and auditor see scoped nav, 403 page, read-only payments, and permission-gated ⌘K search', async ({
+  page,
+}) => {
+  const financeUser = {
+    ...account,
+    id: id(130),
+    display_name: 'Kế toán trưởng',
+    email: 'finance@example.invalid',
+    roles: ['admin'],
+    permissions: ['billing.view', 'billing.manage', 'billing.refunds.approve'],
+    admin_roles: [{ id: id(131), slug: 'finance_admin', name: 'Tài chính' }],
+    created_at: time,
+  };
+  const auditorUser = {
+    ...account,
+    id: id(132),
+    display_name: 'Kiểm toán viên',
+    email: 'auditor@example.invalid',
+    roles: ['admin'],
+    permissions: ['billing.view', 'audit.view'],
+    admin_roles: [{ id: id(133), slug: 'auditor', name: 'Kiểm toán' }],
+    created_at: time,
+  };
+  let currentUser = financeUser;
+  const searchApiCalls: string[] = [];
+
+  await page.route('**/api/v1/**', (route) => {
+    const url = new URL(route.request().url());
+    const path = url.pathname.replace('/api/v1', '');
+    if (path === '/auth/me') return route.fulfill({ json: currentUser });
+    if (path === '/auth/csrf') return route.fulfill({ json: { csrf_token: 'fixture' } });
+    if (path === '/notifications') return route.fulfill({ json: { ...empty, unread_count: 0 } });
+    if (path === '/users' || path === '/courses' || path === '/admissions') {
+      searchApiCalls.push(path);
+      return route.fulfill({ json: empty });
+    }
+    if (path === '/enrollments') {
+      return route.fulfill({ json: { items: [enrollment], next_cursor: null } });
+    }
+    if (path === `/enrollments/${enrollment.id}`) return route.fulfill({ json: enrollment });
+    if (path === `/students/${account.id}`) return route.fulfill({ json: account });
+    if (path === '/payment-records') {
+      return route.fulfill({
+        json: {
+          items: [
+            {
+              id: id(140),
+              enrollment_id: enrollment.id,
+              amount_vnd: 500000,
+              credit_units: 2,
+              method: 'bank_transfer',
+              reference: 'PAY-AUD-01',
+              status: 'pending',
+              can_confirm: true,
+              can_void: true,
+              version: 1,
+              created_at: time,
+            },
+          ],
+          next_cursor: null,
+        },
+      });
+    }
+    if (path === `/enrollments/${enrollment.id}/credit-ledger`) {
+      return route.fulfill({
+        json: { ...empty, totals: { available: 4, reserved: 0, consumed: 0 } },
+      });
+    }
+    if (path === `/enrollments/${enrollment.id}/credit-lots`) {
+      return route.fulfill({
+        json: {
+          enrollment_id: enrollment.id,
+          legacy_blocked: false,
+          blocking_payment_ids: [],
+          balance: { available: 4, lesson_reserved: 0, refund_held: 0, consumed: 0, refunded: 0 },
+          lots: [],
+        },
+      });
+    }
+    if (path === `/enrollments/${enrollment.id}/refund-quote`) {
+      return route.fulfill({
+        json: {
+          enrollment_id: enrollment.id,
+          requested_units: 1,
+          max_refundable_units: 4,
+          amount_vnd: 300000,
+          legacy_blocked: false,
+          blocking_payment_ids: [],
+          balance: { available: 4, lesson_reserved: 0, refund_held: 0, consumed: 0, refunded: 0 },
+          allocations: [],
+        },
+      });
+    }
+    if (path === '/refund-requests') {
+      return route.fulfill({
+        json: {
+          items: [
+            {
+              id: id(141),
+              enrollment_id: enrollment.id,
+              requested_by: account.id,
+              units: 1,
+              amount_vnd: 250000,
+              reason: 'Học viên chuyển lịch',
+              status: 'pending',
+              version: 1,
+              created_at: time,
+              allocations: [],
+            },
+          ],
+          next_cursor: null,
+        },
+      });
+    }
+    if (path === '/billing/webhook-events') {
+      return route.fulfill({
+        json: {
+          items: [
+            {
+              id: id(142),
+              provider_tx_id: 'TX-AUD-01',
+              amount_vnd: 500000,
+              account_number: '123456789',
+              transfer_content: 'NAP247',
+              occurred_at: time,
+              status: 'needs_review',
+              exception_code: 'ORDER_NOT_FOUND',
+              version: 1,
+            },
+          ],
+          next_cursor: null,
+        },
+      });
+    }
+    if (path === '/payment-orders') {
+      return route.fulfill({
+        json: {
+          items: [
+            {
+              id: id(143),
+              enrollment_id: enrollment.id,
+              order_code: 'QR-AUD-01',
+              bank_bin: '970436',
+              account_number: '123456789',
+              account_name: 'FLUENTDUO',
+              transfer_content: 'FD QR-AUD-01',
+              amount_vnd: 500000,
+              credit_units: 2,
+              qr_payload: '000201',
+              status: 'pending',
+              can_cancel: true,
+              expires_at: time,
+              paid_at: null,
+              version: 1,
+              created_at: time,
+            },
+          ],
+          next_cursor: null,
+        },
+      });
+    }
+    if (path === `/enrollments/${enrollment.id}/payment-order-quote`) {
+      return route.fulfill({
+        json: {
+          available: true,
+          can_choose_credit_units: true,
+          min_credit_units: 1,
+          max_credit_units: 10,
+          credit_units: 2,
+          amount_vnd: 500000,
+        },
+      });
+    }
+    return route.fulfill({ json: empty });
+  });
+
+  await page.goto('/admin/thanh-toan?ho-so=' + enrollment.id);
+  const sidebarNav = page.getByRole('navigation', { name: 'Điều hướng chính' });
+  await expect(sidebarNav.getByRole('link', { name: 'Thanh toán' })).toBeVisible();
+  await expect(sidebarNav.getByRole('link', { name: 'Tài khoản' })).toHaveCount(0);
+  await expect(sidebarNav.getByRole('link', { name: 'Tác vụ AI' })).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Tìm kiếm nhanh' }).click();
+  const searchDialog = page.getByRole('dialog', { name: 'Tìm kiếm nhanh quản trị' });
+  await searchDialog.getByPlaceholder('Tìm màn hình, email, khóa học, ứng viên...').fill('minh');
+  await page.waitForTimeout(350);
+  expect(searchApiCalls).toEqual([]);
+  await page.keyboard.press('Escape');
+
+  await page.goto('/admin/tac-vu-ai/cau-hinh');
+  await expect(page.getByText('Không đủ quyền truy cập')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Về trang được phép' })).toHaveAttribute(
+    'href',
+    '/admin/thanh-toan',
+  );
+
+  for (const width of [1440, 390, 320]) {
+    await page.setViewportSize({ width, height: width >= 768 ? 900 : 844 });
+    const fits = await page.evaluate(
+      () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+    );
+    expect(fits).toBe(true);
+  }
+
+  currentUser = auditorUser;
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/admin/thanh-toan?ho-so=' + enrollment.id);
+  await expect(page.getByText('PAY-AUD-01', { exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'QR-AUD-01', exact: true })).toBeVisible();
+  for (const forbiddenButton of [
+    'Ghi nhận thanh toán',
+    'Xác nhận thanh toán',
+    'Hủy giao dịch',
+    'Tạo yêu cầu hoàn tiền',
+    'Duyệt hoàn tiền',
+    'Xác nhận chi trả',
+    'Cần đối soát',
+    'Từ chối',
+    'Hủy yêu cầu',
+    'Đối soát với lệnh',
+    'Bỏ qua',
+    'Tạo mã VietQR',
+    'Hủy lệnh chuyển khoản',
+  ]) {
+    await expect(page.getByRole('button', { name: forbiddenButton, exact: true })).toHaveCount(0);
+  }
 
   for (const width of [1440, 390, 320]) {
     await page.setViewportSize({ width, height: width >= 768 ? 900 : 844 });
