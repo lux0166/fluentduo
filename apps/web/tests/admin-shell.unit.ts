@@ -72,6 +72,11 @@ test('resolveAdminBreadcrumb resolves grouped labels and sub-page breadcrumbs', 
     pageLabel: 'Thông báo',
     groupHref: '/admin',
   });
+  assert.deepEqual(resolveAdminBreadcrumb('/admin/thong-tin'), {
+    groupLabel: 'Tài khoản',
+    pageLabel: 'Thông tin tài khoản',
+    groupHref: '/admin',
+  });
   assert.deepEqual(resolveAdminBreadcrumb('/admin/tac-vu-ai/cau-hinh'), {
     groupLabel: 'Hệ thống',
     pageLabel: 'Cấu hình AI',

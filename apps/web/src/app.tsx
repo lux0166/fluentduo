@@ -28,6 +28,11 @@ const AuthPage = lazy(() => import('./auth-page').then((module) => ({ default: m
 const Notifications = lazy(() =>
   import('./notifications').then((module) => ({ default: module.Notifications })),
 );
+const AdminNotificationsPage = lazy(() =>
+  import('./admin/admin-notifications').then((module) => ({
+    default: module.AdminNotificationsPage,
+  })),
+);
 const TeachingQuality = lazy(() =>
   import('./teaching-quality').then((module) => ({ default: module.TeachingQuality })),
 );
@@ -42,6 +47,11 @@ const StudentProfile = lazy(() =>
 
 const StaffProfile = lazy(() =>
   import('./staff-profile').then((module) => ({ default: module.StaffProfile })),
+);
+const AdminProfilePage = lazy(() =>
+  import('./admin/admin-profile').then((module) => ({
+    default: module.AdminProfilePage,
+  })),
 );
 
 class ChunkErrorBoundary extends Component<
@@ -229,10 +239,16 @@ function Workspace({
                 }
               />
             )}
-            {role !== 'student' && (
+            {role === 'admin' && (
               <Route
-                path={'/' + role + '/thong-tin'}
-                element={<StaffProfile user={user} role={role} />}
+                path="/admin/thong-tin"
+                element={<AdminProfilePage user={user} role="admin" />}
+              />
+            )}
+            {role === 'teacher' && (
+              <Route
+                path="/teacher/thong-tin"
+                element={<StaffProfile user={user} role="teacher" />}
               />
             )}
             {role === 'admin' && (
@@ -244,17 +260,31 @@ function Workspace({
                 element={<TeachingQuality key={role} user={user} role={role} />}
               />
             )}
-            <Route
-              path={'/' + role + '/thong-bao'}
-              element={
-                <Notifications
-                  key={role}
-                  user={user}
-                  role={role}
-                  onChanged={notifications.reload}
-                />
-              }
-            />
+            {role === 'admin' ? (
+              <Route
+                path="/admin/thong-bao"
+                element={
+                  <AdminNotificationsPage
+                    key={role}
+                    user={user}
+                    role={role}
+                    onChanged={notifications.reload}
+                  />
+                }
+              />
+            ) : (
+              <Route
+                path={'/' + role + '/thong-bao'}
+                element={
+                  <Notifications
+                    key={role}
+                    user={user}
+                    role={role}
+                    onChanged={notifications.reload}
+                  />
+                }
+              />
+            )}
             <Route
               path={'/' + role + '/*'}
               element={

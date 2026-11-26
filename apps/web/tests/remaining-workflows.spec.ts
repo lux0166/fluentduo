@@ -1315,3 +1315,265 @@ test('admin configures AI runtime settings, tests connection, resets defaults, a
     expect(fits).toBe(true);
   }
 });
+
+test('admin refund reconciliation uses uncertain-transfers endpoint', async ({ page }) => {
+  const refundId = id(81);
+  let refund = {
+    id: refundId,
+    enrollment_id: enrollment.id,
+    requested_by: account.id,
+    units: 2,
+    amount_vnd: 600000,
+    reason: 'Chuyển nhầm số tài khoản',
+    status: 'approved' as 'approved' | 'reconciliation_required',
+    version: 2,
+    created_at: time,
+    allocations: [],
+  };
+  let uncertainBody: unknown;
+
+  await mockApi(page, 'admin', (route, _url, path) => {
+    if (path === '/notifications') return route.fulfill({ json: { ...empty, unread_count: 0 } });
+    if (path === '/students/' + account.id) return route.fulfill({ json: account });
+    if (path === '/payment-records') return route.fulfill({ json: empty });
+    if (path === '/enrollments/' + enrollment.id + '/credit-ledger') {
+      return route.fulfill({
+        json: { ...empty, totals: { available: 4, reserved: 0, consumed: 0 } },
+      });
+    }
+    if (path === '/enrollments/' + enrollment.id + '/credit-lots') {
+      return route.fulfill({
+        json: {
+          enrollment_id: enrollment.id,
+          legacy_blocked: false,
+          blocking_payment_ids: [],
+          balance: { available: 4, lesson_reserved: 0, refund_held: 2, consumed: 0, refunded: 0 },
+          lots: [],
+        },
+      });
+    }
+    if (path === '/enrollments/' + enrollment.id + '/refund-quote') {
+      return route.fulfill({
+        json: {
+          enrollment_id: enrollment.id,
+          requested_units: 1,
+          max_refundable_units: 4,
+          amount_vnd: 300000,
+          legacy_blocked: false,
+          blocking_payment_ids: [],
+          balance: { available: 4, lesson_reserved: 0, refund_held: 2, consumed: 0, refunded: 0 },
+          allocations: [],
+        },
+      });
+    }
+    if (path === '/refund-requests') {
+      return route.fulfill({ json: { items: [refund], next_cursor: null } });
+    }
+    if (
+      path === `/refund-requests/${refundId}/uncertain-transfers` &&
+      route.request().method() === 'POST'
+    ) {
+      uncertainBody = route.request().postDataJSON();
+      refund = { ...refund, status: 'reconciliation_required', version: 3 };
+      return route.fulfill({ json: refund });
+    }
+  });
+
+  await page.goto('/admin/thanh-toan?ho-so=' + enrollment.id + '#hoan-tien');
+  await page.getByRole('button', { name: 'Cần đối soát', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Đánh dấu cần đối soát chuyển khoản' });
+  await dialog.getByLabel('Lý do / Ghi chú').fill('Ngân hàng đang treo lệnh');
+  await dialog.getByRole('button', { name: 'Xác nhận', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(
+    page.getByText('Đã chuyển yêu cầu sang trạng thái cần đối soát chuyển khoản.'),
+  ).toBeVisible();
+  expect(uncertainBody).toEqual({ version: 2, reason: 'Ngân hàng đang treo lệnh' });
+});
+
+test('admin lesson detail fetches notes and feedback only when flags are true', async ({
+  page,
+}) => {
+  const lessonId = id(62);
+  let notesGets = 0;
+  let feedbackGets = 0;
+
+  await mockApi(page, 'admin', (route, _url, path) => {
+    if (path === '/notifications') return route.fulfill({ json: { ...empty, unread_count: 0 } });
+    if (path === '/lessons/' + lessonId) {
+      return route.fulfill({
+        json: {
+          id: lessonId,
+          enrollment_id: enrollment.id,
+          student_id: account.id,
+          teacher_id: enrollment.mentor_id,
+          student_display_name: 'Minh',
+          teacher_display_name: 'Cô Lan',
+          course_title_snapshot: enrollment.course_title_snapshot,
+          availability_id: id(63),
+          lesson_kind: 'regular',
+          status: 'completed',
+          starts_at: time,
+          ends_at: '2026-11-01T09:00:00Z',
+          meeting_url: null,
+          reschedule_count: 0,
+          rescheduled_from_id: null,
+          ended_at: '2026-11-01T09:00:00Z',
+          cancellation_policy: null,
+          version: 2,
+          created_at: time,
+          has_notes: true,
+          has_feedback: true,
+          actions: {
+            cancellation: 'none',
+            can_reschedule: false,
+            reschedule_block: null,
+            reschedule_limit: 2,
+            reschedule_notice_hours: 12,
+            reschedule_teacher_id: null,
+            can_edit_meeting: false,
+            reason_max_length: 500,
+          },
+        },
+      });
+    }
+    if (path === `/lessons/${lessonId}/notes`) {
+      notesGets += 1;
+      return route.fulfill({
+        json: {
+          lesson_id: lessonId,
+          teacher_id: enrollment.mentor_id,
+          summary: 'Luyện phát âm âm /θ/ và nối âm câu hỏi.',
+          strengths: 'Phản xạ từ vựng chủ đề công việc nhanh.',
+          improvements: 'Cần lên giọng nhẹ ở cuối câu hỏi Yes/No.',
+          error_items: [
+            {
+              id: id(64),
+              sequence_no: 1,
+              category: 'pronunciation',
+              learner_expression: 'sink about it',
+              corrected_expression: 'think about it',
+              explanation: 'Đặt đầu lưỡi giữa hai hàm răng khi phát âm /θ/.',
+            },
+          ],
+          takeaways: [
+            {
+              id: id(65),
+              sequence_no: 1,
+              phrase: 'circle back on that',
+              usage_note: 'Dùng khi hẹn trao đổi lại trong cuộc họp.',
+            },
+          ],
+          version: 1,
+          updated_at: time,
+        },
+      });
+    }
+    if (path === `/lessons/${lessonId}/feedback`) {
+      feedbackGets += 1;
+      return route.fulfill({
+        json: {
+          lesson_id: lessonId,
+          satisfaction: 5,
+          content_fit: 4,
+          comment: 'Giáo viên sửa lỗi phát âm rất chi tiết.',
+          created_at: time,
+        },
+      });
+    }
+  });
+
+  await page.goto('/admin/buoi-hoc/' + lessonId);
+  await expect(page.getByRole('heading', { name: 'Ghi chú buổi học' })).toBeVisible();
+  await expect(page.getByText('Luyện phát âm âm /θ/ và nối âm câu hỏi.')).toBeVisible();
+  await expect(page.getByText('think about it')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Phản hồi học viên' })).toBeVisible();
+  await expect(page.getByText('5/5')).toBeVisible();
+  await expect(page.getByText('Giáo viên sửa lỗi phát âm rất chi tiết.')).toBeVisible();
+  expect(notesGets).toBe(1);
+  expect(feedbackGets).toBe(1);
+});
+
+test('admin enrollments directory filters low credits and opens profile', async ({ page }) => {
+  const secondEnrollment = {
+    ...enrollment,
+    id: id(23),
+    student_display_name: 'Hùng',
+    mentor_display_name: 'Thầy Đức',
+    course_title_snapshot: 'IELTS Speaking Boost',
+    status: 'paused',
+    credits_available: 1,
+    created_at: time,
+  };
+  const firstEnrollment = {
+    ...enrollment,
+    mentor_display_name: 'Cô Lan',
+    credits_available: 6,
+    created_at: time,
+  };
+  let seenStatus: string | null = null;
+
+  await page.route('**/api/v1/**', (route) => {
+    const url = new URL(route.request().url());
+    const path = url.pathname.replace('/api/v1', '');
+    if (path === '/auth/me') return route.fulfill({ json: { ...account, roles: ['admin'] } });
+    if (path === '/auth/csrf') return route.fulfill({ json: { csrf_token: 'fixture' } });
+    if (path === '/notifications') return route.fulfill({ json: { ...empty, unread_count: 0 } });
+    if (path === '/enrollments') {
+      seenStatus = url.searchParams.get('status');
+      const items = [firstEnrollment, secondEnrollment].filter(
+        (item) => !seenStatus || item.status === seenStatus,
+      );
+      return route.fulfill({ json: { items, next_cursor: null } });
+    }
+    return route.fulfill({ status: 404, json: { code: 'NOT_FOUND' } });
+  });
+
+  await page.goto('/admin/ho-so?xem=danh-sach');
+  const directory = page.locator('[aria-label="Danh sách hồ sơ học"]');
+  await expect(directory).toBeVisible();
+  await expect(directory.getByText('Minh', { exact: true })).toBeVisible();
+  await expect(directory.getByText('Hùng', { exact: true })).toBeVisible();
+
+  await directory.getByRole('button', { name: 'Sắp hết buổi' }).click();
+  await expect(directory.getByText('Hùng', { exact: true })).toBeVisible();
+  await expect(directory.getByText('Minh', { exact: true })).toHaveCount(0);
+
+  await directory.getByLabel('Trạng thái hồ sơ').selectOption('paused');
+  await expect.poll(() => seenStatus).toBe('paused');
+  await expect(directory.getByRole('link', { name: 'Mở hồ sơ' }).first()).toHaveAttribute(
+    'href',
+    `/admin/ho-so?ho-so=${secondEnrollment.id}`,
+  );
+
+  for (const width of [1440, 390, 320]) {
+    await page.setViewportSize({ width, height: width >= 768 ? 900 : 844 });
+    const fits = await page.evaluate(
+      () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+    );
+    expect(fits).toBe(true);
+  }
+});
+
+test('admin opens pure shadcn account profile page and stays responsive', async ({ page }) => {
+  await mockApi(page, 'admin', (route, _url, path) => {
+    if (path === '/notifications') return route.fulfill({ json: { ...empty, unread_count: 2 } });
+  });
+
+  await page.goto('/admin/thong-tin');
+  await expect(page.getByRole('heading', { name: 'Thông tin cá nhân' })).toBeVisible();
+  await expect(page.getByText('Quản trị viên', { exact: true }).first()).toBeVisible();
+  await expect(page.getByText('Thông tin tài khoản', { exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: /Cấu hình AI/ }).first()).toHaveAttribute(
+    'href',
+    '/admin/tac-vu-ai/cau-hinh',
+  );
+
+  for (const width of [1440, 390, 320]) {
+    await page.setViewportSize({ width, height: width >= 768 ? 900 : 844 });
+    const fits = await page.evaluate(
+      () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+    );
+    expect(fits).toBe(true);
+  }
+});
