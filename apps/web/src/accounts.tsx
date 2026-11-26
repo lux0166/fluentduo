@@ -20,6 +20,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
   Sheet,
+  SheetClose,
   SheetContent,
   SheetDescription,
   SheetHeader,
@@ -114,6 +115,7 @@ function AccountDetails({
     <Sheet open onOpenChange={(open) => !open && close()}>
       <SheetContent
         side="right"
+        showCloseButton={false}
         className="w-full gap-5 overflow-y-auto p-6 sm:max-w-lg"
         onOpenAutoFocus={(event) => {
           if (!returnId.current) return;
@@ -126,6 +128,13 @@ function AccountDetails({
           }
         }}
       >
+        <SheetClose
+          type="button"
+          aria-label="Đóng"
+          className="absolute top-4 right-4 rounded-xs opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none data-[state=open]:bg-secondary"
+        >
+          <IconX className="size-4" aria-hidden="true" />
+        </SheetClose>
         <SheetHeader className="p-0 pr-8">
           <SheetTitle className="text-lg font-semibold">Thông tin tài khoản</SheetTitle>
           <SheetDescription className="text-sm text-muted-foreground">
