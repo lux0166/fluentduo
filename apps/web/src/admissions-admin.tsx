@@ -1,34 +1,76 @@
-import { useEffect, useRef, useState } from 'react';
-import { IconArrowRight, IconSearch, IconX } from '@tabler/icons-react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import {
+  IconAlertCircle,
+  IconArrowRight,
+  IconCircleCheck,
+  IconClipboardList,
+  IconClockHour4,
+  IconEye,
+  IconEyeOff,
+  IconSearch,
+  IconX,
+} from '@tabler/icons-react';
 import { Link, useSearchParams } from 'react-router';
 import { collectPages, request, safeHttpsUrl, timeoutSignal, useAction, useLoad } from './api';
 import type { Input, Output } from './api';
+import { AdminSelect } from './admin/admin-select';
 import { errorCode } from './copy';
 import { fullDay, timeLabel } from './dates';
 import { validPassword } from './setup-forms';
-import { Empty, Field, Heading, LoadState, Modal, Notice, PasswordInput } from './ui';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from '@/components/ui/empty';
+import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { Input as TextInput } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import './registration.css';
+import { Separator } from '@/components/ui/separator';
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetFooter,
+  SheetHeader,
+  SheetTitle,
+} from '@/components/ui/sheet';
+import { Spinner } from '@/components/ui/spinner';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Textarea } from '@/components/ui/textarea';
 
 type Admission = Output<'/api/v1/admissions'>['items'][number];
-const statusNames: Record<Admission['status'], string> = {
+
+const STATUS_NAMES: Record<Admission['status'], string> = {
   pending: 'Chờ xem xét',
   needs_information: 'Cần bổ sung',
   accepted: 'Đã tiếp nhận',
   rejected: 'Không tiếp nhận',
 };
 
+const STATUS_BADGE_VARIANTS: Record<
+  Admission['status'],
+  'warning' | 'info' | 'success' | 'danger'
+> = {
+  pending: 'warning',
+  needs_information: 'info',
+  accepted: 'success',
+  rejected: 'danger',
+};
+
+/** Admin Admissions review page (/admin/dang-ky). */
 export function AdmissionsAdmin() {
   const [search, setSearch] = useSearchParams();
   const requestedKind = search.get('loai') ?? '';
   const kind = requestedKind === 'student' || requestedKind === 'tutor' ? requestedKind : '';
   const requestedStatus = search.get('trang-thai') ?? 'pending';
   const status =
-    requestedStatus === '' || Object.hasOwn(statusNames, requestedStatus)
+    requestedStatus === '' || Object.hasOwn(STATUS_NAMES, requestedStatus)
       ? requestedStatus
       : 'pending';
   const query = search.get('q') ?? '';
@@ -36,45 +78,210 @@ export function AdmissionsAdmin() {
   useEffect(() => {
     setQueryInput(query);
   }, [query]);
+
   const [selected, setSelected] = useState<Admission>();
   const [decision, setDecision] = useState<'accepted' | 'needs_information' | 'rejected'>(
     'needs_information',
   );
   const [note, setNote] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [passwordError, setPasswordError] = useState('');
   const [message, setMessage] = useState('');
   const [acceptedStudent, setAcceptedStudent] = useState<string>();
+  const [statusCounts, setStatusCounts] = useState<
+    Partial<Record<'pending' | 'needs_information' | 'accepted', number>>
+  >({});
+
   const reloadController = useRef<AbortController | null>(null);
   useEffect(() => () => reloadController.current?.abort(), []);
   const action = useAction();
+
   const params = {
     ...(kind && { kind }),
     ...(status && { status }),
     ...(query && { q: query }),
   };
+
   const { result, reload } = useLoad(`admissions:${kind}:${status}:${query}`, (signal) =>
     collectPages<Admission>('/admissions', params, signal),
   );
 
+  useEffect(() => {
+    if (result.state !== 'ready' || kind || query) return;
+    if (status === '') {
+      setStatusCounts({
+        pending: result.data.filter((item) => item.status === 'pending').length,
+        needs_information: result.data.filter((item) => item.status === 'needs_information').length,
+        accepted: result.data.filter((item) => item.status === 'accepted').length,
+      });
+    } else if (status === 'pending' || status === 'needs_information' || status === 'accepted') {
+      setStatusCounts((prev) => ({ ...prev, [status]: result.data.length }));
+    }
+  }, [result, status, kind, query]);
+
+  function updateStatusParam(nextStatus: string) {
+    const next = new URLSearchParams(search);
+    if (nextStatus === 'pending') next.delete('trang-thai');
+    else next.set('trang-thai', nextStatus);
+    setSearch(next);
+  }
+
+  function handleDecisionSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!selected) return;
+    const fields = new FormData(event.currentTarget);
+    const temporaryPassword = String(fields.get('temporary_password') ?? '');
+    setPasswordError('');
+    if (decision === 'accepted' && !validPassword(temporaryPassword)) {
+      setPasswordError('Nhập mật khẩu tạm từ 12 đến 128 ký tự, không chỉ gồm khoảng trắng.');
+      event.currentTarget.querySelector<HTMLInputElement>('#temporary-password')?.focus();
+      return;
+    }
+    const body: Input<'/api/v1/admissions/{id}/decisions'> =
+      decision === 'accepted'
+        ? {
+            status: decision,
+            version: selected.version,
+            note: note.trim(),
+            temporary_password: temporaryPassword,
+          }
+        : { status: decision, version: selected.version, note: note.trim() };
+
+    void action.run(async () => {
+      try {
+        const updated = await request<Admission>('/admissions/' + selected.id + '/decisions', {
+          method: 'POST',
+          body,
+        });
+        setAcceptedStudent(
+          updated.kind === 'student' && updated.status === 'accepted'
+            ? (updated.user_id ?? undefined)
+            : undefined,
+        );
+        setMessage(
+          decision === 'accepted'
+            ? 'Đã tiếp nhận hồ sơ và cấp tài khoản. Hãy gửi thông tin đăng nhập cho người đăng ký sau khi xác minh email.'
+            : decision === 'needs_information'
+              ? 'Đã lưu yêu cầu bổ sung. Hãy liên hệ người đăng ký và nêu rõ thông tin còn thiếu.'
+              : 'Đã lưu kết quả không tiếp nhận hồ sơ.',
+        );
+        setSelected(undefined);
+        reload();
+      } catch (error) {
+        if (errorCode(error) === 'VERSION_CONFLICT') {
+          reloadController.current?.abort();
+          const controller = new AbortController();
+          reloadController.current = controller;
+          const items = await collectPages<Admission>(
+            '/admissions',
+            {},
+            AbortSignal.any([controller.signal, timeoutSignal()]),
+          );
+          const fresh = items.find((item) => item.id === selected.id);
+          if (fresh) setSelected(fresh);
+          reload();
+        }
+        throw error;
+      }
+    });
+  }
+
+  const pendingCount = statusCounts.pending;
+  const needsInfoCount = statusCounts.needs_information;
+  const acceptedCount = statusCounts.accepted;
+
   return (
     <div className="flex flex-col gap-5">
-      <Heading
-        title="Hồ sơ đăng ký"
-        description="Xem đăng ký học, xét hồ sơ giáo viên và cấp tài khoản sau khi duyệt."
-      />
-      {message && <Notice>{message}</Notice>}
-      {acceptedStudent && (
-        <div className="setup-back">
-          <Button asChild variant="outline" size="sm" className="gap-1.5">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="flex min-w-0 flex-col gap-1">
+          <h1 className="text-2xl font-semibold tracking-tight">Hồ sơ đăng ký</h1>
+          <p className="text-sm text-muted-foreground">Xem xét đăng ký và cấp tài khoản.</p>
+        </div>
+        {acceptedStudent && (
+          <Button asChild variant="outline" size="sm">
             <Link to={'/admin/ho-so-moi?hoc-vien=' + acceptedStudent}>
-              <span>Tạo hồ sơ học</span>
-              <IconArrowRight className="size-4" data-icon="inline-end" />
+              Tạo hồ sơ học
+              <IconArrowRight data-icon="inline-end" />
             </Link>
           </Button>
-        </div>
+        )}
+      </div>
+
+      {message && (
+        <Alert role="status">
+          <AlertDescription>{message}</AlertDescription>
+        </Alert>
       )}
-      <Card className="py-3 shadow-none">
-        <CardContent className="px-4">
+
+      <section aria-label="Tổng quan hồ sơ đăng ký" className="grid gap-4 sm:grid-cols-3">
+        <Card className="gap-2 py-4 shadow-none">
+          <CardHeader className="flex flex-row items-center justify-between gap-2 px-4 pb-0">
+            <CardTitle className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+              Chờ duyệt
+            </CardTitle>
+            <span className="flex size-7 items-center justify-center rounded-md bg-muted text-muted-foreground">
+              <IconClockHour4 className="size-4" />
+            </span>
+          </CardHeader>
+          <CardContent className="px-4">
+            <div className="text-2xl font-semibold tracking-tight tabular-nums">
+              {pendingCount ?? '—'}
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="gap-2 py-4 shadow-none">
+          <CardHeader className="flex flex-row items-center justify-between gap-2 px-4 pb-0">
+            <CardTitle className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+              Cần bổ sung
+            </CardTitle>
+            <span className="flex size-7 items-center justify-center rounded-md bg-muted text-muted-foreground">
+              <IconAlertCircle className="size-4" />
+            </span>
+          </CardHeader>
+          <CardContent className="px-4">
+            <div className="text-2xl font-semibold tracking-tight tabular-nums">
+              {needsInfoCount ?? '—'}
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="gap-2 py-4 shadow-none">
+          <CardHeader className="flex flex-row items-center justify-between gap-2 px-4 pb-0">
+            <CardTitle className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+              Đã duyệt
+            </CardTitle>
+            <span className="flex size-7 items-center justify-center rounded-md bg-muted text-muted-foreground">
+              <IconCircleCheck className="size-4" />
+            </span>
+          </CardHeader>
+          <CardContent className="px-4">
+            <div className="text-2xl font-semibold tracking-tight tabular-nums">
+              {acceptedCount ?? '—'}
+            </div>
+          </CardContent>
+        </Card>
+      </section>
+
+      <Card className="gap-0 py-0 shadow-none">
+        <CardHeader className="flex flex-col gap-3 border-b px-4 py-4 sm:px-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <CardTitle className="text-base font-semibold">Danh sách hồ sơ</CardTitle>
+
+            <Tabs
+              value={status || 'all'}
+              onValueChange={(value) => updateStatusParam(value === 'all' ? '' : value)}
+            >
+              <TabsList className="h-auto flex-wrap">
+                <TabsTrigger value="pending">Chờ duyệt</TabsTrigger>
+                <TabsTrigger value="needs_information">Cần bổ sung</TabsTrigger>
+                <TabsTrigger value="accepted">Đã duyệt</TabsTrigger>
+                <TabsTrigger value="rejected">Từ chối</TabsTrigger>
+                <TabsTrigger value="all">Tất cả</TabsTrigger>
+              </TabsList>
+            </Tabs>
+          </div>
+
           <form
             className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1fr)_auto]"
             onSubmit={(event) => {
@@ -86,7 +293,7 @@ export function AdmissionsAdmin() {
               setSearch(next);
             }}
           >
-            <div className="flex flex-col gap-1">
+            <div className="flex min-w-0 flex-col gap-1">
               <Label htmlFor="admission-search" className="text-xs text-muted-foreground">
                 Tìm kiếm
               </Label>
@@ -98,16 +305,16 @@ export function AdmissionsAdmin() {
                   placeholder="Tên ứng viên hoặc email…"
                   value={queryInput}
                   onChange={(event) => setQueryInput(event.target.value)}
-                  className="h-9 pl-8"
+                  className="pl-8"
                 />
               </div>
             </div>
 
-            <div className="flex flex-col gap-1">
+            <div className="flex min-w-0 flex-col gap-1">
               <Label htmlFor="admission-kind" className="text-xs text-muted-foreground">
                 Loại hồ sơ
               </Label>
-              <select
+              <AdminSelect
                 id="admission-kind"
                 value={kind}
                 onChange={(event) => {
@@ -116,36 +323,29 @@ export function AdmissionsAdmin() {
                   else next.delete('loai');
                   setSearch(next);
                 }}
-                className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
               >
                 <option value="">Tất cả hồ sơ</option>
                 <option value="student">Học viên</option>
                 <option value="tutor">Giáo viên</option>
-              </select>
+              </AdminSelect>
             </div>
 
-            <div className="flex flex-col gap-1">
+            <div className="flex min-w-0 flex-col gap-1">
               <Label htmlFor="admission-status" className="text-xs text-muted-foreground">
                 Trạng thái
               </Label>
-              <select
+              <AdminSelect
                 id="admission-status"
                 value={status}
-                onChange={(event) => {
-                  const next = new URLSearchParams(search);
-                  if (event.target.value === 'pending') next.delete('trang-thai');
-                  else next.set('trang-thai', event.target.value);
-                  setSearch(next);
-                }}
-                className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                onChange={(event) => updateStatusParam(event.target.value)}
               >
                 <option value="">Tất cả trạng thái</option>
-                {Object.entries(statusNames).map(([key, label]) => (
+                {Object.entries(STATUS_NAMES).map(([key, label]) => (
                   <option key={key} value={key}>
                     {label}
                   </option>
                 ))}
-              </select>
+              </AdminSelect>
             </div>
 
             <div className="flex items-end gap-2">
@@ -166,324 +366,395 @@ export function AdmissionsAdmin() {
                     setSearch(next);
                   }}
                 >
-                  <IconX className="size-4" />
+                  <IconX />
                 </Button>
               )}
             </div>
           </form>
+        </CardHeader>
+
+        <CardContent className="p-0">
+          {result.state === 'loading' ? (
+            <div className="flex items-center justify-center gap-2 px-5 py-10 text-sm text-muted-foreground">
+              <Spinner />
+              <span>Đang tải…</span>
+            </div>
+          ) : result.state === 'error' ? (
+            <div className="p-5">
+              <Alert variant="destructive">
+                <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
+                  <span>{result.message}</span>
+                  <Button type="button" variant="outline" size="sm" onClick={reload}>
+                    Thử lại
+                  </Button>
+                </AlertDescription>
+              </Alert>
+            </div>
+          ) : !result.data.length ? (
+            <div className="p-5">
+              <Empty className="border border-dashed">
+                <EmptyHeader>
+                  <EmptyMedia variant="icon">
+                    <IconClipboardList />
+                  </EmptyMedia>
+                  <EmptyTitle className="text-base font-medium">Không có hồ sơ</EmptyTitle>
+                  <EmptyDescription>
+                    Không có hồ sơ theo bộ lọc đã chọn. Hãy chọn trạng thái khác hoặc xem tất cả hồ
+                    sơ.
+                  </EmptyDescription>
+                </EmptyHeader>
+              </Empty>
+            </div>
+          ) : (
+            <div>
+              <div className="hidden border-b bg-muted/35 px-5 py-2.5 text-xs font-medium text-muted-foreground lg:grid lg:grid-cols-[minmax(0,1.4fr)_minmax(0,0.9fr)_minmax(0,1.5fr)_minmax(0,0.9fr)_auto] lg:items-center lg:gap-4">
+                <div>Ứng viên</div>
+                <div>Loại & Thời gian</div>
+                <div>Nhu cầu & Chuyên môn</div>
+                <div>Trạng thái</div>
+                <div className="text-right">Thao tác</div>
+              </div>
+
+              <div className="divide-y divide-border">
+                {result.data.map((item) => {
+                  const profileLink = safeHttpsUrl(item.profile_url);
+                  return (
+                    <article
+                      key={item.id}
+                      aria-label={'Hồ sơ ' + item.display_name}
+                      className="grid grid-cols-1 gap-3 px-4 py-4 sm:px-5 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,0.9fr)_minmax(0,1.5fr)_minmax(0,0.9fr)_auto] lg:items-center lg:gap-4"
+                    >
+                      <div className="flex min-w-0 flex-col gap-0.5">
+                        <span className="font-medium text-foreground break-words">
+                          {item.display_name}
+                        </span>
+                        <span className="text-xs text-muted-foreground break-all">
+                          {item.email}
+                        </span>
+                        <span className="font-mono text-[11px] text-muted-foreground">
+                          #{item.id.slice(0, 8)}
+                        </span>
+                      </div>
+
+                      <div className="flex min-w-0 flex-col gap-0.5 text-xs">
+                        <span className="font-medium text-foreground">
+                          {item.kind === 'tutor' ? 'Ứng tuyển giáo viên' : 'Đăng ký học'}
+                        </span>
+                        <span className="text-muted-foreground tabular-nums">
+                          {fullDay(item.created_at)} · {timeLabel(item.created_at)}
+                        </span>
+                      </div>
+
+                      <div className="flex min-w-0 flex-col gap-1 text-xs text-muted-foreground">
+                        <span className="line-clamp-2 text-foreground">{item.motivation}</span>
+                        <span>Thời gian: {item.availability}</span>
+                        {item.kind === 'tutor' && (
+                          <span>
+                            {item.specialties} · {item.experience_years} năm KN
+                          </span>
+                        )}
+                        {profileLink && (
+                          <a
+                            className="inline-flex w-fit items-center gap-1 font-medium text-primary hover:underline"
+                            href={profileLink.href}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                          >
+                            Hồ sơ ({profileLink.host})
+                            <IconArrowRight className="size-3.5" />
+                          </a>
+                        )}
+                      </div>
+
+                      <div className="flex flex-col items-start gap-1">
+                        <Badge variant={STATUS_BADGE_VARIANTS[item.status]}>
+                          {STATUS_NAMES[item.status]}
+                        </Badge>
+                        {item.user_id && (
+                          <span className="text-[11px] text-muted-foreground">
+                            Đã cấp tài khoản
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 lg:justify-end">
+                        {item.kind === 'student' && item.status === 'accepted' && item.user_id && (
+                          <Button asChild variant="outline" size="sm">
+                            <Link to={'/admin/ho-so-moi?hoc-vien=' + item.user_id}>
+                              Tạo hồ sơ học
+                              <IconArrowRight data-icon="inline-end" />
+                            </Link>
+                          </Button>
+                        )}
+                        {(item.status === 'pending' || item.status === 'needs_information') && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => {
+                              action.clearError();
+                              setNote('');
+                              setShowPassword(false);
+                              setPasswordError('');
+                              setDecision('needs_information');
+                              setSelected(item);
+                            }}
+                          >
+                            Xem xét hồ sơ
+                            <IconArrowRight data-icon="inline-end" />
+                          </Button>
+                        )}
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </CardContent>
       </Card>
-      {result.state !== 'ready' ? (
-        <LoadState {...(result.state === 'error' && { message: result.message, retry: reload })} />
-      ) : !result.data.length ? (
-        <Empty>
-          Không có hồ sơ theo bộ lọc đã chọn. Hãy chọn trạng thái khác hoặc xem tất cả hồ sơ.
-        </Empty>
-      ) : (
-        <div className="grid gap-4 lg:grid-cols-2">
-          {result.data.map((item) => (
-            <Card key={item.id} className="py-4 shadow-none">
-              <article
-                className="flex h-full flex-col gap-4"
-                aria-label={'Hồ sơ ' + item.display_name}
-              >
-                <CardHeader className="flex flex-row items-start justify-between gap-3 px-4 pb-0">
-                  <div className="space-y-0.5">
-                    <p className="text-[11px] font-medium tracking-wider text-muted-foreground uppercase">
-                      {item.kind === 'tutor' ? 'Ứng tuyển giáo viên' : 'Đăng ký học'}
-                    </p>
-                    <CardTitle className="text-base font-semibold">{item.display_name}</CardTitle>
+
+      <Sheet
+        open={Boolean(selected)}
+        onOpenChange={(next) => !next && !action.busy && setSelected(undefined)}
+      >
+        <SheetContent
+          side="right"
+          className="w-full sm:max-w-lg overflow-y-auto"
+          onEscapeKeyDown={(event) => {
+            if (action.busy) event.preventDefault();
+          }}
+        >
+          {selected && (
+            <>
+              <SheetHeader className="border-b pb-4">
+                <SheetTitle>
+                  {selected.kind === 'tutor' ? 'Xét duyệt giáo viên' : 'Tiếp nhận học viên'}
+                </SheetTitle>
+                <SheetDescription>
+                  {selected.display_name} · {selected.email}
+                </SheetDescription>
+              </SheetHeader>
+
+              <div className="flex flex-1 flex-col gap-5 p-4">
+                <section aria-label="Chi tiết ứng viên" className="flex flex-col gap-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+                      Thông tin đăng ký
+                    </span>
+                    <Badge variant={STATUS_BADGE_VARIANTS[selected.status]}>
+                      {STATUS_NAMES[selected.status]}
+                    </Badge>
                   </div>
-                  <Badge
-                    variant={
-                      item.status === 'accepted'
-                        ? 'success'
-                        : item.status === 'rejected'
-                          ? 'danger'
-                          : item.status === 'needs_information'
-                            ? 'info'
-                            : 'warning'
-                    }
-                  >
-                    {statusNames[item.status]}
-                  </Badge>
-                </CardHeader>
-                <CardContent className="flex flex-1 flex-col gap-3 px-4 text-sm">
-                  <dl className="detail-list">
-                    <div>
-                      <dt>Mã hồ sơ</dt>
-                      <dd>
-                        <code title={item.id}>{item.id.slice(0, 8)}</code>
+
+                  <dl className="grid gap-3 text-sm sm:grid-cols-2">
+                    <div className="flex flex-col gap-0.5 rounded-lg border bg-muted/30 p-3">
+                      <dt className="text-xs text-muted-foreground">Mã hồ sơ</dt>
+                      <dd className="font-mono text-xs break-all">{selected.id}</dd>
+                    </div>
+                    <div className="flex flex-col gap-0.5 rounded-lg border bg-muted/30 p-3">
+                      <dt className="text-xs text-muted-foreground">Thời điểm gửi</dt>
+                      <dd className="tabular-nums">
+                        {fullDay(selected.created_at)} · {timeLabel(selected.created_at)}
                       </dd>
                     </div>
-                    <div>
-                      <dt>Email liên hệ</dt>
-                      <dd>{item.email}</dd>
+                    <div className="flex flex-col gap-0.5 rounded-lg border bg-muted/30 p-3 sm:col-span-2">
+                      <dt className="text-xs text-muted-foreground">Thời gian</dt>
+                      <dd className="break-words">{selected.availability}</dd>
                     </div>
-                    <div>
-                      <dt>Thời điểm gửi</dt>
-                      <dd>
-                        {fullDay(item.created_at)} · {timeLabel(item.created_at)}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt>Thời gian</dt>
-                      <dd className="prose">{item.availability}</dd>
-                    </div>
-                    {item.kind === 'tutor' && (
+                    {selected.kind === 'tutor' && (
                       <>
-                        <div>
-                          <dt>Chuyên môn</dt>
-                          <dd>{item.specialties}</dd>
+                        <div className="flex flex-col gap-0.5 rounded-lg border bg-muted/30 p-3">
+                          <dt className="text-xs text-muted-foreground">Chuyên môn</dt>
+                          <dd className="break-words">{selected.specialties}</dd>
                         </div>
-                        <div>
-                          <dt>Kinh nghiệm</dt>
-                          <dd>{item.experience_years} năm</dd>
+                        <div className="flex flex-col gap-0.5 rounded-lg border bg-muted/30 p-3">
+                          <dt className="text-xs text-muted-foreground">Kinh nghiệm</dt>
+                          <dd className="tabular-nums">{selected.experience_years} năm</dd>
                         </div>
                       </>
                     )}
                   </dl>
-                  <h3>{item.kind === 'tutor' ? 'Cách giảng dạy' : 'Mục tiêu học'}</h3>
-                  <p className="prose">{item.motivation}</p>
+                </section>
+
+                <section aria-label="Động lực và năng lực" className="flex flex-col gap-2 text-sm">
+                  <h3 className="text-sm font-semibold">
+                    {selected.kind === 'tutor' ? 'Cách giảng dạy' : 'Mục tiêu học'}
+                  </h3>
+                  <p className="rounded-lg border bg-muted/20 p-3 leading-relaxed break-words">
+                    {selected.motivation}
+                  </p>
                   {(() => {
-                    const profileLink = safeHttpsUrl(item.profile_url);
+                    const profileLink = safeHttpsUrl(selected.profile_url);
                     return (
                       profileLink && (
                         <a
-                          className="text-link"
+                          className="inline-flex w-fit items-center gap-1 text-sm font-medium text-primary hover:underline"
                           href={profileLink.href}
                           target="_blank"
                           rel="noopener noreferrer"
                         >
                           Mở CV hoặc hồ sơ giảng dạy ({profileLink.host})
-                          <IconArrowRight size={16} aria-hidden="true" />
+                          <IconArrowRight className="size-4" />
                         </a>
                       )
                     );
                   })()}
-                  {item.review_note && (
-                    <div className="review-box">
-                      <h3>Ghi chú xét duyệt</h3>
-                      <p className="prose">{item.review_note}</p>
+                  {selected.review_note && (
+                    <div className="flex flex-col gap-1 rounded-lg border bg-muted/40 p-3">
+                      <span className="text-xs font-medium text-muted-foreground">
+                        Ghi chú xét duyệt trước đó
+                      </span>
+                      <p className="break-words">{selected.review_note}</p>
                     </div>
                   )}
-                  {item.user_id && (
-                    <p className="muted">
-                      Đã cấp tài khoản {item.kind === 'tutor' ? 'giáo viên' : 'học viên'}. Người
-                      dùng cần đổi mật khẩu khi đăng nhập lần đầu.
-                    </p>
+                </section>
+
+                <Separator />
+
+                <form onSubmit={handleDecisionSubmit} className="flex flex-col gap-4">
+                  <FieldGroup className="gap-4">
+                    <Field>
+                      <FieldLabel htmlFor="admission-decision">Kết quả xét duyệt</FieldLabel>
+                      <AdminSelect
+                        id="admission-decision"
+                        value={decision}
+                        onChange={(event) => {
+                          setPasswordError('');
+                          setDecision(event.target.value as typeof decision);
+                        }}
+                        disabled={
+                          action.busy ||
+                          selected.status === 'accepted' ||
+                          selected.status === 'rejected'
+                        }
+                      >
+                        <option value="needs_information">Yêu cầu bổ sung thông tin</option>
+                        <option value="accepted">
+                          {selected.kind === 'tutor'
+                            ? 'Phê duyệt và cấp tài khoản giáo viên'
+                            : 'Tiếp nhận và cấp tài khoản học viên'}
+                        </option>
+                        <option value="rejected">Không tiếp nhận hồ sơ</option>
+                      </AdminSelect>
+                    </Field>
+
+                    <Field>
+                      <FieldLabel htmlFor="review-note">Ghi chú xét duyệt</FieldLabel>
+                      <Textarea
+                        id="review-note"
+                        value={note}
+                        onChange={(event) => setNote(event.target.value)}
+                        rows={3}
+                        maxLength={2000}
+                        required
+                        disabled={action.busy}
+                      />
+                      <FieldDescription>
+                        Ghi rõ thông tin còn thiếu hoặc lý do duyệt, từ chối.
+                      </FieldDescription>
+                    </Field>
+
+                    {decision === 'accepted' && (
+                      <>
+                        <Alert>
+                          <AlertDescription>
+                            {selected.kind === 'tutor'
+                              ? 'Xác nhận sẽ tạo tài khoản giáo viên cho email trên hồ sơ.'
+                              : 'Xác nhận sẽ tạo tài khoản học viên. Học viên cần có hồ sơ học, giáo viên phụ trách và số buổi trước khi đặt lịch.'}{' '}
+                            Người dùng phải đổi mật khẩu khi đăng nhập lần đầu.
+                          </AlertDescription>
+                        </Alert>
+
+                        <Field data-invalid={passwordError ? true : undefined}>
+                          <FieldLabel htmlFor="temporary-password">Mật khẩu tạm</FieldLabel>
+                          <div className="relative flex items-center">
+                            <TextInput
+                              id="temporary-password"
+                              name="temporary_password"
+                              type={showPassword ? 'text' : 'password'}
+                              autoComplete="new-password"
+                              minLength={12}
+                              maxLength={128}
+                              required
+                              disabled={action.busy}
+                              aria-invalid={Boolean(passwordError)}
+                              aria-describedby={
+                                passwordError
+                                  ? 'temporary-password-error'
+                                  : 'temporary-password-help'
+                              }
+                              onChange={() => setPasswordError('')}
+                              className="pr-10"
+                            />
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon-sm"
+                              disabled={action.busy}
+                              onClick={() => setShowPassword((prev) => !prev)}
+                              aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                              className="absolute right-1"
+                            >
+                              {showPassword ? <IconEyeOff /> : <IconEye />}
+                            </Button>
+                          </div>
+                          <FieldDescription id="temporary-password-help">
+                            Dùng từ 12 đến 128 ký tự.
+                          </FieldDescription>
+                          {passwordError && (
+                            <FieldError id="temporary-password-error">{passwordError}</FieldError>
+                          )}
+                        </Field>
+                      </>
+                    )}
+                  </FieldGroup>
+
+                  {action.error && (
+                    <Alert variant="destructive">
+                      <AlertDescription>{action.error}</AlertDescription>
+                    </Alert>
                   )}
-                  {item.kind === 'student' && item.status === 'accepted' && item.user_id && (
-                    <Link
-                      className="button secondary"
-                      to={'/admin/ho-so-moi?hoc-vien=' + item.user_id}
-                    >
-                      Tạo hồ sơ học
-                      <IconArrowRight size={17} aria-hidden="true" />
-                    </Link>
+
+                  {(selected.status === 'accepted' || selected.status === 'rejected') && (
+                    <Alert variant="destructive">
+                      <AlertDescription>
+                        Hồ sơ đã được người khác xử lý. Hãy đóng hộp thoại để xem kết quả.
+                      </AlertDescription>
+                    </Alert>
                   )}
-                  {(item.status === 'pending' || item.status === 'needs_information') && (
-                    <button
-                      className="button secondary"
-                      onClick={() => {
-                        action.clearError();
-                        setNote('');
-                        setPasswordError('');
-                        setDecision('needs_information');
-                        setSelected(item);
-                      }}
-                    >
-                      Xem xét hồ sơ
-                      <IconArrowRight size={17} aria-hidden="true" />
-                    </button>
-                  )}
-                </CardContent>
-              </article>
-            </Card>
-          ))}
-        </div>
-      )}
-      {selected && (
-        <Modal
-          title={selected.kind === 'tutor' ? 'Xét duyệt giáo viên' : 'Tiếp nhận học viên'}
-          close={() => setSelected(undefined)}
-          busy={action.busy}
-        >
-          <div className="admission-review">
-            <p>
-              <strong>{selected.display_name}</strong> · {selected.email}
-            </p>
-            <p className="muted">
-              Mã hồ sơ: <code>{selected.id}</code> · {fullDay(selected.created_at)} ·{' '}
-              {timeLabel(selected.created_at)}
-            </p>
-            <p className="muted">
-              Ghi chú này chỉ lưu trong hồ sơ. Hãy liên hệ người đăng ký để trao đổi kết quả.
-            </p>
-            <form
-              onSubmit={(event) => {
-                event.preventDefault();
-                const fields = new FormData(event.currentTarget);
-                const temporaryPassword = String(fields.get('temporary_password') ?? '');
-                setPasswordError('');
-                if (decision === 'accepted' && !validPassword(temporaryPassword)) {
-                  setPasswordError(
-                    'Nhập mật khẩu tạm từ 12 đến 128 ký tự, không chỉ gồm khoảng trắng.',
-                  );
-                  event.currentTarget
-                    .querySelector<HTMLInputElement>('#temporary-password')
-                    ?.focus();
-                  return;
-                }
-                const body: Input<'/api/v1/admissions/{id}/decisions'> =
-                  decision === 'accepted'
-                    ? {
-                        status: decision,
-                        version: selected.version,
-                        note: note.trim(),
-                        temporary_password: temporaryPassword,
-                      }
-                    : { status: decision, version: selected.version, note: note.trim() };
-                void action.run(async () => {
-                  try {
-                    const updated = await request<Admission>(
-                      '/admissions/' + selected.id + '/decisions',
-                      {
-                        method: 'POST',
-                        body,
-                      },
-                    );
-                    setAcceptedStudent(
-                      updated.kind === 'student' && updated.status === 'accepted'
-                        ? (updated.user_id ?? undefined)
-                        : undefined,
-                    );
-                    setMessage(
-                      decision === 'accepted'
-                        ? 'Đã tiếp nhận hồ sơ và cấp tài khoản. Hãy gửi thông tin đăng nhập cho người đăng ký sau khi xác minh email.'
-                        : decision === 'needs_information'
-                          ? 'Đã lưu yêu cầu bổ sung. Hãy liên hệ người đăng ký và nêu rõ thông tin còn thiếu.'
-                          : 'Đã lưu kết quả không tiếp nhận hồ sơ.',
-                    );
-                    setSelected(undefined);
-                    reload();
-                  } catch (error) {
-                    if (errorCode(error) === 'VERSION_CONFLICT') {
-                      reloadController.current?.abort();
-                      const controller = new AbortController();
-                      reloadController.current = controller;
-                      const items = await collectPages<Admission>(
-                        '/admissions',
-                        {},
-                        AbortSignal.any([controller.signal, timeoutSignal()]),
-                      );
-                      const fresh = items.find((item) => item.id === selected.id);
-                      if (fresh) setSelected(fresh);
-                      reload();
-                    }
-                    throw error;
-                  }
-                });
-              }}
-            >
-              <Field id="admission-decision" label="Kết quả xét duyệt">
-                <select
-                  id="admission-decision"
-                  value={decision}
-                  onChange={(event) => {
-                    setPasswordError('');
-                    setDecision(event.target.value as typeof decision);
-                  }}
-                  disabled={
-                    action.busy || selected.status === 'accepted' || selected.status === 'rejected'
-                  }
-                >
-                  <option value="needs_information">Yêu cầu bổ sung thông tin</option>
-                  <option value="accepted">
-                    {selected.kind === 'tutor'
-                      ? 'Phê duyệt và cấp tài khoản giáo viên'
-                      : 'Tiếp nhận và cấp tài khoản học viên'}
-                  </option>
-                  <option value="rejected">Không tiếp nhận hồ sơ</option>
-                </select>
-              </Field>
-              <Field
-                id="review-note"
-                label="Ghi chú xét duyệt"
-                help="Ghi rõ thông tin còn thiếu hoặc lý do duyệt, từ chối hồ sơ."
-              >
-                <textarea
-                  id="review-note"
-                  value={note}
-                  onChange={(event) => setNote(event.target.value)}
-                  rows={3}
-                  maxLength={2000}
-                  required
-                  disabled={action.busy}
-                />
-              </Field>
-              {decision === 'accepted' && (
-                <>
-                  <Notice>
-                    {selected.kind === 'tutor'
-                      ? 'Xác nhận sẽ tạo tài khoản giáo viên cho email trên hồ sơ.'
-                      : 'Xác nhận sẽ tạo tài khoản học viên. Học viên cần có hồ sơ học, giáo viên phụ trách và số buổi trước khi đặt lịch.'}{' '}
-                    Người dùng phải đổi mật khẩu khi đăng nhập lần đầu.
-                  </Notice>
-                  <Field
-                    id="temporary-password"
-                    label="Mật khẩu tạm"
-                    help="Dùng từ 12 đến 128 ký tự."
-                    error={passwordError}
-                  >
-                    <PasswordInput
-                      id="temporary-password"
-                      name="temporary_password"
-                      autoComplete="new-password"
-                      minLength={12}
-                      maxLength={128}
-                      required
+
+                  <SheetFooter className="flex-row justify-end gap-2 px-0 pt-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => setSelected(undefined)}
                       disabled={action.busy}
-                      onChange={() => setPasswordError('')}
-                    />
-                  </Field>
-                </>
-              )}
-              {action.error && <Notice error>{action.error}</Notice>}
-              {(selected.status === 'accepted' || selected.status === 'rejected') && (
-                <Notice error>
-                  Hồ sơ đã được người khác xử lý. Hãy đóng hộp thoại để xem kết quả.
-                </Notice>
-              )}
-              <div className="form-actions">
-                <button
-                  className="button secondary"
-                  type="button"
-                  onClick={() => setSelected(undefined)}
-                  disabled={action.busy}
-                >
-                  Quay lại
-                </button>
-                <button
-                  className="button primary"
-                  disabled={
-                    action.busy ||
-                    !note.trim() ||
-                    selected.status === 'accepted' ||
-                    selected.status === 'rejected'
-                  }
-                >
-                  {action.busy
-                    ? 'Đang lưu…'
-                    : decision === 'accepted'
-                      ? 'Xác nhận và cấp tài khoản'
-                      : 'Lưu kết quả'}
-                </button>
+                    >
+                      Quay lại
+                    </Button>
+                    <Button
+                      type="submit"
+                      disabled={
+                        action.busy ||
+                        !note.trim() ||
+                        selected.status === 'accepted' ||
+                        selected.status === 'rejected'
+                      }
+                    >
+                      {action.busy
+                        ? 'Đang lưu…'
+                        : decision === 'accepted'
+                          ? 'Xác nhận và cấp tài khoản'
+                          : 'Lưu kết quả'}
+                    </Button>
+                  </SheetFooter>
+                </form>
               </div>
-            </form>
-          </div>
-        </Modal>
-      )}
+            </>
+          )}
+        </SheetContent>
+      </Sheet>
     </div>
   );
 }
