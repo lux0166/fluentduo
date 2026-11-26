@@ -1,10 +1,24 @@
-import { useState } from 'react';
-import { IconPlus } from '@tabler/icons-react';
+import { useEffect, useState } from 'react';
+import { IconPlus, IconSearch, IconX } from '@tabler/icons-react';
+import { useSearchParams } from 'react-router';
 import { request, useAction, useLoad } from './api';
 import type { Input, Output } from './api';
 import { errorCode, errorMessage, onboardingPolicies } from './copy';
 import { focusField, serverFields, uncertainWrite, vnd } from './setup-forms';
 import { Empty, Field, Heading, LoadState, Modal, Notice } from './ui';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Input as TextInput } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
 import './setup.css';
 
 export type Course = Output<'/api/v1/courses'>['items'][number];
@@ -158,10 +172,12 @@ function CourseEditForm({
   course,
   close,
   saved,
+  onConflict,
 }: {
   course: Course;
   close: () => void;
   saved: () => void;
+  onConflict: () => void;
 }) {
   const [policy, setPolicy] = useState<Course['onboarding_policy']>(course.onboarding_policy);
   const [active, setActive] = useState(course.active);
@@ -189,6 +205,10 @@ function CourseEditForm({
           if (!reason.trim() || reason.trim().length > 1000)
             invalid.reason = 'Nhập lý do thay đổi từ 1 đến 1.000 ký tự.';
           setErrors(invalid);
+          focusField('course-edit-', {
+            ...(invalid.onboarding_policy && { policy: invalid.onboarding_policy }),
+            ...(invalid.reason && { reason: invalid.reason }),
+          });
           if (Object.keys(invalid).length) return;
           const body: Input<'/api/v1/courses/{id}', 'patch'> = {
             version: course.version,
@@ -196,10 +216,19 @@ function CourseEditForm({
             ...(policy !== course.onboarding_policy ? { onboarding_policy: policy } : {}),
             ...(active !== course.active ? { active } : {}),
           };
-          void action.run(async () => {
-            await request('/courses/' + course.id, { method: 'PATCH', body });
-            saved();
-          });
+          void action.run(
+            async () => {
+              await request('/courses/' + course.id, { method: 'PATCH', body });
+              saved();
+            },
+            (caught) => {
+              if (errorCode(caught) === 'VERSION_CONFLICT') {
+                onConflict();
+                return 'Khóa học vừa được cập nhật. Hãy kiểm tra danh sách mới trước khi lưu lại.';
+              }
+              return errorMessage(caught);
+            },
+          );
         }}
       >
         <Field id="course-edit-policy" label="Chính sách đầu vào" error={errors.onboarding_policy}>
@@ -249,136 +278,234 @@ function CourseEditForm({
 }
 
 export function Courses() {
-  const [status, setStatus] = useState('active');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const rawStatus = searchParams.get('trang-thai');
+  const status =
+    rawStatus === null
+      ? 'active'
+      : rawStatus === 'inactive' || rawStatus === ''
+        ? rawStatus
+        : 'active';
+  const query = searchParams.get('q') ?? '';
+  const [queryInput, setQueryInput] = useState(query);
+  useEffect(() => {
+    setQueryInput(query);
+  }, [query]);
   const [cursors, setCursors] = useState<(string | undefined)[]>([undefined]);
   const cursor = cursors.at(-1);
   const [creating, setCreating] = useState(false),
     [editing, setEditing] = useState<Course>(),
     [message, setMessage] = useState('');
-  const { result, reload } = useLoad(`courses:${status}:${cursor ?? ''}`, (signal) => {
-    const query = new URLSearchParams({ limit: '20' });
-    if (status) query.set('status', status);
-    if (cursor) query.set('cursor', cursor);
-    return request<Output<'/api/v1/courses'>>('/courses?' + query.toString(), { signal });
+  const { result, reload } = useLoad(`courses:${status}:${query}:${cursor ?? ''}`, (signal) => {
+    const params = new URLSearchParams({ limit: '20' });
+    if (status) params.set('status', status);
+    if (query) params.set('q', query);
+    if (cursor) params.set('cursor', cursor);
+    return request<Output<'/api/v1/courses'>>('/courses?' + params.toString(), { signal });
   });
+
+  function updateStatus(nextStatus: string) {
+    const next = new URLSearchParams(searchParams);
+    if (nextStatus === 'active') next.delete('trang-thai');
+    else next.set('trang-thai', nextStatus);
+    setCursors([undefined]);
+    setSearchParams(next);
+  }
+
   return (
-    <>
+    <div className="flex flex-col gap-5">
       <Heading
         title="Khóa học"
         description="Quản lý số buổi và học phí dùng khi tạo hồ sơ học."
         aside={
-          <button className="button primary" onClick={() => setCreating(true)}>
-            <IconPlus size={19} aria-hidden="true" />
-            Thêm khóa học
-          </button>
+          <Button type="button" size="sm" className="gap-1.5" onClick={() => setCreating(true)}>
+            <IconPlus className="size-4" data-icon="inline-start" />
+            <span>Thêm khóa học</span>
+          </Button>
         }
       />
       {message && <Notice>{message}</Notice>}
-      <section className="panel" aria-labelledby="course-list-title">
-        <div className="panel-heading setup-list-heading">
-          <h2 id="course-list-title">Danh sách khóa học</h2>
-          <Field id="course-status" label="Trạng thái khóa học">
-            <select
-              id="course-status"
-              value={status}
-              onChange={(event) => {
-                setStatus(event.target.value);
-                setCursors([undefined]);
-              }}
-            >
-              <option value="active">Đang áp dụng</option>
-              <option value="inactive">Ngừng áp dụng</option>
-              <option value="">Tất cả trạng thái</option>
-            </select>
-          </Field>
-        </div>
-        {result.state !== 'ready' ? (
-          <LoadState
-            {...(result.state === 'error' && { message: result.message, retry: reload })}
-          />
-        ) : (
-          <>
-            {!result.data.items.length ? (
-              <Empty>
-                {status === 'inactive'
-                  ? 'Chưa có khóa học ngừng áp dụng.'
-                  : 'Chưa có khóa học theo bộ lọc này.'}
-              </Empty>
-            ) : (
-              result.data.items.map((course) => (
-                <article
-                  key={course.id}
-                  className="course-row"
-                  aria-label={'Khóa học ' + course.title}
-                >
-                  <div>
-                    <p className="eyebrow">{course.code}</p>
-                    <h3>{course.title}</h3>
-                  </div>
-                  <dl className="course-facts">
-                    <div>
-                      <dt>Số buổi</dt>
-                      <dd>{course.package_units} buổi</dd>
-                    </div>
-                    <div>
-                      <dt>Học phí</dt>
-                      <dd>{vnd.format(course.price_vnd)}</dd>
-                    </div>
-                    <div>
-                      <dt>Đầu vào</dt>
-                      <dd>{onboardingPolicies[course.onboarding_policy]}</dd>
-                    </div>
-                    <div>
-                      <dt>Trạng thái</dt>
-                      <dd>
-                        <span className={'pill' + (course.active ? ' positive' : '')}>
-                          {course.active ? 'Đang áp dụng' : 'Ngừng áp dụng'}
-                        </span>
-                      </dd>
-                    </div>
-                  </dl>
-                  <div>
-                    <button
-                      type="button"
-                      className="button secondary"
-                      onClick={() => {
-                        setMessage('');
-                        setEditing(course);
-                      }}
-                    >
-                      Cập nhật khóa học
-                    </button>
-                  </div>
-                </article>
-              ))
+      <Card aria-labelledby="course-list-title" className="gap-4 py-4 shadow-none">
+        <CardHeader className="flex flex-col gap-3 px-4 pb-0 lg:flex-row lg:items-end lg:justify-between">
+          <CardTitle id="course-list-title" className="text-base font-semibold">
+            Danh sách khóa học
+          </CardTitle>
+
+          <form
+            className="flex flex-wrap items-end gap-2.5"
+            onSubmit={(event) => {
+              event.preventDefault();
+              const trimmed = queryInput.trim();
+              const next = new URLSearchParams(searchParams);
+              if (trimmed) next.set('q', trimmed);
+              else next.delete('q');
+              setCursors([undefined]);
+              if (trimmed === query) reload();
+              else setSearchParams(next);
+            }}
+          >
+            <div className="flex flex-col gap-1">
+              <Label htmlFor="course-search" className="text-xs text-muted-foreground">
+                Tìm kiếm
+              </Label>
+              <div className="relative">
+                <IconSearch className="pointer-events-none absolute top-2.5 left-2.5 size-4 text-muted-foreground" />
+                <TextInput
+                  id="course-search"
+                  type="search"
+                  placeholder="Mã hoặc tên khóa học…"
+                  value={queryInput}
+                  onChange={(event) => setQueryInput(event.target.value)}
+                  className="h-9 w-[210px] pl-8"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-1">
+              <Label htmlFor="course-status" className="text-xs text-muted-foreground">
+                Trạng thái khóa học
+              </Label>
+              <select
+                id="course-status"
+                value={status}
+                onChange={(event) => updateStatus(event.target.value)}
+                className="flex h-9 rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
+              >
+                <option value="active">Đang áp dụng</option>
+                <option value="inactive">Ngừng áp dụng</option>
+                <option value="">Tất cả trạng thái</option>
+              </select>
+            </div>
+
+            <Button type="submit" variant="outline" size="sm" className="h-9">
+              Tìm
+            </Button>
+            {query && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-9 px-2"
+                aria-label="Xóa từ khóa"
+                onClick={() => {
+                  const next = new URLSearchParams(searchParams);
+                  next.delete('q');
+                  setQueryInput('');
+                  setCursors([undefined]);
+                  setSearchParams(next);
+                }}
+              >
+                <IconX className="size-4" />
+              </Button>
             )}
-            <nav className="setup-pagination" aria-label="Phân trang khóa học">
-              <button
-                className="button secondary"
-                disabled={cursors.length === 1}
-                onClick={() => setCursors(cursors.slice(0, -1))}
-              >
-                Trang trước
-              </button>
-              <span>Trang {cursors.length}</span>
-              <button
-                className="button secondary"
-                disabled={!result.data.next_cursor}
-                onClick={() => setCursors([...cursors, result.data.next_cursor ?? undefined])}
-              >
-                Trang sau
-              </button>
-            </nav>
-          </>
-        )}
-      </section>
+          </form>
+        </CardHeader>
+
+        <CardContent className="flex flex-col gap-4 px-4">
+          {result.state !== 'ready' ? (
+            <LoadState
+              {...(result.state === 'error' && { message: result.message, retry: reload })}
+            />
+          ) : (
+            <>
+              {!result.data.items.length ? (
+                <Empty>
+                  {status === 'inactive'
+                    ? 'Chưa có khóa học ngừng áp dụng.'
+                    : 'Chưa có khóa học theo bộ lọc này.'}
+                </Empty>
+              ) : (
+                <div className="overflow-x-auto rounded-lg border border-border">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Mã</TableHead>
+                        <TableHead>Tên khóa học</TableHead>
+                        <TableHead>Số buổi</TableHead>
+                        <TableHead>Học phí</TableHead>
+                        <TableHead>Đầu vào</TableHead>
+                        <TableHead>Trạng thái</TableHead>
+                        <TableHead className="text-right">Thao tác</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {result.data.items.map((course) => (
+                        <TableRow key={course.id} aria-label={'Khóa học ' + course.title}>
+                          <TableCell className="font-mono text-xs text-muted-foreground">
+                            {course.code}
+                          </TableCell>
+                          <TableCell className="font-medium">{course.title}</TableCell>
+                          <TableCell className="tabular-nums">
+                            {course.package_units} buổi
+                          </TableCell>
+                          <TableCell className="font-semibold tabular-nums">
+                            {vnd.format(course.price_vnd)}
+                          </TableCell>
+                          <TableCell className="text-xs text-muted-foreground">
+                            {onboardingPolicies[course.onboarding_policy]}
+                          </TableCell>
+                          <TableCell>
+                            <Badge variant={course.active ? 'default' : 'secondary'}>
+                              {course.active ? 'Đang áp dụng' : 'Ngừng áp dụng'}
+                            </Badge>
+                          </TableCell>
+                          <TableCell className="text-right">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() => {
+                                setMessage('');
+                                setEditing(course);
+                              }}
+                            >
+                              Cập nhật khóa học
+                            </Button>
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
+              )}
+              {(cursors.length > 1 || result.data.next_cursor) && (
+                <nav
+                  className="flex items-center justify-between gap-3 pt-1"
+                  aria-label="Phân trang khóa học"
+                >
+                  <span className="text-xs text-muted-foreground">Trang {cursors.length}</span>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={cursors.length === 1}
+                      onClick={() => setCursors(cursors.slice(0, -1))}
+                    >
+                      Trang trước
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={!result.data.next_cursor}
+                      onClick={() => setCursors([...cursors, result.data.next_cursor ?? undefined])}
+                    >
+                      Trang sau
+                    </Button>
+                  </div>
+                </nav>
+              )}
+            </>
+          )}
+        </CardContent>
+      </Card>
       {creating && (
         <CourseForm
           close={() => setCreating(false)}
           saved={() => {
             setCreating(false);
-            setStatus('active');
-            setCursors([undefined]);
+            updateStatus('active');
             setMessage('Đã tạo khóa học. Bạn có thể chọn khóa học này khi tạo hồ sơ học.');
             reload();
           }}
@@ -388,6 +515,7 @@ export function Courses() {
         <CourseEditForm
           course={editing}
           close={() => setEditing(undefined)}
+          onConflict={reload}
           saved={() => {
             setEditing(undefined);
             setMessage('Đã cập nhật khóa học.');
@@ -395,6 +523,6 @@ export function Courses() {
           }}
         />
       )}
-    </>
+    </div>
   );
 }
