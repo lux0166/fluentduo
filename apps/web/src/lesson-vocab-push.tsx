@@ -4,7 +4,14 @@ import type { Input, Output } from './api';
 import { assessmentSkills, skillNames } from './assessment-data';
 import type { Skill } from './assessment-data';
 import type { PlanGoalOption } from './practice-card-editor';
-import { Empty, Field, LoadState, Notice, useFormFocusVisibility } from './ui';
+import {
+  Empty,
+  Field,
+  keepFocusedControlVisible,
+  LoadState,
+  Notice,
+  useFormFocusVisibility,
+} from './ui';
 import './lesson-workbench.css';
 
 type VocabListResponse = Output<'/api/v1/lessons/{id}/vocab-cards'>;
@@ -138,7 +145,11 @@ export function LessonVocabPushPanel({
     setErrors(nextErrors);
     const firstErrorKey = Object.keys(nextErrors)[0];
     if (firstErrorKey) {
-      document.getElementById(`lesson-vocab-${firstErrorKey}`)?.focus();
+      const el = document.getElementById(`lesson-vocab-${firstErrorKey}`);
+      if (el) {
+        el.focus();
+        keepFocusedControlVisible(el);
+      }
       return;
     }
 

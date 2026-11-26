@@ -170,6 +170,8 @@ const errors: Record<string, string> = {
     'Sổ từ tự tạo của hồ sơ này đã đạt giới hạn 500 thẻ. Bạn có thể chỉnh sửa trực tiếp các thẻ đã lưu.',
   LESSON_VOCAB_LIMIT_REACHED:
     'Buổi học này đã đạt giới hạn tối đa 20 thẻ từ vựng được đẩy vào Sổ Active Recall.',
+  TEACHER_VOCAB_LIMIT_REACHED:
+    'Sổ từ do giảng viên gửi của hồ sơ này đã đạt giới hạn 200 thẻ. Học viên có thể lưu trữ bớt thẻ cũ trước khi thêm mới.',
   CARD_TEXT_IMMUTABLE:
     'Thẻ đồng bộ từ buổi học hoặc bài tự luyện không thể sửa nội dung gốc; bạn chỉ có thể lưu trữ hoặc gắn mục tiêu.',
   DEFAULT_MEETING_URL_NOT_SET:

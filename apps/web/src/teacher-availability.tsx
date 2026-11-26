@@ -78,7 +78,7 @@ export function TeacherAvailability({
     };
   });
   useEffect(() => {
-    if (!editing && !removing && result.state !== 'loading' && returnFocus.current) {
+    if (!editing && !removing && !batchOpen && result.state !== 'loading' && returnFocus.current) {
       const target =
         document.getElementById(returnFocus.current) ?? document.getElementById('availability-add');
       if (target) {
@@ -87,7 +87,7 @@ export function TeacherAvailability({
       }
       returnFocus.current = undefined;
     }
-  }, [editing, removing, result.state]);
+  }, [editing, removing, batchOpen, result.state]);
   return (
     <>
       <Heading

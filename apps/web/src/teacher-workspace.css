@@ -304,6 +304,10 @@ html.teacher-theme-transitioning * {
   color: var(--tw-ink-2);
 }
 
+.teacher-workspace .eyebrow {
+  font-weight: 500;
+}
+
 /* Sidebar */
 .teacher-workspace .teacher-sidebar {
   position: sticky;

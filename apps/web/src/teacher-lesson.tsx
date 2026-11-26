@@ -94,9 +94,10 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
     { retainOnReload: true },
   );
   useEffect(() => {
-    if (!lesson || lesson.status !== 'scheduled' || Date.parse(lesson.ends_at) <= now) return;
+    if (!lesson || lesson.status !== 'scheduled') return;
     const startsMs = Date.parse(lesson.starts_at);
     const endsMs = Date.parse(lesson.ends_at);
+    if (Number.isNaN(startsMs) || Number.isNaN(endsMs) || endsMs <= now) return;
     const nearOrLive = now >= startsMs - 90 * 60_000;
     const nextBoundary = now < startsMs ? startsMs - now + 50 : endsMs - now + 50;
     const delay = Math.min(nextBoundary, nearOrLive ? 30_000 : 60_000);
@@ -199,7 +200,7 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
           if (!liveStatus) return null;
           return (
             <div className="lesson-live-status-bar">
-              <span className="lesson-live-badge" data-live-state={liveStatus.state} role="status">
+              <span className="lesson-live-badge" data-live-state={liveStatus.state}>
                 <span className="lesson-live-dot" aria-hidden="true" />
                 <span>{liveStatus.label}</span>
               </span>

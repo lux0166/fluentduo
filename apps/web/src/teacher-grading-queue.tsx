@@ -201,6 +201,8 @@ export function TeacherGradingQueue({ user }: { user: User }) {
   );
 
   const [queue, setQueue] = useState<GradingQueueItem[]>([]);
+  const [totalPending, setTotalPending] = useState(0);
+  const [contextExpanded, setContextExpanded] = useState(false);
   const [syncedLoadData, setSyncedLoadData] = useState<GradingQueueOutput | null>(null);
   const [score, setScore] = useState('');
   const [feedback, setFeedback] = useState('');
@@ -217,6 +219,8 @@ export function TeacherGradingQueue({ user }: { user: User }) {
   const [snippetNotice, setSnippetNotice] = useState('');
 
   const reviewAction = useAction();
+  const clearReviewErrorRef = useRef(reviewAction.clearError);
+  clearReviewErrorRef.current = reviewAction.clearError;
   const snippetDeleteAction = useAction();
   const feedbackRef = useRef<HTMLTextAreaElement>(null);
 
@@ -224,12 +228,13 @@ export function TeacherGradingQueue({ user }: { user: User }) {
     if (queueLoad.result.state === 'ready' && queueLoad.result.data !== syncedLoadData) {
       setSyncedLoadData(queueLoad.result.data);
       setQueue(queueLoad.result.data.items);
+      setTotalPending(queueLoad.result.data.total_pending);
       setScore('');
       setFeedback('');
       setConflictNotice('');
-      reviewAction.clearError();
+      clearReviewErrorRef.current();
     }
-  }, [queueLoad.result, syncedLoadData, reviewAction]);
+  }, [queueLoad.result, syncedLoadData]);
 
   const currentItem = queue[0] ?? null;
   const currentSkill = currentItem?.focus_skill ?? null;
@@ -253,12 +258,18 @@ export function TeacherGradingQueue({ user }: { user: User }) {
     Boolean(currentItem) && (!currentItem?.focus_skill || currentItem.focus_skill === 'writing');
 
   function advanceAfterReview(gradedSubmissionId: string, studentName: string) {
-    setQueue((prev) => prev.filter((item) => item.submission_id !== gradedSubmissionId));
+    const remainingInBatch = queue.filter((item) => item.submission_id !== gradedSubmissionId);
+    const nextTotalPending = Math.max(0, totalPending - 1);
+    setQueue(remainingInBatch);
+    setTotalPending(nextTotalPending);
     setScore('');
     setFeedback('');
     setConflictNotice('');
     reviewAction.clearError();
     setNotice(`Đã lưu điểm cho ${studentName}.`);
+    if (remainingInBatch.length === 0 && nextTotalPending > 0) {
+      queueLoad.reload();
+    }
   }
 
   function insertSnippet(snippetBody: string) {
@@ -354,7 +365,7 @@ export function TeacherGradingQueue({ user }: { user: User }) {
                   {currentItem.attempt_no > 1 && (
                     <span className="pill pending">Lần nộp {currentItem.attempt_no}</span>
                   )}
-                  <span className="pill">Còn {queue.length} bài chờ chấm</span>
+                  <span className="pill">Còn {totalPending} bài chờ chấm</span>
                 </div>
               </div>
 
@@ -384,14 +395,21 @@ export function TeacherGradingQueue({ user }: { user: User }) {
               </div>
             </section>
 
-            <details className="panel teaching-context-details section-gap">
+            <details
+              className="panel teaching-context-details section-gap"
+              onToggle={(event) => {
+                if (event.currentTarget.open) setContextExpanded(true);
+              }}
+            >
               <summary>Ngữ cảnh học tập của học viên</summary>
-              <TeachingContext
-                enrollmentId={currentItem.enrollment_id}
-                revision={currentItem.submission_version}
-                sections={['goal', 'plan', 'recent_lessons']}
-                title="Ngữ cảnh học tập"
-              />
+              {contextExpanded && (
+                <TeachingContext
+                  enrollmentId={currentItem.enrollment_id}
+                  revision={currentItem.submission_version}
+                  sections={['goal', 'plan', 'recent_lessons']}
+                  title="Ngữ cảnh học tập"
+                />
+              )}
             </details>
 
             {supportsAiWritingReview && (

@@ -68,6 +68,7 @@ export function AvailabilityBatchModal({
   const [blockResult, setBlockResult] = useState<BlockDayResponse | null>(null);
   const [validationError, setValidationError] = useState('');
   const [didBlockMutate, setDidBlockMutate] = useState(false);
+  const [lastBlockSummary, setLastBlockSummary] = useState('');
 
   const action = useAction();
 
@@ -149,10 +150,8 @@ export function AvailabilityBatchModal({
   }
 
   function handleClose() {
-    if (didBlockMutate && blockResult) {
-      onCompleted(
-        `Đã chặn ngày nghỉ ${blockResult.date} (xóa ${blockResult.deleted_ids.length} khung trống).`,
-      );
+    if (didBlockMutate) {
+      onCompleted(lastBlockSummary || 'Đã cập nhật giờ rảnh.');
       return;
     }
     close();
@@ -524,9 +523,7 @@ export function AvailabilityBatchModal({
                           to={'/teacher/buoi-hoc/' + item.id}
                           onClick={() => {
                             if (didBlockMutate) {
-                              onCompleted(
-                                `Đã chặn ngày nghỉ ${blockResult.date} (xóa ${blockResult.deleted_ids.length} khung trống).`,
-                              );
+                              onCompleted(lastBlockSummary || 'Đã cập nhật giờ rảnh.');
                             } else {
                               close();
                             }
@@ -577,7 +574,12 @@ export function AvailabilityBatchModal({
                         true,
                       );
                       setBlockResult(res);
-                      setDidBlockMutate(true);
+                      if (res.deleted_ids.length > 0) {
+                        setDidBlockMutate(true);
+                        setLastBlockSummary(
+                          `Đã chặn ngày nghỉ ${res.date} (xóa ${res.deleted_ids.length} khung trống).`,
+                        );
+                      }
                     });
                   }}
                 >

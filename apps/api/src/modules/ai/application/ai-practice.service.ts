@@ -1941,7 +1941,7 @@ export class AiPracticeService {
         }
         let enrollmentCount = await this.repo.countTeacherPushedEnrollmentCards(tx, enrollment.id);
         if (enrollmentCount >= 200) {
-          throw new AppError(409, 'REVIEW_CARD_LIMIT_REACHED');
+          throw new AppError(409, 'TEACHER_VOCAB_LIMIT_REACHED');
         }
 
         const verifiedGoalIds = new Set<string>();
@@ -1971,10 +1971,10 @@ export class AiPracticeService {
             verifiedGoalIds.add(learningPlanItemId);
           }
 
-          const promptFront = scrubSensitiveText(card.prompt_front).trim().slice(0, 500);
-          const answerBack = scrubSensitiveText(card.answer_back).trim().slice(0, 1000);
+          const promptFront = scrubSensitiveText(card.prompt_front).trim().slice(0, 500).trimEnd();
+          const answerBack = scrubSensitiveText(card.answer_back).trim().slice(0, 1000).trimEnd();
           const exampleSentence = card.example_sentence
-            ? scrubSensitiveText(card.example_sentence).trim().slice(0, 500) || null
+            ? scrubSensitiveText(card.example_sentence).trim().slice(0, 500).trimEnd() || null
             : null;
           if (!promptFront || !answerBack) {
             throw new AppError(422, 'VALIDATION_FAILED');
@@ -2019,7 +2019,7 @@ export class AiPracticeService {
             throw new AppError(409, 'LESSON_VOCAB_LIMIT_REACHED');
           }
           if (enrollmentCount >= 200) {
-            throw new AppError(409, 'REVIEW_CARD_LIMIT_REACHED');
+            throw new AppError(409, 'TEACHER_VOCAB_LIMIT_REACHED');
           }
           lessonCount += 1;
           enrollmentCount += 1;

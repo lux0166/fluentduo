@@ -556,3 +556,181 @@ test('phase 2 teacher roster radar, zero N+1 profile calls, FIFO grading queue, 
   });
   expect(has700OrSparkles).toBe(false);
 });
+
+test('grading queue reloads next batch when local batch empties while total_pending > 0 and loads TeachingContext lazily', async ({
+  page,
+}) => {
+  const teacherId = '00000000-0000-4000-8000-000000000510';
+  const studentAId = '00000000-0000-4000-8000-000000000521';
+  const studentBId = '00000000-0000-4000-8000-000000000522';
+  const enrollmentAId = '00000000-0000-4000-8000-000000000531';
+  const enrollmentBId = '00000000-0000-4000-8000-000000000532';
+  const assignment1Id = '00000000-0000-4000-8000-000000000561';
+  const assignment2Id = '00000000-0000-4000-8000-000000000562';
+  const submission1Id = '00000000-0000-4000-8000-000000000571';
+  const submission2Id = '00000000-0000-4000-8000-000000000572';
+
+  const teacher: User = {
+    id: teacherId,
+    display_name: 'Trần Lan',
+    email: 'teacher-batch@example.invalid',
+    status: 'active',
+    roles: ['teacher'],
+    must_change_password: false,
+    version: 1,
+    created_at: '2026-01-01T00:00:00Z',
+  };
+
+  const batch1Item: GradingQueueOutput['items'][number] = {
+    assignment_id: assignment1Id,
+    submission_id: submission1Id,
+    submission_version: 1,
+    attempt_no: 1,
+    enrollment_id: enrollmentAId,
+    student_id: studentAId,
+    student_name: 'Nguyễn Minh Hà',
+    course_title: 'IELTS Writing',
+    title: 'Batch 1 Essay',
+    instructions: 'Write 250 words.',
+    focus_skill: 'writing',
+    submitted_at: '2026-11-25T03:00:00Z',
+    due_at: '2026-11-27T12:00:00Z',
+    action_due_at: '2026-11-27T12:00:00Z',
+    answer_text: 'Batch 1 answer text.',
+    answer_url: null,
+    can_review: true,
+  };
+
+  const batch2Item: GradingQueueOutput['items'][number] = {
+    assignment_id: assignment2Id,
+    submission_id: submission2Id,
+    submission_version: 1,
+    attempt_no: 1,
+    enrollment_id: enrollmentBId,
+    student_id: studentBId,
+    student_name: 'Phạm Quốc Bảo',
+    course_title: 'IELTS Speaking',
+    title: 'Batch 2 Speaking',
+    instructions: 'Speak for 2 minutes.',
+    focus_skill: 'speaking',
+    submitted_at: '2026-11-25T04:00:00Z',
+    due_at: '2026-11-28T12:00:00Z',
+    action_due_at: '2026-11-28T12:00:00Z',
+    answer_text: 'Batch 2 answer text.',
+    answer_url: null,
+    can_review: true,
+  };
+
+  let queueCalls = 0;
+  let contextCalls = 0;
+  let batch1Graded = false;
+
+  await page.route('**/api/v1/**', async (route) => {
+    const req = route.request();
+    const url = new URL(req.url());
+    const path = url.pathname;
+
+    if (path === '/api/v1/auth/me') return route.fulfill({ json: teacher });
+    if (path === '/api/v1/auth/csrf') return route.fulfill({ json: { csrf_token: 'csrf-batch' } });
+    if (path === '/api/v1/notifications') {
+      return route.fulfill({ json: { items: [], next_cursor: null, unread_count: 0 } });
+    }
+    if (path === '/api/v1/teacher/feedback-snippets') {
+      return route.fulfill({ json: { items: [] } });
+    }
+    if (path === '/api/v1/teacher/grading-queue') {
+      queueCalls += 1;
+      if (!batch1Graded) {
+        return route.fulfill({ json: { total_pending: 2, items: [batch1Item] } });
+      }
+      return route.fulfill({ json: { total_pending: 1, items: [batch2Item] } });
+    }
+    if (path.endsWith('/teaching-context')) {
+      contextCalls += 1;
+      return route.fulfill({
+        json: {
+          enrollment_id: enrollmentAId,
+          target_description: 'IELTS 7.0',
+          mentor_name: 'Trần Lan',
+          current_plan: null,
+          latest_assessment: null,
+          recent_lessons: [],
+          recent_practice_summary: {
+            total_sessions: 0,
+            completed_sessions: 0,
+            due_review_count: 0,
+            mastered_review_count: 0,
+            skill_breakdown: [],
+            recurring_error_categories: [],
+            recent_sessions: [],
+          },
+        },
+      });
+    }
+    if (path.endsWith('/ai-consent')) {
+      return route.fulfill({
+        json: {
+          enrollment_id: enrollmentAId,
+          allowed: false,
+          explicitly_set: false,
+          can_update: false,
+          version: 0,
+          default_policy: 'required',
+          ai_enabled: false,
+          updated_at: null,
+        },
+      });
+    }
+    if (path === '/api/v1/ai-jobs') {
+      return route.fulfill({
+        json: {
+          items: [],
+          next_cursor: null,
+          ai_enabled: false,
+          execution_mode: 'disabled',
+          provider: 'none',
+          model: 'none',
+          daily_limit: 0,
+          used_today: 0,
+        },
+      });
+    }
+    if (path === `/api/v1/submissions/${submission1Id}/reviews` && req.method() === 'POST') {
+      batch1Graded = true;
+      return route.fulfill({
+        status: 201,
+        json: {
+          id: submission1Id,
+          assignment_id: assignment1Id,
+          student_id: studentAId,
+          answer_text: 'Batch 1 answer text.',
+          answer_url: null,
+          score: 88,
+          feedback: 'Well structured essay.',
+          reviewed_at: '2026-11-26T09:10:00Z',
+          version: 2,
+        },
+      });
+    }
+    return route.fulfill({ json: { items: [], next_cursor: null } });
+  });
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/teacher/bai-tap/cham-lien-tiep');
+
+  await expect(page.getByText('Batch 1 Essay', { exact: true })).toBeVisible();
+  await expect(page.getByText('Còn 2 bài chờ chấm', { exact: true })).toBeVisible();
+  expect(contextCalls).toBe(0);
+
+  await page.getByText('Ngữ cảnh học tập của học viên', { exact: true }).click();
+  await expect.poll(() => contextCalls).toBe(1);
+
+  await page.getByLabel('Điểm (0–100)', { exact: true }).fill('88');
+  await page.getByLabel('Nhận xét', { exact: true }).fill('Well structured essay.');
+  await page.getByRole('button', { name: 'Lưu & bài tiếp theo', exact: true }).click();
+
+  await expect.poll(() => queueCalls).toBe(2);
+  await expect(page.getByText('Batch 2 Speaking', { exact: true })).toBeVisible();
+  await expect(page.getByText('Còn 1 bài chờ chấm', { exact: true })).toBeVisible();
+  await expect(page.getByText(/Đã chấm xong tất cả bài nộp/)).toHaveCount(0);
+});

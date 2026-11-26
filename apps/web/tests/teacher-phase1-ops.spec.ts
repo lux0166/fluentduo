@@ -532,7 +532,7 @@ test('phase 1 teacher ops: default meeting link, bulk apply, recurring & block-d
   expect(batchPreviewCalls).toBe(2);
   expect(batchApplyCalls).toBe(2);
 
-  // Reopen -> Tab 3: Block Day Off warning
+  // Reopen -> Tab 3: Block Day Off warning, then change date and close (preserves reload + focus)
   await page.getByRole('button', { name: 'Lặp lại / Sao chép', exact: true }).click();
   await batchDialog.getByRole('tab', { name: 'Chặn ngày nghỉ', exact: true }).click();
   await batchDialog.getByRole('button', { name: 'Chặn ngày nghỉ', exact: true }).click();
@@ -541,6 +541,20 @@ test('phase 1 teacher ops: default meeting link, bulk apply, recurring & block-d
   await expect(batchDialog.locator(`a[href="/teacher/buoi-hoc/${lessonMissingId}"]`)).toBeVisible();
   await batchDialog.getByRole('button', { name: 'Hoàn tất', exact: true }).click();
   await expect(batchDialog).toHaveCount(0);
+  await expect(page.getByText(/Đã chặn ngày nghỉ/)).toBeVisible();
+  await expect(page.locator('#availability-batch')).toBeFocused();
+
+  await page.getByRole('button', { name: 'Lặp lại / Sao chép', exact: true }).click();
+  await batchDialog.getByRole('tab', { name: 'Chặn ngày nghỉ', exact: true }).click();
+  await batchDialog.getByRole('button', { name: 'Chặn ngày nghỉ', exact: true }).click();
+  await batchDialog.locator('#block-day-date').fill(shiftDay(today, 3));
+  await batchDialog
+    .locator('.form-actions')
+    .getByRole('button', { name: 'Đóng', exact: true })
+    .click();
+  await expect(batchDialog).toHaveCount(0);
+  await expect(page.getByText(/Đã chặn ngày nghỉ/)).toBeVisible();
+  await expect(page.locator('#availability-batch')).toBeFocused();
 
   // 7. Monthly operational summary on /teacher/chat-luong
   await page.goto('/teacher/chat-luong');

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   escapeIcsText,
+  escapeIcsUri,
   foldIcsLine,
   formatIcsUtcTimestamp,
   formatTeacherScheduleIcs,
@@ -20,8 +21,13 @@ test('escapeIcsText escapes backslashes, separators, newlines, and strips ASCII 
   assert.ok(!escaped.includes('\r'));
   assert.ok(!escaped.includes('\n'));
 
-  const complex = 'A\\B;C,D\nE\rF\0\t\x1fG';
+  const complex = 'A\\B;C,D\nE\rF\0\t\x1f\x7fG';
   assert.equal(escapeIcsText(complex), 'A\\\\B\\;C\\,D\\nE\\nFG');
+});
+
+test('escapeIcsUri preserves commas and semicolons while stripping CR, LF, and control chars including DEL', () => {
+  const rawUri = 'https://meet.google.com/abc-defg-hij?a=1,2;b=3\r\n\x00\x1f\x7f';
+  assert.equal(escapeIcsUri(rawUri), 'https://meet.google.com/abc-defg-hij?a=1,2;b=3');
 });
 
 test('foldIcsLine folds long UTF-8 Vietnamese lines at whole code point boundaries within 75 octets', () => {
@@ -60,7 +66,7 @@ test('formatTeacherScheduleIcs emits valid VCALENDAR/VEVENT, prevents CRLF injec
       course_title: 'IELTS Intensive; Speaking, Writing & Vocabulary nâng cao tiếng Việt',
       lesson_kind: 'regular',
       status: 'scheduled',
-      meeting_url: 'https://meet.google.com/abc-defg-hij',
+      meeting_url: 'https://meet.google.com/abc-defg-hij?a=1,2;b=3\x7f',
     },
     {
       id: '22222222-2222-4222-8222-222222222222',
@@ -104,8 +110,8 @@ test('formatTeacherScheduleIcs emits valid VCALENDAR/VEVENT, prevents CRLF injec
         line.includes('IELTS Intensive\\; Speaking\\, Writing'),
     ),
   );
-  assert.ok(unfoldedLines.includes('LOCATION:https://meet.google.com/abc-defg-hij'));
-  assert.ok(unfoldedLines.includes('URL:https://meet.google.com/abc-defg-hij'));
+  assert.ok(unfoldedLines.includes('LOCATION:https://meet.google.com/abc-defg-hij?a=1\\,2\\;b=3'));
+  assert.ok(unfoldedLines.includes('URL:https://meet.google.com/abc-defg-hij?a=1,2;b=3'));
   assert.equal(
     unfoldedLines.filter((line) => line.startsWith('LOCATION:')).length,
     1,

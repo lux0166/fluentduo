@@ -14,6 +14,7 @@ export function StaffProfile({ user, role }: { user: User; role: 'admin' | 'teac
     hasTeacherProfile ? request<TeacherProfile>('/teachers/me/profile', { signal }) : undefined,
   );
   const teacher = profile.result.state === 'ready' ? profile.result.data : undefined;
+  const [conflictNotice, setConflictNotice] = useState('');
 
   return (
     <>
@@ -80,7 +81,12 @@ export function StaffProfile({ user, role }: { user: User; role: 'admin' | 'teac
               <DefaultMeetingForm
                 key={teacher.user_id + ':' + teacher.version}
                 initial={teacher}
-                onReload={profile.reload}
+                conflictNotice={conflictNotice}
+                onClearConflict={() => setConflictNotice('')}
+                onConflict={(msg) => {
+                  setConflictNotice(msg);
+                  profile.reload();
+                }}
               />
             )
           )}
@@ -92,10 +98,14 @@ export function StaffProfile({ user, role }: { user: User; role: 'admin' | 'teac
 
 function DefaultMeetingForm({
   initial,
-  onReload,
+  conflictNotice,
+  onClearConflict,
+  onConflict,
 }: {
   initial: TeacherProfile;
-  onReload: () => void;
+  conflictNotice: string;
+  onClearConflict: () => void;
+  onConflict: (message: string) => void;
 }) {
   const [urlInput, setUrlInput] = useState(initial.default_meeting_url ?? '');
   const [savedUrl, setSavedUrl] = useState<string | null>(initial.default_meeting_url);
@@ -105,6 +115,7 @@ function DefaultMeetingForm({
   const action = useAction();
 
   async function submitPatch(nextUrl: string | null, successMessage: string) {
+    onClearConflict();
     await action.run(
       async () => {
         const body: Input<'/api/v1/teachers/me/profile', 'patch'> = {
@@ -124,7 +135,10 @@ function DefaultMeetingForm({
       (error) => {
         const code = errorCode(error);
         if (code === 'VERSION_CONFLICT') {
-          onReload();
+          const conflictMsg =
+            'Thông tin vừa thay đổi ở nơi khác — đã tải phiên bản mới nhất, hãy kiểm tra và lưu lại.';
+          onConflict(conflictMsg);
+          return conflictMsg;
         }
         if (code === 'INVALID_MEETING_URL') {
           setFieldError(errorMessage(error));
@@ -185,7 +199,7 @@ function DefaultMeetingForm({
         />
       </Field>
       {notice && <Notice>{notice}</Notice>}
-      {action.error && <Notice error>{action.error}</Notice>}
+      {(action.error || conflictNotice) && <Notice error>{action.error || conflictNotice}</Notice>}
       <div className="form-actions">
         <button type="submit" className="button primary" disabled={action.busy}>
           {action.busy ? 'Đang lưu…' : 'Lưu link mặc định'}

@@ -672,3 +672,109 @@ test('enforces role/ownership auth, enrollment/lesson state guards, goal validat
   assert.equal(overLimitRes.status, 409);
   assert.equal(problemSchema.parse(overLimitRes.body).code, 'LESSON_VOCAB_LIMIT_REACHED');
 });
+
+test('enforces per-enrollment 200-card teacher_pushed limit with 409 TEACHER_VOCAB_LIMIT_REACHED', async () => {
+  const mentor = await ctx.actor('teacher');
+  const student = await ctx.actor('student');
+  const mentorClient = await ctx.client(mentor);
+
+  const { enrollmentId } = await seedCourseAndEnrollment({
+    mentorId: mentor.id,
+    studentId: student.id,
+    status: 'active',
+  });
+  const seedTargetLesson = await seedLesson({
+    enrollmentId,
+    teacherId: mentor.id,
+    status: 'completed',
+    offsetHours: 40,
+  });
+  const freshLesson = await seedLesson({
+    enrollmentId,
+    teacherId: mentor.id,
+    status: 'completed',
+    offsetHours: 42,
+  });
+
+  // Seed 199 teacher_pushed cards onto seedTargetLesson in SQL so freshLesson still has 0 lesson cards.
+  await ctx.fixtures.query(
+    `WITH ids AS (
+       SELECT gen_random_uuid() AS id, gs AS n
+       FROM generate_series(1, 199) AS gs
+     )
+     INSERT INTO ai_practice_review_cards (
+       id, enrollment_id, student_id, source_type, source_id, source_lesson_id, created_by,
+       skill, category, prompt_front, answer_back, example_sentence, learning_plan_item_id,
+       leitner_box, due_at, repetitions, lapses, status, version, created_at, updated_at
+     )
+     SELECT
+       id, $1, $2, 'teacher_pushed', id, $3, $4,
+       'speaking', 'vocabulary', 'enrollment-seed-' || n, 'nghĩa ' || n, NULL, NULL,
+       1, NOW(), 0, 0, 'active', 1, NOW(), NOW()
+     FROM ids`,
+    [enrollmentId, student.id, seedTargetLesson.lessonId, mentor.id],
+  );
+
+  // Pushing 2 cards pushes past 200 mid-batch -> 409 TEACHER_VOCAB_LIMIT_REACHED (transaction rolls back).
+  const midBatchOverRes = await mentorClient.request(
+    'POST',
+    `/api/v1/lessons/${freshLesson.lessonId}/vocab-cards`,
+    {
+      cards: [
+        {
+          prompt_front: 'cap-200-first',
+          answer_back: 'thẻ thứ 200',
+          skill: 'speaking',
+          category: 'vocabulary',
+        },
+        {
+          prompt_front: 'cap-201-overflow',
+          answer_back: 'thẻ vượt giới hạn 200',
+          skill: 'speaking',
+          category: 'vocabulary',
+        },
+      ],
+    },
+    { 'Idempotency-Key': randomUUID() },
+  );
+  assert.equal(midBatchOverRes.status, 409);
+  assert.equal(problemSchema.parse(midBatchOverRes.body).code, 'TEACHER_VOCAB_LIMIT_REACHED');
+
+  // Pushing exactly 1 card reaches 200 and succeeds.
+  const exact200Res = await mentorClient.request(
+    'POST',
+    `/api/v1/lessons/${freshLesson.lessonId}/vocab-cards`,
+    {
+      cards: [
+        {
+          prompt_front: 'cap-200-exact',
+          answer_back: 'thẻ thứ 200 hợp lệ',
+          skill: 'speaking',
+          category: 'vocabulary',
+        },
+      ],
+    },
+    { 'Idempotency-Key': randomUUID() },
+  );
+  assert.equal(exact200Res.status, 201);
+  assert.equal(pushBatchSchema.parse(exact200Res.body).created_count, 1);
+
+  // Pushing onto an enrollment already at 200 teacher_pushed cards fails pre-check with 409 TEACHER_VOCAB_LIMIT_REACHED.
+  const preCheckOverRes = await mentorClient.request(
+    'POST',
+    `/api/v1/lessons/${freshLesson.lessonId}/vocab-cards`,
+    {
+      cards: [
+        {
+          prompt_front: 'cap-201-precheck',
+          answer_back: 'vượt giới hạn 200',
+          skill: 'speaking',
+          category: 'vocabulary',
+        },
+      ],
+    },
+    { 'Idempotency-Key': randomUUID() },
+  );
+  assert.equal(preCheckOverRes.status, 409);
+  assert.equal(problemSchema.parse(preCheckOverRes.body).code, 'TEACHER_VOCAB_LIMIT_REACHED');
+});

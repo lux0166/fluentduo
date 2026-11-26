@@ -22,6 +22,15 @@ export function formatIcsUtcTimestamp(value: Date | string): string {
     .replace(/\.\d{3}Z$/, 'Z');
 }
 
+function stripIcsControlChars(value: string): string {
+  let clean = '';
+  for (const ch of value) {
+    const code = ch.codePointAt(0) ?? 0;
+    if (code >= 0x20 && code !== 0x7f) clean += ch;
+  }
+  return clean;
+}
+
 export function escapeIcsText(value: string): string {
   const escaped = value
     .replaceAll('\\', '\\\\')
@@ -31,12 +40,11 @@ export function escapeIcsText(value: string): string {
     .replaceAll(',', '\\,')
     .replaceAll('\n', '\\n');
 
-  let clean = '';
-  for (const ch of escaped) {
-    const code = ch.codePointAt(0) ?? 0;
-    if (code >= 0x20) clean += ch;
-  }
-  return clean;
+  return stripIcsControlChars(escaped);
+}
+
+export function escapeIcsUri(value: string): string {
+  return stripIcsControlChars(value);
 }
 
 export function foldIcsLine(line: string): string {
@@ -94,7 +102,7 @@ export function formatTeacherScheduleIcs(
     if (event.meeting_url) {
       lines.push(
         `LOCATION:${escapeIcsText(event.meeting_url)}`,
-        `URL:${escapeIcsText(event.meeting_url)}`,
+        `URL:${escapeIcsUri(event.meeting_url)}`,
       );
     }
     lines.push('STATUS:CONFIRMED', 'END:VEVENT');
