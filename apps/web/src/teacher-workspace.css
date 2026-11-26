@@ -2211,13 +2211,20 @@ html.teacher-theme-transitioning * {
     color: var(--tw-ink-3);
   }
 
-  .teacher-workspace .nav-dock.teacher-nav a[aria-current='page'] {
+  .teacher-workspace .nav-dock.teacher-nav a[aria-current='page'],
+  .teacher-workspace[data-theme='dark']:not(.drawer-open)
+    .nav-dock.teacher-nav
+    a[aria-current='page'] {
     background: var(--tw-primary);
     color: var(--tw-primary-fg);
     border-color: var(--tw-primary);
   }
 
-  .teacher-workspace .nav-dock.teacher-nav a[aria-current='page'] svg {
+  .teacher-workspace .nav-dock.teacher-nav a[aria-current='page'] svg,
+  .teacher-workspace[data-theme='dark']:not(.drawer-open)
+    .nav-dock.teacher-nav
+    a[aria-current='page']
+    svg {
     color: var(--tw-primary-fg);
   }
 

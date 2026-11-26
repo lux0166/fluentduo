@@ -1259,6 +1259,15 @@ test('phase 1 & phase 2 teacher workspace screens, filters, popover actions, and
 
   await page.reload();
   await expect(page.locator('.teacher-workspace')).toHaveAttribute('data-theme', 'dark');
+  await page.goto('/teacher');
+  await expect(page.locator('.nav-dock.teacher-nav a[aria-current="page"]')).toHaveCSS(
+    'background-color',
+    'rgb(245, 245, 245)',
+  );
+  await expect(page.locator('.nav-dock.teacher-nav a[aria-current="page"] svg')).toHaveCSS(
+    'color',
+    'rgb(20, 20, 20)',
+  );
   await themeBtn.click();
   await expect(page.locator('.teacher-workspace')).toHaveAttribute('data-theme', 'light');
   expect(await page.evaluate(() => localStorage.getItem('fluentduo:teacher-theme'))).toBe('light');

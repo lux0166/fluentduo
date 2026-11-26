@@ -47,6 +47,11 @@ function storedTheme(event: StorageEvent) {
 
 export function subscribeTeacherTheme(listener: () => void) {
   if (listeners.size === 0) {
+    try {
+      currentTheme = parseTheme(localStorage.getItem(storageKey));
+    } catch {
+      // Preserve in-memory preference if browser storage is unavailable.
+    }
     window.addEventListener('storage', storedTheme);
   }
   listeners.add(listener);
