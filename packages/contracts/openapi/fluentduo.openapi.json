@@ -48607,6 +48607,9 @@
                               },
                               "rating": {
                                 "type": "string"
+                              },
+                              "has_url": {
+                                "type": "boolean"
                               }
                             },
                             "additionalProperties": false

@@ -14549,6 +14549,7 @@ export interface operations {
                                 grading_mode?: string;
                                 leitner_box?: number;
                                 rating?: string;
+                                has_url?: boolean;
                             };
                             /** Format: date-time */
                             created_at: string;

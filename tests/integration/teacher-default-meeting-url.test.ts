@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { z } from 'zod';
 import { testApp, objectBody } from '../helpers/test-app';
+import { auditOutput, pageOf } from '../../apps/api/src/bootstrap/output-schemas';
 
 let ctx: Awaited<ReturnType<typeof testApp>>;
 before(async () => {
@@ -12,8 +13,10 @@ after(async () => {
 });
 
 test('teacher owns GET/PATCH /api/v1/teachers/me/profile with optimistic version, allowlist, and private default_meeting_url', async () => {
+  const admin = await ctx.actor('admin');
   const teacher = await ctx.actor('teacher');
   const student = await ctx.actor('student');
+  const a = await ctx.client(admin);
   const t = await ctx.client(teacher);
   const s = await ctx.client(student);
 
@@ -53,13 +56,27 @@ test('teacher owns GET/PATCH /api/v1/teachers/me/profile with optimistic version
   assert.equal(conflict.status, 409, JSON.stringify(conflict.body));
   assert.equal(objectBody(conflict.body).code, 'VERSION_CONFLICT');
 
-  // 4. Invalid host returns 422 INVALID_MEETING_URL
+  // 4. Invalid host, non-HTTPS URL, and malformed URL return 422
   const badHost = await t.request('PATCH', '/api/v1/teachers/me/profile', {
     default_meeting_url: 'https://evil.example/room',
     version: 2,
   });
   assert.equal(badHost.status, 422, JSON.stringify(badHost.body));
   assert.equal(objectBody(badHost.body).code, 'INVALID_MEETING_URL');
+
+  const nonHttps = await t.request('PATCH', '/api/v1/teachers/me/profile', {
+    default_meeting_url: 'http://meet.google.com/room-one',
+    version: 2,
+  });
+  assert.equal(nonHttps.status, 422, JSON.stringify(nonHttps.body));
+  assert.equal(objectBody(nonHttps.body).code, 'INVALID_MEETING_URL');
+
+  const malformed = await t.request('PATCH', '/api/v1/teachers/me/profile', {
+    default_meeting_url: 'not a url',
+    version: 2,
+  });
+  assert.equal(malformed.status, 422, JSON.stringify(malformed.body));
+  assert.equal(objectBody(malformed.body).code, 'VALIDATION_FAILED');
 
   // 5. Clearing with null succeeds (version: 3, default_meeting_url: null)
   const clearedNull = await t.request('PATCH', '/api/v1/teachers/me/profile', {
@@ -105,4 +122,30 @@ test('teacher owns GET/PATCH /api/v1/teachers/me/profile with optimistic version
   for (const item of items) {
     assert.equal('default_meeting_url' in item, false);
   }
+
+  // 8. Admin reading audit-events receives safe_metadata.has_url cleanly
+  const from = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+  const to = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+  const auditRes = await a.request(
+    'GET',
+    `/api/v1/audit-events?entity_type=teacher_profile&entity_id=${teacher.id}&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`,
+  );
+  assert.equal(auditRes.status, 200, JSON.stringify(auditRes.body));
+  const auditPage = pageOf(auditOutput).parse(auditRes.body);
+  const profileEvents = auditPage.items.filter(
+    (event) => event.action === 'teacher_profile.meeting_url_updated',
+  );
+  assert.equal(profileEvents.length, 4);
+  assert.deepEqual(
+    profileEvents.map((event) => ({
+      version: event.safe_metadata.version,
+      has_url: event.safe_metadata.has_url,
+    })),
+    [
+      { version: 5, has_url: false },
+      { version: 4, has_url: true },
+      { version: 3, has_url: false },
+      { version: 2, has_url: true },
+    ],
+  );
 });

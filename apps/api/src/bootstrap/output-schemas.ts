@@ -446,6 +446,7 @@ export const auditOutput = z
         grading_mode: z.string().optional(),
         leitner_box: z.number().int().optional(),
         rating: z.string().optional(),
+        has_url: z.boolean().optional(),
       })
       .strict(),
     created_at: instant,
