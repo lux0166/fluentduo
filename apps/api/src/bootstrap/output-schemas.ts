@@ -61,6 +61,16 @@ export const teacherOutput = z
     created_at: instant,
   })
   .strict();
+export const teacherProfileOutput = z
+  .object({
+    user_id: id,
+    display_name: z.string(),
+    bio: z.string(),
+    timezone: z.string(),
+    default_meeting_url: z.string().nullable(),
+    version,
+  })
+  .strict();
 export const courseOutput = z
   .object({
     id,

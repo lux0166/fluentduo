@@ -40,6 +40,14 @@ interface Profile {
   weekly_study_goal_days: number;
   version: number;
 }
+export interface TeacherProfile {
+  user_id: string;
+  display_name: string;
+  bio: string;
+  timezone: string;
+  default_meeting_url: string | null;
+  version: number;
+}
 const COURSE_COLUMNS =
   'id,code,title,package_units,price_vnd,onboarding_policy,active,version,created_at';
 
@@ -287,6 +295,33 @@ export class AcademicsRepository {
     );
     await appendAudit(tx, actor, 'student.profile_updated', 'student', studentId);
     return this.student(tx, actor, studentId);
+  }
+  async teacherProfile(sql: SqlClient, teacherId: string, lock = false): Promise<TeacherProfile> {
+    return required(
+      (
+        await sql.query<TeacherProfile>(
+          `SELECT p.user_id,u.display_name,p.bio,p.timezone,p.default_meeting_url,p.version
+           FROM teacher_profiles p
+           JOIN users u ON u.id=p.user_id
+           WHERE p.user_id=$1
+             AND u.status='active'
+             AND NOT u.must_change_password
+             AND EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role='teacher')${lock ? ' FOR UPDATE OF p' : ''}`,
+          [teacherId],
+        )
+      ).rows[0],
+    );
+  }
+  async updateTeacherDefaultMeetingUrl(
+    tx: SqlClient,
+    teacherId: string,
+    defaultMeetingUrl: string | null,
+  ): Promise<TeacherProfile> {
+    await tx.query(
+      `UPDATE teacher_profiles SET default_meeting_url=$2,version=version+1 WHERE user_id=$1`,
+      [teacherId, defaultMeetingUrl],
+    );
+    return this.teacherProfile(tx, teacherId);
   }
   async teachers(input: { limit: number; cursor?: string | undefined }) {
     const scope = 'teachers';

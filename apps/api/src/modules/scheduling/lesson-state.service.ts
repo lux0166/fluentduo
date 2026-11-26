@@ -7,6 +7,7 @@ import { requireRole } from '../../shared/authorization/actor';
 import { Clock } from '../../shared/clock/clock';
 import { AppConfig } from '../../shared/config/app-config';
 import { AppError, checkVersion } from '../../shared/errors/app-error';
+import { validateMeetingUrl } from '../../shared/validation/meeting-url';
 import { Idempotency } from '../../shared/idempotency/idempotency';
 import { settleCredit } from '../billing/billing.public';
 import { appendAudit } from '../audit/audit.public';
@@ -145,21 +146,12 @@ export class LessonStateService {
   }
   meeting(actor: Actor, id: string, input: z.infer<typeof meetingInput>) {
     requireRole(actor, 'admin', 'teacher');
-    const url = new URL(input.meeting_url);
-    const allowed = this.config.env.MEETING_HOSTS.split(',').map((v) => v.trim().toLowerCase());
-    if (
-      url.protocol !== 'https:' ||
-      url.username ||
-      url.password ||
-      url.port ||
-      !allowed.includes(url.hostname.toLowerCase())
-    )
-      throw new AppError(422, 'INVALID_MEETING_URL');
+    const meetingUrl = validateMeetingUrl(input.meeting_url, this.config.env.MEETING_HOSTS);
     return this.db.transaction(async (tx) => {
       const row = await this.lock(tx, actor, id, 'manage');
       checkVersion(row.version, input.version);
       if (row.status !== 'scheduled') throw new AppError(409, 'INVALID_STATE');
-      const updated = await this.lessons.meeting(tx, row, url.href);
+      const updated = await this.lessons.meeting(tx, row, meetingUrl);
       await appendAudit(tx, actor, 'lesson.meeting_updated', 'lesson', id, {
         previous_version: row.version,
         version: updated.version,
