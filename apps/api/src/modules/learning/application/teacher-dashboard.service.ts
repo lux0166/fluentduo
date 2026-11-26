@@ -8,8 +8,10 @@ import { ONBOARDING_STATUS_SQL } from '../../academics/academics.public';
 import {
   teacherDashboardOutput,
   teacherDashboardWindow,
+  teachingSummaryOutput,
+  vietnamMonthWindow,
 } from '../presentation/teacher-dashboard.contract';
-import type { TeacherDashboard } from '../presentation/teacher-dashboard.contract';
+import type { TeacherDashboard, TeachingSummary } from '../presentation/teacher-dashboard.contract';
 
 const TS = (column: string, alias: string) =>
   `to_char(${column} AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS ${alias}`;
@@ -189,6 +191,52 @@ export class TeacherDashboardService {
         ...result.rows[0]?.data,
         as_of: now.toISOString(),
         today: window.today,
+      });
+    });
+  }
+
+  async teachingSummary(
+    actor: Actor,
+    input: { month?: string | undefined },
+  ): Promise<TeachingSummary> {
+    requireRole(actor, 'teacher');
+    return this.db.transaction(async (tx) => {
+      await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+      const permission = await tx.query(
+        `SELECT u.id FROM users u JOIN user_roles r ON r.user_id=u.id
+         WHERE u.id=$1 AND u.status='active' AND NOT u.must_change_password AND r.role='teacher'`,
+        [actor.id],
+      );
+      if (!permission.rows.length) throw new AppError(403, 'FORBIDDEN');
+
+      const now = this.clock.now();
+      const window = vietnamMonthWindow(input.month, now);
+
+      const row = (
+        await tx.query<Omit<TeachingSummary, 'month' | 'timezone'>>(
+          `SELECT
+            COUNT(*) FILTER (WHERE l.status = 'completed')::int AS completed_lessons,
+            ROUND((COUNT(*) FILTER (WHERE l.status = 'completed') * 1.0)::numeric, 1)::float8 AS taught_hours,
+            COUNT(*) FILTER (WHERE l.status = 'scheduled' AND l.ends_at >= $4::timestamptz)::int AS upcoming_scheduled_lessons,
+            ROUND((COUNT(*) FILTER (WHERE l.status = 'scheduled' AND l.ends_at >= $4::timestamptz) * 1.0)::numeric, 1)::float8 AS upcoming_booked_hours,
+            COUNT(*) FILTER (WHERE l.status = 'scheduled' AND l.ends_at < $4::timestamptz)::int AS overdue_unconfirmed_lessons,
+            COUNT(*) FILTER (WHERE l.status = 'no_show')::int AS no_show_lessons,
+            COUNT(*) FILTER (WHERE l.status = 'cancelled')::int AS cancelled_lessons,
+            COUNT(*) FILTER (WHERE l.status = 'completed' AND n.lesson_id IS NULL)::int AS completed_missing_notes
+           FROM lesson_details l
+           LEFT JOIN lesson_notes n ON n.lesson_id = l.id
+           WHERE l.teacher_id = $1
+             AND l.student_id <> $1
+             AND l.starts_at >= $2::timestamptz
+             AND l.starts_at < $3::timestamptz`,
+          [actor.id, window.startIso, window.endIso, now],
+        )
+      ).rows[0];
+
+      return teachingSummaryOutput.parse({
+        month: window.month,
+        timezone: 'Asia/Ho_Chi_Minh',
+        ...row,
       });
     });
   }

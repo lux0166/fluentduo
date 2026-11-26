@@ -117,4 +117,42 @@ export const teacherDashboardOutput = z
   })
   .strict();
 
+export function vietnamMonthWindow(month?: string, now = new Date()) {
+  const resolved = month ?? new Date(now.getTime() + VIETNAM_OFFSET_MS).toISOString().slice(0, 7);
+  const [yearStr, monthStr] = resolved.split('-');
+  const year = Number(yearStr);
+  const monthNum = Number(monthStr);
+  const nextYear = monthNum === 12 ? year + 1 : year;
+  const nextMonth = monthNum === 12 ? 1 : monthNum + 1;
+  const nextResolved = `${String(nextYear).padStart(4, '0')}-${String(nextMonth).padStart(2, '0')}`;
+  const startIso = new Date(`${resolved}-01T00:00:00.000+07:00`).toISOString();
+  const endIso = new Date(`${nextResolved}-01T00:00:00.000+07:00`).toISOString();
+  return { month: resolved, startIso, endIso };
+}
+
+export const teachingSummaryQuery = z
+  .object({
+    month: z
+      .string()
+      .regex(/^\d{4}-(0[1-9]|1[0-2])$/)
+      .optional(),
+  })
+  .strict();
+
+export const teachingSummaryOutput = z
+  .object({
+    month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/),
+    timezone: z.literal('Asia/Ho_Chi_Minh'),
+    completed_lessons: count,
+    taught_hours: z.number().nonnegative().max(Number.MAX_SAFE_INTEGER),
+    upcoming_scheduled_lessons: count,
+    upcoming_booked_hours: z.number().nonnegative().max(Number.MAX_SAFE_INTEGER),
+    overdue_unconfirmed_lessons: count,
+    no_show_lessons: count,
+    cancelled_lessons: count,
+    completed_missing_notes: count,
+  })
+  .strict();
+
 export type TeacherDashboard = z.infer<typeof teacherDashboardOutput>;
+export type TeachingSummary = z.infer<typeof teachingSummaryOutput>;

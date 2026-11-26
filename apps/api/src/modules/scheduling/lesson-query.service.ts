@@ -4,12 +4,14 @@ import { Database } from '../../shared/database/database';
 import { Clock } from '../../shared/clock/clock';
 import { Pagination } from '../../shared/database/pagination';
 import type { Actor } from '../../shared/authorization/actor';
-import { isAdmin } from '../../shared/authorization/actor';
+import { isAdmin, requireRole } from '../../shared/authorization/actor';
 import { AppError } from '../../shared/errors/app-error';
+import { formatTeacherScheduleIcs } from './ics.formatter';
+import type { IcsLessonEvent } from './ics.formatter';
 import { LessonRepository } from './lesson.repository';
 import { canManageLesson, LESSON_COLUMNS, lessonFor } from './scheduling.public';
 import type { Lesson } from './scheduling.public';
-import type { lessonQuery } from './scheduling.dto';
+import type { lessonQuery, teacherIcsQuery } from './scheduling.dto';
 import {
   bookingWindow,
   cancellationKind,
@@ -136,5 +138,44 @@ export class LessonQueryService {
       )
     ).rows;
     return this.pages.page(rows, input.limit, scope);
+  }
+  async exportTeacherIcs(actor: Actor, input: z.infer<typeof teacherIcsQuery>) {
+    requireRole(actor, 'teacher');
+    const start = new Date(input.from);
+    const end = new Date(input.to);
+    if (end <= start || end.getTime() - start.getTime() > 90 * 24 * HOUR_MS) {
+      throw new AppError(422, 'INVALID_TIME_RANGE');
+    }
+    return this.db.transaction(async (tx) => {
+      await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+      const permission = await tx.query(
+        `SELECT u.id FROM users u JOIN user_roles r ON r.user_id=u.id
+         WHERE u.id=$1 AND u.status='active' AND NOT u.must_change_password AND r.role='teacher'`,
+        [actor.id],
+      );
+      if (!permission.rows.length) throw new AppError(403, 'FORBIDDEN');
+      const rows = (
+        await tx.query<IcsLessonEvent>(
+          `SELECT l.id, l.starts_at, l.ends_at, s.display_name AS student_name,
+                  e.course_title_snapshot AS course_title, l.lesson_kind, l.status,
+                  NULLIF(l.meeting_url, '') AS meeting_url
+           FROM lesson_details l
+           JOIN enrollments e ON e.id = l.enrollment_id
+           JOIN users s ON s.id = l.student_id
+           WHERE l.teacher_id = $1
+             AND l.student_id <> $1
+             AND l.status <> 'cancelled'
+             AND l.ends_at > $2
+             AND l.starts_at < $3
+           ORDER BY l.starts_at ASC, l.id ASC
+           LIMIT 500`,
+          [actor.id, start, end],
+        )
+      ).rows;
+      return {
+        filename: `fluentduo-schedule-${start.toISOString().slice(0, 10)}.ics`,
+        body: formatTeacherScheduleIcs(rows, this.clock.now()),
+      };
+    });
   }
 }

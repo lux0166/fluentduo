@@ -39,6 +39,7 @@ import { RubricsService } from './application/rubrics.service';
 import { RubricsRepository } from './infrastructure/rubrics.repository';
 import { TeacherDashboardController } from './presentation/teacher-dashboard.controller';
 import { TeacherDashboardService } from './application/teacher-dashboard.service';
+import { TeacherWorkspaceController } from './presentation/teacher-workspace.controller';
 
 export const LEARNING_CONTROLLERS = [
   LearningCyclesController,
@@ -54,6 +55,7 @@ export const LEARNING_CONTROLLERS = [
   TeachingContextController,
   RubricsController,
   TeacherDashboardController,
+  TeacherWorkspaceController,
 ];
 export const LEARNING_PROVIDERS = [
   SubmissionCyclesService,

@@ -112,6 +112,7 @@ export const lessonQuery = pageInput
     status: z.enum(['scheduled', 'completed', 'no_show', 'cancelled']).optional(),
   })
   .strict();
+export const teacherIcsQuery = z.object({ from: instant, to: instant }).strict();
 export const rescheduleInput = z
   .object({
     availability_id: id,

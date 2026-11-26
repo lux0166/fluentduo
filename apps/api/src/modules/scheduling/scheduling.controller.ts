@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
   Headers,
   HttpCode,
   Inject,
@@ -14,7 +15,7 @@ import {
   Req,
   Res,
 } from '@nestjs/common';
-import { ApiCookieAuth, ApiParam, ApiTags } from '@nestjs/swagger';
+import { ApiCookieAuth, ApiParam, ApiProduces, ApiResponse, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { ApiInput, ApiOutput, ApiQueryInput, id, parse } from '../../bootstrap/input';
 import { actorFrom } from '../../shared/authorization/actor';
@@ -66,6 +67,7 @@ import {
   rescheduleInput,
   seriesPreviewInput,
   seriesBookInput,
+  teacherIcsQuery,
 } from './scheduling.dto';
 
 @ApiTags('Scheduling')
@@ -213,6 +215,24 @@ export class SchedulingController {
     @Query() q: unknown,
   ) {
     return this.lessons.list(actorFrom(r), parse(lessonQuery, q));
+  }
+  @Get('teacher/schedule.ics')
+  @Header('Content-Type', 'text/calendar; charset=utf-8')
+  @ApiQueryInput(teacherIcsQuery)
+  @ApiProduces('text/calendar')
+  @ApiResponse({
+    status: 200,
+    description: 'iCalendar schedule export',
+    content: { 'text/calendar': { schema: { type: 'string' } } },
+  })
+  async exportTeacherIcs(
+    @Req() r: AuthRequest,
+    @Query() q: unknown,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const exported = await this.lessons.exportTeacherIcs(actorFrom(r), parse(teacherIcsQuery, q));
+    res.setHeader('Content-Disposition', `attachment; filename="${exported.filename}"`);
+    return exported.body;
   }
   @Get('lessons/:id')
   @ApiParam({ name: 'id', required: true, schema: { type: 'string', format: 'uuid' } })
