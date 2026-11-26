@@ -14,6 +14,7 @@ export default defineConfig(baseConfig, {
     '**/teacher-workspace.spec.ts',
     '**/teacher-phase1-ops.spec.ts',
     '**/teacher-phase2-roster-grading.spec.ts',
+    '**/teacher-phase3-live-workbench.spec.ts',
     '**/today-states.spec.ts',
   ],
   grepInvert: /@demo/,
