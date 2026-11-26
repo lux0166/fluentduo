@@ -380,6 +380,8 @@ function AdminShellInner({
   }, [pathname, setMobileMenuOpen]);
 
   const breadcrumb = useMemo(() => resolveAdminBreadcrumb(pathname, search), [pathname, search]);
+  const brandLogoSrc =
+    theme === 'dark' ? '/brand/fluentduo-logo-dark.svg' : '/brand/fluentduo-logo.svg';
 
   return (
     <div className="admin-workspace flex min-h-dvh w-full bg-background text-foreground">
@@ -404,14 +406,26 @@ function AdminShellInner({
         >
           <Link
             to="/admin"
-            className="flex items-center gap-2.5 text-foreground no-underline outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-md"
+            aria-label="FluentDuo Quản trị"
+            className="flex items-center gap-2 text-foreground no-underline outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-md"
           >
-            <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-[var(--accent-brand)] text-xs font-extrabold tracking-tight text-[var(--accent-brand-foreground)] shadow-xs">
-              FD
-            </span>
-            {!sidebarCollapsed && (
-              <span className="flex items-center gap-1.5 text-[15px] font-bold tracking-tight">
-                <span>FluentDuo</span>
+            {sidebarCollapsed ? (
+              <img
+                src="/brand/fluentduo-symbol.svg"
+                alt="FluentDuo"
+                width={32}
+                height={32}
+                className="size-8 shrink-0"
+              />
+            ) : (
+              <span className="flex items-center gap-2">
+                <img
+                  src={brandLogoSrc}
+                  alt="FluentDuo"
+                  width={144}
+                  height={33}
+                  className="h-auto w-[144px] shrink-0"
+                />
                 <span className="rounded bg-secondary px-1.5 py-0.5 text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">
                   Admin
                 </span>
@@ -457,11 +471,17 @@ function AdminShellInner({
       <Sheet open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
         <SheetContent side="left" className="w-[272px] p-0 bg-sidebar text-sidebar-foreground">
           <SheetHeader className="border-b border-sidebar-border px-4 py-3.5 text-left">
-            <SheetTitle className="flex items-center gap-2.5 text-base font-bold">
-              <span className="flex size-7 items-center justify-center rounded-md bg-[var(--accent-brand)] text-xs font-extrabold text-[var(--accent-brand-foreground)]">
-                FD
+            <SheetTitle className="flex items-center gap-2 text-base font-bold">
+              <img
+                src={brandLogoSrc}
+                alt="FluentDuo"
+                width={144}
+                height={33}
+                className="h-auto w-[144px] shrink-0"
+              />
+              <span className="rounded bg-secondary px-1.5 py-0.5 text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">
+                Admin
               </span>
-              <span>FluentDuo Admin</span>
             </SheetTitle>
           </SheetHeader>
           <ScrollArea className="h-[calc(100dvh-60px)]">
