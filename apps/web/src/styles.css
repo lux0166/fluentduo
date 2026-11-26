@@ -1,3 +1,4 @@
+@layer legacy {
 :root {
   color-scheme: light;
   font-family: var(--fd-font-text);
@@ -1366,4 +1367,6 @@ form {
 :root[data-motion='reduced'] .button:active,
 :root[data-motion='reduced'] .icon-button:active {
   transform: none !important;
+}
+
 }

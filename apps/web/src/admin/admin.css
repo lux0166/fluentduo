@@ -1,0 +1,175 @@
+@import 'tailwindcss/theme.css' layer(theme);
+@import 'tailwindcss/utilities.css' layer(utilities);
+
+@custom-variant dark (&:where([data-admin-theme='dark'], [data-admin-theme='dark'] *));
+
+@theme inline {
+  --font-sans: var(--fd-font-text);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent-brand: var(--accent-brand);
+  --color-accent-brand-foreground: var(--accent-brand-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+}
+
+html[data-admin-theme='light'],
+.admin-workspace {
+  --radius: 0.625rem;
+  --background: #f4f5f7;
+  --foreground: #111318;
+  --card: #ffffff;
+  --card-foreground: #111318;
+  --popover: #ffffff;
+  --popover-foreground: #111318;
+  --primary: #111318;
+  --primary-foreground: #ffffff;
+  --secondary: #f1f2f5;
+  --secondary-foreground: #111318;
+  --muted: #f1f2f5;
+  --muted-foreground: #525a6a;
+  --accent: #f1f2f5;
+  --accent-foreground: #111318;
+  --accent-brand: #f04b2d;
+  --accent-brand-foreground: #ffffff;
+  --destructive: #dc2626;
+  --destructive-foreground: #ffffff;
+  --border: #e6e8ec;
+  --input: #d0d5dd;
+  --ring: #111318;
+  --chart-1: #10b981;
+  --chart-2: #f04b2d;
+  --chart-3: #2563eb;
+  --chart-4: #d97706;
+  --chart-5: #64748b;
+  --sidebar: #f4f5f7;
+  --sidebar-foreground: #111318;
+  --sidebar-primary: #111318;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #ffffff;
+  --sidebar-accent-foreground: #111318;
+  --sidebar-border: #e6e8ec;
+  --sidebar-ring: #111318;
+}
+
+html[data-admin-theme='dark'] {
+  color-scheme: dark;
+  background: #0c0d10;
+  --background: #0c0d10;
+  --foreground: #f3f4f6;
+  --card: #15171c;
+  --card-foreground: #f3f4f6;
+  --popover: #1a1d24;
+  --popover-foreground: #f3f4f6;
+  --primary: #f3f4f6;
+  --primary-foreground: #111318;
+  --secondary: #1e2028;
+  --secondary-foreground: #f3f4f6;
+  --muted: #1e2028;
+  --muted-foreground: #9ca3af;
+  --accent: #22252e;
+  --accent-foreground: #f3f4f6;
+  --accent-brand: #ff6b4a;
+  --accent-brand-foreground: #111318;
+  --destructive: #ef4444;
+  --destructive-foreground: #ffffff;
+  --border: #262934;
+  --input: #343948;
+  --ring: #9ca3af;
+  --chart-1: #34d399;
+  --chart-2: #fb7185;
+  --chart-3: #60a5fa;
+  --chart-4: #fbbf24;
+  --chart-5: #94a3b8;
+  --sidebar: #0c0d10;
+  --sidebar-foreground: #f3f4f6;
+  --sidebar-primary: #f3f4f6;
+  --sidebar-primary-foreground: #111318;
+  --sidebar-accent: #1b1e25;
+  --sidebar-accent-foreground: #f3f4f6;
+  --sidebar-border: #262934;
+  --sidebar-ring: #9ca3af;
+}
+
+/* Scope Tailwind-equivalent reset strictly to Admin workspace and portals */
+@layer base {
+  .admin-workspace,
+  .admin-workspace *,
+  .admin-workspace *::before,
+  .admin-workspace *::after,
+  [data-admin-portal],
+  [data-admin-portal] *,
+  [data-admin-portal] *::before,
+  [data-admin-portal] *::after {
+    border-color: var(--border);
+    box-sizing: border-box;
+  }
+
+  .admin-workspace {
+    font-family: var(--fd-font-text);
+    color: var(--foreground);
+    background-color: var(--background);
+    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+  }
+}
+
+/* Override legacy element rules inside .admin-workspace & portals */
+@layer components {
+  .admin-workspace input:not([type='checkbox']):not([type='radio']),
+  .admin-workspace textarea,
+  .admin-workspace select,
+  [data-admin-portal] input:not([type='checkbox']):not([type='radio']),
+  [data-admin-portal] textarea,
+  [data-admin-portal] select {
+    font: inherit;
+    min-height: initial;
+    scroll-margin-top: 96px;
+  }
+
+  .admin-workspace .tabular-nums,
+  [data-admin-portal] .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Ensure zero running animation when reduced motion or keyboard dialog trigger is active */
+:root[data-motion='reduced'] .admin-workspace *,
+:root[data-motion='reduced'] [data-admin-portal],
+:root[data-motion='reduced'] [data-admin-portal] *,
+[data-admin-portal][data-keyboard-open='true'],
+[data-admin-portal][data-keyboard-open='true'] * {
+  animation: none !important;
+  transition: none !important;
+}
