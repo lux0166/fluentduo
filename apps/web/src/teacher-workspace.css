@@ -1,49 +1,99 @@
+html[data-teacher-theme='dark'] {
+  color-scheme: dark;
+  background: #121212;
+}
+
+html.teacher-theme-transitioning::view-transition-old(root),
+html.teacher-theme-transitioning::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+html.teacher-theme-transitioning::view-transition-old(root) {
+  z-index: 1;
+}
+
+html.teacher-theme-transitioning::view-transition-new(root) {
+  z-index: 2;
+}
+
+html.teacher-theme-transitioning,
+html.teacher-theme-transitioning * {
+  transition: none !important;
+}
+
 .teacher-workspace {
-  /* Refined FluentDuo Warm Graphite + Mineral Teal editorial palette scoped to /teacher/* so /student and /admin remain unchanged */
-  --brand-navy: #1c1917;
-  --brand-symbol-slate: #35516f;
-  --fd-color-ink: #1c1917;
-  --fd-color-ink-raised: #2e2926;
+  /* Cool-neutral surface discipline + crisp vibrant micro-accents scoped to /teacher/* */
+  --brand-navy: #0b74de;
+  --brand-symbol-slate: #344054;
+  --fd-color-ink: #111318;
+  --fd-color-ink-raised: #0961ba;
   --fd-color-on-ink: #ffffff;
-  --fd-color-on-ink-muted: #e7e5e0;
-  --fd-color-muted: #5a6070;
-  --fd-color-muted-on-paper: #5a6070;
+  --fd-color-on-ink-muted: #d0d5dd;
+  --fd-color-muted: #667085;
+  --fd-color-muted-on-paper: #667085;
   --fd-color-surface: #ffffff;
-  --fd-color-canvas: #ffffff;
-  --fd-color-paper: #faf9f5;
-  --fd-color-sky: #eef6f4;
-  --fd-color-surface-subtle: #f2f0eb;
-  --fd-color-line: #e8e6e0;
-  --fd-color-line-on-paper: #e4e1da;
-  --fd-color-control-line: #727785;
-  --fd-color-focus: #1f6a60;
-  --fd-color-accent: #1c1917;
-  --fd-color-accent-text: #1f6a60;
-  --fd-color-accent-soft: #eef6f4;
-  --fd-color-success: #182e22;
-  --fd-color-success-soft: #f1f7f3;
-  --fd-color-success-line: #cde2d4;
-  --fd-color-warning: #312573;
-  --fd-color-warning-soft: #efedfc;
-  --fd-color-danger: #a63225;
-  --fd-color-danger-hover: #882b21;
-  --fd-color-danger-text: #812a23;
-  --fd-color-danger-soft: #fbf2f1;
-  --fd-color-danger-line: #e8c3bd;
-  --fd-color-scrim: rgb(28 25 23 / 0.36);
+  --fd-color-canvas: #f5f6f8;
+  --fd-color-paper: #f2f4f7;
+  --fd-color-sky: #ebf5fe;
+  --fd-color-surface-subtle: #f2f4f7;
+  --fd-color-line: #e6e8ec;
+  --fd-color-line-on-paper: #e4e7ec;
+  --fd-color-control-line: #98a2b3;
+  --fd-color-focus: #0b74de;
+  --fd-color-accent: #0b74de;
+  --fd-color-accent-text: #0b74de;
+  --fd-color-accent-soft: #ebf5fe;
+  --fd-color-success: #0d8a65;
+  --fd-color-success-soft: #e8f9f2;
+  --fd-color-success-line: #b3ead5;
+  --fd-color-warning: #a16207;
+  --fd-color-warning-soft: #fef6e4;
+  --fd-color-danger: #d92d20;
+  --fd-color-danger-hover: #b42318;
+  --fd-color-danger-text: #b42318;
+  --fd-color-danger-soft: #feeceb;
+  --fd-color-danger-line: #f8c4bf;
+  --fd-color-scrim: rgb(17 19 24 / 0.36);
 
   --fd-radius-control: 10px;
   --fd-radius-panel: 14px;
   --fd-radius-large: 16px;
-  --fd-shadow-panel: 0 1px 2px rgb(28 25 23 / 0.04);
-  --fd-shadow-control: 0 1px 2px rgb(28 25 23 / 0.05);
-  --fd-shadow-floating: 0 12px 32px -10px rgb(28 25 23 / 0.14), 0 2px 6px rgb(28 25 23 / 0.05);
-  --fd-shadow-primary: 0 1px 2px rgb(28 25 23 / 0.14), 0 4px 10px -4px rgb(28 25 23 / 0.24);
-  --fd-shadow-selected: 0 2px 8px rgb(28 25 23 / 0.16), 0 0 0 3px rgb(28 25 23 / 0.1);
-  --fd-shadow-dialog: 0 24px 64px -16px rgb(28 25 23 / 0.22);
+  --fd-shadow-panel: 0 1px 2px rgb(17 19 24 / 0.04);
+  --fd-shadow-control: 0 1px 2px rgb(17 19 24 / 0.05);
+  --fd-shadow-floating: 0 12px 32px -10px rgb(17 19 24 / 0.14), 0 2px 6px rgb(17 19 24 / 0.05);
+  --fd-shadow-primary: 0 1px 2px rgb(11 116 222 / 0.16), 0 4px 10px -4px rgb(11 116 222 / 0.28);
+  --fd-shadow-selected: 0 2px 8px rgb(11 116 222 / 0.16), 0 0 0 3px rgb(11 116 222 / 0.14);
+  --fd-shadow-dialog: 0 24px 64px -16px rgb(17 19 24 / 0.22);
 
-  --tw-rail-bg: #f7f6f3;
+  --tw-rail-bg: #f8f9fb;
   --tw-rail-width: 244px;
+  --tw-surface: #ffffff;
+  --tw-surface-2: #f8f9fb;
+  --tw-surface-3: #f2f4f7;
+  --tw-hover: #eaecf0;
+  --tw-ink: #111318;
+  --tw-ink-2: #344054;
+  --tw-ink-3: #475467;
+  --tw-muted: #667085;
+  --tw-icon-muted: #98a2b3;
+  --tw-border-subtle: #eef0f4;
+  --tw-border-soft: #e4e7ec;
+  --tw-border-strong: #d0d5dd;
+  --tw-border-dashed: #d8dde6;
+  --tw-primary: #0b74de;
+  --tw-primary-hover: #0961ba;
+  --tw-primary-fg: #ffffff;
+  --tw-link: #0b74de;
+  --tw-topbar-bg: rgb(255 255 255 / 0.8);
+  --tw-avail-bg: rgb(242 244 247 / 0.9);
+  --tw-avail-hover-bg: rgb(234 236 240 / 0.95);
+  --tw-badge-bg: #eef0f4;
+  --tw-badge-border: #d8dde6;
+  --tw-avatar-self-bg: #ebf5fe;
+  --tw-avatar-self-fg: #0b74de;
+  --tw-avatar-self-border: #bce0fd;
+  --tw-now-line: #1a96f0;
 
   display: grid;
   grid-template-columns: var(--tw-rail-width) minmax(0, 1fr);
@@ -52,60 +102,206 @@
   color: var(--fd-color-ink);
 }
 
-/* Single source of truth for the 5 richer mineral-editorial status palettes */
+.teacher-workspace[data-theme='dark'] {
+  color-scheme: dark;
+  --brand-navy: #f5f5f5;
+  --brand-symbol-slate: #d4d4d4;
+  --fd-color-ink: #f2f2f2;
+  --fd-color-ink-raised: #ffffff;
+  --fd-color-on-ink: #141414;
+  --fd-color-on-ink-muted: #525252;
+  --fd-color-muted: #999999;
+  --fd-color-muted-on-paper: #999999;
+  --fd-color-surface: #1b1b1b;
+  --fd-color-canvas: #121212;
+  --fd-color-paper: #212121;
+  --fd-color-sky: rgb(255 255 255 / 0.06);
+  --fd-color-surface-subtle: #222222;
+  --fd-color-line: #282828;
+  --fd-color-line-on-paper: #282828;
+  --fd-color-control-line: #3a3a3a;
+  --fd-color-focus: #e5e5e5;
+  --fd-color-accent: #f5f5f5;
+  --fd-color-accent-text: #e5e5e5;
+  --fd-color-accent-soft: rgb(255 255 255 / 0.07);
+  --fd-color-success: #4ade80;
+  --fd-color-success-soft: #17241d;
+  --fd-color-success-line: #243b2e;
+  --fd-color-warning: #fbbf24;
+  --fd-color-warning-soft: #262014;
+  --fd-color-danger: #f87171;
+  --fd-color-danger-hover: #ef4444;
+  --fd-color-danger-text: #fca5a5;
+  --fd-color-danger-soft: #271919;
+  --fd-color-danger-line: #442828;
+  --fd-color-scrim: rgb(0 0 0 / 0.72);
+
+  --fd-shadow-panel: 0 1px 2px rgb(0 0 0 / 0.35);
+  --fd-shadow-control: 0 1px 2px rgb(0 0 0 / 0.3);
+  --fd-shadow-floating: 0 18px 44px -12px rgb(0 0 0 / 0.7), 0 2px 8px rgb(0 0 0 / 0.4);
+  --fd-shadow-primary: 0 1px 2px rgb(0 0 0 / 0.35);
+  --fd-shadow-selected: 0 2px 10px rgb(0 0 0 / 0.45), 0 0 0 2px rgb(255 255 255 / 0.22);
+  --fd-shadow-dialog: 0 24px 64px -16px rgb(0 0 0 / 0.8);
+
+  --tw-rail-bg: #161616;
+  --tw-surface: #1b1b1b;
+  --tw-surface-2: #1f1f1f;
+  --tw-surface-3: #242424;
+  --tw-hover: #2a2a2a;
+  --tw-ink: #f2f2f2;
+  --tw-ink-2: #d4d4d4;
+  --tw-ink-3: #a1a1a1;
+  --tw-muted: #8a8a8a;
+  --tw-icon-muted: #6e6e6e;
+  --tw-border-subtle: #242424;
+  --tw-border-soft: #2c2c2c;
+  --tw-border-strong: #3d3d3d;
+  --tw-border-dashed: #343434;
+  --tw-primary: #f5f5f5;
+  --tw-primary-hover: #ffffff;
+  --tw-primary-fg: #141414;
+  --tw-link: #e5e5e5;
+  --tw-topbar-bg: rgb(22 22 22 / 0.86);
+  --tw-avail-bg: rgb(36 36 36 / 0.55);
+  --tw-avail-hover-bg: rgb(46 46 46 / 0.72);
+  --tw-badge-bg: #242424;
+  --tw-badge-border: #333333;
+  --tw-avatar-self-bg: #262626;
+  --tw-avatar-self-fg: #f2f2f2;
+  --tw-avatar-self-border: #383838;
+  --tw-now-line: #a3a3a3;
+}
+
+/* Single source of truth for the 5 clean high-chroma status palettes */
 .teacher-workspace .status-scheduled {
-  --status-bg: #dde9f5;
-  --status-border: #9ebce0;
+  --status-bg: #ebf5fe;
+  --status-border: #bce0fd;
   --status-border-style: solid;
-  --status-fg: #12263c;
-  --status-sub-fg: #314d6d;
-  --status-dot: #2c5a8a;
+  --status-fg: #0d2c4d;
+  --status-sub-fg: #2b5b8a;
+  --status-dot: #1a96f0;
 }
 
 .teacher-workspace .status-in_progress {
-  --status-bg: #1c1917;
-  --status-border: #1c1917;
+  --status-bg: #4f46e5;
+  --status-border: #4338ca;
   --status-border-style: solid;
   --status-fg: #ffffff;
-  --status-sub-fg: #d6d3ce;
+  --status-sub-fg: #e0e7ff;
   --status-dot: #34d399;
 }
 
 .teacher-workspace .status-completed {
-  --status-bg: #d9efe1;
-  --status-border: #93cba9;
+  --status-bg: #e8f9f2;
+  --status-border: #b3ead5;
   --status-border-style: solid;
-  --status-fg: #102e1e;
-  --status-sub-fg: #29573f;
-  --status-dot: #216e46;
+  --status-fg: #0a3828;
+  --status-sub-fg: #1f6b50;
+  --status-dot: #12c48b;
 }
 
 .teacher-workspace .status-needs_attention {
-  --status-bg: #e9e6fb;
-  --status-border: #bdb5ec;
+  --status-bg: #fef6e4;
+  --status-border: #f7d996;
   --status-border-style: solid;
-  --status-fg: #2b2166;
-  --status-sub-fg: #4c3f91;
-  --status-dot: #5b4ac7;
+  --status-fg: #452806;
+  --status-sub-fg: #85520a;
+  --status-dot: #eba321;
 }
 
 .teacher-workspace .status-cancelled_or_missed {
-  --status-bg: #f9dedb;
-  --status-border: #de9c94;
+  --status-bg: #feeceb;
+  --status-border: #f8c4bf;
   --status-border-style: dashed;
-  --status-fg: #4a1511;
-  --status-sub-fg: #7b3027;
-  --status-dot: #bc3c2d;
+  --status-fg: #4f1410;
+  --status-sub-fg: #8e2820;
+  --status-dot: #d92d20;
+}
+
+.teacher-workspace[data-theme='dark'] .status-scheduled {
+  --status-bg: #1c2228;
+  --status-border: #2c3846;
+  --status-fg: #e5eef7;
+  --status-sub-fg: #94a9be;
+  --status-dot: #38bdf8;
+}
+
+.teacher-workspace[data-theme='dark'] .status-in_progress {
+  --status-bg: #262626;
+  --status-border: rgb(16 185 129 / 0.55);
+  --status-fg: #ffffff;
+  --status-sub-fg: #a3a3a3;
+  --status-dot: #10b981;
+}
+
+.teacher-workspace[data-theme='dark'] .status-completed {
+  --status-bg: #17231d;
+  --status-border: #243a2e;
+  --status-fg: #dcfce7;
+  --status-sub-fg: #86c9a0;
+  --status-dot: #10b981;
+}
+
+.teacher-workspace[data-theme='dark'] .status-needs_attention {
+  --status-bg: #241f15;
+  --status-border: #3d321e;
+  --status-fg: #fef3c7;
+  --status-sub-fg: #c9ae74;
+  --status-dot: #f59e0b;
+}
+
+.teacher-workspace[data-theme='dark'] .status-cancelled_or_missed {
+  --status-bg: #251919;
+  --status-border: #422727;
+  --status-fg: #fee2e2;
+  --status-sub-fg: #c98e8e;
+  --status-dot: #ef4444;
 }
 
 /* Shared subpage color adjustments */
 .teacher-workspace .day-button[aria-pressed='true'] span {
-  color: #e7e5e0;
+  color: #e0f2fe;
+}
+
+.teacher-workspace[data-theme='dark'] .day-button[aria-pressed='true'] span {
+  color: #525252;
 }
 
 .teacher-workspace .tile-icon {
-  background: #f2f0eb;
-  color: #1c1917;
+  background: var(--tw-surface-3);
+  color: var(--tw-ink);
+}
+
+.teacher-workspace h2 {
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.teacher-workspace h3,
+.teacher-workspace strong {
+  font-weight: 500;
+}
+
+.teacher-workspace .button,
+.teacher-workspace .icon-button,
+.teacher-workspace .text-link,
+.teacher-workspace .pill,
+.teacher-workspace .row-copy strong,
+.teacher-workspace .detail-list dd,
+.teacher-workspace .panel-kicker,
+.teacher-workspace .tile-icon,
+.teacher-workspace .date-tile,
+.teacher-workspace .account-avatar,
+.teacher-workspace .account-meta strong,
+.teacher-workspace .account-title,
+.teacher-workspace .week-controls {
+  font-weight: 500;
+}
+
+.teacher-workspace .field label,
+.teacher-workspace .field legend {
+  font-weight: 500;
+  color: var(--tw-ink-2);
 }
 
 /* Sidebar */
@@ -143,9 +339,9 @@
   gap: 10px;
   padding: 6px 8px;
   border-radius: 10px;
-  background: #ffffff;
+  background: var(--tw-surface);
   border: 1px solid var(--fd-color-line);
-  color: #161a26;
+  color: var(--tw-ink);
   transition:
     background-color var(--fd-duration-press) var(--fd-ease-out),
     border-color var(--fd-duration-press) var(--fd-ease-out);
@@ -158,7 +354,7 @@
   border-radius: 8px;
   display: grid;
   place-items: center;
-  background: #ffffff;
+  background: var(--tw-surface);
   border: 1px solid var(--fd-color-line);
 }
 
@@ -175,21 +371,21 @@
 
 .teacher-workspace .teacher-brand-copy strong {
   font-size: 0.875rem;
-  font-weight: 700;
+  font-weight: 600;
   letter-spacing: -0.02em;
-  color: #141414;
+  color: var(--tw-ink);
 }
 
 .teacher-workspace .teacher-brand-copy span {
   font-size: 0.72rem;
-  color: #575755;
+  color: var(--tw-muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .teacher-workspace .teacher-brand-chevron {
-  color: #737370;
+  color: var(--tw-icon-muted);
   flex: none;
 }
 
@@ -202,8 +398,8 @@
   padding: 6px 10px;
   border-radius: 9px;
   border: 1px solid var(--fd-color-line);
-  background: #ffffff;
-  color: #575755;
+  background: var(--tw-surface);
+  color: var(--tw-muted);
   font-size: 0.82rem;
   text-align: left;
   transition:
@@ -223,22 +419,22 @@
   flex: none;
   font-family: inherit;
   font-size: 0.68rem;
-  font-weight: 600;
+  font-weight: 500;
   padding: 2px 5px;
   border-radius: 5px;
-  border: 1px solid #e2e2df;
-  background: #f6f6f5;
-  color: #575755;
+  border: 1px solid var(--tw-border-soft);
+  background: var(--tw-surface-3);
+  color: var(--tw-muted);
 }
 
 .teacher-workspace .teacher-nav-group-label {
   display: block;
   padding: 8px 10px 4px;
   font-size: 0.68rem;
-  font-weight: 700;
+  font-weight: 500;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: #6b6b68;
+  color: var(--tw-muted);
 }
 
 .teacher-workspace .nav-dock.teacher-nav {
@@ -260,8 +456,8 @@
   padding: 8px 10px;
   border-radius: 9px;
   font-size: 0.86rem;
-  font-weight: 500;
-  color: #3d4352;
+  font-weight: 400;
+  color: var(--tw-ink-3);
   background: transparent;
   border: 1px solid transparent;
   transition:
@@ -271,16 +467,24 @@
 
 .teacher-workspace .nav-dock.teacher-nav a[aria-current='page'],
 .teacher-workspace .teacher-side-link[aria-current='page'] {
-  background: #ffffff;
-  color: #1c1917;
-  font-weight: 600;
-  border-color: #dfddd6;
-  box-shadow: 0 1px 2px rgb(28 25 23 / 0.05);
+  background: var(--tw-surface);
+  color: var(--tw-ink);
+  font-weight: 500;
+  border-color: var(--tw-border-soft);
+  box-shadow: 0 1px 2px rgb(17 19 24 / 0.05);
+}
+
+.teacher-workspace[data-theme='dark'] .nav-dock.teacher-nav a[aria-current='page'],
+.teacher-workspace[data-theme='dark'] .teacher-side-link[aria-current='page'] {
+  background: #242424;
+  border-color: #303030;
+  color: #f5f5f5;
+  box-shadow: none;
 }
 
 .teacher-workspace .nav-dock.teacher-nav a[aria-current='page'] svg,
 .teacher-workspace .teacher-side-link[aria-current='page'] svg {
-  color: #1f6a60;
+  color: var(--tw-link);
 }
 
 .teacher-workspace .teacher-sidebar-extra {
@@ -312,11 +516,11 @@
   border-radius: 6px;
   display: inline-grid;
   place-items: center;
-  background: #ebe9e3;
-  color: #292524;
-  border: 1px solid #dcd8cf;
+  background: var(--tw-badge-bg);
+  color: var(--tw-ink-2);
+  border: 1px solid var(--tw-badge-border);
   font-size: 0.7rem;
-  font-weight: 700;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
 
@@ -334,15 +538,15 @@
   border-radius: 8px;
   border: 1px solid transparent;
   font-size: 0.82rem;
-  color: #3d4352;
+  color: var(--tw-ink-3);
 }
 
 .teacher-workspace .teacher-course-item.is-active {
-  background: #ffffff;
-  border-color: #dfddd6;
-  color: #161a26;
-  font-weight: 600;
-  box-shadow: 0 1px 2px rgb(22 26 38 / 0.05);
+  background: var(--tw-surface);
+  border-color: var(--tw-border-soft);
+  color: var(--tw-ink);
+  font-weight: 500;
+  box-shadow: 0 1px 2px rgb(17 19 24 / 0.05);
 }
 
 .teacher-workspace .teacher-course-item.is-active .teacher-course-dot {
@@ -353,27 +557,27 @@
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: #3b62c4;
+  background: #1a96f0;
   flex: none;
 }
 
 .teacher-workspace .course-tone-0 {
-  background: #3b62c4;
+  background: #1a96f0;
 }
 .teacher-workspace .course-tone-1 {
-  background: #2c7a51;
+  background: #12c48b;
 }
 .teacher-workspace .course-tone-2 {
-  background: #7552a3;
+  background: #5b4fe9;
 }
 .teacher-workspace .course-tone-3 {
-  background: #4a6b8a;
+  background: #eba321;
 }
 .teacher-workspace .course-tone-4 {
-  background: #1f6a60;
+  background: #d65a8e;
 }
 .teacher-workspace .course-tone-5 {
-  background: #2a7a8c;
+  background: #0891b2;
 }
 
 .teacher-workspace .teacher-course-name {
@@ -386,8 +590,8 @@
 
 .teacher-workspace .teacher-course-count {
   font-size: 0.74rem;
-  font-weight: 600;
-  color: #6b6b68;
+  font-weight: 400;
+  color: var(--tw-muted);
   font-variant-numeric: tabular-nums;
 }
 
@@ -407,9 +611,9 @@
   gap: 9px;
   padding: 7px 9px;
   border-radius: 10px;
-  background: #ffffff;
+  background: var(--tw-surface);
   border: 1px solid var(--fd-color-line);
-  color: #141414;
+  color: var(--tw-ink);
 }
 
 .teacher-workspace .teacher-profile-meta {
@@ -421,7 +625,7 @@
 
 .teacher-workspace .teacher-profile-meta strong {
   font-size: 0.82rem;
-  font-weight: 600;
+  font-weight: 500;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -429,7 +633,7 @@
 
 .teacher-workspace .teacher-profile-meta span {
   font-size: 0.72rem;
-  color: #575755;
+  color: var(--tw-muted);
 }
 
 /* Collapsed desktop rail: scoped strictly to desktop >= 801px so mobile drawer is never affected */
@@ -490,7 +694,7 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  background: #ffffff;
+  background: var(--fd-color-canvas);
   overflow-x: clip;
 }
 
@@ -507,9 +711,15 @@
 
 .teacher-workspace .teacher-aurora-stage .aurora-container[data-webgl='fallback'] {
   background:
-    radial-gradient(60% 90% at 16% 0%, rgb(59 130 120 / 0.22), transparent 72%),
-    radial-gradient(55% 85% at 52% 0%, rgb(95 166 140 / 0.2), transparent 72%),
-    radial-gradient(55% 85% at 86% 0%, rgb(75 122 161 / 0.22), transparent 72%);
+    radial-gradient(60% 90% at 16% 0%, rgb(26 150 240 / 0.14), transparent 72%),
+    radial-gradient(55% 85% at 52% 0%, rgb(18 196 139 / 0.12), transparent 72%),
+    radial-gradient(55% 85% at 86% 0%, rgb(91 79 233 / 0.12), transparent 72%);
+}
+
+.teacher-workspace[data-theme='dark']
+  .teacher-aurora-stage
+  .aurora-container[data-webgl='fallback'] {
+  background: radial-gradient(65% 75% at 50% 0%, rgb(255 255 255 / 0.03), transparent 72%);
 }
 
 .teacher-workspace .shell-header.teacher-topbar {
@@ -523,7 +733,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  background: rgb(255 255 255 / 0.72);
+  background: var(--tw-topbar-bg);
   border: 0;
   border-bottom: 1px solid var(--fd-color-line);
   border-radius: 0;
@@ -551,7 +761,7 @@
   border-radius: 9px;
   border: 1px solid transparent;
   background: transparent;
-  color: #3f3f3d;
+  color: var(--tw-ink-2);
 }
 
 .teacher-workspace .teacher-breadcrumb {
@@ -566,19 +776,19 @@
   display: inline-flex;
   align-items: center;
   min-height: 44px;
-  color: #6b6b68;
-  font-weight: 500;
+  color: var(--tw-muted);
+  font-weight: 400;
   white-space: nowrap;
 }
 
 .teacher-workspace .teacher-breadcrumb-sep {
-  color: #9f9f9b;
+  color: var(--tw-icon-muted);
   flex: none;
 }
 
 .teacher-workspace .teacher-breadcrumb-current {
-  color: #141414;
-  font-weight: 600;
+  color: var(--tw-ink);
+  font-weight: 500;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -592,10 +802,10 @@
   padding: 4px 11px;
   border-radius: 999px;
   border: 1px solid var(--fd-color-line);
-  background: #faf9f5;
-  color: #475063;
+  background: var(--tw-surface-3);
+  color: var(--tw-ink-2);
   font-size: 0.72rem;
-  font-weight: 600;
+  font-weight: 500;
   letter-spacing: 0.03em;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -605,33 +815,45 @@
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: #2c7a51;
+  background: #12c48b;
   flex: none;
 }
 
+.teacher-workspace .shell-header.teacher-topbar .icon-button.teacher-theme-toggle,
 .teacher-workspace .shell-header.teacher-topbar .icon-button.notification-link {
   width: 44px;
   min-height: 44px;
+  padding: 0;
   border-radius: 10px;
   border: 1px solid var(--fd-color-line);
-  background: #ffffff;
-  color: #1c1917;
+  background: var(--tw-surface);
+  color: var(--tw-ink);
+}
+
+.teacher-workspace[data-theme='dark']
+  .shell-header.teacher-topbar
+  .icon-button.teacher-theme-toggle {
+  color: #e5e5e5;
+}
+
+.teacher-workspace .shell-header.teacher-topbar .icon-button.teacher-theme-toggle:active {
+  transform: scale(0.94);
 }
 
 .teacher-workspace .shell-header.teacher-topbar .notification-link[aria-current='page'] {
-  background: #1c1917;
-  color: #ffffff;
-  border-color: #1c1917;
+  background: var(--tw-primary);
+  color: var(--tw-primary-fg);
+  border-color: var(--tw-primary);
 }
 
 .teacher-workspace .shell-header.teacher-topbar .notification-count {
-  background: #c44536;
+  background: #d92d20;
   color: #ffffff;
 }
 
 .teacher-workspace .shell-header.teacher-topbar .account summary {
   border: 1px solid var(--fd-color-line);
-  background: #ffffff;
+  background: var(--tw-surface);
   padding: 4px 10px 4px 4px;
 }
 
@@ -640,8 +862,9 @@
 }
 
 .teacher-workspace .shell-header.teacher-topbar .account-avatar {
-  background: #1c1917;
-  color: #ffffff;
+  background: var(--tw-avatar-self-bg);
+  color: var(--tw-avatar-self-fg);
+  border: 1px solid var(--tw-avatar-self-border);
 }
 
 /* Main content area */
@@ -659,8 +882,8 @@
 
 .teacher-workspace .page-heading h1 {
   font-size: clamp(1.55rem, 2.2vw, 1.95rem);
-  font-weight: 700;
-  letter-spacing: -0.03em;
+  font-weight: 600;
+  letter-spacing: -0.025em;
   line-height: 1.2;
 }
 
@@ -676,22 +899,22 @@
 }
 
 .teacher-workspace .button.primary {
-  background: #1c1917;
-  border-color: #1c1917;
-  color: #ffffff;
+  background: var(--tw-primary);
+  border-color: var(--tw-primary);
+  color: var(--tw-primary-fg);
   border-radius: 10px;
   box-shadow: var(--fd-shadow-primary);
 }
 
 .teacher-workspace .button.secondary {
   border-radius: 10px;
-  background: #ffffff;
+  background: var(--tw-surface);
   border-color: var(--fd-color-line);
-  color: #1c1917;
+  color: var(--tw-ink);
 }
 
 .teacher-workspace .text-link {
-  color: #1f6a60;
+  color: var(--tw-link);
 }
 
 /* Schedule Toolbar */
@@ -716,7 +939,7 @@
   align-items: center;
   border: 1px solid var(--fd-color-line);
   border-radius: 10px;
-  background: #ffffff;
+  background: var(--tw-surface);
   overflow: hidden;
 }
 
@@ -725,9 +948,9 @@
   min-height: 44px;
   border: 0;
   background: transparent;
-  color: #141414;
+  color: var(--tw-ink);
   font-size: 0.84rem;
-  font-weight: 600;
+  font-weight: 500;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -750,7 +973,7 @@
   gap: 2px;
   border-radius: 10px;
   border: 1px solid var(--fd-color-line);
-  background: #f2f0eb;
+  background: var(--tw-surface-3);
 }
 
 .teacher-schedule-page .schedule-segmented button {
@@ -759,18 +982,19 @@
   border: 0;
   border-radius: 8px;
   background: transparent;
-  color: #5a6070;
+  color: var(--tw-muted);
   font-size: 0.82rem;
-  font-weight: 600;
+  font-weight: 400;
   transition:
     background-color var(--fd-duration-press) var(--fd-ease-out),
     color var(--fd-duration-press) var(--fd-ease-out);
 }
 
 .teacher-schedule-page .schedule-segmented button[aria-pressed='true'] {
-  background: #ffffff;
-  color: #161a26;
-  box-shadow: 0 1px 2px rgb(22 26 38 / 0.08);
+  background: var(--tw-surface);
+  color: var(--tw-ink);
+  font-weight: 500;
+  box-shadow: 0 1px 2px rgb(17 19 24 / 0.08);
 }
 
 .teacher-schedule-page .schedule-course-select {
@@ -781,10 +1005,10 @@
   padding: 8px 12px;
   border-radius: 10px;
   border: 1px solid var(--fd-color-line);
-  background: #ffffff;
-  color: #141414;
+  background: var(--tw-surface);
+  color: var(--tw-ink);
   font-size: 0.82rem;
-  font-weight: 600;
+  font-weight: 400;
 }
 
 .teacher-schedule-page .schedule-add-btn {
@@ -796,7 +1020,7 @@
 .teacher-schedule-page .schedule-board {
   border: 1px solid var(--fd-color-line);
   border-radius: 14px;
-  background: #ffffff;
+  background: var(--tw-surface);
   box-shadow: var(--fd-shadow-panel);
   overflow: hidden;
 }
@@ -809,7 +1033,7 @@
   gap: 10px 16px;
   padding: 12px 18px;
   border-bottom: 1px solid var(--fd-color-line);
-  background: #f7f6f2;
+  background: var(--tw-surface-2);
 }
 
 .teacher-schedule-page .schedule-board-context {
@@ -817,9 +1041,9 @@
   align-items: center;
   gap: 7px;
   font-size: 0.72rem;
-  font-weight: 700;
+  font-weight: 500;
   letter-spacing: 0.06em;
-  color: #575755;
+  color: var(--tw-muted);
 }
 
 .teacher-schedule-page .schedule-legend {
@@ -834,9 +1058,9 @@
   align-items: center;
   gap: 6px;
   font-size: 0.69rem;
-  font-weight: 700;
+  font-weight: 500;
   letter-spacing: 0.04em;
-  color: #44403c;
+  color: var(--tw-ink-3);
   text-transform: uppercase;
 }
 
@@ -846,8 +1070,8 @@
   border-radius: 3px;
   border-width: 1.5px;
   border-style: var(--status-border-style, solid);
-  border-color: var(--status-dot, #44403c);
-  background: var(--status-bg, #e9e9e7);
+  border-color: var(--status-dot, #475467);
+  background: var(--status-bg, var(--tw-surface-3));
 }
 
 .teacher-schedule-page .schedule-board-state {
@@ -875,27 +1099,27 @@
 
 .teacher-schedule-page .schedule-ruler-row {
   border-bottom: 1px solid var(--fd-color-line);
-  background: #fbfaf8;
+  background: var(--tw-surface-2);
 }
 
 .teacher-schedule-page .schedule-sticky-col {
   position: sticky;
   left: 0;
   z-index: 3;
-  background: #ffffff;
+  background: var(--tw-surface);
   border-right: 1px solid var(--fd-color-line);
 }
 
 .teacher-schedule-page .schedule-ruler-row .schedule-sticky-col {
-  background: #fbfaf8;
+  background: var(--tw-surface-2);
 }
 
 .teacher-schedule-page .schedule-col-header {
   padding: 10px 16px;
   font-size: 0.69rem;
-  font-weight: 700;
+  font-weight: 500;
   letter-spacing: 0.06em;
-  color: #6b6b68;
+  color: var(--tw-muted);
   display: flex;
   align-items: center;
 }
@@ -911,10 +1135,10 @@
   flex: 1 1 0;
   min-width: 0;
   padding: 6px 0 22px 8px;
-  border-left: 1px solid #f1f1ef;
+  border-left: 1px solid var(--tw-border-subtle);
   font-size: 0.7rem;
-  font-weight: 600;
-  color: #6b6b68;
+  font-weight: 400;
+  color: var(--tw-muted);
   font-variant-numeric: tabular-nums;
 }
 
@@ -929,10 +1153,10 @@
   z-index: 4;
   padding: 1px 7px;
   border-radius: 5px;
-  background: #1c1917;
-  color: #ffffff;
+  background: var(--tw-primary);
+  color: var(--tw-primary-fg);
   font-size: 0.66rem;
-  font-weight: 700;
+  font-weight: 500;
   line-height: 1.4;
   font-variant-numeric: tabular-nums;
   pointer-events: none;
@@ -942,46 +1166,58 @@
 .teacher-schedule-page .schedule-coverage-bar {
   align-items: stretch;
   border-bottom: 1px solid var(--fd-color-line);
-  background: #ffffff;
+  background: var(--tw-surface);
 }
 
 .teacher-schedule-page .schedule-coverage-badge {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 10px 16px;
-  background: #ffffff;
+  padding: 10px 14px;
+  background: var(--tw-surface);
 }
 
 .teacher-schedule-page .schedule-coverage-icon {
-  width: 28px;
-  height: 28px;
+  width: 34px;
+  height: 34px;
   border-radius: 50%;
   display: grid;
   place-items: center;
-  background: #d9efe1;
-  color: #1e6641;
-  border: 1px solid #a3d3b6;
+  background: #e8f9f2;
+  color: #0d8a65;
+  border: 1px solid #b3ead5;
   flex: none;
 }
 
 .teacher-schedule-page .schedule-coverage-badge.is-warning .schedule-coverage-icon {
-  background: #e9e6fb;
-  color: #4637a8;
-  border-color: #bdb5ec;
+  background: #fef6e4;
+  color: #c27803;
+  border-color: #f7d996;
+}
+
+.teacher-workspace[data-theme='dark'] .schedule-coverage-icon {
+  background: rgb(18 196 139 / 0.16);
+  color: #34d399;
+  border-color: rgb(52 211 153 / 0.34);
+}
+
+.teacher-workspace[data-theme='dark'] .schedule-coverage-badge.is-warning .schedule-coverage-icon {
+  background: rgb(235 163 33 / 0.16);
+  color: #fbbf24;
+  border-color: rgb(251 191 36 / 0.36);
 }
 
 .teacher-schedule-page .schedule-coverage-badge strong {
   display: block;
   font-size: 0.84rem;
-  font-weight: 700;
-  color: #141414;
+  font-weight: 500;
+  color: var(--tw-ink);
 }
 
-.teacher-schedule-page .schedule-coverage-badge span {
+.teacher-schedule-page .schedule-coverage-badge > div > span {
   display: block;
   font-size: 0.74rem;
-  color: #575755;
+  color: var(--tw-muted);
 }
 
 .teacher-schedule-page .schedule-coverage-track {
@@ -1000,25 +1236,25 @@
   max-width: min(680px, calc(100vw - var(--tw-rail-width) - 310px));
   padding: 8px 12px;
   border-radius: 9px;
-  border: 1px dashed #b4dac3;
-  background: #f2faf5;
+  border: 1px dashed var(--tw-border-dashed);
+  background: var(--tw-surface-2);
   font-size: 0.8rem;
-  color: #1c4a31;
+  color: var(--tw-ink-2);
 }
 
 .teacher-schedule-page .schedule-coverage-bar:has(.is-warning) .schedule-coverage-callout {
-  border-color: #c5bdf0;
-  background: #f3f1fd;
-  color: #2f256d;
+  border-color: var(--tw-border-dashed);
+  background: var(--tw-surface-2);
+  color: var(--tw-ink-2);
 }
 
 .teacher-schedule-page .schedule-coverage-callout svg {
   margin-right: 6px;
-  color: #1e6641;
+  color: #12c48b;
 }
 
 .teacher-schedule-page .schedule-track-row {
-  border-bottom: 1px solid #f0f0ee;
+  border-bottom: 1px solid var(--tw-border-subtle);
 }
 
 .teacher-schedule-page .schedule-track-row:last-child {
@@ -1026,11 +1262,11 @@
 }
 
 .teacher-schedule-page .schedule-track-row.is-today {
-  background: #f7f7f5;
+  background: var(--tw-surface-2);
 }
 
 .teacher-schedule-page .schedule-track-row.is-today .schedule-sticky-col {
-  background: #f7f7f5;
+  background: var(--tw-surface-2);
 }
 
 .teacher-schedule-page .schedule-entity-cell {
@@ -1048,15 +1284,15 @@
   border-radius: 50%;
   display: grid;
   place-items: center;
-  background: #ece9e2;
-  color: #292524;
+  background: var(--tw-surface-3);
+  color: var(--tw-ink-2);
   font-size: 0.78rem;
-  font-weight: 700;
+  font-weight: 500;
 }
 
 .teacher-schedule-page .schedule-day-badge.is-today {
-  background: #1c1917;
-  color: #ffffff;
+  background: var(--tw-primary);
+  color: var(--tw-primary-fg);
 }
 
 .teacher-workspace .teacher-avatar {
@@ -1067,33 +1303,58 @@
   display: grid;
   place-items: center;
   font-size: 0.76rem;
-  font-weight: 700;
+  font-weight: 500;
   letter-spacing: -0.01em;
 }
 
 .teacher-workspace .tone-0 {
-  background: #edf1fa;
-  color: #284487;
+  background: #ebf5fe;
+  color: #0b74de;
 }
 .teacher-workspace .tone-1 {
-  background: #ebf4f0;
-  color: #236045;
+  background: #e8f9f2;
+  color: #0d8a65;
 }
 .teacher-workspace .tone-2 {
-  background: #f3eef8;
-  color: #5c3b82;
+  background: #eef0ff;
+  color: #493dd1;
 }
 .teacher-workspace .tone-3 {
-  background: #e7f2f6;
-  color: #1e5468;
+  background: #fef6e4;
+  color: #a16207;
 }
 .teacher-workspace .tone-4 {
-  background: #f9eceb;
-  color: #8f342c;
+  background: #fcebf2;
+  color: #b43c70;
 }
 .teacher-workspace .tone-5 {
-  background: #eaf3f5;
-  color: #205966;
+  background: #e6f7fa;
+  color: #0e7490;
+}
+
+.teacher-workspace[data-theme='dark'] .tone-0 {
+  background: #1d242c;
+  color: #7dd3fc;
+}
+.teacher-workspace[data-theme='dark'] .tone-1 {
+  background: #18241e;
+  color: #6ee7b7;
+}
+.teacher-workspace[data-theme='dark'] .tone-2 {
+  background: #22202d;
+  color: #c4b5fd;
+}
+.teacher-workspace[data-theme='dark'] .tone-3 {
+  background: #262016;
+  color: #fcd34d;
+}
+.teacher-workspace[data-theme='dark'] .tone-4 {
+  background: #281c22;
+  color: #f9a8d4;
+}
+.teacher-workspace[data-theme='dark'] .tone-5 {
+  background: #182427;
+  color: #67e8f9;
 }
 
 .teacher-schedule-page .schedule-entity-copy {
@@ -1105,8 +1366,8 @@
 
 .teacher-schedule-page .schedule-entity-copy strong {
   font-size: 0.84rem;
-  font-weight: 600;
-  color: #141414;
+  font-weight: 500;
+  color: var(--tw-ink);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1114,7 +1375,7 @@
 
 .teacher-schedule-page .schedule-entity-copy span {
   font-size: 0.73rem;
-  color: #575755;
+  color: var(--tw-muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1138,7 +1399,7 @@
 
 .teacher-schedule-page .schedule-hour-guide {
   flex: 1 1 0;
-  border-left: 1px solid #f4f4f2;
+  border-left: 1px solid var(--tw-surface-3);
 }
 
 .teacher-schedule-page .schedule-hour-guide:first-child {
@@ -1150,7 +1411,7 @@
   top: 0;
   bottom: 0;
   width: 1.5px;
-  background: #1c1917;
+  background: var(--tw-now-line);
   z-index: 2;
   pointer-events: none;
 }
@@ -1160,8 +1421,8 @@
   top: 7px;
   bottom: 7px;
   border-radius: 8px;
-  border: 1px dashed #d5d0c5;
-  background: rgb(246 245 240 / 0.88);
+  border: 1px dashed var(--tw-border-strong);
+  background: var(--tw-avail-bg);
   pointer-events: none;
 }
 
@@ -1178,16 +1439,16 @@
 .teacher-schedule-page .schedule-availability-band.is-interactive:hover,
 .teacher-schedule-page .schedule-availability-band.is-interactive:focus-visible {
   border-style: solid;
-  border-color: #9b927f;
-  background: rgb(241 238 228 / 0.9);
+  border-color: var(--tw-icon-muted);
+  background: var(--tw-avail-hover-bg);
 }
 
 .teacher-schedule-page .schedule-gap-label {
   position: absolute;
   transform: translateX(-50%);
   font-size: 0.68rem;
-  font-weight: 600;
-  color: #737370;
+  font-weight: 400;
+  color: var(--tw-muted);
   font-variant-numeric: tabular-nums;
   pointer-events: none;
   white-space: nowrap;
@@ -1203,10 +1464,10 @@
   border-radius: 8px;
   border-width: 1px;
   border-style: var(--status-border-style, solid);
-  border-color: var(--status-border, #dcdcd9);
-  background: var(--status-bg, #ebebea);
-  color: var(--status-fg, #141414);
-  box-shadow: 0 1px 2px rgb(28 25 23 / 0.06);
+  border-color: var(--status-border, var(--tw-border-soft));
+  background: var(--status-bg, var(--tw-surface-3));
+  color: var(--status-fg, var(--tw-ink));
+  box-shadow: 0 1px 2px rgb(17 19 24 / 0.05);
   display: grid;
   align-content: center;
   gap: 1px;
@@ -1223,7 +1484,7 @@
   display: block;
   min-width: 0;
   font-size: 0.76rem;
-  font-weight: 700;
+  font-weight: 500;
   line-height: 1.25;
   white-space: nowrap;
   overflow: hidden;
@@ -1238,16 +1499,16 @@
   margin-right: 4px;
   vertical-align: 1px;
   border-radius: 50%;
-  background: var(--status-dot, #2c5a8a);
+  background: var(--status-dot, #1a96f0);
 }
 
 .teacher-schedule-page .schedule-block-time {
   display: block;
   margin-top: 1px;
   font-size: 0.69rem;
-  font-weight: 500;
+  font-weight: 400;
   line-height: 1.2;
-  color: var(--status-sub-fg, #5a6070);
+  color: var(--status-sub-fg, var(--tw-muted));
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   overflow: hidden;
@@ -1255,15 +1516,26 @@
 }
 
 .teacher-schedule-page .schedule-block.is-selected {
-  border: 2px solid #1c1917;
-  box-shadow: 0 4px 14px rgb(28 25 23 / 0.16);
+  border: 2px solid var(--tw-primary);
+  box-shadow: 0 4px 14px rgb(11 116 222 / 0.18);
   z-index: 3;
+}
+
+.teacher-workspace[data-theme='dark'] .schedule-block.is-selected,
+.teacher-workspace[data-theme='dark'] .schedule-matrix-chip.is-selected {
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.45);
 }
 
 .teacher-schedule-page .schedule-block.status-in_progress.is-selected {
   box-shadow:
-    0 0 0 2px #ffffff,
-    0 0 0 4px #1c1917;
+    0 0 0 2px var(--tw-surface),
+    0 0 0 4px #4f46e5;
+}
+
+.teacher-workspace[data-theme='dark'] .schedule-block.status-in_progress.is-selected {
+  box-shadow:
+    0 0 0 2px #121212,
+    0 0 0 4px #10b981;
 }
 
 /* Week × Student Matrix */
@@ -1276,7 +1548,7 @@
 .teacher-schedule-page .schedule-matrix-row {
   display: grid;
   grid-template-columns: 220px repeat(7, minmax(0, 1fr));
-  border-bottom: 1px solid #f0f0ee;
+  border-bottom: 1px solid var(--tw-border-subtle);
 }
 
 .teacher-schedule-page .schedule-matrix-row:last-child {
@@ -1285,7 +1557,7 @@
 
 .teacher-schedule-page .schedule-matrix-day-head {
   padding: 8px 10px;
-  border-left: 1px solid #f1f1ef;
+  border-left: 1px solid var(--tw-border-subtle);
   display: flex;
   align-items: baseline;
   gap: 5px;
@@ -1293,21 +1565,21 @@
 }
 
 .teacher-schedule-page .schedule-matrix-day-head strong {
-  color: #141414;
+  color: var(--tw-ink);
 }
 
 .teacher-schedule-page .schedule-matrix-day-head span {
-  color: #6b6b68;
+  color: var(--tw-muted);
   font-variant-numeric: tabular-nums;
 }
 
 .teacher-schedule-page .schedule-matrix-day-head.is-today,
 .teacher-schedule-page .schedule-matrix-cell.is-today {
-  background: #fafaf8;
+  background: var(--tw-surface-2);
 }
 
 .teacher-schedule-page .schedule-matrix-cell {
-  border-left: 1px solid #f1f1ef;
+  border-left: 1px solid var(--tw-border-subtle);
   padding: 8px 6px;
   display: grid;
   align-content: start;
@@ -1322,18 +1594,18 @@
   border-radius: 8px;
   border-width: 1px;
   border-style: var(--status-border-style, solid);
-  border-color: var(--status-border, #dcdcd9);
-  background: var(--status-bg, #ebebea);
-  color: var(--status-fg, #141414);
-  box-shadow: 0 1px 2px rgb(28 25 23 / 0.05);
+  border-color: var(--status-border, var(--tw-border-soft));
+  background: var(--status-bg, var(--tw-surface-3));
+  color: var(--status-fg, var(--tw-ink));
+  box-shadow: 0 1px 2px rgb(17 19 24 / 0.05);
   display: grid;
   gap: 2px;
   text-align: left;
 }
 
 .teacher-schedule-page .schedule-matrix-chip.is-selected {
-  border: 2px solid #1c1917;
-  box-shadow: 0 2px 8px rgb(28 25 23 / 0.16);
+  border: 2px solid var(--tw-primary);
+  box-shadow: 0 2px 8px rgb(11 116 222 / 0.18);
 }
 
 .teacher-schedule-page .schedule-chip-time {
@@ -1341,7 +1613,7 @@
   align-items: center;
   gap: 5px;
   font-size: 0.74rem;
-  font-weight: 700;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
 
@@ -1350,13 +1622,13 @@
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: var(--status-dot, #2c5a8a);
+  background: var(--status-dot, #1a96f0);
   flex: none;
 }
 
 .teacher-schedule-page .schedule-chip-meta {
   font-size: 0.68rem;
-  color: var(--status-sub-fg, #575755);
+  color: var(--status-sub-fg, var(--tw-muted));
 }
 
 .teacher-schedule-page .schedule-board-empty {
@@ -1366,7 +1638,7 @@
   padding: 28px 18px;
   text-align: center;
   font-size: 0.86rem;
-  color: #575755;
+  color: var(--tw-muted);
 }
 
 /* Floating Detail Popover */
@@ -1382,12 +1654,10 @@
   overflow-y: auto;
   padding: 14px 16px 16px;
   border-radius: 14px;
-  border: 1px solid #e7e7e5;
-  background: #ffffff;
-  color: #141414;
-  box-shadow:
-    0 20px 44px -12px rgb(20 20 20 / 0.2),
-    0 4px 12px -2px rgb(20 20 20 / 0.08);
+  border: 1px solid var(--fd-color-line);
+  background: var(--tw-surface);
+  color: var(--tw-ink);
+  box-shadow: var(--fd-shadow-floating);
   display: grid;
   gap: 12px;
 }
@@ -1405,7 +1675,7 @@
   display: grid;
   place-items: center;
   font-size: 0.78rem;
-  font-weight: 700;
+  font-weight: 500;
   flex: none;
 }
 
@@ -1418,8 +1688,8 @@
 
 .lesson-popover-title strong {
   font-size: 0.92rem;
-  font-weight: 700;
-  color: #141414;
+  font-weight: 500;
+  color: var(--tw-ink);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1427,7 +1697,7 @@
 
 .lesson-popover-title span {
   font-size: 0.76rem;
-  color: #575755;
+  color: var(--tw-muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1439,11 +1709,11 @@
   gap: 5px;
   padding: 3px 8px;
   border-radius: 999px;
-  border: 1px solid #e2e2df;
-  background: #f6f6f5;
+  border: 1px solid var(--tw-border-soft);
+  background: var(--tw-surface-3);
   font-size: 0.71rem;
-  font-weight: 600;
-  color: #141414;
+  font-weight: 500;
+  color: var(--tw-ink);
   white-space: nowrap;
 }
 
@@ -1451,7 +1721,7 @@
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: var(--status-dot, #575755);
+  background: var(--status-dot, #667085);
 }
 
 .lesson-popover-close {
@@ -1463,7 +1733,7 @@
   border-radius: 9px;
   border: 1px solid transparent;
   background: transparent;
-  color: #575755;
+  color: var(--tw-muted);
   display: grid;
   place-items: center;
   flex: none;
@@ -1473,8 +1743,8 @@
   display: grid;
   padding: 2px 12px;
   border-radius: 10px;
-  background: #fafaf9;
-  border: 1px solid #efefec;
+  background: var(--tw-surface-2);
+  border: 1px solid var(--tw-border-soft);
 }
 
 .lesson-popover-meta > div {
@@ -1483,7 +1753,7 @@
   align-items: center;
   gap: 8px;
   padding: 6px 0;
-  border-top: 1px solid #efefec;
+  border-top: 1px solid var(--tw-border-soft);
   font-size: 0.79rem;
 }
 
@@ -1492,13 +1762,13 @@
 }
 
 .lesson-popover-meta dt {
-  color: #6b6b68;
-  font-weight: 500;
+  color: var(--tw-muted);
+  font-weight: 400;
 }
 
 .lesson-popover-meta dd {
-  color: #141414;
-  font-weight: 600;
+  color: var(--tw-ink);
+  font-weight: 500;
   min-width: 0;
 }
 
@@ -1523,7 +1793,7 @@
   display: inline-grid;
   place-items: center;
   font-size: 0.62rem;
-  font-weight: 700;
+  font-weight: 500;
   flex: none;
 }
 
@@ -1532,7 +1802,7 @@
   align-items: center;
   min-height: 44px;
   gap: 5px;
-  color: #141414;
+  color: var(--tw-ink);
   text-decoration: underline;
   text-underline-offset: 3px;
 }
@@ -1545,10 +1815,10 @@
   padding: 4px 10px;
   border-radius: 8px;
   border: 1px solid var(--fd-color-line);
-  background: #ffffff;
-  color: #141414;
+  background: var(--tw-surface);
+  color: var(--tw-ink);
   font-size: 0.75rem;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .lesson-popover-meta .meta-ok,
@@ -1559,7 +1829,7 @@
 }
 
 .meta-ok-icon {
-  color: #16a34a;
+  color: #12c48b;
   flex: none;
 }
 
@@ -1567,7 +1837,7 @@
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: #5b4ac7;
+  background: #eba321;
   flex: none;
 }
 
@@ -1581,9 +1851,9 @@
   flex: 1;
   min-height: 44px;
   border-radius: 10px;
-  background: #1c1917;
-  color: #ffffff;
-  border-color: #1c1917;
+  background: var(--tw-primary);
+  color: var(--tw-primary-fg);
+  border-color: var(--tw-primary);
 }
 
 .lesson-popover-secondary {
@@ -1610,8 +1880,8 @@
 
 /* Agenda list polish inside Teacher workspace */
 .teacher-schedule-page .schedule-agenda-panel .date-tile {
-  background: #f2f0eb;
-  color: #161a26;
+  background: var(--tw-surface-3);
+  color: var(--tw-ink);
   border-radius: 10px;
 }
 
@@ -1636,8 +1906,8 @@
   padding: 8px 12px;
   border-radius: 10px;
   border: 1px solid var(--fd-color-line);
-  background: #ffffff;
-  color: #141414;
+  background: var(--tw-surface);
+  color: var(--tw-ink);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1647,12 +1917,12 @@
 
 .teacher-search-item strong {
   font-size: 0.86rem;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .teacher-search-item span {
   font-size: 0.76rem;
-  color: #575755;
+  color: var(--tw-muted);
 }
 
 /* Phase 2 Teacher Workspace Screens (Today, Roster, Assignments, AI Jobs, History) */
@@ -1679,41 +1949,57 @@
   padding: 12px 14px;
   border-radius: 14px;
   border: 1px solid var(--fd-color-line);
-  background: #ffffff;
-  color: #1c1917;
+  background: var(--tw-surface);
+  color: var(--tw-ink);
   text-decoration: none;
-  box-shadow: 0 1px 2px rgb(28 25 23 / 0.04);
+  box-shadow: var(--fd-shadow-panel);
   transition:
     border-color var(--fd-duration-press) var(--fd-ease-out),
     box-shadow var(--fd-duration-press) var(--fd-ease-out);
 }
 
 .teacher-workspace a.teacher-kpi-card:hover {
-  border-color: #cbc6bc;
-  box-shadow: 0 4px 12px rgb(28 25 23 / 0.08);
+  border-color: var(--tw-border-strong);
+  box-shadow: 0 4px 12px rgb(17 19 24 / 0.08);
 }
 
 .teacher-workspace .teacher-kpi-card span {
   font-size: 0.78rem;
-  font-weight: 500;
-  color: #57534e;
+  font-weight: 400;
+  color: var(--tw-muted);
 }
 
 .teacher-workspace .teacher-kpi-card strong {
   font-size: 1.45rem;
   line-height: 1.15;
-  font-weight: 700;
-  color: #1c1917;
+  font-weight: 600;
+  color: var(--tw-ink);
   font-variant-numeric: tabular-nums;
 }
 
 .teacher-workspace .teacher-kpi-card.is-warn {
-  background: #f2f1fc;
-  border-color: #c9c4ee;
+  background: var(--tw-surface);
+  border-color: var(--fd-color-line);
+}
+
+.teacher-workspace .teacher-kpi-card.is-warn span {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.teacher-workspace .teacher-kpi-card.is-warn span::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #eba321;
+  box-shadow: 0 0 0 3px rgb(235 163 33 / 0.18);
+  flex: none;
 }
 
 .teacher-workspace .teacher-kpi-card.is-warn strong {
-  color: #3d3196;
+  color: var(--tw-ink);
 }
 
 .teacher-workspace .teacher-tab-strip {
@@ -1728,22 +2014,23 @@
   padding: 8px 14px;
   border-radius: var(--fd-radius-pill);
   border: 1px solid var(--fd-color-line);
-  background: #f5f4ef;
-  color: #2c3140;
+  background: var(--tw-surface-3);
+  color: var(--tw-ink-3);
   font-size: 0.84rem;
-  font-weight: 500;
+  font-weight: 400;
   cursor: pointer;
 }
 
 .teacher-workspace .teacher-tab-btn:hover {
-  background: #eceae2;
-  color: #141414;
+  background: var(--tw-hover);
+  color: var(--tw-ink);
 }
 
 .teacher-workspace .teacher-tab-btn.is-active {
-  background: #1c1917;
-  border-color: #1c1917;
-  color: #ffffff;
+  background: var(--tw-primary);
+  border-color: var(--tw-primary);
+  color: var(--tw-primary-fg);
+  font-weight: 500;
 }
 
 .teacher-workspace .teacher-filter-bar {
@@ -1824,31 +2111,32 @@
 @media (hover: hover) and (pointer: fine) {
   .teacher-workspace .button.primary:not(:disabled):hover,
   .lesson-popover-primary:hover {
-    background: #2e2926;
-    border-color: #2e2926;
+    background: var(--tw-primary-hover);
+    border-color: var(--tw-primary-hover);
   }
   .teacher-workspace .teacher-brand-card:hover,
   .teacher-workspace .teacher-sidebar-search:hover,
   .teacher-workspace .teacher-sidebar-profile:hover,
   .teacher-workspace .teacher-search-item:hover,
+  .teacher-workspace .shell-header.teacher-topbar .icon-button.teacher-theme-toggle:hover,
   .lesson-popover-inline-btn:hover {
-    border-color: #cfc8bc;
-    background: #faf9f5;
+    border-color: var(--tw-border-strong);
+    background: var(--tw-surface-2);
   }
   .teacher-workspace .nav-dock.teacher-nav a:not([aria-current='page']):hover,
   .teacher-workspace .teacher-side-link:not([aria-current='page']):hover,
   .teacher-workspace .teacher-course-item:not(.is-active):hover,
   .teacher-workspace .teacher-sidebar-toggle:hover,
   .lesson-popover-close:hover {
-    background: #eeece6;
-    color: #1c1917;
+    background: var(--tw-hover);
+    color: var(--tw-ink);
   }
   .teacher-schedule-page .schedule-step-btn:hover,
   .teacher-schedule-page .schedule-today-btn:hover {
-    background: #f2f0eb;
+    background: var(--tw-surface-3);
   }
   .teacher-schedule-page .schedule-block:hover {
-    border-color: #1c1917;
+    border-color: var(--tw-primary);
     transform: translateY(-1px);
   }
 }
@@ -1908,7 +2196,7 @@
     gap: 3px;
     border-radius: var(--fd-radius-pill);
     border: 1px solid var(--fd-color-line);
-    background: #ffffff;
+    background: var(--tw-surface);
     box-shadow: var(--fd-shadow-floating);
   }
 
@@ -1920,17 +2208,17 @@
     padding: 6px 4px;
     border-radius: var(--fd-radius-pill);
     font-size: 0.72rem;
-    color: #3d4352;
+    color: var(--tw-ink-3);
   }
 
   .teacher-workspace .nav-dock.teacher-nav a[aria-current='page'] {
-    background: #1c1917;
-    color: #ffffff;
-    border-color: #1c1917;
+    background: var(--tw-primary);
+    color: var(--tw-primary-fg);
+    border-color: var(--tw-primary);
   }
 
   .teacher-workspace .nav-dock.teacher-nav a[aria-current='page'] svg {
-    color: #ffffff;
+    color: var(--tw-primary-fg);
   }
 
   .teacher-workspace.drawer-open .teacher-drawer-backdrop {
@@ -1948,7 +2236,7 @@
     height: 100dvh;
     z-index: 30;
     padding: 14px 12px 24px;
-    background: #f7f6f3;
+    background: var(--tw-rail-bg);
     border-right: 1px solid var(--fd-color-line);
     overflow-y: auto;
   }
@@ -1986,13 +2274,13 @@
   }
 
   .teacher-workspace.drawer-open .nav-dock.teacher-nav a[aria-current='page'] {
-    background: #ffffff;
-    color: #1c1917;
-    border-color: #dfddd6;
+    background: var(--tw-surface);
+    color: var(--tw-ink);
+    border-color: var(--tw-border-soft);
   }
 
   .teacher-workspace.drawer-open .nav-dock.teacher-nav a[aria-current='page'] svg {
-    color: #1f6a60;
+    color: var(--tw-link);
   }
 
   .teacher-workspace.drawer-open .nav-dock.teacher-nav a span {
@@ -2116,7 +2404,7 @@
     display: none;
   }
   .teacher-workspace .shell-header.teacher-topbar {
-    background: #ffffff;
+    background: var(--tw-surface);
   }
   .teacher-schedule-page .schedule-block {
     border-width: 2px;

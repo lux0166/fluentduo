@@ -13,6 +13,10 @@
   height: 100%;
 }
 
+.aurora-container[data-webgl='fallback'] .aurora-canvas {
+  display: none;
+}
+
 @media (prefers-contrast: more) {
   .aurora-container {
     display: none;

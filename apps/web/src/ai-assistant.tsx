@@ -1,5 +1,5 @@
 import { useEffect, useId, useState } from 'react';
-import { IconAlertTriangle, IconSparkles } from '@tabler/icons-react';
+import { IconAlertTriangle, IconRobot } from '@tabler/icons-react';
 import { ApiError, request, useAction, useLoad } from './api';
 import type { Assignment, Plan, Submission } from './api';
 import { useAiConsent } from './ai-consent';
@@ -267,7 +267,7 @@ function AiModeHeader({
     <div className="ai-panel-header">
       <div>
         <h3>
-          <IconSparkles size={18} aria-hidden="true" /> {title}
+          <IconRobot size={18} aria-hidden="true" /> {title}
         </h3>
         <p className="muted">
           Giáo viên luôn xem xét, chỉnh sửa và quyết định cuối cùng.
