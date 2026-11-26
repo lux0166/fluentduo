@@ -63,9 +63,12 @@ export class BillingService {
       `payments:${actor.id}:${input.enrollment_id ?? ''}` +
       (input.status ? ':' + input.status : '');
     const c = this.pages.read(input.cursor, scope);
+    const admin = isAdmin(actor);
     const rows = (
-      await this.db.query<Payment & { can_confirm: boolean; can_void: boolean }>(
-        `SELECT ($1 AND p.status='pending' AND e.status<>'closed') AS can_confirm, ($1 AND p.status='pending') AS can_void, ${PAYMENT_COLUMNS.split(
+      await this.db.query<
+        Payment & { can_confirm: boolean; can_void: boolean; student_display_name?: string | null }
+      >(
+        `SELECT ($1 AND p.status='pending' AND e.status<>'closed') AS can_confirm, ($1 AND p.status='pending') AS can_void, CASE WHEN $1 THEN s.display_name ELSE NULL END AS student_display_name, ${PAYMENT_COLUMNS.split(
           ',',
         )
           .map((c) =>
@@ -75,9 +78,9 @@ export class BillingService {
           )
           .join(
             ',',
-          )} FROM payment_records p JOIN enrollments e ON e.id=p.enrollment_id WHERE ($1 OR e.student_id=$2) AND ($3::uuid IS NULL OR p.enrollment_id=$3) AND ($4::timestamptz IS NULL OR (p.created_at,p.id)<($4::timestamptz,$5::uuid)) AND ($7::text IS NULL OR p.status=$7) ORDER BY p.created_at DESC,p.id DESC LIMIT $6`,
+          )} FROM payment_records p JOIN enrollments e ON e.id=p.enrollment_id JOIN users s ON s.id=e.student_id WHERE ($1 OR e.student_id=$2) AND ($3::uuid IS NULL OR p.enrollment_id=$3) AND ($4::timestamptz IS NULL OR (p.created_at,p.id)<($4::timestamptz,$5::uuid)) AND ($7::text IS NULL OR p.status=$7) ORDER BY p.created_at DESC,p.id DESC LIMIT $6`,
         [
-          isAdmin(actor),
+          admin,
           actor.id,
           input.enrollment_id ?? null,
           c?.created_at ?? null,
@@ -86,7 +89,10 @@ export class BillingService {
           input.status ?? null,
         ],
       )
-    ).rows;
+    ).rows.map(({ student_display_name, ...row }) => ({
+      ...row,
+      ...(admin && student_display_name && { student_display_name }),
+    }));
     return this.pages.page(rows, input.limit, scope);
   }
   async ledger(

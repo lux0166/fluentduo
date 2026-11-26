@@ -117,11 +117,28 @@ export class LessonQueryService {
           : `l.${column}`,
       )
       .join(',');
+    const admin = isAdmin(actor);
     const rows = (
-      await this.db.query<Lesson & { has_notes: boolean; course_title_snapshot: string }>(
-        `SELECT ${columns}, e.course_title_snapshot, EXISTS(SELECT 1 FROM lesson_notes n WHERE n.lesson_id=l.id) AS has_notes FROM lesson_details l JOIN enrollments e ON e.id=l.enrollment_id WHERE ($1 OR (l.teacher_id=$2 AND $3) OR (l.student_id=$2 AND $4)) AND l.starts_at<$6 AND l.ends_at>$5 AND ($7::text IS NULL OR l.status=$7) AND ($8::timestamptz IS NULL OR (l.created_at,l.id)<($8::timestamptz,$9::uuid)) AND ($10::uuid IS NULL OR l.teacher_id=$10) ORDER BY l.created_at DESC,l.id DESC LIMIT $11`,
+      await this.db.query<
+        Lesson & {
+          has_notes: boolean;
+          course_title_snapshot: string;
+          student_display_name?: string;
+          teacher_display_name?: string;
+        }
+      >(
+        `SELECT ${columns}, e.course_title_snapshot,
+           CASE WHEN $1 THEN s.display_name ELSE NULL END AS student_display_name,
+           CASE WHEN $1 THEN t.display_name ELSE NULL END AS teacher_display_name,
+           EXISTS(SELECT 1 FROM lesson_notes n WHERE n.lesson_id=l.id) AS has_notes
+         FROM lesson_details l
+         JOIN enrollments e ON e.id=l.enrollment_id
+         JOIN users s ON s.id=l.student_id
+         JOIN users t ON t.id=l.teacher_id
+         WHERE ($1 OR (l.teacher_id=$2 AND $3) OR (l.student_id=$2 AND $4)) AND l.starts_at<$6 AND l.ends_at>$5 AND ($7::text IS NULL OR l.status=$7) AND ($8::timestamptz IS NULL OR (l.created_at,l.id)<($8::timestamptz,$9::uuid)) AND ($10::uuid IS NULL OR l.teacher_id=$10)
+         ORDER BY l.created_at DESC,l.id DESC LIMIT $11`,
         [
-          isAdmin(actor),
+          admin,
           actor.id,
           actor.roles.includes('teacher'),
           actor.roles.includes('student'),
@@ -134,7 +151,11 @@ export class LessonQueryService {
           input.limit + 1,
         ],
       )
-    ).rows;
+    ).rows.map(({ student_display_name, teacher_display_name, ...row }) => ({
+      ...row,
+      ...(admin && student_display_name && { student_display_name }),
+      ...(admin && teacher_display_name && { teacher_display_name }),
+    }));
     return this.pages.page(rows, input.limit, scope);
   }
 }

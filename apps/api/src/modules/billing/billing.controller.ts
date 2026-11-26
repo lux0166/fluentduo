@@ -89,6 +89,7 @@ export class BillingController {
       paymentOutput.extend({
         can_confirm: z.boolean().optional(),
         can_void: z.boolean().optional(),
+        student_display_name: z.string().optional(),
       }),
     ),
   )

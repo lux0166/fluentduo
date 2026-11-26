@@ -141,20 +141,29 @@ export class UserService {
       await appendAudit(tx, actor, 'password_reset', 'user', userId, { reason });
     });
   }
+  async detail(actor: Actor, userId: string) {
+    requireRole(actor, 'admin');
+    const user = required(await this.users.find(userId));
+    return {
+      ...user,
+      created_at: new Date(user.created_at).toISOString(),
+    };
+  }
   async list(
     actor: Actor,
     query: {
       role?: Role | undefined;
       status?: 'active' | 'blocked' | undefined;
+      q?: string | undefined;
       cursor?: string | undefined;
       limit: number;
     },
   ) {
     requireRole(actor, 'admin');
-    const scope = `users:${query.role ?? ''}:${query.status ?? ''}`;
+    const scope = `users:${query.role ?? ''}:${query.status ?? ''}:${query.q ?? ''}`;
     const cursor = this.pagination.read(query.cursor, scope);
     const page = this.pagination.page(
-      await this.users.list(query.role, query.status, cursor, query.limit),
+      await this.users.list(query.role, query.status, query.q, cursor, query.limit),
       query.limit,
       scope,
     );

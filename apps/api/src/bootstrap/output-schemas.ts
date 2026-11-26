@@ -94,6 +94,8 @@ export const enrollmentReadOutput = enrollmentOutput
   .extend({
     agreed_price_vnd: money.optional(),
     student_display_name: z.string().optional(),
+    mentor_display_name: z.string().optional(),
+    credits_available: count.optional(),
     can_record_payment: z.boolean().optional(),
   })
   .strict();
@@ -139,6 +141,8 @@ export const lessonOutput = z
     has_notes: z.boolean().optional(),
     has_feedback: z.boolean().optional(),
     course_title_snapshot: z.string().optional(),
+    student_display_name: z.string().optional(),
+    teacher_display_name: z.string().optional(),
   })
   .strict();
 export const lessonWithCreditsOutput = lessonOutput.extend({ credits: creditsOutput }).strict();

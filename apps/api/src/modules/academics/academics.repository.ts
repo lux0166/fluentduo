@@ -97,16 +97,18 @@ export class AcademicsRepository {
     );
   }
   async courses(input: z.infer<typeof courseQuery>) {
-    const scope = `courses:${input.status ?? ''}`;
+    const scope = `courses:${input.status ?? ''}:${input.q ?? ''}`;
     const cursor = this.pages.read(input.cursor, scope);
+    const pattern = input.q ? `%${input.q.replace(/[\\%_]/g, '\\$&')}%` : null;
     const rows = (
       await this.db.query<Course>(
-        `SELECT ${COURSE_COLUMNS.replace('created_at', `to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at`)} FROM courses WHERE ($1::boolean IS NULL OR active=$1) AND ($2::timestamptz IS NULL OR (created_at,id)<($2::timestamptz,$3::uuid)) ORDER BY created_at DESC,id DESC LIMIT $4`,
+        `SELECT ${COURSE_COLUMNS.replace('created_at', `to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at`)} FROM courses WHERE ($1::boolean IS NULL OR active=$1) AND ($2::timestamptz IS NULL OR (created_at,id)<($2::timestamptz,$3::uuid)) AND ($5::text IS NULL OR code ILIKE $5 ESCAPE '\\' OR title ILIKE $5 ESCAPE '\\') ORDER BY created_at DESC,id DESC LIMIT $4`,
         [
           input.status ? input.status === 'active' : null,
           cursor?.created_at ?? null,
           cursor?.id ?? null,
           input.limit + 1,
+          pattern,
         ],
       )
     ).rows;
@@ -174,10 +176,19 @@ export class AcademicsRepository {
       (input.q ? ':' + input.q : '');
     const c = this.pages.read(input.cursor, scope);
     const rows = (
-      await this.db.query<Enrollment & { student_display_name: string }>(
+      await this.db.query<
+        Enrollment & {
+          student_display_name: string;
+          mentor_display_name: string;
+          credits_available: number;
+        }
+      >(
         `SELECT ${ENROLLMENT_COLUMNS.replace('e.created_at', `to_char(e.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at`)},
-           (${ONBOARDING_STATUS_SQL}) AS onboarding_status, u.display_name AS student_display_name
-         FROM enrollments e JOIN users u ON u.id=e.student_id
+           (${ONBOARDING_STATUS_SQL}) AS onboarding_status,
+           u.display_name AS student_display_name,
+           m.display_name AS mentor_display_name,
+           COALESCE((SELECT SUM(ce.available_delta)::int FROM credit_entries ce WHERE ce.enrollment_id=e.id),0) AS credits_available
+         FROM enrollments e JOIN users u ON u.id=e.student_id JOIN users m ON m.id=e.mentor_id
          WHERE ($1 OR (e.student_id=$2 AND $3) OR (e.mentor_id=$2 AND e.student_id<>$2 AND $4))
            AND ($5::uuid IS NULL OR e.student_id=$5) AND ($6::text IS NULL OR e.status=$6)
            AND ($7::timestamptz IS NULL OR (e.created_at,e.id)<($7::timestamptz,$8::uuid))

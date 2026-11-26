@@ -19,8 +19,21 @@ import type {
   studentPatch,
 } from './academics.dto';
 
-function enrollmentRead(actor: Actor, row: Enrollment & { student_display_name?: string }) {
-  const { agreed_price_vnd: price, student_display_name: name, ...educational } = row;
+function enrollmentRead(
+  actor: Actor,
+  row: Enrollment & {
+    student_display_name?: string;
+    mentor_display_name?: string;
+    credits_available?: number;
+  },
+) {
+  const {
+    agreed_price_vnd: price,
+    student_display_name: name,
+    mentor_display_name: mentorName,
+    credits_available: creditsAvailable,
+    ...educational
+  } = row;
   const admin = isAdmin(actor);
   const ownsPayment = actor.roles.includes('student') && actor.id === row.student_id;
   return {
@@ -28,6 +41,8 @@ function enrollmentRead(actor: Actor, row: Enrollment & { student_display_name?:
     ...((admin || ownsPayment) && { agreed_price_vnd: price }),
     ...(admin && { can_record_payment: row.status !== 'closed' }),
     ...(admin && name !== undefined && { student_display_name: name }),
+    ...(admin && mentorName !== undefined && { mentor_display_name: mentorName }),
+    ...(admin && creditsAvailable !== undefined && { credits_available: creditsAvailable }),
   };
 }
 

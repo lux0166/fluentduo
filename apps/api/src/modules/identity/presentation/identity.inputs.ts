@@ -32,5 +32,9 @@ export const resetPasswordInput = z
   .object({ temporary_password: newPassword, version, reason: text(500) })
   .strict();
 export const listUsersInput = pageInput
-  .extend({ role: role.optional(), status: z.enum(['active', 'blocked']).optional() })
+  .extend({
+    role: role.optional(),
+    status: z.enum(['active', 'blocked']).optional(),
+    q: text(120).optional(),
+  })
   .strict();

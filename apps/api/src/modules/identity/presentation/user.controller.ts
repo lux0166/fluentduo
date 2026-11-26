@@ -34,6 +34,11 @@ export class UserController {
   list(@Req() request: AuthRequest, @Query() query: unknown) {
     return this.users.list(actorFrom(request), parse(listUsersInput, query));
   }
+  @Get(':id')
+  @ApiOutput(userOutput)
+  detail(@Req() request: AuthRequest, @Param('id') userId: unknown) {
+    return this.users.detail(actorFrom(request), parse(id, userId));
+  }
   @Post()
   @ApiInput(createUserInput)
   @ApiOutput(userOutput, 201)

@@ -32,6 +32,10 @@ export function safeUser(user: CredentialUser): SafeUser {
     roles: user.roles,
   };
 }
+function escapeLike(value: string): string {
+  return value.replace(/[\\%_]/g, '\\$&');
+}
+
 @Injectable()
 export class UserRepository {
   constructor(@Inject(Database) private readonly db: Database) {}
@@ -100,17 +104,27 @@ export class UserRepository {
   async list(
     role: Role | undefined,
     status: string | undefined,
+    q: string | undefined,
     cursor: { created_at: string; id: string } | null,
     limit: number,
   ): Promise<SafeUser[]> {
+    const pattern = q ? `%${escapeLike(q)}%` : null;
     return (
       await this.db.query<SafeUser>(
         `SELECT ${SAFE_COLUMNS.replace('u.created_at', `to_char(u.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at`)},${ROLES_COLUMN} FROM users u
       WHERE ($1::text IS NULL OR EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role=$1))
       AND ($2::text IS NULL OR u.status=$2)
       AND ($3::timestamptz IS NULL OR (u.created_at,u.id)<($3::timestamptz,$4::uuid))
+      AND ($6::text IS NULL OR u.display_name ILIKE $6 ESCAPE '\\' OR u.email ILIKE $6 ESCAPE '\\')
       ORDER BY u.created_at DESC,u.id DESC LIMIT $5`,
-        [role ?? null, status ?? null, cursor?.created_at ?? null, cursor?.id ?? null, limit + 1],
+        [
+          role ?? null,
+          status ?? null,
+          cursor?.created_at ?? null,
+          cursor?.id ?? null,
+          limit + 1,
+          pattern,
+        ],
       )
     ).rows;
   }

@@ -34,6 +34,7 @@ export interface RefundRequestRow {
   payout_reference: string | null;
   version: number;
   created_at: string;
+  student_display_name?: string;
 }
 
 const iso = (column: string, alias: string) =>
@@ -422,11 +423,13 @@ export class RefundsRepository {
       limit: number;
     },
   ): Promise<RefundRequestRow[]> {
+    const admin = isAdmin(actor);
     return (
       await sql.query<RefundRequestRow>(
-        `SELECT ${REFUND_COLUMNS}
+        `SELECT ${REFUND_COLUMNS}, CASE WHEN $1 THEN s.display_name ELSE NULL END AS student_display_name
          FROM refund_requests r
          JOIN enrollments e ON e.id = r.enrollment_id
+         JOIN users s ON s.id = e.student_id
          WHERE ($1 OR e.student_id = $2)
            AND ($3::uuid IS NULL OR r.enrollment_id = $3)
            AND ($4::text IS NULL OR r.status = $4)
@@ -434,7 +437,7 @@ export class RefundsRepository {
          ORDER BY r.created_at DESC, r.id DESC
          LIMIT $7`,
         [
-          isAdmin(actor),
+          admin,
           actor.id,
           filters.enrollment_id ?? null,
           filters.status ?? null,

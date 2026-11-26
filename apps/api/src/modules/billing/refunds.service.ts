@@ -38,8 +38,10 @@ function toRefundDto(
   row: RefundRequestRow,
   allocations: readonly RefundAllocationRow[],
 ): RefundRequestDto {
+  const { student_display_name, ...rest } = row;
   return {
-    ...row,
+    ...rest,
+    ...(student_display_name ? { student_display_name } : {}),
     allocations: allocations.map((alloc) => ({
       lot_id: alloc.lot_id,
       payment_id: alloc.payment_id,

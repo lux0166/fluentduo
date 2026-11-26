@@ -112,12 +112,14 @@ export class AdmissionsService {
 
   async list(actor: Actor, query: AdmissionQuery) {
     requireRole(actor, 'admin');
-    const scope = `admissions:${query.kind ?? ''}:${query.status ?? ''}`;
+    const scope = `admissions:${query.kind ?? ''}:${query.status ?? ''}:${query.q ?? ''}`;
     const cursor = this.pagination.read(query.cursor, scope);
+    const pattern = query.q ? `%${query.q.replace(/[\\%_]/g, '\\$&')}%` : null;
     const result = await this.db.query<Admission>(
       `SELECT ${columns} FROM admission_requests
       WHERE ($1::text IS NULL OR kind=$1) AND ($2::text IS NULL OR status=$2)
       AND ($3::timestamptz IS NULL OR (created_at,id)<($3::timestamptz,$4::uuid))
+      AND ($6::text IS NULL OR display_name ILIKE $6 ESCAPE '\\' OR email ILIKE $6 ESCAPE '\\')
       ORDER BY created_at DESC,id DESC LIMIT $5`,
       [
         query.kind ?? null,
@@ -125,6 +127,7 @@ export class AdmissionsService {
         cursor?.created_at ?? null,
         cursor?.id ?? null,
         query.limit + 1,
+        pattern,
       ],
     );
     const page = this.pagination.page(result.rows, query.limit, scope);

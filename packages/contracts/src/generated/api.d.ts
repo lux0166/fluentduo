@@ -134,7 +134,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        get: operations["UserController_detail"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1967,6 +1967,7 @@ export interface operations {
                 cursor?: string;
                 role?: "admin" | "teacher" | "student";
                 status?: "active" | "blocked";
+                q?: string;
             };
             header?: never;
             path?: never;
@@ -2032,6 +2033,48 @@ export interface operations {
         };
         responses: {
             201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: email */
+                        email: string;
+                        display_name: string;
+                        /** @enum {string} */
+                        status: "active" | "blocked";
+                        must_change_password: boolean;
+                        version: number;
+                        /** Format: date-time */
+                        created_at: string;
+                        roles: ("admin" | "teacher" | "student")[];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    UserController_detail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2160,6 +2203,7 @@ export interface operations {
                 limit?: number;
                 cursor?: string;
                 status?: "active" | "inactive";
+                q?: string;
             };
             header?: never;
             path?: never;
@@ -2359,6 +2403,8 @@ export interface operations {
                             /** Format: date-time */
                             created_at: string;
                             student_display_name?: string;
+                            mentor_display_name?: string;
+                            credits_available?: number;
                             can_record_payment?: boolean;
                         }[];
                         next_cursor: string | null;
@@ -2481,6 +2527,8 @@ export interface operations {
                         /** Format: date-time */
                         created_at: string;
                         student_display_name?: string;
+                        mentor_display_name?: string;
+                        credits_available?: number;
                         can_record_payment?: boolean;
                     };
                 };
@@ -2735,6 +2783,7 @@ export interface operations {
                             created_at: string;
                             can_confirm?: boolean;
                             can_void?: boolean;
+                            student_display_name?: string;
                         }[];
                         next_cursor: string | null;
                     };
@@ -3723,6 +3772,7 @@ export interface operations {
                             version: number;
                             /** Format: date-time */
                             created_at: string;
+                            student_display_name?: string;
                             allocations: {
                                 /** Format: uuid */
                                 lot_id: string;
@@ -3799,6 +3849,7 @@ export interface operations {
                         version: number;
                         /** Format: date-time */
                         created_at: string;
+                        student_display_name?: string;
                         allocations: {
                             /** Format: uuid */
                             lot_id: string;
@@ -3878,6 +3929,7 @@ export interface operations {
                         version: number;
                         /** Format: date-time */
                         created_at: string;
+                        student_display_name?: string;
                         allocations: {
                             /** Format: uuid */
                             lot_id: string;
@@ -3957,6 +4009,7 @@ export interface operations {
                         version: number;
                         /** Format: date-time */
                         created_at: string;
+                        student_display_name?: string;
                         allocations: {
                             /** Format: uuid */
                             lot_id: string;
@@ -4035,6 +4088,7 @@ export interface operations {
                         version: number;
                         /** Format: date-time */
                         created_at: string;
+                        student_display_name?: string;
                         allocations: {
                             /** Format: uuid */
                             lot_id: string;
@@ -4114,6 +4168,7 @@ export interface operations {
                         version: number;
                         /** Format: date-time */
                         created_at: string;
+                        student_display_name?: string;
                         allocations: {
                             /** Format: uuid */
                             lot_id: string;
@@ -4194,6 +4249,7 @@ export interface operations {
                         version: number;
                         /** Format: date-time */
                         created_at: string;
+                        student_display_name?: string;
                         allocations: {
                             /** Format: uuid */
                             lot_id: string;
@@ -4637,6 +4693,8 @@ export interface operations {
                             has_notes?: boolean;
                             has_feedback?: boolean;
                             course_title_snapshot?: string;
+                            student_display_name?: string;
+                            teacher_display_name?: string;
                         }[];
                         next_cursor: string | null;
                     };
@@ -4721,6 +4779,8 @@ export interface operations {
                         has_notes?: boolean;
                         has_feedback?: boolean;
                         course_title_snapshot?: string;
+                        student_display_name?: string;
+                        teacher_display_name?: string;
                         credits: {
                             available: number;
                             reserved: number;
@@ -4796,6 +4856,8 @@ export interface operations {
                         has_notes?: boolean;
                         has_feedback?: boolean;
                         course_title_snapshot?: string;
+                        student_display_name?: string;
+                        teacher_display_name?: string;
                         actions: {
                             /** @enum {string|null} */
                             cancellation: "release" | "consume" | null;
@@ -4892,6 +4954,8 @@ export interface operations {
                         has_notes?: boolean;
                         has_feedback?: boolean;
                         course_title_snapshot?: string;
+                        student_display_name?: string;
+                        teacher_display_name?: string;
                         credits: {
                             available: number;
                             reserved: number;
@@ -4977,6 +5041,8 @@ export interface operations {
                         has_notes?: boolean;
                         has_feedback?: boolean;
                         course_title_snapshot?: string;
+                        student_display_name?: string;
+                        teacher_display_name?: string;
                         credits: {
                             available: number;
                             reserved: number;
@@ -5060,6 +5126,8 @@ export interface operations {
                         has_notes?: boolean;
                         has_feedback?: boolean;
                         course_title_snapshot?: string;
+                        student_display_name?: string;
+                        teacher_display_name?: string;
                     };
                 };
             };
@@ -5142,6 +5210,8 @@ export interface operations {
                         has_notes?: boolean;
                         has_feedback?: boolean;
                         course_title_snapshot?: string;
+                        student_display_name?: string;
+                        teacher_display_name?: string;
                         credits: {
                             available: number;
                             reserved: number;
@@ -5320,6 +5390,8 @@ export interface operations {
                             has_notes?: boolean;
                             has_feedback?: boolean;
                             course_title_snapshot?: string;
+                            student_display_name?: string;
+                            teacher_display_name?: string;
                         }[];
                         credits: {
                             available: number;
@@ -9796,6 +9868,8 @@ export interface operations {
                                 /** Format: date-time */
                                 created_at: string;
                             } | null;
+                            student_display_name?: string;
+                            course_title_snapshot?: string;
                         }[];
                         next_cursor: string | null;
                         ai_enabled: boolean;
@@ -10126,6 +10200,8 @@ export interface operations {
                             /** Format: date-time */
                             created_at: string;
                         } | null;
+                        student_display_name?: string;
+                        course_title_snapshot?: string;
                     };
                 };
             };
@@ -10382,6 +10458,8 @@ export interface operations {
                             /** Format: date-time */
                             created_at: string;
                         } | null;
+                        student_display_name?: string;
+                        course_title_snapshot?: string;
                     };
                 };
             };
@@ -10659,6 +10737,8 @@ export interface operations {
                             /** Format: date-time */
                             created_at: string;
                         } | null;
+                        student_display_name?: string;
+                        course_title_snapshot?: string;
                     };
                 };
             };
@@ -10990,6 +11070,8 @@ export interface operations {
                                 /** Format: date-time */
                                 created_at: string;
                             } | null;
+                            student_display_name?: string;
+                            course_title_snapshot?: string;
                         };
                         decision: {
                             /** Format: uuid */
@@ -14557,6 +14639,7 @@ export interface operations {
                 cursor?: string;
                 kind?: "student" | "tutor";
                 status?: "pending" | "needs_information" | "accepted" | "rejected";
+                q?: string;
             };
             header?: never;
             path?: never;
