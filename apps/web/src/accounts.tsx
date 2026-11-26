@@ -1,30 +1,30 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { IconPlus, IconSearch, IconX } from '@tabler/icons-react';
+import { IconCheck, IconPlus, IconSearch, IconX } from '@tabler/icons-react';
 import { listPath, request, useLoad } from './api';
 import type { Output } from './api';
 import { accountStates, readAccount } from './accounts-data';
 import type { Account, AccountsProps } from './accounts-data';
 import { roles } from './copy';
 import { useCursorHistory } from './cursor-history';
-import { AccountSummary } from './account-summary';
+import { fullDay, timeLabel } from './dates';
 import { AccountEdit } from './account-edit';
 import { AccountReset } from './account-reset';
 import { AccountCreate } from './account-create';
-import {
-  Empty,
-  Heading,
-  keepFocusedControlVisible,
-  LoadState,
-  Modal,
-  Notice,
-  useFormFocusVisibility,
-} from './ui';
+import { Empty, Heading, keepFocusedControlVisible, LoadState, useFormFocusVisibility } from './ui';
+import { AdminSelect } from '@/admin/admin-select';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from '@/components/ui/sheet';
 import './accounts.css';
 
 function AccountDetails({
@@ -39,10 +39,11 @@ function AccountDetails({
   const [latest, setLatest] = useState<Account>();
   const [operation, setOperation] = useState<'name' | 'status' | 'reset'>();
   const [message, setMessage] = useState('');
-  const returnId = useRef(''),
-    title = useRef<HTMLHeadingElement>(null),
-    returnFocus = useRef(false);
+  const returnId = useRef('');
+  const title = useRef<HTMLHeadingElement>(null);
+  const returnFocus = useRef(false);
   const row = latest ?? (result.state === 'ready' ? result.data : undefined);
+
   useEffect(() => {
     if (returnFocus.current && result.state !== 'loading') {
       title.current?.focus();
@@ -50,27 +51,30 @@ function AccountDetails({
       returnFocus.current = false;
     }
   }, [result.state]);
-  function current(row: Account) {
-    setLatest(row);
+
+  function current(nextRow: Account) {
+    setLatest(nextRow);
     changed();
-    if (row.id === actor.id && row.status === 'active') ownUpdated(row);
+    if (nextRow.id === actor.id && nextRow.status === 'active') ownUpdated(nextRow);
   }
-  function finished(row: Account) {
-    if (row.id === actor.id && row.status === 'blocked') {
+
+  function finished(nextRow: Account) {
+    if (nextRow.id === actor.id && nextRow.status === 'blocked') {
       revoked('blocked');
       return;
     }
-    current(row);
+    current(nextRow);
     setOperation(undefined);
     setMessage(
       operation === 'name'
         ? 'Đã cập nhật tên hiển thị.'
-        : row.status === 'blocked'
+        : nextRow.status === 'blocked'
           ? 'Đã khóa tài khoản. Các phiên đăng nhập cũ đã kết thúc.'
           : 'Đã mở khóa tài khoản. Người dùng có thể đăng nhập lại bằng mật khẩu hiện có.',
     );
   }
-  if (row && operation === 'reset')
+
+  if (row && operation === 'reset') {
     return (
       <AccountReset
         row={row}
@@ -91,7 +95,9 @@ function AccountDetails({
         }}
       />
     );
-  if (row && (operation === 'name' || operation === 'status'))
+  }
+
+  if (row && (operation === 'name' || operation === 'status')) {
     return (
       <AccountEdit
         row={row}
@@ -102,80 +108,161 @@ function AccountDetails({
         current={current}
       />
     );
+  }
+
   return (
-    <Modal
-      title="Thông tin tài khoản"
-      close={close}
-      {...(returnId.current && { initialFocusId: returnId.current })}
-    >
-      {message && <Notice>{message}</Notice>}
-      <h3 ref={title} tabIndex={-1} id="account-details-title">
-        {row?.display_name ?? 'Chi tiết đăng nhập'}
-      </h3>
-      {!row ? (
-        <LoadState
-          {...(result.state === 'error' && {
-            message: result.message,
-            retry: () => {
-              returnFocus.current = true;
-              reload();
-            },
-          })}
-        />
-      ) : (
-        <>
-          <AccountSummary row={row} />
-          {actor.id === row.id && <p className="muted">Đây là tài khoản bạn đang dùng.</p>}
-          <p className="muted">
-            Vai trò được gán khi tạo tài khoản. Hiện chưa thể thay đổi vai trò tại đây.
-          </p>
-          <div className="form-actions">
-            {(['name', 'status', 'reset'] as const).map((action) => (
-              <button
-                key={action}
-                id={'account-' + action + '-trigger'}
-                className="button secondary"
-                onClick={() => {
-                  setMessage('');
-                  returnId.current = 'account-' + action + '-trigger';
-                  setOperation(action);
-                }}
-              >
-                {action === 'name'
-                  ? 'Sửa tên hiển thị'
-                  : action === 'reset'
-                    ? 'Đặt lại mật khẩu'
-                    : row.status === 'active'
-                      ? 'Khóa tài khoản'
-                      : 'Mở khóa tài khoản'}
-              </button>
-            ))}
+    <Sheet open onOpenChange={(open) => !open && close()}>
+      <SheetContent
+        side="right"
+        className="w-full gap-5 overflow-y-auto p-6 sm:max-w-lg"
+        onOpenAutoFocus={(event) => {
+          if (!returnId.current) return;
+          const target = document.getElementById(returnId.current);
+          if (target) {
+            event.preventDefault();
+            target.focus();
+            keepFocusedControlVisible(target);
+            returnId.current = '';
+          }
+        }}
+      >
+        <SheetHeader className="p-0 pr-8">
+          <SheetTitle className="text-lg font-semibold">Thông tin tài khoản</SheetTitle>
+          <SheetDescription className="text-sm text-muted-foreground">
+            {row?.email ?? 'Chi tiết tài khoản'}
+          </SheetDescription>
+        </SheetHeader>
+
+        {message && (
+          <div
+            role="status"
+            className="flex items-start gap-2.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-sm text-emerald-900 dark:border-emerald-500/25 dark:bg-emerald-500/10 dark:text-emerald-200"
+          >
+            <IconCheck className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+            <span>{message}</span>
           </div>
-        </>
-      )}
-    </Modal>
+        )}
+
+        <h3
+          ref={title}
+          tabIndex={-1}
+          id="account-details-title"
+          className="text-base font-semibold text-foreground outline-none"
+        >
+          {row?.display_name ?? 'Chi tiết đăng nhập'}
+        </h3>
+
+        {!row ? (
+          <LoadState
+            {...(result.state === 'error' && {
+              message: result.message,
+              retry: () => {
+                returnFocus.current = true;
+                reload();
+              },
+            })}
+          />
+        ) : (
+          <div className="flex flex-col gap-5">
+            <dl className="divide-y divide-border rounded-lg border border-border text-sm">
+              <div className="grid gap-1 px-3.5 py-2.5 sm:grid-cols-[120px_minmax(0,1fr)] sm:items-center sm:gap-3">
+                <dt className="text-xs font-medium text-muted-foreground">Họ và tên</dt>
+                <dd className="min-w-0 break-words text-foreground">{row.display_name}</dd>
+              </div>
+              <div className="grid gap-1 px-3.5 py-2.5 sm:grid-cols-[120px_minmax(0,1fr)] sm:items-center sm:gap-3">
+                <dt className="text-xs font-medium text-muted-foreground">Email</dt>
+                <dd className="min-w-0 break-all text-foreground">{row.email}</dd>
+              </div>
+              <div className="grid gap-1 px-3.5 py-2.5 sm:grid-cols-[120px_minmax(0,1fr)] sm:items-center sm:gap-3">
+                <dt className="text-xs font-medium text-muted-foreground">Vai trò</dt>
+                <dd className="flex flex-wrap gap-1.5">
+                  {row.roles.map((r) => (
+                    <Badge key={r} variant="outline">
+                      {roles[r]}
+                    </Badge>
+                  ))}
+                </dd>
+              </div>
+              <div className="grid gap-1 px-3.5 py-2.5 sm:grid-cols-[120px_minmax(0,1fr)] sm:items-center sm:gap-3">
+                <dt className="text-xs font-medium text-muted-foreground">Trạng thái</dt>
+                <dd>
+                  <Badge variant={row.status === 'active' ? 'success' : 'secondary'}>
+                    {accountStates[row.status]}
+                  </Badge>
+                </dd>
+              </div>
+              <div className="grid gap-1 px-3.5 py-2.5 sm:grid-cols-[120px_minmax(0,1fr)] sm:items-center sm:gap-3">
+                <dt className="text-xs font-medium text-muted-foreground">Mật khẩu</dt>
+                <dd className="text-foreground">
+                  {row.must_change_password
+                    ? 'Cần đổi mật khẩu khi đăng nhập'
+                    : 'Không yêu cầu đổi mật khẩu'}
+                </dd>
+              </div>
+              <div className="grid gap-1 px-3.5 py-2.5 sm:grid-cols-[120px_minmax(0,1fr)] sm:items-center sm:gap-3">
+                <dt className="text-xs font-medium text-muted-foreground">Ngày tạo</dt>
+                <dd className="text-foreground tabular-nums">
+                  {fullDay(row.created_at)} · {timeLabel(row.created_at)} (giờ Việt Nam)
+                </dd>
+              </div>
+            </dl>
+
+            <div className="flex flex-col gap-1 text-xs text-muted-foreground">
+              {actor.id === row.id && <p>Đây là tài khoản bạn đang dùng.</p>}
+              <p>Vai trò được gán khi tạo tài khoản.</p>
+            </div>
+
+            <div className="flex flex-wrap gap-2 pt-1">
+              {(['name', 'status', 'reset'] as const).map((action) => (
+                <Button
+                  key={action}
+                  id={'account-' + action + '-trigger'}
+                  type="button"
+                  variant={action === 'status' && row.status === 'active' ? 'outline' : 'outline'}
+                  size="sm"
+                  onClick={() => {
+                    setMessage('');
+                    returnId.current = 'account-' + action + '-trigger';
+                    setOperation(action);
+                  }}
+                >
+                  {action === 'name'
+                    ? 'Sửa tên hiển thị'
+                    : action === 'reset'
+                      ? 'Đặt lại mật khẩu'
+                      : row.status === 'active'
+                        ? 'Khóa tài khoản'
+                        : 'Mở khóa tài khoản'}
+                </Button>
+              ))}
+            </div>
+          </div>
+        )}
+      </SheetContent>
+    </Sheet>
   );
 }
 
 export function Accounts(props: AccountsProps) {
   const [params, setParams] = useSearchParams();
-  const role = params.get('vai-tro') ?? '',
-    status = params.get('trang-thai') ?? '',
-    query = params.get('q') ?? '',
-    cursor = params.get('sau') ?? '',
-    selected = params.get('tai-khoan') ?? '';
+  const role = params.get('vai-tro') ?? '';
+  const status = params.get('trang-thai') ?? '';
+  const query = params.get('q') ?? '';
+  const cursor = params.get('sau') ?? '';
+  const selected = params.get('tai-khoan') ?? '';
   const [values, setValues] = useState({ role, status, q: query });
   const { previous, pushCursor, popCursor, clearHistory } = useCursorHistory(
     `accounts:${role}:${status}:${query}`,
     cursor,
   );
-  const [creating, setCreating] = useState(false),
-    [message, setMessage] = useState('');
+  const [creating, setCreating] = useState(false);
+  const [message, setMessage] = useState('');
   const focus = useRef('');
   const visibility = useFormFocusVisibility();
   const valid =
     (!role || ['student', 'teacher', 'admin'].includes(role)) &&
     (!status || ['active', 'blocked'].includes(status));
+
   const { result, reload } = useLoad(`accounts:${role}:${status}:${query}:${cursor}`, (signal) =>
     valid
       ? request<Output<'/api/v1/users'>>(
@@ -189,9 +276,11 @@ export function Accounts(props: AccountsProps) {
         )
       : Promise.resolve(null),
   );
+
   useEffect(() => {
     setValues({ role, status, q: query });
   }, [role, status, query]);
+
   useEffect(() => {
     if (!selected && result.state !== 'loading' && focus.current) {
       const target =
@@ -201,17 +290,20 @@ export function Accounts(props: AccountsProps) {
       focus.current = '';
     }
   }, [selected, result.state]);
+
   function choose(id: string) {
     const next = new URLSearchParams(params);
     next.set('tai-khoan', id);
     setParams(next);
   }
+
   function close() {
     focus.current = 'account-row-' + selected;
     const next = new URLSearchParams(params);
     next.delete('tai-khoan');
     setParams(next);
   }
+
   function first() {
     const next = new URLSearchParams(params);
     next.delete('sau');
@@ -221,42 +313,63 @@ export function Accounts(props: AccountsProps) {
     if (!cursor) reload();
     else setParams(next);
   }
+
   const hasFilters = Boolean(role || status || query);
+
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex min-w-0 flex-col gap-5">
       <Heading
         title="Tài khoản"
-        description="Quản lý thông tin đăng nhập, vai trò đã cấp và trạng thái tài khoản."
+        description="Quản lý đăng nhập, vai trò và trạng thái."
         aside={
           <Button
             type="button"
             size="sm"
-            className="gap-1.5"
             onClick={() => {
               setMessage('');
               setCreating(true);
             }}
           >
-            <IconPlus className="size-4" data-icon="inline-start" />
+            <IconPlus data-icon="inline-start" />
             <span>Tạo tài khoản</span>
           </Button>
         }
       />
-      {message && <Notice>{message}</Notice>}
+
+      {message && (
+        <div
+          role="status"
+          className="flex items-start gap-2.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-sm text-emerald-900 dark:border-emerald-500/25 dark:bg-emerald-500/10 dark:text-emerald-200"
+        >
+          <IconCheck className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+          <span>{message}</span>
+        </div>
+      )}
+
       <Card
         aria-labelledby="accounts-list-title"
-        className="gap-4 py-4 shadow-none"
+        className="gap-0 overflow-hidden py-0 shadow-none"
         {...visibility}
       >
-        <CardHeader className="px-4 pb-0">
-          <CardTitle id="accounts-list-title" tabIndex={-1} className="text-base font-semibold">
-            Danh sách tài khoản
-          </CardTitle>
-        </CardHeader>
+        <CardHeader className="flex flex-col gap-3 border-b px-4 py-4">
+          <div className="flex items-center justify-between gap-2">
+            <h2
+              id="accounts-list-title"
+              tabIndex={-1}
+              data-slot="card-title"
+              className="text-base leading-none font-semibold text-foreground outline-none"
+            >
+              Danh sách tài khoản
+            </h2>
+            {result.state === 'ready' && result.data && (
+              <span className="text-xs text-muted-foreground tabular-nums">
+                {result.data.items.length} tài khoản
+              </span>
+            )}
+          </div>
 
-        <CardContent className="flex flex-col gap-4 px-4">
           <form
-            className="grid gap-3 rounded-lg border border-border bg-background/50 p-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1fr)_auto]"
+            className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1fr)_auto]"
             onSubmit={(event) => {
               event.preventDefault();
               const trimmedQuery = values.q.trim();
@@ -278,7 +391,7 @@ export function Accounts(props: AccountsProps) {
               }
             }}
           >
-            <div className="flex flex-col gap-1">
+            <div className="flex min-w-0 flex-col gap-1">
               <Label htmlFor="accounts-search" className="text-xs text-muted-foreground">
                 Tìm kiếm
               </Label>
@@ -295,15 +408,14 @@ export function Accounts(props: AccountsProps) {
               </div>
             </div>
 
-            <div className="flex flex-col gap-1">
+            <div className="flex min-w-0 flex-col gap-1">
               <Label htmlFor="accounts-role" className="text-xs text-muted-foreground">
                 Vai trò
               </Label>
-              <select
+              <AdminSelect
                 id="accounts-role"
                 value={values.role}
                 onChange={(event) => setValues({ ...values, role: event.target.value })}
-                className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
               >
                 <option value="">Tất cả vai trò</option>
                 {Object.entries(roles).map(([value, label]) => (
@@ -311,18 +423,17 @@ export function Accounts(props: AccountsProps) {
                     {label}
                   </option>
                 ))}
-              </select>
+              </AdminSelect>
             </div>
 
-            <div className="flex flex-col gap-1">
+            <div className="flex min-w-0 flex-col gap-1">
               <Label htmlFor="accounts-status" className="text-xs text-muted-foreground">
                 Trạng thái tài khoản
               </Label>
-              <select
+              <AdminSelect
                 id="accounts-status"
                 value={values.status}
                 onChange={(event) => setValues({ ...values, status: event.target.value })}
-                className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
               >
                 <option value="">Tất cả trạng thái</option>
                 {Object.entries(accountStates).map(([value, label]) => (
@@ -330,7 +441,7 @@ export function Accounts(props: AccountsProps) {
                     {label}
                   </option>
                 ))}
-              </select>
+              </AdminSelect>
             </div>
 
             <div className="flex items-end gap-2">
@@ -338,7 +449,7 @@ export function Accounts(props: AccountsProps) {
                 Lọc tài khoản
               </Button>
               {hasFilters && (
-                <Button asChild type="button" variant="ghost" size="sm" className="h-9 px-2">
+                <Button asChild variant="ghost" size="sm" className="h-9 px-2">
                   <Link to="/admin/tai-khoan" aria-label="Xóa bộ lọc">
                     <IconX className="size-4" />
                   </Link>
@@ -346,19 +457,23 @@ export function Accounts(props: AccountsProps) {
               )}
             </div>
           </form>
+        </CardHeader>
 
+        <CardContent className="p-0">
           {!valid ? (
-            <Empty
-              action={
-                <Link className="button secondary" to="/admin/tai-khoan">
-                  Xóa bộ lọc
-                </Link>
-              }
-            >
-              Bộ lọc trong đường dẫn không hợp lệ. Chọn lại vai trò và trạng thái.
-            </Empty>
+            <div className="p-6">
+              <Empty
+                action={
+                  <Button asChild variant="outline" size="sm">
+                    <Link to="/admin/tai-khoan">Xóa bộ lọc</Link>
+                  </Button>
+                }
+              >
+                Bộ lọc trong đường dẫn không hợp lệ. Chọn lại vai trò và trạng thái.
+              </Empty>
+            </div>
           ) : result.state !== 'ready' ? (
-            <>
+            <div className="flex flex-col items-start gap-3 p-6">
               <LoadState
                 {...(result.state === 'error' && {
                   message: result.message,
@@ -373,14 +488,14 @@ export function Accounts(props: AccountsProps) {
                   Về trang đầu
                 </Button>
               )}
-            </>
+            </div>
           ) : (
             result.data && (
               <>
                 {result.data.items.length ? (
-                  <div className="overflow-hidden rounded-lg border border-border">
-                    <div className="hidden md:grid md:grid-cols-[minmax(0,1.8fr)_minmax(0,1fr)_auto_auto] md:items-center md:gap-4 border-b border-border bg-muted/50 px-4 py-2.5 text-xs font-medium text-muted-foreground">
-                      <span>Tài khoản</span>
+                  <div>
+                    <div className="hidden border-b border-border bg-muted/40 px-4 py-2.5 text-xs font-medium text-muted-foreground md:grid md:grid-cols-[minmax(0,1.8fr)_minmax(0,1.1fr)_auto_auto] md:items-center md:gap-4">
+                      <span>Tài khoản &amp; Email</span>
                       <span>Vai trò</span>
                       <span>Trạng thái</span>
                       <span className="text-right">Thao tác</span>
@@ -390,28 +505,33 @@ export function Accounts(props: AccountsProps) {
                         <li key={row.id}>
                           <article
                             aria-label={'Tài khoản ' + row.email}
-                            className="grid items-center gap-3 px-4 py-3 md:grid-cols-[minmax(0,1.8fr)_minmax(0,1fr)_auto_auto] md:gap-4"
+                            className="account-item grid! grid-cols-1! items-center! gap-3! border-t-0! px-4! py-3.5! md:grid-cols-[minmax(0,1.8fr)_minmax(0,1.1fr)_auto_auto]! md:gap-4!"
                           >
                             <div className="min-w-0">
-                              <h3 className="truncate text-sm font-medium text-foreground">
+                              <div className="truncate text-sm font-medium text-foreground">
                                 {row.display_name}
-                              </h3>
+                              </div>
                               <p className="truncate text-xs text-muted-foreground">{row.email}</p>
                             </div>
-                            <p className="text-xs text-muted-foreground">
-                              {row.roles.map((r) => roles[r]).join(', ')}
-                            </p>
-                            <div>
+                            <div className="flex min-w-0 flex-wrap gap-1.5">
+                              {row.roles.map((r) => (
+                                <Badge key={r} variant="outline">
+                                  {roles[r]}
+                                </Badge>
+                              ))}
+                            </div>
+                            <div className="min-w-0">
                               <Badge variant={row.status === 'active' ? 'success' : 'secondary'}>
                                 {accountStates[row.status]}
                               </Badge>
                             </div>
-                            <div className="flex justify-end">
+                            <div className="flex justify-start md:justify-end">
                               <Button
                                 id={'account-row-' + row.id}
                                 type="button"
                                 variant="outline"
                                 size="sm"
+                                className="text-link"
                                 onClick={() => choose(row.id)}
                               >
                                 Xem tài khoản
@@ -423,12 +543,13 @@ export function Accounts(props: AccountsProps) {
                     </ul>
                   </div>
                 ) : (
-                  <Empty>
-                    Không có tài khoản theo bộ lọc đã chọn. Hãy chọn vai trò hoặc trạng thái khác.
-                  </Empty>
+                  <div className="p-6">
+                    <Empty>Không có tài khoản phù hợp bộ lọc.</Empty>
+                  </div>
                 )}
+
                 {(cursor || previous.length > 0 || result.data.next_cursor) && (
-                  <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-4 py-3">
                     <p className="text-xs text-muted-foreground tabular-nums">
                       {result.data.items.length} tài khoản trên trang này.
                     </p>
@@ -444,8 +565,8 @@ export function Accounts(props: AccountsProps) {
                           variant="outline"
                           size="sm"
                           onClick={() => {
-                            const next = new URLSearchParams(params),
-                              before = popCursor();
+                            const next = new URLSearchParams(params);
+                            const before = popCursor();
                             if (before) next.set('sau', before);
                             else next.delete('sau');
                             focus.current = 'accounts-list-title';
@@ -480,6 +601,7 @@ export function Accounts(props: AccountsProps) {
           )}
         </CardContent>
       </Card>
+
       {creating && (
         <AccountCreate
           close={() => setCreating(false)}
@@ -496,6 +618,7 @@ export function Accounts(props: AccountsProps) {
           }}
         />
       )}
+
       {selected && !creating && (
         <AccountDetails key={selected} {...props} id={selected} close={close} changed={reload} />
       )}
