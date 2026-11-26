@@ -231,6 +231,9 @@ export function resolveAdminBreadcrumb(pathname: string, search = ''): AdminBrea
   if (normalized === '/admin/thong-bao' || normalized === '/thong-bao') {
     return { groupLabel: 'Tài khoản', pageLabel: 'Thông báo', groupHref: '/admin' };
   }
+  if (normalized === '/admin/thong-tin') {
+    return { groupLabel: 'Tài khoản', pageLabel: 'Thông tin tài khoản', groupHref: '/admin' };
+  }
   if (normalized === '/ho-so-nhan-vien') {
     return { groupLabel: 'Tài khoản', pageLabel: 'Hồ sơ nhân sự', groupHref: '/admin' };
   }
