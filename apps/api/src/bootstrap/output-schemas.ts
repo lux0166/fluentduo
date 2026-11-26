@@ -11,12 +11,14 @@ import {
   rubricMetadataOutput,
 } from '../modules/learning/presentation/rubric.contract';
 import { id, instant, version } from './input';
+import { ADMIN_PERMISSIONS } from '../shared/authorization/permissions';
 import { VALIDATION_CODES } from '../shared/errors/app-error';
 
 const score = z.number().min(0).max(100);
 const count = z.number().int().nonnegative();
 const money = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 const role = z.enum(['admin', 'teacher', 'student']);
+const adminPermission = z.enum(ADMIN_PERMISSIONS);
 const skill = z.enum(SKILLS);
 const onboardingPolicy = z.enum(ONBOARDING_POLICIES);
 const onboardingStatus = z.enum(ONBOARDING_STATUSES);
@@ -24,6 +26,14 @@ const lessonKind = z.enum(LESSON_KINDS);
 const errorCategory = z.enum(ERROR_CATEGORIES);
 export const pageOf = <T extends z.ZodType>(item: T) =>
   z.object({ items: z.array(item), next_cursor: z.string().nullable() }).strict();
+
+export const userAdminRoleOutput = z
+  .object({
+    id,
+    slug: z.string(),
+    name: z.string(),
+  })
+  .strict();
 
 export const userOutput = z
   .object({
@@ -35,6 +45,8 @@ export const userOutput = z
     version,
     created_at: instant,
     roles: z.array(role).min(1).max(3),
+    permissions: z.array(adminPermission),
+    admin_roles: z.array(userAdminRoleOutput),
   })
   .strict();
 export const csrfOutput = z.object({ csrf_token: z.string().regex(/^[a-f0-9]{64}$/) }).strict();

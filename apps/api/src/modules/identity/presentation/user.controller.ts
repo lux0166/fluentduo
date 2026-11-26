@@ -7,6 +7,7 @@ import {
   Param,
   Patch,
   Post,
+  Put,
   Query,
   Req,
 } from '@nestjs/common';
@@ -21,6 +22,7 @@ import {
   listUsersInput,
   patchUserInput,
   resetPasswordInput,
+  updateUserRolesInput,
 } from './identity.inputs';
 
 @ApiTags('users')
@@ -50,6 +52,16 @@ export class UserController {
   @ApiOutput(userOutput)
   patch(@Req() request: AuthRequest, @Param('id') userId: unknown, @Body() body: unknown) {
     return this.users.patch(actorFrom(request), parse(id, userId), parse(patchUserInput, body));
+  }
+  @Put(':id/roles')
+  @ApiInput(updateUserRolesInput)
+  @ApiOutput(userOutput)
+  updateRoles(@Req() request: AuthRequest, @Param('id') userId: unknown, @Body() body: unknown) {
+    return this.users.updateRoles(
+      actorFrom(request),
+      parse(id, userId),
+      parse(updateUserRolesInput, body),
+    );
   }
   @Post(':id/password-resets')
   @HttpCode(204)

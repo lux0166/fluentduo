@@ -10,6 +10,7 @@ import { Idempotency } from '../../apps/api/src/shared/idempotency/idempotency';
 import { Clock } from '../../apps/api/src/shared/clock/clock';
 import { AppError } from '../../apps/api/src/shared/errors/app-error';
 import type { Actor, Role } from '../../apps/api/src/shared/authorization/actor';
+import { ADMIN_PERMISSIONS } from '../../apps/api/src/shared/authorization/permissions';
 import { PlansService } from '../../apps/api/src/modules/learning/application/plans.service';
 import { PlansRepository } from '../../apps/api/src/modules/learning/infrastructure/plans.repository';
 import { StageProgressRepository } from '../../apps/api/src/modules/learning/infrastructure/stage-progress.repository';
@@ -86,6 +87,7 @@ async function createActor(role: Role): Promise<Actor> {
     id,
     email,
     roles: [role],
+    permissions: role === 'admin' ? [...ADMIN_PERMISSIONS] : [],
     display_name: `Learning fixture ${role}`,
     must_change_password: false,
     session_id: randomUUID(),

@@ -20,6 +20,7 @@ import type { FetchLike } from '../../apps/api/src/modules/ai/infrastructure/ai-
 import { AiSettingsRepository } from '../../apps/api/src/modules/ai/infrastructure/ai-settings.repository';
 import type { AiRuntimeSettingsRow } from '../../apps/api/src/modules/ai/infrastructure/ai-settings.repository';
 import type { Actor } from '../../apps/api/src/shared/authorization/actor';
+import { ADMIN_PERMISSIONS } from '../../apps/api/src/shared/authorization/permissions';
 import { MemoryThrottleStore } from '../../apps/api/src/shared/authorization/throttle-store';
 import { Clock } from '../../apps/api/src/shared/clock/clock';
 import { AppConfig } from '../../apps/api/src/shared/config/app-config';
@@ -41,6 +42,7 @@ function makeActor(role: 'admin' | 'teacher' | 'student' = 'admin'): Actor {
   return {
     id: '11111111-1111-4111-8111-111111111111',
     roles: [role],
+    permissions: role === 'admin' ? [...ADMIN_PERMISSIONS] : [],
     display_name: role === 'admin' ? 'Admin User' : 'Other User',
     email: `${role}@example.invalid`,
     must_change_password: false,

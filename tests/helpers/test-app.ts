@@ -8,6 +8,7 @@ import { Clock } from '../../apps/api/src/shared/clock/clock';
 import { Database } from '../../apps/api/src/shared/database/database';
 import { PasswordHasher } from '../../apps/api/src/modules/identity/application/password-hasher';
 import type { Actor, Role } from '../../apps/api/src/shared/authorization/actor';
+import { ADMIN_PERMISSIONS } from '../../apps/api/src/shared/authorization/permissions';
 
 export class TestClock extends Clock {
   instant = new Date('2026-10-24T00:00:00Z');
@@ -60,6 +61,7 @@ export async function testApp(databaseEnv = process.env) {
       id,
       email,
       roles: [role],
+      permissions: role === 'admin' ? [...ADMIN_PERMISSIONS] : [],
       display_name: `Test ${role}`,
       session_id: randomUUID(),
       csrf_token_hash: 'service-fixture',

@@ -123,7 +123,13 @@ export class SessionService {
     return token;
   }
   async me(actor: Actor) {
-    return required(await this.users.find(actor.id));
+    const user = required(await this.users.find(actor.id));
+    return {
+      ...user,
+      permissions: user.permissions ?? [],
+      admin_roles: user.admin_roles ?? [],
+      created_at: new Date(user.created_at).toISOString(),
+    };
   }
   async changePassword(
     actor: Actor,

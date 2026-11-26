@@ -10,12 +10,25 @@ export class SessionRepository {
     const result = await this.db.query<Actor>(
       `SELECT u.id,u.email,u.display_name,u.must_change_password,
       s.id AS session_id,s.csrf_token_hash,s.csrf_nonce,
-      ARRAY(SELECT r.role FROM user_roles r WHERE r.user_id=u.id ORDER BY r.role) AS roles
+      ARRAY(SELECT r.role FROM user_roles r WHERE r.user_id=u.id ORDER BY r.role) AS roles,
+      ARRAY(
+        SELECT DISTINCT arp.permission
+        FROM user_admin_roles uar
+        JOIN admin_role_permissions arp ON arp.role_id=uar.role_id
+        WHERE uar.user_id=u.id
+          AND EXISTS(SELECT 1 FROM user_roles ur WHERE ur.user_id=u.id AND ur.role='admin')
+        ORDER BY arp.permission
+      ) AS permissions
       FROM sessions s JOIN users u ON u.id=s.user_id
       WHERE s.token_hash=$1 AND s.revoked_at IS NULL AND s.expires_at>$2 AND u.status='active'`,
       [tokenHash, now],
     );
-    return result.rows[0];
+    const actor = result.rows[0];
+    if (!actor) return undefined;
+    return {
+      ...actor,
+      permissions: Array.isArray(actor.permissions) ? actor.permissions : [],
+    };
   }
   async create(
     tx: SqlClient,

@@ -105,7 +105,13 @@ export async function createRoleProfiles(
   roles: Role[],
 ): Promise<void> {
   if (roles.includes('student'))
-    await tx.query('INSERT INTO student_profiles(user_id) VALUES($1)', [userId]);
+    await tx.query(
+      'INSERT INTO student_profiles(user_id) VALUES($1) ON CONFLICT (user_id) DO NOTHING',
+      [userId],
+    );
   if (roles.includes('teacher'))
-    await tx.query('INSERT INTO teacher_profiles(user_id) VALUES($1)', [userId]);
+    await tx.query(
+      'INSERT INTO teacher_profiles(user_id) VALUES($1) ON CONFLICT (user_id) DO NOTHING',
+      [userId],
+    );
 }

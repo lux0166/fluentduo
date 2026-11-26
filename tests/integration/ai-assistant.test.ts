@@ -20,6 +20,7 @@ import { RubricsRepository } from '../../apps/api/src/modules/learning/infrastru
 import { StageProgressRepository } from '../../apps/api/src/modules/learning/infrastructure/stage-progress.repository';
 import { SubmissionCyclesRepository } from '../../apps/api/src/modules/learning/infrastructure/submission-cycles.repository';
 import type { Actor, Role } from '../../apps/api/src/shared/authorization/actor';
+import { ADMIN_PERMISSIONS } from '../../apps/api/src/shared/authorization/permissions';
 import { Clock } from '../../apps/api/src/shared/clock/clock';
 import { AppConfig } from '../../apps/api/src/shared/config/app-config';
 import { Database } from '../../apps/api/src/shared/database/database';
@@ -122,6 +123,7 @@ function createHarness(
       id,
       email,
       roles: [role],
+      permissions: role === 'admin' ? [...ADMIN_PERMISSIONS] : [],
       display_name: displayName,
       session_id: randomUUID(),
       csrf_token_hash: 'integration-fixture',

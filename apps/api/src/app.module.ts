@@ -10,11 +10,14 @@ import { Idempotency } from './shared/idempotency/idempotency';
 import { SessionGuard } from './modules/identity/identity.public';
 import { HealthController } from './bootstrap/health.controller';
 import { AuthController } from './modules/identity/presentation/auth.controller';
+import { RbacController } from './modules/identity/presentation/rbac.controller';
 import { UserController } from './modules/identity/presentation/user.controller';
 import { PasswordHasher } from './modules/identity/application/password-hasher';
+import { RbacService } from './modules/identity/application/rbac.service';
 import { SessionService } from './modules/identity/application/session.service';
 import { CsrfService } from './modules/identity/application/csrf.service';
 import { UserService } from './modules/identity/application/user.service';
+import { RbacRepository } from './modules/identity/infrastructure/rbac.repository';
 import { SessionRepository } from './modules/identity/infrastructure/session.repository';
 import { UserRepository } from './modules/identity/infrastructure/user.repository';
 import { AcademicsController } from './modules/academics/academics.controller';
@@ -55,6 +58,7 @@ export class AppModule {
         HealthController,
         AuthController,
         UserController,
+        RbacController,
         AcademicsController,
         ...BILLING_CONTROLLERS,
         SchedulingController,
@@ -74,8 +78,10 @@ export class AppModule {
         Pagination,
         Idempotency,
         PasswordHasher,
+        RbacRepository,
         SessionRepository,
         UserRepository,
+        RbacService,
         SessionService,
         CsrfService,
         UserService,

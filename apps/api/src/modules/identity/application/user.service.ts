@@ -1,15 +1,26 @@
 import { randomUUID } from 'node:crypto';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import type { Actor, Role } from '../../../shared/authorization/actor';
-import { requireRole } from '../../../shared/authorization/actor';
+import {
+  isAdminWithAnyPermission,
+  isPermissionSubset,
+  requireAnyPermission,
+  requirePermission,
+} from '../../../shared/authorization/actor';
+import {
+  ADMIN_PERMISSIONS,
+  SUPER_ADMIN_ROLE_ID,
+  type AdminPermission,
+} from '../../../shared/authorization/permissions';
 import { Clock } from '../../../shared/clock/clock';
-import { Database } from '../../../shared/database/database';
+import { Database, type SqlClient } from '../../../shared/database/database';
 import { Pagination } from '../../../shared/database/pagination';
 import { AppError, checkVersion, required } from '../../../shared/errors/app-error';
 import { createRoleProfiles } from '../../academics/academics.public';
 import { appendAudit } from '../../audit/audit.public';
 import { settleCredit } from '../../billing/billing.public';
 import { cancelLessonReminders } from '../../notifications/notifications.public';
+import { RbacRepository } from '../infrastructure/rbac.repository';
 import { SessionRepository } from '../infrastructure/session.repository';
 import { safeUser, UserRepository } from '../infrastructure/user.repository';
 import { PasswordHasher } from './password-hasher';
@@ -18,12 +29,19 @@ export interface CreateUserInput {
   email: string;
   display_name: string;
   roles: Role[];
+  admin_role_ids?: string[] | undefined;
   temporary_password: string;
 }
 export interface PatchUserInput {
   status?: 'active' | 'blocked' | undefined;
   display_name?: string | undefined;
   version: number;
+}
+export interface UpdateUserRolesInput {
+  version: number;
+  roles?: Role[] | undefined;
+  admin_role_ids?: string[] | undefined;
+  reason: string;
 }
 const ADMIN_STATUS_LOCK = 741902313;
 
@@ -36,14 +54,70 @@ export class UserService {
     @Inject(PasswordHasher) private readonly passwords: PasswordHasher,
     @Inject(Clock) private readonly clock: Clock,
     @Inject(Pagination) private readonly pagination: Pagination,
+    @Optional() @Inject(RbacRepository) private readonly rbac?: RbacRepository,
   ) {}
+
+  private async resolveAdminRolePermissions(
+    sql: SqlClient,
+    roleIds: readonly string[],
+  ): Promise<AdminPermission[]> {
+    if (!this.rbac) throw new Error('RbacRepository is required');
+    const resolved = await this.rbac.findPermissionsForRoleIds(sql, roleIds);
+    if (resolved.foundRoleIds.length !== roleIds.length) {
+      throw new AppError(422, 'VALIDATION_FAILED', 'VALIDATION_FAILED', [
+        { path: ['admin_role_ids'], code: 'INVALID_VALUE' },
+      ]);
+    }
+    return resolved.permissions;
+  }
+
   async create(actor: Actor, input: CreateUserInput) {
-    requireRole(actor, 'admin');
+    requirePermission(actor, 'users.manage');
+    const includesAdmin = input.roles.includes('admin');
+    let requestedAdminRoleIds: string[] = [];
+    if (includesAdmin) {
+      requirePermission(actor, 'rbac.manage');
+      if (input.admin_role_ids !== undefined) {
+        if (input.admin_role_ids.length === 0) {
+          throw new AppError(422, 'VALIDATION_FAILED', 'VALIDATION_FAILED', [
+            { path: ['admin_role_ids'], code: 'TOO_SMALL' },
+          ]);
+        }
+        requestedAdminRoleIds = input.admin_role_ids;
+      } else {
+        if (!isPermissionSubset(ADMIN_PERMISSIONS, actor.permissions)) {
+          throw new AppError(403, 'PRIVILEGE_ESCALATION');
+        }
+        requestedAdminRoleIds = [SUPER_ADMIN_ROLE_ID];
+      }
+    } else if (input.admin_role_ids !== undefined) {
+      throw new AppError(422, 'VALIDATION_FAILED', 'VALIDATION_FAILED', [
+        { path: ['admin_role_ids'], code: 'INVALID_VALUE' },
+      ]);
+    }
     const hash = await this.passwords.hash(input.temporary_password);
     const userId = randomUUID();
     try {
       await this.db.transaction(async (tx) => {
-        await this.users.create(tx, userId, input.email, input.display_name, hash, input.roles);
+        if (includesAdmin) {
+          const effectivePermissions = await this.resolveAdminRolePermissions(
+            tx,
+            requestedAdminRoleIds,
+          );
+          if (!isPermissionSubset(effectivePermissions, actor.permissions)) {
+            throw new AppError(403, 'PRIVILEGE_ESCALATION');
+          }
+        }
+        await this.users.create(
+          tx,
+          userId,
+          input.email,
+          input.display_name,
+          hash,
+          input.roles,
+          requestedAdminRoleIds,
+          actor.id,
+        );
         await createRoleProfiles(tx, userId, input.roles);
         await appendAudit(tx, actor, 'user_created', 'user', userId, {
           roles: input.roles.join(','),
@@ -59,22 +133,32 @@ export class UserService {
         throw new AppError(409, 'EMAIL_EXISTS');
       throw error;
     }
-    return required(await this.users.find(userId));
+    const created = required(await this.users.find(userId));
+    return {
+      ...created,
+      created_at: new Date(created.created_at).toISOString(),
+    };
   }
   async patch(actor: Actor, userId: string, input: PatchUserInput) {
-    requireRole(actor, 'admin');
+    requirePermission(actor, 'users.manage');
     return this.db.transaction(async (tx) => {
       if (input.status === 'blocked')
         await tx.query('SELECT pg_advisory_xact_lock($1)', [ADMIN_STATUS_LOCK]);
       const user = required(await this.users.lock(tx, userId));
       checkVersion(user.version, input.version);
+      if (!isPermissionSubset(user.permissions, actor.permissions)) {
+        throw new AppError(403, 'PRIVILEGE_ESCALATION');
+      }
       const status = input.status ?? user.status;
       const name = input.display_name ?? user.display_name;
-      if (
-        status === 'blocked' &&
+      const isActiveSuperAdmin =
         user.status === 'active' &&
         user.roles.includes('admin') &&
-        !(await this.users.hasOtherActiveAdmin(tx, userId))
+        user.admin_roles.some((role) => role.id === SUPER_ADMIN_ROLE_ID);
+      if (
+        status === 'blocked' &&
+        isActiveSuperAdmin &&
+        !(await this.users.hasOtherActiveSuperAdmin(tx, userId))
       )
         throw new AppError(409, 'LAST_ACTIVE_ADMIN');
       await this.users.patch(tx, userId, status, name);
@@ -121,7 +205,80 @@ export class UserService {
         }
       }
       await appendAudit(tx, actor, 'user_updated', 'user', userId, { status });
-      return { ...safeUser(user), status, display_name: name, version: user.version + 1 };
+      return {
+        ...safeUser(user),
+        status,
+        display_name: name,
+        version: user.version + 1,
+        created_at: new Date(user.created_at).toISOString(),
+      };
+    });
+  }
+  async updateRoles(actor: Actor, userId: string, input: UpdateUserRolesInput) {
+    requirePermission(actor, 'rbac.manage');
+    return this.db.transaction(async (tx) => {
+      await tx.query('SELECT pg_advisory_xact_lock($1)', [ADMIN_STATUS_LOCK]);
+      const user = required(await this.users.lock(tx, userId));
+      checkVersion(user.version, input.version);
+      if (!isPermissionSubset(user.permissions, actor.permissions)) {
+        throw new AppError(403, 'PRIVILEGE_ESCALATION');
+      }
+      const effectiveRoles = input.roles ?? user.roles;
+      const nextHasAdmin = effectiveRoles.includes('admin');
+      if (!nextHasAdmin && input.admin_role_ids !== undefined) {
+        throw new AppError(422, 'VALIDATION_FAILED', 'VALIDATION_FAILED', [
+          { path: ['admin_role_ids'], code: 'INVALID_VALUE' },
+        ]);
+      }
+      let effectiveAdminRoleIds: string[] = [];
+      let newPermissions: AdminPermission[] = [];
+      if (nextHasAdmin) {
+        effectiveAdminRoleIds =
+          input.admin_role_ids ??
+          (user.admin_roles.length > 0
+            ? user.admin_roles.map((role) => role.id)
+            : [SUPER_ADMIN_ROLE_ID]);
+        if (effectiveAdminRoleIds.length === 0) {
+          throw new AppError(422, 'VALIDATION_FAILED', 'VALIDATION_FAILED', [
+            { path: ['admin_role_ids'], code: 'TOO_SMALL' },
+          ]);
+        }
+        newPermissions = await this.resolveAdminRolePermissions(tx, effectiveAdminRoleIds);
+        if (!isPermissionSubset(newPermissions, actor.permissions)) {
+          throw new AppError(403, 'PRIVILEGE_ESCALATION');
+        }
+      }
+      if (userId === actor.id) {
+        if (!nextHasAdmin || !isPermissionSubset(actor.permissions, newPermissions)) {
+          throw new AppError(409, 'SELF_PERMISSION_DEMOTION');
+        }
+      }
+      const currentlyHoldsSuperAdmin =
+        user.roles.includes('admin') &&
+        user.admin_roles.some((role) => role.id === SUPER_ADMIN_ROLE_ID);
+      const nextHoldsSuperAdmin =
+        nextHasAdmin && effectiveAdminRoleIds.includes(SUPER_ADMIN_ROLE_ID);
+      if (
+        user.status === 'active' &&
+        currentlyHoldsSuperAdmin &&
+        !nextHoldsSuperAdmin &&
+        !(await this.users.hasOtherActiveSuperAdmin(tx, userId))
+      ) {
+        throw new AppError(409, 'LAST_ACTIVE_ADMIN');
+      }
+      await this.users.replaceRoles(tx, userId, effectiveRoles, effectiveAdminRoleIds, actor.id);
+      await createRoleProfiles(tx, userId, effectiveRoles);
+      await appendAudit(tx, actor, 'user.roles_updated', 'user', userId, {
+        roles: effectiveRoles.join(','),
+        reason: input.reason,
+        previous_version: user.version,
+        version: user.version + 1,
+      });
+      const updated = required(await this.users.find(userId, tx));
+      return {
+        ...updated,
+        created_at: new Date(updated.created_at).toISOString(),
+      };
     });
   }
   async resetPassword(
@@ -131,18 +288,21 @@ export class UserService {
     version: number,
     reason: string,
   ): Promise<void> {
-    requireRole(actor, 'admin');
+    requirePermission(actor, 'users.manage');
     const hash = await this.passwords.hash(password);
     await this.db.transaction(async (tx) => {
       const user = required(await this.users.lock(tx, userId));
       checkVersion(user.version, version);
+      if (!isPermissionSubset(user.permissions, actor.permissions)) {
+        throw new AppError(403, 'PRIVILEGE_ESCALATION');
+      }
       await this.users.password(tx, userId, hash, true);
       await this.sessions.revokeForUser(tx, userId, this.clock.now());
       await appendAudit(tx, actor, 'password_reset', 'user', userId, { reason });
     });
   }
   async detail(actor: Actor, userId: string) {
-    requireRole(actor, 'admin');
+    requireAnyPermission(actor, 'users.view', 'users.manage', 'rbac.manage');
     const user = required(await this.users.find(userId));
     return {
       ...user,
@@ -159,7 +319,24 @@ export class UserService {
       limit: number;
     },
   ) {
-    requireRole(actor, 'admin');
+    const canListUsers = isAdminWithAnyPermission(
+      actor,
+      'users.view',
+      'users.manage',
+      'rbac.manage',
+    );
+    const canListRoster = isAdminWithAnyPermission(
+      actor,
+      'academics.view',
+      'academics.manage',
+      'scheduling.view',
+      'scheduling.manage',
+    );
+    if (!canListUsers) {
+      if (!canListRoster || (query.role !== 'teacher' && query.role !== 'student')) {
+        throw new AppError(403, 'FORBIDDEN');
+      }
+    }
     const scope = `users:${query.role ?? ''}:${query.status ?? ''}:${query.q ?? ''}`;
     const cursor = this.pagination.read(query.cursor, scope);
     const page = this.pagination.page(

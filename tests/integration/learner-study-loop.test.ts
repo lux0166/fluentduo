@@ -17,6 +17,7 @@ import { PlansRepository } from '../../apps/api/src/modules/learning/infrastruct
 import { RubricsRepository } from '../../apps/api/src/modules/learning/infrastructure/rubrics.repository';
 import { StageProgressRepository } from '../../apps/api/src/modules/learning/infrastructure/stage-progress.repository';
 import type { Actor, Role } from '../../apps/api/src/shared/authorization/actor';
+import { ADMIN_PERMISSIONS } from '../../apps/api/src/shared/authorization/permissions';
 import { Clock } from '../../apps/api/src/shared/clock/clock';
 import { AppConfig } from '../../apps/api/src/shared/config/app-config';
 import { Database } from '../../apps/api/src/shared/database/database';
@@ -117,6 +118,7 @@ function createHarness(envOverrides: Record<string, string | undefined> = {}) {
       id,
       email,
       roles: [role],
+      permissions: role === 'admin' ? [...ADMIN_PERMISSIONS] : [],
       display_name: displayName,
       session_id: randomUUID(),
       csrf_token_hash: 'integration-fixture',

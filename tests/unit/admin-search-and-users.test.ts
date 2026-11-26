@@ -7,12 +7,14 @@ import { admissionQuery } from '../../apps/api/src/modules/admissions/admissions
 import { listUsersInput } from '../../apps/api/src/modules/identity/presentation/identity.inputs';
 import { UserService } from '../../apps/api/src/modules/identity/application/user.service';
 import type { Actor, Role } from '../../apps/api/src/shared/authorization/actor';
+import { ADMIN_PERMISSIONS } from '../../apps/api/src/shared/authorization/permissions';
 import { Pagination } from '../../apps/api/src/shared/database/pagination';
 import { AppError } from '../../apps/api/src/shared/errors/app-error';
 
 const makeActor = (id: string, roles: Role[]): Actor => ({
   id,
   roles,
+  permissions: roles.includes('admin') ? [...ADMIN_PERMISSIONS] : [],
   display_name: 'Test User',
   email: 'test@example.com',
   must_change_password: false,

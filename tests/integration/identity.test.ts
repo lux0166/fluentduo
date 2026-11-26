@@ -483,6 +483,7 @@ test('changePassword for disabled user rejects without hashing', async () => {
       csrf_token_hash: '0'.repeat(64),
       csrf_nonce: null,
       roles: ['student'],
+      permissions: [],
     };
     await assert.rejects(
       () => service.changePassword(disabledActor, initialPassword, 'next-fixture-password-012345'),
