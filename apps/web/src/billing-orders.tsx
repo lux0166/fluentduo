@@ -204,8 +204,11 @@ export function PaymentOrdersPanel({
   const createAction = useAction();
   const cancelAction = useAction();
 
-  const { result, reload } = useLoad(`payment-orders:${enrollment.id}:${revision}`, (signal) =>
-    collectPages<PaymentOrder>('/payment-orders', { enrollment_id: enrollment.id }, signal),
+  const { result, reload } = useLoad(
+    `payment-orders:${enrollment.id}:${revision}`,
+    (signal) =>
+      collectPages<PaymentOrder>('/payment-orders', { enrollment_id: enrollment.id }, signal),
+    { retainOnReload: true },
   );
 
   const quotePath = '/enrollments/' + enrollment.id + '/payment-order-quote';
@@ -362,6 +365,8 @@ export function PaymentOrdersPanel({
           className="button secondary"
           onClick={() => {
             reload();
+            defaults.reload();
+            customQuote.reload();
             onOrderPaid?.();
           }}
         >

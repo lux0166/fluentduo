@@ -68,10 +68,7 @@ function LedgerPage({
                   className="text-link"
                   to={
                     role === 'admin'
-                      ? '/admin/lich-su?ho-so=' +
-                        enrollmentId +
-                        '&loai=lesson&noi-dung=' +
-                        entry.lesson_id
+                      ? '/admin/buoi-hoc/' + entry.lesson_id
                       : '/student/lich-hoc/' + entry.lesson_id
                   }
                 >

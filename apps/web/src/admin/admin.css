@@ -171,6 +171,46 @@ html[data-admin-theme='dark'] {
     --fd-color-muted: #9ca3af;
     --fd-color-line: #262934;
     --fd-color-focus: #60a5fa;
+    --fd-color-accent: #ff6b4a;
+    --fd-color-accent-soft: #2a1815;
+    --fd-color-success: #34d399;
+    --fd-color-success-soft: #0f2922;
+    --fd-color-warning: #fbbf24;
+    --fd-color-warning-soft: #2b2111;
+    --fd-color-danger: #f87171;
+    --fd-color-danger-soft: #2c1517;
+  }
+
+  .admin-workspace .panel {
+    border-radius: var(--radius-xl);
+    border: 1px solid var(--border);
+    background: var(--card);
+    color: var(--card-foreground);
+    box-shadow: none;
+  }
+
+  .admin-workspace .list-row {
+    border-color: var(--border);
+  }
+
+  .admin-workspace .button.primary {
+    background: var(--primary);
+    color: var(--primary-foreground);
+    border-color: var(--primary);
+  }
+
+  .admin-workspace .button.secondary {
+    background: var(--card);
+    color: var(--foreground);
+    border: 1px solid var(--border);
+  }
+
+  .admin-workspace .button.secondary:hover {
+    background: var(--accent);
+  }
+
+  .admin-workspace .text-link {
+    color: var(--foreground);
   }
 
   .admin-workspace .skip-link {
