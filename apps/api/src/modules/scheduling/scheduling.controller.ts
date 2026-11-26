@@ -23,6 +23,8 @@ import { z } from 'zod';
 import {
   pageOf,
   availabilityOutput,
+  batchAvailabilityOutput,
+  blockDayOutput,
   slotOutput,
   lessonOutput,
   lessonWithCreditsOutput,
@@ -49,6 +51,8 @@ import {
   availabilityQuery,
   availabilityInput,
   availabilityPatch,
+  batchAvailabilityInput,
+  blockDayInput,
   slotQuery,
   bookingInput,
   bookingOptionsQuery,
@@ -69,6 +73,7 @@ import {
 @Controller()
 export class SchedulingController {
   private readonly bookingRequests: Throttle;
+  private readonly availabilityBatchRequests: Throttle;
   constructor(
     @Inject(Clock) private readonly clock: Clock,
     @Inject(AvailabilityService) private readonly availabilities: AvailabilityService,
@@ -80,6 +85,7 @@ export class SchedulingController {
     @Optional() @Inject(ThrottleStore) store: ThrottleStore = new MemoryThrottleStore(),
   ) {
     this.bookingRequests = new Throttle(store, 10, 60_000);
+    this.availabilityBatchRequests = new Throttle(store, 15, 60_000);
   }
   @Get('scheduling/limits')
   @ApiOutput(
@@ -104,6 +110,52 @@ export class SchedulingController {
   @ApiOutput(availabilityOutput, 201)
   create(@Req() r: AuthRequest, @Body() b: unknown) {
     return this.availabilities.create(actorFrom(r), parse(availabilityInput, b));
+  }
+  @Post('teacher-availabilities/batch/preview')
+  @HttpCode(200)
+  @ApiInput(batchAvailabilityInput)
+  @ApiOutput(batchAvailabilityOutput)
+  batchPreview(@Req() r: AuthRequest, @Body() b: unknown) {
+    return this.availabilities.batchPreview(actorFrom(r), parse(batchAvailabilityInput, b));
+  }
+  @Post('teacher-availabilities/batch')
+  @Idempotent()
+  @ApiInput(batchAvailabilityInput)
+  @ApiOutput(batchAvailabilityOutput, 201)
+  async batch(
+    @Req() r: AuthRequest,
+    @Body() b: unknown,
+    @Headers('idempotency-key') key: unknown,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const actor = actorFrom(r);
+    await this.availabilityBatchRequests.hit(
+      `availability-batch:user:${actor.id}`,
+      this.clock.now().getTime(),
+    );
+    const out = await this.availabilities.batch(actor, parse(batchAvailabilityInput, b), key);
+    res.status(out.status);
+    return out.body;
+  }
+  @Post('teacher-availabilities/block-day')
+  @Idempotent()
+  @HttpCode(200)
+  @ApiInput(blockDayInput)
+  @ApiOutput(blockDayOutput)
+  async blockDay(
+    @Req() r: AuthRequest,
+    @Body() b: unknown,
+    @Headers('idempotency-key') key: unknown,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const actor = actorFrom(r);
+    await this.availabilityBatchRequests.hit(
+      `availability-block-day:user:${actor.id}`,
+      this.clock.now().getTime(),
+    );
+    const out = await this.availabilities.blockDay(actor, parse(blockDayInput, b), key);
+    res.status(out.status);
+    return out.body;
   }
   @Patch('teacher-availabilities/:id')
   @ApiInput(availabilityPatch)

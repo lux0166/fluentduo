@@ -1,7 +1,15 @@
 import { z } from 'zod';
 import { id, instant, pageInput, text, version } from '../../bootstrap/input';
 import { creditsOutput, lessonOutput } from '../../bootstrap/output-schemas';
-import { LESSON_REASON_MAX_LENGTH, SERIES_MIN_WEEKS, SERIES_MAX_WEEKS } from './scheduling.policy';
+import {
+  LESSON_REASON_MAX_LENGTH,
+  MAX_BATCH_HORIZON_MS,
+  MAX_BATCH_SLOTS,
+  SERIES_MIN_WEEKS,
+  SERIES_MAX_WEEKS,
+} from './scheduling.policy';
+
+export { MAX_BATCH_SLOTS, MAX_BATCH_HORIZON_MS };
 
 export const bookingOptionsQuery = z.object({ teacher_id: id }).strict();
 export const bookingOptionsOutput = z
@@ -44,6 +52,21 @@ export const availabilityPatch = z
   .object({ starts_at: instant, ends_at: instant, version })
   .strict();
 export const availabilityDelete = z.object({ version }).strict();
+export const batchAvailabilitySlotInput = z
+  .object({ starts_at: instant, ends_at: instant })
+  .strict();
+export const batchAvailabilityInput = z
+  .object({
+    teacher_id: id.optional(),
+    slots: z.array(batchAvailabilitySlotInput).min(1).max(MAX_BATCH_SLOTS),
+  })
+  .strict();
+export const blockDayInput = z
+  .object({
+    teacher_id: id.optional(),
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  })
+  .strict();
 export const slotQuery = z
   .object({
     teacher_id: id,

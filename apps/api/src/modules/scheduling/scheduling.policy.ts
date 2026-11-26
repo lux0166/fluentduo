@@ -10,7 +10,30 @@ export const SERIES_MIN_WEEKS = 2;
 export const SERIES_MAX_WEEKS = 4;
 export const LESSON_REASON_MAX_LENGTH = 1000;
 export const WEEK_MS = 7 * 24 * HOUR_MS;
-const VIETNAM_OFFSET_MS = 7 * HOUR_MS;
+export const MAX_BATCH_SLOTS = 60;
+export const MAX_BATCH_HORIZON_MS = 56 * 24 * HOUR_MS;
+export const VIETNAM_OFFSET_MS = 7 * HOUR_MS;
+
+export function vietnamDayBounds(date: string): { dayStartUtc: Date; dayEndUtc: Date } {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
+  if (!match) throw new AppError(422, 'INVALID_TIME_RANGE');
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const check = new Date(Date.UTC(year, month - 1, day));
+  if (
+    check.getUTCFullYear() !== year ||
+    check.getUTCMonth() !== month - 1 ||
+    check.getUTCDate() !== day
+  ) {
+    throw new AppError(422, 'INVALID_TIME_RANGE');
+  }
+  const dayStartUtc = new Date(`${date}T00:00:00.000+07:00`);
+  return {
+    dayStartUtc,
+    dayEndUtc: new Date(dayStartUtc.getTime() + 24 * HOUR_MS),
+  };
+}
 export function bookingWindow(now: Date) {
   return {
     earliest: new Date(now.getTime() + MIN_ADVANCE_MS),

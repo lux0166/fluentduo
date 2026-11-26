@@ -110,6 +110,37 @@ export const enrollmentReadOutput = enrollmentOutput
 export const availabilityOutput = z
   .object({ id, teacher_id: id, starts_at: instant, ends_at: instant, version })
   .strict();
+export const batchAvailabilitySlotOutput = z
+  .object({ starts_at: instant, ends_at: instant })
+  .strict();
+export const batchAvailabilityOutput = z
+  .object({
+    created_count: count,
+    skipped_overlap_count: count,
+    skipped_past_count: count,
+    created: z.array(availabilityOutput),
+    skipped_overlap: z.array(batchAvailabilitySlotOutput),
+    skipped_past: z.array(batchAvailabilitySlotOutput),
+  })
+  .strict();
+export const blockDayBookedLessonOutput = z
+  .object({
+    id,
+    student_name: z.string(),
+    starts_at: instant,
+    ends_at: instant,
+    status: z.enum(['scheduled', 'completed', 'no_show']),
+  })
+  .strict();
+export const blockDayOutput = z
+  .object({
+    date: z.string(),
+    deleted_ids: z.array(id),
+    skipped_with_lessons: z.array(availabilityOutput),
+    skipped_spanning_midnight: z.array(availabilityOutput),
+    booked_lessons: z.array(blockDayBookedLessonOutput),
+  })
+  .strict();
 export const slotOutput = z
   .object({ availability_id: id, teacher_id: id, starts_at: instant, ends_at: instant })
   .strict();
