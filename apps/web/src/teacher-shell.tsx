@@ -18,9 +18,11 @@ import {
   IconHistory,
   IconHome,
   IconLayoutSidebar,
+  IconMoon,
+  IconRobot,
   IconSearch,
   IconSelector,
-  IconSparkles,
+  IconSun,
   IconUser,
   IconX,
 } from '@tabler/icons-react';
@@ -29,6 +31,11 @@ import { collectPages, mapConcurrent, readStudentProfile, useLoad } from './api'
 import type { Enrollment } from './api';
 import { Aurora } from './aurora';
 import { useMotion } from './motion';
+import {
+  applyTeacherThemeToDocument,
+  toggleTeacherThemeWithRipple,
+  useTeacherTheme,
+} from './teacher-theme';
 import {
   avatarTone,
   formatLiveVietnamClock,
@@ -39,7 +46,7 @@ import {
 } from './teacher-schedule-data';
 import { AccountMenu, Modal, navigation } from './ui';
 
-const TEACHER_AURORA_STOPS = ['#3b8278', '#5fa68c', '#4b7aa1'] as const;
+const TEACHER_AURORA_STOPS = ['#1a96f0', '#12c48b', '#5b4fe9'] as const;
 
 export interface TeacherWorkspaceContextValue {
   inShell: boolean;
@@ -89,6 +96,11 @@ export function TeacherShell({
   const { pathname, search } = useLocation();
   const navigate = useNavigate();
   const { reduced } = useMotion();
+  const { theme } = useTeacherTheme();
+  useEffect(() => {
+    applyTeacherThemeToDocument(theme);
+    return () => applyTeacherThemeToDocument(null);
+  }, [theme]);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [isMobileViewport, setIsMobileViewport] = useState(readIsMobileViewport);
@@ -366,6 +378,7 @@ export function TeacherShell({
           (desktopCollapsed ? ' sidebar-collapsed' : '') +
           (drawerActive ? ' drawer-open' : '')
         }
+        data-theme={theme}
       >
         <a ref={skipLinkRef} className="skip-link" href="#main">
           Đến nội dung chính
@@ -466,7 +479,7 @@ export function TeacherShell({
                 to="/teacher/tac-vu-ai"
                 title={desktopCollapsed ? 'Trợ lý AI' : undefined}
               >
-                <IconSparkles size={17} stroke={1.75} aria-hidden="true" />
+                <IconRobot size={17} stroke={1.75} aria-hidden="true" />
                 <span className="teacher-side-label">Trợ lý AI</span>
               </NavLink>
               <NavLink
@@ -593,11 +606,11 @@ export function TeacherShell({
               scale={1.1}
               brightness={0.92}
               layers={2}
-              opacity={0.68}
+              opacity={theme === 'dark' ? 0 : 0.34}
               lightMode
               mouseInteraction={!reduced}
               intro={false}
-              paused={reduced}
+              paused={reduced || theme === 'dark'}
             />
           </div>
           <header className="shell-header teacher-topbar" data-role="teacher">
@@ -634,6 +647,26 @@ export function TeacherShell({
                 <span className="teacher-live-dot" />
                 <span>{formatLiveVietnamClock(nowMs)}</span>
               </div>
+              <button
+                type="button"
+                className="icon-button teacher-theme-toggle"
+                aria-label={
+                  theme === 'dark' ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'
+                }
+                aria-pressed={theme === 'dark'}
+                title={
+                  theme === 'dark' ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'
+                }
+                onClick={(event) => {
+                  toggleTeacherThemeWithRipple(event.currentTarget, reduced);
+                }}
+              >
+                {theme === 'dark' ? (
+                  <IconSun size={18} stroke={1.75} aria-hidden="true" />
+                ) : (
+                  <IconMoon size={18} stroke={1.75} aria-hidden="true" />
+                )}
+              </button>
               <NavLink
                 className="icon-button notification-link"
                 to="/teacher/thong-bao"

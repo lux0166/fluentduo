@@ -1,6 +1,6 @@
 import { useEffect, useMemo } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { IconArrowRight, IconSparkles } from '@tabler/icons-react';
+import { IconArrowRight, IconRobot } from '@tabler/icons-react';
 import { listPath, request, useLoad } from './api';
 import type { Enrollment, Output, User } from './api';
 import { useCursorHistory } from './cursor-history';
@@ -186,7 +186,7 @@ export function TeacherAiJobs({ user }: { user: User }) {
       <section className="panel section-gap" aria-label="Danh sách tác vụ AI">
         <div className="panel-heading">
           <h2>
-            <IconSparkles size={18} aria-hidden="true" /> Lịch sử tác vụ AI
+            <IconRobot size={18} aria-hidden="true" /> Lịch sử tác vụ AI
           </h2>
           {result.state === 'ready' && (
             <span className="pill">{result.data.items.length} tác vụ</span>
@@ -241,7 +241,7 @@ export function TeacherAiJobs({ user }: { user: User }) {
                     </span>
                   ) : (
                     <span className="tile-icon">
-                      <IconSparkles size={20} aria-hidden="true" />
+                      <IconRobot size={20} aria-hidden="true" />
                     </span>
                   )}
                   <div className="row-copy">

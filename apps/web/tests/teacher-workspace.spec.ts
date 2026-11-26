@@ -249,11 +249,11 @@ test('teacher workspace fixes timeline, sidebar a11y, popover, touch targets, CS
     page.locator('main').getByRole('link', { name: 'Chất lượng giảng dạy', exact: true }),
   ).toHaveCount(0);
 
-  // Finding 5: CSS cascade keeps scoped teacher editorial accent #1f6a60 on .text-link and clean --fd-shadow-dialog
+  // Finding 5: CSS cascade keeps scoped teacher cool-neutral azure accent #0b74de on .text-link and clean --fd-shadow-dialog
   const textLinkColor = await page
     .getByRole('link', { name: 'Xem buổi học', exact: true })
     .evaluate((el) => getComputedStyle(el).color);
-  expect(textLinkColor).toBe('rgb(31, 106, 96)');
+  expect(textLinkColor).toBe('rgb(11, 116, 222)');
   const dialogShadow = await page
     .locator('.teacher-workspace')
     .evaluate((el) => getComputedStyle(el).getPropertyValue('--fd-shadow-dialog'));
@@ -810,7 +810,7 @@ test('dense multi-lane schedules, bottom-row popover flip, and teacher subpages 
   const unreadBg = await page
     .locator('.notification-unread')
     .evaluate((el) => getComputedStyle(el).backgroundColor);
-  expect(unreadBg).toBe('rgb(238, 246, 244)'); // scoped teacher --fd-color-sky override (#eef6f4)
+  expect(unreadBg).toBe('rgb(235, 245, 254)'); // scoped teacher --fd-color-sky override (#ebf5fe)
 
   await page.goto('/teacher/hoc-vien?ho-so=' + enrollmentAId);
   await expect(page.getByRole('heading', { name: 'Hồ sơ học viên', exact: true })).toBeVisible();
@@ -818,7 +818,7 @@ test('dense multi-lane schedules, bottom-row popover flip, and teacher subpages 
     .locator('.tile-icon')
     .first()
     .evaluate((el) => getComputedStyle(el).color);
-  expect(tileColor).toBe('rgb(28, 25, 23)'); // scoped teacher warm graphite #1c1917, not default brand navy rgb(13, 28, 77)
+  expect(tileColor).toBe('rgb(17, 19, 24)'); // scoped teacher cool charcoal #111318, not default brand navy rgb(13, 28, 77)
 
   await page.goto('/teacher/gio-ranh');
   await expect(page.getByRole('heading', { name: 'Giờ rảnh', exact: true })).toBeVisible();
@@ -1232,6 +1232,45 @@ test('phase 1 & phase 2 teacher workspace screens, filters, popover actions, and
     () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
   );
   expect(noOverflow320).toBe(true);
+
+  // 7. Teacher Dark Mode toggle, persistence, computed background, and zero overflow
+  const themeBtn = page.locator('.teacher-theme-toggle');
+  await expect(themeBtn).toBeVisible();
+  const themeBox = await themeBtn.boundingBox();
+  expect(themeBox && themeBox.width >= 44 && themeBox.height >= 44, 'Theme button >= 44x44px').toBe(
+    true,
+  );
+  await expect(themeBtn).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('.teacher-workspace')).toHaveAttribute('data-theme', 'light');
+
+  await themeBtn.click();
+  await expect(themeBtn).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.teacher-workspace')).toHaveAttribute('data-theme', 'dark');
+  expect(await page.evaluate(() => document.documentElement.dataset.teacherTheme)).toBe('dark');
+  expect(await page.evaluate(() => localStorage.getItem('fluentduo:teacher-theme'))).toBe('dark');
+  const darkViewportBg = await page
+    .locator('.teacher-viewport')
+    .evaluate((el) => getComputedStyle(el).backgroundColor);
+  expect(darkViewportBg).toBe('rgb(18, 18, 18)');
+  const darkNoOverflow320 = await page.evaluate(
+    () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+  );
+  expect(darkNoOverflow320).toBe(true);
+
+  await page.reload();
+  await expect(page.locator('.teacher-workspace')).toHaveAttribute('data-theme', 'dark');
+  await page.goto('/teacher');
+  await expect(page.locator('.nav-dock.teacher-nav a[aria-current="page"]')).toHaveCSS(
+    'background-color',
+    'rgb(245, 245, 245)',
+  );
+  await expect(page.locator('.nav-dock.teacher-nav a[aria-current="page"] svg')).toHaveCSS(
+    'color',
+    'rgb(20, 20, 20)',
+  );
+  await themeBtn.click();
+  await expect(page.locator('.teacher-workspace')).toHaveAttribute('data-theme', 'light');
+  expect(await page.evaluate(() => localStorage.getItem('fluentduo:teacher-theme'))).toBe('light');
 });
 
 test('inline reschedule/cancel modals, closed enrollment locks, lesson-linked assignments, booked availability warnings, and 320px Phase 2 overflow', async ({
@@ -2134,7 +2173,9 @@ test('PR #21 regressions: decoupled availability retry, non-mentored course filt
     page.getByText('Đã công bố lộ trình. Học viên có thể xem từ bây giờ.', { exact: true }),
   ).toBeVisible();
 
-  expect(enrollmentsFetchCount).toBeGreaterThanOrEqual(fetchesBeforeOnboarding + 2);
+  await expect
+    .poll(() => enrollmentsFetchCount)
+    .toBeGreaterThanOrEqual(fetchesBeforeOnboarding + 2);
   await primaryNav.getByRole('link', { name: 'Học viên', exact: true }).click();
   await expect(rosterRegion.getByText('Sẵn sàng học', { exact: true })).toBeVisible();
   await expect(rosterRegion.getByText('Chờ buổi đầu vào', { exact: true })).toHaveCount(0);

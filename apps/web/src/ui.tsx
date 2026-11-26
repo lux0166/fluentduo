@@ -50,7 +50,7 @@ export const navigation = {
   ],
   teacher: [
     ['/teacher', 'Lịch dạy', IconCalendar],
-    ['/teacher/hoc-vien', 'Học viên', IconLayoutList],
+    ['/teacher/hoc-vien', 'Học viên', IconUsers],
     ['/teacher/bai-tap', 'Bài tập', IconClipboardText],
     ['/teacher/danh-gia', 'Đánh giá', IconChartBar],
     ['/teacher/gio-ranh', 'Giờ rảnh', IconCalendarTime],

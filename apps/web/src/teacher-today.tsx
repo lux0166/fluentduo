@@ -6,7 +6,7 @@ import {
   IconCheck,
   IconClipboardText,
   IconLinkOff,
-  IconSparkles,
+  IconRobot,
   IconUserCheck,
 } from '@tabler/icons-react';
 import { request, safeHttpsUrl, useLoad } from './api';
@@ -349,7 +349,7 @@ export function TeacherToday({ user }: { user: User }) {
           <div className="panel-heading">
             <div>
               <h2 id="pending-ai-heading">
-                <IconSparkles size={18} aria-hidden="true" /> Tác vụ Trợ lý AI chờ duyệt
+                <IconRobot size={18} aria-hidden="true" /> Tác vụ Trợ lý AI chờ duyệt
               </h2>
               <p className="muted">Các gợi ý đã tạo cần bạn xem xét, chỉnh sửa hoặc phê duyệt.</p>
             </div>
