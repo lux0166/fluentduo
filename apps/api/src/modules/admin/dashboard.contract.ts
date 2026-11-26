@@ -26,6 +26,18 @@ export function dashboardWindow(input: DashboardQuery, now: Date) {
     today_end: midnight(next(today)),
   };
 }
+export function previousDashboardWindow(input: DashboardQuery) {
+  const midnight = (day: string) => new Date(day + 'T00:00:00+07:00').toISOString();
+  const days = Math.round((Date.parse(input.to) - Date.parse(input.from)) / DAY_MS) + 1;
+  const from = new Date(Date.parse(input.from) - days * DAY_MS).toISOString().slice(0, 10);
+  const to = new Date(Date.parse(input.from) - DAY_MS).toISOString().slice(0, 10);
+  return {
+    from,
+    to,
+    from_instant: midnight(from),
+    to_exclusive: midnight(input.from),
+  };
+}
 const count = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 const money = count;
 const lesson = z
@@ -41,6 +53,17 @@ const lesson = z
   .strict();
 const preview = <T extends z.ZodType>(item: T, limit: number) =>
   z.object({ count, items: z.array(item).max(limit) }).strict();
+const periodMoneySummary = z.object({ amount_vnd: money, count }).strict();
+const dailySeriesPoint = z
+  .object({
+    date,
+    receipts_vnd: money,
+    refunds_vnd: money,
+    lessons_completed: count,
+    lessons_scheduled: count,
+    lessons_no_show: count,
+  })
+  .strict();
 export const dashboardOutput = z
   .object({
     as_of: instant,
@@ -57,8 +80,25 @@ export const dashboardOutput = z
         active_courses: count,
       })
       .strict(),
-    receipts: z.object({ amount_vnd: money, count }).strict(),
-    refunds: z.object({ amount_vnd: money, count }).strict(),
+    receipts: periodMoneySummary,
+    refunds: periodMoneySummary,
+    previous_period: z
+      .object({
+        from: date,
+        to: date,
+        receipts: periodMoneySummary,
+        refunds: periodMoneySummary,
+      })
+      .strict(),
+    lessons_summary: z
+      .object({
+        completed: count,
+        scheduled: count,
+        no_show: count,
+        cancelled: count,
+      })
+      .strict(),
+    series: z.array(dailySeriesPoint).max(90),
     bank_exceptions: count,
     pending_refunds: preview(
       z

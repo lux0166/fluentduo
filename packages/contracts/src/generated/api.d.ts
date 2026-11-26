@@ -14788,6 +14788,35 @@ export interface operations {
                             amount_vnd: number;
                             count: number;
                         };
+                        previous_period: {
+                            /** Format: date */
+                            from: string;
+                            /** Format: date */
+                            to: string;
+                            receipts: {
+                                amount_vnd: number;
+                                count: number;
+                            };
+                            refunds: {
+                                amount_vnd: number;
+                                count: number;
+                            };
+                        };
+                        lessons_summary: {
+                            completed: number;
+                            scheduled: number;
+                            no_show: number;
+                            cancelled: number;
+                        };
+                        series: {
+                            /** Format: date */
+                            date: string;
+                            receipts_vnd: number;
+                            refunds_vnd: number;
+                            lessons_completed: number;
+                            lessons_scheduled: number;
+                            lessons_no_show: number;
+                        }[];
                         bank_exceptions: number;
                         pending_refunds: {
                             count: number;
