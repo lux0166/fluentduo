@@ -1409,6 +1409,42 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/teacher/feedback-snippets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description List feedback snippets owned by the authenticated teacher, most recent first. */
+        get: operations["TeacherSnippetsController_list"];
+        put?: never;
+        /** @description Create a feedback snippet owned by the authenticated teacher (max 50). */
+        post: operations["TeacherSnippetsController_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teacher/feedback-snippets/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** @description Delete an owned feedback snippet with optimistic version check. */
+        delete: operations["TeacherSnippetsController_remove"];
+        options?: never;
+        head?: never;
+        /** @description Update an owned feedback snippet with optimistic version check. */
+        patch: operations["TeacherSnippetsController_patch"];
+        trace?: never;
+    };
     "/api/v1/teacher/roster": {
         parameters: {
             query?: never;
@@ -1435,6 +1471,23 @@ export interface paths {
         };
         /** @description Operational Vietnam-time (Asia/Ho_Chi_Minh) monthly teaching summary from lesson details and lesson notes. */
         get: operations["TeacherWorkspaceController_teachingSummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teacher/grading-queue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description FIFO grading queue of pending unreviewed submissions owned by the authenticated teacher, ordered oldest-first. */
+        get: operations["TeacherWorkspaceController_gradingQueue"];
         put?: never;
         post?: never;
         delete?: never;
@@ -10035,6 +10088,201 @@ export interface operations {
             503: components["responses"]["Problem"];
         };
     };
+    TeacherSnippetsController_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            teacher_id: string;
+                            title: string;
+                            body: string;
+                            /** @enum {string|null} */
+                            skill: "listening" | "speaking" | "reading" | "writing" | null;
+                            category: string | null;
+                            version: number;
+                            /** Format: date-time */
+                            created_at: string;
+                            /** Format: date-time */
+                            updated_at: string;
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    TeacherSnippetsController_create: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    title: string;
+                    body: string;
+                    /** @enum {string|null} */
+                    skill?: "listening" | "speaking" | "reading" | "writing" | null;
+                    category?: string | null;
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        teacher_id: string;
+                        title: string;
+                        body: string;
+                        /** @enum {string|null} */
+                        skill: "listening" | "speaking" | "reading" | "writing" | null;
+                        category: string | null;
+                        version: number;
+                        /** Format: date-time */
+                        created_at: string;
+                        /** Format: date-time */
+                        updated_at: string;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    TeacherSnippetsController_remove: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    version: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Feedback snippet deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    TeacherSnippetsController_patch: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    title?: string;
+                    body?: string;
+                    /** @enum {string|null} */
+                    skill?: "listening" | "speaking" | "reading" | "writing" | null;
+                    category?: string | null;
+                    version: number;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        teacher_id: string;
+                        title: string;
+                        body: string;
+                        /** @enum {string|null} */
+                        skill: "listening" | "speaking" | "reading" | "writing" | null;
+                        category: string | null;
+                        version: number;
+                        /** Format: date-time */
+                        created_at: string;
+                        /** Format: date-time */
+                        updated_at: string;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
     TeacherWorkspaceController_roster: {
         parameters: {
             query?: never;
@@ -10140,6 +10388,68 @@ export interface operations {
                         no_show_lessons: number;
                         cancelled_lessons: number;
                         completed_missing_notes: number;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    TeacherWorkspaceController_gradingQueue: {
+        parameters: {
+            query?: {
+                focus_skill?: "listening" | "speaking" | "reading" | "writing";
+                enrollment_id?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        total_pending: number;
+                        items: {
+                            /** Format: uuid */
+                            assignment_id: string;
+                            /** Format: uuid */
+                            submission_id: string;
+                            submission_version: number;
+                            attempt_no: number;
+                            /** Format: uuid */
+                            enrollment_id: string;
+                            /** Format: uuid */
+                            student_id: string;
+                            student_name: string;
+                            course_title: string;
+                            title: string;
+                            instructions: string;
+                            /** @enum {string|null} */
+                            focus_skill: "listening" | "speaking" | "reading" | "writing" | null;
+                            /** Format: date-time */
+                            submitted_at: string;
+                            /** Format: date-time */
+                            due_at: string;
+                            /** Format: date-time */
+                            action_due_at: string;
+                            answer_text: string;
+                            answer_url: string | null;
+                            can_review: boolean;
+                        }[];
                     };
                 };
             };

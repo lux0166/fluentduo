@@ -8,6 +8,7 @@ import { AppError } from '../../../shared/errors/app-error';
 import { ONBOARDING_STATUS_SQL } from '../../academics/academics.public';
 import type { OnboardingPolicy, OnboardingStatus } from '../../academics/onboarding.policy';
 import {
+  gradingQueueOutput,
   teacherDashboardOutput,
   teacherDashboardWindow,
   teacherRosterOutput,
@@ -15,6 +16,9 @@ import {
   vietnamMonthWindow,
 } from '../presentation/teacher-dashboard.contract';
 import type {
+  GradingQueueItem,
+  GradingQueueOutput,
+  GradingQueueQuery,
   RosterRiskFlag,
   TeacherDashboard,
   TeacherRoster,
@@ -26,6 +30,15 @@ const DAY_MS = 86_400_000;
 
 const TS = (column: string, alias: string) =>
   `to_char(${column} AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS ${alias}`;
+
+export async function verifyActiveTeacher(tx: SqlClient, teacherId: string): Promise<void> {
+  const permission = await tx.query(
+    `SELECT u.id FROM users u JOIN user_roles r ON r.user_id=u.id
+     WHERE u.id=$1 AND u.status='active' AND NOT u.must_change_password AND r.role='teacher'`,
+    [teacherId],
+  );
+  if (!permission.rows.length) throw new AppError(403, 'FORBIDDEN');
+}
 
 interface RosterQueryRow {
   enrollment_id: string;
@@ -265,13 +278,8 @@ export class TeacherDashboardService {
     });
   }
 
-  private async verifyActiveTeacher(tx: SqlClient, teacherId: string): Promise<void> {
-    const permission = await tx.query(
-      `SELECT u.id FROM users u JOIN user_roles r ON r.user_id=u.id
-       WHERE u.id=$1 AND u.status='active' AND NOT u.must_change_password AND r.role='teacher'`,
-      [teacherId],
-    );
-    if (!permission.rows.length) throw new AppError(403, 'FORBIDDEN');
+  private verifyActiveTeacher(tx: SqlClient, teacherId: string): Promise<void> {
+    return verifyActiveTeacher(tx, teacherId);
   }
 
   async roster(actor: Actor): Promise<TeacherRoster> {
@@ -450,6 +458,87 @@ export class TeacherDashboardService {
         as_of: now.toISOString(),
         counts,
         items,
+      });
+    });
+  }
+
+  async gradingQueue(actor: Actor, input: GradingQueueQuery): Promise<GradingQueueOutput> {
+    requireRole(actor, 'teacher');
+    return this.db.transaction(async (tx) => {
+      await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+      await verifyActiveTeacher(tx, actor.id);
+
+      const row = (
+        await tx.query<{ total_pending: number; items: GradingQueueItem[] }>(
+          `
+          WITH base AS MATERIALIZED (
+            SELECT
+              a.id AS assignment_id,
+              s.id AS submission_id,
+              s.version AS submission_version,
+              s.attempt_no,
+              a.enrollment_id,
+              e.student_id,
+              u.display_name AS student_name,
+              e.course_title_snapshot AS course_title,
+              a.title,
+              a.instructions,
+              COALESCE(
+                a.focus_skill,
+                (
+                  SELECT CASE WHEN COUNT(DISTINCT i.skill) = 1 THEN MIN(i.skill) ELSE NULL END
+                  FROM assignment_learning_goals g
+                  JOIN learning_plan_items i ON i.id = g.item_id
+                  WHERE g.assignment_id = a.id
+                )
+              ) AS focus_skill,
+              ${TS('s.submitted_at', 'submitted_at')},
+              ${TS('a.due_at', 'due_at')},
+              ${TS('COALESCE(s.revision_due_at, a.due_at)', 'action_due_at')},
+              s.answer_text,
+              s.answer_url,
+              TRUE AS can_review,
+              s.submitted_at AS sort_submitted_at
+            FROM assignment_details a
+            JOIN enrollments e ON e.id = a.enrollment_id
+            JOIN users u ON u.id = e.student_id
+            JOIN submission_details s ON s.assignment_id = a.id
+            WHERE e.student_id <> $1
+              AND (a.teacher_id = $1 OR e.mentor_id = $1)
+              AND e.status <> 'closed'
+              AND s.reviewed_at IS NULL
+              AND s.revision_request_id IS NULL
+              AND ($2::uuid IS NULL OR e.id = $2)
+          ),
+          queue AS MATERIALIZED (
+            SELECT *
+            FROM base
+            WHERE ($3::text IS NULL OR focus_skill = $3)
+          )
+          SELECT
+            (SELECT COUNT(*)::int FROM queue) AS total_pending,
+            COALESCE(
+              (
+                SELECT jsonb_agg(
+                  to_jsonb(q) - 'sort_submitted_at'
+                  ORDER BY q.sort_submitted_at ASC, q.assignment_id ASC
+                )
+                FROM (
+                  SELECT *
+                  FROM queue
+                  ORDER BY sort_submitted_at ASC, assignment_id ASC
+                  LIMIT $4
+                ) q
+              ),
+              '[]'::jsonb
+            ) AS items`,
+          [actor.id, input.enrollment_id ?? null, input.focus_skill ?? null, input.limit],
+        )
+      ).rows[0];
+
+      return gradingQueueOutput.parse({
+        total_pending: row?.total_pending ?? 0,
+        items: row?.items ?? [],
       });
     });
   }

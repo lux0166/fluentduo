@@ -5,6 +5,8 @@ import { actorFrom } from '../../../shared/authorization/actor';
 import type { AuthRequest } from '../../../shared/authorization/actor';
 import { TeacherDashboardService } from '../application/teacher-dashboard.service';
 import {
+  gradingQueueOutput,
+  gradingQueueQuery,
   teacherRosterOutput,
   teachingSummaryOutput,
   teachingSummaryQuery,
@@ -37,5 +39,16 @@ export class TeacherWorkspaceController {
   @ApiOutput(teachingSummaryOutput)
   teachingSummary(@Req() req: AuthRequest, @Query() query: unknown) {
     return this.dashboard.teachingSummary(actorFrom(req), parse(teachingSummaryQuery, query));
+  }
+
+  @Get('grading-queue')
+  @ApiOperation({
+    description:
+      'FIFO grading queue of pending unreviewed submissions owned by the authenticated teacher, ordered oldest-first.',
+  })
+  @ApiQueryInput(gradingQueueQuery)
+  @ApiOutput(gradingQueueOutput)
+  gradingQueue(@Req() req: AuthRequest, @Query() query: unknown) {
+    return this.dashboard.gradingQueue(actorFrom(req), parse(gradingQueueQuery, query));
   }
 }

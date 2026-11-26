@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { id, instant } from '../../../bootstrap/input';
+import { id, instant, text, version } from '../../../bootstrap/input';
 import {
   LESSON_KINDS,
   ONBOARDING_POLICIES,
@@ -214,8 +214,108 @@ export const teacherRosterOutput = z
   })
   .strict();
 
+export const feedbackSnippetOutput = z
+  .object({
+    id,
+    teacher_id: id,
+    title: z.string(),
+    body: z.string(),
+    skill: z.enum(SKILLS).nullable(),
+    category: z.string().nullable(),
+    version: z.number().int().positive(),
+    created_at: instant,
+    updated_at: instant,
+  })
+  .strict();
+
+export const feedbackSnippetListOutput = z
+  .object({
+    items: z.array(feedbackSnippetOutput),
+  })
+  .strict();
+
+const snippetCategory = z
+  .string()
+  .trim()
+  .max(60)
+  .transform((value) => (value === '' ? null : value))
+  .nullable()
+  .optional();
+
+export const feedbackSnippetCreateInput = z
+  .object({
+    title: text(120),
+    body: text(1500),
+    skill: z.enum(SKILLS).nullable().optional(),
+    category: snippetCategory,
+  })
+  .strict();
+
+export const feedbackSnippetPatchInput = z
+  .object({
+    title: text(120).optional(),
+    body: text(1500).optional(),
+    skill: z.enum(SKILLS).nullable().optional(),
+    category: snippetCategory,
+    version,
+  })
+  .strict()
+  .refine(
+    (value) =>
+      value.title !== undefined ||
+      value.body !== undefined ||
+      value.skill !== undefined ||
+      value.category !== undefined,
+  );
+
+export const feedbackSnippetDeleteInput = z.object({ version }).strict();
+
+export const gradingQueueQuery = z
+  .object({
+    focus_skill: z.enum(SKILLS).optional(),
+    enrollment_id: id.optional(),
+    limit: z.coerce.number().int().min(1).max(50).default(50),
+  })
+  .strict();
+
+export const gradingQueueItem = z
+  .object({
+    assignment_id: id,
+    submission_id: id,
+    submission_version: z.number().int().positive(),
+    attempt_no: z.number().int().positive(),
+    enrollment_id: id,
+    student_id: id,
+    student_name: z.string(),
+    course_title: z.string(),
+    title: z.string(),
+    instructions: z.string(),
+    focus_skill: z.enum(SKILLS).nullable(),
+    submitted_at: instant,
+    due_at: instant,
+    action_due_at: instant,
+    answer_text: z.string(),
+    answer_url: z.string().nullable(),
+    can_review: z.boolean(),
+  })
+  .strict();
+
+export const gradingQueueOutput = z
+  .object({
+    total_pending: count,
+    items: z.array(gradingQueueItem),
+  })
+  .strict();
+
 export type TeacherDashboard = z.infer<typeof teacherDashboardOutput>;
 export type TeachingSummary = z.infer<typeof teachingSummaryOutput>;
 export type RosterRiskFlag = z.infer<typeof rosterRiskFlag>;
 export type TeacherRosterItem = z.infer<typeof teacherRosterItem>;
 export type TeacherRoster = z.infer<typeof teacherRosterOutput>;
+export type FeedbackSnippet = z.infer<typeof feedbackSnippetOutput>;
+export type FeedbackSnippetList = z.infer<typeof feedbackSnippetListOutput>;
+export type FeedbackSnippetCreateInput = z.infer<typeof feedbackSnippetCreateInput>;
+export type FeedbackSnippetPatchInput = z.infer<typeof feedbackSnippetPatchInput>;
+export type GradingQueueQuery = z.infer<typeof gradingQueueQuery>;
+export type GradingQueueItem = z.infer<typeof gradingQueueItem>;
+export type GradingQueueOutput = z.infer<typeof gradingQueueOutput>;
