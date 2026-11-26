@@ -348,6 +348,12 @@ html[data-admin-theme='dark'] {
     border: 1px solid var(--input);
     border-radius: var(--radius-md);
   }
+
+  .admin-workspace .quality-table th,
+  .admin-workspace .quality-table td {
+    border-color: var(--border);
+    color: var(--foreground);
+  }
 }
 
 /* Ensure zero running animation when reduced motion or keyboard dialog trigger is active */
