@@ -2694,3 +2694,278 @@ html.teacher-theme-transitioning * {
     display: none;
   }
 }
+
+/* Phase 2: At-Risk Student Radar, Assignments CTA & FIFO Grading Queue */
+.teacher-workspace .pill.danger {
+  background: var(--fd-color-danger-soft);
+  color: var(--fd-color-danger-text);
+}
+
+.teacher-workspace .pill.info {
+  background: var(--fd-color-accent-soft);
+  color: var(--fd-color-accent-text);
+}
+
+.teacher-workspace .teacher-roster-avatar-wrap {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+}
+
+.teacher-workspace .teacher-risk-dot {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  border: 2px solid var(--tw-surface);
+  background: #eba321;
+}
+
+.teacher-workspace .teacher-risk-dot[data-risk-level='high'] {
+  background: var(--fd-color-danger);
+}
+
+.teacher-workspace .teacher-assignments-actions,
+.teacher-workspace .grading-queue-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.teacher-workspace .teacher-assignments-actions .button,
+.teacher-workspace .grading-queue-header-actions .button {
+  min-height: 44px;
+}
+
+.teacher-workspace .teacher-grading-queue-page {
+  display: grid;
+  gap: 0;
+}
+
+.teacher-workspace .grading-queue-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.teacher-workspace .grading-queue-left,
+.teacher-workspace .grading-queue-right {
+  min-width: 0;
+}
+
+@media (min-width: 1024px) {
+  .teacher-workspace .grading-queue-grid {
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+  }
+  .teacher-workspace .grading-queue-pane-sticky {
+    position: sticky;
+    top: 76px;
+  }
+}
+
+.teacher-workspace .grading-queue-student-head {
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.teacher-workspace .grading-queue-student-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.teacher-workspace .grading-queue-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.teacher-workspace .grading-queue-assignment-copy {
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.teacher-workspace .grading-queue-assignment-copy h2 {
+  font-size: 1.15rem;
+  font-weight: 600;
+  margin: 0;
+}
+
+.teacher-workspace .grading-queue-block {
+  display: grid;
+  gap: 6px;
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid var(--tw-border-soft);
+  background: var(--tw-surface-2);
+  min-width: 0;
+}
+
+.teacher-workspace .grading-queue-block h3 {
+  font-size: 0.82rem;
+  font-weight: 500;
+  color: var(--tw-muted);
+  margin: 0;
+}
+
+.teacher-workspace .grading-queue-block .prose {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.teacher-workspace .snippet-filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+  margin-bottom: 12px;
+}
+
+.teacher-workspace .snippet-group {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.teacher-workspace .snippet-group h3 {
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: var(--tw-muted);
+  margin: 0;
+}
+
+.teacher-workspace .snippet-list {
+  display: grid;
+  gap: 8px;
+}
+
+.teacher-workspace .snippet-item-card {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+  padding: 4px;
+  border-radius: 10px;
+  border: 1px solid var(--fd-color-line);
+  background: var(--tw-surface-2);
+  min-width: 0;
+}
+
+.teacher-workspace .snippet-apply-btn {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--tw-ink);
+  display: grid;
+  gap: 2px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.teacher-workspace .snippet-apply-btn strong {
+  font-size: 0.84rem;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.teacher-workspace .snippet-apply-btn span {
+  font-size: 0.74rem;
+  color: var(--tw-muted);
+}
+
+.teacher-workspace .snippet-item-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+
+.teacher-workspace .snippet-item-actions .icon-button {
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--tw-ink-2);
+}
+
+.teacher-workspace .snippet-chip-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  gap: 8px;
+}
+
+.teacher-workspace .snippet-chip-btn {
+  min-height: 44px;
+  padding: 8px 11px;
+  border-radius: 10px;
+  border: 1px solid var(--fd-color-line);
+  background: var(--tw-surface);
+  color: var(--tw-ink);
+  display: grid;
+  gap: 2px;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color var(--fd-duration-press) var(--fd-ease-out),
+    border-color var(--fd-duration-press) var(--fd-ease-out);
+}
+
+.teacher-workspace .snippet-chip-btn strong {
+  font-size: 0.82rem;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.teacher-workspace .snippet-chip-btn span {
+  font-size: 0.72rem;
+  color: var(--tw-muted);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .teacher-workspace .snippet-apply-btn:hover,
+  .teacher-workspace .snippet-item-actions .icon-button:hover,
+  .teacher-workspace .snippet-chip-btn:hover {
+    background: var(--tw-hover);
+    border-color: var(--tw-border-strong);
+  }
+}
+
+.teacher-workspace .grading-queue-conflict {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.teacher-workspace .grading-queue-form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.teacher-workspace .grading-queue-form-actions .button {
+  min-height: 44px;
+}
+
+@media (max-width: 480px) {
+  .teacher-workspace .teacher-assignments-actions,
+  .teacher-workspace .grading-queue-header-actions,
+  .teacher-workspace .grading-queue-form-actions {
+    width: 100%;
+  }
+  .teacher-workspace .teacher-assignments-actions .button,
+  .teacher-workspace .grading-queue-header-actions .button,
+  .teacher-workspace .grading-queue-form-actions .button {
+    flex: 1 1 auto;
+  }
+}

@@ -144,25 +144,29 @@ export function TeachingSchedule({ user }: { user: User }) {
           : collectPages<Enrollment>('/enrollments', { role: 'teacher' }, signal),
       ]);
 
-      const studentIds = [
-        ...new Set([
-          ...lessons.map((item) => item.student_id),
-          ...(fallbackEnrollments ?? []).map((item) => item.student_id),
-        ]),
-      ];
-      const entries = await mapConcurrent(studentIds, 4, async (id) => {
-        try {
-          const student = await readStudentProfile(id, signal);
-          return [id, student.display_name] as const;
-        } catch {
-          return [id, 'Học viên'] as const;
-        }
-      });
+      let lessonNames = new Map<string, string>();
+      if (!workspace.inShell) {
+        const studentIds = [
+          ...new Set([
+            ...lessons.map((item) => item.student_id),
+            ...(fallbackEnrollments ?? []).map((item) => item.student_id),
+          ]),
+        ];
+        const entries = await mapConcurrent(studentIds, 4, async (id) => {
+          try {
+            const student = await readStudentProfile(id, signal);
+            return [id, student.display_name] as const;
+          } catch {
+            return [id, 'Học viên'] as const;
+          }
+        });
+        lessonNames = new Map(entries);
+      }
 
       return {
         items: lessons.sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at)),
         fallbackEnrollments,
-        lessonNames: new Map(entries),
+        lessonNames,
       };
     },
     { retainOnReload: true },
@@ -198,6 +202,37 @@ export function TeachingSchedule({ user }: { user: User }) {
   const monthSummary = summaryLoad.result.state === 'ready' ? summaryLoad.result.data : null;
 
   const scheduleData = result.state === 'ready' ? result.data : undefined;
+
+  const missingStudentIds = useMemo(() => {
+    if (!workspace.inShell || workspace.loading || !scheduleData) return [];
+    const ids = new Set<string>();
+    for (const lesson of scheduleData.items) {
+      if (!workspace.studentNames.has(lesson.student_id)) {
+        ids.add(lesson.student_id);
+      }
+    }
+    return [...ids].sort();
+  }, [workspace.inShell, workspace.loading, workspace.studentNames, scheduleData]);
+
+  const missingNamesLoad = useLoad(
+    missingStudentIds.length > 0
+      ? 'teacher-schedule:missing:' + missingStudentIds.join(',')
+      : 'teacher-schedule:missing:none',
+    async (signal) => {
+      if (missingStudentIds.length === 0) return new Map<string, string>();
+      const entries = await mapConcurrent(missingStudentIds, 4, async (id) => {
+        try {
+          const student = await readStudentProfile(id, signal);
+          return [id, student.display_name] as const;
+        } catch {
+          return [id, 'Học viên'] as const;
+        }
+      });
+      return new Map(entries);
+    },
+    { retainOnReload: true },
+  );
+
   const isReady = result.state === 'ready' && !workspace.loading;
 
   const enrollments = useMemo(
@@ -214,8 +249,15 @@ export function TeachingSchedule({ user }: { user: User }) {
         }
       }
     }
+    if (missingNamesLoad.result.state === 'ready') {
+      for (const [id, displayName] of missingNamesLoad.result.data) {
+        if (!merged.has(id) || displayName !== 'Học viên') {
+          merged.set(id, displayName);
+        }
+      }
+    }
     return merged;
-  }, [workspace.studentNames, scheduleData]);
+  }, [workspace.studentNames, scheduleData, missingNamesLoad.result]);
 
   const enrollmentById = useMemo(
     () => new Map(enrollments.map((row) => [row.id, row])),

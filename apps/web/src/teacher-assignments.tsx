@@ -97,32 +97,48 @@ export function TeacherAssignments({ user }: { user: User }) {
     setParams(next, { replace: true });
   }
 
+  const filterQuery = useMemo(() => {
+    const next = new URLSearchParams();
+    if (skillFilter) next.set('ky-nang', skillFilter);
+    if (enrollmentFilter) next.set('ho-so', enrollmentFilter);
+    const qs = next.toString();
+    return qs ? '?' + qs : '';
+  }, [skillFilter, enrollmentFilter]);
+
   return (
     <div className="teacher-assignments-page">
       <Heading
         title="Bài tập"
         description="Theo dõi bài tập đã giao, chấm bài đã nộp và quản lý yêu cầu sửa bài."
         aside={
-          activeEnrollments.length > 0 ? (
-            <button
-              type="button"
-              className="button primary"
-              onClick={() => {
-                setConfirmation('');
-                if (enrollmentFilter && activeEnrollments.some((e) => e.id === enrollmentFilter)) {
-                  setAssignEnrollmentId(enrollmentFilter);
-                } else if (activeEnrollments.length === 1 && activeEnrollments[0]) {
-                  setAssignEnrollmentId(activeEnrollments[0].id);
-                } else {
-                  setSelectedForNew(activeEnrollments[0]?.id ?? '');
-                  setPickingEnrollment(true);
-                }
-              }}
-            >
-              <IconPlus size={16} aria-hidden="true" />
-              <span>Giao bài tập</span>
-            </button>
-          ) : undefined
+          <div className="teacher-assignments-actions">
+            <Link className="button secondary" to={'/teacher/bai-tap/cham-lien-tiep' + filterQuery}>
+              Chấm liên tiếp
+            </Link>
+            {activeEnrollments.length > 0 && (
+              <button
+                type="button"
+                className="button primary"
+                onClick={() => {
+                  setConfirmation('');
+                  if (
+                    enrollmentFilter &&
+                    activeEnrollments.some((e) => e.id === enrollmentFilter)
+                  ) {
+                    setAssignEnrollmentId(enrollmentFilter);
+                  } else if (activeEnrollments.length === 1 && activeEnrollments[0]) {
+                    setAssignEnrollmentId(activeEnrollments[0].id);
+                  } else {
+                    setSelectedForNew(activeEnrollments[0]?.id ?? '');
+                    setPickingEnrollment(true);
+                  }
+                }}
+              >
+                <IconPlus size={16} aria-hidden="true" />
+                <span>Giao bài tập</span>
+              </button>
+            )}
+          </div>
         }
       />
 

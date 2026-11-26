@@ -178,6 +178,8 @@ const errors: Record<string, string> = {
   CONTAINS_LESSONS: 'Khung giờ này đã có buổi học nên không thể xóa hoặc thu hẹp.',
   BATCH_LIMIT_EXCEEDED: 'Số lượng khung giờ vượt quá giới hạn tối đa 60 khung mỗi lần tạo.',
   INVALID_TIME_RANGE: 'Khoảng thời gian không hợp lệ hoặc vượt quá giới hạn cho phép.',
+  SNIPPET_LIMIT_REACHED:
+    'Bạn đã đạt giới hạn tối đa 50 mẫu nhận xét đã lưu. Hãy chỉnh sửa hoặc xóa bớt mẫu cũ.',
 };
 
 export function errorCode(error: unknown) {

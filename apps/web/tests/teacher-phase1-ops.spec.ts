@@ -126,6 +126,48 @@ test('phase 1 teacher ops: default meeting link, bulk apply, recurring & block-d
     if (path === '/api/v1/notifications') {
       return route.fulfill({ json: { items: [], next_cursor: null, unread_count: 0 } });
     }
+    if (path === '/api/v1/teacher/roster') {
+      return route.fulfill({
+        json: {
+          as_of: '2026-11-26T09:00:00Z',
+          counts: {
+            total: 1,
+            active: 1,
+            at_risk: 0,
+            low_credits: 0,
+            unbooked_over_7d: 0,
+            overdue_assignments: 0,
+            due_reassessments: 0,
+            awaiting_onboarding: 0,
+            closed: 0,
+          },
+          items: enrollments.map((item) => ({
+            enrollment_id: item.id,
+            student_id: item.student_id,
+            student_name: item.student_display_name ?? 'Nguyễn Minh Hà',
+            mentor_id: item.mentor_id,
+            course_id: item.course_id,
+            course_title: item.course_title_snapshot,
+            package_units: item.package_units_snapshot,
+            onboarding_policy: item.onboarding_policy_snapshot,
+            onboarding_status: item.onboarding_status,
+            status: item.status,
+            version: item.version,
+            available_lesson_units: 10,
+            booked_lesson_units: 2,
+            completed_lessons_count: 0,
+            last_completed_lesson_at: null,
+            next_scheduled_lesson_at: futureStart,
+            days_since_last_lesson: null,
+            overdue_assignments_count: 0,
+            pending_grading_count: 0,
+            reassessment_due: false,
+            risk_flags: [],
+            created_at: item.created_at,
+          })),
+        },
+      });
+    }
     if (path === '/api/v1/enrollments') {
       return route.fulfill({ json: { items: enrollments, next_cursor: null } });
     }
@@ -206,6 +248,47 @@ test('phase 1 teacher ops: default meeting link, bulk apply, recurring & block-d
             can_edit_meeting: true,
             cancellation: 'release',
             reason_max_length: 500,
+          },
+        },
+      });
+    }
+    if (path === `/api/v1/lessons/${lessonMissingId}/agenda`) {
+      return route.fulfill({
+        json: {
+          lesson_id: lessonMissingId,
+          focus_prompt: '',
+          warmup_tasks: '',
+          student_questions: '',
+          version: 0,
+          can_edit: true,
+        },
+      });
+    }
+    if (path === `/api/v1/lessons/${lessonMissingId}/learning-goals`) {
+      return route.fulfill({
+        json: { items: [], available_items: [], can_edit: false, version: 1 },
+      });
+    }
+    if (path === `/api/v1/lessons/${lessonMissingId}/notes`) {
+      return route.fulfill({ status: 404, json: { code: 'NOT_FOUND' } });
+    }
+    if (path === `/api/v1/enrollments/${enrollmentId}/teaching-context`) {
+      return route.fulfill({
+        json: {
+          enrollment_id: enrollmentId,
+          target_description: 'IELTS 7.0',
+          mentor_name: 'Trần Lan',
+          current_plan: null,
+          latest_assessment: null,
+          recent_lessons: [],
+          recent_practice_summary: {
+            total_sessions: 0,
+            completed_sessions: 0,
+            due_review_count: 0,
+            mastered_review_count: 0,
+            skill_breakdown: [],
+            recurring_error_categories: [],
+            recent_sessions: [],
           },
         },
       });
