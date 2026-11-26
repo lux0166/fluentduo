@@ -143,6 +143,12 @@ const errors: Record<string, string> = {
   AI_INVALID_OUTPUT:
     'Phản hồi AI không đạt kiểm tra cấu trúc hoặc trích dẫn nguyên văn nên đã bị chặn.',
   AI_PROVIDER_ERROR: 'Dịch vụ AI tạm thời gặp lỗi kết nối. Bạn vẫn có thể thao tác thủ công.',
+  INVALID_AI_ENDPOINT: 'URL endpoint AI phải là đường dẫn HTTPS công khai hợp lệ.',
+  INVALID_AI_CONFIGURATION: 'Chế độ Trực tiếp không thể sử dụng nhà cung cấp Mô phỏng kiểm thử.',
+  AI_API_KEY_REQUIRED: 'Cần có khóa API khi bật chế độ thực thi Trực tiếp.',
+  API_KEY_REQUIRED_FOR_URL_CHANGE: 'Vui lòng nhập khóa API mới khi kiểm tra một URL endpoint khác.',
+  MISSING_API_KEY: 'Chưa có khóa API để kiểm tra kết nối trực tiếp.',
+  AI_REDIRECT_REJECTED: 'Endpoint chuyển hướng HTTP không được phép khi kết nối AI.',
   UNKNOWN_RUBRIC: 'Không tìm thấy thang đánh giá yêu cầu.',
   INVALID_RUBRIC_TASK_COMBINATION: 'Dạng bài viết không phù hợp với thang đánh giá đã chọn.',
   ASSIGNMENT_ENROLLMENT_MISMATCH: 'Bài tập không thuộc hồ sơ học đã chọn.',

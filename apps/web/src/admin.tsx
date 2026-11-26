@@ -10,6 +10,7 @@ import { AdminDashboard } from './admin-dashboard';
 import { AdminAudit } from './admin-audit';
 import { AdminAcademicSubnav, AdminAcademics, AdminAssignmentDetail } from './admin-academics';
 import { AdminAiJobDetail, AdminAiJobs } from './admin-ai-jobs';
+import { AdminAiSettingsPage } from './admin/admin-ai-settings';
 import { AdminRubricDirectory } from './admin/admin-rubric-directory';
 import { AdminEnrollmentSection } from './admin/admin-enrollment-toolbar';
 import {
@@ -49,6 +50,7 @@ export function AdminArea(props: AccountsProps) {
       <Route path="bai-tap/:id" element={<AdminAssignmentDetail />} />
       <Route path="thang-danh-gia" element={<AdminRubricDirectory />} />
       <Route path="tac-vu-ai" element={<AdminAiJobs />} />
+      <Route path="tac-vu-ai/cau-hinh" element={<AdminAiSettingsPage />} />
       <Route path="tac-vu-ai/:id" element={<AdminAiJobDetail />} />
       <Route path="lich-hoc" element={<AdminSchedule />} />
       <Route path="lich-hoc/dat" element={<AdminScheduleBooking />} />

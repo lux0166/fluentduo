@@ -1149,3 +1149,169 @@ test('speaking practice surfaces failure notice cleanly when polled grading fail
   ).toBeVisible();
   await expect(page.getByText(/Bạn có thể thử nộp lại/)).toHaveCount(0);
 });
+
+test('admin configures AI runtime settings, tests connection, resets defaults, and stays responsive', async ({
+  page,
+}) => {
+  const secretRawKey = 'AIzaSyTestSecretKeyValue123489ab';
+  const defaultSettings = {
+    ai_enabled: true,
+    execution_mode: 'fixture' as const,
+    provider: 'gemini_rest' as const,
+    api_url: null as string | null,
+    model: 'gemini-2.5-flash',
+    daily_user_limit: 50,
+    learner_daily_limit: 20,
+    max_input_chars: 12000,
+    max_audio_bytes: 5242880,
+    audio_mode: 'browser_only' as const,
+    consent_default: 'allowed' as const,
+    tts_model: null as string | null,
+    tts_voice: null as string | null,
+    tts_api_url: null as string | null,
+    timeout_ms: 10000,
+  };
+
+  let currentSettings = {
+    ...defaultSettings,
+    has_overrides: true,
+    api_key_configured: true,
+    api_key_source: 'database' as 'database' | 'env' | 'none',
+    api_key_hint: '••••89ab' as string | null,
+    api_key_unreadable: false,
+    version: 3,
+    updated_at: time,
+    updated_by_name: 'Quản trị',
+    defaults: defaultSettings,
+  };
+
+  let savedBody: Record<string, unknown> | undefined;
+  let savedIdempotencyKey: string | undefined;
+  let testedBody: Record<string, unknown> | undefined;
+  let resetBody: Record<string, unknown> | undefined;
+  let resetIdempotencyKey: string | undefined;
+
+  await mockApi(page, 'admin', (route, _url, path) => {
+    if (path === '/notifications') return route.fulfill({ json: { ...empty, unread_count: 0 } });
+    if (path === '/ai-jobs') {
+      return route.fulfill({
+        json: {
+          ...empty,
+          ai_enabled: true,
+          execution_mode: 'fixture',
+          provider: 'gemini_rest',
+          model: 'gemini-2.5-flash',
+          used_today: 0,
+          daily_limit: 50,
+        },
+      });
+    }
+    if (path === '/admin/ai-settings' && route.request().method() === 'GET') {
+      return route.fulfill({ json: currentSettings });
+    }
+    if (path === '/admin/ai-settings' && route.request().method() === 'PUT') {
+      savedBody = route.request().postDataJSON();
+      savedIdempotencyKey = route.request().headers()['idempotency-key'];
+      currentSettings = {
+        ...currentSettings,
+        execution_mode: savedBody?.execution_mode as typeof currentSettings.execution_mode,
+        provider: savedBody?.provider as typeof currentSettings.provider,
+        model: String(savedBody?.model ?? currentSettings.model),
+        api_key_source: 'database',
+        api_key_hint: '••••9999',
+        version: currentSettings.version + 1,
+      };
+      return route.fulfill({ json: currentSettings });
+    }
+    if (path === '/admin/ai-settings/test' && route.request().method() === 'POST') {
+      testedBody = route.request().postDataJSON();
+      return route.fulfill({
+        json: {
+          ok: true,
+          provider: testedBody?.provider ?? 'openai_compatible',
+          model: testedBody?.model ?? 'gpt-4.1-mini',
+          latency_ms: 142,
+          message: 'Kết nối nhà cung cấp AI thành công.',
+          error_code: null,
+        },
+      });
+    }
+    if (path === '/admin/ai-settings/reset' && route.request().method() === 'POST') {
+      resetBody = route.request().postDataJSON();
+      resetIdempotencyKey = route.request().headers()['idempotency-key'];
+      currentSettings = {
+        ...defaultSettings,
+        has_overrides: false,
+        api_key_configured: false,
+        api_key_source: 'none',
+        api_key_hint: null,
+        api_key_unreadable: false,
+        version: currentSettings.version + 1,
+        updated_at: time,
+        updated_by_name: 'Quản trị',
+        defaults: defaultSettings,
+      };
+      return route.fulfill({ json: currentSettings });
+    }
+  });
+
+  await page.goto('/admin/tac-vu-ai');
+  await page.getByRole('link', { name: 'Cấu hình AI' }).click();
+  await expect(page).toHaveURL(/\/admin\/tac-vu-ai\/cau-hinh$/);
+  await expect(page.getByRole('heading', { name: 'Cấu hình AI' })).toBeVisible();
+
+  await expect(page.getByText('Đã lưu · ••••89ab').first()).toBeVisible();
+  await expect(page.getByLabel('Khóa API (API Key)')).toHaveValue('');
+  await expect(page.locator('body')).not.toContainText(secretRawKey);
+
+  await page.getByLabel('Nhà cung cấp').selectOption('openai_compatible');
+  await expect(page.getByLabel('Mô hình chính')).toHaveValue('gpt-4o-mini');
+  await page.getByRole('button', { name: 'gpt-4.1-mini' }).click();
+  await expect(page.getByLabel('Mô hình chính')).toHaveValue('gpt-4.1-mini');
+
+  await page.getByLabel('Khóa API (API Key)').fill('sk-test-new-key-9999');
+
+  await page.getByRole('button', { name: 'Kiểm tra kết nối' }).click();
+  await expect(page.getByText('142 ms')).toBeVisible();
+  await expect(page.getByText('Kết nối nhà cung cấp AI thành công.')).toBeVisible();
+  expect(testedBody).toMatchObject({
+    provider: 'openai_compatible',
+    model: 'gpt-4.1-mini',
+    api_key: 'sk-test-new-key-9999',
+  });
+
+  await page.getByRole('button', { name: 'Lưu cấu hình' }).click();
+  await expect(page.getByText('Đã lưu · ••••9999').first()).toBeVisible();
+  await expect(page.getByLabel('Khóa API (API Key)')).toHaveValue('');
+  expect(savedIdempotencyKey).toBeTruthy();
+  expect(savedBody).toMatchObject({
+    version: 3,
+    provider: 'openai_compatible',
+    model: 'gpt-4.1-mini',
+    api_key: 'sk-test-new-key-9999',
+  });
+
+  await page.getByRole('button', { name: /Cài đặt nâng cao/ }).click();
+  await expect(page.getByLabel('Endpoint API tùy chỉnh')).toBeVisible();
+  await expect(page.getByLabel('Thời gian chờ (ms)')).toBeVisible();
+  await expect(page.getByLabel('Dung lượng âm thanh tối đa (bytes)')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Khôi phục mặc định (.env)' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(
+    dialog.getByRole('heading', { name: 'Khôi phục cấu hình AI mặc định' }),
+  ).toBeVisible();
+  await dialog.getByRole('button', { name: 'Xác nhận khôi phục' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByText('Mặc định .env', { exact: true })).toBeVisible();
+  expect(resetIdempotencyKey).toBeTruthy();
+  expect(resetBody).toEqual({ version: 4 });
+
+  for (const width of [1440, 768, 390, 320]) {
+    await page.setViewportSize({ width, height: width >= 768 ? 900 : 844 });
+    const fits = await page.evaluate(
+      () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+    );
+    expect(fits).toBe(true);
+  }
+});

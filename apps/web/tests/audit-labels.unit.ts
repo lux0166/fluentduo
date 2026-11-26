@@ -15,6 +15,10 @@ test('audit labels dictionary provides comprehensive Vietnamese coverage', () =>
 test('formatAuditAction and formatAuditEntity resolve known keys and humanize unknowns', () => {
   assert.equal(formatAuditAction('payment.confirmed'), 'Xác nhận thanh toán');
   assert.equal(formatAuditEntity('refund_request'), 'Yêu cầu hoàn tiền');
+  assert.equal(formatAuditEntity('ai_settings'), 'Cấu hình AI');
+  assert.equal(formatAuditAction('ai.settings.updated'), 'Cập nhật cấu hình AI');
+  assert.equal(formatAuditAction('ai.settings.reset'), 'Khôi phục cấu hình AI mặc định');
+  assert.equal(formatAuditAction('ai.settings.tested'), 'Kiểm tra kết nối AI');
   assert.equal(formatAuditAction('custom.new_event'), 'custom · new event');
   assert.equal(formatAuditEntity('custom_entity'), 'custom entity');
 });

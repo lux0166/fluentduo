@@ -19,6 +19,7 @@ export const AUDIT_ENTITY_LABELS: Record<string, string> = {
   credit_ledger: 'Sổ buổi học',
   ai_job: 'Tác vụ AI',
   ai_consent: 'Đồng thuận AI',
+  ai_settings: 'Cấu hình AI',
   rubric: 'Thang đánh giá',
   notification: 'Thông báo',
 };
@@ -77,6 +78,9 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   'refund_request.settled': 'Chi trả hoàn tiền',
   'credit_lot.verified': 'Xác minh lô buổi học cũ',
   'ai.consent.updated': 'Cập nhật quyền đồng thuận AI',
+  'ai.settings.updated': 'Cập nhật cấu hình AI',
+  'ai.settings.reset': 'Khôi phục cấu hình AI mặc định',
+  'ai.settings.tested': 'Kiểm tra kết nối AI',
   'ai_job.queued': 'Xếp hàng tác vụ AI',
   'ai_job.succeeded': 'Tác vụ AI hoàn tất',
   'ai_job.failed': 'Tác vụ AI thất bại',

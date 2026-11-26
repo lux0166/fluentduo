@@ -148,7 +148,16 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
         shortLabel: 'Tác vụ AI',
         group: 'system',
         matchPrefixes: ['/admin/tac-vu-ai'],
-        keywords: ['ai', 'tac vu ai', 'hang doi', 'cham diem'],
+        keywords: [
+          'ai',
+          'tac vu ai',
+          'hang doi',
+          'cham diem',
+          'cau hinh ai',
+          'api key',
+          'gemini',
+          'openai',
+        ],
       },
       {
         id: 'audit',
@@ -268,6 +277,13 @@ export function resolveAdminBreadcrumb(pathname: string, search = ''): AdminBrea
       groupLabel: 'Vận hành',
       pageLabel: 'Hiệu suất giáo viên',
       groupHref: '/admin/chat-luong',
+    };
+  }
+  if (normalized === '/admin/tac-vu-ai/cau-hinh') {
+    return {
+      groupLabel: 'Hệ thống',
+      pageLabel: 'Cấu hình AI',
+      groupHref: '/admin/tac-vu-ai',
     };
   }
   if (normalized.startsWith('/admin/tac-vu-ai/')) {

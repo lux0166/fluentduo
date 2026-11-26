@@ -21,7 +21,8 @@ test('isNavItemActive uses exact matching for /admin and supports /admin?ho-so= 
   const enrollments = ADMIN_NAV_ITEMS.find((item) => item.id === 'enrollments');
   const schedule = ADMIN_NAV_ITEMS.find((item) => item.id === 'schedule');
   const quality = ADMIN_NAV_ITEMS.find((item) => item.id === 'quality');
-  assert.ok(dashboard && enrollments && schedule && quality);
+  const aiJobs = ADMIN_NAV_ITEMS.find((item) => item.id === 'ai-jobs');
+  assert.ok(dashboard && enrollments && schedule && quality && aiJobs);
 
   assert.equal(isNavItemActive(dashboard, '/admin'), true);
   assert.equal(isNavItemActive(dashboard, '/admin/'), true);
@@ -32,6 +33,7 @@ test('isNavItemActive uses exact matching for /admin and supports /admin?ho-so= 
   assert.equal(isNavItemActive(schedule, '/admin/lich-hoc'), true);
   assert.equal(isNavItemActive(schedule, '/admin/buoi-hoc/lesson-123'), true);
   assert.equal(isNavItemActive(quality, '/admin/hoc-vu/giao-vien/teacher-1'), true);
+  assert.equal(isNavItemActive(aiJobs, '/admin/tac-vu-ai/cau-hinh'), true);
 });
 
 test('resolveAdminBreadcrumb resolves grouped labels and sub-page breadcrumbs', () => {
@@ -69,5 +71,15 @@ test('resolveAdminBreadcrumb resolves grouped labels and sub-page breadcrumbs', 
     groupLabel: 'Tài khoản',
     pageLabel: 'Thông báo',
     groupHref: '/admin',
+  });
+  assert.deepEqual(resolveAdminBreadcrumb('/admin/tac-vu-ai/cau-hinh'), {
+    groupLabel: 'Hệ thống',
+    pageLabel: 'Cấu hình AI',
+    groupHref: '/admin/tac-vu-ai',
+  });
+  assert.deepEqual(resolveAdminBreadcrumb('/admin/tac-vu-ai/job-1'), {
+    groupLabel: 'Hệ thống',
+    pageLabel: 'Chi tiết tác vụ AI',
+    groupHref: '/admin/tac-vu-ai',
   });
 });

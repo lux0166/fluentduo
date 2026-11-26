@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useParams } from 'react-router';
+import { Link, NavLink, useParams } from 'react-router';
 import {
   IconActivity,
   IconAlertTriangle,
@@ -8,6 +8,7 @@ import {
   IconRefresh,
   IconSparkles,
 } from '@tabler/icons-react';
+import { cn } from '@/lib/utils';
 import { listPath, request, useLoad } from './api';
 import type { Output } from './api';
 import { usePageCursor } from './cursor-history';
@@ -67,6 +68,39 @@ const executionModeName: Record<Jobs['execution_mode'], string> = {
 const timestamp = (value: string | null) =>
   value ? calendarDate(value) + ' · ' + timeLabel(value) : 'Chưa có';
 
+const AI_SUBNAV_TABS: ReadonlyArray<{ to: string; label: string; end?: boolean }> = [
+  { to: '/admin/tac-vu-ai', label: 'Hàng đợi tác vụ', end: true },
+  { to: '/admin/tac-vu-ai/cau-hinh', label: 'Cấu hình AI' },
+];
+
+/** Crisp borderless underline tab strip shared across Admin AI pages. */
+export function AdminAiSubnav() {
+  return (
+    <nav
+      aria-label="Điều hướng tác vụ AI"
+      className="flex min-w-0 flex-wrap items-center gap-1 border-b border-border"
+    >
+      {AI_SUBNAV_TABS.map((tab) => (
+        <NavLink
+          key={tab.to}
+          to={tab.to}
+          end={tab.end ?? false}
+          className={({ isActive }) =>
+            cn(
+              'relative inline-flex min-h-9 items-center px-3 py-2 text-sm font-medium whitespace-nowrap transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50',
+              isActive
+                ? 'text-foreground after:absolute after:inset-x-2 after:bottom-0 after:h-0.5 after:rounded-full after:bg-primary'
+                : 'text-muted-foreground hover:text-foreground',
+            )
+          }
+        >
+          {tab.label}
+        </NavLink>
+      ))}
+    </nav>
+  );
+}
+
 export function AdminAiJobs() {
   const [status, setStatus] = useState('');
   const [task, setTask] = useState('');
@@ -101,6 +135,8 @@ export function AdminAiJobs() {
           </Button>
         }
       />
+
+      <AdminAiSubnav />
 
       {result.state === 'ready' && (
         <section
