@@ -1,5 +1,20 @@
-import { useEffect, useState } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router';
+import { useEffect, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
+import {
+  IconArrowLeft,
+  IconCalendar,
+  IconCalendarOff,
+  IconCalendarPlus,
+  IconCalendarTime,
+  IconCheck,
+  IconChevronLeft,
+  IconChevronRight,
+  IconClockHour4,
+  IconExternalLink,
+  IconLink,
+  IconRefresh,
+  IconUser,
+} from '@tabler/icons-react';
 import {
   collectPages,
   mapConcurrent,
@@ -9,35 +24,64 @@ import {
   useAction,
   useLoad,
 } from './api';
-import type { Lesson, User } from './api';
-import { dateKey, fullDay, midnight, shiftDay, timeRange, weekStart } from './dates';
-import { EnrollmentArea } from './enrollments';
+import type { Input, Lesson, User } from './api';
+import { errorCode, errorMessage } from './copy';
+import { dateKey, fullDay, midnight, shiftDay, shortDay, timeRange, weekStart } from './dates';
 import { historyRange } from './history-data';
 import { LessonBooking } from './lesson-booking';
 import { MeetingForm } from './lesson-meeting';
 import { preserveLessonFlags } from './lesson-notes';
-import { StaffLessonScheduleActions } from './staff-lesson-schedule';
+import { RescheduleModal } from './lesson-reschedule';
 import { TeacherAvailability } from './teacher-availability';
-import {
-  Empty,
-  Heading,
-  LessonRow,
-  LoadState,
-  Notice,
-  TextLink,
-  WeekControls,
-  lessonStatus,
-} from './ui';
+import { LoadState, lessonStatus } from './ui';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from '@/components/ui/empty';
+import { Field, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { Label } from '@/components/ui/label';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
+import { Textarea } from '@/components/ui/textarea';
+import { AdminEnrollmentSection } from '@/admin/admin-enrollment-toolbar';
+import { AdminSelect } from '@/admin/admin-select';
 
 function staffTeachers(signal: AbortSignal) {
   return collectPages<User>('/users', { role: 'teacher' }, signal);
 }
 
 const statuses = Object.keys(lessonStatus) as Lesson['status'][];
+
+const LESSON_STATUS_VARIANTS: Record<
+  Lesson['status'],
+  'info' | 'success' | 'warning' | 'secondary'
+> = {
+  scheduled: 'info',
+  completed: 'success',
+  no_show: 'warning',
+  cancelled: 'secondary',
+};
 
 async function scheduleStudentName(id: string, signal: AbortSignal) {
   try {
@@ -95,6 +139,7 @@ export function AdminSchedule() {
     }).catch(() => undefined);
     return () => controller.abort();
   }, [lessons]);
+
   function change(key: string, value: string) {
     const next = new URLSearchParams(params);
     if (value) next.set(key, value);
@@ -102,44 +147,149 @@ export function AdminSchedule() {
     setParams(next);
   }
 
+  const totalCount = lessons?.length ?? 0;
+  const scheduledCount = lessons?.filter((item) => item.status === 'scheduled').length ?? 0;
+  const completedCount = lessons?.filter((item) => item.status === 'completed').length ?? 0;
+  const missedOrCancelledCount =
+    lessons?.filter((item) => item.status === 'cancelled' || item.status === 'no_show').length ?? 0;
+
   return (
     <div className="flex flex-col gap-5">
-      <Heading
-        title="Lịch học trung tâm"
-        description="Xem lịch dạy, đặt buổi và xử lý thay đổi cho học viên."
-        aside={
-          <div className="flex flex-wrap items-center gap-2">
-            <Button asChild variant="outline" size="sm">
-              <Link to="/admin/gio-ranh">Giờ rảnh giáo viên</Link>
-            </Button>
-            <Button asChild size="sm">
-              <Link to="/admin/lich-hoc/dat">Đặt lịch cho học viên</Link>
-            </Button>
-          </div>
-        }
-      />
-      <Card aria-labelledby="admin-schedule-week" className="gap-4 py-4 shadow-none">
-        <CardHeader className="flex flex-col gap-3 px-4 pb-0 sm:flex-row sm:items-center sm:justify-between">
-          <div className="space-y-0.5">
-            <CardTitle id="admin-schedule-week" className="text-base font-semibold">
-              Buổi học trong tuần
-            </CardTitle>
-            <p className="text-xs text-muted-foreground">Giờ Việt Nam</p>
-          </div>
-          <WeekControls start={start} change={(next) => change('tuan', next)} />
-        </CardHeader>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div className="flex flex-col gap-1">
+          <h1 className="text-2xl font-semibold tracking-tight">Lịch học trung tâm</h1>
+          <p className="text-sm text-muted-foreground">
+            Xem lịch dạy, đặt buổi và xử lý thay đổi cho học viên.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button asChild variant="outline" size="sm">
+            <Link to="/admin/gio-ranh">
+              <IconCalendarTime data-icon="inline-start" />
+              Giờ rảnh giáo viên
+            </Link>
+          </Button>
+          <Button asChild size="sm">
+            <Link to="/admin/lich-hoc/dat">
+              <IconCalendarPlus data-icon="inline-start" />
+              Đặt lịch cho học viên
+            </Link>
+          </Button>
+        </div>
+      </div>
 
-        <CardContent className="flex flex-col gap-4 px-4">
-          <div className="grid gap-3 rounded-lg border border-border bg-background/50 p-3 sm:grid-cols-2">
-            <div className="flex flex-col gap-1">
-              <Label htmlFor="admin-schedule-teacher" className="text-xs text-muted-foreground">
+      <section aria-label="Tổng hợp lịch tuần" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <Card className="gap-2 py-4 shadow-none">
+          <CardHeader className="flex flex-row items-center justify-between gap-2 px-4 pb-0">
+            <CardTitle className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+              Tổng buổi trong tuần
+            </CardTitle>
+            <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
+              <IconCalendar className="size-4" />
+            </span>
+          </CardHeader>
+          <CardContent className="px-4">
+            <div className="text-2xl font-semibold tracking-tight tabular-nums">
+              {lessons ? totalCount : '—'}
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="gap-2 py-4 shadow-none">
+          <CardHeader className="flex flex-row items-center justify-between gap-2 px-4 pb-0">
+            <CardTitle className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+              Đã đặt
+            </CardTitle>
+            <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
+              <IconClockHour4 className="size-4" />
+            </span>
+          </CardHeader>
+          <CardContent className="px-4">
+            <div className="text-2xl font-semibold tracking-tight tabular-nums">
+              {lessons ? scheduledCount : '—'}
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="gap-2 py-4 shadow-none">
+          <CardHeader className="flex flex-row items-center justify-between gap-2 px-4 pb-0">
+            <CardTitle className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+              Đã hoàn thành
+            </CardTitle>
+            <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
+              <IconCheck className="size-4" />
+            </span>
+          </CardHeader>
+          <CardContent className="px-4">
+            <div className="text-2xl font-semibold tracking-tight tabular-nums">
+              {lessons ? completedCount : '—'}
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="gap-2 py-4 shadow-none">
+          <CardHeader className="flex flex-row items-center justify-between gap-2 px-4 pb-0">
+            <CardTitle className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+              Hủy / Vắng
+            </CardTitle>
+            <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
+              <IconCalendarOff className="size-4" />
+            </span>
+          </CardHeader>
+          <CardContent className="px-4">
+            <div className="text-2xl font-semibold tracking-tight tabular-nums">
+              {lessons ? missedOrCancelledCount : '—'}
+            </div>
+          </CardContent>
+        </Card>
+      </section>
+
+      <Card aria-labelledby="admin-schedule-week" className="gap-0 py-0 shadow-none">
+        <CardHeader className="flex flex-col gap-4 border-b px-4 py-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-col gap-0.5">
+              <CardTitle id="admin-schedule-week" className="text-base font-semibold">
+                Buổi học trong tuần
+              </CardTitle>
+              <CardDescription className="text-xs">Giờ Việt Nam</CardDescription>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <Button
+                type="button"
+                variant="outline"
+                size="icon-sm"
+                aria-label="Tuần trước"
+                onClick={() => change('tuan', shiftDay(start, -7))}
+              >
+                <IconChevronLeft />
+              </Button>
+              <span className="px-2 text-sm font-medium tabular-nums">
+                {shortDay(start)}–{shortDay(shiftDay(start, 6))}
+              </span>
+              <Button
+                type="button"
+                variant="outline"
+                size="icon-sm"
+                aria-label="Tuần sau"
+                onClick={() => change('tuan', shiftDay(start, 7))}
+              >
+                <IconChevronRight />
+              </Button>
+            </div>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="flex min-w-0 flex-col gap-1.5">
+              <Label
+                htmlFor="admin-schedule-teacher"
+                className="text-xs font-medium text-muted-foreground"
+              >
                 Giáo viên
               </Label>
-              <select
+              <AdminSelect
                 id="admin-schedule-teacher"
                 value={teacherId}
                 onChange={(event) => change('giao-vien', event.target.value)}
-                className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
               >
                 <option value="">Tất cả giáo viên</option>
                 {teacherId &&
@@ -153,17 +303,20 @@ export function AdminSchedule() {
                       {row.display_name}
                     </option>
                   ))}
-              </select>
+              </AdminSelect>
             </div>
-            <div className="flex flex-col gap-1">
-              <Label htmlFor="admin-schedule-status" className="text-xs text-muted-foreground">
+
+            <div className="flex min-w-0 flex-col gap-1.5">
+              <Label
+                htmlFor="admin-schedule-status"
+                className="text-xs font-medium text-muted-foreground"
+              >
                 Trạng thái
               </Label>
-              <select
+              <AdminSelect
                 id="admin-schedule-status"
                 value={selectedStatus ?? ''}
                 onChange={(event) => change('trang-thai', event.target.value)}
-                className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
               >
                 <option value="">Tất cả trạng thái</option>
                 {statuses.map((status) => (
@@ -171,51 +324,104 @@ export function AdminSchedule() {
                     {lessonStatus[status]}
                   </option>
                 ))}
-              </select>
+              </AdminSelect>
             </div>
           </div>
+        </CardHeader>
 
+        <CardContent className={lessons?.length ? 'p-0' : 'p-4'}>
           {teachers.result.state === 'error' && (
-            <LoadState message={teachers.result.message} retry={teachers.reload} />
+            <div className="mb-3">
+              <LoadState message={teachers.result.message} retry={teachers.reload} />
+            </div>
           )}
           {result.state !== 'ready' ? (
             <LoadState
               {...(result.state === 'error' && { message: result.message, retry: reload })}
             />
           ) : result.data.length ? (
-            <div className="flex flex-col gap-2">
-              {result.data.map((lesson) => {
-                const teacherName =
-                  lesson.teacher_display_name ??
-                  (teachers.result.state === 'ready'
-                    ? teachers.result.data.find((teacher) => teacher.id === lesson.teacher_id)
-                        ?.display_name
-                    : undefined);
-                const studentName =
-                  lesson.student_display_name ??
-                  (names?.lessons === lessons ? names?.values.get(lesson.student_id) : undefined) ??
-                  'Học viên';
-                return (
-                  <LessonRow
-                    key={lesson.id}
-                    lesson={lesson}
-                    name={teacherName ? studentName + ' · ' + teacherName : studentName}
-                  >
-                    <TextLink
-                      to={
-                        '/admin/buoi-hoc/' +
-                        lesson.id +
-                        (params.size ? '?' + params.toString() : '')
-                      }
-                    >
-                      Xem buổi học
-                    </TextLink>
-                  </LessonRow>
-                );
-              })}
-            </div>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Thời gian</TableHead>
+                  <TableHead>Học viên &amp; Khóa học</TableHead>
+                  <TableHead>Giáo viên</TableHead>
+                  <TableHead>Trạng thái</TableHead>
+                  <TableHead className="text-right">Thao tác</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {result.data.map((lesson) => {
+                  const teacherName =
+                    lesson.teacher_display_name ??
+                    (teachers.result.state === 'ready'
+                      ? teachers.result.data.find((teacher) => teacher.id === lesson.teacher_id)
+                          ?.display_name
+                      : undefined);
+                  const studentName =
+                    lesson.student_display_name ??
+                    (names?.lessons === lessons
+                      ? names?.values.get(lesson.student_id)
+                      : undefined) ??
+                    'Học viên';
+                  const detailHref =
+                    '/admin/buoi-hoc/' + lesson.id + (params.size ? '?' + params.toString() : '');
+                  return (
+                    <TableRow key={lesson.id}>
+                      <TableCell>
+                        <div className="flex flex-col gap-0.5">
+                          <span className="font-medium tabular-nums">
+                            {timeRange(lesson.starts_at, lesson.ends_at)}
+                          </span>
+                          <span className="text-xs text-muted-foreground">
+                            {fullDay(lesson.starts_at)}
+                          </span>
+                        </div>
+                      </TableCell>
+                      <TableCell>
+                        <div className="flex min-w-0 flex-col gap-0.5">
+                          <span className="font-medium text-foreground">{studentName}</span>
+                          {(lesson.course_title_snapshot ||
+                            lesson.lesson_kind === 'diagnostic') && (
+                            <span className="text-xs text-muted-foreground">
+                              {[
+                                lesson.course_title_snapshot,
+                                lesson.lesson_kind === 'diagnostic' ? 'Đánh giá đầu vào' : '',
+                              ]
+                                .filter(Boolean)
+                                .join(' · ')}
+                            </span>
+                          )}
+                        </div>
+                      </TableCell>
+                      <TableCell>{teacherName ?? 'Chưa rõ'}</TableCell>
+                      <TableCell>
+                        <Badge variant={LESSON_STATUS_VARIANTS[lesson.status]}>
+                          {lessonStatus[lesson.status]}
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <Button asChild variant="outline" size="sm">
+                          <Link to={detailHref}>Xem buổi học</Link>
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
           ) : (
-            <Empty>Chưa có buổi học khớp với bộ lọc trong tuần này.</Empty>
+            <Empty className="border-0 py-10">
+              <EmptyHeader>
+                <EmptyMedia variant="icon">
+                  <IconCalendar />
+                </EmptyMedia>
+                <EmptyTitle className="text-base font-medium">Chưa có buổi học</EmptyTitle>
+                <EmptyDescription>
+                  Chưa có buổi học khớp với bộ lọc trong tuần này.
+                </EmptyDescription>
+              </EmptyHeader>
+            </Empty>
           )}
         </CardContent>
       </Card>
@@ -225,17 +431,27 @@ export function AdminSchedule() {
 
 export function AdminScheduleBooking() {
   return (
-    <EnrollmentArea
+    <AdminEnrollmentSection
       scope="admin:booking"
       heading={{
         title: 'Đặt lịch cho học viên',
         description: 'Chọn hồ sơ học để đặt một buổi hoặc lịch lặp.',
       }}
+      aside={
+        <Button asChild variant="outline" size="sm">
+          <Link to="/admin/lich-hoc">
+            <IconArrowLeft data-icon="inline-start" />
+            Về lịch học
+          </Link>
+        </Button>
+      }
     >
       {(enrollment, updated) => (
-        <LessonBooking role="admin" enrollment={enrollment} onEnrollmentUpdated={updated} />
+        <div className="flex flex-col gap-5">
+          <LessonBooking role="admin" enrollment={enrollment} onEnrollmentUpdated={updated} />
+        </div>
       )}
-    </EnrollmentArea>
+    </AdminEnrollmentSection>
   );
 }
 
@@ -249,23 +465,45 @@ export function AdminAvailability() {
 
   return (
     <div className="flex flex-col gap-5">
-      <Heading
-        title="Giờ rảnh giáo viên"
-        description="Chọn giáo viên để xem và cập nhật lịch nhận buổi."
-      />
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div className="flex flex-col gap-1">
+          <h1 className="text-2xl font-semibold tracking-tight">Giờ rảnh giáo viên</h1>
+          <p className="text-sm text-muted-foreground">
+            Chọn giáo viên để xem và cập nhật lịch nhận buổi.
+          </p>
+        </div>
+        <Button asChild variant="outline" size="sm">
+          <Link to="/admin/lich-hoc">
+            <IconCalendar data-icon="inline-start" />
+            Lịch học trung tâm
+          </Link>
+        </Button>
+      </div>
+
       {result.state !== 'ready' ? (
         <LoadState {...(result.state === 'error' && { message: result.message, retry: reload })} />
       ) : !teacher ? (
-        <Empty>Chưa có tài khoản giáo viên.</Empty>
+        <Empty className="border bg-card py-10">
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <IconCalendarTime />
+            </EmptyMedia>
+            <EmptyTitle className="text-base font-medium">Chưa có giáo viên</EmptyTitle>
+            <EmptyDescription>Chưa có tài khoản giáo viên.</EmptyDescription>
+          </EmptyHeader>
+        </Empty>
       ) : (
         <>
           <Card className="py-3 shadow-none">
-            <CardContent className="px-4">
-              <div className="flex flex-col gap-1.5 sm:max-w-sm">
-                <Label htmlFor="availability-teacher" className="text-xs text-muted-foreground">
+            <CardContent className="flex flex-wrap items-end justify-between gap-3 px-4">
+              <div className="flex min-w-0 flex-1 flex-col gap-1.5 sm:max-w-sm">
+                <Label
+                  htmlFor="availability-teacher"
+                  className="text-xs font-medium text-muted-foreground"
+                >
                   Giáo viên
                 </Label>
-                <select
+                <AdminSelect
                   id="availability-teacher"
                   value={teacher.id}
                   onChange={(event) => {
@@ -273,7 +511,6 @@ export function AdminAvailability() {
                     next.set('giao-vien', event.target.value);
                     setParams(next);
                   }}
-                  className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
                 >
                   {result.data.map((row) => (
                     <option key={row.id} value={row.id}>
@@ -281,10 +518,14 @@ export function AdminAvailability() {
                       {row.status === 'blocked' ? ' · Đã khóa' : ''}
                     </option>
                   ))}
-                </select>
+                </AdminSelect>
               </div>
+              <Badge variant={teacher.status === 'blocked' ? 'danger' : 'success'}>
+                {teacher.status === 'blocked' ? 'Tài khoản đã khóa' : 'Đang hoạt động'}
+              </Badge>
             </CardContent>
           </Card>
+
           <TeacherAvailability
             key={teacher.id}
             teacherId={teacher.id}
@@ -304,10 +545,18 @@ export function AdminLesson({ actor }: { actor: User }) {
 
 function AdminLessonDetail({ id, actor }: { id: string; actor: User }) {
   const [params] = useSearchParams();
+  const navigate = useNavigate();
+  const { search, state } = useLocation();
   const [updated, setUpdated] = useState<Lesson>();
   const [meeting, setMeeting] = useState(false);
   const [message, setMessage] = useState('');
+  const [dialog, setDialog] = useState<'cancel' | 'reschedule'>();
+  const [reason, setReason] = useState('');
+  const [scheduleMessage, setScheduleMessage] = useState('');
   const refresh = useAction();
+  const scheduleAction = useAction();
+  const scheduleHeadingRef = useRef<HTMLHeadingElement>(null);
+
   const { result, reload } = useLoad('admin-lesson:' + id, (signal) =>
     request<Lesson>('/lessons/' + id, { signal }),
   );
@@ -318,49 +567,131 @@ function AdminLessonDetail({ id, actor }: { id: string; actor: User }) {
       ? scheduleStudentName(studentId, signal)
       : Promise.resolve(resolvedName ?? 'Học viên'),
   );
+
   function refreshLesson() {
     void refresh.run(async () => setUpdated(await request<Lesson>('/lessons/' + id)));
   }
-  if (result.state !== 'ready')
+
+  function openScheduleDialog(kind: 'cancel' | 'reschedule') {
+    scheduleAction.clearError();
+    setReason('');
+    setScheduleMessage('');
+    setDialog(kind);
+  }
+
+  function reportScheduleChange() {
+    setDialog(undefined);
+    setScheduleMessage('Buổi học đã thay đổi. Kiểm tra lại lịch trước khi thao tác tiếp.');
+    refreshLesson();
+    requestAnimationFrame(() => scheduleHeadingRef.current?.focus({ preventScroll: true }));
+  }
+
+  if (result.state !== 'ready') {
     return (
       <LoadState {...(result.state === 'error' && { message: result.message, retry: reload })} />
     );
+  }
+
   const lesson = updated && updated.version >= result.data.version ? updated : result.data;
   const studentName =
     lesson.student_display_name ??
     (profile.result.state === 'ready' ? profile.result.data : 'Học viên');
+  const teacherName = lesson.teacher_display_name ?? 'Giáo viên phụ trách';
+  const actionDisabled = refresh.busy || Boolean(refresh.error);
+  const schedule = lesson.actions;
+  const meetingLink = lesson.status === 'scheduled' ? safeHttpsUrl(lesson.meeting_url) : null;
+
   return (
     <div className="flex flex-col gap-5">
       <div>
-        <TextLink to={'/admin/lich-hoc' + (params.size ? '?' + params.toString() : '')}>
-          Về lịch học
-        </TextLink>
+        <Button asChild variant="ghost" size="sm" className="w-fit px-2">
+          <Link to={'/admin/lich-hoc' + (params.size ? '?' + params.toString() : '')}>
+            <IconArrowLeft data-icon="inline-start" />
+            Về lịch học
+          </Link>
+        </Button>
       </div>
-      <Heading
-        title="Chi tiết buổi học"
-        description={studentName + ' · ' + fullDay(lesson.starts_at)}
-      />
-      {message && <Notice>{message}</Notice>}
-      {refresh.error && <LoadState message={refresh.error} retry={refreshLesson} />}
-      <Card aria-labelledby="admin-lesson-time" className="gap-4 py-4 shadow-none">
-        <CardHeader className="flex flex-row items-start justify-between gap-3 px-4 pb-0">
-          <div className="space-y-0.5">
-            <CardTitle id="admin-lesson-time" className="text-lg font-semibold">
-              {timeRange(lesson.starts_at, lesson.ends_at)}
-            </CardTitle>
-            <p className="text-xs text-muted-foreground">Giờ Việt Nam</p>
-          </div>
-          <Badge variant="outline">{lessonStatus[lesson.status]}</Badge>
-        </CardHeader>
-        <CardContent className="flex flex-wrap items-center gap-2.5 px-4">
-          <Button asChild variant="outline" size="sm">
-            <Link to={'/admin/ho-so?ho-so=' + lesson.enrollment_id}>Xem hồ sơ học</Link>
+
+      <div className="flex flex-col gap-1">
+        <h1 className="text-2xl font-semibold tracking-tight">Chi tiết buổi học</h1>
+        <p className="text-sm text-muted-foreground">
+          {studentName + ' · ' + fullDay(lesson.starts_at)}
+        </p>
+      </div>
+
+      {message && (
+        <Alert>
+          <AlertDescription>{message}</AlertDescription>
+        </Alert>
+      )}
+      {refresh.error && (
+        <Alert variant="destructive" className="flex flex-wrap items-center justify-between gap-2">
+          <AlertDescription>{refresh.error}</AlertDescription>
+          <Button type="button" variant="outline" size="sm" onClick={refreshLesson}>
+            <IconRefresh data-icon="inline-start" />
+            Thử lại
           </Button>
-          {(() => {
-            const meetingLink =
-              lesson.status === 'scheduled' ? safeHttpsUrl(lesson.meeting_url) : null;
-            return (
-              meetingLink && (
+        </Alert>
+      )}
+
+      <div className="grid gap-4 lg:grid-cols-3">
+        <Card aria-labelledby="admin-lesson-time" className="gap-4 py-4 shadow-none lg:col-span-2">
+          <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3 border-b px-4 pb-4">
+            <div className="flex flex-col gap-0.5">
+              <CardTitle id="admin-lesson-time" className="text-lg font-semibold tabular-nums">
+                {timeRange(lesson.starts_at, lesson.ends_at)}
+              </CardTitle>
+              <CardDescription className="text-xs">
+                {fullDay(lesson.starts_at)} · Giờ Việt Nam
+              </CardDescription>
+            </div>
+            <Badge variant={LESSON_STATUS_VARIANTS[lesson.status]}>
+              {lessonStatus[lesson.status]}
+            </Badge>
+          </CardHeader>
+
+          <CardContent className="flex flex-col gap-4 px-4">
+            <dl className="grid gap-3 text-sm sm:grid-cols-2">
+              <div className="flex flex-col gap-0.5 rounded-lg bg-muted/40 p-3">
+                <dt className="text-xs text-muted-foreground">Học viên</dt>
+                <dd className="font-medium text-foreground">{studentName}</dd>
+              </div>
+              <div className="flex flex-col gap-0.5 rounded-lg bg-muted/40 p-3">
+                <dt className="text-xs text-muted-foreground">Giáo viên</dt>
+                <dd className="font-medium text-foreground">{teacherName}</dd>
+              </div>
+              <div className="flex flex-col gap-0.5 rounded-lg bg-muted/40 p-3">
+                <dt className="text-xs text-muted-foreground">Khóa học</dt>
+                <dd>{lesson.course_title_snapshot ?? 'Theo hồ sơ học'}</dd>
+              </div>
+              <div className="flex flex-col gap-0.5 rounded-lg bg-muted/40 p-3">
+                <dt className="text-xs text-muted-foreground">Loại buổi học</dt>
+                <dd>
+                  {lesson.lesson_kind === 'diagnostic' ? 'Đánh giá đầu vào' : 'Buổi học thường'}
+                </dd>
+              </div>
+              {lesson.reschedule_count > 0 && (
+                <div className="flex flex-col gap-0.5 rounded-lg bg-muted/40 p-3">
+                  <dt className="text-xs text-muted-foreground">Số lần đổi lịch</dt>
+                  <dd className="tabular-nums">{lesson.reschedule_count} lần</dd>
+                </div>
+              )}
+              {lesson.cancellation_reason && (
+                <div className="flex flex-col gap-0.5 rounded-lg bg-muted/40 p-3 sm:col-span-2">
+                  <dt className="text-xs text-muted-foreground">Lý do hủy</dt>
+                  <dd>{lesson.cancellation_reason}</dd>
+                </div>
+              )}
+            </dl>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <Button asChild variant="outline" size="sm">
+                <Link to={'/admin/ho-so?ho-so=' + lesson.enrollment_id}>
+                  <IconUser data-icon="inline-start" />
+                  Xem hồ sơ học
+                </Link>
+              </Button>
+              {meetingLink && (
                 <>
                   <Button asChild variant="outline" size="sm">
                     <a
@@ -369,38 +700,204 @@ function AdminLessonDetail({ id, actor }: { id: string; actor: User }) {
                       target="_blank"
                       rel="noopener noreferrer"
                     >
+                      <IconExternalLink data-icon="inline-start" />
                       Mở liên kết buổi học
                     </a>
                   </Button>
                   <span className="text-xs text-muted-foreground">({meetingLink.host})</span>
                 </>
+              )}
+              {lesson.actions?.can_edit_meeting && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={actionDisabled}
+                  onClick={() => {
+                    setMessage('');
+                    setMeeting(true);
+                  }}
+                >
+                  <IconLink data-icon="inline-start" />
+                  {lesson.meeting_url ? 'Sửa liên kết học' : 'Thêm liên kết học'}
+                </Button>
+              )}
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card aria-label="Điều chỉnh lịch học" className="gap-4 py-4 shadow-none">
+          <CardHeader className="border-b px-4 pb-4">
+            <h2
+              ref={scheduleHeadingRef}
+              tabIndex={-1}
+              className="text-base font-semibold tracking-tight outline-none"
+            >
+              Điều chỉnh lịch học
+            </h2>
+            <CardDescription className="text-xs">
+              Đổi giờ học hoặc hủy buổi cho học viên.
+            </CardDescription>
+          </CardHeader>
+
+          <CardContent className="flex flex-col gap-3 px-4">
+            {scheduleMessage ? (
+              <Alert>
+                <AlertDescription>{scheduleMessage}</AlertDescription>
+              </Alert>
+            ) : (
+              state?.rescheduled === true && (
+                <Alert>
+                  <AlertDescription>Đã đổi giờ học sang lịch mới.</AlertDescription>
+                </Alert>
               )
-            );
-          })()}
-          {lesson.actions?.can_edit_meeting && (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={refresh.busy || Boolean(refresh.error)}
-              onClick={() => {
-                setMessage('');
-                setMeeting(true);
+            )}
+
+            {schedule && (schedule.can_reschedule || schedule.cancellation) ? (
+              <div className="flex flex-wrap items-center gap-2">
+                {schedule.can_reschedule && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={actionDisabled}
+                    onClick={() => openScheduleDialog('reschedule')}
+                  >
+                    Đổi giờ học
+                  </Button>
+                )}
+                {schedule.cancellation && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={actionDisabled}
+                    onClick={() => openScheduleDialog('cancel')}
+                  >
+                    Hủy buổi học
+                  </Button>
+                )}
+              </div>
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                Chỉ buổi đang được đặt mới có thể hủy hoặc đổi giờ.
+              </p>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+
+      <Dialog
+        open={dialog === 'cancel' && Boolean(schedule?.cancellation)}
+        onOpenChange={(next) => !next && !scheduleAction.busy && setDialog(undefined)}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Hủy buổi học</DialogTitle>
+            {schedule?.cancellation && (
+              <DialogDescription>
+                {schedule.cancellation === 'release'
+                  ? 'Một buổi sẽ được trả lại vào số buổi còn lại của học viên.'
+                  : 'Buổi này sẽ được tính là đã sử dụng.'}
+              </DialogDescription>
+            )}
+          </DialogHeader>
+
+          {schedule?.cancellation && (
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (!reason.trim()) return;
+                void scheduleAction.run(
+                  async () => {
+                    const body: Input<'/api/v1/lessons/{id}/cancellations'> = {
+                      reason: reason.trim(),
+                      version: lesson.version,
+                      accept_late_charge: schedule.cancellation === 'consume',
+                    };
+                    const next = await scheduleAction.send<Lesson>(
+                      '/lessons/' + lesson.id + '/cancellations',
+                      { method: 'POST', body },
+                      true,
+                    );
+                    setUpdated(preserveLessonFlags(lesson, next));
+                    setDialog(undefined);
+                    setScheduleMessage(
+                      next.cancellation_policy === 'refundable'
+                        ? 'Đã hủy buổi học và trả lại một buổi cho học viên.'
+                        : 'Đã hủy buổi học.',
+                    );
+                    requestAnimationFrame(() =>
+                      scheduleHeadingRef.current?.focus({ preventScroll: true }),
+                    );
+                  },
+                  (error) => {
+                    if (['VERSION_CONFLICT', 'INVALID_STATE'].includes(errorCode(error))) {
+                      reportScheduleChange();
+                      return '';
+                    }
+                    return errorMessage(error);
+                  },
+                );
               }}
             >
-              {lesson.meeting_url ? 'Sửa liên kết học' : 'Thêm liên kết học'}
-            </Button>
+              <FieldGroup className="gap-4">
+                <Field>
+                  <FieldLabel htmlFor="staff-cancel-reason">Lý do hủy</FieldLabel>
+                  <Textarea
+                    id="staff-cancel-reason"
+                    autoFocus
+                    maxLength={schedule.reason_max_length}
+                    required
+                    value={reason}
+                    onChange={(event) => setReason(event.target.value)}
+                  />
+                </Field>
+
+                {scheduleAction.error && (
+                  <Alert variant="destructive">
+                    <AlertDescription>{scheduleAction.error}</AlertDescription>
+                  </Alert>
+                )}
+
+                <DialogFooter>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={scheduleAction.busy}
+                    onClick={() => setDialog(undefined)}
+                  >
+                    Giữ lịch
+                  </Button>
+                  <Button
+                    type="submit"
+                    variant="destructive"
+                    disabled={scheduleAction.busy || !reason.trim()}
+                  >
+                    {scheduleAction.busy ? 'Đang hủy…' : 'Xác nhận hủy buổi học'}
+                  </Button>
+                </DialogFooter>
+              </FieldGroup>
+            </form>
           )}
-        </CardContent>
-      </Card>
-      <StaffLessonScheduleActions
-        lesson={lesson}
-        role="admin"
-        actorId={actor.id}
-        onChanged={(next) => setUpdated(preserveLessonFlags(lesson, next))}
-        refresh={refreshLesson}
-        disabled={refresh.busy || Boolean(refresh.error)}
-      />
+        </DialogContent>
+      </Dialog>
+
+      {dialog === 'reschedule' && schedule?.can_reschedule && (
+        <RescheduleModal
+          lesson={lesson}
+          onClose={() => setDialog(undefined)}
+          onOutdated={reportScheduleChange}
+          onRescheduled={(next) => {
+            setDialog(undefined);
+            void navigate('/admin/buoi-hoc/' + next.id + search, {
+              state: { rescheduled: true },
+            });
+            if (next.teacher_id !== actor.id) refreshLesson();
+          }}
+        />
+      )}
+
       {meeting && (
         <MeetingForm
           lesson={lesson}
