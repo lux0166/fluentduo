@@ -1,0 +1,699 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { test } from 'node:test';
+import { parse } from '../../apps/api/src/bootstrap/input';
+import {
+  aiSettingsOutput,
+  resetAiSettingsInput,
+  testAiSettingsInput,
+  updateAiSettingsInput,
+} from '../../apps/api/src/modules/ai/ai-settings.dto';
+import { AiSettingsService } from '../../apps/api/src/modules/ai/application/ai-settings.service';
+import {
+  decryptSecret,
+  deriveAiSettingsKey,
+  encryptSecret,
+  maskApiKey,
+} from '../../apps/api/src/modules/ai/domain/secret-box';
+import { AiProviderRegistry } from '../../apps/api/src/modules/ai/infrastructure/ai-provider';
+import type { FetchLike } from '../../apps/api/src/modules/ai/infrastructure/ai-provider';
+import { AiSettingsRepository } from '../../apps/api/src/modules/ai/infrastructure/ai-settings.repository';
+import type { AiRuntimeSettingsRow } from '../../apps/api/src/modules/ai/infrastructure/ai-settings.repository';
+import type { Actor } from '../../apps/api/src/shared/authorization/actor';
+import { MemoryThrottleStore } from '../../apps/api/src/shared/authorization/throttle-store';
+import { Clock } from '../../apps/api/src/shared/clock/clock';
+import { AppConfig } from '../../apps/api/src/shared/config/app-config';
+import type { Database, SqlClient, Transaction } from '../../apps/api/src/shared/database/database';
+import { AppError } from '../../apps/api/src/shared/errors/app-error';
+import { Idempotency } from '../../apps/api/src/shared/idempotency/idempotency';
+
+function makeConfig(overrides: Record<string, string | undefined> = {}): AppConfig {
+  return new AppConfig({
+    NODE_ENV: 'test',
+    DATABASE_URL: 'postgresql://unused:unused@127.0.0.1:5432/fluentduo_test',
+    APP_ORIGIN: 'https://test.example.invalid',
+    CSRF_SECRET: 'test-csrf-secret-value-at-least-32-chars',
+    ...overrides,
+  });
+}
+
+function makeActor(role: 'admin' | 'teacher' | 'student' = 'admin'): Actor {
+  return {
+    id: '11111111-1111-4111-8111-111111111111',
+    roles: [role],
+    display_name: role === 'admin' ? 'Admin User' : 'Other User',
+    email: `${role}@example.invalid`,
+    must_change_password: false,
+    session_id: '22222222-2222-4222-8222-222222222222',
+    csrf_token_hash: '0'.repeat(64),
+  };
+}
+
+class FixedClock extends Clock {
+  private current = new Date('2026-11-26T10:00:00.000Z');
+  override now(): Date {
+    return new Date(this.current.getTime());
+  }
+  advanceMs(ms: number): void {
+    this.current = new Date(this.current.getTime() + ms);
+  }
+}
+
+interface StoredAuditEvent {
+  action: string;
+  entity_type: string;
+  entity_id: string | null;
+  safe_metadata: Record<string, unknown>;
+}
+
+class InMemoryAiSettingsHarness {
+  row: AiRuntimeSettingsRow | null = null;
+  audits: StoredAuditEvent[] = [];
+  private readonly idemRecords = new Map<
+    string,
+    { request_hash: string; response_status: number | null; response_body: unknown }
+  >();
+  readonly clock = new FixedClock();
+  readonly throttleStore = new MemoryThrottleStore();
+  readonly repo = new AiSettingsRepository();
+
+  readonly db: Database;
+  readonly idem: Idempotency;
+
+  constructor(private readonly failReads = false) {
+    const sqlClient: SqlClient = {
+      query: async <T extends object = Record<string, unknown>>(
+        sql: string,
+        values: readonly unknown[] = [],
+      ): Promise<{ rows: T[]; rowCount: number | null }> => {
+        if (this.failReads && sql.includes('FROM ai_runtime_settings')) {
+          throw new Error('DB unavailable');
+        }
+        if (sql.includes('INSERT INTO idempotency_records')) {
+          const key = `${String(values[0])}:${String(values[1])}:${String(values[2])}`;
+          if (this.idemRecords.has(key)) {
+            return { rows: [], rowCount: 0 };
+          }
+          this.idemRecords.set(key, {
+            request_hash: String(values[3]),
+            response_status: null,
+            response_body: null,
+          });
+          return { rows: [], rowCount: 1 };
+        }
+        if (sql.includes('FROM idempotency_records')) {
+          const key = `${String(values[0])}:${String(values[1])}:${String(values[2])}`;
+          const found = this.idemRecords.get(key);
+          if (!found) return { rows: [], rowCount: 0 };
+          return {
+            rows: [{ ...found, expired: false } as unknown as T],
+            rowCount: 1,
+          };
+        }
+        if (sql.includes('UPDATE idempotency_records')) {
+          const key = `${String(values[0])}:${String(values[1])}:${String(values[2])}`;
+          const existing = this.idemRecords.get(key);
+          if (existing) {
+            existing.response_status = Number(values[3]);
+            existing.response_body = JSON.parse(String(values[4])) as unknown;
+          }
+          return { rows: [], rowCount: 1 };
+        }
+        if (sql.includes('FROM ai_runtime_settings')) {
+          return {
+            rows: this.row ? [this.row as unknown as T] : [],
+            rowCount: this.row ? 1 : 0,
+          };
+        }
+        if (sql.includes('INSERT INTO ai_runtime_settings')) {
+          const hasValues = values.length === 19;
+          const nextVersion = this.row ? this.row.version + 1 : 1;
+          if (hasValues) {
+            const updatedAt = values[18] as Date;
+            this.row = {
+              id: 1,
+              ai_enabled: values[0] as boolean | null,
+              execution_mode: values[1] as AiRuntimeSettingsRow['execution_mode'],
+              provider: values[2] as AiRuntimeSettingsRow['provider'],
+              api_url: values[3] as string | null,
+              api_key_ciphertext: values[4] as string | null,
+              api_key_hint: values[5] as string | null,
+              model: values[6] as string | null,
+              daily_user_limit: values[7] as number | null,
+              learner_daily_limit: values[8] as number | null,
+              max_input_chars: values[9] as number | null,
+              max_audio_bytes: values[10] as number | null,
+              audio_mode: values[11] as AiRuntimeSettingsRow['audio_mode'],
+              consent_default: values[12] as AiRuntimeSettingsRow['consent_default'],
+              tts_model: values[13] as string | null,
+              tts_voice: values[14] as string | null,
+              tts_api_url: values[15] as string | null,
+              timeout_ms: values[16] as number | null,
+              version: nextVersion,
+              updated_by: values[17] as string,
+              updated_at: updatedAt.toISOString(),
+              updated_by_name: 'Admin User',
+            };
+          } else {
+            const updatedAt = values[1] as Date;
+            this.row = {
+              id: 1,
+              ai_enabled: null,
+              execution_mode: null,
+              provider: null,
+              api_url: null,
+              api_key_ciphertext: null,
+              api_key_hint: null,
+              model: null,
+              daily_user_limit: null,
+              learner_daily_limit: null,
+              max_input_chars: null,
+              max_audio_bytes: null,
+              audio_mode: null,
+              consent_default: null,
+              tts_model: null,
+              tts_voice: null,
+              tts_api_url: null,
+              timeout_ms: null,
+              version: nextVersion,
+              updated_by: values[0] as string,
+              updated_at: updatedAt.toISOString(),
+              updated_by_name: 'Admin User',
+            };
+          }
+          return { rows: [], rowCount: 1 };
+        }
+        if (sql.includes('INSERT INTO audit_events')) {
+          this.audits.push({
+            action: String(values[2]),
+            entity_type: String(values[3]),
+            entity_id: (values[4] as string | null) ?? null,
+            safe_metadata: JSON.parse(String(values[6])) as Record<string, unknown>,
+          });
+          return { rows: [], rowCount: 1 };
+        }
+        return { rows: [], rowCount: 0 };
+      },
+    };
+
+    const mockDb = {
+      query: sqlClient.query.bind(sqlClient),
+      async transaction<T>(work: (tx: Transaction) => Promise<T>): Promise<T> {
+        const tx = {
+          query: sqlClient.query.bind(sqlClient),
+        } as unknown as Transaction;
+        return work(tx);
+      },
+    };
+
+    this.db = mockDb as unknown as Database;
+    this.idem = new Idempotency(this.db);
+  }
+
+  createService(config = makeConfig(), fetchFn?: FetchLike): AiSettingsService {
+    return new AiSettingsService(
+      this.db,
+      config,
+      this.clock,
+      this.idem,
+      this.repo,
+      this.throttleStore,
+      fetchFn,
+    );
+  }
+}
+
+function baseUpdatePayload(overrides: Partial<Record<string, unknown>> = {}) {
+  return parse(updateAiSettingsInput, {
+    version: 0,
+    ai_enabled: true,
+    execution_mode: 'fixture',
+    provider: 'deterministic_fixture',
+    api_url: null,
+    model: 'fluentduo-fixture-v1',
+    daily_user_limit: 30,
+    learner_daily_limit: 25,
+    max_input_chars: 12000,
+    max_audio_bytes: 5242880,
+    audio_mode: 'browser_only',
+    consent_default: 'allowed',
+    tts_model: null,
+    tts_voice: null,
+    tts_api_url: null,
+    timeout_ms: 8000,
+    ...overrides,
+  });
+}
+
+test('secret-box derives deterministic HKDF-SHA256 keys, round-trips AES-256-GCM, and rejects tampering', () => {
+  const configDefault = makeConfig();
+  const keyFromCsrf = deriveAiSettingsKey(configDefault.env);
+  const keyFromCsrf2 = deriveAiSettingsKey(configDefault.env);
+  assert.equal(keyFromCsrf.byteLength, 32);
+  assert.equal(keyFromCsrf.equals(keyFromCsrf2), true);
+
+  const configCustom = makeConfig({
+    AI_SETTINGS_ENCRYPTION_KEY: 'custom-ai-settings-encryption-key-32-chars',
+  });
+  const keyCustom = deriveAiSettingsKey(configCustom.env);
+  assert.equal(keyCustom.byteLength, 32);
+  assert.equal(keyCustom.equals(keyFromCsrf), false);
+
+  const secret = 'test-live-token-value-9876543210';
+  const env1 = encryptSecret(secret, keyCustom);
+  const env2 = encryptSecret(secret, keyCustom);
+  assert.notEqual(env1, env2);
+  assert.ok(env1.startsWith('v1:'));
+  assert.equal(decryptSecret(env1, keyCustom), secret);
+  assert.equal(decryptSecret(env2, keyCustom), secret);
+
+  const parts = env1.split(':');
+  const tamperedCipher = `${parts[0]}:${parts[1]}:${parts[2]}:${Buffer.from('tampered-cipher').toString('base64url')}`;
+  assert.throws(() => decryptSecret(tamperedCipher, keyCustom));
+  assert.throws(() => decryptSecret(env1, keyFromCsrf));
+  assert.throws(() => decryptSecret(`v2:${parts[1]}:${parts[2]}:${parts[3]}`, keyCustom));
+
+  assert.equal(maskApiKey('123456'), '••••');
+  assert.equal(maskApiKey('test-1234567890'), '••••7890');
+});
+
+test('DTO schemas normalize empty strings, block SSRF URLs, and reject conflicting key flags', () => {
+  const normalized = parse(updateAiSettingsInput, {
+    version: 0,
+    ai_enabled: true,
+    execution_mode: 'fixture',
+    provider: 'deterministic_fixture',
+    api_url: '   ',
+    model: '  gemini-2.5-flash  ',
+    daily_user_limit: 40,
+    learner_daily_limit: 20,
+    max_input_chars: 15000,
+    max_audio_bytes: 5242880,
+    audio_mode: 'browser_only',
+    consent_default: 'allowed',
+    tts_model: '',
+    tts_voice: '   ',
+    tts_api_url: '',
+    timeout_ms: 8000,
+  });
+  assert.equal(normalized.api_url, null);
+  assert.equal(normalized.tts_model, null);
+  assert.equal(normalized.tts_voice, null);
+  assert.equal(normalized.tts_api_url, null);
+  assert.equal(normalized.model, 'gemini-2.5-flash');
+
+  for (const badUrl of [
+    'http://api.openai.com/v1/chat/completions',
+    'https://localhost/v1',
+    'https://127.0.0.1/v1',
+    'https://169.254.169.254/latest/meta-data',
+    'https://10.0.0.5/v1',
+    'https://192.168.1.10/v1',
+    'https://user:pass@api.openai.com/v1',
+  ]) {
+    assert.throws(
+      () => parse(updateAiSettingsInput, { ...baseUpdatePayload(), api_url: badUrl }),
+      (err: unknown) => err instanceof AppError && err.status === 422,
+    );
+    assert.throws(
+      () => parse(updateAiSettingsInput, { ...baseUpdatePayload(), tts_api_url: badUrl }),
+      (err: unknown) => err instanceof AppError && err.status === 422,
+    );
+    assert.throws(
+      () => parse(testAiSettingsInput, { api_url: badUrl }),
+      (err: unknown) => err instanceof AppError && err.status === 422,
+    );
+  }
+
+  assert.throws(() =>
+    parse(updateAiSettingsInput, {
+      ...baseUpdatePayload(),
+      api_key: 'test-valid-dummy-key',
+      clear_api_key: true,
+    }),
+  );
+  assert.throws(() =>
+    parse(updateAiSettingsInput, {
+      ...baseUpdatePayload(),
+      api_key: 'REPLACE_WITH_API_KEY',
+    }),
+  );
+  assert.throws(() =>
+    parse(updateAiSettingsInput, {
+      ...baseUpdatePayload(),
+      api_key: 'short',
+    }),
+  );
+});
+
+test('non-admin actors are forbidden and secrets never leak in views, defaults, or audit events', async () => {
+  const harness = new InMemoryAiSettingsHarness();
+  const envSecret = 'test-env-dummy-value-never-leak-9999';
+  const dbSecret = 'test-db-dummy-value-never-leak-4321';
+  const config = makeConfig({
+    AI_API_KEY: envSecret,
+    AI_EXECUTION_MODE: 'live',
+    AI_PROVIDER: 'openai_compatible',
+    AI_MODEL: 'gpt-4o-mini',
+  });
+  const service = harness.createService(config);
+
+  await assert.rejects(
+    () => service.getAdminView(makeActor('teacher')),
+    (err: unknown) => err instanceof AppError && err.status === 403,
+  );
+  await assert.rejects(
+    () => service.testConnection(makeActor('student'), {}),
+    (err: unknown) => err instanceof AppError && err.status === 403,
+  );
+
+  const initialView = await service.getAdminView(makeActor('admin'));
+  assert.equal(aiSettingsOutput.parse(initialView).api_key_source, 'env');
+  assert.equal(initialView.api_key_configured, true);
+  assert.equal(initialView.api_key_hint, '••••9999');
+  assert.equal(initialView.has_overrides, false);
+  assert.equal(JSON.stringify(initialView).includes(envSecret), false);
+
+  const updated = await service.updateSettings(
+    makeActor('admin'),
+    baseUpdatePayload({
+      version: 0,
+      execution_mode: 'live',
+      provider: 'gemini_rest',
+      model: 'gemini-2.5-flash',
+      api_key: dbSecret,
+    }),
+    randomUUID(),
+  );
+  assert.equal(updated.status, 200);
+  assert.equal(updated.body.api_key_source, 'database');
+  assert.equal(updated.body.api_key_hint, '••••4321');
+  assert.equal(updated.body.has_overrides, true);
+  assert.equal(updated.body.version, 1);
+
+  const serializedView = JSON.stringify(updated.body);
+  assert.equal(serializedView.includes(dbSecret), false);
+  assert.equal(serializedView.includes(envSecret), false);
+  assert.equal(serializedView.includes(harness.row?.api_key_ciphertext ?? 'NONE'), false);
+
+  const serializedAudits = JSON.stringify(harness.audits);
+  assert.equal(serializedAudits.includes(dbSecret), false);
+  assert.equal(serializedAudits.includes(envSecret), false);
+  assert.equal(serializedAudits.includes(harness.row?.api_key_ciphertext ?? 'NONE'), false);
+  assert.equal(harness.audits[0]?.action, 'ai.settings.updated');
+});
+
+test('live mode rejects deterministic_fixture and missing effective API key', async () => {
+  const harness = new InMemoryAiSettingsHarness();
+  const service = harness.createService(makeConfig());
+  const admin = makeActor('admin');
+
+  await assert.rejects(
+    () =>
+      service.updateSettings(
+        admin,
+        baseUpdatePayload({
+          execution_mode: 'live',
+          provider: 'deterministic_fixture',
+          api_key: 'test-some-valid-dummy-key',
+        }),
+        randomUUID(),
+      ),
+    (err: unknown) => err instanceof AppError && err.status === 400,
+  );
+
+  await assert.rejects(
+    () =>
+      service.updateSettings(
+        admin,
+        baseUpdatePayload({
+          execution_mode: 'live',
+          provider: 'gemini_rest',
+          model: 'gemini-2.5-flash',
+        }),
+        randomUUID(),
+      ),
+    (err: unknown) =>
+      err instanceof AppError && err.status === 400 && err.code === 'AI_API_KEY_REQUIRED',
+  );
+});
+
+test('resetSettings preserves singleton row with monotonic version and enforces 409 conflict', async () => {
+  const harness = new InMemoryAiSettingsHarness();
+  const service = harness.createService(makeConfig());
+  const admin = makeActor('admin');
+
+  const v1 = await service.updateSettings(
+    admin,
+    baseUpdatePayload({
+      version: 0,
+      model: 'custom-model-v1',
+      api_key: 'test-custom-dummy-key-8888',
+    }),
+    randomUUID(),
+  );
+  assert.equal(v1.body.version, 1);
+  assert.equal(v1.body.has_overrides, true);
+
+  await assert.rejects(
+    () => service.updateSettings(admin, baseUpdatePayload({ version: 0 }), randomUUID()),
+    (err: unknown) =>
+      err instanceof AppError && err.status === 409 && err.code === 'VERSION_CONFLICT',
+  );
+
+  const reset = await service.resetSettings(
+    admin,
+    parse(resetAiSettingsInput, { version: 1 }),
+    randomUUID(),
+  );
+  assert.equal(reset.status, 200);
+  assert.notEqual(harness.row, null);
+  assert.equal(reset.body.version, 2);
+  assert.equal(reset.body.has_overrides, false);
+  assert.equal(reset.body.api_key_configured, false);
+  assert.equal(reset.body.api_key_source, 'none');
+  assert.equal(reset.body.model, 'fluentduo-fixture-v1');
+  assert.equal(harness.audits.at(-1)?.action, 'ai.settings.reset');
+
+  await assert.rejects(
+    () => service.resetSettings(admin, { version: 1 }, randomUUID()),
+    (err: unknown) =>
+      err instanceof AppError && err.status === 409 && err.code === 'VERSION_CONFLICT',
+  );
+
+  const v3 = await service.updateSettings(
+    admin,
+    baseUpdatePayload({ version: 2, daily_user_limit: 55 }),
+    randomUUID(),
+  );
+  assert.equal(v3.body.version, 3);
+  assert.equal(v3.body.daily_user_limit, 55);
+});
+
+test('testConnection blocks saved-key exfiltration on unsaved URL change and handles providers safely', async () => {
+  const harness = new InMemoryAiSettingsHarness();
+  const savedKey = 'test-saved-gemini-key-123456';
+  const explicitNewKey = 'test-explicit-new-key-654321';
+  const calls: Array<{
+    url: string;
+    headers: Record<string, string>;
+    body: string;
+    redirect?: string | undefined;
+  }> = [];
+
+  const mockFetch: FetchLike = async (input, init) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    const headers = (init?.headers ?? {}) as Record<string, string>;
+    calls.push({
+      url,
+      headers,
+      body: String(init?.body ?? ''),
+      redirect: init?.redirect,
+    });
+    return new Response(JSON.stringify({ ok: true }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  };
+
+  const service = harness.createService(makeConfig(), mockFetch);
+  const admin = makeActor('admin');
+
+  await service.updateSettings(
+    admin,
+    baseUpdatePayload({
+      version: 0,
+      execution_mode: 'live',
+      provider: 'gemini_rest',
+      api_url: 'https://generativelanguage.googleapis.com',
+      api_key: savedKey,
+      model: 'gemini-2.5-flash',
+    }),
+    randomUUID(),
+  );
+
+  // Saved-key exfiltration block: changing api_url without providing api_key must fail 400 and never call fetch
+  await assert.rejects(
+    () =>
+      service.testConnection(admin, {
+        provider: 'gemini_rest',
+        api_url: 'https://attacker.example.com',
+      }),
+    (err: unknown) =>
+      err instanceof AppError &&
+      err.status === 400 &&
+      err.code === 'API_KEY_REQUIRED_FOR_URL_CHANGE',
+  );
+  assert.equal(calls.length, 0);
+
+  // SSRF check directly in service even if DTO bypassed
+  await assert.rejects(
+    () =>
+      service.testConnection(admin, {
+        provider: 'openai_compatible',
+        api_url: 'https://127.0.0.1/v1/chat/completions',
+        api_key: explicitNewKey,
+      }),
+    (err: unknown) =>
+      err instanceof AppError && err.status === 400 && err.code === 'INVALID_AI_ENDPOINT',
+  );
+  assert.equal(calls.length, 0);
+
+  // Same URL uses saved DB key cleanly with redirect: 'error'
+  const geminiResult = await service.testConnection(admin, {});
+  assert.equal(geminiResult.ok, true);
+  assert.equal(geminiResult.provider, 'gemini_rest');
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0]?.headers['x-goog-api-key'], savedKey);
+  assert.equal(calls[0]?.redirect, 'error');
+  assert.equal(
+    calls[0]?.url,
+    'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent',
+  );
+  assert.ok(calls[0]?.body.includes('"maxOutputTokens":8'));
+
+  // Different URL WITH explicit api_key sends ONLY explicit key, never saved key
+  const openaiResult = await service.testConnection(admin, {
+    provider: 'openai_compatible',
+    api_url: 'https://custom-proxy.example.com/v1/chat/completions',
+    api_key: explicitNewKey,
+    model: 'gpt-4o-mini',
+  });
+  assert.equal(openaiResult.ok, true);
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1]?.headers.Authorization, `Bearer ${explicitNewKey}`);
+  assert.equal(calls[1]?.redirect, 'error');
+  assert.ok(calls[1]?.body.includes('"max_tokens":8'));
+
+  // Deterministic fixture returns instant ok without network
+  const fixtureResult = await service.testConnection(admin, {
+    execution_mode: 'fixture',
+    provider: 'deterministic_fixture',
+  });
+  assert.equal(fixtureResult.ok, true);
+  assert.equal(calls.length, 2);
+});
+
+test('testConnection enforces 10/min rate limit and handles unreadable ciphertext fallback gracefully', async () => {
+  const harness = new InMemoryAiSettingsHarness();
+  const envFallbackKey = 'test-env-fallback-key-7777';
+  const service = harness.createService(makeConfig({ AI_API_KEY: envFallbackKey }));
+  const admin = makeActor('admin');
+
+  for (let i = 0; i < 10; i++) {
+    const res = await service.testConnection(admin, {
+      execution_mode: 'fixture',
+      provider: 'deterministic_fixture',
+    });
+    assert.equal(res.ok, true);
+  }
+  await assert.rejects(
+    () =>
+      service.testConnection(admin, {
+        execution_mode: 'fixture',
+        provider: 'deterministic_fixture',
+      }),
+    (err: unknown) => err instanceof AppError && err.status === 429 && err.code === 'RATE_LIMITED',
+  );
+
+  // Corrupted DB ciphertext must not crash and must fall back to env key
+  harness.row = {
+    id: 1,
+    ai_enabled: true,
+    execution_mode: 'live',
+    provider: 'openai_compatible',
+    api_url: null,
+    api_key_ciphertext: 'v1:corrupted:auth-tag:payload',
+    api_key_hint: '••••0000',
+    model: 'gpt-4o-mini',
+    daily_user_limit: null,
+    learner_daily_limit: null,
+    max_input_chars: null,
+    max_audio_bytes: null,
+    audio_mode: null,
+    consent_default: null,
+    tts_model: null,
+    tts_voice: null,
+    tts_api_url: null,
+    timeout_ms: null,
+    version: 5,
+    updated_by: admin.id,
+    updated_at: '2026-11-26T10:00:00.000Z',
+    updated_by_name: 'Admin User',
+  };
+
+  const view = await service.getAdminView(admin);
+  assert.equal(view.api_key_unreadable, true);
+  assert.equal(view.api_key_source, 'env');
+  assert.equal(view.api_key_configured, true);
+  assert.equal(view.api_key_hint, '••••7777');
+});
+
+test('AiProviderRegistry reflects runtime settings updates and onModuleInit handles offline DB safely', async () => {
+  const offlineHarness = new InMemoryAiSettingsHarness(true);
+  const offlineService = offlineHarness.createService(makeConfig());
+  offlineService.onModuleInit();
+  await new Promise((resolve) => setTimeout(resolve, 75));
+  offlineService.onModuleDestroy();
+  assert.equal(offlineService.getEffectiveSync().model, 'fluentduo-fixture-v1');
+
+  const harness = new InMemoryAiSettingsHarness();
+  const config = makeConfig({ AI_ENABLED: 'true', AI_EXECUTION_MODE: 'fixture' });
+  const settingsService = harness.createService(config);
+  const registry = new AiProviderRegistry(config, undefined, settingsService);
+
+  assert.equal(registry.isEnabled(), true);
+  assert.equal(registry.modeSummary().model, 'fluentduo-fixture-v1');
+
+  const admin = makeActor('admin');
+  await settingsService.updateSettings(
+    admin,
+    baseUpdatePayload({
+      version: 0,
+      ai_enabled: true,
+      execution_mode: 'live',
+      provider: 'gemini_rest',
+      api_key: 'test-runtime-gemini-key-5555',
+      model: 'gemini-2.5-pro',
+      daily_user_limit: 88,
+      consent_default: 'required',
+      timeout_ms: 20000,
+    }),
+    randomUUID(),
+  );
+
+  await registry.refreshConfig();
+  assert.equal(registry.isEnabled(), true);
+  assert.equal(registry.consentDefault(), 'required');
+  assert.equal(registry.workerLeaseSeconds(), 60);
+  assert.equal(registry.modeSummary().provider, 'gemini_rest');
+  assert.equal(registry.modeSummary().model, 'gemini-2.5-pro');
+  assert.equal(registry.modeSummary().daily_limit, 88);
+  assert.equal(registry.resolveAdapter()?.provider, 'gemini_rest');
+
+  await settingsService.resetSettings(admin, { version: 1 }, randomUUID());
+  await registry.refreshConfig();
+  assert.equal(registry.modeSummary().provider, 'deterministic_fixture');
+  assert.equal(registry.modeSummary().model, 'fluentduo-fixture-v1');
+  assert.equal(registry.consentDefault(), 'allowed');
+});

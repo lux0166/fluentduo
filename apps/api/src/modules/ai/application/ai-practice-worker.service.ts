@@ -218,6 +218,7 @@ export class AiPracticeWorkerService implements OnModuleInit, OnModuleDestroy {
 
   async processSession(sessionId: string): Promise<void> {
     if (this.shuttingDown) return;
+    await this.providers.refreshConfig?.();
     const claimed = await this.repo.claimQueuedSession(
       this.db,
       sessionId,
@@ -291,6 +292,7 @@ export class AiPracticeWorkerService implements OnModuleInit, OnModuleDestroy {
 
   async processAttempt(attemptId: string): Promise<void> {
     if (this.shuttingDown) return;
+    await this.providers.refreshConfig?.();
     const claimedResult = await this.repo.claimQueuedAttempt(
       this.db,
       attemptId,

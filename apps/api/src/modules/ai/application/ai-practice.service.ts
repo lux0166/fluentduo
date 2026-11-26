@@ -76,6 +76,8 @@ import type {
   ReviewCardRow,
 } from '../infrastructure/ai-practice.repository';
 import { AiPracticeWorkerService } from './ai-practice-worker.service';
+import { AiSettingsService, appConfigToResolved } from './ai-settings.service';
+import type { ResolvedAiConfig } from './ai-settings.service';
 
 const VN_DATE_FORMAT = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'Asia/Ho_Chi_Minh',
@@ -177,8 +179,17 @@ export class AiPracticeService {
     @Optional()
     @Inject(ThrottleStore)
     throttleStore: ThrottleStore = new MemoryThrottleStore(),
+    @Optional() @Inject(AiSettingsService) private readonly settings?: AiSettingsService,
   ) {
     this.ttsThrottle = new Throttle(throttleStore, TTS_USER_LIMIT_PER_HOUR, TTS_WINDOW_MS);
+  }
+
+  private currentConfig(): ResolvedAiConfig {
+    return this.settings ? this.settings.getEffectiveSync() : appConfigToResolved(this.config);
+  }
+
+  private async effectiveConfig(): Promise<ResolvedAiConfig> {
+    return this.settings ? this.settings.getEffective() : appConfigToResolved(this.config);
   }
 
   private async assertEnrollmentAiConsent(
@@ -187,7 +198,7 @@ export class AiPracticeService {
     lockMode: 'none' | 'share' = 'share',
   ): Promise<void> {
     const consent = await this.repo.findAiConsent(sql, enrollmentId, lockMode);
-    const allowed = consent ? consent.allowed : this.config.env.AI_CONSENT_DEFAULT === 'allowed';
+    const allowed = consent ? consent.allowed : this.currentConfig().consent_default === 'allowed';
     if (!allowed) {
       throw new AppError(409, 'AI_CONSENT_REQUIRED');
     }
@@ -224,7 +235,7 @@ export class AiPracticeService {
         row.prompt_payload,
         effectiveStatus,
         hasSucceededAttempt,
-        this.config.env.AI_AUDIO_MODE,
+        this.currentConfig().audio_mode,
       ),
       status: effectiveStatus,
       provider_name: row.provider_name,
@@ -298,7 +309,7 @@ export class AiPracticeService {
     const consent = await this.repo.findAiConsent(sql, enrollment.id);
     const aiConsentAllowed = consent
       ? consent.allowed
-      : this.config.env.AI_CONSENT_DEFAULT === 'allowed';
+      : this.currentConfig().consent_default === 'allowed';
     const aiConsentVersion = consent ? consent.version : 0;
 
     const recommendations = buildRecommendationsList({
@@ -330,6 +341,7 @@ export class AiPracticeService {
     enrollmentId: string,
   ): Promise<PracticeRecommendationsView> {
     requireRole(actor, 'student');
+    const effective = await this.effectiveConfig();
     return this.db.transaction(async (tx) => {
       await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
       const enrollment = await this.repo.findEnrollment(tx, enrollmentId);
@@ -350,15 +362,15 @@ export class AiPracticeService {
         ai_enabled: ctx.aiEnabled,
         ai_consent_allowed: ctx.aiConsentAllowed,
         ai_consent_version: ctx.aiConsentVersion,
-        execution_mode: ctx.aiEnabled ? this.config.env.AI_EXECUTION_MODE : 'disabled',
-        audio_mode: this.config.env.AI_AUDIO_MODE,
+        execution_mode: ctx.aiEnabled ? effective.execution_mode : 'disabled',
+        audio_mode: effective.audio_mode,
         supported_audio_mimes: this.providers.supportedAudioUploadMimes(),
         onboarding_status: enrollment.onboarding_status,
         practice_access: ctx.practiceAccess,
         resolved_rubric: ctx.resolvedRubric,
         weakest_skills: ctx.weakestSkills,
         due_review_count: ctx.dueReviewCount,
-        daily_limit: this.config.env.AI_LEARNER_DAILY_LIMIT,
+        daily_limit: effective.learner_daily_limit,
         daily_used: dailyUsed,
         recommendations: ctx.recommendations,
       };
@@ -367,6 +379,7 @@ export class AiPracticeService {
 
   async getStudySummary(actor: Actor, enrollmentId: string): Promise<StudySummaryView> {
     requireRole(actor, 'student');
+    await this.effectiveConfig();
     return this.db.transaction(async (tx) => {
       await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
       const enrollment = await this.repo.findEnrollment(tx, enrollmentId);
@@ -495,6 +508,7 @@ export class AiPracticeService {
     idempotencyKey: unknown,
   ): Promise<{ status: number; body: PracticeSessionView }> {
     requireRole(actor, 'student');
+    const effective = await this.effectiveConfig();
     if (!this.providers.isEnabled()) {
       throw new AppError(503, 'AI_DISABLED');
     }
@@ -658,7 +672,7 @@ export class AiPracticeService {
           actor.id,
           startOfVnDayIso(now),
         );
-        if (usedToday >= this.config.env.AI_LEARNER_DAILY_LIMIT) {
+        if (usedToday >= effective.learner_daily_limit) {
           throw new AppError(429, 'RATE_LIMITED');
         }
 
@@ -734,8 +748,8 @@ export class AiPracticeService {
 
         const contextHash = computePracticeContextHash(context);
         const adapter = this.providers.resolveAdapter();
-        const providerName = adapter?.provider ?? this.config.env.AI_PROVIDER;
-        const modelName = adapter?.model ?? this.config.env.AI_MODEL;
+        const providerName = adapter?.provider ?? effective.provider;
+        const modelName = adapter?.model ?? effective.model;
 
         const defaultSkillTitle: Record<typeof input.skill, string> = {
           reading:
@@ -825,6 +839,7 @@ export class AiPracticeService {
     query: ListPracticeSessionsQuery,
   ): Promise<PracticeSessionListView> {
     requireRole(actor, 'student');
+    await this.effectiveConfig();
     return this.db.transaction(async (tx) => {
       await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
 
@@ -887,6 +902,7 @@ export class AiPracticeService {
 
   async getSession(actor: Actor, sessionId: string): Promise<PracticeSessionView> {
     requireRole(actor, 'student');
+    await this.effectiveConfig();
     return this.db.transaction(async (tx) => {
       await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
       const row = required(await this.repo.findSessionById(tx, sessionId));
@@ -908,6 +924,7 @@ export class AiPracticeService {
     idempotencyKey: unknown,
   ): Promise<{ status: number; body: PracticeAttemptSubmitView }> {
     requireRole(actor, 'student');
+    const effective = await this.effectiveConfig();
 
     let attemptIdToEnqueue: string | null = null;
 
@@ -1194,10 +1211,7 @@ export class AiPracticeService {
           }
           await this.assertEnrollmentAiConsent(tx, enrollment.id, 'share');
 
-          const sanitized = sanitizeEssayText(
-            input.transcript_text,
-            this.config.env.AI_MAX_INPUT_CHARS,
-          );
+          const sanitized = sanitizeEssayText(input.transcript_text, effective.max_input_chars);
           if (!sanitized.text) {
             throw new AppError(422, 'VALIDATION_FAILED');
           }
@@ -1268,7 +1282,7 @@ export class AiPracticeService {
         }
         await this.assertEnrollmentAiConsent(tx, enrollment.id, 'share');
 
-        const sanitized = sanitizeEssayText(input.essay_text, this.config.env.AI_MAX_INPUT_CHARS);
+        const sanitized = sanitizeEssayText(input.essay_text, effective.max_input_chars);
         if (!sanitized.text) {
           throw new AppError(422, 'VALIDATION_FAILED');
         }
@@ -1352,6 +1366,7 @@ export class AiPracticeService {
     idempotencyKey: unknown,
   ): Promise<{ status: number; body: PracticeSessionView }> {
     requireRole(actor, 'student');
+    await this.effectiveConfig();
     const result = await this.idem.execute(
       actor,
       `POST /ai-practice/sessions/${sessionId}/complete`,
@@ -1855,7 +1870,8 @@ export class AiPracticeService {
     if (!parsedKey.success) {
       throw new AppError(422, 'IDEMPOTENCY_KEY_REQUIRED');
     }
-    if (this.config.env.AI_AUDIO_MODE !== 'provider_audio') {
+    const effective = await this.effectiveConfig();
+    if (effective.audio_mode !== 'provider_audio') {
       throw new AppError(409, 'AUDIO_MODE_DISABLED');
     }
     if (!this.providers.isEnabled()) {
@@ -1918,7 +1934,8 @@ export class AiPracticeService {
     idempotencyKey: unknown,
   ): Promise<{ status: number; body: PracticeAttemptSubmitView }> {
     requireRole(actor, 'student');
-    if (this.config.env.AI_AUDIO_MODE !== 'provider_audio') {
+    const effective = await this.effectiveConfig();
+    if (effective.audio_mode !== 'provider_audio') {
       throw new AppError(409, 'AUDIO_MODE_DISABLED');
     }
     if (!this.providers.isEnabled()) {
@@ -1928,12 +1945,12 @@ export class AiPracticeService {
     const validatedAudio = validateAudioAttemptPayload({
       buffer: payload.buffer,
       mimeType: payload.mimeType,
-      maxAudioBytes: this.config.env.AI_MAX_AUDIO_BYTES,
+      maxAudioBytes: effective.max_audio_bytes,
     });
 
     const sanitizedHint =
       payload.transcriptText && payload.transcriptText.trim().length > 0
-        ? sanitizeEssayText(payload.transcriptText, this.config.env.AI_MAX_INPUT_CHARS)
+        ? sanitizeEssayText(payload.transcriptText, effective.max_input_chars)
         : null;
     const normalizedHintText = sanitizedHint && sanitizedHint.text ? sanitizedHint.text : null;
 
@@ -2087,7 +2104,8 @@ export class AiPracticeService {
 
   async getListeningAudio(actor: Actor, sessionId: string): Promise<ListeningAudioSynthesisView> {
     requireRole(actor, 'student');
-    if (this.config.env.AI_AUDIO_MODE !== 'provider_audio') {
+    const effective = await this.effectiveConfig();
+    if (effective.audio_mode !== 'provider_audio') {
       throw new AppError(409, 'AUDIO_MODE_DISABLED');
     }
     if (!this.providers.isEnabled()) {

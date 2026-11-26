@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import type { Actor } from '../../../shared/authorization/actor';
 import { isAdmin, requireRole } from '../../../shared/authorization/actor';
 import { Clock } from '../../../shared/clock/clock';
@@ -34,6 +34,8 @@ import type {
 } from '../domain/context-sanitizer';
 import { AiProviderRegistry } from '../infrastructure/ai-provider';
 import { AiRepository } from '../infrastructure/ai.repository';
+import { AiSettingsService, appConfigToResolved } from './ai-settings.service';
+import type { ResolvedAiConfig } from './ai-settings.service';
 import { AiWorkerService } from './ai-worker.service';
 import { verifySourceFreshness } from './source-freshness';
 
@@ -60,10 +62,16 @@ export class AiService {
     @Inject(AiRepository) private readonly repo: AiRepository,
     @Inject(AiProviderRegistry) private readonly providers: AiProviderRegistry,
     @Inject(AiWorkerService) private readonly worker: AiWorkerService,
+    @Optional() @Inject(AiSettingsService) private readonly settings?: AiSettingsService,
   ) {}
+
+  private async effectiveConfig(): Promise<ResolvedAiConfig> {
+    return this.settings ? this.settings.getEffective() : appConfigToResolved(this.config);
+  }
 
   async getConsent(actor: Actor, enrollmentId: string): Promise<AiConsentView> {
     requireRole(actor, 'student', 'teacher', 'admin');
+    const effective = await this.effectiveConfig();
     return this.db.transaction(async (tx) => {
       await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
       const enrollment = await this.repo.findEnrollment(tx, enrollmentId);
@@ -77,7 +85,7 @@ export class AiService {
       if (!readable) throw new AppError(404, 'NOT_FOUND');
 
       const row = await this.repo.findAiConsent(tx, enrollmentId);
-      const defaultPolicy = this.config.env.AI_CONSENT_DEFAULT;
+      const defaultPolicy = effective.consent_default;
       return {
         enrollment_id: enrollment.id,
         allowed: row ? row.allowed : defaultPolicy === 'allowed',
@@ -101,6 +109,7 @@ export class AiService {
     idempotencyKey: unknown,
   ): Promise<{ status: number; body: AiConsentView }> {
     requireRole(actor, 'student', 'admin');
+    const effective = await this.effectiveConfig();
     const result = await this.idem.execute(
       actor,
       `PUT /enrollments/${enrollmentId}/ai-consent`,
@@ -158,7 +167,7 @@ export class AiService {
           explicitly_set: true,
           can_update: true,
           version: saved.version,
-          default_policy: this.config.env.AI_CONSENT_DEFAULT,
+          default_policy: effective.consent_default,
           ai_enabled: this.providers.isEnabled(),
           updated_at: saved.updated_at,
         };
@@ -201,6 +210,7 @@ export class AiService {
     idempotencyKey: unknown,
   ): Promise<{ status: number; body: AiJobView }> {
     requireRole(actor, 'teacher');
+    const effective = await this.effectiveConfig();
     if (!this.providers.isEnabled()) {
       throw new AppError(503, 'AI_DISABLED');
     }
@@ -390,7 +400,7 @@ export class AiService {
         const consentRow = await this.repo.findAiConsent(tx, enrollmentId, 'share');
         const consentAllowed = consentRow
           ? consentRow.allowed
-          : this.config.env.AI_CONSENT_DEFAULT === 'allowed';
+          : effective.consent_default === 'allowed';
         if (!consentAllowed) {
           throw new AppError(409, 'AI_CONSENT_REQUIRED');
         }
@@ -423,7 +433,7 @@ export class AiService {
             teacher_guidance: input.teacher_guidance ?? null,
             consent_version: consentVersion,
           },
-          this.config.env.AI_MAX_INPUT_CHARS,
+          effective.max_input_chars,
         );
         const contextHash = computeContextHash(input.task_kind, sanitizedContext);
 
@@ -447,13 +457,13 @@ export class AiService {
           actor.id,
           startOfVnDayIso(this.clock.now()),
         );
-        if (usedToday >= this.config.env.AI_DAILY_USER_LIMIT) {
+        if (usedToday >= effective.daily_user_limit) {
           throw new AppError(429, 'AI_QUOTA_EXCEEDED');
         }
 
         const adapter = this.providers.resolveAdapter();
-        const providerName = adapter?.provider ?? this.config.env.AI_PROVIDER;
-        const modelName = adapter?.model ?? this.config.env.AI_MODEL;
+        const providerName = adapter?.provider ?? effective.provider;
+        const modelName = adapter?.model ?? effective.model;
 
         const inserted = await this.repo.insertOrGetActiveJob(tx, {
           id: randomUUID(),
@@ -512,6 +522,7 @@ export class AiService {
       actor = { ...actor, roles: [query.role] };
     }
     requireRole(actor, 'teacher', 'admin');
+    await this.effectiveConfig();
     const admin = isAdmin(actor);
     return this.db.transaction(async (tx) => {
       await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
@@ -594,6 +605,7 @@ export class AiService {
 
   async decideJob(actor: Actor, jobId: string, input: DecideAiJobInput, idempotencyKey: unknown) {
     requireRole(actor, 'teacher');
+    const effective = await this.effectiveConfig();
 
     try {
       return await this.idem.execute(
@@ -646,7 +658,7 @@ export class AiService {
             this.repo,
             job.input_payload,
             'update',
-            this.config.env.AI_CONSENT_DEFAULT,
+            effective.consent_default,
           );
           if (!freshness.fresh) {
             throw new AppError(409, freshness.code ?? 'STALE_AI_SOURCE');

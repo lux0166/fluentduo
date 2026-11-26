@@ -148,6 +148,13 @@ const envSchema = z
         .optional(),
     ),
     AI_TIMEOUT_MS: z.coerce.number().int().min(1000).max(60000).default(8000),
+    AI_SETTINGS_ENCRYPTION_KEY: emptyToUndefined(
+      z
+        .string()
+        .min(32)
+        .refine((value) => !value.startsWith('REPLACE_'), 'Replace example key')
+        .optional(),
+    ),
   })
   .superRefine((data, ctx) => {
     if (data.NODE_ENV === 'production') {

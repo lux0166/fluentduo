@@ -48184,6 +48184,1239 @@
         ]
       }
     },
+    "/api/v1/admin/ai-settings": {
+      "get": {
+        "operationId": "AiSettingsController_get",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ai_enabled": {
+                      "type": "boolean"
+                    },
+                    "execution_mode": {
+                      "type": "string",
+                      "enum": [
+                        "fixture",
+                        "live",
+                        "disabled"
+                      ]
+                    },
+                    "provider": {
+                      "type": "string",
+                      "enum": [
+                        "deterministic_fixture",
+                        "openai_compatible",
+                        "gemini_rest"
+                      ]
+                    },
+                    "api_url": {
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "model": {
+                      "type": "string"
+                    },
+                    "daily_user_limit": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "learner_daily_limit": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "max_input_chars": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "max_audio_bytes": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "audio_mode": {
+                      "type": "string",
+                      "enum": [
+                        "browser_only",
+                        "provider_audio"
+                      ]
+                    },
+                    "consent_default": {
+                      "type": "string",
+                      "enum": [
+                        "allowed",
+                        "required"
+                      ]
+                    },
+                    "tts_model": {
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "tts_voice": {
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "tts_api_url": {
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "timeout_ms": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "has_overrides": {
+                      "type": "boolean"
+                    },
+                    "api_key_configured": {
+                      "type": "boolean"
+                    },
+                    "api_key_source": {
+                      "type": "string",
+                      "enum": [
+                        "database",
+                        "env",
+                        "none"
+                      ]
+                    },
+                    "api_key_hint": {
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "api_key_unreadable": {
+                      "type": "boolean"
+                    },
+                    "version": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "updated_at": {
+                      "nullable": true,
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                    },
+                    "updated_by_name": {
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "defaults": {
+                      "type": "object",
+                      "properties": {
+                        "ai_enabled": {
+                          "type": "boolean"
+                        },
+                        "execution_mode": {
+                          "type": "string",
+                          "enum": [
+                            "fixture",
+                            "live",
+                            "disabled"
+                          ]
+                        },
+                        "provider": {
+                          "type": "string",
+                          "enum": [
+                            "deterministic_fixture",
+                            "openai_compatible",
+                            "gemini_rest"
+                          ]
+                        },
+                        "api_url": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "model": {
+                          "type": "string"
+                        },
+                        "daily_user_limit": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "learner_daily_limit": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "max_input_chars": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "max_audio_bytes": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "audio_mode": {
+                          "type": "string",
+                          "enum": [
+                            "browser_only",
+                            "provider_audio"
+                          ]
+                        },
+                        "consent_default": {
+                          "type": "string",
+                          "enum": [
+                            "allowed",
+                            "required"
+                          ]
+                        },
+                        "tts_model": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "tts_voice": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "tts_api_url": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "timeout_ms": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "ai_enabled",
+                        "execution_mode",
+                        "provider",
+                        "api_url",
+                        "model",
+                        "daily_user_limit",
+                        "learner_daily_limit",
+                        "max_input_chars",
+                        "max_audio_bytes",
+                        "audio_mode",
+                        "consent_default",
+                        "tts_model",
+                        "tts_voice",
+                        "tts_api_url",
+                        "timeout_ms"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "ai_enabled",
+                    "execution_mode",
+                    "provider",
+                    "api_url",
+                    "model",
+                    "daily_user_limit",
+                    "learner_daily_limit",
+                    "max_input_chars",
+                    "max_audio_bytes",
+                    "audio_mode",
+                    "consent_default",
+                    "tts_model",
+                    "tts_voice",
+                    "tts_api_url",
+                    "timeout_ms",
+                    "has_overrides",
+                    "api_key_configured",
+                    "api_key_source",
+                    "api_key_hint",
+                    "api_key_unreadable",
+                    "version",
+                    "updated_at",
+                    "updated_by_name",
+                    "defaults"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "429": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "Admin AI settings"
+        ]
+      },
+      "put": {
+        "operationId": "AiSettingsController_update",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 64,
+              "maxLength": 64
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "version": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 2147483647
+                  },
+                  "ai_enabled": {
+                    "type": "boolean"
+                  },
+                  "execution_mode": {
+                    "type": "string",
+                    "enum": [
+                      "fixture",
+                      "live",
+                      "disabled"
+                    ]
+                  },
+                  "provider": {
+                    "type": "string",
+                    "enum": [
+                      "deterministic_fixture",
+                      "openai_compatible",
+                      "gemini_rest"
+                    ]
+                  },
+                  "api_url": {
+                    "nullable": true,
+                    "type": "string",
+                    "maxLength": 500
+                  },
+                  "api_key": {
+                    "type": "string",
+                    "minLength": 8,
+                    "maxLength": 512
+                  },
+                  "clear_api_key": {
+                    "type": "boolean"
+                  },
+                  "model": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  },
+                  "daily_user_limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1000
+                  },
+                  "learner_daily_limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 500
+                  },
+                  "max_input_chars": {
+                    "type": "integer",
+                    "minimum": 500,
+                    "maximum": 50000
+                  },
+                  "max_audio_bytes": {
+                    "type": "integer",
+                    "minimum": 102400,
+                    "maximum": 20971520
+                  },
+                  "audio_mode": {
+                    "type": "string",
+                    "enum": [
+                      "browser_only",
+                      "provider_audio"
+                    ]
+                  },
+                  "consent_default": {
+                    "type": "string",
+                    "enum": [
+                      "allowed",
+                      "required"
+                    ]
+                  },
+                  "tts_model": {
+                    "nullable": true,
+                    "type": "string",
+                    "maxLength": 120
+                  },
+                  "tts_voice": {
+                    "nullable": true,
+                    "type": "string",
+                    "maxLength": 60
+                  },
+                  "tts_api_url": {
+                    "nullable": true,
+                    "type": "string",
+                    "maxLength": 500
+                  },
+                  "timeout_ms": {
+                    "type": "integer",
+                    "minimum": 1000,
+                    "maximum": 60000
+                  }
+                },
+                "required": [
+                  "version",
+                  "ai_enabled",
+                  "execution_mode",
+                  "provider",
+                  "api_url",
+                  "model",
+                  "daily_user_limit",
+                  "learner_daily_limit",
+                  "max_input_chars",
+                  "max_audio_bytes",
+                  "audio_mode",
+                  "consent_default",
+                  "tts_model",
+                  "tts_voice",
+                  "tts_api_url",
+                  "timeout_ms"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ai_enabled": {
+                      "type": "boolean"
+                    },
+                    "execution_mode": {
+                      "type": "string",
+                      "enum": [
+                        "fixture",
+                        "live",
+                        "disabled"
+                      ]
+                    },
+                    "provider": {
+                      "type": "string",
+                      "enum": [
+                        "deterministic_fixture",
+                        "openai_compatible",
+                        "gemini_rest"
+                      ]
+                    },
+                    "api_url": {
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "model": {
+                      "type": "string"
+                    },
+                    "daily_user_limit": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "learner_daily_limit": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "max_input_chars": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "max_audio_bytes": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "audio_mode": {
+                      "type": "string",
+                      "enum": [
+                        "browser_only",
+                        "provider_audio"
+                      ]
+                    },
+                    "consent_default": {
+                      "type": "string",
+                      "enum": [
+                        "allowed",
+                        "required"
+                      ]
+                    },
+                    "tts_model": {
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "tts_voice": {
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "tts_api_url": {
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "timeout_ms": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "has_overrides": {
+                      "type": "boolean"
+                    },
+                    "api_key_configured": {
+                      "type": "boolean"
+                    },
+                    "api_key_source": {
+                      "type": "string",
+                      "enum": [
+                        "database",
+                        "env",
+                        "none"
+                      ]
+                    },
+                    "api_key_hint": {
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "api_key_unreadable": {
+                      "type": "boolean"
+                    },
+                    "version": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "updated_at": {
+                      "nullable": true,
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                    },
+                    "updated_by_name": {
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "defaults": {
+                      "type": "object",
+                      "properties": {
+                        "ai_enabled": {
+                          "type": "boolean"
+                        },
+                        "execution_mode": {
+                          "type": "string",
+                          "enum": [
+                            "fixture",
+                            "live",
+                            "disabled"
+                          ]
+                        },
+                        "provider": {
+                          "type": "string",
+                          "enum": [
+                            "deterministic_fixture",
+                            "openai_compatible",
+                            "gemini_rest"
+                          ]
+                        },
+                        "api_url": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "model": {
+                          "type": "string"
+                        },
+                        "daily_user_limit": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "learner_daily_limit": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "max_input_chars": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "max_audio_bytes": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "audio_mode": {
+                          "type": "string",
+                          "enum": [
+                            "browser_only",
+                            "provider_audio"
+                          ]
+                        },
+                        "consent_default": {
+                          "type": "string",
+                          "enum": [
+                            "allowed",
+                            "required"
+                          ]
+                        },
+                        "tts_model": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "tts_voice": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "tts_api_url": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "timeout_ms": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "ai_enabled",
+                        "execution_mode",
+                        "provider",
+                        "api_url",
+                        "model",
+                        "daily_user_limit",
+                        "learner_daily_limit",
+                        "max_input_chars",
+                        "max_audio_bytes",
+                        "audio_mode",
+                        "consent_default",
+                        "tts_model",
+                        "tts_voice",
+                        "tts_api_url",
+                        "timeout_ms"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "ai_enabled",
+                    "execution_mode",
+                    "provider",
+                    "api_url",
+                    "model",
+                    "daily_user_limit",
+                    "learner_daily_limit",
+                    "max_input_chars",
+                    "max_audio_bytes",
+                    "audio_mode",
+                    "consent_default",
+                    "tts_model",
+                    "tts_voice",
+                    "tts_api_url",
+                    "timeout_ms",
+                    "has_overrides",
+                    "api_key_configured",
+                    "api_key_source",
+                    "api_key_hint",
+                    "api_key_unreadable",
+                    "version",
+                    "updated_at",
+                    "updated_by_name",
+                    "defaults"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "429": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "Admin AI settings"
+        ]
+      }
+    },
+    "/api/v1/admin/ai-settings/reset": {
+      "post": {
+        "operationId": "AiSettingsController_reset",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 64,
+              "maxLength": 64
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "version": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 2147483647
+                  }
+                },
+                "required": [
+                  "version"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ai_enabled": {
+                      "type": "boolean"
+                    },
+                    "execution_mode": {
+                      "type": "string",
+                      "enum": [
+                        "fixture",
+                        "live",
+                        "disabled"
+                      ]
+                    },
+                    "provider": {
+                      "type": "string",
+                      "enum": [
+                        "deterministic_fixture",
+                        "openai_compatible",
+                        "gemini_rest"
+                      ]
+                    },
+                    "api_url": {
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "model": {
+                      "type": "string"
+                    },
+                    "daily_user_limit": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "learner_daily_limit": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "max_input_chars": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "max_audio_bytes": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "audio_mode": {
+                      "type": "string",
+                      "enum": [
+                        "browser_only",
+                        "provider_audio"
+                      ]
+                    },
+                    "consent_default": {
+                      "type": "string",
+                      "enum": [
+                        "allowed",
+                        "required"
+                      ]
+                    },
+                    "tts_model": {
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "tts_voice": {
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "tts_api_url": {
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "timeout_ms": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "has_overrides": {
+                      "type": "boolean"
+                    },
+                    "api_key_configured": {
+                      "type": "boolean"
+                    },
+                    "api_key_source": {
+                      "type": "string",
+                      "enum": [
+                        "database",
+                        "env",
+                        "none"
+                      ]
+                    },
+                    "api_key_hint": {
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "api_key_unreadable": {
+                      "type": "boolean"
+                    },
+                    "version": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "updated_at": {
+                      "nullable": true,
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                    },
+                    "updated_by_name": {
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "defaults": {
+                      "type": "object",
+                      "properties": {
+                        "ai_enabled": {
+                          "type": "boolean"
+                        },
+                        "execution_mode": {
+                          "type": "string",
+                          "enum": [
+                            "fixture",
+                            "live",
+                            "disabled"
+                          ]
+                        },
+                        "provider": {
+                          "type": "string",
+                          "enum": [
+                            "deterministic_fixture",
+                            "openai_compatible",
+                            "gemini_rest"
+                          ]
+                        },
+                        "api_url": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "model": {
+                          "type": "string"
+                        },
+                        "daily_user_limit": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "learner_daily_limit": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "max_input_chars": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "max_audio_bytes": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "audio_mode": {
+                          "type": "string",
+                          "enum": [
+                            "browser_only",
+                            "provider_audio"
+                          ]
+                        },
+                        "consent_default": {
+                          "type": "string",
+                          "enum": [
+                            "allowed",
+                            "required"
+                          ]
+                        },
+                        "tts_model": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "tts_voice": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "tts_api_url": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "timeout_ms": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "ai_enabled",
+                        "execution_mode",
+                        "provider",
+                        "api_url",
+                        "model",
+                        "daily_user_limit",
+                        "learner_daily_limit",
+                        "max_input_chars",
+                        "max_audio_bytes",
+                        "audio_mode",
+                        "consent_default",
+                        "tts_model",
+                        "tts_voice",
+                        "tts_api_url",
+                        "timeout_ms"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "ai_enabled",
+                    "execution_mode",
+                    "provider",
+                    "api_url",
+                    "model",
+                    "daily_user_limit",
+                    "learner_daily_limit",
+                    "max_input_chars",
+                    "max_audio_bytes",
+                    "audio_mode",
+                    "consent_default",
+                    "tts_model",
+                    "tts_voice",
+                    "tts_api_url",
+                    "timeout_ms",
+                    "has_overrides",
+                    "api_key_configured",
+                    "api_key_source",
+                    "api_key_hint",
+                    "api_key_unreadable",
+                    "version",
+                    "updated_at",
+                    "updated_by_name",
+                    "defaults"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "429": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "Admin AI settings"
+        ]
+      }
+    },
+    "/api/v1/admin/ai-settings/test": {
+      "post": {
+        "operationId": "AiSettingsController_test",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 64,
+              "maxLength": 64
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "execution_mode": {
+                    "type": "string",
+                    "enum": [
+                      "fixture",
+                      "live",
+                      "disabled"
+                    ]
+                  },
+                  "provider": {
+                    "type": "string",
+                    "enum": [
+                      "deterministic_fixture",
+                      "openai_compatible",
+                      "gemini_rest"
+                    ]
+                  },
+                  "api_url": {
+                    "nullable": true,
+                    "type": "string",
+                    "maxLength": 500
+                  },
+                  "api_key": {
+                    "type": "string",
+                    "minLength": 8,
+                    "maxLength": 512
+                  },
+                  "model": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  },
+                  "timeout_ms": {
+                    "type": "integer",
+                    "minimum": 1000,
+                    "maximum": 60000
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "provider": {
+                      "type": "string",
+                      "enum": [
+                        "deterministic_fixture",
+                        "openai_compatible",
+                        "gemini_rest"
+                      ]
+                    },
+                    "model": {
+                      "type": "string"
+                    },
+                    "latency_ms": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "error_code": {
+                      "nullable": true,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "provider",
+                    "model",
+                    "latency_ms",
+                    "message",
+                    "error_code"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "429": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "Admin AI settings"
+        ]
+      }
+    },
     "/api/v1/notifications": {
       "get": {
         "operationId": "NotificationsController_list",

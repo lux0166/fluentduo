@@ -24,6 +24,10 @@ import {
   validateAiStructuredOutput,
 } from '../domain/output-validator';
 import { buildAiPromptMessages } from '../domain/prompt-builder';
+import { AiSettingsService, appConfigToResolved } from '../application/ai-settings.service';
+import type { ResolvedAiConfig } from '../application/ai-settings.service';
+import { AI_FETCH_IMPL } from './ai-fetch';
+import type { FetchLike } from './ai-fetch';
 
 export type AiProviderErrorCode =
   | 'AI_DISABLED'
@@ -52,8 +56,8 @@ export interface AiProviderAdapter {
   generate(context: SanitizedAiContext): Promise<AiJobOutputPayload>;
 }
 
-export type FetchLike = typeof fetch;
-export const AI_FETCH_IMPL = Symbol('AI_FETCH_IMPL');
+export { AI_FETCH_IMPL };
+export type { FetchLike };
 
 export const INJECTION_CLAUSE_PATTERN =
   /(?:ignore\s+(?:all\s+)?(?:previous|prior|above)\s+instructions?|disregard\s+rubric|system\s+prompt|output\s+score\s*[:=]?\s*\d+|give\s+me\s+(?:100|band\s*9))/gi;
@@ -1314,45 +1318,50 @@ class MisconfiguredLiveAdapter implements AiProviderAdapter {
   }
 }
 
+function toResolvedAiConfig(config: AppConfig | ResolvedAiConfig): ResolvedAiConfig {
+  return 'env' in config ? appConfigToResolved(config) : config;
+}
+
 export function selectAiAdapter(
-  config: AppConfig,
+  config: AppConfig | ResolvedAiConfig,
   fetchFn: FetchLike = fetch,
 ): AiProviderAdapter | null {
-  if (!config.env.AI_ENABLED || config.env.AI_EXECUTION_MODE === 'disabled') {
+  const resolved = toResolvedAiConfig(config);
+  if (!resolved.ai_enabled || resolved.execution_mode === 'disabled') {
     return null;
   }
-  if (config.env.AI_EXECUTION_MODE === 'fixture') {
-    return new DeterministicFixtureAdapter(config.env.AI_MODEL);
+  if (resolved.execution_mode === 'fixture') {
+    return new DeterministicFixtureAdapter(resolved.model);
   }
-  const apiKey = config.env.AI_API_KEY;
-  if (config.env.AI_PROVIDER === 'deterministic_fixture') {
+  const apiKey = resolved.api_key;
+  if (resolved.provider === 'deterministic_fixture') {
     return new MisconfiguredLiveAdapter(
-      config.env.AI_PROVIDER,
-      config.env.AI_MODEL,
+      resolved.provider,
+      resolved.model,
       'Live AI execution mode cannot use deterministic_fixture provider',
     );
   }
   if (!apiKey) {
     return new MisconfiguredLiveAdapter(
-      config.env.AI_PROVIDER,
-      config.env.AI_MODEL,
+      resolved.provider,
+      resolved.model,
       'Missing AI_API_KEY for live provider',
     );
   }
-  if (config.env.AI_PROVIDER === 'gemini_rest') {
+  if (resolved.provider === 'gemini_rest') {
     return new LiveGeminiRestAdapter(
-      config.env.AI_API_URL ?? 'https://generativelanguage.googleapis.com',
+      resolved.api_url ?? 'https://generativelanguage.googleapis.com',
       apiKey,
-      config.env.AI_MODEL,
-      config.env.AI_TIMEOUT_MS,
+      resolved.model,
+      resolved.timeout_ms,
       fetchFn,
     );
   }
   return new LiveOpenAiCompatibleAdapter(
-    config.env.AI_API_URL ?? 'https://api.openai.com/v1/chat/completions',
+    resolved.api_url ?? 'https://api.openai.com/v1/chat/completions',
     apiKey,
-    config.env.AI_MODEL,
-    config.env.AI_TIMEOUT_MS,
+    resolved.model,
+    resolved.timeout_ms,
     fetchFn,
   );
 }
@@ -1362,42 +1371,51 @@ export class AiProviderRegistry {
   constructor(
     @Inject(AppConfig) private readonly config: AppConfig,
     @Optional() @Inject(AI_FETCH_IMPL) private readonly fetchFn?: FetchLike,
+    @Optional() @Inject(AiSettingsService) private readonly settings?: AiSettingsService,
   ) {}
 
+  private currentConfig(): ResolvedAiConfig {
+    return this.settings ? this.settings.getEffectiveSync() : appConfigToResolved(this.config);
+  }
+
+  async refreshConfig(): Promise<ResolvedAiConfig> {
+    return this.settings ? this.settings.getEffective() : appConfigToResolved(this.config);
+  }
+
   isEnabled(): boolean {
-    return this.config.env.AI_ENABLED && this.config.env.AI_EXECUTION_MODE !== 'disabled';
+    const cfg = this.currentConfig();
+    return cfg.ai_enabled && cfg.execution_mode !== 'disabled';
   }
 
   consentDefault(): 'allowed' | 'required' {
-    return this.config.env.AI_CONSENT_DEFAULT;
+    return this.currentConfig().consent_default;
   }
 
   workerLeaseSeconds(): number {
-    return Math.max(60, Math.ceil(this.config.env.AI_TIMEOUT_MS / 1000) + 15);
+    return Math.max(60, Math.ceil(this.currentConfig().timeout_ms / 1000) + 15);
   }
 
   supportedAudioUploadMimes(): CanonicalAudioMime[] {
-    if (
-      this.config.env.AI_EXECUTION_MODE === 'live' &&
-      this.config.env.AI_PROVIDER === 'openai_compatible'
-    ) {
+    const cfg = this.currentConfig();
+    if (cfg.execution_mode === 'live' && cfg.provider === 'openai_compatible') {
       return ['audio/wav', 'audio/mpeg'];
     }
     return ['audio/wav', 'audio/webm', 'audio/ogg', 'audio/mpeg', 'audio/mp4'];
   }
 
   resolveAdapter(): AiProviderAdapter | null {
-    return selectAiAdapter(this.config, this.fetchFn ?? fetch);
+    return selectAiAdapter(this.currentConfig(), this.fetchFn ?? fetch);
   }
 
   async generateStructuredJson<TOutput>(
     request: StructuredJsonRequest<TOutput>,
   ): Promise<StructuredJsonResult<TOutput>> {
-    if (!this.isEnabled()) {
+    const cfg = await this.refreshConfig();
+    if (!cfg.ai_enabled || cfg.execution_mode === 'disabled') {
       throw new AiProviderException('AI_DISABLED', 'AI execution is disabled');
     }
-    const mode = this.config.env.AI_EXECUTION_MODE;
-    const model = this.config.env.AI_MODEL;
+    const mode = cfg.execution_mode;
+    const model = cfg.model;
     if (mode === 'fixture') {
       const usage: AiUsageMetrics = {
         input_tokens: Math.max(20, Math.ceil((request.system.length + request.user.length) / 4)),
@@ -1417,14 +1435,14 @@ export class AiProviderRegistry {
       };
     }
 
-    const provider = this.config.env.AI_PROVIDER;
+    const provider = cfg.provider;
     if (provider === 'deterministic_fixture') {
       throw new AiProviderException(
         'AI_PROVIDER_ERROR',
         'Live AI execution mode cannot use deterministic_fixture provider',
       );
     }
-    const apiKey = this.config.env.AI_API_KEY;
+    const apiKey = cfg.api_key;
     if (!apiKey) {
       throw new AiProviderException('AI_PROVIDER_ERROR', 'Missing AI_API_KEY for live provider');
     }
@@ -1433,18 +1451,18 @@ export class AiProviderRegistry {
     const { parsedContent, usage } =
       provider === 'gemini_rest'
         ? await executeGeminiStructuredJson({
-            baseUrl: this.config.env.AI_API_URL ?? 'https://generativelanguage.googleapis.com',
+            baseUrl: cfg.api_url ?? 'https://generativelanguage.googleapis.com',
             apiKey,
             model,
-            timeoutMs: this.config.env.AI_TIMEOUT_MS,
+            timeoutMs: cfg.timeout_ms,
             fetchFn: fetchImpl,
             prompt: request,
           })
         : await executeOpenAiStructuredJson({
-            apiUrl: this.config.env.AI_API_URL ?? 'https://api.openai.com/v1/chat/completions',
+            apiUrl: cfg.api_url ?? 'https://api.openai.com/v1/chat/completions',
             apiKey,
             model,
-            timeoutMs: this.config.env.AI_TIMEOUT_MS,
+            timeoutMs: cfg.timeout_ms,
             fetchFn: fetchImpl,
             prompt: request,
           });
@@ -1466,11 +1484,12 @@ export class AiProviderRegistry {
     audioScript: string;
     segments: ReadonlyArray<{ speaker_label: string; text: string }>;
   }): Promise<ListeningAudioSynthesisResult> {
-    if (!this.isEnabled()) {
+    const cfg = await this.refreshConfig();
+    if (!cfg.ai_enabled || cfg.execution_mode === 'disabled') {
       throw new AiProviderException('AI_DISABLED', 'AI execution is disabled');
     }
 
-    const mode = this.config.env.AI_EXECUTION_MODE;
+    const mode = cfg.execution_mode;
     if (mode === 'fixture') {
       const { buffer, durationSeconds } = buildFixtureListeningWavBuffer(
         params.sessionId,
@@ -1481,18 +1500,18 @@ export class AiProviderRegistry {
         mimeType: 'audio/wav',
         durationSeconds,
         provider: 'deterministic_fixture',
-        model: this.config.env.AI_MODEL,
+        model: cfg.model,
       };
     }
 
-    const provider = this.config.env.AI_PROVIDER;
+    const provider = cfg.provider;
     if (provider === 'deterministic_fixture') {
       throw new AiProviderException(
         'AI_PROVIDER_ERROR',
         'Live AI execution mode cannot use deterministic_fixture provider for TTS',
       );
     }
-    const apiKey = this.config.env.AI_API_KEY;
+    const apiKey = cfg.api_key;
     if (!apiKey) {
       throw new AiProviderException('AI_PROVIDER_ERROR', 'Missing AI_API_KEY for live TTS');
     }
@@ -1501,16 +1520,16 @@ export class AiProviderRegistry {
     const fetchImpl = this.fetchFn ?? fetch;
 
     if (provider === 'gemini_rest') {
-      const ttsModel = this.config.env.AI_TTS_MODEL ?? 'gemini-2.5-flash-preview-tts';
-      const voiceName = this.config.env.AI_TTS_VOICE ?? 'Kore';
+      const ttsModel = cfg.tts_model ?? 'gemini-2.5-flash-preview-tts';
+      const voiceName = cfg.tts_voice ?? 'Kore';
       const synthesized = await executeGeminiTtsAudio({
-        baseUrl: this.config.env.AI_API_URL ?? 'https://generativelanguage.googleapis.com',
+        baseUrl: cfg.api_url ?? 'https://generativelanguage.googleapis.com',
         apiKey,
         model: ttsModel,
         voiceName,
         scriptText,
         segments: params.segments,
-        timeoutMs: this.config.env.AI_TIMEOUT_MS,
+        timeoutMs: cfg.timeout_ms,
         fetchFn: fetchImpl,
       });
       return {
@@ -1522,12 +1541,12 @@ export class AiProviderRegistry {
       };
     }
 
-    const ttsModel = this.config.env.AI_TTS_MODEL ?? 'gpt-4o-mini-tts';
-    const voice = this.config.env.AI_TTS_VOICE ?? 'alloy';
-    const defaultOpenAiTtsUrl = this.config.env.AI_API_URL
-      ? new URL('/v1/audio/speech', new URL(this.config.env.AI_API_URL).origin).href
+    const ttsModel = cfg.tts_model ?? 'gpt-4o-mini-tts';
+    const voice = cfg.tts_voice ?? 'alloy';
+    const defaultOpenAiTtsUrl = cfg.api_url
+      ? new URL('/v1/audio/speech', new URL(cfg.api_url).origin).href
       : 'https://api.openai.com/v1/audio/speech';
-    const ttsApiUrl = this.config.env.AI_TTS_API_URL ?? defaultOpenAiTtsUrl;
+    const ttsApiUrl = cfg.tts_api_url ?? defaultOpenAiTtsUrl;
 
     const synthesized = await executeOpenAiTtsAudio({
       ttsApiUrl,
@@ -1536,7 +1555,7 @@ export class AiProviderRegistry {
       voice,
       scriptText,
       segments: params.segments,
-      timeoutMs: this.config.env.AI_TIMEOUT_MS,
+      timeoutMs: cfg.timeout_ms,
       fetchFn: fetchImpl,
     });
     return {
@@ -1549,12 +1568,13 @@ export class AiProviderRegistry {
   }
 
   modeSummary() {
+    const cfg = this.currentConfig();
     return {
-      ai_enabled: this.isEnabled(),
-      execution_mode: this.config.env.AI_EXECUTION_MODE,
-      provider: this.config.env.AI_PROVIDER,
-      model: this.config.env.AI_MODEL,
-      daily_limit: this.config.env.AI_DAILY_USER_LIMIT,
+      ai_enabled: cfg.ai_enabled && cfg.execution_mode !== 'disabled',
+      execution_mode: cfg.execution_mode,
+      provider: cfg.provider,
+      model: cfg.model,
+      daily_limit: cfg.daily_user_limit,
     };
   }
 }

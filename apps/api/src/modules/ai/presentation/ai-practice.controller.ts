@@ -5,6 +5,7 @@ import {
   Headers,
   HttpCode,
   Inject,
+  Optional,
   Param,
   Patch,
   Post,
@@ -40,6 +41,7 @@ import {
   studySummaryQuery,
 } from '../ai-practice.dto';
 import { AiPracticeService } from '../application/ai-practice.service';
+import { AiSettingsService } from '../application/ai-settings.service';
 import { parseAudioAttemptRequest } from '../infrastructure/audio-upload';
 
 const reviewCardIdParameter = {
@@ -55,6 +57,7 @@ export class AiPracticeController {
   constructor(
     @Inject(AiPracticeService) private readonly practice: AiPracticeService,
     @Inject(AppConfig) private readonly config: AppConfig,
+    @Optional() @Inject(AiSettingsService) private readonly settings?: AiSettingsService,
   ) {}
 
   @Get('recommendations')
@@ -156,11 +159,9 @@ export class AiPracticeController {
     const parsedSessionId = parse(id, sessionId);
     // Guard role, idempotency key, feature mode, and session eligibility BEFORE buffering multipart audio in RAM
     await this.practice.assertCanUploadAudioAttempt(actor, parsedSessionId, key);
-    const payload = await parseAudioAttemptRequest(
-      req,
-      response,
-      this.config.env.AI_MAX_AUDIO_BYTES,
-    );
+    const effective = await this.settings?.getEffective();
+    const maxAudioBytes = effective?.max_audio_bytes ?? this.config.env.AI_MAX_AUDIO_BYTES;
+    const payload = await parseAudioAttemptRequest(req, response, maxAudioBytes);
     const result = await this.practice.submitAudioAttempt(actor, parsedSessionId, payload, key);
     response.status(result.status);
     return result.body;

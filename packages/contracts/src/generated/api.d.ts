@@ -1553,6 +1553,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/ai-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["AiSettingsController_get"];
+        put: operations["AiSettingsController_update"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/ai-settings/reset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["AiSettingsController_reset"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/ai-settings/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["AiSettingsController_test"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/notifications": {
         parameters: {
             query?: never;
@@ -14368,6 +14416,337 @@ export interface operations {
                                 box_5: number;
                             };
                         };
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    AiSettingsController_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        ai_enabled: boolean;
+                        /** @enum {string} */
+                        execution_mode: "fixture" | "live" | "disabled";
+                        /** @enum {string} */
+                        provider: "deterministic_fixture" | "openai_compatible" | "gemini_rest";
+                        api_url: string | null;
+                        model: string;
+                        daily_user_limit: number;
+                        learner_daily_limit: number;
+                        max_input_chars: number;
+                        max_audio_bytes: number;
+                        /** @enum {string} */
+                        audio_mode: "browser_only" | "provider_audio";
+                        /** @enum {string} */
+                        consent_default: "allowed" | "required";
+                        tts_model: string | null;
+                        tts_voice: string | null;
+                        tts_api_url: string | null;
+                        timeout_ms: number;
+                        has_overrides: boolean;
+                        api_key_configured: boolean;
+                        /** @enum {string} */
+                        api_key_source: "database" | "env" | "none";
+                        api_key_hint: string | null;
+                        api_key_unreadable: boolean;
+                        version: number;
+                        /** Format: date-time */
+                        updated_at: string | null;
+                        updated_by_name: string | null;
+                        defaults: {
+                            ai_enabled: boolean;
+                            /** @enum {string} */
+                            execution_mode: "fixture" | "live" | "disabled";
+                            /** @enum {string} */
+                            provider: "deterministic_fixture" | "openai_compatible" | "gemini_rest";
+                            api_url: string | null;
+                            model: string;
+                            daily_user_limit: number;
+                            learner_daily_limit: number;
+                            max_input_chars: number;
+                            max_audio_bytes: number;
+                            /** @enum {string} */
+                            audio_mode: "browser_only" | "provider_audio";
+                            /** @enum {string} */
+                            consent_default: "allowed" | "required";
+                            tts_model: string | null;
+                            tts_voice: string | null;
+                            tts_api_url: string | null;
+                            timeout_ms: number;
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    AiSettingsController_update: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    version: number;
+                    ai_enabled: boolean;
+                    /** @enum {string} */
+                    execution_mode: "fixture" | "live" | "disabled";
+                    /** @enum {string} */
+                    provider: "deterministic_fixture" | "openai_compatible" | "gemini_rest";
+                    api_url: string | null;
+                    api_key?: string;
+                    clear_api_key?: boolean;
+                    model: string;
+                    daily_user_limit: number;
+                    learner_daily_limit: number;
+                    max_input_chars: number;
+                    max_audio_bytes: number;
+                    /** @enum {string} */
+                    audio_mode: "browser_only" | "provider_audio";
+                    /** @enum {string} */
+                    consent_default: "allowed" | "required";
+                    tts_model: string | null;
+                    tts_voice: string | null;
+                    tts_api_url: string | null;
+                    timeout_ms: number;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        ai_enabled: boolean;
+                        /** @enum {string} */
+                        execution_mode: "fixture" | "live" | "disabled";
+                        /** @enum {string} */
+                        provider: "deterministic_fixture" | "openai_compatible" | "gemini_rest";
+                        api_url: string | null;
+                        model: string;
+                        daily_user_limit: number;
+                        learner_daily_limit: number;
+                        max_input_chars: number;
+                        max_audio_bytes: number;
+                        /** @enum {string} */
+                        audio_mode: "browser_only" | "provider_audio";
+                        /** @enum {string} */
+                        consent_default: "allowed" | "required";
+                        tts_model: string | null;
+                        tts_voice: string | null;
+                        tts_api_url: string | null;
+                        timeout_ms: number;
+                        has_overrides: boolean;
+                        api_key_configured: boolean;
+                        /** @enum {string} */
+                        api_key_source: "database" | "env" | "none";
+                        api_key_hint: string | null;
+                        api_key_unreadable: boolean;
+                        version: number;
+                        /** Format: date-time */
+                        updated_at: string | null;
+                        updated_by_name: string | null;
+                        defaults: {
+                            ai_enabled: boolean;
+                            /** @enum {string} */
+                            execution_mode: "fixture" | "live" | "disabled";
+                            /** @enum {string} */
+                            provider: "deterministic_fixture" | "openai_compatible" | "gemini_rest";
+                            api_url: string | null;
+                            model: string;
+                            daily_user_limit: number;
+                            learner_daily_limit: number;
+                            max_input_chars: number;
+                            max_audio_bytes: number;
+                            /** @enum {string} */
+                            audio_mode: "browser_only" | "provider_audio";
+                            /** @enum {string} */
+                            consent_default: "allowed" | "required";
+                            tts_model: string | null;
+                            tts_voice: string | null;
+                            tts_api_url: string | null;
+                            timeout_ms: number;
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    AiSettingsController_reset: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    version: number;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        ai_enabled: boolean;
+                        /** @enum {string} */
+                        execution_mode: "fixture" | "live" | "disabled";
+                        /** @enum {string} */
+                        provider: "deterministic_fixture" | "openai_compatible" | "gemini_rest";
+                        api_url: string | null;
+                        model: string;
+                        daily_user_limit: number;
+                        learner_daily_limit: number;
+                        max_input_chars: number;
+                        max_audio_bytes: number;
+                        /** @enum {string} */
+                        audio_mode: "browser_only" | "provider_audio";
+                        /** @enum {string} */
+                        consent_default: "allowed" | "required";
+                        tts_model: string | null;
+                        tts_voice: string | null;
+                        tts_api_url: string | null;
+                        timeout_ms: number;
+                        has_overrides: boolean;
+                        api_key_configured: boolean;
+                        /** @enum {string} */
+                        api_key_source: "database" | "env" | "none";
+                        api_key_hint: string | null;
+                        api_key_unreadable: boolean;
+                        version: number;
+                        /** Format: date-time */
+                        updated_at: string | null;
+                        updated_by_name: string | null;
+                        defaults: {
+                            ai_enabled: boolean;
+                            /** @enum {string} */
+                            execution_mode: "fixture" | "live" | "disabled";
+                            /** @enum {string} */
+                            provider: "deterministic_fixture" | "openai_compatible" | "gemini_rest";
+                            api_url: string | null;
+                            model: string;
+                            daily_user_limit: number;
+                            learner_daily_limit: number;
+                            max_input_chars: number;
+                            max_audio_bytes: number;
+                            /** @enum {string} */
+                            audio_mode: "browser_only" | "provider_audio";
+                            /** @enum {string} */
+                            consent_default: "allowed" | "required";
+                            tts_model: string | null;
+                            tts_voice: string | null;
+                            tts_api_url: string | null;
+                            timeout_ms: number;
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    AiSettingsController_test: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    execution_mode?: "fixture" | "live" | "disabled";
+                    /** @enum {string} */
+                    provider?: "deterministic_fixture" | "openai_compatible" | "gemini_rest";
+                    api_url?: string | null;
+                    api_key?: string;
+                    model?: string;
+                    timeout_ms?: number;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        ok: boolean;
+                        /** @enum {string} */
+                        provider: "deterministic_fixture" | "openai_compatible" | "gemini_rest";
+                        model: string;
+                        latency_ms: number;
+                        message: string;
+                        error_code: string | null;
                     };
                 };
             };
