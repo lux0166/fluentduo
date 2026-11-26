@@ -304,6 +304,50 @@ html[data-admin-theme='dark'] {
     color: var(--popover-foreground);
     border-color: var(--border);
   }
+
+  .admin-workspace .selector-strip,
+  .admin-workspace .subnav,
+  .admin-workspace .balance,
+  .admin-workspace dialog.modal {
+    border-color: var(--border);
+    background: var(--card);
+    color: var(--card-foreground);
+  }
+
+  .admin-workspace .detail-list dt {
+    color: var(--muted-foreground);
+  }
+
+  .admin-workspace .detail-list dd {
+    color: var(--foreground);
+  }
+
+  .admin-workspace .pill {
+    border: 1px solid var(--border);
+    background: var(--secondary);
+    color: var(--foreground);
+  }
+
+  .admin-workspace .pill.positive {
+    background: color-mix(in oklab, var(--chart-1) 15%, transparent);
+    color: var(--chart-1);
+    border-color: color-mix(in oklab, var(--chart-1) 35%, transparent);
+  }
+
+  .admin-workspace .pill.pending {
+    background: color-mix(in oklab, var(--chart-4) 15%, transparent);
+    color: var(--chart-4);
+    border-color: color-mix(in oklab, var(--chart-4) 35%, transparent);
+  }
+
+  .admin-workspace .field input,
+  .admin-workspace .field select,
+  .admin-workspace .field textarea {
+    background: var(--background);
+    color: var(--foreground);
+    border: 1px solid var(--input);
+    border-radius: var(--radius-md);
+  }
 }
 
 /* Ensure zero running animation when reduced motion or keyboard dialog trigger is active */

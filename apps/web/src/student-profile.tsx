@@ -48,7 +48,13 @@ export function StudentProfileDetails({
     </dl>
   );
 }
-export function StudentProfile({ studentId }: { studentId: string }) {
+export function StudentProfile({
+  studentId,
+  hidePasswordAction = false,
+}: {
+  studentId: string;
+  hidePasswordAction?: boolean;
+}) {
   const { result, reload } = useLoad(studentId, async (signal) => {
     const row = await request<StudentProfileRecord>('/students/' + studentId, { signal });
     cacheStudentProfile(row);
@@ -78,13 +84,15 @@ export function StudentProfile({ studentId }: { studentId: string }) {
           {profile && <p className="muted">{profile.display_name}</p>}
         </div>
         <div className="practice-badge-row">
-          <Link
-            className="button secondary"
-            to="/doi-mat-khau"
-            state={{ returnTo: '/student/ho-so' }}
-          >
-            Đổi mật khẩu
-          </Link>
+          {!hidePasswordAction && (
+            <Link
+              className="button secondary"
+              to="/doi-mat-khau"
+              state={{ returnTo: '/student/ho-so' }}
+            >
+              Đổi mật khẩu
+            </Link>
+          )}
           {profile && (
             <button
               className="button secondary"

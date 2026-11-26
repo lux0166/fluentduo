@@ -1,23 +1,16 @@
-import { Link, Route, Routes, useLocation } from 'react-router';
-import { IconArrowRight } from '@tabler/icons-react';
-import { collectPages, readStudentProfile, request, useLoad } from './api';
-import type { Enrollment, Output } from './api';
+import { Route, Routes, useLocation } from 'react-router';
 import { EnrollmentArea } from './enrollments';
-import { EnrollmentManagement } from './enrollment-management';
-import { StudentProfile } from './student-profile';
-import { Balance, Empty, Heading, LoadState, Notice, TextLink } from './ui';
+import { Empty, Heading, TextLink } from './ui';
 import { AdmissionsAdmin } from './admissions-admin';
 import { Courses } from './courses';
 import { EnrollmentSetup } from './enrollment-setup';
 import { LearningProgress } from './learning-progress';
-import { LearningLinks } from './learning-links';
 import { LearningHistory } from './learning-history';
 import { AccountsEntry } from './accounts-entry';
 import { AdminDashboard } from './admin-dashboard';
 import { AdminAudit } from './admin-audit';
 import { AdminAcademics, AdminAssignmentDetail } from './admin-academics';
 import { AdminAiJobDetail, AdminAiJobs } from './admin-ai-jobs';
-import { AdminAiConsent } from './ai-consent';
 import { RubricDirectory } from './rubric-directory';
 import {
   AdminAvailability,
@@ -29,117 +22,11 @@ import type { AccountsProps } from './accounts-data';
 import { WebhookInboxPanel } from './billing-inbox';
 import { AdminBillingQueue } from './billing-records';
 import { AdminPaymentsHub } from './admin/admin-payments';
-
-const formatMoney = new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' });
-const enrollmentStatus: Record<Enrollment['status'], string> = {
-  active: 'Đang học',
-  paused: 'Tạm dừng',
-  closed: 'Đã kết thúc',
-};
-
-function AdminFile({
-  enrollment,
-  updated,
-}: {
-  enrollment: Enrollment;
-  updated: (row: Enrollment) => void;
-}) {
-  const { result, reload } = useLoad(enrollment.id + ':' + enrollment.version, async (signal) => {
-    const [student, teachers, credits] = await Promise.all([
-      readStudentProfile(enrollment.student_id, signal),
-      collectPages<Output<'/api/v1/users'>['items'][number]>('/users', { role: 'teacher' }, signal),
-      request<Output<'/api/v1/enrollments/{id}/credit-ledger'>>(
-        '/enrollments/' + enrollment.id + '/credit-ledger?limit=1',
-        { signal },
-      ),
-    ]);
-    return {
-      student,
-      teacher: teachers.find(({ id }) => id === enrollment.mentor_id),
-      credits: credits.totals,
-      detailedCredits: credits.detailed_totals,
-    };
-  });
-  return (
-    <>
-      <LearningLinks role="admin" enrollment={enrollment} />
-      {result.state !== 'ready' ? (
-        <LoadState {...(result.state === 'error' && { message: result.message, retry: reload })} />
-      ) : (
-        <div className="hero-grid">
-          <section className="panel">
-            <div className="panel-heading">
-              <div>
-                <p className="eyebrow">Hồ sơ học</p>
-                <h2>{result.data.student.display_name}</h2>
-              </div>
-              <span className={'pill ' + (enrollment.status === 'active' ? 'positive' : '')}>
-                {enrollmentStatus[enrollment.status]}
-              </span>
-            </div>
-            <dl className="detail-list">
-              <div>
-                <dt>Khóa học</dt>
-                <dd>{enrollment.course_title_snapshot}</dd>
-              </div>
-              <div>
-                <dt>Giáo viên phụ trách</dt>
-                <dd>{result.data.teacher?.display_name ?? 'Chưa có thông tin'}</dd>
-              </div>
-              {enrollment.agreed_price_vnd !== undefined && (
-                <div>
-                  <dt>Học phí thỏa thuận</dt>
-                  <dd>{formatMoney.format(enrollment.agreed_price_vnd)}</dd>
-                </div>
-              )}
-            </dl>
-            <TextLink to={'/admin/thanh-toan?ho-so=' + enrollment.id}>Xem thanh toán</TextLink>
-          </section>
-          <Balance credits={result.data.credits} detailed={result.data.detailedCredits} />
-        </div>
-      )}
-      <AdminAiConsent key={enrollment.id} enrollment={enrollment} />
-      <EnrollmentManagement enrollment={enrollment} updated={updated} />
-      <StudentProfile key={enrollment.student_id} studentId={enrollment.student_id} />
-    </>
-  );
-}
-
-function AdminFiles() {
-  const { state, search } = useLocation();
-  return (
-    <>
-      <Heading
-        title="Hồ sơ học"
-        description="Xem thông tin học viên, khóa học và số buổi."
-        aside={
-          <div className="form-actions">
-            <Link className="button secondary" to="/admin/chat-luong">
-              Chất lượng giảng dạy
-            </Link>
-            <Link className="button primary" to="/admin/ho-so-moi">
-              Tạo hồ sơ học
-              <IconArrowRight size={18} aria-hidden="true" />
-            </Link>
-          </div>
-        }
-      />
-      {state?.createdEnrollmentId &&
-        state.createdEnrollmentId === new URLSearchParams(search).get('ho-so') && (
-          <Notice>
-            Đã tạo hồ sơ học. Hãy ghi nhận và xác nhận thanh toán để cấp số buổi cho học viên.
-          </Notice>
-        )}
-      <EnrollmentArea scope="admin:files">
-        {(enrollment, updated) => <AdminFile enrollment={enrollment} updated={updated} />}
-      </EnrollmentArea>
-    </>
-  );
-}
+import { AdminEnrollmentsPage } from './admin/admin-enrollments';
 
 function AdminIndex() {
   const { search } = useLocation();
-  return new URLSearchParams(search).has('ho-so') ? <AdminFiles /> : <AdminDashboard />;
+  return new URLSearchParams(search).has('ho-so') ? <AdminEnrollmentsPage /> : <AdminDashboard />;
 }
 
 export function AdminArea(props: AccountsProps) {
@@ -198,7 +85,7 @@ export function AdminArea(props: AccountsProps) {
       <Route path="dang-ky" element={<AdmissionsAdmin />} />
       <Route path="khoa-hoc" element={<Courses />} />
       <Route path="ho-so-moi" element={<EnrollmentSetup />} />
-      <Route path="ho-so" element={<AdminFiles />} />
+      <Route path="ho-so" element={<AdminEnrollmentsPage />} />
       <Route index element={<AdminIndex />} />
       <Route
         path="thanh-toan/doi-soat"
