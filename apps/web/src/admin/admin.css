@@ -173,6 +173,11 @@ html[data-admin-theme='dark'] [data-admin-portal] {
     scroll-margin-top: 96px;
   }
 
+  .admin-workspace select,
+  [data-admin-portal] select {
+    padding: 0.375rem 0.75rem;
+  }
+
   .admin-workspace .tabular-nums,
   [data-admin-portal] .tabular-nums {
     font-variant-numeric: tabular-nums;

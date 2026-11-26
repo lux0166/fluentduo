@@ -1,16 +1,31 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router';
-import { IconArrowRight, IconCheck, IconPlus, IconReceipt, IconX } from '@tabler/icons-react';
-import { collectPages, readStudentProfile, request, useAction, useLoad } from '../api';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
+import {
+  IconCheck,
+  IconClockHour4,
+  IconCoins,
+  IconCreditCard,
+  IconPlus,
+  IconReceipt,
+  IconSearch,
+  IconWallet,
+  IconX,
+} from '@tabler/icons-react';
+import {
+  ApiError,
+  collectPages,
+  listPath,
+  readStudentProfile,
+  request,
+  useAction,
+  useLoad,
+} from '../api';
 import type { Enrollment, Input, Output, Payment } from '../api';
-import { copy, errorCode, errorMessage } from '../copy';
-import { fullDay } from '../dates';
-import { WebhookInboxPanel } from '../billing-inbox';
-import { PaymentOrdersPanel } from '../billing-orders';
-import { RefundsPanel } from '../billing-refunds';
-import { CreditLedger } from '../credit-ledger';
 import { formatVnd } from '../billing-types';
-import { Balance, Empty, LoadState, Modal } from '../ui';
+import { copy, errorCode, errorMessage } from '../copy';
+import { useCursorHistory } from '../cursor-history';
+import { fullDay } from '../dates';
+import { cn } from '@/lib/utils';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -23,10 +38,33 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { Field, FieldError, FieldLabel } from '@/components/ui/field';
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from '@/components/ui/empty';
+import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { Input as TextInput } from '@/components/ui/input';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
+import { LoadState } from '../ui';
+import { AdminCreditLedgerCard } from './payments/admin-payments-ledger';
+import { AdminReconciliationCard } from './payments/admin-payments-reconciliation';
+import { AdminRefundsCard } from './payments/admin-payments-refunds';
+import { AdminVietQrCard } from './payments/admin-payments-vietqr';
+
+type EnrollmentPage = Output<'/api/v1/enrollments'>;
+type PaymentTab = 'all' | 'giao-dich' | 'doi-soat' | 'hoan-tien' | 'vietqr' | 'so-buoi';
 
 const PAYMENT_STATUS_LABELS: Record<Payment['status'], string> = {
   pending: 'Chờ xác nhận',
@@ -34,7 +72,14 @@ const PAYMENT_STATUS_LABELS: Record<Payment['status'], string> = {
   voided: 'Đã hủy',
 };
 
-type PaymentTab = 'all' | 'giao-dich' | 'vietqr' | 'hoan-tien' | 'so-buoi' | 'doi-soat';
+const PAYMENT_STATUS_VARIANTS: Record<Payment['status'], 'warning' | 'success' | 'secondary'> = {
+  pending: 'warning',
+  confirmed: 'success',
+  voided: 'secondary',
+};
+
+const SELECT_CLASS =
+  'h-9 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm text-foreground outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50';
 
 function resolveTabFromHash(hash: string): PaymentTab {
   switch (hash) {
@@ -108,90 +153,103 @@ function PaymentFormDialog({
         <DialogHeader>
           <DialogTitle>Ghi nhận thanh toán</DialogTitle>
           <DialogDescription>
-            <strong>{studentName}</strong> · {enrollment.course_title_snapshot} · Mã hồ sơ{' '}
+            <span className="font-medium text-foreground">{studentName}</span> ·{' '}
+            {enrollment.course_title_snapshot} · Mã hồ sơ{' '}
             <span className="font-mono text-xs">{enrollment.id}</span>
           </DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={handleSubmit} className="flex flex-col gap-4">
-          <div className="grid gap-3 sm:grid-cols-2">
+        <form onSubmit={handleSubmit}>
+          <FieldGroup className="gap-4">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field>
+                <FieldLabel htmlFor="payment-amount">Số tiền (VND)</FieldLabel>
+                <TextInput
+                  id="payment-amount"
+                  name="amount"
+                  type="number"
+                  min={1}
+                  max={Number.MAX_SAFE_INTEGER}
+                  step={1}
+                  required
+                />
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="payment-credits">Số buổi</FieldLabel>
+                <TextInput
+                  id="payment-credits"
+                  name="credits"
+                  type="number"
+                  min={1}
+                  max={1000}
+                  step={1}
+                  required
+                />
+              </Field>
+            </div>
+
             <Field>
-              <FieldLabel htmlFor="payment-amount">Số tiền (VND)</FieldLabel>
-              <TextInput
-                id="payment-amount"
-                name="amount"
-                type="number"
-                min={1}
-                max={Number.MAX_SAFE_INTEGER}
-                step={1}
-                required
-              />
+              <FieldLabel htmlFor="payment-method">Phương thức</FieldLabel>
+              <select
+                id="payment-method"
+                name="method"
+                defaultValue="bank_transfer"
+                className={SELECT_CLASS}
+              >
+                <option value="cash">Tiền mặt</option>
+                <option value="bank_transfer">Chuyển khoản</option>
+              </select>
             </Field>
-            <Field>
-              <FieldLabel htmlFor="payment-credits">Số buổi</FieldLabel>
+
+            <Field data-invalid={referenceError ? true : undefined}>
+              <FieldLabel htmlFor="payment-reference">Mã tham chiếu</FieldLabel>
               <TextInput
-                id="payment-credits"
-                name="credits"
-                type="number"
-                min={1}
-                max={1000}
-                step={1}
+                id="payment-reference"
+                name="reference"
+                maxLength={200}
                 required
+                aria-invalid={referenceError ? true : undefined}
+                onChange={() => setReferenceError('')}
               />
+              {referenceError && <FieldError>{referenceError}</FieldError>}
             </Field>
-          </div>
 
-          <Field>
-            <FieldLabel htmlFor="payment-method">Phương thức</FieldLabel>
-            <select
-              id="payment-method"
-              name="method"
-              defaultValue="bank_transfer"
-              className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
-            >
-              <option value="cash">Tiền mặt</option>
-              <option value="bank_transfer">Chuyển khoản</option>
-            </select>
-          </Field>
+            {action.error && (
+              <Alert variant="destructive">
+                <AlertDescription>{action.error}</AlertDescription>
+              </Alert>
+            )}
 
-          <Field>
-            <FieldLabel htmlFor="payment-reference">Mã tham chiếu</FieldLabel>
-            <TextInput
-              id="payment-reference"
-              name="reference"
-              maxLength={200}
-              required
-              aria-invalid={referenceError ? true : undefined}
-              onChange={() => setReferenceError('')}
-            />
-            {referenceError && <FieldError>{referenceError}</FieldError>}
-          </Field>
-
-          {action.error && (
-            <Alert variant="destructive">
-              <AlertDescription>{action.error}</AlertDescription>
-            </Alert>
-          )}
-
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose} disabled={action.busy}>
-              Quay lại
-            </Button>
-            <Button type="submit" disabled={action.busy}>
-              {action.busy ? 'Đang ghi nhận…' : 'Ghi nhận thanh toán'}
-            </Button>
-          </DialogFooter>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={onClose} disabled={action.busy}>
+                Quay lại
+              </Button>
+              <Button type="submit" disabled={action.busy}>
+                {action.busy ? 'Đang ghi nhận…' : 'Ghi nhận thanh toán'}
+              </Button>
+            </DialogFooter>
+          </FieldGroup>
         </form>
       </DialogContent>
     </Dialog>
   );
 }
 
-/** Tabbed Admin Finance Hub for an enrollment's payments, VietQR orders, refunds, credit ledger, and reconciliation inbox. */
-export function AdminPaymentsHub({ enrollment }: { enrollment: Enrollment }) {
+/** Bento shadcn Admin Finance Hub for an enrollment's payments, reconciliation, FIFO refunds, VietQR, and ledger. */
+export function AdminPaymentsHub({
+  enrollment,
+  recordOpen: controlledRecordOpen,
+  onRecordOpenChange,
+  onStudentNameResolved,
+}: {
+  enrollment: Enrollment;
+  recordOpen?: boolean | undefined;
+  onRecordOpenChange?: ((open: boolean) => void) | undefined;
+  onStudentNameResolved?: ((name: string) => void) | undefined;
+}) {
   const { hash, search } = useLocation();
   const navigate = useNavigate();
-  const [recordOpen, setRecordOpen] = useState(false);
+  const [internalRecordOpen, setInternalRecordOpen] = useState(false);
   const [target, setTarget] = useState<{ payment: Payment; kind: 'confirm' | 'void' }>();
   const [reason, setReason] = useState('');
   const [message, setMessage] = useState('');
@@ -200,6 +258,9 @@ export function AdminPaymentsHub({ enrollment }: { enrollment: Enrollment }) {
   const [orderSync, setOrderSync] = useState(0);
   const [refundSync, setRefundSync] = useState(0);
   const action = useAction();
+
+  const recordOpen = controlledRecordOpen ?? internalRecordOpen;
+  const setRecordOpen = onRecordOpenChange ?? setInternalRecordOpen;
 
   const activeTab = resolveTabFromHash(hash);
   const voiding = target?.kind === 'void';
@@ -222,9 +283,14 @@ export function AdminPaymentsHub({ enrollment }: { enrollment: Enrollment }) {
     };
   });
 
-  const studentName =
-    enrollment.student_display_name ??
-    (result.state === 'ready' ? result.data.student.display_name : '');
+  const resolvedStudentName = result.state === 'ready' ? result.data.student.display_name : '';
+  const studentName = enrollment.student_display_name ?? resolvedStudentName;
+
+  useEffect(() => {
+    if (resolvedStudentName && onStudentNameResolved) {
+      onStudentNameResolved(resolvedStudentName);
+    }
+  }, [resolvedStudentName, onStudentNameResolved]);
 
   function handleTabChange(next: string) {
     const nextHash = next === 'all' ? '' : `#${next}`;
@@ -242,12 +308,108 @@ export function AdminPaymentsHub({ enrollment }: { enrollment: Enrollment }) {
   const show = (section: Exclude<PaymentTab, 'all'>) =>
     activeTab === 'all' || activeTab === section;
 
+  const payments = result.state === 'ready' ? result.data.payments : [];
+  const credits = result.state === 'ready' ? result.data.credits : undefined;
+  const confirmedPayments = payments.filter((p) => p.status === 'confirmed');
+  const pendingPayments = payments.filter((p) => p.status === 'pending');
+  const confirmedTotal = confirmedPayments.reduce((sum, p) => sum + p.amount_vnd, 0);
+  const pendingTotal = pendingPayments.reduce((sum, p) => sum + p.amount_vnd, 0);
+
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-4">
+      <section
+        aria-label="Tóm tắt tài chính hồ sơ"
+        className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4"
+      >
+        <Card className="gap-2 py-3.5 shadow-none">
+          <CardHeader className="flex flex-row items-center justify-between gap-2 px-4 pb-0">
+            <CardTitle className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+              Buổi còn lại
+            </CardTitle>
+            <span className="flex size-7 items-center justify-center rounded-md bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+              <IconCoins className="size-4" />
+            </span>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-0.5 px-4">
+            <div className="text-2xl font-semibold tracking-tight tabular-nums">
+              {credits ? credits.available : (enrollment.credits_available ?? '—')}
+            </div>
+            <p className="text-xs text-muted-foreground tabular-nums">
+              {credits
+                ? `${credits.reserved} giữ chỗ · ${credits.consumed} đã dùng`
+                : 'Đang theo dõi số dư buổi'}
+            </p>
+          </CardContent>
+        </Card>
+
+        <Card className="gap-2 py-3.5 shadow-none">
+          <CardHeader className="flex flex-row items-center justify-between gap-2 px-4 pb-0">
+            <CardTitle className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+              Đã thu xác nhận
+            </CardTitle>
+            <span className="flex size-7 items-center justify-center rounded-md bg-blue-500/10 text-blue-600 dark:text-blue-400">
+              <IconWallet className="size-4" />
+            </span>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-0.5 px-4">
+            <div className="text-2xl font-semibold tracking-tight tabular-nums">
+              {result.state === 'ready' ? formatVnd(confirmedTotal) : '—'}
+            </div>
+            <p className="text-xs text-muted-foreground tabular-nums">
+              {result.state === 'ready'
+                ? `${confirmedPayments.length} giao dịch đã xác nhận`
+                : 'Đang đồng bộ giao dịch'}
+            </p>
+          </CardContent>
+        </Card>
+
+        <Card className="gap-2 py-3.5 shadow-none">
+          <CardHeader className="flex flex-row items-center justify-between gap-2 px-4 pb-0">
+            <CardTitle className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+              Chờ xác nhận
+            </CardTitle>
+            <span className="flex size-7 items-center justify-center rounded-md bg-amber-500/10 text-amber-600 dark:text-amber-400">
+              <IconClockHour4 className="size-4" />
+            </span>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-0.5 px-4">
+            <div className="text-2xl font-semibold tracking-tight tabular-nums">
+              {result.state === 'ready' ? formatVnd(pendingTotal) : '—'}
+            </div>
+            <p className="text-xs text-muted-foreground tabular-nums">
+              {result.state === 'ready'
+                ? `${pendingPayments.length} giao dịch chờ xử lý`
+                : 'Đang kiểm tra hàng đợi'}
+            </p>
+          </CardContent>
+        </Card>
+
+        <Card className="gap-2 py-3.5 shadow-none">
+          <CardHeader className="flex flex-row items-center justify-between gap-2 px-4 pb-0">
+            <CardTitle className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+              Tổng giao dịch
+            </CardTitle>
+            <span className="flex size-7 items-center justify-center rounded-md bg-muted text-muted-foreground">
+              <IconCreditCard className="size-4" />
+            </span>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-0.5 px-4">
+            <div className="text-2xl font-semibold tracking-tight tabular-nums">
+              {result.state === 'ready' ? payments.length : '—'}
+            </div>
+            <p className="truncate text-xs text-muted-foreground tabular-nums">
+              {enrollment.agreed_price_vnd !== undefined
+                ? `Học phí gói ${formatVnd(enrollment.agreed_price_vnd)}`
+                : enrollment.course_title_snapshot}
+            </p>
+          </CardContent>
+        </Card>
+      </section>
+
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Tabs value={activeTab} onValueChange={handleTabChange}>
           <TabsList className="h-auto flex-wrap">
-            <TabsTrigger value="all">Tất cả</TabsTrigger>
+            <TabsTrigger value="all">Tổng quan</TabsTrigger>
             <TabsTrigger value="giao-dich">Giao dịch</TabsTrigger>
             <TabsTrigger value="doi-soat">Đối soát</TabsTrigger>
             <TabsTrigger value="hoan-tien">Hoàn tiền</TabsTrigger>
@@ -256,27 +418,18 @@ export function AdminPaymentsHub({ enrollment }: { enrollment: Enrollment }) {
           </TabsList>
         </Tabs>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <Button asChild variant="outline" size="sm">
-            <Link to="/admin/thanh-toan/cho-xu-ly">Học phí cần xử lý</Link>
-          </Button>
-          <Button asChild variant="outline" size="sm">
-            <Link to="/admin/thanh-toan/doi-soat">Đối soát chuyển khoản</Link>
-          </Button>
-          {(enrollment.can_record_payment ?? enrollment.status !== 'closed') && (
+        {controlledRecordOpen === undefined &&
+          (enrollment.can_record_payment ?? enrollment.status !== 'closed') && (
             <Button
               type="button"
               size="sm"
               onClick={() => setRecordOpen(true)}
               disabled={!studentName}
-              className="gap-1.5"
             >
-              <IconPlus className="size-4" data-icon="inline-start" />
-              <span>Ghi nhận thanh toán</span>
-              <IconArrowRight className="size-3.5" data-icon="inline-end" />
+              <IconPlus data-icon="inline-start" />
+              Ghi nhận thanh toán
             </Button>
           )}
-        </div>
       </div>
 
       {message && (
@@ -290,151 +443,182 @@ export function AdminPaymentsHub({ enrollment }: { enrollment: Enrollment }) {
         </Alert>
       )}
 
-      {show('giao-dich') && (
-        <div id="giao-dich">
-          {result.state !== 'ready' ? (
-            <LoadState
-              {...(result.state === 'error' && { message: result.message, retry: reload })}
-            />
-          ) : (
-            <div className="grid gap-4 xl:grid-cols-3">
-              <Card className="xl:col-span-2 gap-4 py-4 shadow-none">
-                <CardHeader className="px-4 pb-0">
-                  <CardTitle className="text-base font-semibold">Giao dịch</CardTitle>
-                  <CardDescription className="text-xs">
-                    {result.data.student.display_name} · {enrollment.course_title_snapshot}
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="flex flex-col gap-2.5 px-4">
-                  {result.data.payments.length > 0 ? (
-                    result.data.payments.map((payment) => (
-                      <div
-                        key={payment.id}
-                        className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-background/50 p-3"
-                      >
-                        <div className="flex min-w-0 items-start gap-3">
-                          <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-secondary text-foreground">
-                            <IconReceipt className="size-4" />
-                          </span>
-                          <div className="min-w-0 space-y-0.5 text-sm">
-                            <div className="font-medium tabular-nums">
-                              {formatVnd(payment.amount_vnd)} · {payment.credit_units} buổi
-                            </div>
-                            <div className="text-xs text-muted-foreground">
-                              {payment.method === 'cash' ? 'Tiền mặt' : 'Chuyển khoản'} ·{' '}
-                              {fullDay(payment.created_at)}
-                            </div>
-                            <div className="truncate font-mono text-xs text-muted-foreground">
-                              {payment.reference}
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-2">
-                          <Badge
-                            variant={
-                              payment.status === 'confirmed'
-                                ? 'success'
-                                : payment.status === 'pending'
-                                  ? 'warning'
-                                  : 'secondary'
-                            }
-                          >
-                            {PAYMENT_STATUS_LABELS[payment.status]}
-                          </Badge>
-
-                          {payment.can_confirm && (
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              onClick={() => openAction(payment, 'confirm')}
-                              className="gap-1"
-                            >
-                              <IconCheck className="size-3.5" data-icon="inline-start" />
-                              <span>Xác nhận thanh toán</span>
-                            </Button>
-                          )}
-                          {payment.can_void && (
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              onClick={() => openAction(payment, 'void')}
-                              className="gap-1 text-destructive hover:text-destructive"
-                            >
-                              <IconX className="size-3.5" data-icon="inline-start" />
-                              <span>Hủy giao dịch</span>
-                            </Button>
-                          )}
-                        </div>
+      <div
+        className={cn(
+          'grid items-start gap-4',
+          activeTab === 'all' ? 'xl:grid-cols-12' : 'grid-cols-1',
+        )}
+      >
+        {(show('giao-dich') || show('hoan-tien') || show('so-buoi')) && (
+          <div
+            className={cn('flex min-w-0 flex-col gap-4', activeTab === 'all' && 'xl:col-span-7')}
+          >
+            {show('giao-dich') && (
+              <div id="giao-dich">
+                <Card className="gap-3 py-4 shadow-none">
+                  <CardHeader className="px-4 pb-0">
+                    <CardTitle className="text-base font-semibold">Giao dịch</CardTitle>
+                    <CardDescription className="text-xs">
+                      {studentName || 'Học viên'} · {enrollment.course_title_snapshot}
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent className="px-4">
+                    {result.state !== 'ready' ? (
+                      <LoadState
+                        {...(result.state === 'error' && {
+                          message: result.message,
+                          retry: reload,
+                        })}
+                      />
+                    ) : result.data.payments.length > 0 ? (
+                      <div className="overflow-x-auto">
+                        <Table>
+                          <TableHeader>
+                            <TableRow>
+                              <TableHead>Mã &amp; ngày</TableHead>
+                              <TableHead>Số tiền / buổi</TableHead>
+                              <TableHead>Trạng thái</TableHead>
+                              <TableHead className="text-right">Thao tác</TableHead>
+                            </TableRow>
+                          </TableHeader>
+                          <TableBody>
+                            {result.data.payments.map((payment) => (
+                              <TableRow key={payment.id}>
+                                <TableCell className="max-w-[210px]">
+                                  <div className="truncate font-mono text-xs text-foreground">
+                                    {payment.reference}
+                                  </div>
+                                  <div className="text-xs text-muted-foreground">
+                                    {payment.method === 'cash' ? 'Tiền mặt' : 'Chuyển khoản'} ·{' '}
+                                    {fullDay(payment.created_at)}
+                                  </div>
+                                </TableCell>
+                                <TableCell className="tabular-nums">
+                                  <div className="font-medium text-foreground">
+                                    {formatVnd(payment.amount_vnd)}
+                                  </div>
+                                  <div className="text-xs text-muted-foreground">
+                                    {payment.credit_units} buổi
+                                  </div>
+                                </TableCell>
+                                <TableCell>
+                                  <Badge variant={PAYMENT_STATUS_VARIANTS[payment.status]}>
+                                    {PAYMENT_STATUS_LABELS[payment.status]}
+                                  </Badge>
+                                </TableCell>
+                                <TableCell className="text-right">
+                                  <div className="flex flex-wrap justify-end gap-1.5">
+                                    {payment.can_confirm && (
+                                      <Button
+                                        type="button"
+                                        variant="outline"
+                                        size="xs"
+                                        onClick={() => openAction(payment, 'confirm')}
+                                      >
+                                        <IconCheck data-icon="inline-start" />
+                                        Xác nhận thanh toán
+                                      </Button>
+                                    )}
+                                    {payment.can_void && (
+                                      <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="xs"
+                                        onClick={() => openAction(payment, 'void')}
+                                        className="text-destructive hover:text-destructive"
+                                      >
+                                        <IconX data-icon="inline-start" />
+                                        Hủy giao dịch
+                                      </Button>
+                                    )}
+                                    {!payment.can_confirm && !payment.can_void && (
+                                      <span className="text-xs text-muted-foreground">—</span>
+                                    )}
+                                  </div>
+                                </TableCell>
+                              </TableRow>
+                            ))}
+                          </TableBody>
+                        </Table>
                       </div>
-                    ))
-                  ) : (
-                    <Empty>Chưa có giao dịch cho hồ sơ này.</Empty>
-                  )}
-                </CardContent>
-              </Card>
+                    ) : (
+                      <Empty className="border border-dashed p-6 md:p-6">
+                        <EmptyHeader>
+                          <EmptyMedia variant="icon">
+                            <IconReceipt />
+                          </EmptyMedia>
+                          <EmptyTitle className="text-sm font-medium">Chưa có giao dịch</EmptyTitle>
+                          <EmptyDescription className="text-xs">
+                            Chưa có giao dịch cho hồ sơ này.
+                          </EmptyDescription>
+                        </EmptyHeader>
+                      </Empty>
+                    )}
+                  </CardContent>
+                </Card>
+              </div>
+            )}
 
-              <Balance credits={result.data.credits} detailed={result.data.detailedCredits} />
-            </div>
-          )}
-        </div>
-      )}
+            {show('hoan-tien') && (
+              <div id="hoan-tien">
+                <AdminRefundsCard
+                  key={`${enrollment.id}:${refundSync}`}
+                  enrollment={enrollment}
+                  onChanged={() => {
+                    reload();
+                    setInboxSync((n) => n + 1);
+                  }}
+                />
+              </div>
+            )}
 
-      {show('doi-soat') && (
-        <div id="doi-soat">
-          <WebhookInboxPanel
-            key={`${enrollment.id}:${inboxSync}`}
-            enrollment={enrollment}
-            onChanged={() => {
-              reload();
-              setRefundSync((n) => n + 1);
-              setOrderSync((n) => n + 1);
-            }}
-          />
-        </div>
-      )}
+            {show('so-buoi') && (
+              <div id="so-buoi">
+                <AdminCreditLedgerCard
+                  enrollmentId={enrollment.id}
+                  revision={refundSync + inboxSync}
+                  defaultOpen={activeTab === 'so-buoi'}
+                />
+              </div>
+            )}
+          </div>
+        )}
 
-      {show('hoan-tien') && (
-        <div id="hoan-tien">
-          <RefundsPanel
-            key={`${enrollment.id}:${refundSync}`}
-            enrollment={enrollment}
-            role="admin"
-            onChanged={() => {
-              reload();
-              setInboxSync((n) => n + 1);
-            }}
-          />
-        </div>
-      )}
+        {(show('doi-soat') || show('vietqr')) && (
+          <div
+            className={cn('flex min-w-0 flex-col gap-4', activeTab === 'all' && 'xl:col-span-5')}
+          >
+            {show('doi-soat') && (
+              <div id="doi-soat">
+                <AdminReconciliationCard
+                  key={`${enrollment.id}:${inboxSync}`}
+                  enrollment={enrollment}
+                  onChanged={() => {
+                    reload();
+                    setRefundSync((n) => n + 1);
+                    setOrderSync((n) => n + 1);
+                  }}
+                />
+              </div>
+            )}
 
-      {show('vietqr') && (
-        <div id="vietqr">
-          <PaymentOrdersPanel
-            enrollment={enrollment}
-            role="admin"
-            revision={orderSync}
-            onOrdersChanged={() => setInboxSync((n) => n + 1)}
-            onOrderPaid={() => {
-              reload();
-              setRefundSync((n) => n + 1);
-              setInboxSync((n) => n + 1);
-            }}
-          />
-        </div>
-      )}
-
-      {show('so-buoi') && (
-        <div id="so-buoi">
-          <CreditLedger
-            enrollmentId={enrollment.id}
-            role="admin"
-            revision={refundSync + inboxSync}
-          />
-        </div>
-      )}
+            {show('vietqr') && (
+              <div id="vietqr">
+                <AdminVietQrCard
+                  enrollment={enrollment}
+                  revision={orderSync}
+                  onOrdersChanged={() => setInboxSync((n) => n + 1)}
+                  onOrderPaid={() => {
+                    reload();
+                    setRefundSync((n) => n + 1);
+                    setInboxSync((n) => n + 1);
+                  }}
+                />
+              </div>
+            )}
+          </div>
+        )}
+      </div>
 
       {studentName && (
         <PaymentFormDialog
@@ -451,104 +635,358 @@ export function AdminPaymentsHub({ enrollment }: { enrollment: Enrollment }) {
         />
       )}
 
-      {target && (
-        <Modal
-          title={actionTitle}
-          close={() => setTarget(undefined)}
-          busy={action.busy}
-          initialFocusId="payment-action-reason"
-        >
-          <p>
-            <strong>{target.payment.reference}</strong> · {formatVnd(target.payment.amount_vnd)} ·{' '}
-            {target.payment.credit_units} buổi
-          </p>
-          <p>
-            <strong>{studentName}</strong> · {enrollment.course_title_snapshot}
-            <br />
-            Mã hồ sơ {enrollment.id}
-          </p>
-          <p>
-            {voiding
-              ? 'Giao dịch sẽ chuyển sang Đã hủy. Số buổi của học viên giữ nguyên.'
-              : 'Xác nhận sẽ cộng số buổi này vào hồ sơ học viên.'}
-          </p>
-          <form
-            onSubmit={(event) => {
-              event.preventDefault();
-              void action.run(
-                async () => {
-                  const body: Input<'/api/v1/payment-records/{id}/confirmations'> = {
-                    version: target.payment.version,
-                    reason: reason.trim(),
-                  };
-                  await action.send(
-                    `/payment-records/${target.payment.id}/${voiding ? 'voids' : 'confirmations'}`,
-                    { method: 'POST', body },
-                    true,
-                  );
-                  setTarget(undefined);
-                  setMessage(voiding ? 'Đã hủy giao dịch.' : copy.paymentConfirmed);
-                  reload();
-                  setRefundSync((n) => n + 1);
-                },
-                (caught) => {
-                  if (['VERSION_CONFLICT', 'INVALID_STATE'].includes(errorCode(caught))) {
-                    setTarget(undefined);
-                    setConflict(
-                      'Giao dịch đã thay đổi. Kiểm tra trạng thái mới trước khi thử lại.',
+      <Dialog
+        open={Boolean(target)}
+        onOpenChange={(next) => !next && !action.busy && setTarget(undefined)}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>{actionTitle}</DialogTitle>
+            {target && (
+              <DialogDescription>
+                <span className="font-mono font-medium text-foreground">
+                  {target.payment.reference}
+                </span>{' '}
+                · {formatVnd(target.payment.amount_vnd)} · {target.payment.credit_units} buổi (
+                {studentName})
+              </DialogDescription>
+            )}
+          </DialogHeader>
+
+          {target && (
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                void action.run(
+                  async () => {
+                    const body: Input<'/api/v1/payment-records/{id}/confirmations'> = {
+                      version: target.payment.version,
+                      reason: reason.trim(),
+                    };
+                    await action.send(
+                      `/payment-records/${target.payment.id}/${voiding ? 'voids' : 'confirmations'}`,
+                      { method: 'POST', body },
+                      true,
                     );
+                    setTarget(undefined);
+                    setMessage(voiding ? 'Đã hủy giao dịch.' : copy.paymentConfirmed);
                     reload();
                     setRefundSync((n) => n + 1);
-                    return '';
-                  }
-                  return errorMessage(caught);
-                },
-              );
+                  },
+                  (caught) => {
+                    if (['VERSION_CONFLICT', 'INVALID_STATE'].includes(errorCode(caught))) {
+                      setTarget(undefined);
+                      setConflict(
+                        'Giao dịch đã thay đổi. Kiểm tra trạng thái mới trước khi thử lại.',
+                      );
+                      reload();
+                      setRefundSync((n) => n + 1);
+                      return '';
+                    }
+                    return errorMessage(caught);
+                  },
+                );
+              }}
+            >
+              <FieldGroup className="gap-4">
+                <p className="text-sm text-muted-foreground">
+                  {voiding
+                    ? 'Giao dịch sẽ chuyển sang Đã hủy. Số buổi của học viên giữ nguyên.'
+                    : 'Xác nhận sẽ cộng số buổi này vào hồ sơ học viên.'}
+                </p>
+
+                <Field>
+                  <FieldLabel htmlFor="payment-action-reason">
+                    {voiding ? 'Lý do hủy' : 'Lý do xác nhận'}
+                  </FieldLabel>
+                  <Textarea
+                    id="payment-action-reason"
+                    value={reason}
+                    maxLength={1000}
+                    onChange={(event) => setReason(event.target.value)}
+                    required
+                  />
+                </Field>
+
+                {action.error && (
+                  <Alert variant="destructive">
+                    <AlertDescription>{action.error}</AlertDescription>
+                  </Alert>
+                )}
+
+                <DialogFooter>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setTarget(undefined)}
+                    disabled={action.busy}
+                  >
+                    Quay lại
+                  </Button>
+                  <Button
+                    type="submit"
+                    variant={voiding ? 'destructive' : 'default'}
+                    disabled={action.busy || !reason.trim()}
+                  >
+                    {action.busy
+                      ? voiding
+                        ? 'Đang hủy…'
+                        : 'Đang xác nhận…'
+                      : voiding
+                        ? 'Xác nhận hủy giao dịch'
+                        : actionTitle}
+                  </Button>
+                </DialogFooter>
+              </FieldGroup>
+            </form>
+          )}
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
+
+/** Complete shadcn Admin Payments page owning enrollment selection, header CTAs, and Bento Finance Hub. */
+export function AdminPaymentsPage() {
+  const [params, setParams] = useSearchParams();
+  const [recordOpen, setRecordOpen] = useState(false);
+  const [resolvedStudentNames, setResolvedStudentNames] = useState<Record<string, string>>({});
+
+  const selected = params.get('ho-so');
+  const query = params.get('tim-ho-so') ?? '';
+  const cursor = params.get('sau-ho-so') ?? '';
+
+  const { previous, pushCursor, popCursor } = useCursorHistory(
+    JSON.stringify(['enrollment', 'admin:payments', query]),
+    cursor,
+  );
+
+  const list = useLoad(JSON.stringify(['admin:payments', query, cursor]), (signal) =>
+    request<EnrollmentPage>(
+      listPath('/enrollments', { q: query || undefined, cursor: cursor || undefined }),
+      { signal },
+    ),
+  );
+
+  const detail = useLoad(JSON.stringify(['admin:payments', selected]), async (signal) => {
+    if (!selected) return null;
+    try {
+      return await request<Enrollment>('/enrollments/' + encodeURIComponent(selected), { signal });
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 404) return null;
+      throw error;
+    }
+  });
+
+  const page = list.result.state === 'ready' ? list.result.data : undefined;
+  const firstActive = page?.items.find(({ status }) => status === 'active');
+  const findDefault = !query && !cursor && !firstActive && Boolean(page?.next_cursor);
+  const active = useLoad(JSON.stringify(['admin:payments', findDefault]), (signal) =>
+    findDefault
+      ? request<EnrollmentPage>(listPath('/enrollments', { status: 'active', limit: '1' }), {
+          signal,
+        })
+      : Promise.resolve(null),
+  );
+
+  const defaultEnrollment = findDefault
+    ? ((active.result.state === 'ready' ? active.result.data?.items[0] : undefined) ??
+      (active.result.state === 'loading' ? undefined : page?.items[0]))
+    : (firstActive ?? page?.items[0]);
+  const current = selected
+    ? detail.result.state === 'ready'
+      ? (detail.result.data ?? undefined)
+      : undefined
+    : defaultEnrollment;
+
+  const items = page?.items ? [...page.items] : [];
+  if (current && !items.some((item) => item.id === current.id)) items.unshift(current);
+
+  function browse(nextQuery: string, nextCursor: string) {
+    const next = new URLSearchParams(params);
+    if (current) next.set('ho-so', current.id);
+    if (nextQuery) next.set('tim-ho-so', nextQuery);
+    else next.delete('tim-ho-so');
+    if (nextCursor) next.set('sau-ho-so', nextCursor);
+    else next.delete('sau-ho-so');
+    setParams(next);
+  }
+
+  const headerStudentName = current
+    ? (current.student_display_name ?? resolvedStudentNames[current.student_id] ?? '')
+    : '';
+  const listLoading = !selected && list.result.state === 'loading';
+  const loadingDefault = !selected && findDefault && active.result.state === 'loading';
+  const listError =
+    !selected && list.result.state === 'error'
+      ? { message: list.result.message, retry: list.reload }
+      : selected && detail.result.state === 'error'
+        ? { message: detail.result.message, retry: detail.reload }
+        : undefined;
+
+  return (
+    <div className="flex flex-col gap-5">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div className="flex flex-col gap-1">
+          <h1 className="text-2xl font-semibold tracking-tight">Thanh toán</h1>
+          <p className="text-sm text-muted-foreground">
+            {current
+              ? [headerStudentName, current.course_title_snapshot].filter(Boolean).join(' · ')
+              : 'Ghi nhận giao dịch, đối soát chuyển khoản và xử lý hoàn tiền.'}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <Button asChild variant="outline" size="sm">
+            <Link to="/admin/thanh-toan/cho-xu-ly">Học phí cần xử lý</Link>
+          </Button>
+          <Button asChild variant="outline" size="sm">
+            <Link to="/admin/thanh-toan/doi-soat">Đối soát chuyển khoản</Link>
+          </Button>
+          {current && (current.can_record_payment ?? current.status !== 'closed') && (
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => setRecordOpen(true)}
+              disabled={!headerStudentName}
+            >
+              <IconPlus data-icon="inline-start" />
+              Ghi nhận thanh toán
+            </Button>
+          )}
+        </div>
+      </div>
+
+      <Card className="py-3 shadow-none">
+        <CardContent className="flex flex-col gap-2.5 px-4 lg:flex-row lg:items-center lg:justify-between">
+          <form
+            key={query}
+            onSubmit={(event) => {
+              event.preventDefault();
+              const fields = new FormData(event.currentTarget);
+              browse(String(fields.get('query') ?? '').trim(), '');
             }}
-            className="flex flex-col gap-3"
+            className="flex min-w-0 flex-1 items-center gap-2"
           >
-            <Field>
-              <FieldLabel htmlFor="payment-action-reason">
-                {voiding ? 'Lý do hủy' : 'Lý do xác nhận'}
-              </FieldLabel>
-              <Textarea
-                id="payment-action-reason"
-                value={reason}
-                maxLength={1000}
-                onChange={(event) => setReason(event.target.value)}
-                required
-              />
-            </Field>
-            {action.error && (
-              <Alert variant="destructive">
-                <AlertDescription>{action.error}</AlertDescription>
-              </Alert>
-            )}
-            <div className="form-actions">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setTarget(undefined)}
-                disabled={action.busy}
-              >
-                Quay lại
-              </Button>
-              <Button
-                type="submit"
-                variant={voiding ? 'destructive' : 'default'}
-                disabled={action.busy || !reason.trim()}
-              >
-                {action.busy
-                  ? voiding
-                    ? 'Đang hủy…'
-                    : 'Đang xác nhận…'
-                  : voiding
-                    ? 'Xác nhận hủy giao dịch'
-                    : actionTitle}
-              </Button>
-            </div>
+            <TextInput
+              id="enrollment-query"
+              name="query"
+              type="search"
+              maxLength={120}
+              defaultValue={query}
+              placeholder="Tìm theo tên học viên hoặc mã hồ sơ..."
+              aria-label="Tìm theo tên học viên hoặc mã hồ sơ"
+              className="min-w-0 flex-1"
+            />
+            <Button type="submit" variant="outline" size="sm">
+              <IconSearch data-icon="inline-start" />
+              Tìm hồ sơ
+            </Button>
           </form>
-        </Modal>
+
+          {items.length > 0 && (
+            <div className="flex min-w-0 items-center gap-2 lg:w-[360px]">
+              <label htmlFor="enrollment" className="sr-only">
+                Hồ sơ học
+              </label>
+              <select
+                id="enrollment"
+                aria-label="Hồ sơ học"
+                value={current?.id ?? ''}
+                onChange={(event) => {
+                  const next = new URLSearchParams(params);
+                  next.set('ho-so', event.target.value);
+                  setParams(next);
+                }}
+                className={SELECT_CLASS}
+              >
+                {!current && (
+                  <option value="" disabled>
+                    Chọn hồ sơ học
+                  </option>
+                )}
+                {items.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {[item.student_display_name, item.course_title_snapshot, item.id]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {(cursor || page?.next_cursor) && (
+            <div className="flex items-center gap-2">
+              {cursor && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => browse(query, popCursor())}
+                >
+                  {previous.length ? 'Trang trước' : 'Về trang đầu'}
+                </Button>
+              )}
+              {page?.next_cursor && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    const nextCursor = page.next_cursor ?? '';
+                    pushCursor(nextCursor);
+                    browse(query, nextCursor);
+                  }}
+                >
+                  Trang sau
+                </Button>
+              )}
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      {selected && list.result.state === 'error' && (
+        <LoadState message={list.result.message} retry={list.reload} />
+      )}
+
+      {current ? (
+        <AdminPaymentsHub
+          key={current.id}
+          enrollment={current}
+          recordOpen={recordOpen}
+          onRecordOpenChange={setRecordOpen}
+          onStudentNameResolved={(name) =>
+            setResolvedStudentNames((prev) =>
+              prev[current.student_id] === name ? prev : { ...prev, [current.student_id]: name },
+            )
+          }
+        />
+      ) : listLoading || (selected && detail.result.state === 'loading') || loadingDefault ? (
+        <LoadState />
+      ) : listError ? (
+        <LoadState message={listError.message} retry={listError.retry} />
+      ) : query && page?.items.length === 0 ? (
+        <Empty className="border border-dashed">
+          <EmptyHeader>
+            <EmptyTitle className="text-base font-medium">Không tìm thấy hồ sơ</EmptyTitle>
+            <EmptyDescription>Không có hồ sơ phù hợp với tìm kiếm.</EmptyDescription>
+          </EmptyHeader>
+        </Empty>
+      ) : (
+        <Empty className="border border-dashed">
+          <EmptyHeader>
+            <EmptyTitle className="text-base font-medium">
+              {selected ? 'Không tìm thấy hồ sơ' : 'Chưa có hồ sơ học'}
+            </EmptyTitle>
+            <EmptyDescription>
+              {selected
+                ? 'Hồ sơ này không có trong danh sách của bạn. Chọn một hồ sơ khác ở phía trên.'
+                : 'Chưa có hồ sơ học. Các đăng ký mới nằm trong mục Hồ sơ đăng ký.'}
+            </EmptyDescription>
+          </EmptyHeader>
+        </Empty>
       )}
     </div>
   );

@@ -19,9 +19,9 @@ import {
   AdminScheduleBooking,
 } from './admin-schedule';
 import type { AccountsProps } from './accounts-data';
-import { WebhookInboxPanel } from './billing-inbox';
 import { AdminBillingQueue } from './billing-records';
-import { AdminPaymentsHub } from './admin/admin-payments';
+import { AdminPaymentsPage } from './admin/admin-payments';
+import { AdminReconciliationCard } from './admin/payments/admin-payments-reconciliation';
 import { AdminEnrollmentsPage } from './admin/admin-enrollments';
 
 function AdminIndex() {
@@ -90,31 +90,18 @@ export function AdminArea(props: AccountsProps) {
       <Route
         path="thanh-toan/doi-soat"
         element={
-          <>
+          <div className="flex flex-col gap-5">
             <Heading
               title="Đối soát chuyển khoản"
               description="Kiểm tra giao dịch chuyển khoản cần rà soát."
               aside={<TextLink to="/admin">Về tổng quan</TextLink>}
             />
-            <WebhookInboxPanel />
-          </>
+            <AdminReconciliationCard />
+          </div>
         }
       />
       <Route path="thanh-toan/cho-xu-ly" element={<AdminBillingQueue />} />
-      <Route
-        path="thanh-toan"
-        element={
-          <EnrollmentArea
-            scope="admin:payments"
-            heading={{
-              title: 'Thanh toán',
-              description: 'Ghi nhận giao dịch và theo dõi số buổi của học viên.',
-            }}
-          >
-            {(enrollment) => <AdminPaymentsHub enrollment={enrollment} />}
-          </EnrollmentArea>
-        }
-      />
+      <Route path="thanh-toan" element={<AdminPaymentsPage />} />
       <Route
         path="*"
         element={
