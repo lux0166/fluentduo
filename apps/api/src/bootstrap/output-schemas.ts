@@ -152,6 +152,13 @@ export const lessonOutput = z
   })
   .strict();
 export const lessonWithCreditsOutput = lessonOutput.extend({ credits: creditsOutput }).strict();
+export const bulkMeetingLinkOutput = z
+  .object({
+    updated_count: count,
+    skipped_count: count,
+    lesson_ids: z.array(id),
+  })
+  .strict();
 export const seriesSlotPreviewOutput = z
   .object({
     week_index: z.number().int().min(1).max(4),

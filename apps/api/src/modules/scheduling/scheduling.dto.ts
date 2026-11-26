@@ -75,6 +75,12 @@ export const completionInput = z
   .object({ attendance: z.enum(['attended', 'no_show']), summary: text(5000), version })
   .strict();
 export const meetingInput = z.object({ meeting_url: z.url().max(2048), version }).strict();
+export const bulkMeetingLinkInput = z
+  .object({
+    meeting_url: z.url().max(2048).optional(),
+    only_missing: z.boolean().default(true),
+  })
+  .strict();
 export const lessonQuery = pageInput
   .extend({
     from: instant,

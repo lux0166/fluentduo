@@ -26,6 +26,7 @@ import {
   slotOutput,
   lessonOutput,
   lessonWithCreditsOutput,
+  bulkMeetingLinkOutput,
   seriesPreviewOutput,
   seriesOutput,
 } from '../../bootstrap/output-schemas';
@@ -55,6 +56,7 @@ import {
   cancellationInput,
   completionInput,
   meetingInput,
+  bulkMeetingLinkInput,
   lessonQuery,
   lessonDetailOutput,
   rescheduleInput,
@@ -200,6 +202,21 @@ export class SchedulingController {
     @Body() b: unknown,
   ) {
     return this.state.meeting(actorFrom(r), parse(id, raw), parse(meetingInput, b));
+  }
+  @Post('lessons/bulk-meeting-link')
+  @Idempotent()
+  @HttpCode(200)
+  @ApiInput(bulkMeetingLinkInput)
+  @ApiOutput(bulkMeetingLinkOutput)
+  async bulkMeetingLink(
+    @Req() r: AuthRequest,
+    @Body() b: unknown,
+    @Headers('idempotency-key') key: unknown,
+  ) {
+    const actor = actorFrom(r);
+    const now = this.clock.now().getTime();
+    await this.bookingRequests.hit(`bulk-meeting:teacher:${actor.id}`, now);
+    return (await this.state.bulkApplyMeetingLink(actor, parse(bulkMeetingLinkInput, b), key)).body;
   }
   @Post('lessons/:id/reschedules')
   @Idempotent()
