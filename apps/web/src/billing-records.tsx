@@ -1,14 +1,37 @@
+import { IconArrowLeft } from '@tabler/icons-react';
 import { Link, useSearchParams } from 'react-router';
 import { listPath, request, useLoad } from './api';
 import type { Output, Payment } from './api';
 import { formatVnd } from './billing-types';
 import { usePageCursor } from './cursor-history';
 import { calendarDate, timeLabel } from './dates';
-import { Empty, Heading, LoadState, PageControls, TextLink } from './ui';
+import { Empty, LoadState, PageControls } from './ui';
+import { AdminSelect } from '@/admin/admin-select';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card';
+import {
+  Empty as ShadcnEmpty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyTitle,
+} from '@/components/ui/empty';
 import { Label } from '@/components/ui/label';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
 
 const paymentStatus = {
   pending: 'Chờ xác nhận',
@@ -26,6 +49,13 @@ const workQueues = {
 type QueueKey = keyof typeof workQueues;
 type PaymentsPage = Output<'/api/v1/payment-records'>;
 type RefundsPage = Output<'/api/v1/refund-requests'>;
+
+const queueBadgeVariant: Record<QueueKey, 'warning' | 'info' | 'danger'> = {
+  payments: 'warning',
+  pending: 'warning',
+  approved: 'info',
+  reconciliation_required: 'danger',
+};
 
 function parseQueue(value: string | null): QueueKey {
   if (value && value in workQueues) {
@@ -52,23 +82,41 @@ export function AdminBillingQueue() {
     },
   );
   const next = result.state === 'ready' ? result.data.next_cursor : null;
+  const items = result.state === 'ready' ? result.data.items : [];
+
   return (
-    <div className="flex flex-col gap-5">
-      <Heading
-        title="Học phí cần xử lý"
-        description="Xem các giao dịch và yêu cầu hoàn tiền trên toàn trung tâm."
-        aside={<TextLink to="/admin/thanh-toan">Thanh toán theo hồ sơ</TextLink>}
-      />
-      <Card className="gap-4 py-4 shadow-none" aria-label="Hàng đợi xử lý học phí">
-        <CardHeader className="flex flex-col gap-3 px-4 pb-0 sm:flex-row sm:items-end sm:justify-between">
-          <div className="space-y-1">
+    <div className="flex min-w-0 flex-col gap-5">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div className="flex flex-col gap-1">
+          <h1 className="text-2xl font-semibold tracking-tight">Học phí cần xử lý</h1>
+          <p className="text-sm text-muted-foreground">
+            Giao dịch và hoàn tiền chờ xử lý toàn trung tâm.
+          </p>
+        </div>
+        <Button asChild variant="outline" size="sm" className="self-start sm:self-auto">
+          <Link to="/admin/thanh-toan">
+            <IconArrowLeft data-icon="inline-start" />
+            Thanh toán theo hồ sơ
+          </Link>
+        </Button>
+      </div>
+
+      <Card className="gap-0 py-0 shadow-none" aria-label="Hàng đợi xử lý học phí">
+        <CardHeader className="flex flex-col gap-3 border-b px-4 py-4 sm:flex-row sm:items-end sm:justify-between">
+          <div className="flex flex-col gap-0.5">
             <CardTitle className="text-base font-semibold">{workQueues[queue]}</CardTitle>
+            {result.state === 'ready' && (
+              <CardDescription className="tabular-nums">{items.length} hồ sơ</CardDescription>
+            )}
           </div>
           <div className="flex flex-col gap-1.5 sm:w-64">
-            <Label htmlFor="billing-work-queue" className="text-xs text-muted-foreground">
+            <Label
+              htmlFor="billing-work-queue"
+              className="text-xs font-medium text-muted-foreground"
+            >
               Hàng đợi
             </Label>
-            <select
+            <AdminSelect
               id="billing-work-queue"
               value={queue}
               onChange={(event) => {
@@ -76,71 +124,108 @@ export function AdminBillingQueue() {
                 pages.reset();
                 setSearchParams(nextQueue === 'payments' ? {} : { 'hang-doi': nextQueue });
               }}
-              className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
             >
               {Object.entries(workQueues).map(([value, label]) => (
                 <option key={value} value={value}>
                   {label}
                 </option>
               ))}
-            </select>
+            </AdminSelect>
           </div>
         </CardHeader>
 
-        <CardContent className="flex flex-col gap-2.5 px-4">
+        <CardContent className="p-0">
           {result.state !== 'ready' ? (
-            <LoadState
-              {...(result.state === 'error' && { message: result.message, retry: reload })}
-            />
-          ) : result.data.items.length ? (
-            result.data.items.map((row) => {
-              const name =
-                ('student_display_name' in row && typeof row.student_display_name === 'string'
-                  ? row.student_display_name
-                  : undefined) ?? 'Hồ sơ ' + row.enrollment_id.slice(-8);
-              return (
-                <div
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-background/50 p-3"
-                  key={row.id}
-                >
-                  <div className="min-w-0 space-y-0.5 text-sm">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <strong className="font-semibold">{name}</strong>
-                      <Badge variant="outline" className="text-[11px]">
-                        {workQueues[queue]}
-                      </Badge>
-                    </div>
-                    <div className="text-xs text-muted-foreground tabular-nums">
-                      {formatVnd(row.amount_vnd)} · {calendarDate(row.created_at)} ·{' '}
-                      {timeLabel(row.created_at)}
-                    </div>
-                    {'reference' in row && row.reference && (
-                      <div className="font-mono text-xs text-muted-foreground">{row.reference}</div>
-                    )}
-                  </div>
-                  <Button asChild variant="outline" size="sm">
-                    <Link
-                      to={
-                        '/admin/thanh-toan?ho-so=' +
-                        row.enrollment_id +
-                        (queue === 'payments' ? '#giao-dich' : '#hoan-tien')
-                      }
-                    >
-                      Mở hồ sơ để xử lý
-                    </Link>
-                  </Button>
-                </div>
-              );
-            })
+            <div className="p-4">
+              <LoadState
+                {...(result.state === 'error' && { message: result.message, retry: reload })}
+              />
+            </div>
+          ) : items.length ? (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="px-4">Học viên</TableHead>
+                  <TableHead>Trạng thái</TableHead>
+                  <TableHead className="text-right">Số tiền</TableHead>
+                  <TableHead>Thời gian</TableHead>
+                  <TableHead>Mã tham chiếu</TableHead>
+                  <TableHead className="px-4 text-right">Thao tác</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {items.map((row) => {
+                  const name =
+                    ('student_display_name' in row && typeof row.student_display_name === 'string'
+                      ? row.student_display_name
+                      : undefined) ?? 'Hồ sơ ' + row.enrollment_id.slice(-8);
+                  return (
+                    <TableRow key={row.id}>
+                      <TableCell className="px-4 font-medium text-foreground">{name}</TableCell>
+                      <TableCell>
+                        <Badge variant={queueBadgeVariant[queue]}>{workQueues[queue]}</Badge>
+                      </TableCell>
+                      <TableCell className="text-right font-medium tabular-nums">
+                        {formatVnd(row.amount_vnd)}
+                      </TableCell>
+                      <TableCell className="text-muted-foreground tabular-nums">
+                        {calendarDate(row.created_at)} · {timeLabel(row.created_at)}
+                      </TableCell>
+                      <TableCell>
+                        {'reference' in row && row.reference ? (
+                          <span className="font-mono text-xs text-muted-foreground">
+                            {row.reference}
+                          </span>
+                        ) : (
+                          <span className="text-xs text-muted-foreground">—</span>
+                        )}
+                      </TableCell>
+                      <TableCell className="px-4 text-right">
+                        <Button asChild variant="outline" size="sm">
+                          <Link
+                            to={
+                              '/admin/thanh-toan?ho-so=' +
+                              row.enrollment_id +
+                              (queue === 'payments' ? '#giao-dich' : '#hoan-tien')
+                            }
+                          >
+                            Mở hồ sơ để xử lý
+                          </Link>
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
           ) : (
-            <Empty>Không có hồ sơ trong hàng đợi này.</Empty>
+            <div className="p-4">
+              <ShadcnEmpty className="border border-dashed py-8 md:py-8">
+                <EmptyHeader>
+                  <EmptyTitle className="text-base font-medium">Hàng đợi trống</EmptyTitle>
+                  <EmptyDescription>Không có hồ sơ trong hàng đợi này.</EmptyDescription>
+                </EmptyHeader>
+              </ShadcnEmpty>
+            </div>
           )}
-          <PageControls
-            label="Trang hàng đợi học phí"
-            previous={pages.previous}
-            next={next ? () => pages.next(next) : undefined}
-          />
         </CardContent>
+
+        {(pages.previous || next) && (
+          <CardFooter className="flex items-center justify-end gap-2 border-t px-4 py-3">
+            <nav aria-label="Trang hàng đợi học phí" className="flex items-center gap-2">
+              {pages.previous && (
+                <Button type="button" variant="outline" size="sm" onClick={pages.previous}>
+                  Trang trước
+                </Button>
+              )}
+              {next && (
+                <Button type="button" variant="outline" size="sm" onClick={() => pages.next(next)}>
+                  Trang sau
+                </Button>
+              )}
+            </nav>
+          </CardFooter>
+        )}
       </Card>
     </div>
   );
