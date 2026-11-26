@@ -1,4 +1,4 @@
-import { ApiError, listPath, request, timeoutSignal } from './api';
+import { listPath, request, timeoutSignal } from './api';
 import type { Output, User } from './api';
 export type Account = Output<'/api/v1/users'>['items'][number];
 export type AccountsProps = {
@@ -7,24 +7,15 @@ export type AccountsProps = {
   revoked: (reason: 'blocked' | 'password') => void;
 };
 export const accountStates = { active: 'Đang hoạt động', blocked: 'Đã khóa' } as const;
-async function findAccount(predicate: (row: Account) => boolean, signal: AbortSignal) {
-  let cursor: string | undefined;
-  do {
-    const page: Output<'/api/v1/users'> = await request(
-      listPath('/users', { limit: '100', ...(cursor && { cursor }) }),
-      { signal },
-    );
-    const row = page.items.find(predicate);
-    if (row) return row;
-    cursor = page.next_cursor ?? undefined;
-  } while (cursor);
-  return undefined;
-}
+
 export async function readAccount(id: string, signal: AbortSignal) {
-  const row = await findAccount((row) => row.id === id, signal);
-  if (!row) throw new ApiError('NOT_FOUND', 404);
-  return row;
+  return request<Account>(`/users/${encodeURIComponent(id)}`, { signal });
 }
+
 export async function accountByEmail(email: string) {
-  return findAccount((row) => row.email === email, timeoutSignal());
+  const page = await request<Output<'/api/v1/users'>>(
+    listPath('/users', { q: email, limit: '20' }),
+    { signal: timeoutSignal() },
+  );
+  return page.items.find((row) => row.email === email);
 }

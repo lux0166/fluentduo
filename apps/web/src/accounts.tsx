@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
+import { IconPlus, IconSearch, IconX } from '@tabler/icons-react';
 import { listPath, request, useLoad } from './api';
 import type { Output } from './api';
 import { accountStates, readAccount } from './accounts-data';
@@ -12,7 +13,6 @@ import { AccountReset } from './account-reset';
 import { AccountCreate } from './account-create';
 import {
   Empty,
-  Field,
   Heading,
   keepFocusedControlVisible,
   LoadState,
@@ -20,6 +20,11 @@ import {
   Notice,
   useFormFocusVisibility,
 } from './ui';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import './accounts.css';
 
 function AccountDetails({
@@ -156,11 +161,12 @@ export function Accounts(props: AccountsProps) {
   const [params, setParams] = useSearchParams();
   const role = params.get('vai-tro') ?? '',
     status = params.get('trang-thai') ?? '',
+    query = params.get('q') ?? '',
     cursor = params.get('sau') ?? '',
     selected = params.get('tai-khoan') ?? '';
-  const [values, setValues] = useState({ role, status });
+  const [values, setValues] = useState({ role, status, q: query });
   const { previous, pushCursor, popCursor, clearHistory } = useCursorHistory(
-    `accounts:${role}:${status}`,
+    `accounts:${role}:${status}:${query}`,
     cursor,
   );
   const [creating, setCreating] = useState(false),
@@ -170,12 +176,13 @@ export function Accounts(props: AccountsProps) {
   const valid =
     (!role || ['student', 'teacher', 'admin'].includes(role)) &&
     (!status || ['active', 'blocked'].includes(status));
-  const { result, reload } = useLoad('accounts:' + role + ':' + status + ':' + cursor, (signal) =>
+  const { result, reload } = useLoad(`accounts:${role}:${status}:${query}:${cursor}`, (signal) =>
     valid
       ? request<Output<'/api/v1/users'>>(
           listPath('/users', {
             ...(role && { role }),
             ...(status && { status }),
+            ...(query && { q: query }),
             ...(cursor && { cursor }),
           }),
           { signal },
@@ -183,8 +190,8 @@ export function Accounts(props: AccountsProps) {
       : Promise.resolve(null),
   );
   useEffect(() => {
-    setValues({ role, status });
-  }, [role, status]);
+    setValues({ role, status, q: query });
+  }, [role, status, query]);
   useEffect(() => {
     if (!selected && result.state !== 'loading' && focus.current) {
       const target =
@@ -214,179 +221,265 @@ export function Accounts(props: AccountsProps) {
     if (!cursor) reload();
     else setParams(next);
   }
+  const hasFilters = Boolean(role || status || query);
   return (
-    <>
+    <div className="flex flex-col gap-5">
       <Heading
         title="Tài khoản"
         description="Quản lý thông tin đăng nhập, vai trò đã cấp và trạng thái tài khoản."
         aside={
-          <button
-            className="button primary"
+          <Button
+            type="button"
+            size="sm"
+            className="gap-1.5"
             onClick={() => {
               setMessage('');
               setCreating(true);
             }}
           >
-            Tạo tài khoản
-          </button>
+            <IconPlus className="size-4" data-icon="inline-start" />
+            <span>Tạo tài khoản</span>
+          </Button>
         }
       />
       {message && <Notice>{message}</Notice>}
-      <section
-        className="panel accounts-panel"
+      <Card
         aria-labelledby="accounts-list-title"
+        className="gap-4 py-4 shadow-none"
         {...visibility}
       >
-        <h2 id="accounts-list-title" tabIndex={-1}>
-          Danh sách tài khoản
-        </h2>
-        <form
-          className="accounts-filters"
-          onSubmit={(event) => {
-            event.preventDefault();
-            const next = new URLSearchParams();
-            if (values.role) next.set('vai-tro', values.role);
-            if (values.status) next.set('trang-thai', values.status);
-            clearHistory();
-            focus.current = 'accounts-list-title';
-            if (values.role === role && values.status === status && !cursor) reload();
-            else setParams(next);
-          }}
-        >
-          <Field id="accounts-role" label="Vai trò">
-            <select
-              id="accounts-role"
-              value={values.role}
-              onChange={(event) => setValues({ ...values, role: event.target.value })}
-            >
-              <option value="">Tất cả vai trò</option>
-              {Object.entries(roles).map(([value, label]) => (
-                <option key={value} value={value}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field id="accounts-status" label="Trạng thái tài khoản">
-            <select
-              id="accounts-status"
-              value={values.status}
-              onChange={(event) => setValues({ ...values, status: event.target.value })}
-            >
-              <option value="">Tất cả trạng thái</option>
-              {Object.entries(accountStates).map(([value, label]) => (
-                <option key={value} value={value}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <button className="button secondary">Lọc tài khoản</button>
-        </form>
-        {!valid ? (
-          <Empty
-            action={
-              <Link className="button secondary" to="/admin/tai-khoan">
-                Xóa bộ lọc
-              </Link>
-            }
+        <CardHeader className="px-4 pb-0">
+          <CardTitle id="accounts-list-title" tabIndex={-1} className="text-base font-semibold">
+            Danh sách tài khoản
+          </CardTitle>
+        </CardHeader>
+
+        <CardContent className="flex flex-col gap-4 px-4">
+          <form
+            className="grid gap-3 rounded-lg border border-border bg-background/50 p-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1fr)_auto]"
+            onSubmit={(event) => {
+              event.preventDefault();
+              const trimmedQuery = values.q.trim();
+              const next = new URLSearchParams();
+              if (values.role) next.set('vai-tro', values.role);
+              if (values.status) next.set('trang-thai', values.status);
+              if (trimmedQuery) next.set('q', trimmedQuery);
+              clearHistory();
+              focus.current = 'accounts-list-title';
+              if (
+                values.role === role &&
+                values.status === status &&
+                trimmedQuery === query &&
+                !cursor
+              ) {
+                reload();
+              } else {
+                setParams(next);
+              }
+            }}
           >
-            Bộ lọc trong đường dẫn không hợp lệ. Chọn lại vai trò và trạng thái.
-          </Empty>
-        ) : result.state !== 'ready' ? (
-          <>
-            <LoadState
-              {...(result.state === 'error' && {
-                message: result.message,
-                retry: () => {
-                  focus.current = 'accounts-list-title';
-                  reload();
-                },
-              })}
-            />
-            {cursor && (
-              <button className="button secondary" onClick={first}>
-                Về trang đầu
-              </button>
-            )}
-          </>
-        ) : (
-          result.data && (
-            <>
-              {result.data.items.length ? (
-                <ul className="accounts-list">
-                  {result.data.items.map((row) => (
-                    <li key={row.id}>
-                      <article className="account-item" aria-label={'Tài khoản ' + row.email}>
-                        <div>
-                          <h3>{row.display_name}</h3>
-                          <p className="muted">{row.email}</p>
-                        </div>
-                        <p>{row.roles.map((role) => roles[role]).join(', ')}</p>
-                        <span className={'pill ' + (row.status === 'active' ? 'positive' : '')}>
-                          {accountStates[row.status]}
-                        </span>
-                        <button
-                          id={'account-row-' + row.id}
-                          type="button"
-                          className="text-link"
-                          onClick={() => choose(row.id)}
-                        >
-                          Xem tài khoản
-                        </button>
-                      </article>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <Empty>
-                  Không có tài khoản theo bộ lọc đã chọn. Hãy chọn vai trò hoặc trạng thái khác.
-                </Empty>
-              )}
-              <div className="accounts-pagination">
-                <p className="muted">{result.data.items.length} tài khoản trên trang này.</p>
-                <div className="form-actions">
-                  {cursor && (
-                    <button className="button secondary" onClick={first}>
-                      Về trang đầu
-                    </button>
-                  )}
-                  {previous.length > 0 && (
-                    <button
-                      className="button secondary"
-                      onClick={() => {
-                        const next = new URLSearchParams(params),
-                          before = popCursor();
-                        if (before) next.set('sau', before);
-                        else next.delete('sau');
-                        focus.current = 'accounts-list-title';
-                        setParams(next);
-                      }}
-                    >
-                      Trang trước
-                    </button>
-                  )}
-                  {result.data.next_cursor && (
-                    <button
-                      className="button secondary"
-                      onClick={() => {
-                        const next = new URLSearchParams(params);
-                        const nextCursor = result.data?.next_cursor ?? '';
-                        next.set('sau', nextCursor);
-                        pushCursor(nextCursor);
-                        focus.current = 'accounts-list-title';
-                        setParams(next);
-                      }}
-                    >
-                      Trang sau
-                    </button>
-                  )}
-                </div>
+            <div className="flex flex-col gap-1">
+              <Label htmlFor="accounts-search" className="text-xs text-muted-foreground">
+                Tìm kiếm
+              </Label>
+              <div className="relative">
+                <IconSearch className="pointer-events-none absolute top-2.5 left-2.5 size-4 text-muted-foreground" />
+                <Input
+                  id="accounts-search"
+                  type="search"
+                  placeholder="Tên hiển thị hoặc email…"
+                  value={values.q}
+                  onChange={(event) => setValues({ ...values, q: event.target.value })}
+                  className="h-9 pl-8"
+                />
               </div>
+            </div>
+
+            <div className="flex flex-col gap-1">
+              <Label htmlFor="accounts-role" className="text-xs text-muted-foreground">
+                Vai trò
+              </Label>
+              <select
+                id="accounts-role"
+                value={values.role}
+                onChange={(event) => setValues({ ...values, role: event.target.value })}
+                className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
+              >
+                <option value="">Tất cả vai trò</option>
+                {Object.entries(roles).map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="flex flex-col gap-1">
+              <Label htmlFor="accounts-status" className="text-xs text-muted-foreground">
+                Trạng thái tài khoản
+              </Label>
+              <select
+                id="accounts-status"
+                value={values.status}
+                onChange={(event) => setValues({ ...values, status: event.target.value })}
+                className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
+              >
+                <option value="">Tất cả trạng thái</option>
+                {Object.entries(accountStates).map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="flex items-end gap-2">
+              <Button type="submit" variant="outline" size="sm" className="h-9">
+                Lọc tài khoản
+              </Button>
+              {hasFilters && (
+                <Button asChild type="button" variant="ghost" size="sm" className="h-9 px-2">
+                  <Link to="/admin/tai-khoan" aria-label="Xóa bộ lọc">
+                    <IconX className="size-4" />
+                  </Link>
+                </Button>
+              )}
+            </div>
+          </form>
+
+          {!valid ? (
+            <Empty
+              action={
+                <Link className="button secondary" to="/admin/tai-khoan">
+                  Xóa bộ lọc
+                </Link>
+              }
+            >
+              Bộ lọc trong đường dẫn không hợp lệ. Chọn lại vai trò và trạng thái.
+            </Empty>
+          ) : result.state !== 'ready' ? (
+            <>
+              <LoadState
+                {...(result.state === 'error' && {
+                  message: result.message,
+                  retry: () => {
+                    focus.current = 'accounts-list-title';
+                    reload();
+                  },
+                })}
+              />
+              {cursor && (
+                <Button type="button" variant="outline" size="sm" onClick={first}>
+                  Về trang đầu
+                </Button>
+              )}
             </>
-          )
-        )}
-      </section>
+          ) : (
+            result.data && (
+              <>
+                {result.data.items.length ? (
+                  <div className="overflow-hidden rounded-lg border border-border">
+                    <div className="hidden md:grid md:grid-cols-[minmax(0,1.8fr)_minmax(0,1fr)_auto_auto] md:items-center md:gap-4 border-b border-border bg-muted/50 px-4 py-2.5 text-xs font-medium text-muted-foreground">
+                      <span>Tài khoản</span>
+                      <span>Vai trò</span>
+                      <span>Trạng thái</span>
+                      <span className="text-right">Thao tác</span>
+                    </div>
+                    <ul className="divide-y divide-border">
+                      {result.data.items.map((row) => (
+                        <li key={row.id}>
+                          <article
+                            aria-label={'Tài khoản ' + row.email}
+                            className="grid items-center gap-3 px-4 py-3 md:grid-cols-[minmax(0,1.8fr)_minmax(0,1fr)_auto_auto] md:gap-4"
+                          >
+                            <div className="min-w-0">
+                              <h3 className="truncate text-sm font-semibold text-foreground">
+                                {row.display_name}
+                              </h3>
+                              <p className="truncate text-xs text-muted-foreground">{row.email}</p>
+                            </div>
+                            <p className="text-xs text-muted-foreground">
+                              {row.roles.map((r) => roles[r]).join(', ')}
+                            </p>
+                            <div>
+                              <Badge variant={row.status === 'active' ? 'default' : 'secondary'}>
+                                {accountStates[row.status]}
+                              </Badge>
+                            </div>
+                            <div className="flex justify-end">
+                              <Button
+                                id={'account-row-' + row.id}
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() => choose(row.id)}
+                              >
+                                Xem tài khoản
+                              </Button>
+                            </div>
+                          </article>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : (
+                  <Empty>
+                    Không có tài khoản theo bộ lọc đã chọn. Hãy chọn vai trò hoặc trạng thái khác.
+                  </Empty>
+                )}
+                {(cursor || previous.length > 0 || result.data.next_cursor) && (
+                  <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                    <p className="text-xs text-muted-foreground tabular-nums">
+                      {result.data.items.length} tài khoản trên trang này.
+                    </p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {cursor && (
+                        <Button type="button" variant="outline" size="sm" onClick={first}>
+                          Về trang đầu
+                        </Button>
+                      )}
+                      {previous.length > 0 && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            const next = new URLSearchParams(params),
+                              before = popCursor();
+                            if (before) next.set('sau', before);
+                            else next.delete('sau');
+                            focus.current = 'accounts-list-title';
+                            setParams(next);
+                          }}
+                        >
+                          Trang trước
+                        </Button>
+                      )}
+                      {result.data.next_cursor && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            const next = new URLSearchParams(params);
+                            const nextCursor = result.data?.next_cursor ?? '';
+                            next.set('sau', nextCursor);
+                            pushCursor(nextCursor);
+                            focus.current = 'accounts-list-title';
+                            setParams(next);
+                          }}
+                        >
+                          Trang sau
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </>
+            )
+          )}
+        </CardContent>
+      </Card>
       {creating && (
         <AccountCreate
           close={() => setCreating(false)}
@@ -406,6 +499,6 @@ export function Accounts(props: AccountsProps) {
       {selected && !creating && (
         <AccountDetails key={selected} {...props} id={selected} close={close} changed={reload} />
       )}
-    </>
+    </div>
   );
 }
