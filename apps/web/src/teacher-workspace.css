@@ -1231,9 +1231,11 @@ html.teacher-theme-transitioning * {
   position: sticky;
   left: 232px;
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
+  gap: 8px 12px;
   min-width: 0;
-  max-width: min(680px, calc(100vw - var(--tw-rail-width) - 310px));
+  max-width: min(760px, calc(100vw - var(--tw-rail-width) - 310px));
   padding: 8px 12px;
   border-radius: 9px;
   border: 1px dashed var(--tw-border-dashed);
@@ -2365,6 +2367,12 @@ html.teacher-theme-transitioning * {
     width: 100%;
     max-width: none;
   }
+  .teacher-schedule-page .schedule-toolbar-actions {
+    width: 100%;
+  }
+  .teacher-schedule-page .schedule-toolbar-actions > .button {
+    flex: 1 1 auto;
+  }
   .teacher-schedule-page .schedule-add-btn {
     width: 100%;
   }
@@ -2415,5 +2423,274 @@ html.teacher-theme-transitioning * {
   }
   .teacher-schedule-page .schedule-block {
     border-width: 2px;
+  }
+}
+
+/* Phase 1 Teacher Operations UI (Bulk Apply, Recurring & Block Day Modal, Monthly Summary) */
+.teacher-schedule-page .schedule-toolbar-actions,
+.teacher-workspace .availability-heading-actions,
+.teacher-workspace .lesson-meeting-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.teacher-schedule-page .schedule-toolbar-btn,
+.teacher-schedule-page .schedule-bulk-link-btn,
+.teacher-workspace .availability-heading-actions .button,
+.teacher-workspace .lesson-meeting-actions .button {
+  min-height: 44px;
+}
+
+.teacher-schedule-page .schedule-summary-chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--fd-color-line);
+  background: var(--tw-surface);
+  color: var(--tw-ink-2);
+  font-size: 0.78rem;
+  font-weight: 500;
+  text-decoration: none;
+  transition:
+    background-color var(--fd-duration-press) var(--fd-ease-out),
+    border-color var(--fd-duration-press) var(--fd-ease-out);
+}
+
+.teacher-schedule-page .schedule-summary-chip:hover {
+  background: var(--tw-hover);
+  border-color: var(--tw-border-strong);
+  color: var(--tw-ink);
+}
+
+.teacher-workspace .batch-modal-tabs {
+  margin-bottom: 14px;
+}
+
+.teacher-workspace .batch-modal-tabs .teacher-tab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+}
+
+.teacher-workspace .batch-tab-panel {
+  display: grid;
+  gap: 14px;
+}
+
+.teacher-workspace .batch-weekdays-fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.teacher-workspace .batch-weekdays-fieldset legend {
+  font-size: 0.85rem;
+  font-weight: 500;
+  color: var(--tw-ink-2);
+}
+
+.teacher-workspace .batch-weekday-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.teacher-workspace .batch-weekday-btn {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--fd-color-line);
+  background: var(--tw-surface);
+  color: var(--tw-ink-2);
+  font-size: 0.84rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.teacher-workspace .batch-weekday-btn.is-selected {
+  background: var(--tw-primary);
+  border-color: var(--tw-primary);
+  color: var(--tw-primary-fg);
+}
+
+.teacher-workspace .batch-time-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 130px), 1fr));
+  gap: 10px;
+}
+
+.teacher-workspace .batch-preview-summary {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid var(--tw-border-soft);
+  background: var(--tw-surface-2);
+}
+
+.teacher-workspace .batch-preview-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.teacher-workspace .batch-block-result {
+  display: grid;
+  gap: 10px;
+}
+
+.teacher-workspace .batch-booked-warning {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid var(--tw-border-soft);
+  background: var(--fd-color-warning-soft);
+  color: var(--tw-ink);
+  font-size: 0.84rem;
+}
+
+.teacher-workspace .batch-warning-title {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  font-weight: 500;
+  color: var(--fd-color-warning);
+}
+
+.teacher-workspace .batch-warning-title svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.teacher-workspace .batch-booked-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.teacher-workspace .batch-booked-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--tw-border-soft);
+}
+
+.teacher-workspace .teacher-monthly-summary .panel-heading {
+  flex-wrap: wrap;
+  align-items: flex-end;
+}
+
+.teacher-workspace .monthly-summary-month {
+  min-width: min(100%, 210px);
+}
+
+.teacher-workspace .monthly-summary-month .field {
+  margin: 0;
+}
+
+.teacher-workspace .monthly-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
+  gap: 12px;
+  margin: 14px 0 0;
+}
+
+.teacher-workspace .monthly-summary-card {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  padding: 14px;
+  border-radius: 12px;
+  border: 1px solid var(--fd-color-line);
+  background: var(--tw-surface-2);
+}
+
+.teacher-workspace .monthly-summary-card dt {
+  font-size: 0.8rem;
+  font-weight: 400;
+  color: var(--tw-muted);
+}
+
+.teacher-workspace .monthly-summary-card dd {
+  margin: 0;
+  font-size: 1.4rem;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--tw-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.teacher-workspace .monthly-summary-card.is-attention {
+  background: var(--fd-color-warning-soft);
+}
+
+.teacher-workspace .monthly-summary-footnote {
+  margin-top: 12px;
+  font-size: 0.82rem;
+}
+
+.teacher-workspace .monthly-summary-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.teacher-workspace .quality-section-boundary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 22px 0 12px;
+  color: var(--tw-muted);
+  font-size: 0.78rem;
+  font-weight: 500;
+}
+
+.teacher-workspace .quality-section-boundary::before,
+.teacher-workspace .quality-section-boundary::after {
+  content: '';
+  flex: 1 1 0;
+  border-top: 1px solid var(--fd-color-line);
+}
+
+@media (max-width: 480px) {
+  .teacher-workspace .availability-heading-actions {
+    width: 100%;
+  }
+  .teacher-workspace .availability-heading-actions .button,
+  .teacher-workspace .lesson-meeting-actions .button {
+    flex: 1 1 auto;
+  }
+  .teacher-workspace .monthly-summary-month {
+    width: 100%;
+  }
+  .teacher-workspace .quality-section-boundary {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+  }
+  .teacher-workspace .quality-section-boundary::before,
+  .teacher-workspace .quality-section-boundary::after {
+    width: 100%;
+    flex: none;
+  }
+  .teacher-workspace .quality-section-boundary::before {
+    display: none;
   }
 }

@@ -13,6 +13,7 @@ import {
 import type { Assignment, Enrollment, Lesson, User } from './api';
 import { skillNames } from './assessment-data';
 import { AssignmentState, assignmentDeadline } from './assignment-state';
+import { googleCalendarLessonUrl } from './calendar-export';
 import { errorCode } from './copy';
 import { fullDay, timeLabel, timeRange } from './dates';
 import { AssignForm } from './learning';
@@ -194,7 +195,7 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
           <div className="lesson-meeting-area">
             <h3>Phòng học trực tuyến</h3>
             {lesson.status === 'scheduled' ? (
-              <>
+              <div className="lesson-meeting-actions">
                 {(() => {
                   const meetingLink = safeHttpsUrl(lesson.meeting_url);
                   return meetingLink ? (
@@ -216,6 +217,21 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
                     </p>
                   );
                 })()}
+                <a
+                  className="button secondary"
+                  href={googleCalendarLessonUrl({
+                    starts_at: lesson.starts_at,
+                    ends_at: lesson.ends_at,
+                    student_name: result.data.student.display_name,
+                    course_title_snapshot: enrollment?.course_title_snapshot,
+                    lesson_kind: lesson.lesson_kind,
+                    meeting_url: lesson.meeting_url,
+                  })}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Thêm vào Google Calendar
+                </a>
                 {lesson.actions?.can_edit_meeting && (
                   <button
                     id="lesson-meeting-edit"
@@ -229,7 +245,7 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
                     {lesson.meeting_url ? 'Sửa liên kết học' : 'Thêm liên kết học'}
                   </button>
                 )}
-              </>
+              </div>
             ) : (
               <p className="muted">
                 {lesson.status === 'cancelled'

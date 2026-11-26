@@ -12,6 +12,7 @@ export default defineConfig(baseConfig, {
     '**/quality-period.spec.ts',
     '**/remaining-workflows.spec.ts',
     '**/teacher-workspace.spec.ts',
+    '**/teacher-phase1-ops.spec.ts',
     '**/today-states.spec.ts',
   ],
   grepInvert: /@demo/,

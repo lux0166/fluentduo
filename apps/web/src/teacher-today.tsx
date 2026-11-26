@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Link } from 'react-router';
 import {
   IconAlertCircle,
@@ -9,12 +10,13 @@ import {
   IconRobot,
   IconUserCheck,
 } from '@tabler/icons-react';
-import { request, safeHttpsUrl, useLoad } from './api';
+import { request, safeHttpsUrl, useAction, useLoad } from './api';
 import type { Output, User } from './api';
 import { skillNames } from './assessment-data';
+import { errorCode, errorMessage } from './copy';
 import { calendarDate, fullDay, timeLabel, timeRange } from './dates';
 import { avatarTone, studentInitials } from './teacher-schedule-data';
-import { Empty, Heading, LoadState, lessonStatus } from './ui';
+import { Empty, Heading, LoadState, Notice, lessonStatus } from './ui';
 
 type TeacherDashboard = Output<'/api/v1/teacher/dashboard'>;
 
@@ -39,6 +41,9 @@ const AI_STATUS_LABELS: Record<string, string> = {
 };
 
 export function TeacherToday({ user }: { user: User }) {
+  const [bulkNotice, setBulkNotice] = useState('');
+  const [bulkMissingDefaultUrl, setBulkMissingDefaultUrl] = useState(false);
+  const bulkAction = useAction();
   const { result, reload } = useLoad('teacher:dashboard:' + user.id, (signal) =>
     request<TeacherDashboard>('/teacher/dashboard', { signal }),
   );
@@ -66,6 +71,17 @@ export function TeacherToday({ user }: { user: User }) {
           </Link>
         }
       />
+
+      {bulkNotice && <Notice>{bulkNotice}</Notice>}
+      {bulkMissingDefaultUrl && (
+        <Notice error>
+          Bạn chưa cài liên kết phòng học mặc định.{' '}
+          <Link className="text-link" to="/teacher/thong-tin">
+            Cài link mặc định ngay
+          </Link>
+        </Notice>
+      )}
+      {bulkAction.error && <Notice error>{bulkAction.error}</Notice>}
 
       <section className="teacher-kpi-grid" aria-label="Tổng quan công việc">
         <Link className="teacher-kpi-card" to="/teacher">
@@ -201,7 +217,42 @@ export function TeacherToday({ user }: { user: User }) {
               </h2>
               <p className="muted">Thêm liên kết phòng học để học viên tham gia đúng giờ.</p>
             </div>
-            <span className="pill pending">{data.missing_meeting_link_lessons.count} buổi</span>
+            <div className="teacher-hub-actions">
+              <span className="pill pending">{data.missing_meeting_link_lessons.count} buổi</span>
+              <button
+                type="button"
+                className="button secondary"
+                disabled={bulkAction.busy}
+                onClick={() => {
+                  setBulkNotice('');
+                  setBulkMissingDefaultUrl(false);
+                  void bulkAction.run(
+                    async () => {
+                      const res = await bulkAction.send<
+                        Output<'/api/v1/lessons/bulk-meeting-link', 'post', 200>
+                      >(
+                        '/lessons/bulk-meeting-link',
+                        { method: 'POST', body: { only_missing: true } },
+                        true,
+                      );
+                      setBulkNotice(`Đã gán link phòng học cho ${res.updated_count} buổi.`);
+                      reload();
+                    },
+                    (error) => {
+                      if (errorCode(error) === 'DEFAULT_MEETING_URL_NOT_SET') {
+                        setBulkMissingDefaultUrl(true);
+                        return '';
+                      }
+                      return errorMessage(error);
+                    },
+                  );
+                }}
+              >
+                {bulkAction.busy
+                  ? 'Đang gán…'
+                  : `Gán link mặc định (${data.missing_meeting_link_lessons.count})`}
+              </button>
+            </div>
           </div>
           {data.missing_meeting_link_lessons.items.map((lesson) => (
             <div className="list-row teacher-hub-row" key={lesson.id}>
