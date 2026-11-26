@@ -385,7 +385,7 @@ export function Accounts(props: AccountsProps) {
                       <span>Trạng thái</span>
                       <span className="text-right">Thao tác</span>
                     </div>
-                    <ul className="divide-y divide-border">
+                    <ul className="m-0 list-none divide-y divide-border p-0">
                       {result.data.items.map((row) => (
                         <li key={row.id}>
                           <article
