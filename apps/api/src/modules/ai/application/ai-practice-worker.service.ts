@@ -52,6 +52,8 @@ export class AiPracticeWorkerService implements OnModuleInit, OnModuleDestroy {
   private readonly inFlight = new Set<Promise<void>>();
   private readonly activeSessionIds = new Set<string>();
   private readonly activeAttemptIds = new Set<string>();
+  private readonly runningSessions = new Map<string, Promise<void>>();
+  private readonly runningAttempts = new Map<string, Promise<void>>();
   private readonly pendingQueue: PracticeWorkItem[] = [];
   private readonly retryTimers = new Set<ReturnType<typeof setTimeout>>();
   private recoveryTimer: ReturnType<typeof setTimeout> | undefined;
@@ -216,7 +218,30 @@ export class AiPracticeWorkerService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  async processSession(sessionId: string): Promise<void> {
+  private runSingleFlight(
+    inFlightMap: Map<string, Promise<void>>,
+    id: string,
+    work: () => Promise<void>,
+  ): Promise<void> {
+    if (this.shuttingDown) return Promise.resolve();
+    const existing = inFlightMap.get(id);
+    if (existing) return existing;
+    const run = work().finally(() => {
+      if (inFlightMap.get(id) === run) {
+        inFlightMap.delete(id);
+      }
+    });
+    inFlightMap.set(id, run);
+    return run;
+  }
+
+  processSession(sessionId: string): Promise<void> {
+    return this.runSingleFlight(this.runningSessions, sessionId, () =>
+      this.executeProcessSession(sessionId),
+    );
+  }
+
+  private async executeProcessSession(sessionId: string): Promise<void> {
     if (this.shuttingDown) return;
     await this.providers.refreshConfig?.();
     const claimed = await this.repo.claimQueuedSession(
@@ -290,7 +315,13 @@ export class AiPracticeWorkerService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
-  async processAttempt(attemptId: string): Promise<void> {
+  processAttempt(attemptId: string): Promise<void> {
+    return this.runSingleFlight(this.runningAttempts, attemptId, () =>
+      this.executeProcessAttempt(attemptId),
+    );
+  }
+
+  private async executeProcessAttempt(attemptId: string): Promise<void> {
     if (this.shuttingDown) return;
     await this.providers.refreshConfig?.();
     const claimedResult = await this.repo.claimQueuedAttempt(

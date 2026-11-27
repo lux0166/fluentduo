@@ -1,8 +1,12 @@
 import { strict as assert } from 'node:assert';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
+import type { Clock } from '../../apps/api/src/shared/clock/clock';
 import { AppConfig } from '../../apps/api/src/shared/config/app-config';
 import { AppError } from '../../apps/api/src/shared/errors/app-error';
+import type { Database } from '../../apps/api/src/shared/database/database';
+import { AiPracticeWorkerService } from '../../apps/api/src/modules/ai/application/ai-practice-worker.service';
+import type { AiPracticeRepository } from '../../apps/api/src/modules/ai/infrastructure/ai-practice.repository';
 import {
   createPracticeAttemptInput,
   createPracticeSessionInput,
@@ -1808,4 +1812,90 @@ test('SEC-005: audio speaking feedback validator never falls back to untrusted c
     raw: validShapeMissingTranscript,
   });
   assert.equal(result.ok, false);
+});
+
+test('AiPracticeWorkerService coalesces concurrent processSession calls so callers await ready state', async () => {
+  const sessionId = randomUUID();
+  const enrollmentId = randomUUID();
+  const studentId = randomUUID();
+  let claimCalls = 0;
+  let sessionReady = false;
+
+  const fakeClock = { now: () => new Date('2026-11-20T06:00:00Z') } as Clock;
+  const fakeTx = {} as Database;
+  const fakeDb = {
+    transaction: async <T>(fn: (tx: Database) => Promise<T>): Promise<T> => fn(fakeTx),
+  } as unknown as Database;
+
+  const fakeRepo = {
+    claimQueuedSession: async () => {
+      claimCalls += 1;
+      if (claimCalls > 1) return null;
+      return {
+        leaseToken: 'lease-1',
+        session: {
+          id: sessionId,
+          enrollment_id: enrollmentId,
+          student_id: studentId,
+          skill: 'reading',
+          status: 'queued',
+          prompt_payload: {
+            _context: {
+              skill: 'reading',
+              mode: 'goal_rehearsal',
+              course_title: 'IELTS Intensive',
+              target_description: 'IELTS 6.5',
+              difficulty_band: 'core',
+              rubric_version: IELTS_RUBRIC.version,
+              rubric_meta: IELTS_RUBRIC,
+              rubric_criteria: [],
+              writing_task_type: null,
+              speaking_part_kind: null,
+              topic_hint: null,
+              focus_goal: {
+                skill: 'reading',
+                objective: 'Reading comprehension',
+              },
+              lesson_error: null,
+              takeaway: null,
+            },
+          },
+        },
+      };
+    },
+    findAiConsent: async () => ({ allowed: true, version: 1 }),
+    findEnrollment: async () => ({ id: enrollmentId }),
+    findSessionById: async () => ({ id: sessionId, status: sessionReady ? 'ready' : 'queued' }),
+    markSessionReady: async () => {
+      await new Promise((r) => setTimeout(r, 15));
+      sessionReady = true;
+    },
+  } as unknown as AiPracticeRepository;
+
+  const fakeProviders = {
+    refreshConfig: async () => {
+      await new Promise((r) => setTimeout(r, 15));
+    },
+    workerLeaseSeconds: () => 60,
+    consentDefault: () => 'allowed' as const,
+    generateStructuredJson: async ({
+      fixtureOutput,
+      validate,
+    }: {
+      fixtureOutput: () => unknown;
+      validate: (raw: unknown) => { ok: true; data: unknown } | { ok: false; reason: string };
+    }) => {
+      const checked = validate(fixtureOutput());
+      assert.equal(checked.ok, true);
+      return { data: checked.data, provider: 'fixture', model: 'fixture-v1' };
+    },
+  } as unknown as AiProviderRegistry;
+
+  const worker = new AiPracticeWorkerService(fakeDb, fakeClock, fakeRepo, fakeProviders);
+  worker.enqueueSession(sessionId);
+  await worker.processSession(sessionId);
+
+  assert.equal(claimCalls, 1);
+  assert.equal(sessionReady, true);
+  await worker.onModuleDestroy();
 });
