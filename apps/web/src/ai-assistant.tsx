@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { IconAlertTriangle, IconRobot } from '@tabler/icons-react';
 import { ApiError, request, useAction, useLoad } from './api';
 import type { Assignment, Plan, Submission } from './api';
@@ -412,6 +412,7 @@ export interface AiWritingReviewPanelProps {
   canReview?: boolean | undefined;
   onApplyDraftToForm?: ((draft: { score: number; feedback: string }) => void) | undefined;
   onApproved?: ((updated: Submission) => void) | undefined;
+  onBusyChange?: ((busy: boolean) => void) | undefined;
 }
 
 export function AiWritingReviewPanel({
@@ -422,6 +423,7 @@ export function AiWritingReviewPanel({
   canReview = true,
   onApplyDraftToForm,
   onApproved,
+  onBusyChange,
 }: AiWritingReviewPanelProps) {
   const consent = useAiConsent(enrollmentId);
   const { result, reload } = useLoad(`ai:writing:${assignmentId}:${submission.version}`, (signal) =>
@@ -431,6 +433,18 @@ export function AiWritingReviewPanel({
     ),
   );
   const action = useAction();
+  const onBusyChangeRef = useRef(onBusyChange);
+  onBusyChangeRef.current = onBusyChange;
+
+  useEffect(() => {
+    onBusyChangeRef.current?.(action.busy);
+  }, [action.busy]);
+
+  useEffect(() => {
+    return () => {
+      onBusyChangeRef.current?.(false);
+    };
+  }, []);
   const [polledJob, setPolledJob] = useState<AiJob | null>(null);
   const [rubricVersion, setRubricVersion] = useState<'general-comm-v1' | 'ielts-academic-v1'>(
     'general-comm-v1',
@@ -446,11 +460,15 @@ export function AiWritingReviewPanel({
   const [confirmation, setConfirmation] = useState('');
 
   const latestFromLoad = result.state === 'ready' ? (result.data.items[0] ?? null) : null;
+  const scopedLatestFromLoad =
+    latestFromLoad?.input_payload.submission?.version === submission.version
+      ? latestFromLoad
+      : null;
   const scopedPolledJob =
     polledJob && polledJob.input_payload.submission?.version === submission.version
       ? polledJob
       : null;
-  const activeJob = pickActiveJob(scopedPolledJob, latestFromLoad);
+  const activeJob = pickActiveJob(scopedPolledJob, scopedLatestFromLoad);
 
   useActiveAiJobPoller(activeJob, (fresh) => {
     setPolledJob(fresh);

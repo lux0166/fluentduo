@@ -5,13 +5,24 @@ import {
   IconCheck,
   IconChevronLeft,
   IconChevronRight,
+  IconDownload,
   IconPlus,
+  IconRepeat,
 } from '@tabler/icons-react';
-import { useSearchParams } from 'react-router';
-import { collectPages, mapConcurrent, readStudentProfile, useAction, useLoad } from './api';
-import type { Enrollment, Input, Lesson, User } from './api';
+import { Link, useSearchParams } from 'react-router';
+import {
+  collectPages,
+  mapConcurrent,
+  readStudentProfile,
+  request,
+  useAction,
+  useLoad,
+} from './api';
+import type { Enrollment, Input, Lesson, Output, User } from './api';
 import type { Availability } from './availability-data';
+import { AvailabilityBatchModal } from './availability-batch-modal';
 import { AvailabilityForm } from './availability-form';
+import { downloadTeacherScheduleIcs } from './calendar-export';
 import { errorCode, errorMessage } from './copy';
 import {
   VIETNAM_TIMEZONE,
@@ -27,6 +38,7 @@ import { CompletionForm } from './lesson-completion';
 import { MeetingForm } from './lesson-meeting';
 import { RescheduleModal } from './lesson-reschedule';
 import { ReassessmentReminder } from './reassessment';
+import { formatSummaryHours } from './teacher-monthly-summary';
 import {
   availabilitiesForDays,
   avatarTone,
@@ -82,6 +94,10 @@ export function TeachingSchedule({ user }: { user: User }) {
   const [cancellingLesson, setCancellingLesson] = useState<Lesson | null>(null);
   const [cancelReason, setCancelReason] = useState('');
   const cancelAction = useAction();
+  const [batchOpen, setBatchOpen] = useState(false);
+  const bulkAction = useAction();
+  const [bulkMissingDefaultUrl, setBulkMissingDefaultUrl] = useState(false);
+  const icsAction = useAction();
   const [notice, setNotice] = useState('');
 
   const triggerRef = useRef<HTMLButtonElement | null>(null);
@@ -128,25 +144,29 @@ export function TeachingSchedule({ user }: { user: User }) {
           : collectPages<Enrollment>('/enrollments', { role: 'teacher' }, signal),
       ]);
 
-      const studentIds = [
-        ...new Set([
-          ...lessons.map((item) => item.student_id),
-          ...(fallbackEnrollments ?? []).map((item) => item.student_id),
-        ]),
-      ];
-      const entries = await mapConcurrent(studentIds, 4, async (id) => {
-        try {
-          const student = await readStudentProfile(id, signal);
-          return [id, student.display_name] as const;
-        } catch {
-          return [id, 'Học viên'] as const;
-        }
-      });
+      let lessonNames = new Map<string, string>();
+      if (!workspace.inShell) {
+        const studentIds = [
+          ...new Set([
+            ...lessons.map((item) => item.student_id),
+            ...(fallbackEnrollments ?? []).map((item) => item.student_id),
+          ]),
+        ];
+        const entries = await mapConcurrent(studentIds, 4, async (id) => {
+          try {
+            const student = await readStudentProfile(id, signal);
+            return [id, student.display_name] as const;
+          } catch {
+            return [id, 'Học viên'] as const;
+          }
+        });
+        lessonNames = new Map(entries);
+      }
 
       return {
         items: lessons.sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at)),
         fallbackEnrollments,
-        lessonNames: new Map(entries),
+        lessonNames,
       };
     },
     { retainOnReload: true },
@@ -169,7 +189,50 @@ export function TeachingSchedule({ user }: { user: User }) {
   const availabilitiesError =
     availabilitiesLoad.result.state === 'error' ? availabilitiesLoad.result.message : '';
 
+  const currentVnMonth = todayKey.slice(0, 7);
+  const summaryLoad = useLoad(
+    'teacher-schedule:summary:' + user.id + ':' + currentVnMonth,
+    (signal) =>
+      request<Output<'/api/v1/teacher/teaching-summary'>>(
+        '/teacher/teaching-summary?' + new URLSearchParams({ month: currentVnMonth }),
+        { signal },
+      ),
+    { retainOnReload: true },
+  );
+  const monthSummary = summaryLoad.result.state === 'ready' ? summaryLoad.result.data : null;
+
   const scheduleData = result.state === 'ready' ? result.data : undefined;
+
+  const missingStudentIds = useMemo(() => {
+    if (!workspace.inShell || workspace.loading || !scheduleData) return [];
+    const ids = new Set<string>();
+    for (const lesson of scheduleData.items) {
+      if (!workspace.studentNames.has(lesson.student_id)) {
+        ids.add(lesson.student_id);
+      }
+    }
+    return [...ids].sort();
+  }, [workspace.inShell, workspace.loading, workspace.studentNames, scheduleData]);
+
+  const missingNamesLoad = useLoad(
+    missingStudentIds.length > 0
+      ? 'teacher-schedule:missing:' + missingStudentIds.join(',')
+      : 'teacher-schedule:missing:none',
+    async (signal) => {
+      if (missingStudentIds.length === 0) return new Map<string, string>();
+      const entries = await mapConcurrent(missingStudentIds, 4, async (id) => {
+        try {
+          const student = await readStudentProfile(id, signal);
+          return [id, student.display_name] as const;
+        } catch {
+          return [id, 'Học viên'] as const;
+        }
+      });
+      return new Map(entries);
+    },
+    { retainOnReload: true },
+  );
+
   const isReady = result.state === 'ready' && !workspace.loading;
 
   const enrollments = useMemo(
@@ -186,8 +249,15 @@ export function TeachingSchedule({ user }: { user: User }) {
         }
       }
     }
+    if (missingNamesLoad.result.state === 'ready') {
+      for (const [id, displayName] of missingNamesLoad.result.data) {
+        if (!merged.has(id) || displayName !== 'Học viên') {
+          merged.set(id, displayName);
+        }
+      }
+    }
     return merged;
-  }, [workspace.studentNames, scheduleData]);
+  }, [workspace.studentNames, scheduleData, missingNamesLoad.result]);
 
   const enrollmentById = useMemo(
     () => new Map(enrollments.map((row) => [row.id, row])),
@@ -466,19 +536,56 @@ export function TeachingSchedule({ user }: { user: User }) {
       <div className="schedule-coverage-track">
         <div className="schedule-coverage-callout">
           {coverageStats.needsAttentionCount > 0 ? (
-            <span>
-              {[
-                coverageStats.missingLinkCount > 0
-                  ? `${coverageStats.missingLinkCount} buổi sắp tới chưa có liên kết phòng học`
-                  : '',
-                coverageStats.overdueCount > 0
-                  ? `${coverageStats.overdueCount} buổi đã qua giờ chờ xác nhận kết thúc`
-                  : '',
-              ]
-                .filter(Boolean)
-                .join(' · ')}{' '}
-              · Nhấn vào buổi trên lịch để kiểm tra.
-            </span>
+            <>
+              <span>
+                {[
+                  coverageStats.missingLinkCount > 0
+                    ? `${coverageStats.missingLinkCount} buổi sắp tới chưa có liên kết phòng học`
+                    : '',
+                  coverageStats.overdueCount > 0
+                    ? `${coverageStats.overdueCount} buổi đã qua giờ chờ xác nhận kết thúc`
+                    : '',
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}{' '}
+                · Nhấn vào buổi trên lịch để kiểm tra.
+              </span>
+              {coverageStats.missingLinkCount > 0 && (
+                <button
+                  type="button"
+                  className="button secondary schedule-bulk-link-btn"
+                  disabled={bulkAction.busy}
+                  onClick={() => {
+                    setNotice('');
+                    setBulkMissingDefaultUrl(false);
+                    void bulkAction.run(
+                      async () => {
+                        const res = await bulkAction.send<
+                          Output<'/api/v1/lessons/bulk-meeting-link', 'post', 200>
+                        >(
+                          '/lessons/bulk-meeting-link',
+                          { method: 'POST', body: { only_missing: true } },
+                          true,
+                        );
+                        setNotice(`Đã gán link phòng học cho ${res.updated_count} buổi.`);
+                        reload();
+                      },
+                      (error) => {
+                        if (errorCode(error) === 'DEFAULT_MEETING_URL_NOT_SET') {
+                          setBulkMissingDefaultUrl(true);
+                          return '';
+                        }
+                        return errorMessage(error);
+                      },
+                    );
+                  }}
+                >
+                  {bulkAction.busy
+                    ? 'Đang gán…'
+                    : `Gán link mặc định (${coverageStats.missingLinkCount})`}
+                </button>
+              )}
+            </>
           ) : (
             <span>
               <IconCheck size={14} aria-hidden="true" />{' '}
@@ -497,6 +604,16 @@ export function TeachingSchedule({ user }: { user: User }) {
       <Heading title="Lịch dạy" description={subtitle} />
 
       {notice && <Notice>{notice}</Notice>}
+      {bulkMissingDefaultUrl && (
+        <Notice error>
+          Bạn chưa cài liên kết phòng học mặc định.{' '}
+          <Link className="text-link" to="/teacher/thong-tin">
+            Cài link mặc định ngay
+          </Link>
+        </Notice>
+      )}
+      {bulkAction.error && <Notice error>{bulkAction.error}</Notice>}
+      {icsAction.error && <Notice error>{icsAction.error}</Notice>}
 
       {isReady && availabilitiesError && (
         <div className="load-state">
@@ -603,18 +720,52 @@ export function TeachingSchedule({ user }: { user: User }) {
           </select>
         </div>
 
-        <button
-          type="button"
-          className="button primary schedule-add-btn"
-          onClick={() => {
-            setSelectedLessonId(null);
-            setNotice('');
-            setAvailabilityDraft({});
-          }}
-        >
-          <IconPlus size={16} aria-hidden="true" />
-          <span>Thêm giờ rảnh</span>
-        </button>
+        <div className="schedule-toolbar-actions">
+          <button
+            type="button"
+            className="button secondary schedule-toolbar-btn"
+            disabled={icsAction.busy}
+            onClick={() => {
+              setNotice('');
+              const exportFrom = viewMode === 'week' ? midnight(start) : midnight(focusDay);
+              const exportTo =
+                viewMode === 'week'
+                  ? midnight(shiftDay(start, 7))
+                  : midnight(shiftDay(focusDay, 1));
+              void icsAction.run(async () => {
+                await downloadTeacherScheduleIcs(exportFrom, exportTo);
+                setNotice('Đã tải tệp lịch dạy (.ics).');
+              });
+            }}
+          >
+            <IconDownload size={16} aria-hidden="true" />
+            <span>{icsAction.busy ? 'Đang xuất…' : 'Xuất .ics'}</span>
+          </button>
+          <button
+            type="button"
+            className="button secondary schedule-toolbar-btn"
+            onClick={() => {
+              setSelectedLessonId(null);
+              setNotice('');
+              setBatchOpen(true);
+            }}
+          >
+            <IconRepeat size={16} aria-hidden="true" />
+            <span>Lặp lại / Sao chép</span>
+          </button>
+          <button
+            type="button"
+            className="button primary schedule-add-btn"
+            onClick={() => {
+              setSelectedLessonId(null);
+              setNotice('');
+              setAvailabilityDraft({});
+            }}
+          >
+            <IconPlus size={16} aria-hidden="true" />
+            <span>Thêm giờ rảnh</span>
+          </button>
+        </div>
       </div>
 
       <section className="schedule-board" aria-label="Bảng thời gian lịch dạy">
@@ -622,6 +773,12 @@ export function TeachingSchedule({ user }: { user: User }) {
           <div className="schedule-board-context">
             <IconCalendar size={15} aria-hidden="true" />
             <span>{boardContextLabel}</span>
+            {monthSummary && (
+              <Link className="schedule-summary-chip" to="/teacher/chat-luong">
+                Tháng này: {monthSummary.completed_lessons} buổi ·{' '}
+                {formatSummaryHours(monthSummary.taught_hours)} đã dạy
+              </Link>
+            )}
           </div>
           <div className="schedule-legend" aria-label="Chú giải trạng thái">
             {(
@@ -1135,6 +1292,22 @@ export function TeachingSchedule({ user }: { user: User }) {
                 }
               : undefined
           }
+        />
+      )}
+
+      {batchOpen && (
+        <AvailabilityBatchModal
+          teacherId={user.id}
+          focusDay={focusDay}
+          weekStartKey={start}
+          currentWeekAvailabilities={availabilities}
+          close={() => setBatchOpen(false)}
+          onCompleted={(confirmation) => {
+            setBatchOpen(false);
+            setNotice(confirmation);
+            availabilitiesLoad.reload();
+            reload();
+          }}
         />
       )}
     </div>

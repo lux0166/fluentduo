@@ -24,6 +24,7 @@ import {
   enrollmentReadOutput,
   studentOutput,
   teacherOutput,
+  teacherProfileOutput,
 } from '../../bootstrap/output-schemas';
 import { AcademicsService } from './academics.service';
 import {
@@ -34,6 +35,7 @@ import {
   enrollmentPatch,
   enrollmentQuery,
   studentPatch,
+  teacherProfilePatch,
 } from './academics.dto';
 
 const enrollmentIdParameter = {
@@ -114,6 +116,17 @@ export class AcademicsController {
     @Body() b: unknown,
   ) {
     return this.service.patchStudent(actorFrom(r), parse(id, raw), parse(studentPatch, b));
+  }
+  @Get('teachers/me/profile')
+  @ApiOutput(teacherProfileOutput)
+  teacherProfile(@Req() r: AuthRequest) {
+    return this.service.teacherProfile(actorFrom(r));
+  }
+  @Patch('teachers/me/profile')
+  @ApiInput(teacherProfilePatch)
+  @ApiOutput(teacherProfileOutput)
+  patchTeacherProfile(@Req() r: AuthRequest, @Body() b: unknown) {
+    return this.service.patchTeacherProfile(actorFrom(r), parse(teacherProfilePatch, b));
   }
   @Get('teachers') @ApiQueryInput(pageInput) @ApiOutput(pageOf(teacherOutput)) teachers(
     @Query() q: unknown,

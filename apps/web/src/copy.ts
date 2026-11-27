@@ -168,8 +168,22 @@ const errors: Record<string, string> = {
   REVIEW_CARD_EXISTS: 'Từ hoặc câu này đã có trong sổ từ của hồ sơ học hiện tại.',
   REVIEW_CARD_LIMIT_REACHED:
     'Sổ từ tự tạo của hồ sơ này đã đạt giới hạn 500 thẻ. Bạn có thể chỉnh sửa trực tiếp các thẻ đã lưu.',
+  LESSON_VOCAB_LIMIT_REACHED:
+    'Buổi học này đã đạt giới hạn tối đa 20 thẻ từ vựng được đẩy vào Sổ Active Recall.',
+  TEACHER_VOCAB_LIMIT_REACHED:
+    'Sổ từ do giảng viên gửi của hồ sơ này đã đạt giới hạn 200 thẻ. Học viên có thể lưu trữ bớt thẻ cũ trước khi thêm mới.',
   CARD_TEXT_IMMUTABLE:
     'Thẻ đồng bộ từ buổi học hoặc bài tự luyện không thể sửa nội dung gốc; bạn chỉ có thể lưu trữ hoặc gắn mục tiêu.',
+  DEFAULT_MEETING_URL_NOT_SET:
+    'Bạn chưa cài đặt liên kết phòng học mặc định. Hãy vào Thông tin cá nhân để thiết lập.',
+  INVALID_MEETING_URL:
+    'Liên kết phòng học chưa hợp lệ. Hãy dùng liên kết HTTPS từ meet.google.com hoặc zoom.us.',
+  OVERLAP: 'Khoảng thời gian này trùng với giờ rảnh đã có. Hãy chọn thời gian khác.',
+  CONTAINS_LESSONS: 'Khung giờ này đã có buổi học nên không thể xóa hoặc thu hẹp.',
+  BATCH_LIMIT_EXCEEDED: 'Số lượng khung giờ vượt quá giới hạn tối đa 60 khung mỗi lần tạo.',
+  INVALID_TIME_RANGE: 'Khoảng thời gian không hợp lệ hoặc vượt quá giới hạn cho phép.',
+  SNIPPET_LIMIT_REACHED:
+    'Bạn đã đạt giới hạn tối đa 50 mẫu nhận xét đã lưu. Hãy chỉnh sửa hoặc xóa bớt mẫu cũ.',
 };
 
 export function errorCode(error: unknown) {

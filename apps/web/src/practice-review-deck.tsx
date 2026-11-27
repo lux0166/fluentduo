@@ -28,6 +28,7 @@ const SOURCE_LABELS: Record<ReviewCard['source_type'], string> = {
   lesson_takeaway: 'Cụm từ buổi học',
   ai_practice_error: 'Lỗi tự luyện AI',
   learner_saved: 'Tự lưu',
+  teacher_pushed: 'Giảng viên gửi',
 };
 
 const CATEGORY_LABELS: Record<ReviewCard['category'], string> = {
@@ -263,6 +264,7 @@ export function PracticeReviewDeck({
             <option value="lesson_error">Lỗi buổi học</option>
             <option value="lesson_takeaway">Cụm từ buổi học</option>
             <option value="ai_practice_error">Lỗi tự luyện AI</option>
+            <option value="teacher_pushed">Giảng viên gửi</option>
           </select>
         </Field>
 

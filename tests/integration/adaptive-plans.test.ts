@@ -183,6 +183,18 @@ test('pace_delay preserves backward compatibility and supports anchor_missing_da
 test('skill_gap suggests from needs_practice evidence, splits target into remedial lineage steps, and tracks prior_completed_count', async () => {
   const endMs = Math.floor(Date.now() / 3_600_000) * 3_600_000;
   const startMs = endMs - 3_600_000;
+  const afterCompletionMs = Date.now() + 60_000;
+  const vnDatePlus = (offsetDays: number) =>
+    new Date(afterCompletionMs + 7 * 3_600_000 + offsetDays * 86_400_000)
+      .toISOString()
+      .slice(0, 10);
+  const listeningTarget = vnDatePlus(7);
+  const speakingTarget = vnDatePlus(10);
+  const writingTarget = vnDatePlus(14);
+  const remedialDate1 = vnDatePlus(8);
+  const remedialDate2 = vnDatePlus(11);
+  const remedialDate3 = vnDatePlus(13);
+  const shiftedWritingTarget = vnDatePlus(21);
   const f = await seedFixture(new Date(startMs - 3 * 3_600_000).toISOString());
   const startIso = new Date(startMs).toISOString();
   const endIso = new Date(endMs).toISOString();
@@ -209,19 +221,19 @@ test('skill_gap suggests from needs_practice evidence, splits target into remedi
         skill: 'listening',
         objective: 'Nghe câu hỏi nhanh.',
         target_score: 70,
-        target_date: '2026-11-25',
+        target_date: listeningTarget,
       },
       {
         skill: 'speaking',
         objective: 'Trả lời theo cấu trúc STAR.',
         target_score: 80,
-        target_date: '2026-11-28',
+        target_date: speakingTarget,
       },
       {
         skill: 'writing',
         objective: 'Viết thư cảm ơn.',
         target_score: 75,
-        target_date: '2026-12-02',
+        target_date: writingTarget,
       },
     ],
   });
@@ -264,7 +276,7 @@ test('skill_gap suggests from needs_practice evidence, splits target into remedi
     ).status,
     200,
   );
-  ctx.clock.instant = new Date(Date.now() + 60_000);
+  ctx.clock.instant = new Date(afterCompletionMs);
   const m2 = await ctx.client(f.mentor);
   assert.equal(
     (
@@ -342,10 +354,10 @@ test('skill_gap suggests from needs_practice evidence, splits target into remedi
         {
           objective: 'Nêu bối cảnh Situation-Task ngắn gọn',
           target_score: 72,
-          target_date: '2026-11-26',
+          target_date: remedialDate1,
         },
-        { objective: 'Trình bày Action có số liệu', target_score: 76, target_date: '2026-11-29' },
-        { objective: 'Chốt Result mạch lạc', target_score: 80, target_date: '2026-12-01' },
+        { objective: 'Trình bày Action có số liệu', target_score: 76, target_date: remedialDate2 },
+        { objective: 'Chốt Result mạch lạc', target_score: 80, target_date: remedialDate3 },
       ],
       shift_days: 7,
       reason: 'Chia nhỏ kỹ năng nói sau bằng chứng cần luyện thêm.',
@@ -367,10 +379,10 @@ test('skill_gap suggests from needs_practice evidence, splits target into remedi
   assert.deepEqual(
     draft.items.map((item) => [item.skill, item.source_item_id, item.target_date]),
     [
-      ['speaking', speakingId, '2026-11-26'],
-      ['speaking', speakingId, '2026-11-29'],
-      ['speaking', speakingId, '2026-12-01'],
-      ['writing', writingId, '2026-12-09'],
+      ['speaking', speakingId, remedialDate1],
+      ['speaking', speakingId, remedialDate2],
+      ['speaking', speakingId, remedialDate3],
+      ['writing', writingId, shiftedWritingTarget],
     ],
   );
 

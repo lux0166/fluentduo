@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
   Headers,
   HttpCode,
   Inject,
@@ -14,7 +15,7 @@ import {
   Req,
   Res,
 } from '@nestjs/common';
-import { ApiCookieAuth, ApiParam, ApiTags } from '@nestjs/swagger';
+import { ApiCookieAuth, ApiParam, ApiProduces, ApiResponse, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { ApiInput, ApiOutput, ApiQueryInput, id, parse } from '../../bootstrap/input';
 import { actorFrom } from '../../shared/authorization/actor';
@@ -23,9 +24,12 @@ import { z } from 'zod';
 import {
   pageOf,
   availabilityOutput,
+  batchAvailabilityOutput,
+  blockDayOutput,
   slotOutput,
   lessonOutput,
   lessonWithCreditsOutput,
+  bulkMeetingLinkOutput,
   seriesPreviewOutput,
   seriesOutput,
 } from '../../bootstrap/output-schemas';
@@ -48,6 +52,8 @@ import {
   availabilityQuery,
   availabilityInput,
   availabilityPatch,
+  batchAvailabilityInput,
+  blockDayInput,
   slotQuery,
   bookingInput,
   bookingOptionsQuery,
@@ -55,11 +61,13 @@ import {
   cancellationInput,
   completionInput,
   meetingInput,
+  bulkMeetingLinkInput,
   lessonQuery,
   lessonDetailOutput,
   rescheduleInput,
   seriesPreviewInput,
   seriesBookInput,
+  teacherIcsQuery,
 } from './scheduling.dto';
 
 @ApiTags('Scheduling')
@@ -67,6 +75,7 @@ import {
 @Controller()
 export class SchedulingController {
   private readonly bookingRequests: Throttle;
+  private readonly availabilityBatchRequests: Throttle;
   constructor(
     @Inject(Clock) private readonly clock: Clock,
     @Inject(AvailabilityService) private readonly availabilities: AvailabilityService,
@@ -78,6 +87,7 @@ export class SchedulingController {
     @Optional() @Inject(ThrottleStore) store: ThrottleStore = new MemoryThrottleStore(),
   ) {
     this.bookingRequests = new Throttle(store, 10, 60_000);
+    this.availabilityBatchRequests = new Throttle(store, 15, 60_000);
   }
   @Get('scheduling/limits')
   @ApiOutput(
@@ -102,6 +112,52 @@ export class SchedulingController {
   @ApiOutput(availabilityOutput, 201)
   create(@Req() r: AuthRequest, @Body() b: unknown) {
     return this.availabilities.create(actorFrom(r), parse(availabilityInput, b));
+  }
+  @Post('teacher-availabilities/batch/preview')
+  @HttpCode(200)
+  @ApiInput(batchAvailabilityInput)
+  @ApiOutput(batchAvailabilityOutput)
+  batchPreview(@Req() r: AuthRequest, @Body() b: unknown) {
+    return this.availabilities.batchPreview(actorFrom(r), parse(batchAvailabilityInput, b));
+  }
+  @Post('teacher-availabilities/batch')
+  @Idempotent()
+  @ApiInput(batchAvailabilityInput)
+  @ApiOutput(batchAvailabilityOutput, 201)
+  async batch(
+    @Req() r: AuthRequest,
+    @Body() b: unknown,
+    @Headers('idempotency-key') key: unknown,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const actor = actorFrom(r);
+    await this.availabilityBatchRequests.hit(
+      `availability-batch:user:${actor.id}`,
+      this.clock.now().getTime(),
+    );
+    const out = await this.availabilities.batch(actor, parse(batchAvailabilityInput, b), key);
+    res.status(out.status);
+    return out.body;
+  }
+  @Post('teacher-availabilities/block-day')
+  @Idempotent()
+  @HttpCode(200)
+  @ApiInput(blockDayInput)
+  @ApiOutput(blockDayOutput)
+  async blockDay(
+    @Req() r: AuthRequest,
+    @Body() b: unknown,
+    @Headers('idempotency-key') key: unknown,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const actor = actorFrom(r);
+    await this.availabilityBatchRequests.hit(
+      `availability-block-day:user:${actor.id}`,
+      this.clock.now().getTime(),
+    );
+    const out = await this.availabilities.blockDay(actor, parse(blockDayInput, b), key);
+    res.status(out.status);
+    return out.body;
   }
   @Patch('teacher-availabilities/:id')
   @ApiInput(availabilityPatch)
@@ -160,6 +216,24 @@ export class SchedulingController {
   ) {
     return this.lessons.list(actorFrom(r), parse(lessonQuery, q));
   }
+  @Get('teacher/schedule.ics')
+  @Header('Content-Type', 'text/calendar; charset=utf-8')
+  @ApiQueryInput(teacherIcsQuery)
+  @ApiProduces('text/calendar')
+  @ApiResponse({
+    status: 200,
+    description: 'iCalendar schedule export',
+    content: { 'text/calendar': { schema: { type: 'string' } } },
+  })
+  async exportTeacherIcs(
+    @Req() r: AuthRequest,
+    @Query() q: unknown,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const exported = await this.lessons.exportTeacherIcs(actorFrom(r), parse(teacherIcsQuery, q));
+    res.setHeader('Content-Disposition', `attachment; filename="${exported.filename}"`);
+    return exported.body;
+  }
   @Get('lessons/:id')
   @ApiParam({ name: 'id', required: true, schema: { type: 'string', format: 'uuid' } })
   @ApiOutput(lessonDetailOutput)
@@ -200,6 +274,21 @@ export class SchedulingController {
     @Body() b: unknown,
   ) {
     return this.state.meeting(actorFrom(r), parse(id, raw), parse(meetingInput, b));
+  }
+  @Post('lessons/bulk-meeting-link')
+  @Idempotent()
+  @HttpCode(200)
+  @ApiInput(bulkMeetingLinkInput)
+  @ApiOutput(bulkMeetingLinkOutput)
+  async bulkMeetingLink(
+    @Req() r: AuthRequest,
+    @Body() b: unknown,
+    @Headers('idempotency-key') key: unknown,
+  ) {
+    const actor = actorFrom(r);
+    const now = this.clock.now().getTime();
+    await this.bookingRequests.hit(`bulk-meeting:teacher:${actor.id}`, now);
+    return (await this.state.bulkApplyMeetingLink(actor, parse(bulkMeetingLinkInput, b), key)).body;
   }
   @Post('lessons/:id/reschedules')
   @Idempotent()

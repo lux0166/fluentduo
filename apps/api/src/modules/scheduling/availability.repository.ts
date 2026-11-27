@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
+import { DatabaseError } from 'pg';
 import type { SqlClient } from '../../shared/database/database';
 import type { Actor } from '../../shared/authorization/actor';
 import { isAdmin } from '../../shared/authorization/actor';
@@ -121,6 +122,128 @@ export class AvailabilityRepository {
       }>(
         `SELECT a.id AS availability_id,a.teacher_id,s AS starts_at,s+INTERVAL '60 minutes' AS ends_at FROM teacher_availabilities a CROSS JOIN LATERAL generate_series(a.starts_at,a.ends_at-INTERVAL '60 minutes',INTERVAL '60 minutes') s WHERE a.teacher_id=$1 AND ($6::uuid IS NULL OR a.teacher_id<>$6) AND a.ends_at>$2 AND a.starts_at<$3 AND s >= $2 AND s+INTERVAL '60 minutes'<=$3 AND s>=$4 AND s<=$5 AND EXISTS(SELECT 1 FROM users u JOIN user_roles r ON r.user_id=u.id WHERE u.id=a.teacher_id AND u.status='active' AND r.role='teacher') AND NOT EXISTS(SELECT 1 FROM lesson_details l WHERE l.status<>'cancelled' AND (l.teacher_id=$1 OR (l.student_id=$6 AND l.id IS DISTINCT FROM $7::uuid)) AND tstzrange(l.starts_at,l.ends_at,'[)') && tstzrange(s,s+INTERVAL '60 minutes','[)')) ORDER BY s,a.id LIMIT 1000`,
         [teacherId, from, to, earliest, latest, studentId, reschedulingLessonId],
+      )
+    ).rows;
+  }
+  async lockActiveTeacher(sql: SqlClient, teacherId: string, lock = false): Promise<void> {
+    const teacher = await sql.query(
+      `SELECT p.user_id FROM teacher_profiles p JOIN users u ON p.user_id=u.id WHERE p.user_id=$1 AND u.status='active' AND EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role='teacher')${lock ? ' FOR SHARE OF p' : ''}`,
+      [teacherId],
+    );
+    if (!teacher.rowCount) throw new AppError(404, 'NOT_FOUND');
+  }
+  async listOverlappingRanges(
+    sql: SqlClient,
+    teacherId: string,
+    from: Date,
+    to: Date,
+  ): Promise<Array<{ starts_at: Date; ends_at: Date }>> {
+    return (
+      await sql.query<{ starts_at: Date; ends_at: Date }>(
+        `SELECT starts_at, ends_at FROM teacher_availabilities WHERE teacher_id=$1 AND starts_at < $3 AND ends_at > $2 ORDER BY starts_at ASC, ends_at ASC`,
+        [teacherId, from, to],
+      )
+    ).rows;
+  }
+  async insertBatchSlot(
+    tx: SqlClient,
+    teacherId: string,
+    start: Date,
+    end: Date,
+    index: number,
+  ): Promise<Availability | null> {
+    if (!Number.isInteger(index) || index < 0) {
+      throw new Error(`Invalid savepoint index: ${index}`);
+    }
+    const savepoint = `av_slot_${index}`;
+    await tx.query(`SAVEPOINT ${savepoint}`);
+    try {
+      const row = required(
+        (
+          await tx.query<Availability>(
+            `INSERT INTO teacher_availabilities(id,teacher_id,starts_at,ends_at) VALUES($1,$2,$3,$4) RETURNING ${COLUMNS}`,
+            [randomUUID(), teacherId, start, end],
+          )
+        ).rows[0],
+      );
+      await tx.query(`RELEASE SAVEPOINT ${savepoint}`);
+      return row;
+    } catch (error) {
+      if (error instanceof DatabaseError && error.code === '23P01') {
+        await tx.query(`ROLLBACK TO SAVEPOINT ${savepoint}`);
+        await tx.query(`RELEASE SAVEPOINT ${savepoint}`);
+        return null;
+      }
+      throw error;
+    }
+  }
+  async lockOverlappingForDay(
+    tx: SqlClient,
+    teacherId: string,
+    dayStartUtc: Date,
+    dayEndUtc: Date,
+  ): Promise<Array<Availability & { has_lessons: boolean }>> {
+    // Acquire availability row locks first, then check lessons in a separate statement
+    // so concurrent bookings committed while waiting for the lock use a fresh snapshot.
+    const locked = (
+      await tx.query<Availability>(
+        `SELECT a.id, a.teacher_id, a.starts_at, a.ends_at, a.version
+         FROM teacher_availabilities a
+         WHERE a.teacher_id=$1 AND a.starts_at < $3 AND a.ends_at > $2
+         ORDER BY a.id
+         FOR UPDATE`,
+        [teacherId, dayStartUtc, dayEndUtc],
+      )
+    ).rows;
+    if (!locked.length) return [];
+
+    const bookedRows = (
+      await tx.query<{ availability_id: string }>(
+        `SELECT DISTINCT availability_id
+         FROM lessons
+         WHERE availability_id = ANY($1::uuid[])`,
+        [locked.map((row) => row.id)],
+      )
+    ).rows;
+    const bookedIds = new Set(bookedRows.map((row) => row.availability_id));
+    return locked.map((row) => ({ ...row, has_lessons: bookedIds.has(row.id) }));
+  }
+  async deleteMany(tx: SqlClient, ids: readonly string[]): Promise<void> {
+    if (!ids.length) return;
+    await tx.query('DELETE FROM teacher_availabilities WHERE id = ANY($1::uuid[])', [ids]);
+  }
+  async listBookedLessonsInRange(
+    tx: SqlClient,
+    teacherId: string,
+    dayStartUtc: Date,
+    dayEndUtc: Date,
+  ): Promise<
+    Array<{
+      id: string;
+      student_name: string;
+      starts_at: Date;
+      ends_at: Date;
+      status: 'scheduled' | 'completed' | 'no_show';
+    }>
+  > {
+    return (
+      await tx.query<{
+        id: string;
+        student_name: string;
+        starts_at: Date;
+        ends_at: Date;
+        status: 'scheduled' | 'completed' | 'no_show';
+      }>(
+        `SELECT l.id, u.display_name AS student_name, l.starts_at, l.ends_at, l.status
+         FROM lesson_details l
+         JOIN users u ON u.id=l.student_id
+         WHERE l.teacher_id=$1
+           AND l.student_id<>$1
+           AND l.status<>'cancelled'
+           AND l.starts_at < $3
+           AND l.ends_at > $2
+         ORDER BY l.starts_at ASC, l.id ASC`,
+        [teacherId, dayStartUtc, dayEndUtc],
       )
     ).rows;
   }
