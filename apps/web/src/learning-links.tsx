@@ -1,12 +1,13 @@
 import { NavLink } from 'react-router';
 import type { Enrollment, Role } from './api';
-import './learning-progress.css';
+import { cn } from './lib/utils';
 
 export function LearningLinks({ role, enrollment }: { role: Role; enrollment: Enrollment }) {
   const links =
     role === 'student'
       ? [
           ['/student/lo-trinh', 'Lộ trình'],
+          ['/student/bang-hoc', 'Bảng học'],
           ['/student/nang-luc', 'Năng lực'],
           ['/student/tien-bo', 'Tiến bộ'],
           ['/student/lich-su-hoc', 'Lịch sử buổi học'],
@@ -26,10 +27,26 @@ export function LearningLinks({ role, enrollment }: { role: Role; enrollment: En
             ['/admin/tien-bo', 'Tiến bộ'],
             ['/admin/lich-su', 'Nhật ký thay đổi'],
           ];
+
   return (
-    <nav className="learning-links" aria-label="Nội dung hồ sơ học">
+    <nav
+      className="learning-links mb-5 inline-flex max-w-full flex-wrap items-center gap-1 rounded-xl border border-border/80 bg-card/85 p-1 shadow-xs backdrop-blur-xs"
+      aria-label="Nội dung hồ sơ học"
+    >
       {links.map(([path, label]) => (
-        <NavLink key={path} to={path + '?ho-so=' + enrollment.id} end>
+        <NavLink
+          key={path}
+          to={path + '?ho-so=' + enrollment.id}
+          end
+          className={({ isActive }) =>
+            cn(
+              'inline-flex min-h-11 items-center justify-center rounded-lg px-3 py-1.5 text-sm font-medium whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
+              isActive
+                ? 'bg-primary text-primary-foreground shadow-xs'
+                : 'text-muted-foreground hover:bg-muted/70 hover:text-foreground',
+            )
+          }
+        >
           {label}
         </NavLink>
       ))}

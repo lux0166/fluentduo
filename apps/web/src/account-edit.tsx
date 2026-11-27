@@ -5,9 +5,13 @@ import { accountStates, readAccount } from './accounts-data';
 import type { Account } from './accounts-data';
 import { AccountSummary } from './account-summary';
 import { errorMessage } from './copy';
+import { invalidateTeachersCache } from './enrollments';
 import { focusField, serverFields } from './setup-forms';
 import { RecordComparison, useRecordEdit } from './record-edit';
 import { Field, Modal, Notice, useFormFocusVisibility } from './ui';
+import { Button } from '@/components/ui/button';
+import { Input as TextInput } from '@/components/ui/input';
+
 type Body = Input<'/api/v1/users/{id}', 'patch'>;
 const messages = {
   display_name: 'Nhập họ và tên từ 1 đến 120 ký tự.',
@@ -40,8 +44,12 @@ export function AccountEdit({
   const edit = useRecordEdit<Account, Body>({
     read: () => readAccount(row.id, timeoutSignal()),
     write: async (body) => {
-      const updated = await request<Account>('/users/' + row.id, { method: 'PATCH', body });
+      const updated = await request<Account>('/users/' + encodeURIComponent(row.id), {
+        method: 'PATCH',
+        body,
+      });
       clearStudentProfileCache();
+      invalidateTeachersCache();
       return updated;
     },
     matches: (latest, body) =>
@@ -90,9 +98,9 @@ export function AccountEdit({
       busy={edit.busy}
       {...(operation === 'name' && { initialFocusId: 'account-edit-display_name' })}
     >
-      <p className="muted">{row.email}</p>
+      <p className="text-sm text-muted-foreground">{row.email}</p>
       <form
-        className="account-form record-modal-form"
+        className="flex flex-col gap-4 account-form record-modal-form mt-4"
         ref={form}
         noValidate
         {...visibility}
@@ -128,7 +136,7 @@ export function AccountEdit({
             help="Từ 1 đến 120 ký tự. Email và vai trò giữ nguyên."
             error={errors.display_name}
           >
-            <input
+            <TextInput
               id="account-edit-display_name"
               autoComplete="name"
               maxLength={120}
@@ -143,27 +151,31 @@ export function AccountEdit({
             />
           </Field>
         ) : (
-          <>
-            <p id="account-edit-status" tabIndex={-1}>
+          <div className="flex flex-col gap-3">
+            <p id="account-edit-status" tabIndex={-1} className="text-sm text-foreground">
               Trạng thái sẽ áp dụng: <strong>{accountStates[status]}</strong>
             </p>
             {errors.status && <Notice error>{errors.status}</Notice>}
-            <div className="record-consequence">
+            <div className="flex flex-col gap-2 rounded-lg border border-border bg-muted/40 p-3.5 text-sm text-muted-foreground">
               <p>
                 {status === 'blocked'
                   ? 'Người dùng sẽ bị đăng xuất khỏi các phiên hiện có và không thể đăng nhập lại. Hồ sơ học, lịch học và dữ liệu đã lưu vẫn được giữ.'
                   : 'Người dùng có thể đăng nhập lại nếu dùng đúng mật khẩu. Các phiên cũ vẫn đã kết thúc. Mở khóa không thay đổi mật khẩu hoặc vai trò.'}
               </p>
               {self && status === 'blocked' && (
-                <p>
+                <p className="font-medium text-destructive">
                   Đây là tài khoản bạn đang dùng. Khóa sẽ đăng xuất tài khoản này; cần một quản trị
                   khác để mở lại.
                 </p>
               )}
             </div>
-          </>
+          </div>
         )}
-        {choice && <p role="status">{choice}</p>}
+        {choice && (
+          <p className="text-xs font-medium text-muted-foreground" role="status">
+            {choice}
+          </p>
+        )}
         {edit.error && <Notice error>{edit.error}</Notice>}
         <RecordComparison
           mode={edit.mode}
@@ -176,15 +188,13 @@ export function AccountEdit({
         >
           {edit.latest && <AccountSummary row={edit.latest} />}
         </RecordComparison>
-        <div className="form-actions">
-          <button className="button secondary" type="button" disabled={edit.busy} onClick={close}>
+        <div className="flex flex-wrap justify-end gap-2 pt-2">
+          <Button variant="outline" type="button" disabled={edit.busy} onClick={close}>
             Quay lại thông tin
-          </button>
-          <button
-            className={
-              'button ' +
-              (operation === 'status' && status === 'blocked' ? 'destructive' : 'primary')
-            }
+          </Button>
+          <Button
+            type="submit"
+            variant={operation === 'status' && status === 'blocked' ? 'destructive' : 'default'}
             disabled={locked}
           >
             {edit.busy
@@ -194,7 +204,7 @@ export function AccountEdit({
                 : status === 'blocked'
                   ? 'Khóa tài khoản'
                   : 'Mở khóa tài khoản'}
-          </button>
+          </Button>
         </div>
       </form>
     </Modal>

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Assignment } from '../src/api';
-import { pendingAssignments, taskStatus } from '../src/today-tasks';
+import { allPendingAssignments, pendingAssignments, taskStatus } from '../src/today-tasks';
 
 const tasks = Array.from({ length: 25 }, (_, i) => ({
   id: String(i).padStart(2, '0'),
@@ -44,4 +44,21 @@ test('the deadline boundary matches server expiry', () => {
   assert.equal(taskStatus(due, time - 1), 'Chưa nộp');
   assert.equal(taskStatus(due, time), 'Quá hạn');
   assert.equal(taskStatus(due, time + 1), 'Quá hạn');
+});
+test('allPendingAssignments returns every pending task beyond 3 in deadline order without mutating input', () => {
+  const many = Array.from({ length: 6 }, (_, i) => ({
+    id: `task-${i}`,
+    action_due_at: new Date(Date.UTC(2026, 2, 10 - i)).toISOString(),
+    submission_state: (i === 2 ? 'submitted' : 'not_submitted') as Assignment['submission_state'],
+  }));
+  const before = many.map((row) => row.id);
+  const result = allPendingAssignments(many);
+  assert.deepEqual(
+    result.map((row) => row.id),
+    ['task-5', 'task-4', 'task-3', 'task-1', 'task-0'],
+  );
+  assert.deepEqual(
+    many.map((row) => row.id),
+    before,
+  );
 });

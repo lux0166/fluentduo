@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { IconChevronRight, IconClipboardText } from '@tabler/icons-react';
 import {
@@ -41,6 +41,7 @@ export function TeacherLesson({ user }: { user: User }) {
   return <TeacherLessonContent key={id} id={id} user={user} />;
 }
 function TeacherLessonContent({ id, user }: { id: string; user: User }) {
+  const newTabHintId = useId();
   const [updated, setUpdated] = useState<Lesson>();
   const [meeting, setMeeting] = useState(false);
   const [completing, setCompleting] = useState(false);
@@ -212,6 +213,9 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
             <h3>Phòng học trực tuyến</h3>
             {lesson.status === 'scheduled' ? (
               <div className="lesson-meeting-actions">
+                <span id={newTabHintId} className="sr-only">
+                  Mở trong tab mới
+                </span>
                 {(() => {
                   const meetingLink = safeHttpsUrl(lesson.meeting_url);
                   return meetingLink ? (
@@ -222,6 +226,7 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
                         title={meetingLink.host}
                         target="_blank"
                         rel="noopener noreferrer"
+                        aria-describedby={newTabHintId}
                       >
                         Mở liên kết buổi học
                       </a>
@@ -245,6 +250,7 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
                   })}
                   target="_blank"
                   rel="noopener noreferrer"
+                  aria-describedby={newTabHintId}
                 >
                   Thêm vào Google Calendar
                 </a>

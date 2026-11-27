@@ -37,6 +37,9 @@ import { TeachingContextRepository } from './infrastructure/teaching-context.rep
 import { RubricsController } from './presentation/rubrics.controller';
 import { RubricsService } from './application/rubrics.service';
 import { RubricsRepository } from './infrastructure/rubrics.repository';
+import { KanbanController } from './presentation/kanban.controller';
+import { KanbanService } from './application/kanban.service';
+import { KanbanRepository } from './infrastructure/kanban.repository';
 import { TeacherDashboardController } from './presentation/teacher-dashboard.controller';
 import { TeacherDashboardService } from './application/teacher-dashboard.service';
 import { TeacherSnippetsController } from './presentation/teacher-snippets.controller';
@@ -56,6 +59,7 @@ export const LEARNING_CONTROLLERS = [
   QualityController,
   TeachingContextController,
   RubricsController,
+  KanbanController,
   TeacherDashboardController,
   TeacherSnippetsController,
   TeacherWorkspaceController,
@@ -87,12 +91,14 @@ export const LEARNING_PROVIDERS = [
   TeachingContextRepository,
   RubricsService,
   RubricsRepository,
+  KanbanService,
+  KanbanRepository,
   TeacherDashboardService,
   TeacherSnippetsService,
 ];
 @Module({
   controllers: LEARNING_CONTROLLERS,
   providers: LEARNING_PROVIDERS,
-  exports: [LessonNotesService, RubricsService],
+  exports: [LessonNotesService, RubricsService, KanbanService],
 })
 export class LearningModule {}

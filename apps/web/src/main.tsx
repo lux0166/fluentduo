@@ -12,6 +12,7 @@ import '@fontsource/be-vietnam-pro/vietnamese-700.css';
 import '@fontsource/be-vietnam-pro/latin-700.css';
 import './brand-tokens.css';
 import './design-system.css';
+import './tailwind.css';
 import './styles.css';
 import './motion.css';
 import './teacher-workspace.css';

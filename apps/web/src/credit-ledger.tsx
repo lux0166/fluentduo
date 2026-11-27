@@ -1,8 +1,19 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
+import { IconChevronDown, IconHistory } from '@tabler/icons-react';
 import { listPath, request, useLoad } from './api';
 import type { Output } from './api';
 import { calendarDate, timeLabel } from './dates';
+import { Badge } from './components/ui/badge';
+import { Button } from './components/ui/button';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from './components/ui/table';
 import { Empty, LoadState } from './ui';
 
 type Ledger = Output<'/api/v1/enrollments/{id}/credit-ledger'>;
@@ -17,7 +28,7 @@ const movementLabels: Record<Ledger['items'][number]['kind'], string> = {
 };
 const signedNumber = new Intl.NumberFormat('vi-VN', { signDisplay: 'exceptZero' });
 
-function LedgerPage({
+export function CreditLedgerTable({
   enrollmentId,
   role,
   revision,
@@ -36,73 +47,99 @@ function LedgerPage({
   );
 
   return (
-    <>
+    <div className="flex flex-col gap-3 mt-4">
       {result.state !== 'ready' ? (
         <LoadState {...(result.state === 'error' && { message: result.message, retry: reload })} />
       ) : result.data.items.length ? (
-        <ol className="history-events">
-          {result.data.items.map((entry) => (
-            <li key={entry.id}>
-              <div className="history-event-heading">
-                <h3>{movementLabels[entry.kind]}</h3>
-                <time dateTime={entry.created_at}>
-                  {calendarDate(entry.created_at)} · {timeLabel(entry.created_at)}
-                </time>
-              </div>
-              <dl className="history-metadata">
-                <div>
-                  <dt>Buổi còn lại</dt>
-                  <dd>{signedNumber.format(entry.available_delta)}</dd>
-                </div>
-                <div>
-                  <dt>Buổi giữ chỗ</dt>
-                  <dd>{signedNumber.format(entry.reserved_delta)}</dd>
-                </div>
-                <div>
-                  <dt>Buổi đã dùng</dt>
-                  <dd>{signedNumber.format(entry.consumed_delta)}</dd>
-                </div>
-              </dl>
-              {entry.lesson_id && (
-                <Link
-                  className="text-link"
-                  to={
-                    role === 'admin'
-                      ? '/admin/lich-su?ho-so=' +
-                        enrollmentId +
-                        '&loai=lesson&noi-dung=' +
-                        entry.lesson_id
-                      : '/student/lich-hoc/' + entry.lesson_id
-                  }
-                >
-                  Xem buổi học
-                </Link>
-              )}
-            </li>
-          ))}
-        </ol>
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Biến động</TableHead>
+              <TableHead>Thời gian</TableHead>
+              <TableHead className="text-right">Còn lại</TableHead>
+              <TableHead className="text-right">Giữ chỗ</TableHead>
+              <TableHead className="text-right">Đã dùng</TableHead>
+              <TableHead className="text-right">Chi tiết</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {result.data.items.map((entry) => (
+              <TableRow key={entry.id}>
+                <TableCell className="font-medium">{movementLabels[entry.kind]}</TableCell>
+                <TableCell className="text-xs text-muted-foreground tabular-nums whitespace-nowrap">
+                  <time dateTime={entry.created_at}>
+                    {calendarDate(entry.created_at)} · {timeLabel(entry.created_at)}
+                  </time>
+                </TableCell>
+                <TableCell className="text-right tabular-nums">
+                  <Badge
+                    variant={
+                      entry.available_delta > 0
+                        ? 'success'
+                        : entry.available_delta < 0
+                          ? 'warning'
+                          : 'secondary'
+                    }
+                  >
+                    {signedNumber.format(entry.available_delta)}
+                  </Badge>
+                </TableCell>
+                <TableCell className="text-right tabular-nums">
+                  {signedNumber.format(entry.reserved_delta)}
+                </TableCell>
+                <TableCell className="text-right tabular-nums">
+                  {signedNumber.format(entry.consumed_delta)}
+                </TableCell>
+                <TableCell className="text-right">
+                  {entry.lesson_id && (
+                    <Link
+                      className="text-xs font-semibold text-foreground underline-offset-4 hover:underline"
+                      to={
+                        role === 'admin'
+                          ? '/admin/lich-su?ho-so=' +
+                            enrollmentId +
+                            '&loai=lesson&noi-dung=' +
+                            entry.lesson_id
+                          : '/student/lich-hoc/' + entry.lesson_id
+                      }
+                    >
+                      Xem buổi học
+                    </Link>
+                  )}
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
       ) : (
         <Empty>Chưa có biến động số buổi trong trang này.</Empty>
       )}
-      <div className="form-actions">
+      <div className="flex flex-wrap justify-end gap-2">
         {cursors.length > 0 && (
-          <button className="button secondary" onClick={() => setCursors(cursors.slice(0, -1))}>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setCursors(cursors.slice(0, -1))}
+          >
             Trang trước
-          </button>
+          </Button>
         )}
         {result.state === 'ready' && result.data.next_cursor && (
-          <button
-            className="button secondary"
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
             onClick={() => {
               const next = result.data.next_cursor;
               if (next && !cursors.includes(next)) setCursors([...cursors, next]);
             }}
           >
             Trang sau
-          </button>
+          </Button>
         )}
       </div>
-    </>
+    </div>
   );
 }
 
@@ -117,9 +154,23 @@ export function CreditLedger({
 }) {
   const [open, setOpen] = useState(false);
   return (
-    <details className="panel section-gap" onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary>Lịch sử biến động số buổi học</summary>
-      {open && <LedgerPage enrollmentId={enrollmentId} role={role} revision={revision} />}
+    <details
+      className="group rounded-xl border border-border bg-card p-5"
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+    >
+      <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 text-sm font-semibold text-foreground focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 [&::-webkit-details-marker]:hidden">
+        <span className="inline-flex items-center gap-2">
+          <IconHistory size={17} stroke={1.75} aria-hidden="true" />
+          Lịch sử biến động số buổi học
+        </span>
+        <IconChevronDown
+          size={17}
+          stroke={1.75}
+          aria-hidden="true"
+          className="text-muted-foreground transition-transform group-open:rotate-180"
+        />
+      </summary>
+      {open && <CreditLedgerTable enrollmentId={enrollmentId} role={role} revision={revision} />}
     </details>
   );
 }

@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
+import { IconCalendarPlus, IconClock, IconExternalLink, IconVideo } from '@tabler/icons-react';
 import {
   collectPages,
   mapConcurrent,
@@ -29,6 +30,10 @@ import {
   WeekControls,
   lessonStatus,
 } from './ui';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
+import { NativeSelect } from '@/components/ui/native-select';
 
 function staffTeachers(signal: AbortSignal) {
   return collectPages<User>('/users', { role: 'teacher' }, signal);
@@ -95,101 +100,120 @@ export function AdminSchedule() {
   }
 
   return (
-    <>
+    <div className="flex flex-col gap-5">
       <Heading
         title="Lịch học trung tâm"
-        description="Xem lịch dạy, đặt buổi và xử lý thay đổi cho học viên."
+        hint="Xem lịch dạy, đặt buổi và xử lý thay đổi cho học viên."
         aside={
-          <div className="form-actions">
-            <Link className="button secondary" to="/admin/gio-ranh">
-              Giờ rảnh giáo viên
-            </Link>
-            <Link className="button primary" to="/admin/lich-hoc/dat">
-              Đặt lịch cho học viên
-            </Link>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button asChild variant="outline">
+              <Link to="/admin/gio-ranh">
+                <IconClock data-icon="inline-start" aria-hidden="true" />
+                <span>Giờ rảnh giáo viên</span>
+              </Link>
+            </Button>
+            <Button asChild>
+              <Link to="/admin/lich-hoc/dat">
+                <IconCalendarPlus data-icon="inline-start" aria-hidden="true" />
+                <span>Đặt lịch cho học viên</span>
+              </Link>
+            </Button>
           </div>
         }
       />
-      <section className="panel" aria-labelledby="admin-schedule-week">
-        <div className="panel-heading">
-          <div>
-            <h2 id="admin-schedule-week">Buổi học trong tuần</h2>
-            <p>Giờ Việt Nam</p>
+      <Card aria-labelledby="admin-schedule-week">
+        <CardContent className="flex flex-col gap-4 p-5 sm:p-6">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2
+                id="admin-schedule-week"
+                className="text-base font-semibold tracking-tight text-foreground"
+              >
+                Buổi học trong tuần
+              </h2>
+              <p className="mt-0.5 text-xs text-muted-foreground">Giờ Việt Nam</p>
+            </div>
+            <WeekControls start={start} change={(next) => change('tuan', next)} />
           </div>
-          <WeekControls start={start} change={(next) => change('tuan', next)} />
-        </div>
-        <div className="form-grid">
-          <Field id="admin-schedule-teacher" label="Giáo viên">
-            <select
-              id="admin-schedule-teacher"
-              value={teacherId}
-              onChange={(event) => change('giao-vien', event.target.value)}
-            >
-              <option value="">Tất cả giáo viên</option>
-              {teacherId &&
-                (teachers.result.state !== 'ready' ||
-                  !teachers.result.data.some((row) => row.id === teacherId)) && (
-                  <option value={teacherId}>Giáo viên đã chọn</option>
-                )}
-              {teachers.result.state === 'ready' &&
-                teachers.result.data.map((row) => (
-                  <option key={row.id} value={row.id}>
-                    {row.display_name}
+          <div className="grid gap-3 border-t border-border pt-4 sm:grid-cols-2">
+            <Field id="admin-schedule-teacher" label="Giáo viên">
+              <NativeSelect
+                id="admin-schedule-teacher"
+                value={teacherId}
+                onChange={(event) => change('giao-vien', event.target.value)}
+              >
+                <option value="">Tất cả giáo viên</option>
+                {teacherId &&
+                  (teachers.result.state !== 'ready' ||
+                    !teachers.result.data.some((row) => row.id === teacherId)) && (
+                    <option value={teacherId}>Giáo viên đã chọn</option>
+                  )}
+                {teachers.result.state === 'ready' &&
+                  teachers.result.data.map((row) => (
+                    <option key={row.id} value={row.id}>
+                      {row.display_name}
+                    </option>
+                  ))}
+              </NativeSelect>
+            </Field>
+            <Field id="admin-schedule-status" label="Trạng thái">
+              <NativeSelect
+                id="admin-schedule-status"
+                value={selectedStatus ?? ''}
+                onChange={(event) => change('trang-thai', event.target.value)}
+              >
+                <option value="">Tất cả trạng thái</option>
+                {statuses.map((status) => (
+                  <option key={status} value={status}>
+                    {lessonStatus[status]}
                   </option>
                 ))}
-            </select>
-          </Field>
-          <Field id="admin-schedule-status" label="Trạng thái">
-            <select
-              id="admin-schedule-status"
-              value={selectedStatus ?? ''}
-              onChange={(event) => change('trang-thai', event.target.value)}
-            >
-              <option value="">Tất cả trạng thái</option>
-              {statuses.map((status) => (
-                <option key={status} value={status}>
-                  {lessonStatus[status]}
-                </option>
-              ))}
-            </select>
-          </Field>
-        </div>
-        {teachers.result.state === 'error' && (
-          <LoadState message={teachers.result.message} retry={teachers.reload} />
-        )}
-        {result.state !== 'ready' ? (
-          <LoadState
-            {...(result.state === 'error' && { message: result.message, retry: reload })}
-          />
-        ) : result.data.length ? (
-          result.data.map((lesson) => {
-            const teacherName =
-              teachers.result.state === 'ready'
-                ? teachers.result.data.find((teacher) => teacher.id === lesson.teacher_id)
-                    ?.display_name
-                : undefined;
-            const studentName =
-              (names?.lessons === lessons ? names?.values.get(lesson.student_id) : undefined) ??
-              'Học viên';
-            return (
-              <LessonRow
-                key={lesson.id}
-                lesson={lesson}
-                name={teacherName ? studentName + ' · ' + teacherName : studentName}
-              >
-                <TextLink
-                  to={'/admin/buoi-hoc/' + lesson.id + (params.size ? '?' + params.toString() : '')}
-                >
-                  Xem buổi học
-                </TextLink>
-              </LessonRow>
-            );
-          })
-        ) : (
-          <Empty>Chưa có buổi học khớp với bộ lọc trong tuần này.</Empty>
-        )}
-      </section>
-    </>
+              </NativeSelect>
+            </Field>
+          </div>
+          {teachers.result.state === 'error' && (
+            <LoadState message={teachers.result.message} retry={teachers.reload} />
+          )}
+          {result.state !== 'ready' ? (
+            <LoadState
+              {...(result.state === 'error' && { message: result.message, retry: reload })}
+            />
+          ) : result.data.length ? (
+            <div className="divide-y divide-border border-t border-border">
+              {result.data.map((lesson) => {
+                const teacherName =
+                  teachers.result.state === 'ready'
+                    ? teachers.result.data.find((teacher) => teacher.id === lesson.teacher_id)
+                        ?.display_name
+                    : undefined;
+                const studentName =
+                  (names?.lessons === lessons ? names?.values.get(lesson.student_id) : undefined) ??
+                  'Học viên';
+                return (
+                  <LessonRow
+                    key={lesson.id}
+                    lesson={lesson}
+                    name={teacherName ? studentName + ' · ' + teacherName : studentName}
+                  >
+                    <TextLink
+                      to={
+                        '/admin/buoi-hoc/' +
+                        lesson.id +
+                        (params.size ? '?' + params.toString() : '')
+                      }
+                    >
+                      Xem buổi học
+                    </TextLink>
+                  </LessonRow>
+                );
+              })}
+            </div>
+          ) : (
+            <Empty>Chưa có buổi học khớp với bộ lọc trong tuần này.</Empty>
+          )}
+        </CardContent>
+      </Card>
+    </div>
   );
 }
 
@@ -199,8 +223,9 @@ export function AdminScheduleBooking() {
       scope="admin:booking"
       heading={{
         title: 'Đặt lịch cho học viên',
-        description: 'Chọn hồ sơ học để đặt một buổi hoặc lịch lặp.',
+        hint: 'Chọn hồ sơ học để đặt một buổi hoặc lịch lặp.',
       }}
+      resetParamsOnEnrollmentChange={['giao-vien']}
     >
       {(enrollment, updated) => (
         <LessonBooking role="admin" enrollment={enrollment} onEnrollmentUpdated={updated} />
@@ -214,39 +239,43 @@ export function AdminAvailability() {
   const { result, reload } = useLoad('admin-availability-teachers', staffTeachers);
   if (result.state !== 'ready') {
     return (
-      <>
+      <div className="flex flex-col gap-5">
         <Heading
           title="Giờ rảnh giáo viên"
-          description="Chọn giáo viên để xem và cập nhật lịch nhận buổi."
+          hint="Chọn giáo viên để xem và cập nhật lịch nhận buổi."
         />
         <LoadState {...(result.state === 'error' && { message: result.message, retry: reload })} />
-      </>
+      </div>
     );
   }
   const teacher = result.data.find((row) => row.id === params.get('giao-vien')) ?? result.data[0];
   if (!teacher) return <Empty>Chưa có tài khoản giáo viên.</Empty>;
   return (
-    <>
-      <div className="enrollment-switch">
-        <Field id="availability-teacher" label="Giáo viên">
-          <select
-            id="availability-teacher"
-            value={teacher.id}
-            onChange={(event) => {
-              const next = new URLSearchParams(params);
-              next.set('giao-vien', event.target.value);
-              setParams(next);
-            }}
-          >
-            {result.data.map((row) => (
-              <option key={row.id} value={row.id}>
-                {row.display_name}
-                {row.status === 'blocked' ? ' · Đã khóa' : ''}
-              </option>
-            ))}
-          </select>
-        </Field>
-      </div>
+    <div className="flex flex-col gap-5">
+      <Card>
+        <CardContent className="p-4 sm:p-5">
+          <div className="max-w-sm">
+            <Field id="availability-teacher" label="Giáo viên">
+              <NativeSelect
+                id="availability-teacher"
+                value={teacher.id}
+                onChange={(event) => {
+                  const next = new URLSearchParams(params);
+                  next.set('giao-vien', event.target.value);
+                  setParams(next);
+                }}
+              >
+                {result.data.map((row) => (
+                  <option key={row.id} value={row.id}>
+                    {row.display_name}
+                    {row.status === 'blocked' ? ' · Đã khóa' : ''}
+                  </option>
+                ))}
+              </NativeSelect>
+            </Field>
+          </div>
+        </CardContent>
+      </Card>
       <TeacherAvailability
         key={teacher.id}
         teacherId={teacher.id}
@@ -254,7 +283,7 @@ export function AdminAvailability() {
         scheduleHref="/admin/lich-hoc"
         lessonDetailBase="/admin/buoi-hoc"
       />
-    </>
+    </div>
   );
 }
 
@@ -264,20 +293,23 @@ export function AdminLesson({ actor }: { actor: User }) {
 }
 
 function AdminLessonDetail({ id, actor }: { id: string; actor: User }) {
+  const newTabHintId = useId();
   const [params] = useSearchParams();
   const [updated, setUpdated] = useState<Lesson>();
   const [meeting, setMeeting] = useState(false);
   const [message, setMessage] = useState('');
   const refresh = useAction();
   const { result, reload } = useLoad('admin-lesson:' + id, (signal) =>
-    request<Lesson>('/lessons/' + id, { signal }),
+    request<Lesson>('/lessons/' + encodeURIComponent(id), { signal }),
   );
   const studentId = result.state === 'ready' ? result.data.student_id : undefined;
   const profile = useLoad(studentId ?? '', (signal) =>
     studentId ? scheduleStudentName(studentId, signal) : Promise.resolve('Học viên'),
   );
   function refreshLesson() {
-    void refresh.run(async () => setUpdated(await request<Lesson>('/lessons/' + id)));
+    void refresh.run(async () =>
+      setUpdated(await request<Lesson>('/lessons/' + encodeURIComponent(id))),
+    );
   }
   if (result.state !== 'ready')
     return (
@@ -285,61 +317,90 @@ function AdminLessonDetail({ id, actor }: { id: string; actor: User }) {
     );
   const lesson = updated && updated.version >= result.data.version ? updated : result.data;
   const studentName = profile.result.state === 'ready' ? profile.result.data : 'Học viên';
+  const meetingLink = lesson.status === 'scheduled' ? safeHttpsUrl(lesson.meeting_url) : null;
+
   return (
-    <>
-      <TextLink to={'/admin/lich-hoc' + (params.size ? '?' + params.toString() : '')}>
-        Về lịch học
-      </TextLink>
+    <div className="flex flex-col gap-5">
+      <div>
+        <TextLink
+          direction="back"
+          to={'/admin/lich-hoc' + (params.size ? '?' + params.toString() : '')}
+        >
+          Về lịch học
+        </TextLink>
+      </div>
       <Heading
         title="Chi tiết buổi học"
         description={studentName + ' · ' + fullDay(lesson.starts_at)}
       />
       {message && <Notice>{message}</Notice>}
       {refresh.error && <LoadState message={refresh.error} retry={refreshLesson} />}
-      <section className="panel" aria-labelledby="admin-lesson-time">
-        <div className="panel-heading">
-          <div>
-            <h2 id="admin-lesson-time">{timeRange(lesson.starts_at, lesson.ends_at)}</h2>
-            <p>Giờ Việt Nam</p>
+      <Card aria-labelledby="admin-lesson-time">
+        <CardContent className="flex flex-col gap-4 p-5 sm:p-6">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h2
+                id="admin-lesson-time"
+                className="text-lg font-semibold tabular-nums tracking-tight text-foreground"
+              >
+                {timeRange(lesson.starts_at, lesson.ends_at)}
+              </h2>
+              <p className="mt-0.5 text-xs text-muted-foreground">Giờ Việt Nam</p>
+            </div>
+            <Badge
+              variant={
+                lesson.status === 'completed'
+                  ? 'success'
+                  : lesson.status === 'scheduled'
+                    ? 'info'
+                    : 'secondary'
+              }
+              className="pill"
+            >
+              {lessonStatus[lesson.status]}
+            </Badge>
           </div>
-          <span className="pill">{lessonStatus[lesson.status]}</span>
-        </div>
-        <div className="form-actions">
-          <TextLink to={'/admin/ho-so?ho-so=' + lesson.enrollment_id}>Xem hồ sơ học</TextLink>
-          {(() => {
-            const meetingLink =
-              lesson.status === 'scheduled' ? safeHttpsUrl(lesson.meeting_url) : null;
-            return (
-              meetingLink && (
-                <>
+          <div className="flex flex-wrap items-center gap-2.5 border-t border-border pt-4">
+            <TextLink to={'/admin/ho-so?ho-so=' + encodeURIComponent(lesson.enrollment_id)}>
+              Xem hồ sơ học
+            </TextLink>
+            {meetingLink && (
+              <>
+                <Button asChild variant="outline">
                   <a
-                    className="button secondary"
                     href={meetingLink.href}
                     title={meetingLink.host}
                     target="_blank"
                     rel="noopener noreferrer"
+                    aria-describedby={newTabHintId}
                   >
-                    Mở liên kết buổi học
+                    <IconExternalLink data-icon="inline-start" aria-hidden="true" />
+                    <span>Mở liên kết buổi học</span>
                   </a>
-                  <span className="muted">({meetingLink.host})</span>
-                </>
-              )
-            );
-          })()}
-          {lesson.actions?.can_edit_meeting && (
-            <button
-              className="button secondary"
-              disabled={refresh.busy || Boolean(refresh.error)}
-              onClick={() => {
-                setMessage('');
-                setMeeting(true);
-              }}
-            >
-              {lesson.meeting_url ? 'Sửa liên kết học' : 'Thêm liên kết học'}
-            </button>
-          )}
-        </div>
-      </section>
+                </Button>
+                <span id={newTabHintId} className="sr-only">
+                  Mở trong tab mới
+                </span>
+                <span className="text-xs text-muted-foreground">({meetingLink.host})</span>
+              </>
+            )}
+            {lesson.actions?.can_edit_meeting && (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={refresh.busy || Boolean(refresh.error)}
+                onClick={() => {
+                  setMessage('');
+                  setMeeting(true);
+                }}
+              >
+                <IconVideo data-icon="inline-start" aria-hidden="true" />
+                <span>{lesson.meeting_url ? 'Sửa liên kết học' : 'Thêm liên kết học'}</span>
+              </Button>
+            )}
+          </div>
+        </CardContent>
+      </Card>
       <StaffLessonScheduleActions
         lesson={lesson}
         role="admin"
@@ -368,6 +429,6 @@ function AdminLessonDetail({ id, actor }: { id: string; actor: User }) {
           }}
         />
       )}
-    </>
+    </div>
   );
 }

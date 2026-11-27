@@ -1,7 +1,8 @@
 import {
   cloneElement,
-  createContext,
   isValidElement,
+  lazy,
+  Suspense,
   useContext,
   useEffect,
   useId,
@@ -10,34 +11,48 @@ import {
 } from 'react';
 import type { FocusEvent, InputHTMLAttributes, ReactNode } from 'react';
 import {
+  IconAlertCircle,
   IconArrowLeft,
   IconArrowRight,
+  IconBan,
+  IconBooks,
   IconCalendar,
+  IconCalendarEvent,
+  IconCalendarTime,
+  IconChartBar,
   IconCheck,
   IconChevronLeft,
   IconChevronRight,
+  IconCircleCheck,
   IconClipboardText,
   IconEye,
   IconEyeOff,
   IconHome,
   IconLayoutList,
   IconMap2,
+  IconSparkles,
+  IconUserOff,
+  IconUsers,
   IconWallet,
   IconX,
-  IconBooks,
-  IconChartBar,
-  IconCalendarTime,
-  IconBell,
-  IconSparkles,
-  IconUsers,
 } from '@tabler/icons-react';
-import { Link, NavLink, useLocation } from 'react-router';
+import { Link, useLocation } from 'react-router';
 import type { Credits, DetailedCredits, Lesson, Role } from './api';
 import { copy, roles } from './copy';
 import { dateKey, fullDay, shortDay, shiftDay, timeRange } from './dates';
 import { isKeyboardInteraction, isMotionReduced, subscribeMotion } from './motion';
 import { MotionSettings } from './motion-settings';
-import { TeacherShell } from './teacher-shell';
+import { Alert } from './components/ui/alert';
+import { Badge } from './components/ui/badge';
+import { Button } from './components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from './components/ui/card';
+import { Skeleton } from './components/ui/skeleton';
+import { FieldMetaContext } from './lib/field-meta';
+import { cn } from './lib/utils';
+
+const LazyInfoTip = lazy(() =>
+  import('./components/ui/info-tip').then((m) => ({ default: m.InfoTip })),
+);
 
 export const navigation = {
   student: [
@@ -68,14 +83,14 @@ export const navigation = {
 export function Brand({ dark = false, compact = false }: { dark?: boolean; compact?: boolean }) {
   return (
     <img
-      className={'brand-logo' + (compact ? ' brand-logo-compact' : '')}
+      className={cn('brand-logo', compact && 'brand-logo-compact')}
       src={
         '/brand/' +
         (compact ? 'fluentduo-symbol.svg' : dark ? 'fluentduo-logo-dark.svg' : 'fluentduo-logo.svg')
       }
       alt="FluentDuo"
-      width={compact ? 32 : 176}
-      height={compact ? 32 : 40}
+      width={compact ? 32 : 148}
+      height={compact ? 32 : 34}
     />
   );
 }
@@ -158,134 +173,43 @@ export function AccountMenu({
     </details>
   );
 }
-
-export function Shell({
-  role,
-  userId,
-  name,
-  unreadCount = 0,
-  account,
-  children,
-}: {
-  role: Role;
-  userId?: string | undefined;
-  name: string;
-  unreadCount?: number | undefined;
-  account: ReactNode;
-  children: ReactNode;
-}) {
-  const { pathname, search } = useLocation();
-  if (role === 'teacher') {
-    return (
-      <TeacherShell userId={userId ?? ''} name={name} unreadCount={unreadCount} account={account}>
-        {children}
-      </TeacherShell>
-    );
-  }
-  const legacyFile =
-    role === 'admin' && pathname === '/admin' && new URLSearchParams(search).has('ho-so');
-  return (
-    <>
-      <a className="skip-link" href="#main">
-        Đến nội dung chính
-      </a>
-      <header className="shell-header" data-role={role}>
-        <Link className="brand-link" to={'/' + role} aria-label="FluentDuo">
-          <Brand />
-        </Link>
-        <nav className="nav-dock" data-role={role} aria-label="Điều hướng chính">
-          {navigation[role].map(([to, title, Icon]) => {
-            const grouped =
-              (to === '/student/lo-trinh' &&
-                ['/student/tien-bo', '/student/lich-su-hoc'].includes(pathname)) ||
-              (to === '/admin/ho-so' &&
-                ([
-                  '/admin/tien-bo',
-                  '/admin/lich-su',
-                  '/admin/ho-so-moi',
-                  '/admin/danh-gia',
-                  '/admin/lo-trinh',
-                  '/admin/bai-tap',
-                  '/admin/thang-danh-gia',
-                ].includes(pathname) ||
-                  pathname.startsWith('/admin/bai-tap/') ||
-                  (pathname === '/admin' && new URLSearchParams(search).has('ho-so'))));
-            const content = (
-              <>
-                <Icon size={19} stroke={1.75} aria-hidden="true" />
-                <span>{title}</span>
-              </>
-            );
-            if (to === '/admin' && legacyFile)
-              return (
-                <Link key={to} to={to}>
-                  {content}
-                </Link>
-              );
-            return grouped ? (
-              <Link key={to} to={to} aria-current="page">
-                {content}
-              </Link>
-            ) : (
-              <NavLink key={to} to={to} end={to === '/' + role}>
-                {content}
-              </NavLink>
-            );
-          })}
-        </nav>
-        <div className="shell-actions">
-          <NavLink
-            className="icon-button notification-link"
-            to={'/' + role + '/thong-bao'}
-            aria-label="Thông báo"
-            aria-describedby={unreadCount ? 'unread-notification-count' : undefined}
-          >
-            <IconBell size={21} stroke={1.75} aria-hidden="true" />
-            {unreadCount > 0 && (
-              <>
-                <span className="notification-count" aria-hidden="true">
-                  {unreadCount > 99 ? '99+' : unreadCount}
-                </span>
-                <span className="notification-count-description" id="unread-notification-count">
-                  {unreadCount} thông báo chưa đọc
-                </span>
-              </>
-            )}
-          </NavLink>
-          <AccountMenu name={name} role={role} account={account} />
-        </div>
-      </header>
-      <main className="shell-main" id="main" tabIndex={-1}>
-        {children}
-      </main>
-    </>
-  );
-}
-
 export function Heading({
   title,
   description,
+  hint,
   aside,
 }: {
   title: string;
   description?: string | undefined;
+  hint?: string | undefined;
   aside?: ReactNode;
 }) {
   return (
-    <div className="page-heading">
-      <div>
-        <h1>{title}</h1>
-        {description && <p>{description}</p>}
+    <div className="page-heading mb-6 flex flex-wrap items-center justify-between gap-3">
+      <div className="min-w-0">
+        <div className="flex items-center gap-1.5">
+          <h1 className="text-2xl font-semibold tracking-tight text-foreground">{title}</h1>
+          {hint && (
+            <Suspense
+              fallback={
+                <span className="-my-1.5 inline-flex size-11 shrink-0" aria-hidden="true" />
+              }
+            >
+              <LazyInfoTip label={'Giải thích: ' + title}>{hint}</LazyInfoTip>
+            </Suspense>
+          )}
+        </div>
+        {description && <p className="mt-1 text-sm text-muted-foreground">{description}</p>}
       </div>
-      {aside}
+      {aside && <div className="flex flex-wrap items-center gap-2">{aside}</div>}
     </div>
   );
 }
 
 export function Empty({ children, action }: { children: ReactNode; action?: ReactNode }) {
   return (
-    <div className="empty">
-      <p>{children}</p>
+    <div className="empty flex flex-col items-start gap-3 rounded-xl border border-dashed border-border bg-muted/40 px-5 py-5 text-sm text-muted-foreground">
+      <div className="leading-relaxed">{children}</div>
       {action}
     </div>
   );
@@ -293,13 +217,18 @@ export function Empty({ children, action }: { children: ReactNode; action?: Reac
 
 export function Notice({ error, children }: { error?: boolean; children: ReactNode }) {
   return (
-    <p
-      className={'notice' + (error ? ' notice-error' : ' notice-success')}
+    <Alert
+      variant={error ? 'destructive' : 'success'}
       role={error ? 'alert' : 'status'}
+      className={cn('my-3', error ? 'notice-error' : 'notice-success')}
     >
-      {!error && <IconCheck size={19} aria-hidden="true" />}
-      {children}
-    </p>
+      {error ? (
+        <IconAlertCircle size={18} stroke={1.75} aria-hidden="true" />
+      ) : (
+        <IconCheck size={18} stroke={1.75} aria-hidden="true" />
+      )}
+      <div className="min-w-0 flex-1">{children}</div>
+    </Alert>
   );
 }
 
@@ -314,16 +243,18 @@ export function PageControls({
 }) {
   if (!previous && !next) return null;
   return (
-    <nav className="form-actions" aria-label={label}>
+    <nav className="mt-4 flex flex-wrap items-center justify-end gap-2" aria-label={label}>
       {previous && (
-        <button type="button" className="button secondary" onClick={previous}>
+        <Button type="button" variant="outline" size="sm" onClick={previous}>
+          <IconChevronLeft data-icon="inline-start" stroke={1.75} aria-hidden="true" />
           Trang trước
-        </button>
+        </Button>
       )}
       {next && (
-        <button type="button" className="button secondary" onClick={next}>
+        <Button type="button" variant="outline" size="sm" onClick={next}>
           Trang sau
-        </button>
+          <IconChevronRight data-icon="inline-end" stroke={1.75} aria-hidden="true" />
+        </Button>
       )}
     </nav>
   );
@@ -331,24 +262,27 @@ export function PageControls({
 
 export function LoadState({ message, retry }: { message?: string; retry?: () => void }) {
   return message ? (
-    <div className="load-state">
+    <div className="load-state my-3 flex flex-col items-start gap-3">
       <Notice error>{message}</Notice>
-      <button className="button secondary" onClick={retry}>
-        Thử lại
-      </button>
+      {retry && (
+        <Button type="button" variant="outline" onClick={retry}>
+          Thử lại
+        </Button>
+      )}
     </div>
   ) : (
-    <div className="load-state" role="status">
-      <span className="loading-dot" aria-hidden="true" />
-      Đang tải…
+    <div className="load-state my-4 flex flex-col gap-3" role="status">
+      <div className="flex items-center gap-2 text-sm text-muted-foreground">
+        <span className="size-2 rounded-full bg-primary" aria-hidden="true" />
+        <span>Đang tải…</span>
+      </div>
+      <div className="grid gap-2.5" aria-hidden="true">
+        <Skeleton className="h-14 w-full" />
+        <Skeleton className="h-14 w-3/4" />
+      </div>
     </div>
   );
 }
-
-const FieldMetaContext = createContext<{
-  describedBy?: string | undefined;
-  invalid?: boolean | undefined;
-}>({});
 
 export function PasswordInput({
   show: controlledShow,
@@ -364,7 +298,7 @@ export function PasswordInput({
   const meta = useContext(FieldMetaContext);
   const visible = controlledShow ?? internalShow;
   return (
-    <div className="input-with-icon">
+    <div className="input-with-icon relative">
       <input
         {...props}
         type={visible ? 'text' : 'password'}
@@ -373,7 +307,7 @@ export function PasswordInput({
       />
       <button
         type="button"
-        className="icon-button"
+        className="icon-button inline-flex size-11 items-center justify-center rounded-lg text-muted-foreground hover:text-foreground"
         disabled={props.disabled}
         onClick={() => {
           const next = !visible;
@@ -383,9 +317,9 @@ export function PasswordInput({
         aria-label={visible ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
       >
         {visible ? (
-          <IconEyeOff size={20} aria-hidden="true" />
+          <IconEyeOff size={19} stroke={1.75} aria-hidden="true" />
         ) : (
-          <IconEye size={20} aria-hidden="true" />
+          <IconEye size={19} stroke={1.75} aria-hidden="true" />
         )}
       </button>
     </div>
@@ -421,14 +355,24 @@ export function Field({
         })
       : children;
   return (
-    <div className="field">
-      <label htmlFor={id}>{label}</label>
+    <div className="field grid min-w-0 content-start gap-1.5">
+      <label htmlFor={id} className="text-sm font-medium text-foreground">
+        {label}
+      </label>
       <FieldMetaContext.Provider value={{ describedBy, invalid }}>
         {child}
       </FieldMetaContext.Provider>
-      {help && <small id={id + '-help'}>{help}</small>}
+      {help && (
+        <small id={id + '-help'} className="text-xs leading-relaxed text-muted-foreground">
+          {help}
+        </small>
+      )}
       {error && (
-        <small className="field-error" id={id + '-error'} role="alert">
+        <small
+          className="field-error text-xs font-medium leading-relaxed text-status-danger-fg"
+          id={id + '-error'}
+          role="alert"
+        >
           {error}
         </small>
       )}
@@ -437,7 +381,9 @@ export function Field({
 }
 
 export function keepFocusedControlVisible(target: HTMLElement) {
-  const header = document.querySelector('.shell-header')?.getBoundingClientRect();
+  const header = document
+    .querySelector('.shell-header-modern, .shell-header')
+    ?.getBoundingClientRect();
   const dock = document.querySelector('.nav-dock')?.getBoundingClientRect();
   const viewport = window.visualViewport;
   const top = Math.max(header?.bottom ?? 0, viewport?.offsetTop ?? 0) + 12;
@@ -505,9 +451,11 @@ export function Modal({
             { opacity: [0, 1] },
             {
               duration: parseFloat(
-                getComputedStyle(dialog).getPropertyValue('--fd-duration-panel'),
+                getComputedStyle(dialog).getPropertyValue('--fd-duration-panel') || '200',
               ),
-              easing: getComputedStyle(dialog).getPropertyValue('--fd-ease-out').trim(),
+              easing:
+                getComputedStyle(dialog).getPropertyValue('--fd-ease-out').trim() ||
+                'cubic-bezier(0.23, 1, 0.32, 1)',
             },
           )
         : undefined;
@@ -529,7 +477,7 @@ export function Modal({
   return (
     <dialog
       ref={ref}
-      className="modal"
+      className="modal m-auto max-h-[calc(100dvh-40px)] w-[min(calc(100%-24px),520px)] overflow-auto rounded-xl border border-border bg-card p-0 text-card-foreground shadow-xl backdrop:bg-foreground/45"
       aria-labelledby={titleId}
       onCancel={(event) => {
         event.preventDefault();
@@ -539,18 +487,21 @@ export function Modal({
         if (event.target === event.currentTarget && !busy) close();
       }}
     >
-      <div className="modal-inner">
-        <header>
-          <h2 id={titleId}>{title}</h2>
-          <button
+      <div className="modal-inner grid gap-4 p-5 sm:p-6">
+        <header className="flex items-center justify-between gap-3">
+          <h2 id={titleId} className="text-lg font-semibold tracking-tight text-foreground">
+            {title}
+          </h2>
+          <Button
             type="button"
-            className="icon-button"
+            variant="ghost"
+            size="icon"
             onClick={close}
             disabled={busy}
             aria-label="Đóng"
           >
-            <IconX size={22} />
-          </button>
+            <IconX className="size-5" stroke={1.75} aria-hidden="true" />
+          </Button>
         </header>
         {children}
       </div>
@@ -567,41 +518,62 @@ export function Balance({
   detailed?: DetailedCredits | undefined;
   action?: ReactNode;
 }) {
+  const available = detailed ? detailed.available : credits.available;
+  const reserved = detailed ? detailed.lesson_reserved : credits.reserved;
+  const consumed = detailed ? detailed.consumed : credits.consumed;
+
   return (
-    <section className="panel balance" aria-label="Số buổi học">
-      <div className="panel-kicker">
-        <IconWallet size={19} aria-hidden="true" /> Số buổi học
-      </div>
-      <dl>
-        <div className="balance-main">
-          <dt>{copy.available}</dt>
-          <dd>{detailed ? detailed.available : credits.available}</dd>
-        </div>
-        <div className="balance-pair">
-          <div>
-            <dt>{copy.reserved}</dt>
-            <dd>{detailed ? detailed.lesson_reserved : credits.reserved}</dd>
-          </div>
-          <div>
-            <dt>{copy.consumed}</dt>
-            <dd>{detailed ? detailed.consumed : credits.consumed}</dd>
-          </div>
-          {detailed && detailed.refund_held > 0 && (
-            <div>
-              <dt>Chờ hoàn tiền</dt>
-              <dd>{detailed.refund_held}</dd>
+    <Card className="balance justify-between" aria-label="Số buổi học">
+      <CardHeader className="pb-2">
+        <CardTitle className="flex items-center gap-2 text-sm font-semibold text-muted-foreground">
+          <IconWallet size={18} stroke={1.75} aria-hidden="true" />
+          <span>Số buổi học</span>
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="flex flex-1 flex-col justify-between gap-4">
+        <div className="grid gap-4">
+          <dl className="m-0">
+            <div className="balance-main flex flex-col-reverse gap-1">
+              <dt className="text-xs font-medium text-muted-foreground">{copy.available}</dt>
+              <dd className="text-4xl font-bold tracking-tight text-foreground tabular-nums">
+                {available}
+              </dd>
             </div>
-          )}
-          {detailed && detailed.refunded > 0 && (
+          </dl>
+          <dl className="balance-pair m-0 grid grid-cols-2 gap-3 border-t border-border pt-3">
             <div>
-              <dt>Đã hoàn tiền</dt>
-              <dd>{detailed.refunded}</dd>
+              <dt className="text-xs text-muted-foreground">{copy.reserved}</dt>
+              <dd className="mt-0.5 text-lg font-semibold text-foreground tabular-nums">
+                {reserved}
+              </dd>
             </div>
-          )}
+            <div className="border-l border-border pl-3">
+              <dt className="text-xs text-muted-foreground">{copy.consumed}</dt>
+              <dd className="mt-0.5 text-lg font-semibold text-foreground tabular-nums">
+                {consumed}
+              </dd>
+            </div>
+            {detailed && detailed.refund_held > 0 && (
+              <div className="border-t border-border pt-2">
+                <dt className="text-xs text-muted-foreground">Chờ hoàn tiền</dt>
+                <dd className="mt-0.5 text-lg font-semibold text-foreground tabular-nums">
+                  {detailed.refund_held}
+                </dd>
+              </div>
+            )}
+            {detailed && detailed.refunded > 0 && (
+              <div className="border-t border-l border-border pt-2 pl-3">
+                <dt className="text-xs text-muted-foreground">Đã hoàn tiền</dt>
+                <dd className="mt-0.5 text-lg font-semibold text-foreground tabular-nums">
+                  {detailed.refunded}
+                </dd>
+              </div>
+            )}
+          </dl>
         </div>
-      </dl>
-      {action}
-    </section>
+        {action && <div className="flex flex-wrap items-center gap-2 pt-1">{action}</div>}
+      </CardContent>
+    </Card>
   );
 }
 
@@ -611,6 +583,51 @@ export const lessonStatus: Record<Lesson['status'], string> = {
   no_show: 'Vắng mặt',
   cancelled: 'Đã hủy',
 };
+
+export function LessonStatusBadge({ status }: { status: Lesson['status'] }) {
+  if (status === 'scheduled') {
+    return (
+      <Badge
+        variant="info"
+        className="pill positive"
+        icon={<IconCalendarEvent size={13} stroke={2} aria-hidden="true" />}
+      >
+        {lessonStatus[status]}
+      </Badge>
+    );
+  }
+  if (status === 'completed') {
+    return (
+      <Badge
+        variant="success"
+        className="pill positive"
+        icon={<IconCircleCheck size={13} stroke={2} aria-hidden="true" />}
+      >
+        {lessonStatus[status]}
+      </Badge>
+    );
+  }
+  if (status === 'no_show') {
+    return (
+      <Badge
+        variant="warning"
+        className="pill pending"
+        icon={<IconUserOff size={13} stroke={2} aria-hidden="true" />}
+      >
+        {lessonStatus[status]}
+      </Badge>
+    );
+  }
+  return (
+    <Badge
+      variant="secondary"
+      className="pill"
+      icon={<IconBan size={13} stroke={2} aria-hidden="true" />}
+    >
+      {lessonStatus[status]}
+    </Badge>
+  );
+}
 
 export function LessonRow({
   lesson,
@@ -622,21 +639,25 @@ export function LessonRow({
   children?: ReactNode;
 }) {
   return (
-    <div className="list-row lesson-row">
-      <div className="date-tile">
-        <strong>{dateKey(lesson.starts_at).slice(8)}</strong>
-        <span>{shortDay(lesson.starts_at)}</span>
+    <div className="list-row lesson-row flex flex-wrap items-center gap-3 border-t border-border py-3.5 first:border-t-0">
+      <div className="date-tile flex size-12 shrink-0 flex-col items-center justify-center rounded-lg border border-border bg-muted text-foreground">
+        <strong className="text-sm font-bold leading-none tabular-nums">
+          {dateKey(lesson.starts_at).slice(8)}
+        </strong>
+        <span className="mt-0.5 text-[0.6875rem] font-medium text-muted-foreground">
+          {shortDay(lesson.starts_at)}
+        </span>
       </div>
-      <div className="row-copy">
-        <strong>{name}</strong>
-        <span>
+      <div className="row-copy min-w-0 flex-1">
+        <strong className="block truncate text-sm font-semibold text-foreground">{name}</strong>
+        <span className="block text-xs text-muted-foreground tabular-nums">
           {fullDay(lesson.starts_at)} · {timeRange(lesson.starts_at, lesson.ends_at)}
         </span>
       </div>
-      <span className={'pill ' + (lesson.status === 'scheduled' ? 'positive' : '')}>
-        {lessonStatus[lesson.status]}
-      </span>
-      {children}
+      <div className="flex flex-wrap items-center gap-2">
+        <LessonStatusBadge status={lesson.status} />
+        {children}
+      </div>
     </div>
   );
 }
@@ -653,26 +674,30 @@ export function WeekControls({
   nextDisabled?: boolean;
 }) {
   return (
-    <div className="week-controls">
-      <button
-        className="icon-button"
+    <div className="week-controls inline-flex items-center gap-1 rounded-lg border border-border bg-card p-0.5">
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon"
         onClick={() => change(shiftDay(start, -7))}
         aria-label="Tuần trước"
         disabled={previousDisabled}
       >
-        <IconChevronLeft size={20} />
-      </button>
-      <span>
+        <IconChevronLeft stroke={1.75} aria-hidden="true" />
+      </Button>
+      <span className="px-2 text-xs font-semibold text-foreground tabular-nums whitespace-nowrap">
         {shortDay(start)}–{shortDay(shiftDay(start, 6))}
       </span>
-      <button
-        className="icon-button"
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon"
         onClick={() => change(shiftDay(start, 7))}
         aria-label="Tuần sau"
         disabled={nextDisabled}
       >
-        <IconChevronRight size={20} />
-      </button>
+        <IconChevronRight stroke={1.75} aria-hidden="true" />
+      </Button>
     </div>
   );
 }
@@ -687,10 +712,13 @@ export function TextLink({
   children: ReactNode;
 }) {
   return (
-    <Link className="text-link" to={to}>
-      {direction === 'back' && <IconArrowLeft size={18} aria-hidden="true" />}
-      {children}
-      {direction === 'forward' && <IconArrowRight size={18} aria-hidden="true" />}
+    <Link
+      className="text-link inline-flex min-h-11 items-center gap-1.5 rounded-lg px-1 text-sm font-medium text-foreground underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+      to={to}
+    >
+      {direction === 'back' && <IconArrowLeft size={16} stroke={1.75} aria-hidden="true" />}
+      <span>{children}</span>
+      {direction === 'forward' && <IconArrowRight size={16} stroke={1.75} aria-hidden="true" />}
     </Link>
   );
 }

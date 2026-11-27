@@ -1,3 +1,5 @@
+import { mkdir } from 'node:fs/promises';
+import { resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
 
@@ -293,7 +295,7 @@ async function checkReviewRefreshAfterPageChange(page: Page, beginOnSecondPage: 
     await expect(deck.getByText(secondCard.prompt_front)).toBeVisible();
   }
   await deck.getByRole('button', { name: 'Lật xem đáp án' }).click();
-  await deck.getByRole('button', { name: 'Đã nhớ (Tăng hộp)' }).click();
+  await deck.getByRole('button', { name: /3 · Tốt/ }).click();
   await reviewStarted;
 
   if (beginOnSecondPage) {
@@ -1148,4 +1150,646 @@ test('speaking practice surfaces failure notice cleanly when polled grading fail
     ),
   ).toBeVisible();
   await expect(page.getByText(/Bạn có thể thử nộp lại/)).toHaveCount(0);
+});
+
+const fixtureKnowledgeGraph = {
+  enrollment_id: enrollment.id,
+  course_title: 'IELTS Intensive 6.5',
+  learner_label: 'Minh',
+  generated_at: time,
+  summary: {
+    total_nodes: 7,
+    counts_by_state: { mastered: 2, in_progress: 1, weak: 2, unassessed: 1 },
+    counts_by_skill: { listening: 1, speaking: 2, reading: 1, writing: 2 },
+    at_risk_fsrs_count: 1,
+    due_fsrs_count: 1,
+    top_strengths: ['Nghe: 7.5'],
+    top_weaknesses: ['Nói: Word stress', 'Viết: Grammar'],
+    rubric_version: 'ielts-academic-v1',
+    rubric_title: 'IELTS Academic v1',
+  },
+  nodes: [
+    {
+      id: 'center:' + enrollment.id,
+      label: 'IELTS Intensive 6.5 · Minh',
+      short_label: 'IELTS Intensive 6.5',
+      kind: 'center',
+      skill: null,
+      mastery_state: 'in_progress',
+      mastery_score: null,
+      hub: true,
+      x: 0,
+      y: 0,
+      z: 0,
+      r: 15,
+      category: null,
+      detail: {
+        subtitle: 'Trung tâm hồ sơ học tập 1-1',
+        original_text: null,
+        corrected_text: null,
+        explanation: null,
+        score_display: null,
+        fsrs_retrievability: null,
+        fsrs_stability_days: null,
+        fsrs_state: null,
+        fsrs_due: null,
+        lapses: null,
+        attainment: null,
+        error_count: 1,
+      },
+      action: null,
+    },
+    {
+      id: 'skill:listening',
+      label: 'Kỹ năng Nghe',
+      short_label: 'Nghe',
+      kind: 'skill',
+      skill: 'listening',
+      mastery_state: 'mastered',
+      mastery_score: 83.33,
+      hub: true,
+      x: -0.36,
+      y: -0.28,
+      z: 0.22,
+      r: 11,
+      category: 'listening',
+      detail: {
+        subtitle: 'Nền tảng vững vàng',
+        original_text: null,
+        corrected_text: null,
+        explanation: null,
+        score_display: 'Band 7.5/9',
+        fsrs_retrievability: null,
+        fsrs_stability_days: null,
+        fsrs_state: null,
+        fsrs_due: null,
+        lapses: null,
+        attainment: null,
+        error_count: 0,
+      },
+      action: null,
+    },
+    {
+      id: 'skill:speaking',
+      label: 'Kỹ năng Nói',
+      short_label: 'Nói',
+      kind: 'skill',
+      skill: 'speaking',
+      mastery_state: 'weak',
+      mastery_score: 55.56,
+      hub: true,
+      x: 0.36,
+      y: -0.28,
+      z: -0.2,
+      r: 11,
+      category: 'speaking',
+      detail: {
+        subtitle: 'Ưu tiên củng cố ngay',
+        original_text: null,
+        corrected_text: null,
+        explanation: null,
+        score_display: 'Band 5/9',
+        fsrs_retrievability: null,
+        fsrs_stability_days: null,
+        fsrs_state: null,
+        fsrs_due: null,
+        lapses: null,
+        attainment: null,
+        error_count: 1,
+      },
+      action: {
+        kind: 'conversation_speaking',
+        label: 'Luyện nói 1-1',
+        skill: 'speaking',
+        goal_id: null,
+        error_id: null,
+        takeaway_id: null,
+        topic_hint: 'Word stress',
+      },
+    },
+    {
+      id: 'skill:reading',
+      label: 'Kỹ năng Đọc',
+      short_label: 'Đọc',
+      kind: 'skill',
+      skill: 'reading',
+      mastery_state: 'mastered',
+      mastery_score: 77.78,
+      hub: true,
+      x: -0.36,
+      y: 0.28,
+      z: -0.22,
+      r: 11,
+      category: 'reading',
+      detail: {
+        subtitle: 'Nền tảng vững vàng',
+        original_text: null,
+        corrected_text: null,
+        explanation: null,
+        score_display: 'Band 7/9',
+        fsrs_retrievability: null,
+        fsrs_stability_days: null,
+        fsrs_state: null,
+        fsrs_due: null,
+        lapses: null,
+        attainment: null,
+        error_count: 0,
+      },
+      action: null,
+    },
+    {
+      id: 'skill:writing',
+      label: 'Kỹ năng Viết',
+      short_label: 'Viết',
+      kind: 'skill',
+      skill: 'writing',
+      mastery_state: 'in_progress',
+      mastery_score: 66.67,
+      hub: true,
+      x: 0.36,
+      y: 0.28,
+      z: 0.2,
+      r: 11,
+      category: 'writing',
+      detail: {
+        subtitle: 'Đang phát triển ổn định',
+        original_text: null,
+        corrected_text: null,
+        explanation: null,
+        score_display: 'Band 6/9',
+        fsrs_retrievability: null,
+        fsrs_stability_days: null,
+        fsrs_state: null,
+        fsrs_due: null,
+        lapses: null,
+        attainment: null,
+        error_count: 0,
+      },
+      action: null,
+    },
+    {
+      id: 'criterion:c1',
+      label: 'Pronunciation & Word Stress',
+      short_label: 'Word stress',
+      kind: 'criterion',
+      skill: 'speaking',
+      mastery_state: 'weak',
+      mastery_score: 50,
+      hub: false,
+      x: 0.62,
+      y: -0.45,
+      z: -0.32,
+      r: 6.5,
+      category: 'pronunciation',
+      detail: {
+        subtitle: 'Tiêu chí Nói · pronunciation',
+        original_text: null,
+        corrected_text: null,
+        explanation: 'Nhấn trọng âm chưa ổn định ở từ đa âm tiết.',
+        score_display: 'Band 4.5/9',
+        fsrs_retrievability: null,
+        fsrs_stability_days: null,
+        fsrs_state: null,
+        fsrs_due: null,
+        lapses: null,
+        attainment: null,
+        error_count: null,
+      },
+      action: {
+        kind: 'conversation_speaking',
+        label: 'Luyện nói 1-1',
+        skill: 'speaking',
+        goal_id: null,
+        error_id: null,
+        takeaway_id: null,
+        topic_hint: 'Pronunciation & Word Stress',
+      },
+    },
+    {
+      id: 'card:k1',
+      label: 'The number of students has increased.',
+      short_label: 'Subject-verb',
+      kind: 'fsrs_card',
+      skill: 'writing',
+      mastery_state: 'unassessed',
+      mastery_score: 40,
+      hub: false,
+      x: 0.6,
+      y: 0.45,
+      z: 0.3,
+      r: 4.4,
+      category: 'grammar',
+      detail: {
+        subtitle: 'Thẻ FSRS-6 · Ngữ pháp',
+        original_text: 'The number of students have increased.',
+        corrected_text: 'The number of students has increased.',
+        explanation: 'The number of đi với động từ chia số ít.',
+        score_display: 'Độ bền nhớ R=72%',
+        fsrs_retrievability: 0.72,
+        fsrs_stability_days: 2.5,
+        fsrs_state: 'learning',
+        fsrs_due: true,
+        lapses: 1,
+        attainment: null,
+        error_count: null,
+      },
+      action: {
+        kind: 'review_fsrs',
+        label: 'Ôn thẻ FSRS ngay',
+        skill: 'writing',
+        goal_id: null,
+        error_id: null,
+        takeaway_id: null,
+        topic_hint: 'Subject-verb',
+      },
+    },
+  ],
+  edges: [
+    {
+      source: 'center:' + enrollment.id,
+      target: 'skill:listening',
+      weight: 3,
+      relation: 'hierarchy',
+    },
+    {
+      source: 'center:' + enrollment.id,
+      target: 'skill:speaking',
+      weight: 3,
+      relation: 'hierarchy',
+    },
+    {
+      source: 'center:' + enrollment.id,
+      target: 'skill:reading',
+      weight: 3,
+      relation: 'hierarchy',
+    },
+    {
+      source: 'center:' + enrollment.id,
+      target: 'skill:writing',
+      weight: 3,
+      relation: 'hierarchy',
+    },
+    { source: 'skill:speaking', target: 'criterion:c1', weight: 3, relation: 'hierarchy' },
+    { source: 'skill:writing', target: 'card:k1', weight: 1, relation: 'evidence' },
+  ],
+};
+
+test('student views 2D/3D Knowledge Graph, filters skills, inspects weak node, and 1-click launches 1-on-1 AI chat', async ({
+  page,
+}) => {
+  await mockApi(page, 'student', (route, _url, path) => {
+    if (path === '/notifications') return route.fulfill({ json: { ...empty, unread_count: 0 } });
+    if (path === '/enrollments/' + enrollment.id + '/assessments')
+      return route.fulfill({ json: empty });
+    if (path === '/users/' + account.id) return route.fulfill({ json: account });
+    if (path === '/enrollments/' + enrollment.id + '/learning-plans')
+      return route.fulfill({ json: empty });
+    if (path === '/enrollments/' + enrollment.id + '/reassessment-checkpoints')
+      return route.fulfill({ json: empty });
+    if (path === '/enrollments/' + enrollment.id + '/knowledge-graph')
+      return route.fulfill({ json: fixtureKnowledgeGraph });
+    if (path.endsWith('/ai-consent'))
+      return route.fulfill({ json: { allowed: true, can_update: true, version: 1 } });
+    if (path.endsWith('/recommendations')) {
+      return route.fulfill({
+        json: {
+          audio_mode: 'browser_only',
+          ai_enabled: true,
+          ai_consent_allowed: true,
+          ai_consent_version: 1,
+          practice_access: 'full',
+          execution_mode: 'fixture',
+          resolved_rubric: {
+            version: 'ielts-academic-v1',
+            title: 'IELTS Academic v1',
+            scale_min: 0,
+            scale_max: 9,
+            unit_label: 'band',
+          },
+          daily_limit: 10,
+          daily_used: 0,
+          due_review_count: 1,
+          recommendations: [],
+          weakest_skills: [],
+        },
+      });
+    }
+    if (path === '/ai-practice/conversations') return route.fulfill({ json: empty });
+    if (path === '/ai-practice/sessions') return route.fulfill({ json: empty });
+    if (path.endsWith('/review-cards')) {
+      return route.fulfill({
+        json: {
+          items: [],
+          next_cursor: null,
+          summary: {
+            due_count: 0,
+            active_count: 0,
+            mastered_count: 0,
+            box_counts: { box_1: 0, box_2: 0, box_3: 0, box_4: 0, box_5: 0 },
+          },
+        },
+      });
+    }
+  });
+
+  const folder = resolve(import.meta.dirname, '../../../.data/shadcn-visual');
+  await mkdir(folder, { recursive: true });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/student/nang-luc?ho-so=' + enrollment.id);
+  const graph = page.getByTestId('learner-knowledge-graph');
+  await expect(graph).toBeVisible();
+  await expect(graph.getByText('2 vững · 1 đang học · 2 cần ôn')).toBeVisible();
+  await page.screenshot({ path: resolve(folder, 'knowledge-graph-2d-1440.png'), fullPage: true });
+
+  // Switch to 3D orbit view cleanly
+  await graph.getByRole('radio', { name: 'Quỹ đạo 3D' }).click();
+  await expect(graph.getByRole('radio', { name: 'Quỹ đạo 3D' })).toHaveAttribute(
+    'aria-checked',
+    'true',
+  );
+  await page.waitForTimeout(950);
+  await page.screenshot({ path: resolve(folder, 'knowledge-graph-3d-1440.png'), fullPage: true });
+
+  // Filter search highlights weak node and clicking it opens Inspector with 1-click CTA
+  await graph.getByPlaceholder('Tìm chủ điểm…').fill('Word Stress');
+  await graph.locator('[data-node-id="criterion:c1"]').click();
+
+  const inspector = page.getByTestId('knowledge-graph-inspector');
+  await expect(inspector).toBeVisible();
+  await expect(inspector.getByText('Pronunciation & Word Stress')).toBeVisible();
+  await page.screenshot({
+    path: resolve(folder, 'knowledge-graph-inspector-1440.png'),
+    fullPage: true,
+  });
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  const mobileNode = graph.locator('[data-node-id="criterion:c1"]');
+  await mobileNode.evaluate((el) => el.scrollIntoView({ block: 'center', inline: 'center' }));
+  await mobileNode.click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.screenshot({ path: resolve(folder, 'knowledge-graph-390.png'), fullPage: true });
+  await page.keyboard.press('Escape');
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await graph.locator('[data-node-id="criterion:c1"]').click();
+  await expect(inspector).toBeVisible();
+  await inspector.getByRole('link', { name: /Luyện nói 1-1/ }).click();
+  await expect(page).toHaveURL(/\/student\/tu-luyen.*che-do=tro-chuyen/);
+  await expect(page.getByTestId('practice-conversation-workspace')).toBeVisible();
+});
+
+test('teacher inspects learner Knowledge Graph inside TeachingContext in read-only mode', async ({
+  page,
+}) => {
+  await mockApi(page, 'teacher', (route, _url, path) => {
+    if (path === '/notifications') return route.fulfill({ json: { ...empty, unread_count: 0 } });
+    if (path === '/assignments/' + assignment.id)
+      return route.fulfill({ json: { ...assignment, submission_state: 'not_submitted' } });
+    if (path.endsWith('/submission-attempts')) return route.fulfill({ json: empty });
+    if (path.endsWith('/learning-goals'))
+      return route.fulfill({
+        json: { items: [], available_items: [], can_edit: false, source: null },
+      });
+    if (path === '/enrollments/' + enrollment.id + '/learning-plans')
+      return route.fulfill({ json: empty });
+    if (path === '/enrollments/' + enrollment.id + '/teaching-context') {
+      return route.fulfill({
+        json: {
+          enrollment_id: enrollment.id,
+          student_name: 'Minh',
+          target_description: 'Đạt IELTS 6.5 Speaking',
+          mentor_id: enrollment.mentor_id,
+          mentor_name: 'Cô Lan',
+          current_plan: null,
+          latest_assessment: null,
+          recent_lessons: [],
+          recent_practice_summary: {
+            total_sessions: 0,
+            completed_sessions: 0,
+            due_review_count: 0,
+            mastered_review_count: 0,
+            skill_breakdown: [],
+            recurring_error_categories: [],
+            recent_sessions: [],
+          },
+        },
+      });
+    }
+    if (path === '/enrollments/' + enrollment.id + '/knowledge-graph') {
+      return route.fulfill({ json: fixtureKnowledgeGraph });
+    }
+  });
+
+  await page.goto('/teacher/hoc-vien/bai-tap/' + assignment.id);
+  const summary = page.getByText('Bản đồ tri thức học viên');
+  await expect(summary).toBeVisible();
+  await summary.click();
+
+  const graph = page.getByTestId('learner-knowledge-graph');
+  await expect(graph).toBeVisible();
+  await graph.locator('[data-node-id="criterion:c1"]').click();
+  const inspector = page.getByTestId('knowledge-graph-inspector');
+  await expect(inspector.getByText('Pronunciation & Word Stress')).toBeVisible();
+  await expect(inspector.getByRole('link', { name: /Luyện nói 1-1/ })).toHaveCount(0);
+});
+
+test('student runs a 1-on-1 AI conversation, views micro-correction, and saves FSRS cards on debrief', async ({
+  page,
+}) => {
+  const convId = id(310);
+  const turn1 = {
+    id: id(311),
+    conversation_id: convId,
+    turn_number: 1,
+    speaker: 'assistant',
+    content_text: 'Hey! How has your week been going so far?',
+    input_modality: null,
+    micro_correction: null,
+    vietnamese_hint: 'Gia sư hỏi tuần này của bạn thế nào.',
+    suggested_replies: ['I am agree this week was busy, and I practiced daily.'],
+    created_at: time,
+  };
+  const turn2 = {
+    id: id(312),
+    conversation_id: convId,
+    turn_number: 2,
+    speaker: 'student',
+    content_text: 'I am agree this week was busy, and I practiced daily.',
+    input_modality: 'typed',
+    micro_correction: {
+      has_error: true,
+      category: 'grammar',
+      natural_version: 'I agree this week was busy, and I practiced daily.',
+      short_tip_vi: '"Agree" là động từ thường nên nói trực tiếp "I agree".',
+    },
+    vietnamese_hint: null,
+    suggested_replies: [],
+    created_at: time,
+  };
+  const turn3 = {
+    id: id(313),
+    conversation_id: convId,
+    turn_number: 3,
+    speaker: 'assistant',
+    content_text: 'Nice dedication! What topic did you enjoy practicing the most?',
+    input_modality: null,
+    micro_correction: null,
+    vietnamese_hint: 'Gia sư khen và hỏi bạn thích luyện chủ đề nào nhất.',
+    suggested_replies: ['I enjoyed discussing daily habits cleanly.'],
+    created_at: time,
+  };
+
+  let state: 'none' | 'open' | 'replied' | 'done' = 'none';
+  const buildConv = () => ({
+    id: convId,
+    enrollment_id: enrollment.id,
+    student_id: account.id,
+    scenario_kind: 'weakness_focus',
+    topic_title: 'Luyện nói 1-1 · Word Stress',
+    persona_name: 'Alex · Gia sư AI 1-1',
+    difficulty_band: 'core',
+    target_phrases: ['on the whole', 'from my perspective'],
+    status: state === 'done' ? 'completed' : 'active',
+    turn_count: state === 'open' ? 1 : 3,
+    student_turn_count: state === 'open' ? 0 : 1,
+    max_student_turns: 12,
+    summary_payload:
+      state === 'done'
+        ? {
+            estimated_score: 6.5,
+            scale_max: 9,
+            unit_label: 'band',
+            cefr_level: 'B2',
+            overall_comment_vi: 'Bạn phản xạ tự nhiên và rõ ý.',
+            strengths: ['Giữ mạch hội thoại tốt.'],
+            errors: [
+              {
+                category: 'grammar',
+                learner_expression: 'I am agree this week was busy',
+                corrected_expression: 'I agree this week was busy',
+                explanation: '"Agree" dùng trực tiếp không kèm "am".',
+              },
+            ],
+            takeaways: ['on the whole'],
+            next_focus_vi: 'Ôn lại thẻ FSRS vừa lưu.',
+            created_review_cards_count: 1,
+          }
+        : null,
+    provider_name: 'deterministic_fixture',
+    model_name: 'fluentduo-fixture-v1',
+    version: state === 'done' ? 3 : state === 'replied' ? 2 : 1,
+    created_at: time,
+    completed_at: state === 'done' ? time : null,
+    turns: state === 'open' ? [turn1] : [turn1, turn2, turn3],
+  });
+
+  await mockApi(page, 'student', (route, _url, path) => {
+    if (path === '/notifications') return route.fulfill({ json: { ...empty, unread_count: 0 } });
+    if (path.endsWith('/ai-consent'))
+      return route.fulfill({ json: { allowed: true, can_update: true, version: 1 } });
+    if (path.endsWith('/recommendations')) {
+      return route.fulfill({
+        json: {
+          audio_mode: 'browser_only',
+          ai_enabled: true,
+          ai_consent_allowed: true,
+          ai_consent_version: 1,
+          practice_access: 'full',
+          execution_mode: 'fixture',
+          resolved_rubric: {
+            version: 'ielts-academic-v1',
+            title: 'IELTS Academic v1',
+            scale_min: 0,
+            scale_max: 9,
+            unit_label: 'band',
+          },
+          daily_limit: 10,
+          daily_used: 0,
+          due_review_count: 0,
+          recommendations: [],
+          weakest_skills: [],
+        },
+      });
+    }
+    if (path === '/ai-practice/sessions') return route.fulfill({ json: empty });
+    if (path.endsWith('/review-cards')) {
+      return route.fulfill({
+        json: {
+          items: [],
+          next_cursor: null,
+          summary: {
+            due_count: 0,
+            active_count: 0,
+            mastered_count: 0,
+            box_counts: { box_1: 0, box_2: 0, box_3: 0, box_4: 0, box_5: 0 },
+          },
+        },
+      });
+    }
+    if (path === '/ai-practice/conversations' && route.request().method() === 'GET') {
+      return route.fulfill({ json: { ...empty, items: state === 'none' ? [] : [buildConv()] } });
+    }
+    if (path === '/ai-practice/conversations' && route.request().method() === 'POST') {
+      state = 'open';
+      return route.fulfill({ status: 201, json: buildConv() });
+    }
+    if (path === '/ai-practice/conversations/' + convId + '/turns') {
+      state = 'replied';
+      return route.fulfill({ status: 201, json: buildConv() });
+    }
+    if (path === '/ai-practice/conversations/' + convId + '/finish') {
+      state = 'done';
+      return route.fulfill({ status: 200, json: buildConv() });
+    }
+  });
+
+  const folder = resolve(import.meta.dirname, '../../../.data/shadcn-visual');
+  await mkdir(folder, { recursive: true });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/student/tu-luyen?ho-so=' + enrollment.id);
+  await page.getByRole('tab', { name: 'Nói 1-1 với AI' }).click();
+  await expect(page.getByTestId('practice-conversation-workspace')).toBeVisible();
+  await page.screenshot({
+    path: resolve(folder, 'ai-conversation-setup-1440.png'),
+    fullPage: true,
+  });
+
+  await page.getByRole('button', { name: 'Bắt đầu' }).click();
+  await expect(page.getByTestId('active-conversation-stage')).toBeVisible();
+  await expect(page.getByText('Hey! How has your week been going so far?')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Gõ' }).click();
+  await page
+    .getByLabel('Nhập câu trả lời tiếng Anh')
+    .fill('I am agree this week was busy, and I practiced daily.');
+  await page.getByRole('button', { name: 'Gửi' }).click();
+
+  await expect(
+    page.getByText('Nice dedication! What topic did you enjoy practicing the most?'),
+  ).toBeVisible();
+  const microBtn = page.getByRole('button', { name: /Sửa tự nhiên hơn/ });
+  await expect(microBtn).toBeVisible();
+  await microBtn.click();
+  await expect(page.getByText('I agree this week was busy, and I practiced daily.')).toBeVisible();
+  await page.screenshot({
+    path: resolve(folder, 'ai-conversation-active-1440.png'),
+    fullPage: true,
+  });
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.screenshot({
+    path: resolve(folder, 'ai-conversation-active-390.png'),
+    fullPage: true,
+  });
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.getByRole('button', { name: 'Tổng kết' }).click();
+  const debrief = page.getByTestId('conversation-debrief-card');
+  await expect(debrief).toBeVisible();
+  await expect(debrief.getByText('+1 thẻ FSRS')).toBeVisible();
+  await expect(debrief.getByRole('link', { name: /Bản đồ tri thức/ })).toBeVisible();
+  await page.screenshot({
+    path: resolve(folder, 'ai-conversation-debrief-1440.png'),
+    fullPage: true,
+  });
 });

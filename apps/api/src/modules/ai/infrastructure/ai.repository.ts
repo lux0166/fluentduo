@@ -718,6 +718,12 @@ export class AiRepository {
        SELECT COUNT(*)::int AS count FROM failed_attempts`,
       [enrollmentId, errorCode, now],
     );
+    await sql.query(
+      `UPDATE ai_practice_conversations
+       SET status='abandoned',completed_at=$2,version=version+1
+       WHERE enrollment_id=$1 AND status='active'`,
+      [enrollmentId, now],
+    );
     return {
       failedSessions: sessionsRes.rowCount ?? 0,
       failedAttempts: attemptsRes.rows[0]?.count ?? 0,

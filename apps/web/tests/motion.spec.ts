@@ -246,9 +246,9 @@ test('shared dialogs obey forced motion while keyboard opening stays immediate',
   });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/admin/khoa-hoc');
-  await page.locator('.account summary').click();
+  await page.locator('.account-trigger').click();
   await page.getByLabel('Chuyển động giao diện').selectOption('on');
-  await page.locator('.account summary').click();
+  await page.locator('.account-trigger').click();
   const trigger = page.getByRole('button', { name: 'Thêm khóa học', exact: true });
   const modal = page.getByRole('dialog', { name: 'Thêm khóa học', exact: true });
   const modalRecords = () =>
@@ -264,9 +264,9 @@ test('shared dialogs obey forced motion while keyboard opening stays immediate',
   await expect(modal).toBeVisible();
   expect(await modalRecords()).toBe(1);
   await page.keyboard.press('Escape');
-  await page.locator('.account summary').click();
+  await page.locator('.account-trigger').click();
   await page.getByLabel('Chuyển động giao diện').selectOption('off');
-  await page.locator('.account summary').click();
+  await page.locator('.account-trigger').click();
   await trigger.click();
   await expect(modal).toBeVisible();
   expect(await modalRecords()).toBe(1);

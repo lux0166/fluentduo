@@ -17,7 +17,7 @@ import { Pagination } from '../../../shared/database/pagination';
 import { AppError, checkVersion, required } from '../../../shared/errors/app-error';
 import { Idempotency } from '../../../shared/idempotency/idempotency';
 import { appendAudit } from '../../audit/audit.public';
-import type { RubricCriterion, RubricMetadata } from '../../learning/learning.public';
+import type { RubricCriterion, RubricMetadata, Skill } from '../../learning/learning.public';
 import { summarizeStages } from '../../learning/domain/stage-progress';
 import { deliverNotification } from '../../notifications/notifications.public';
 import { lessonFor } from '../../scheduling/scheduling.public';
@@ -61,7 +61,6 @@ import {
 import {
   buildObjectiveAttemptErrorsForReviewCards,
   buildRecommendationsList,
-  computeLeitnerReviewTransition,
   computePracticeContextHash,
   computeWeakestSkills,
   maskPromptPayloadForLearner,
@@ -73,6 +72,11 @@ import {
   scoreReadingAttempt,
   validateAudioAttemptPayload,
 } from '../domain/practice-policy';
+import {
+  computeFsrsIntervalPreviews,
+  computeFsrsRetrievability,
+  computeFsrsReviewTransition,
+} from '../domain/fsrs-policy';
 import type { PracticeGenerationContext } from '../domain/practice-policy';
 import { AiProviderException, AiProviderRegistry } from '../infrastructure/ai-provider';
 import { AiPracticeRepository } from '../infrastructure/ai-practice.repository';
@@ -83,6 +87,7 @@ import type {
   TeacherVocabCardRow,
 } from '../infrastructure/ai-practice.repository';
 import { AiPracticeWorkerService } from './ai-practice-worker.service';
+import { KnowledgeGraphService } from './knowledge-graph.service';
 
 const VN_DATE_FORMAT = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'Asia/Ho_Chi_Minh',
@@ -118,7 +123,8 @@ function mapAttemptRow(row: PracticeAttemptRow): PracticeAttemptView {
   };
 }
 
-function mapReviewCardRow(row: ReviewCardRow, nowMs: number): ReviewCardView {
+function mapReviewCardRow(row: ReviewCardRow, nowOrMs: Date | number): ReviewCardView {
+  const now = nowOrMs instanceof Date ? nowOrMs : new Date(nowOrMs);
   return {
     id: row.id,
     enrollment_id: row.enrollment_id,
@@ -137,7 +143,12 @@ function mapReviewCardRow(row: ReviewCardRow, nowMs: number): ReviewCardView {
     repetitions: row.repetitions,
     lapses: row.lapses,
     status: row.status,
-    is_due: row.status === 'active' && Date.parse(row.due_at) <= nowMs,
+    is_due: row.status === 'active' && Date.parse(row.due_at) <= now.getTime(),
+    fsrs_state: row.fsrs_state,
+    fsrs_stability: row.fsrs_stability,
+    fsrs_difficulty: row.fsrs_difficulty,
+    fsrs_retrievability: computeFsrsRetrievability(row, now),
+    interval_previews: computeFsrsIntervalPreviews(row, now),
     version: row.version,
     created_at: row.created_at,
     updated_at: row.updated_at,
@@ -206,6 +217,9 @@ export class AiPracticeService {
     @Optional()
     @Inject(ThrottleStore)
     throttleStore: ThrottleStore = new MemoryThrottleStore(),
+    @Optional()
+    @Inject(KnowledgeGraphService)
+    private readonly knowledgeGraph?: KnowledgeGraphService,
   ) {
     this.ttsThrottle = new Throttle(throttleStore, TTS_USER_LIMIT_PER_HOUR, TTS_WINDOW_MS);
   }
@@ -308,6 +322,25 @@ export class AiPracticeService {
     });
     const resolvedRubric = required(await this.repo.findRubricMetadata(sql, rubricVersion));
 
+    const graphSnapshot =
+      practiceAccess === 'full'
+        ? await this.knowledgeGraph?.loadAiSnapshot(sql, enrollment.id, now)
+        : null;
+    const atRiskFsrsCountBySkill: Partial<Record<Skill, number>> = {};
+    const weakCriteriaBySkill: Partial<Record<Skill, string[]>> = {};
+    if (graphSnapshot) {
+      for (const item of graphSnapshot.skill_summary) {
+        if (item.at_risk_cards > 0) {
+          atRiskFsrsCountBySkill[item.skill] = item.at_risk_cards;
+        }
+      }
+      for (const wc of graphSnapshot.weak_criteria) {
+        const existing = weakCriteriaBySkill[wc.skill] ?? [];
+        existing.push(wc.title);
+        weakCriteriaBySkill[wc.skill] = existing;
+      }
+    }
+
     const weakestSkills = computeWeakestSkills({
       enrollmentStatus: enrollment.status,
       onboardingStatus: enrollment.onboarding_status,
@@ -315,6 +348,8 @@ export class AiPracticeService {
       incompletePlanSkills: planSummary?.incomplete_items ?? [],
       lessonErrorCountBySkill: errorSignals.errorCountBySkill,
       recentPracticeScores,
+      atRiskFsrsCountBySkill,
+      weakCriteriaBySkill,
     });
 
     const dueReviewCount = await this.repo.countDueReviewCards(
@@ -368,11 +403,12 @@ export class AiPracticeService {
 
       const now = this.clock.now();
       const ctx = await this.computeRecommendationContext(tx, actor, enrollment, now);
-      const dailyUsed = await this.repo.countStudentSessionsSince(
-        tx,
-        actor.id,
-        startOfVnDayIso(now),
-      );
+      const dayStart = startOfVnDayIso(now);
+      const [sessionUsed, convUsed] = await Promise.all([
+        this.repo.countStudentSessionsSince(tx, actor.id, dayStart),
+        this.repo.countStudentConversationsSince(tx, actor.id, dayStart),
+      ]);
+      const dailyUsed = sessionUsed + convUsed;
 
       return {
         enrollment_id: enrollment.id,
@@ -682,12 +718,12 @@ export class AiPracticeService {
 
         await this.repo.lockStudentQuotaScope(tx, actor.id);
         const now = this.clock.now();
-        const usedToday = await this.repo.countStudentSessionsSince(
-          tx,
-          actor.id,
-          startOfVnDayIso(now),
-        );
-        if (usedToday >= this.config.env.AI_LEARNER_DAILY_LIMIT) {
+        const dayStart = startOfVnDayIso(now);
+        const [sessionUsed, convUsed] = await Promise.all([
+          this.repo.countStudentSessionsSince(tx, actor.id, dayStart),
+          this.repo.countStudentConversationsSince(tx, actor.id, dayStart),
+        ]);
+        if (sessionUsed + convUsed >= this.config.env.AI_LEARNER_DAILY_LIMIT) {
           throw new AppError(429, 'RATE_LIMITED');
         }
 
@@ -697,6 +733,24 @@ export class AiPracticeService {
         const sanitizedTopicHint = input.topic_hint
           ? scrubSensitiveText(input.topic_hint).trim().slice(0, 200)
           : null;
+
+        const graphSnapshot =
+          input.mode !== 'diagnostic_warmup'
+            ? await this.knowledgeGraph?.loadAiSnapshot(tx, enrollment.id, now)
+            : null;
+        const knowledgeFocusNotes = graphSnapshot
+          ? [
+              ...graphSnapshot.weak_criteria
+                .filter((wc) => wc.skill === input.skill)
+                .map((wc) => `Tiêu chí yếu: ${wc.title}`),
+              ...graphSnapshot.at_risk_fsrs_topics
+                .filter((tp) => tp.skill === input.skill)
+                .map((tp) => `Điểm FSRS cần ôn: ${tp.label}`),
+              ...graphSnapshot.recurring_errors
+                .filter((err) => err.skill === input.skill)
+                .map((err) => `Lỗi lặp lại (${err.category}): ${err.pattern}`),
+            ].slice(0, 4)
+          : [];
 
         const context: PracticeGenerationContext = {
           schema_version: 1,
@@ -759,6 +813,7 @@ export class AiPracticeService {
                   phrase: scrubSensitiveText(takeaway.phrase).slice(0, 500),
                   usage_note: scrubSensitiveText(takeaway.usage_note).slice(0, 500),
                 },
+          ...(knowledgeFocusNotes.length > 0 ? { knowledge_focus_notes: knowledgeFocusNotes } : {}),
         };
 
         const contextHash = computePracticeContextHash(context);
@@ -1484,7 +1539,7 @@ export class AiPracticeService {
 
       const now = this.clock.now();
       const nowIso = now.toISOString();
-      const nowMs = now.getTime();
+      const sort = query.sort ?? (query.due_only ? 'due_asc' : 'recent');
 
       if (enrollment.status === 'active') {
         await this.repo.syncEnrollmentReviewCards(tx, enrollment.id, actor.id, now);
@@ -1500,6 +1555,7 @@ export class AiPracticeService {
         query.learning_plan_item_id ?? null,
         query.q ?? null,
         Boolean(query.due_only),
+        sort,
       ]);
       const after = this.pagination.read(query.cursor, scope);
       const rows = await this.repo.listReviewCards(
@@ -1514,11 +1570,20 @@ export class AiPracticeService {
           q: query.q,
           due_only: query.due_only,
           as_of_iso: nowIso,
+          sort,
         },
         query.limit + 1,
         after,
       );
-      const page = this.pagination.page(rows, query.limit, scope);
+      const cursorPaged = this.pagination.page(
+        rows.map((row) => ({
+          id: row.id,
+          created_at: sort === 'due_asc' ? row.due_at : row.created_at,
+          row,
+        })),
+        query.limit,
+        scope,
+      );
       const summary = await this.repo.getReviewCardSummary(
         tx,
         query.enrollment_id,
@@ -1527,8 +1592,8 @@ export class AiPracticeService {
       );
 
       return {
-        items: page.items.map((row) => mapReviewCardRow(row, nowMs)),
-        next_cursor: page.next_cursor,
+        items: cursorPaged.items.map((entry) => mapReviewCardRow(entry.row, now)),
+        next_cursor: cursorPaged.next_cursor,
         summary,
       };
     });
@@ -1803,7 +1868,7 @@ export class AiPracticeService {
 
         const now = this.clock.now();
         const recallMode = input.recall_mode ?? 'flip';
-        const transition = computeLeitnerReviewTransition(card, input.rating, now);
+        const transition = computeFsrsReviewTransition(card, input.rating, now);
         const updated = await this.repo.updateReviewCardAfterReview(tx, card.id, {
           leitner_box: transition.next_box,
           due_at: transition.due_at,
@@ -1811,6 +1876,12 @@ export class AiPracticeService {
           repetitions: transition.repetitions,
           lapses: transition.lapses,
           status: transition.status,
+          fsrs_state: transition.fsrs_state,
+          fsrs_stability: transition.fsrs_stability,
+          fsrs_difficulty: transition.fsrs_difficulty,
+          fsrs_elapsed_days: transition.fsrs_elapsed_days,
+          fsrs_scheduled_days: transition.fsrs_scheduled_days,
+          fsrs_step: transition.fsrs_step,
         });
 
         await this.repo.insertReviewLog(tx, {
@@ -1823,6 +1894,14 @@ export class AiPracticeService {
           previous_box: transition.previous_box,
           next_box: transition.next_box,
           interval_days: transition.interval_days,
+          state_before: transition.log.state_before,
+          state_after: transition.log.state_after,
+          stability_before: transition.log.stability_before,
+          stability_after: transition.log.stability_after,
+          difficulty_before: transition.log.difficulty_before,
+          difficulty_after: transition.log.difficulty_after,
+          elapsed_days: transition.log.elapsed_days,
+          scheduled_days: transition.log.scheduled_days,
           reviewed_at: now,
         });
 
@@ -1836,6 +1915,7 @@ export class AiPracticeService {
             focus_skill: card.skill,
             status: transition.status,
             leitner_box: transition.next_box,
+            fsrs_state: transition.fsrs_state,
             rating: input.rating,
             recall_mode: recallMode,
           },
@@ -1851,10 +1931,14 @@ export class AiPracticeService {
         return {
           status: 200,
           body: {
-            card: mapReviewCardRow(updated, now.getTime()),
+            card: mapReviewCardRow(updated, now),
             previous_box: transition.previous_box,
             next_box: transition.next_box,
             interval_days: transition.interval_days,
+            interval_minutes: transition.interval_minutes,
+            fsrs_state: transition.fsrs_state,
+            fsrs_stability: transition.fsrs_stability,
+            fsrs_difficulty: transition.fsrs_difficulty,
             summary,
           },
         };

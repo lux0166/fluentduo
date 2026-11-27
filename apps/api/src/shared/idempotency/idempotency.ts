@@ -62,6 +62,51 @@ export class Idempotency implements OnModuleInit, OnModuleDestroy {
     );
     return result.rowCount ?? 0;
   }
+  async hasActiveRecord(actor: Actor, scope: string, key: unknown): Promise<boolean> {
+    const validKey = z.uuid().safeParse(key);
+    if (!validKey.success) throw new AppError(422, 'IDEMPOTENCY_KEY_REQUIRED');
+    const result = await this.db.query(
+      `SELECT 1
+       FROM idempotency_records
+       WHERE actor_id=$1 AND request_scope=$2 AND key=$3 AND expires_at > CURRENT_TIMESTAMP`,
+      [actor.id, scope, validKey.data],
+    );
+    return result.rowCount === 1;
+  }
+
+  async lookupReplay(
+    actor: Actor,
+    scope: string,
+    key: unknown,
+    body: unknown,
+    authorizeReplay: (tx: Transaction) => Promise<void> | void,
+  ): Promise<ApiResult | null> {
+    const validKey = z.uuid().safeParse(key);
+    if (!validKey.success) throw new AppError(422, 'IDEMPOTENCY_KEY_REQUIRED');
+    const hash = createHash('sha256').update(canonicalJson(body)).digest('hex');
+    return this.db.transaction(async (tx) => {
+      await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+      const row = (
+        await tx.query<{
+          request_hash: string;
+          response_status: number | null;
+          response_body: unknown;
+          expired: boolean;
+        }>(
+          `SELECT request_hash,response_status,response_body,expires_at <= CURRENT_TIMESTAMP AS expired
+           FROM idempotency_records
+           WHERE actor_id=$1 AND request_scope=$2 AND key=$3`,
+          [actor.id, scope, validKey.data],
+        )
+      ).rows[0];
+      if (!row || row.expired) return null;
+      await authorizeReplay(tx);
+      if (row.request_hash !== hash) throw new AppError(409, 'IDEMPOTENCY_MISMATCH');
+      if (!row.response_status) throw new AppError(409, 'REQUEST_IN_PROGRESS');
+      return { status: row.response_status, body: row.response_body };
+    });
+  }
+
   async execute(
     actor: Actor,
     scope: string,

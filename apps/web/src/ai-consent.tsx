@@ -1,9 +1,15 @@
 import { useState } from 'react';
-import { request, useAction, useLoad } from './api';
+import { IconBan, IconMessageChatbot } from '@tabler/icons-react';
+import { collectPages, request, useAction, useLoad } from './api';
 import type { Enrollment, Input, Output } from './api';
 import { errorCode, errorMessage } from './copy';
 import { calendarDate, timeLabel } from './dates';
-import { LoadState, Modal, Notice } from './ui';
+import { Empty, LoadState, Modal, Notice } from './ui';
+import { cn } from '@/lib/utils';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { InfoTip } from '@/components/ui/info-tip';
 
 type Consent = Output<'/api/v1/enrollments/{id}/ai-consent'>;
 
@@ -27,45 +33,64 @@ export function AdminAiConsent({ enrollment }: { enrollment: Enrollment }) {
   const actionTitle = nextAllowed ? 'Bật đồng thuận AI' : 'Tắt đồng thuận AI';
 
   return (
-    <section className="panel section-gap" aria-labelledby="admin-ai-consent">
-      <div className="panel-heading">
-        <div>
-          <h2 id="admin-ai-consent">Quyền đồng thuận AI</h2>
-          <p>Áp dụng cho tự luyện và gợi ý AI trên hồ sơ học này.</p>
-        </div>
-        {data && (
-          <span className={'pill ' + (data.allowed ? 'positive' : '')}>
-            {data.allowed ? 'Đang bật' : 'Đang tắt'}
-          </span>
-        )}
-      </div>
-      {conflict && (
-        <Notice error>Quyền đồng thuận đã thay đổi. Kiểm tra trạng thái mới bên dưới.</Notice>
-      )}
-      {notice && <Notice>{notice}</Notice>}
-      {result.state !== 'ready' ? (
-        <LoadState {...(result.state === 'error' && { message: result.message, retry: reload })} />
-      ) : (
-        <>
-          <p className="muted">
-            {result.data.explicitly_set
-              ? 'Đã thiết lập riêng cho hồ sơ.'
-              : 'Đang áp dụng chính sách mặc định.'}
-            {result.data.updated_at &&
-              ' Cập nhật ' +
-                calendarDate(result.data.updated_at) +
-                ' lúc ' +
-                timeLabel(result.data.updated_at) +
-                '.'}
-          </p>
-          {!result.data.ai_enabled && (
-            <p className="muted">Dịch vụ AI hiện đang tắt trên hệ thống.</p>
+    <Card aria-labelledby="admin-ai-consent">
+      <CardContent className="flex flex-col gap-3.5 p-5 sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-1.5">
+            <h2
+              id="admin-ai-consent"
+              className="text-base font-semibold tracking-tight text-foreground"
+            >
+              Quyền đồng thuận AI
+            </h2>
+            <InfoTip label="Thông tin quyền đồng thuận AI">
+              Áp dụng cho tự luyện và gợi ý AI trên hồ sơ học này.
+            </InfoTip>
+          </div>
+          {data && (
+            <Badge
+              variant={data.allowed ? 'success' : 'secondary'}
+              className={cn('pill', data.allowed && 'positive')}
+            >
+              {data.allowed ? (
+                <IconMessageChatbot size={14} aria-hidden="true" />
+              ) : (
+                <IconBan size={14} aria-hidden="true" />
+              )}
+              <span>{data.allowed ? 'Đang bật' : 'Đang tắt'}</span>
+            </Badge>
           )}
-          {result.data.can_update && (
-            <div className="form-actions">
-              <button
+        </div>
+        {conflict && (
+          <Notice error>Quyền đồng thuận đã thay đổi. Kiểm tra trạng thái mới bên dưới.</Notice>
+        )}
+        {notice && <Notice>{notice}</Notice>}
+        {result.state !== 'ready' ? (
+          <LoadState
+            {...(result.state === 'error' && { message: result.message, retry: reload })}
+          />
+        ) : (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3.5">
+            <div className="flex flex-col gap-0.5 text-sm text-muted-foreground">
+              <p>
+                {result.data.explicitly_set
+                  ? 'Đã thiết lập riêng cho hồ sơ.'
+                  : 'Đang áp dụng chính sách mặc định.'}
+                {result.data.updated_at &&
+                  ' Cập nhật ' +
+                    calendarDate(result.data.updated_at) +
+                    ' lúc ' +
+                    timeLabel(result.data.updated_at) +
+                    '.'}
+              </p>
+              {!result.data.ai_enabled && (
+                <p className="text-xs">Dịch vụ AI hiện đang tắt trên hệ thống.</p>
+              )}
+            </div>
+            {result.data.can_update && (
+              <Button
                 type="button"
-                className="button secondary"
+                variant="outline"
                 onClick={() => {
                   action.clearError();
                   setNotice('');
@@ -74,59 +99,179 @@ export function AdminAiConsent({ enrollment }: { enrollment: Enrollment }) {
                 }}
               >
                 {result.data.allowed ? 'Tắt đồng thuận AI' : 'Bật đồng thuận AI'}
-              </button>
-            </div>
-          )}
-        </>
-      )}
-      {target && (
-        <Modal title={actionTitle} close={() => setTarget(undefined)} busy={action.busy}>
-          <p>
-            {nextAllowed
-              ? 'Chỉ bật khi học viên đã đồng ý dùng AI cho hồ sơ này.'
-              : 'Việc tắt đồng thuận sẽ chặn yêu cầu AI mới và dừng các lượt xử lý AI đang chờ trên hồ sơ này.'}
-          </p>
-          {action.error && <Notice error>{action.error}</Notice>}
-          <div className="form-actions">
-            <button
-              type="button"
-              className="button secondary"
-              onClick={() => setTarget(undefined)}
-              disabled={action.busy}
-            >
-              Quay lại
-            </button>
-            <button
-              type="button"
-              className={'button ' + (nextAllowed ? 'primary' : 'destructive')}
-              disabled={action.busy}
-              onClick={() => {
-                void action.run(
-                  async () => {
-                    const body: Input<'/api/v1/enrollments/{id}/ai-consent', 'put'> = {
-                      allowed: nextAllowed,
-                      version: target.version,
-                    };
-                    await action.send(consentPath(enrollment.id), { method: 'PUT', body }, true);
-                    setTarget(undefined);
-                    setNotice(nextAllowed ? 'Đã bật đồng thuận AI.' : 'Đã tắt đồng thuận AI.');
-                    reload();
-                  },
-                  (error) => {
-                    if (errorCode(error) !== 'VERSION_CONFLICT') return errorMessage(error);
-                    setTarget(undefined);
-                    setConflict(true);
-                    reload();
-                    return '';
-                  },
-                );
-              }}
-            >
-              {action.busy ? 'Đang lưu…' : actionTitle}
-            </button>
+              </Button>
+            )}
           </div>
-        </Modal>
+        )}
+        {target && (
+          <Modal title={actionTitle} close={() => setTarget(undefined)} busy={action.busy}>
+            <p className="text-sm text-muted-foreground">
+              {nextAllowed
+                ? 'Chỉ bật khi học viên đã đồng ý dùng AI cho hồ sơ này.'
+                : 'Việc tắt đồng thuận sẽ chặn yêu cầu AI mới và dừng các lượt xử lý AI đang chờ trên hồ sơ này.'}
+            </p>
+            {action.error && (
+              <div className="mt-3">
+                <Notice error>{action.error}</Notice>
+              </div>
+            )}
+            <div className="mt-5 flex flex-wrap justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setTarget(undefined)}
+                disabled={action.busy}
+              >
+                Quay lại
+              </Button>
+              <Button
+                type="button"
+                variant={nextAllowed ? 'default' : 'destructive'}
+                disabled={action.busy}
+                onClick={() => {
+                  void action.run(
+                    async () => {
+                      const body: Input<'/api/v1/enrollments/{id}/ai-consent', 'put'> = {
+                        allowed: nextAllowed,
+                        version: target.version,
+                      };
+                      await action.send(consentPath(enrollment.id), { method: 'PUT', body }, true);
+                      setTarget(undefined);
+                      setNotice(nextAllowed ? 'Đã bật đồng thuận AI.' : 'Đã tắt đồng thuận AI.');
+                      reload();
+                    },
+                    (error) => {
+                      if (errorCode(error) !== 'VERSION_CONFLICT') return errorMessage(error);
+                      setTarget(undefined);
+                      setConflict(true);
+                      reload();
+                      return '';
+                    },
+                  );
+                }}
+              >
+                {action.busy ? 'Đang lưu…' : actionTitle}
+              </Button>
+            </div>
+          </Modal>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function StudentEnrollmentConsentRow({ enrollment }: { enrollment: Enrollment }) {
+  const { result, reload } = useAiConsent(enrollment.id);
+  const action = useAction();
+  const [notice, setNotice] = useState('');
+  const consent = result.state === 'ready' ? result.data : undefined;
+
+  function toggleConsent(nextAllowed: boolean, currentVersion: number) {
+    setNotice('');
+    void action.run(
+      async () => {
+        await action.send(
+          consentPath(enrollment.id),
+          {
+            method: 'PUT',
+            body: { allowed: nextAllowed, version: currentVersion },
+          },
+          true,
+        );
+        setNotice(nextAllowed ? 'Đã bật quyền đồng thuận AI.' : 'Đã tắt quyền đồng thuận AI.');
+        reload();
+      },
+      (caught) => {
+        if (errorCode(caught) === 'VERSION_CONFLICT') {
+          reload();
+        }
+        return errorMessage(caught);
+      },
+    );
+  }
+
+  return (
+    <div
+      className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-4"
+      data-testid="ai-consent-card"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <strong className="text-sm font-semibold text-foreground">
+              {enrollment.course_title_snapshot}
+            </strong>
+            {consent && (
+              <Badge variant={consent.allowed ? 'success' : 'secondary'}>
+                {consent.allowed
+                  ? 'Quyền đồng thuận AI: Đang bật'
+                  : 'Quyền đồng thuận AI: Đang tắt'}
+              </Badge>
+            )}
+          </div>
+          <span className="text-xs text-muted-foreground">
+            Cho phép AI hỗ trợ tạo bài tự luyện và gợi ý giảng dạy (dữ liệu định danh cá nhân được
+            ẩn).
+          </span>
+        </div>
+        {consent && (
+          <Button
+            type="button"
+            variant="outline"
+            data-testid="ai-consent-toggle-btn"
+            disabled={!consent.can_update || action.busy}
+            onClick={() => toggleConsent(!consent.allowed, consent.version)}
+          >
+            {action.busy
+              ? 'Đang cập nhật…'
+              : consent.allowed
+                ? 'Tắt đồng thuận AI'
+                : 'Bật lại đồng thuận AI'}
+          </Button>
+        )}
+      </div>
+
+      {result.state !== 'ready' && (
+        <LoadState
+          {...(result.state === 'error' && {
+            message: result.message,
+            retry: reload,
+          })}
+        />
       )}
-    </section>
+      {notice && <Notice>{notice}</Notice>}
+      {action.error && <Notice error>{action.error}</Notice>}
+    </div>
+  );
+}
+
+export function StudentAiConsentSettings({ studentId }: { studentId: string }) {
+  const { result, reload } = useLoad(`student-ai-consent:${studentId}`, (signal) =>
+    collectPages<Enrollment>('/enrollments', { student_id: studentId }, signal),
+  );
+
+  return (
+    <Card
+      className="mt-5"
+      aria-labelledby="student-ai-consent-title"
+      data-testid="student-ai-consent-settings"
+    >
+      <CardHeader>
+        <CardTitle id="student-ai-consent-title">Quyền riêng tư &amp; Đồng thuận AI</CardTitle>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        {result.state !== 'ready' ? (
+          <LoadState
+            {...(result.state === 'error' && { message: result.message, retry: reload })}
+          />
+        ) : result.data.length === 0 ? (
+          <Empty>Chưa có hồ sơ học nào để thiết lập quyền dùng AI.</Empty>
+        ) : (
+          result.data.map((enrollment) => (
+            <StudentEnrollmentConsentRow key={enrollment.id} enrollment={enrollment} />
+          ))
+        )}
+      </CardContent>
+    </Card>
   );
 }

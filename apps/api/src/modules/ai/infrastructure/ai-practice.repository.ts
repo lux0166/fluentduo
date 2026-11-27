@@ -17,12 +17,15 @@ import type {
   PracticeSessionStatus,
   PracticeSkill,
   PracticeSubmissionPayload,
+  ReviewCardRating,
   ReviewCardRecallMode,
+  ReviewCardSort,
   ReviewCardSourceType,
   ReviewCardStatus,
   ReviewCardSummaryView,
 } from '../ai-practice.dto';
 import { scrubSensitiveText } from '../domain/context-sanitizer';
+import type { FsrsState } from '../domain/fsrs-policy';
 import {
   buildObjectiveAttemptErrorsForReviewCards,
   deterministicAttemptErrorSourceId,
@@ -138,6 +141,12 @@ export interface ReviewCardRow {
   repetitions: number;
   lapses: number;
   status: ReviewCardStatus;
+  fsrs_state: FsrsState;
+  fsrs_stability: number;
+  fsrs_difficulty: number;
+  fsrs_elapsed_days: number;
+  fsrs_scheduled_days: number;
+  fsrs_step: number;
   version: number;
   created_at: string;
   updated_at: string;
@@ -170,7 +179,7 @@ const SESSION_COLUMNS = `s.id,s.enrollment_id,s.student_id,s.skill,s.mode,s.rubr
 
 const ATTEMPT_COLUMNS = `a.id,a.session_id,a.attempt_number,a.submission_payload,a.transcript_text,a.ai_feedback_payload,a.rubric_version,a.criteria_evaluated,a.criteria_omitted,a.overall_band_estimate::float8 AS overall_band_estimate,a.grading_mode,a.status,a.provider_name,a.model_name,a.error_code,a.retry_count,${TS('a.created_at', 'created_at')},${TS('a.completed_at', 'completed_at')}`;
 
-const REVIEW_CARD_COLUMNS = `c.id,c.enrollment_id,c.student_id,c.source_type,c.source_id,c.skill,c.category,c.prompt_front,c.answer_back,c.example_sentence,c.learning_plan_item_id,c.leitner_box,${TS('c.due_at', 'due_at')},${TS('c.last_reviewed_at', 'last_reviewed_at')},c.repetitions,c.lapses,c.status,c.version,${TS('c.created_at', 'created_at')},${TS('c.updated_at', 'updated_at')}`;
+const REVIEW_CARD_COLUMNS = `c.id,c.enrollment_id,c.student_id,c.source_type,c.source_id,c.skill,c.category,c.prompt_front,c.answer_back,c.example_sentence,c.learning_plan_item_id,c.leitner_box,${TS('c.due_at', 'due_at')},${TS('c.last_reviewed_at', 'last_reviewed_at')},c.repetitions,c.lapses,c.status,c.fsrs_state,c.fsrs_stability::float8 AS fsrs_stability,c.fsrs_difficulty::float8 AS fsrs_difficulty,c.fsrs_elapsed_days,c.fsrs_scheduled_days,c.fsrs_step,c.version,${TS('c.created_at', 'created_at')},${TS('c.updated_at', 'updated_at')}`;
 
 const TEACHER_VOCAB_CARD_COLUMNS = `c.id,c.enrollment_id,c.student_id,c.source_type,c.source_lesson_id,c.created_by,c.skill,c.category,c.prompt_front,c.answer_back,c.example_sentence,c.learning_plan_item_id,c.leitner_box,${TS('c.due_at', 'due_at')},c.status,c.version,${TS('c.created_at', 'created_at')}`;
 
@@ -241,6 +250,20 @@ export class AiPracticeRepository {
     const row = (
       await sql.query<{ count: number }>(
         'SELECT COUNT(*)::int AS count FROM ai_practice_sessions WHERE student_id=$1 AND created_at>=$2::timestamptz',
+        [studentId, sinceIso],
+      )
+    ).rows[0];
+    return row?.count ?? 0;
+  }
+
+  async countStudentConversationsSince(
+    sql: SqlClient,
+    studentId: string,
+    sinceIso: string,
+  ): Promise<number> {
+    const row = (
+      await sql.query<{ count: number }>(
+        'SELECT COUNT(*)::int AS count FROM ai_practice_conversations WHERE student_id=$1 AND created_at>=$2::timestamptz',
         [studentId, sinceIso],
       )
     ).rows[0];
@@ -623,10 +646,19 @@ export class AiPracticeRepository {
       q?: string | undefined;
       due_only?: boolean | undefined;
       as_of_iso: string;
+      sort: ReviewCardSort;
     },
     limit: number,
-    before: { id: string; created_at: string } | null,
+    afterCursor: { id: string; created_at: string } | null,
   ): Promise<ReviewCardRow[]> {
+    const cursorClause =
+      filter.sort === 'due_asc'
+        ? 'AND ($10::timestamptz IS NULL OR (c.due_at,c.id)>($10::timestamptz,$11::uuid))'
+        : 'AND ($10::timestamptz IS NULL OR (c.created_at,c.id)<($10::timestamptz,$11::uuid))';
+    const orderClause =
+      filter.sort === 'due_asc'
+        ? 'ORDER BY c.due_at ASC,c.id ASC'
+        : 'ORDER BY c.created_at DESC,c.id DESC';
     const searchPattern = filter.q
       ? `%${filter.q.replaceAll('\\', '\\\\').replaceAll('%', '\\%').replaceAll('_', '\\_')}%`
       : null;
@@ -646,8 +678,8 @@ export class AiPracticeRepository {
              OR c.answer_back ILIKE $9 ESCAPE '\\'
              OR COALESCE(c.example_sentence,'') ILIKE $9 ESCAPE '\\'
            )
-           AND ($10::timestamptz IS NULL OR (c.created_at,c.id)<($10::timestamptz,$11::uuid))
-         ORDER BY c.created_at DESC,c.id DESC
+           ${cursorClause}
+         ${orderClause}
          LIMIT $12`,
         [
           filter.enrollment_id,
@@ -659,8 +691,8 @@ export class AiPracticeRepository {
           filter.source_type ?? null,
           filter.learning_plan_item_id ?? null,
           searchPattern,
-          before?.created_at ?? null,
-          before?.id ?? null,
+          afterCursor?.created_at ?? null,
+          afterCursor?.id ?? null,
           limit,
         ],
       )
@@ -684,6 +716,10 @@ export class AiPracticeRepository {
         box_3: number;
         box_4: number;
         box_5: number;
+        new_count: number;
+        learning_count: number;
+        review_count: number;
+        relearning_count: number;
       }>(
         `SELECT
            COUNT(*) FILTER (WHERE status='active' AND due_at<=$3::timestamptz)::int AS due_count,
@@ -694,7 +730,11 @@ export class AiPracticeRepository {
            COUNT(*) FILTER (WHERE status='active' AND leitner_box=2)::int AS box_2,
            COUNT(*) FILTER (WHERE status='active' AND leitner_box=3)::int AS box_3,
            COUNT(*) FILTER (WHERE status='active' AND leitner_box=4)::int AS box_4,
-           COUNT(*) FILTER (WHERE status IN ('active','mastered') AND leitner_box=5)::int AS box_5
+           COUNT(*) FILTER (WHERE status IN ('active','mastered') AND leitner_box=5)::int AS box_5,
+           COUNT(*) FILTER (WHERE status!='archived' AND fsrs_state='new')::int AS new_count,
+           COUNT(*) FILTER (WHERE status!='archived' AND fsrs_state='learning')::int AS learning_count,
+           COUNT(*) FILTER (WHERE status!='archived' AND fsrs_state='review')::int AS review_count,
+           COUNT(*) FILTER (WHERE status!='archived' AND fsrs_state='relearning')::int AS relearning_count
          FROM ai_practice_review_cards
          WHERE enrollment_id=$1 AND student_id=$2`,
         [enrollmentId, studentId, asOfIso],
@@ -712,6 +752,12 @@ export class AiPracticeRepository {
         box_3: row?.box_3 ?? 0,
         box_4: row?.box_4 ?? 0,
         box_5: row?.box_5 ?? 0,
+      },
+      fsrs_counts: {
+        new_count: row?.new_count ?? 0,
+        learning_count: row?.learning_count ?? 0,
+        review_count: row?.review_count ?? 0,
+        relearning_count: row?.relearning_count ?? 0,
       },
     };
   }
@@ -742,12 +788,19 @@ export class AiPracticeRepository {
       repetitions: number;
       lapses: number;
       status: ReviewCardStatus;
+      fsrs_state: FsrsState;
+      fsrs_stability: number;
+      fsrs_difficulty: number;
+      fsrs_elapsed_days: number;
+      fsrs_scheduled_days: number;
+      fsrs_step: number;
     },
   ): Promise<ReviewCardRow> {
     await sql.query(
       `UPDATE ai_practice_review_cards
        SET leitner_box=$2,due_at=$3,last_reviewed_at=$4,repetitions=$5,lapses=$6,status=$7,
-           version=version+1,updated_at=$4
+           fsrs_state=$8,fsrs_stability=$9,fsrs_difficulty=$10,fsrs_elapsed_days=$11,
+           fsrs_scheduled_days=$12,fsrs_step=$13,version=version+1,updated_at=$4
        WHERE id=$1`,
       [
         cardId,
@@ -757,8 +810,15 @@ export class AiPracticeRepository {
         data.repetitions,
         data.lapses,
         data.status,
+        data.fsrs_state,
+        data.fsrs_stability,
+        data.fsrs_difficulty,
+        data.fsrs_elapsed_days,
+        data.fsrs_scheduled_days,
+        data.fsrs_step,
       ],
     );
+
     const updated = await this.findReviewCardById(sql, cardId);
     if (!updated) throw new Error('Updated ai_practice_review_card missing');
     return updated;
@@ -876,19 +936,29 @@ export class AiPracticeRepository {
       card_id: string;
       enrollment_id: string;
       student_id: string;
-      rating: 'again' | 'hard' | 'good' | 'easy';
+      rating: ReviewCardRating;
       recall_mode: ReviewCardRecallMode;
       previous_box: number;
       next_box: number;
       interval_days: number;
+      state_before: FsrsState;
+      state_after: FsrsState;
+      stability_before: number;
+      stability_after: number;
+      difficulty_before: number;
+      difficulty_after: number;
+      elapsed_days: number;
+      scheduled_days: number;
       reviewed_at: Date;
     },
   ): Promise<void> {
     await sql.query(
       `INSERT INTO ai_practice_review_logs (
          id,card_id,enrollment_id,student_id,rating,recall_mode,
-         previous_box,next_box,interval_days,reviewed_at
-       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+         previous_box,next_box,interval_days,
+         state_before,state_after,stability_before,stability_after,
+         difficulty_before,difficulty_after,elapsed_days,scheduled_days,reviewed_at
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
       [
         data.id,
         data.card_id,
@@ -899,6 +969,14 @@ export class AiPracticeRepository {
         data.previous_box,
         data.next_box,
         data.interval_days,
+        data.state_before,
+        data.state_after,
+        data.stability_before,
+        data.stability_after,
+        data.difficulty_before,
+        data.difficulty_after,
+        data.elapsed_days,
+        data.scheduled_days,
         data.reviewed_at,
       ],
     );

@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
+import { IconCalendarRepeat, IconCalendarTime, IconCircleCheck } from '@tabler/icons-react';
 import { ApiError, request, timeoutSignal, useAction, useLoad } from './api';
 import type { Enrollment, Input, Output, Slot } from './api';
 import { WeekDayGrid } from './booking-calendar';
 import { copy, errorCode, errorMessage } from './copy';
 import { dateKey, fullDay, midnight, shiftDay, timeLabel, timeRange, weekStart } from './dates';
-import { loadTeachers } from './enrollments';
+import { invalidateTeachersCache, loadTeachers } from './enrollments';
 import {
   Balance,
   Empty,
@@ -17,7 +18,11 @@ import {
   TextLink,
   WeekControls,
 } from './ui';
-import './scheduling.css';
+import { cn } from '@/lib/utils';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
+import { NativeSelect } from '@/components/ui/native-select';
 
 type BookingOptions = Output<'/api/v1/enrollments/{id}/booking-options'>;
 type SeriesPreview = Output<'/api/v1/lesson-series/preview', 'post', 200>;
@@ -195,8 +200,12 @@ export function LessonBooking({
   }
 
   return (
-    <>
-      <TextLink to={schedulePath + '?ho-so=' + enrollment.id}>Về lịch học</TextLink>
+    <div className="flex flex-col gap-5">
+      <div>
+        <TextLink direction="back" to={schedulePath + '?ho-so=' + enrollment.id}>
+          Về lịch học
+        </TextLink>
+      </div>
       <Heading
         title={
           role === 'admin'
@@ -205,7 +214,7 @@ export function LessonBooking({
               ? 'Đặt buổi đánh giá đầu vào'
               : copy.book
         }
-        description={
+        hint={
           studentBlock
             ? undefined
             : diagnostic
@@ -237,106 +246,119 @@ export function LessonBooking({
           })}
         />
       ) : (
-        <section className="panel booking-teacher">
-          <div className="booking-mode-bar" hidden={diagnostic || (role === 'student' && !options)}>
-            <div className="booking-mode-tabs" role="group" aria-label="Chế độ đặt lịch">
-              <button
-                type="button"
-                className={mode === 'single' ? 'button primary' : 'button secondary'}
-                aria-pressed={mode === 'single'}
-                onClick={() => {
-                  action.clearError();
-                  setSeriesPreview(undefined);
-                  setMode('single');
-                }}
-              >
-                Đặt từng buổi
-              </button>
-              <button
-                type="button"
-                className={mode === 'weekly' ? 'button primary' : 'button secondary'}
-                aria-pressed={mode === 'weekly'}
-                disabled={role === 'student' && options?.series_block === 'INSUFFICIENT_CREDITS'}
-                onClick={() => {
-                  action.clearError();
-                  setSlot(undefined);
-                  setMode('weekly');
-                }}
-              >
-                {options
-                  ? `Lặp hàng tuần (${options.min_weeks}–${options.max_weeks} tuần)`
-                  : 'Lặp hàng tuần'}
-              </button>
-            </div>
-            {mode === 'weekly' && options && (
-              <div className="series-weeks-field">
-                <Field id="series-weeks" label="Số tuần lặp">
-                  <select
-                    id="series-weeks"
-                    value={seriesWeeks ?? ''}
-                    onChange={(event) => {
-                      setSeriesPreview(undefined);
-                      setSeriesWeeks(Number(event.target.value));
-                    }}
-                  >
-                    {options?.week_options.map((weeks) => (
-                      <option key={weeks} value={String(weeks)}>
-                        {weeks} tuần
-                      </option>
-                    ))}
-                  </select>
-                </Field>
-              </div>
-            )}
-          </div>
-          <Field id="booking-teacher" label="Giáo viên cho buổi học">
-            <select
-              id="booking-teacher"
-              value={teacherId}
-              disabled={diagnostic || !teachers.result.data.length}
-              onChange={(event) => {
-                setDay(undefined);
-                setSlot(undefined);
-                setSeriesPreview(undefined);
-                action.clearError();
-                setConfirmation('');
-                const next = new URLSearchParams(params);
-                next.set('giao-vien', event.target.value);
-                setParams(next, { replace: true });
-              }}
+        <Card>
+          <CardContent className="flex flex-col gap-4 p-5 sm:p-6">
+            <div
+              className="flex flex-wrap items-end justify-between gap-3"
+              hidden={diagnostic || (role === 'student' && !options)}
             >
-              {!selectedTeacher && (
-                <option value={teacherId} disabled>
-                  Giáo viên đã chọn không có trong danh sách nhận lịch
-                </option>
+              <div className="flex flex-wrap gap-2" role="group" aria-label="Chế độ đặt lịch">
+                <Button
+                  type="button"
+                  variant={mode === 'single' ? 'default' : 'outline'}
+                  aria-pressed={mode === 'single'}
+                  onClick={() => {
+                    action.clearError();
+                    setSeriesPreview(undefined);
+                    setMode('single');
+                  }}
+                >
+                  <IconCalendarTime data-icon="inline-start" aria-hidden="true" />
+                  <span>Đặt từng buổi</span>
+                </Button>
+                <Button
+                  type="button"
+                  variant={mode === 'weekly' ? 'default' : 'outline'}
+                  aria-pressed={mode === 'weekly'}
+                  disabled={role === 'student' && options?.series_block === 'INSUFFICIENT_CREDITS'}
+                  onClick={() => {
+                    action.clearError();
+                    setSlot(undefined);
+                    setMode('weekly');
+                  }}
+                >
+                  <IconCalendarRepeat data-icon="inline-start" aria-hidden="true" />
+                  <span>
+                    {options
+                      ? `Lặp hàng tuần (${options.min_weeks}–${options.max_weeks} tuần)`
+                      : 'Lặp hàng tuần'}
+                  </span>
+                </Button>
+              </div>
+              {mode === 'weekly' && options && (
+                <div className="w-full sm:w-44">
+                  <Field id="series-weeks" label="Số tuần lặp">
+                    <NativeSelect
+                      id="series-weeks"
+                      value={seriesWeeks ?? ''}
+                      onChange={(event) => {
+                        setSeriesPreview(undefined);
+                        setSeriesWeeks(Number(event.target.value));
+                      }}
+                    >
+                      {options?.week_options.map((weeks) => (
+                        <option key={weeks} value={String(weeks)}>
+                          {weeks} tuần
+                        </option>
+                      ))}
+                    </NativeSelect>
+                  </Field>
+                </div>
               )}
-              {(diagnostic
-                ? teachers.result.data.filter((row) => row.id === teacherId)
-                : teachers.result.data
-              ).map((row) => (
-                <option key={row.id} value={row.id}>
-                  {row.display_name}
-                  {row.id === enrollment.mentor_id ? ' · Giáo viên phụ trách' : ''}
-                </option>
-              ))}
-            </select>
-          </Field>
-          {selectedTeacher && (selectedTeacher.bio || selectedTeacher.timezone) && (
-            <p className="muted">
-              {selectedTeacher.bio && <span>{selectedTeacher.bio} </span>}
-              {selectedTeacher.timezone && (
-                <span>Múi giờ của giáo viên {selectedTeacher.timezone}.</span>
-              )}
+            </div>
+
+            <div className="max-w-md">
+              <Field id="booking-teacher" label="Giáo viên cho buổi học">
+                <NativeSelect
+                  id="booking-teacher"
+                  value={teacherId}
+                  disabled={diagnostic || !teachers.result.data.length}
+                  onChange={(event) => {
+                    setDay(undefined);
+                    setSlot(undefined);
+                    setSeriesPreview(undefined);
+                    action.clearError();
+                    setConfirmation('');
+                    const next = new URLSearchParams(params);
+                    next.set('giao-vien', event.target.value);
+                    setParams(next, { replace: true });
+                  }}
+                >
+                  {!selectedTeacher && (
+                    <option value={teacherId} disabled>
+                      Giáo viên đã chọn không có trong danh sách nhận lịch
+                    </option>
+                  )}
+                  {(diagnostic
+                    ? teachers.result.data.filter((row) => row.id === teacherId)
+                    : teachers.result.data
+                  ).map((row) => (
+                    <option key={row.id} value={row.id}>
+                      {row.display_name}
+                      {row.id === enrollment.mentor_id ? ' · Giáo viên phụ trách' : ''}
+                    </option>
+                  ))}
+                </NativeSelect>
+              </Field>
+            </div>
+
+            {selectedTeacher && (selectedTeacher.bio || selectedTeacher.timezone) && (
+              <p className="text-xs text-muted-foreground">
+                {selectedTeacher.bio && <span>{selectedTeacher.bio} </span>}
+                {selectedTeacher.timezone && (
+                  <span>Múi giờ của giáo viên {selectedTeacher.timezone}.</span>
+                )}
+              </p>
+            )}
+            <p className="text-xs text-muted-foreground">
+              {enrollment.onboarding_status === 'awaiting_diagnostic'
+                ? 'Buổi học đầu tiên là buổi đánh giá đầu vào và cần đặt với giáo viên phụ trách lộ trình.'
+                : enrollment.onboarding_status === 'awaiting_plan'
+                  ? 'Hồ sơ đang chờ hoàn tất đánh giá năng lực và công bố lộ trình học trước khi đặt thêm buổi mới.'
+                  : 'Giáo viên phụ trách theo dõi hồ sơ và lộ trình. Bạn có thể đặt buổi với giáo viên khác còn giờ trống.'}
             </p>
-          )}
-          <p>
-            {enrollment.onboarding_status === 'awaiting_diagnostic'
-              ? 'Buổi học đầu tiên là buổi đánh giá đầu vào và cần đặt với giáo viên phụ trách lộ trình.'
-              : enrollment.onboarding_status === 'awaiting_plan'
-                ? 'Hồ sơ đang chờ hoàn tất đánh giá năng lực và công bố lộ trình học trước khi đặt thêm buổi mới.'
-                : 'Giáo viên phụ trách theo dõi hồ sơ và lộ trình. Bạn có thể đặt buổi với giáo viên khác còn giờ trống.'}
-          </p>
-        </section>
+          </CardContent>
+        </Card>
       )}
       {studentBlock || teachers.result.state !== 'ready' ? null : !options ||
         slots.result.state !== 'ready' ? (
@@ -347,130 +369,145 @@ export function LessonBooking({
           })}
         />
       ) : (
-        <div className="hero-grid booking-grid">
-          <section className="panel">
-            <div className="panel-heading">
-              <div>
-                <h2>Chọn ngày học</h2>
-                <p>
-                  {selectedTeacher?.display_name ?? 'Chọn giáo viên để xem giờ trống'} · Giờ Việt
-                  Nam
-                </p>
+        <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.25fr)_minmax(18rem,0.75fr)]">
+          <Card>
+            <CardContent className="flex flex-col gap-5 p-5 sm:p-6">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-base font-semibold tracking-tight text-foreground">
+                    Chọn ngày học
+                  </h2>
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    {selectedTeacher?.display_name ?? 'Chọn giáo viên để xem giờ trống'} · Giờ Việt
+                    Nam
+                  </p>
+                </div>
+                <WeekControls
+                  start={start}
+                  change={moveWeek}
+                  previousDisabled={start <= weekStart(today)}
+                  nextDisabled={shiftDay(start, 7) > limit}
+                />
               </div>
-              <WeekControls
+              <WeekDayGrid
                 start={start}
-                change={moveWeek}
-                previousDisabled={start <= weekStart(today)}
-                nextDisabled={shiftDay(start, 7) > limit}
+                day={day}
+                today={today}
+                limit={limit}
+                slotCounts={selectedTeacher && !bookingBlock ? slotCounts : undefined}
+                onSelect={setDay}
               />
-            </div>
-            <WeekDayGrid
-              start={start}
-              day={day}
-              today={today}
-              limit={limit}
-              slotCounts={selectedTeacher && !bookingBlock ? slotCounts : undefined}
-              onSelect={setDay}
-            />
-            <h3>Khung giờ</h3>
-            {!selectedTeacher ? (
-              <Empty>
-                {diagnostic
-                  ? 'Giáo viên phụ trách chưa nhận đặt lịch. Hãy thử lại sau hoặc liên hệ quản trị.'
-                  : teachers.result.data.length
-                    ? 'Giáo viên này hiện không nhận đặt lịch. Hãy chọn giáo viên khác.'
-                    : 'Hiện chưa có giáo viên đang nhận lịch. Hãy thử lại sau hoặc liên hệ quản trị.'}
-              </Empty>
-            ) : bookingBlock ? (
-              <Empty
-                action={
-                  bookingBlock === 'DIAGNOSTIC_REQUIRES_MENTOR' ? (
-                    <button
-                      type="button"
-                      className="button secondary"
-                      onClick={() => {
-                        setSlot(undefined);
-                        action.clearError();
-                        const next = new URLSearchParams(params);
-                        next.set('giao-vien', enrollment.mentor_id);
-                        setParams(next, { replace: true });
-                      }}
-                    >
-                      Chọn giáo viên phụ trách
-                    </button>
-                  ) : undefined
-                }
-              >
-                {bookingBlock === 'INVALID_STATE'
-                  ? 'Hồ sơ đang tạm dừng hoặc đã kết thúc. Liên hệ quản trị nếu bạn muốn đặt thêm buổi học.'
-                  : errorMessage(new ApiError(bookingBlock, 409))}
-              </Empty>
-            ) : slots.result.data.length === 0 ? (
-              <Empty>{copy.noSlots}</Empty>
-            ) : slots.result.data.some((time) => dateKey(time.starts_at) === day) ? (
-              <div className="time-grid">
-                {slots.result.data
-                  .filter((time) => dateKey(time.starts_at) === day)
-                  .map((time) => (
-                    <button
-                      key={time.availability_id + time.starts_at}
-                      className="button secondary"
-                      disabled={action.busy}
-                      onClick={() => {
-                        action.clearError();
-                        if (mode === 'weekly') openSeriesPreview(time);
-                        else setSlot(time);
-                      }}
-                    >
-                      {timeLabel(time.starts_at)}
-                    </button>
-                  ))}
+              <div className="flex flex-col gap-3 border-t border-border pt-4">
+                <h3 className="text-sm font-semibold text-foreground">Khung giờ</h3>
+                {!selectedTeacher ? (
+                  <Empty>
+                    {diagnostic
+                      ? 'Giáo viên phụ trách chưa nhận đặt lịch. Hãy thử lại sau hoặc liên hệ quản trị.'
+                      : teachers.result.data.length
+                        ? 'Giáo viên này hiện không nhận đặt lịch. Hãy chọn giáo viên khác.'
+                        : 'Hiện chưa có giáo viên đang nhận lịch. Hãy thử lại sau hoặc liên hệ quản trị.'}
+                  </Empty>
+                ) : bookingBlock ? (
+                  <Empty
+                    action={
+                      bookingBlock === 'DIAGNOSTIC_REQUIRES_MENTOR' ? (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={() => {
+                            setSlot(undefined);
+                            action.clearError();
+                            const next = new URLSearchParams(params);
+                            next.set('giao-vien', enrollment.mentor_id);
+                            setParams(next, { replace: true });
+                          }}
+                        >
+                          Chọn giáo viên phụ trách
+                        </Button>
+                      ) : undefined
+                    }
+                  >
+                    {bookingBlock === 'INVALID_STATE'
+                      ? 'Hồ sơ đang tạm dừng hoặc đã kết thúc. Liên hệ quản trị nếu bạn muốn đặt thêm buổi học.'
+                      : errorMessage(new ApiError(bookingBlock, 409))}
+                  </Empty>
+                ) : slots.result.data.length === 0 ? (
+                  <Empty>{copy.noSlots}</Empty>
+                ) : slots.result.data.some((time) => dateKey(time.starts_at) === day) ? (
+                  <div className="time-grid grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4">
+                    {slots.result.data
+                      .filter((time) => dateKey(time.starts_at) === day)
+                      .map((time) => (
+                        <Button
+                          key={time.availability_id + time.starts_at}
+                          type="button"
+                          variant="outline"
+                          className="tabular-nums"
+                          disabled={action.busy}
+                          onClick={() => {
+                            action.clearError();
+                            if (mode === 'weekly') openSeriesPreview(time);
+                            else setSlot(time);
+                          }}
+                        >
+                          {timeLabel(time.starts_at)}
+                        </Button>
+                      ))}
+                  </div>
+                ) : (
+                  <Empty>Ngày này chưa có khung giờ trống. Hãy chọn ngày khác.</Empty>
+                )}
               </div>
-            ) : (
-              <Empty>Ngày này chưa có khung giờ trống. Hãy chọn ngày khác.</Empty>
-            )}
-          </section>
+            </CardContent>
+          </Card>
           <Balance
             credits={options.credits}
             action={
-              <Link className="button secondary" to={billingPath + '?ho-so=' + enrollment.id}>
-                Học phí &amp; hoàn buổi
-              </Link>
+              <Button asChild variant="outline" size="sm">
+                <Link to={billingPath + '?ho-so=' + enrollment.id}>Học phí &amp; hoàn buổi</Link>
+              </Button>
             }
           />
         </div>
       )}
       {slot && slot.teacher_id === teacherId && (
         <Modal title="Xác nhận đặt buổi" busy={action.busy} close={() => setSlot(undefined)}>
-          <p>
-            Giáo viên:{' '}
-            {teachers.result.state === 'ready'
-              ? teachers.result.data.find((row) => row.id === slot.teacher_id)?.display_name
-              : (selectedTeacher?.display_name ?? '')}
-          </p>
-          <p>
-            {fullDay(slot.starts_at)} · {timeRange(slot.starts_at, slot.ends_at)} (giờ Việt Nam)
-          </p>
+          <div className="flex flex-col gap-1 rounded-lg border border-border bg-muted/40 px-3.5 py-2.5 text-sm">
+            <p className="font-medium text-foreground">
+              Giáo viên:{' '}
+              {teachers.result.state === 'ready'
+                ? teachers.result.data.find((row) => row.id === slot.teacher_id)?.display_name
+                : (selectedTeacher?.display_name ?? '')}
+            </p>
+            <p className="tabular-nums text-muted-foreground">
+              {fullDay(slot.starts_at)} · {timeRange(slot.starts_at, slot.ends_at)} (giờ Việt Nam)
+            </p>
+          </div>
           {options?.lesson_kind === 'diagnostic' && (
-            <p className="muted">Đây là buổi đánh giá đầu vào với giáo viên phụ trách lộ trình.</p>
+            <p className="mt-3 text-xs font-medium text-foreground">
+              Đây là buổi đánh giá đầu vào với giáo viên phụ trách lộ trình.
+            </p>
           )}
-          <p className="muted">
+          <p className="mt-2 text-xs text-muted-foreground">
             Số buổi đã giữ chỗ {role === 'admin' ? 'của học viên' : 'của bạn'} sẽ được cập nhật sau
             khi đặt lịch.
           </p>
-          {action.error && <Notice error>{action.error}</Notice>}
-          <div className="form-actions">
-            <button
+          {action.error && (
+            <div className="mt-3">
+              <Notice error>{action.error}</Notice>
+            </div>
+          )}
+          <div className="mt-5 flex flex-wrap justify-end gap-2">
+            <Button
               type="button"
-              className="button secondary"
+              variant="outline"
               disabled={action.busy}
               onClick={() => setSlot(undefined)}
             >
               Chọn giờ khác
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
-              className="button primary"
               disabled={action.busy}
               onClick={() =>
                 void action.run(
@@ -502,8 +539,10 @@ export function LessonBooking({
                       setSlot(undefined);
                       void refreshEnrollment().catch(() => undefined);
                       reloadBooking();
-                      if (['TEACHER_UNAVAILABLE', 'NOT_FOUND'].includes(errorCode(caught)))
+                      if (['TEACHER_UNAVAILABLE', 'NOT_FOUND'].includes(errorCode(caught))) {
+                        invalidateTeachersCache();
                         teachers.reload();
+                      }
                     }
                     if (errorCode(caught) === 'NOT_FOUND')
                       return 'Khung giờ này không còn nhận đặt lịch. Hãy chọn giờ khác.';
@@ -513,7 +552,7 @@ export function LessonBooking({
               }
             >
               {action.busy ? 'Đang đặt…' : 'Xác nhận đặt buổi'}
-            </button>
+            </Button>
           </div>
         </Modal>
       )}
@@ -523,7 +562,7 @@ export function LessonBooking({
           busy={action.busy}
           close={() => setSeriesPreview(undefined)}
         >
-          <p>
+          <p className="text-sm font-medium text-foreground">
             Giáo viên:{' '}
             {teachers.result.state === 'ready'
               ? teachers.result.data.find((row) => row.id === seriesPreview.teacher_id)
@@ -531,18 +570,31 @@ export function LessonBooking({
               : ''}
             {' · '}Khung giờ {seriesPreview.local_time} hàng tuần (giờ Việt Nam)
           </p>
-          <p className="muted">
+          <p className="mt-1 text-xs tabular-nums text-muted-foreground">
             Buổi còn lại: {seriesPreview.credits_available} · Đã chọn: {selectedSeriesItems.length}{' '}
             buổi
           </p>
-          <div className="series-preview-list" role="group" aria-label="Danh sách các tuần dự kiến">
+          <div
+            className="flex flex-col gap-2 mt-3 max-h-72 overflow-y-auto"
+            role="group"
+            aria-label="Danh sách các tuần dự kiến"
+          >
             {seriesPreview.slots.map((item) => {
               const available = item.status === 'available';
               const checked = available && selectedWeeks.includes(item.week_index);
               return (
-                <label key={item.week_index} className="series-preview-item">
+                <label
+                  key={item.week_index}
+                  className={cn(
+                    'series-preview-item flex min-h-11 items-center gap-3 rounded-lg border border-border px-3 py-2 text-sm',
+                    available
+                      ? 'cursor-pointer bg-background hover:bg-accent/50'
+                      : 'bg-muted/40 opacity-75',
+                  )}
+                >
                   <input
                     type="checkbox"
+                    className="size-4 accent-primary"
                     disabled={!available || action.busy}
                     checked={checked}
                     onChange={(event) => {
@@ -553,44 +605,51 @@ export function LessonBooking({
                       );
                     }}
                   />
-                  <div>
-                    <strong>Tuần {item.week_index}</strong>
-                    <span>
+                  <div className="min-w-0 flex-1">
+                    <strong className="block font-semibold text-foreground">
+                      Tuần {item.week_index}
+                    </strong>
+                    <span className="block text-xs tabular-nums text-muted-foreground">
                       {fullDay(item.starts_at)} · {timeRange(item.starts_at, item.ends_at)}
                     </span>
                   </div>
-                  <span className={'pill ' + (available ? 'positive' : '')}>
-                    {seriesSlotStatus[item.status]}
-                  </span>
+                  <Badge
+                    variant={available ? 'success' : 'secondary'}
+                    className={cn('pill', available && 'positive')}
+                  >
+                    {available && <IconCircleCheck size={14} aria-hidden="true" />}
+                    <span>{seriesSlotStatus[item.status]}</span>
+                  </Badge>
                 </label>
               );
             })}
           </div>
-          {seriesPreview.onboarding_blocked && (
-            <Notice error>{errorMessage(new ApiError('ONBOARDING_INCOMPLETE', 409))}</Notice>
-          )}
-          {selectedSeriesItems.length < seriesMinimum && (
-            <Notice error>
-              Chọn ít nhất {seriesMinimum} tuần còn trống để tạo chuỗi lịch hàng tuần.
-            </Notice>
-          )}
-          {selectedSeriesItems.length >= seriesMinimum &&
-            seriesPreview.max_bookable_items < selectedSeriesItems.length && (
-              <Notice error>Số buổi còn lại không đủ cho số tuần đã chọn.</Notice>
+          <div className="flex flex-col gap-2 mt-3">
+            {seriesPreview.onboarding_blocked && (
+              <Notice error>{errorMessage(new ApiError('ONBOARDING_INCOMPLETE', 409))}</Notice>
             )}
-          {action.error && <Notice error>{action.error}</Notice>}
-          <div className="form-actions">
-            <button
+            {selectedSeriesItems.length < seriesMinimum && (
+              <Notice error>
+                Chọn ít nhất {seriesMinimum} tuần còn trống để tạo chuỗi lịch hàng tuần.
+              </Notice>
+            )}
+            {selectedSeriesItems.length >= seriesMinimum &&
+              seriesPreview.max_bookable_items < selectedSeriesItems.length && (
+                <Notice error>Số buổi còn lại không đủ cho số tuần đã chọn.</Notice>
+              )}
+            {action.error && <Notice error>{action.error}</Notice>}
+          </div>
+          <div className="mt-5 flex flex-wrap justify-end gap-2">
+            <Button
               type="button"
-              className="button secondary"
+              variant="outline"
               disabled={action.busy}
               onClick={() => setSeriesPreview(undefined)}
             >
               Chọn giờ khác
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
-              className="button primary"
               disabled={
                 action.busy ||
                 selectedSeriesItems.length < seriesMinimum ||
@@ -645,7 +704,10 @@ export function LessonBooking({
                       setSeriesPreview(undefined);
                       void refreshEnrollment().catch(() => undefined);
                       reloadBooking();
-                      if (code === 'TEACHER_UNAVAILABLE') teachers.reload();
+                      if (code === 'TEACHER_UNAVAILABLE') {
+                        invalidateTeachersCache();
+                        teachers.reload();
+                      }
                     }
                     return errorMessage(caught);
                   },
@@ -653,10 +715,10 @@ export function LessonBooking({
               }
             >
               {action.busy ? 'Đang đặt chuỗi…' : `Đặt ${selectedSeriesItems.length} buổi hàng tuần`}
-            </button>
+            </Button>
           </div>
         </Modal>
       )}
-    </>
+    </div>
   );
 }

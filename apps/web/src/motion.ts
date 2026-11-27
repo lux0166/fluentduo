@@ -2,9 +2,18 @@ import { useSyncExternalStore } from 'react';
 
 export type MotionPreference = 'system' | 'on' | 'off';
 const storageKey = 'fluentduo:motion';
-const device = matchMedia('(prefers-reduced-motion: reduce)');
+const device: Pick<MediaQueryList, 'matches' | 'addEventListener' | 'removeEventListener'> =
+  typeof matchMedia === 'function'
+    ? matchMedia('(prefers-reduced-motion: reduce)')
+    : {
+        matches: false,
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+      };
 const listeners = new Set<() => void>();
 let keyboardInteraction = false;
+let initialized = false;
+let mediaBound = false;
 const parse = (value: string | null): MotionPreference =>
   value === 'on' || value === 'off' ? value : 'system';
 let preference: MotionPreference = 'system';
@@ -19,17 +28,32 @@ export function isMotionReduced() {
 }
 
 export function applyMotionPreference() {
-  document.documentElement.dataset.motion = isMotionReduced() ? 'reduced' : 'full';
+  if (typeof document !== 'undefined') {
+    document.documentElement.dataset.motion = isMotionReduced() ? 'reduced' : 'full';
+  }
 }
 
 export function isKeyboardInteraction() {
   return keyboardInteraction;
 }
 
+function bindGlobalMotionListeners() {
+  if (mediaBound) return;
+  mediaBound = true;
+  device.addEventListener('change', notify);
+  window.addEventListener('storage', storedChoice);
+}
+
 // Installed once for the document lifetime, before React mounts. Restoring focus
 // after a pointer-opened dialog does not reliably update :focus-visible on Enter.
 export function initializeMotion() {
+  if (initialized) {
+    applyMotionPreference();
+    return;
+  }
+  initialized = true;
   applyMotionPreference();
+  bindGlobalMotionListeners();
   document.addEventListener(
     'keydown',
     (event) => {
@@ -60,18 +84,11 @@ function storedChoice(event: StorageEvent) {
 }
 
 export function subscribeMotion(listener: () => void) {
-  if (listeners.size === 0) {
-    device.addEventListener('change', notify);
-    window.addEventListener('storage', storedChoice);
-    applyMotionPreference();
-  }
+  bindGlobalMotionListeners();
+  applyMotionPreference();
   listeners.add(listener);
   return () => {
     listeners.delete(listener);
-    if (listeners.size === 0) {
-      device.removeEventListener('change', notify);
-      window.removeEventListener('storage', storedChoice);
-    }
   };
 }
 

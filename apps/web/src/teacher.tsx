@@ -236,7 +236,7 @@ export function TeacherArea({ user }: { user: User }) {
             role="teacher"
             back={
               params.get('ho-so')
-                ? '/teacher/hoc-vien?ho-so=' + encodeURIComponent(params.get('ho-so')!)
+                ? '/teacher/hoc-vien?ho-so=' + encodeURIComponent(params.get('ho-so') ?? '')
                 : undefined
             }
           />

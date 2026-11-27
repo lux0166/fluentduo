@@ -1,11 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
-import { IconBook2, IconBookmarkPlus, IconCheck, IconSparkles } from '@tabler/icons-react';
+import { IconBook2, IconBookmarkPlus, IconCheck, IconMessageChatbot } from '@tabler/icons-react';
 import { useAction } from './api';
 import type { Output } from './api';
 import { errorMessage } from './copy';
 import { PracticeCardEditor } from './practice-card-editor';
 import type { CardEditorInitial, PlanGoalOption } from './practice-card-editor';
 import { Empty, Notice } from './ui';
+import { cn } from '@/lib/utils';
+import { Button } from '@/components/ui/button';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 
 type PracticeSession = Output<'/api/v1/ai-practice/sessions/{id}'>;
 type PracticeAttempt = PracticeSession['attempts'][number];
@@ -109,7 +112,7 @@ export function PracticeReadingWorkspace({
 
   function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
-    if (!prompt || !allAnswered || !canSubmitAttempt) return;
+    if (!prompt || !allAnswered || !canSubmitAttempt || submitAction.busy) return;
     setLocalNotice('');
     const payload = {
       answers: prompt.questions.map((q) => ({
@@ -120,7 +123,7 @@ export function PracticeReadingWorkspace({
     void submitAction.run(
       async () => {
         const res = await submitAction.send<AttemptSubmitResponse>(
-          `/ai-practice/sessions/${session.id}/attempts`,
+          `/ai-practice/sessions/${encodeURIComponent(session.id)}/attempts`,
           {
             method: 'POST',
             body: payload,
@@ -140,12 +143,12 @@ export function PracticeReadingWorkspace({
   }
 
   function handleComplete() {
-    if (!canComplete) return;
+    if (!canComplete || completeAction.busy) return;
     setLocalNotice('');
     void completeAction.run(
       async () => {
         const updated = await completeAction.send<PracticeSession>(
-          `/ai-practice/sessions/${session.id}/complete`,
+          `/ai-practice/sessions/${encodeURIComponent(session.id)}/complete`,
           {
             method: 'POST',
             body: {},
@@ -167,9 +170,10 @@ export function PracticeReadingWorkspace({
     <div className="practice-writing-layout" data-testid="practice-reading-workspace">
       <div className="practice-workspace-header">
         <div>
-          <p className="eyebrow">Luyện Đọc · {DIFFICULTY_LABELS[prompt.difficulty_band]}</p>
           <h3>{prompt.passage_title}</h3>
-          <p className="muted">{prompt.instructions}</p>
+          <p className="muted">
+            Luyện Đọc · {DIFFICULTY_LABELS[prompt.difficulty_band]} · {prompt.instructions}
+          </p>
         </div>
         <div className="practice-badge-row">
           <span className="pill">{session.resolved_rubric.title}</span>
@@ -183,54 +187,62 @@ export function PracticeReadingWorkspace({
       {completeAction.error && <Notice error>{completeAction.error}</Notice>}
 
       {attempts.length > 0 && (
-        <div className="practice-attempt-tabs" role="tablist" aria-label="Các lượt nộp bài Đọc">
+        <Tabs
+          value={String(viewedAttempt?.attempt_number ?? '')}
+          onValueChange={(value) => setViewedAttemptNum(Number(value))}
+        >
+          <TabsList className="practice-attempt-tabs" aria-label="Các lượt nộp bài Đọc">
+            {attempts.map((att) => (
+              <TabsTrigger
+                key={att.id}
+                value={String(att.attempt_number)}
+                className="practice-attempt-tab"
+              >
+                Lượt {att.attempt_number}
+              </TabsTrigger>
+            ))}
+          </TabsList>
           {attempts.map((att) => (
-            <button
-              key={att.id}
-              type="button"
-              role="tab"
-              aria-selected={viewedAttempt?.attempt_number === att.attempt_number}
-              className={
-                'practice-attempt-tab' +
-                (viewedAttempt?.attempt_number === att.attempt_number ? ' active' : '')
-              }
-              onClick={() => setViewedAttemptNum(att.attempt_number)}
-            >
-              Lượt {att.attempt_number}
-            </button>
+            <TabsContent key={att.id} value={String(att.attempt_number)}>
+              {viewedFeedback && (
+                <section className="ai-score-summary" aria-label="Kết quả lượt làm bài Đọc">
+                  <div className="ai-score-highlight">
+                    <strong>
+                      {viewedFeedback.correct_count}/{viewedFeedback.total_questions} câu đúng
+                    </strong>
+                    <span>
+                      ({viewedFeedback.score_percent}% · {viewedFeedback.rubric_score}{' '}
+                      {viewedFeedback.unit_label})
+                    </span>
+                  </div>
+                  {deltaBadge && (
+                    <span className={`practice-delta-badge ${deltaBadge.tone}`}>
+                      {deltaBadge.text}
+                    </span>
+                  )}
+                  <p style={{ margin: 0, width: '100%' }}>{viewedFeedback.summary}</p>
+                </section>
+              )}
+            </TabsContent>
           ))}
-        </div>
-      )}
-
-      {viewedFeedback && (
-        <section className="ai-score-summary" aria-label="Kết quả lượt làm bài Đọc">
-          <div className="ai-score-highlight">
-            <strong>
-              {viewedFeedback.correct_count}/{viewedFeedback.total_questions} câu đúng
-            </strong>
-            <span>
-              ({viewedFeedback.score_percent}% · {viewedFeedback.rubric_score}{' '}
-              {viewedFeedback.unit_label})
-            </span>
-          </div>
-          {deltaBadge && (
-            <span className={`practice-delta-badge ${deltaBadge.tone}`}>{deltaBadge.text}</span>
-          )}
-          <p style={{ margin: 0, width: '100%' }}>{viewedFeedback.summary}</p>
-        </section>
+        </Tabs>
       )}
 
       <div className="practice-reading-grid">
-        <article className="practice-passage-card" aria-label="Đoạn văn luyện đọc">
+        <article
+          className="practice-passage-card practice-passage-sticky"
+          aria-label="Đoạn văn luyện đọc"
+        >
           <div className="panel-heading" style={{ marginBottom: 8 }}>
             <div className="practice-badge-row">
               <IconBook2 size={18} aria-hidden="true" />
               <strong>{prompt.passage_title}</strong>
             </div>
             {canSaveVocab && (
-              <button
+              <Button
                 type="button"
-                className="button secondary"
+                variant="outline"
+                size="sm"
                 onClick={() => {
                   const selectedText =
                     typeof window !== 'undefined'
@@ -244,9 +256,9 @@ export function PracticeReadingWorkspace({
                   });
                 }}
               >
-                <IconBookmarkPlus size={16} aria-hidden="true" />
+                <IconBookmarkPlus data-icon="inline-start" aria-hidden="true" />
                 <span>Lưu vào sổ từ</span>
-              </button>
+              </Button>
             )}
           </div>
           <p className="practice-passage-text">{prompt.passage_text}</p>
@@ -307,7 +319,7 @@ export function PracticeReadingWorkspace({
                   <div className="practice-question-explanation">
                     <div className="practice-badge-row" style={{ marginBottom: 4 }}>
                       <span
-                        className={'pill ' + (resultForQuestion.is_correct ? 'positive' : 'danger')}
+                        className={cn('pill', resultForQuestion.is_correct ? 'positive' : 'danger')}
                       >
                         {resultForQuestion.is_correct
                           ? `Lượt ${viewedAttempt?.attempt_number}: Đúng (${resultForQuestion.selected_option})`
@@ -373,20 +385,16 @@ export function PracticeReadingWorkspace({
             );
           })}
 
-          <div className="form-actions">
+          <div className="form-actions flex flex-wrap gap-2">
             {canSubmitAttempt ? (
-              <button
-                type="submit"
-                className="button primary"
-                disabled={!allAnswered || submitAction.busy}
-              >
-                <IconSparkles size={18} aria-hidden="true" />
+              <Button type="submit" disabled={!allAnswered || submitAction.busy}>
+                <IconMessageChatbot data-icon="inline-start" aria-hidden="true" />
                 <span>
                   {submitAction.busy
                     ? 'Đang chấm bài…'
                     : `Nộp bài Đọc (lượt ${attempts.length + 1}/3 · ${answeredCount}/${prompt.questions.length} câu)`}
                 </span>
-              </button>
+              </Button>
             ) : (
               <span className="muted">
                 {session.status === 'completed'
@@ -396,15 +404,15 @@ export function PracticeReadingWorkspace({
             )}
 
             {canComplete && (
-              <button
+              <Button
                 type="button"
-                className="button secondary"
+                variant="outline"
                 disabled={completeAction.busy}
                 onClick={handleComplete}
               >
-                <IconCheck size={18} aria-hidden="true" />
+                <IconCheck data-icon="inline-start" aria-hidden="true" />
                 <span>{completeAction.busy ? 'Đang hoàn tất…' : 'Hoàn thành & xem đáp án'}</span>
-              </button>
+              </Button>
             )}
           </div>
         </form>

@@ -147,6 +147,7 @@ export interface PracticeGenerationContext {
     phrase: string;
     usage_note: string;
   } | null;
+  knowledge_focus_notes?: string[];
 }
 
 export function deterministicUuidFromSeed(seed: string): string {
@@ -322,6 +323,8 @@ export interface WeakestSkillInput {
     scale_max: number;
     unit_label: string;
   }>;
+  atRiskFsrsCountBySkill?: Partial<Record<Skill, number>>;
+  weakCriteriaBySkill?: Partial<Record<Skill, string[]>>;
 }
 
 const SKILL_NAMES_VI: Record<Skill, string> = {
@@ -353,8 +356,17 @@ export function computeWeakestSkills(input: WeakestSkillInput): PracticeWeakestS
     const practiceRow = practiceScoreMap.get(skill);
     const incompleteCount = incompleteCounts.get(skill) ?? 0;
     const errorCount = input.lessonErrorCountBySkill[skill] ?? 0;
+    const atRiskFsrs = Math.max(0, Math.trunc(input.atRiskFsrsCountBySkill?.[skill] ?? 0));
+    const weakCriteria = input.weakCriteriaBySkill?.[skill] ?? [];
 
-    if (!scoreRow && !practiceRow && incompleteCount === 0 && errorCount === 0) {
+    if (
+      !scoreRow &&
+      !practiceRow &&
+      incompleteCount === 0 &&
+      errorCount === 0 &&
+      atRiskFsrs === 0 &&
+      weakCriteria.length === 0
+    ) {
       continue;
     }
 
@@ -383,7 +395,8 @@ export function computeWeakestSkills(input: WeakestSkillInput): PracticeWeakestS
           : 80;
     const lowPracticePenalty =
       normalizedScore !== null && practiceNormalized !== null && practiceNormalized < 65 ? 3 : 0;
-    const penalty = incompleteCount * 6 + errorCount * 4 + lowPracticePenalty;
+    const fsrsPenalty = Math.min(12, atRiskFsrs * 3) + Math.min(8, weakCriteria.length * 4);
+    const penalty = incompleteCount * 6 + errorCount * 4 + lowPracticePenalty + fsrsPenalty;
     const reasons: string[] = [];
     if (scoreRow && normalizedScore !== null) {
       reasons.push(
@@ -400,6 +413,12 @@ export function computeWeakestSkills(input: WeakestSkillInput): PracticeWeakestS
     }
     if (errorCount > 0) {
       reasons.push(`${errorCount} lỗi ghi nhận từ buổi học`);
+    }
+    if (atRiskFsrs > 0) {
+      reasons.push(`${atRiskFsrs} thẻ FSRS cần củng cố`);
+    }
+    if (weakCriteria.length > 0) {
+      reasons.push(`Tiêu chí yếu: ${weakCriteria.slice(0, 2).join(', ')}`);
     }
 
     const displayScoreRow = scoreRow ?? practiceRow ?? null;
@@ -2098,6 +2117,10 @@ export function buildPracticePromptGenerationMessages(context: PracticeGeneratio
             phrase: escapePromptDelimiters(context.takeaway.phrase),
             usage_note: escapePromptDelimiters(context.takeaway.usage_note),
           },
+    knowledge_focus_notes:
+      context.mode === 'diagnostic_warmup' || !context.knowledge_focus_notes?.length
+        ? undefined
+        : context.knowledge_focus_notes.slice(0, 4).map((note) => escapePromptDelimiters(note)),
   };
 
   const skillInstruction =

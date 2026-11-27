@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties, RefObject } from 'react';
 import {
   IconCheck,
@@ -54,6 +54,7 @@ export function LessonDetailPopover({
   onRescheduleLesson?: ((lesson: Lesson) => void) | undefined;
   onCancelLesson?: ((lesson: Lesson) => void) | undefined;
 }) {
+  const newTabHintId = useId();
   const popoverRef = useRef<HTMLDivElement | null>(null);
   const closeBtnRef = useRef<HTMLButtonElement | null>(null);
   const [style, setStyle] = useState<CSSProperties | undefined>(undefined);
@@ -297,16 +298,22 @@ export function LessonDetailPopover({
             <dt>Phòng học</dt>
             <dd className="lesson-popover-meeting-cell">
               {meetingLink ? (
-                <a
-                  className="lesson-popover-ext"
-                  href={meetingLink.href}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  <IconCheck size={14} className="meta-ok-icon" aria-hidden="true" />
-                  <span>{meetingLink.host}</span>
-                  <IconExternalLink size={13} aria-hidden="true" />
-                </a>
+                <>
+                  <a
+                    className="lesson-popover-ext"
+                    href={meetingLink.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-describedby={newTabHintId}
+                  >
+                    <IconCheck size={14} className="meta-ok-icon" aria-hidden="true" />
+                    <span>{meetingLink.host}</span>
+                    <IconExternalLink size={13} aria-hidden="true" />
+                  </a>
+                  <span id={newTabHintId} className="sr-only">
+                    Mở trong tab mới
+                  </span>
+                </>
               ) : (
                 <span className="meta-warn">
                   <span className="meta-warn-dot" aria-hidden="true" />

@@ -4,8 +4,11 @@ import type { Input, Lesson, Output, Slot } from './api';
 import { WeekDayGrid } from './booking-calendar';
 import { errorCode, errorMessage } from './copy';
 import { dateKey, midnight, shiftDay, timeLabel, weekStart } from './dates';
-import { loadTeachers } from './enrollments';
+import { invalidateTeachersCache, loadTeachers } from './enrollments';
 import { Empty, Field, LoadState, Modal, Notice, WeekControls } from './ui';
+import { Button } from '@/components/ui/button';
+import { NativeSelect } from '@/components/ui/native-select';
+import { Textarea } from '@/components/ui/textarea';
 import './scheduling.css';
 
 type RescheduledResult = Output<'/api/v1/lessons/{id}/reschedules', 'post', 201>;
@@ -70,7 +73,7 @@ export function RescheduleModal({
               : undefined
           }
         >
-          <select
+          <NativeSelect
             id="reschedule-teacher"
             value={teacherId}
             disabled={Boolean(fixedTeacher) || action.busy}
@@ -92,7 +95,7 @@ export function RescheduleModal({
                   {row.display_name}
                 </option>
               ))}
-          </select>
+          </NativeSelect>
         </Field>
       )}
       <div className="reschedule-calendar">
@@ -136,10 +139,10 @@ export function RescheduleModal({
                   selectedSlot?.availability_id === time.availability_id &&
                   selectedSlot.starts_at === time.starts_at;
                 return (
-                  <button
+                  <Button
                     key={time.availability_id + time.starts_at}
                     type="button"
-                    className={chosen ? 'button primary' : 'button secondary'}
+                    variant={chosen ? 'default' : 'outline'}
                     aria-pressed={chosen}
                     disabled={action.busy}
                     onClick={() => {
@@ -148,7 +151,7 @@ export function RescheduleModal({
                     }}
                   >
                     {timeLabel(time.starts_at)}
-                  </button>
+                  </Button>
                 );
               })}
           </div>
@@ -199,7 +202,10 @@ export function RescheduleModal({
               ) {
                 setSelectedSlot(undefined);
                 slots.reload();
-                if (code === 'TEACHER_UNAVAILABLE') teachers.reload();
+                if (code === 'TEACHER_UNAVAILABLE') {
+                  invalidateTeachersCache();
+                  teachers.reload();
+                }
               }
               return errorMessage(error);
             },
@@ -207,7 +213,7 @@ export function RescheduleModal({
         }}
       >
         <Field id="reschedule-reason" label="Lý do đổi giờ">
-          <textarea
+          <Textarea
             id="reschedule-reason"
             required
             maxLength={lesson.actions?.reason_max_length}
@@ -217,21 +223,13 @@ export function RescheduleModal({
           />
         </Field>
         {action.error && <Notice error>{action.error}</Notice>}
-        <div className="form-actions">
-          <button
-            type="button"
-            className="button secondary"
-            disabled={action.busy}
-            onClick={onClose}
-          >
+        <div className="form-actions flex flex-wrap gap-2">
+          <Button type="button" variant="outline" disabled={action.busy} onClick={onClose}>
             Giữ lịch cũ
-          </button>
-          <button
-            className="button primary"
-            disabled={action.busy || !selectedSlot || !reason.trim()}
-          >
+          </Button>
+          <Button type="submit" disabled={action.busy || !selectedSlot || !reason.trim()}>
             {action.busy ? 'Đang đổi giờ…' : 'Xác nhận đổi giờ'}
-          </button>
+          </Button>
         </div>
       </form>
     </Modal>

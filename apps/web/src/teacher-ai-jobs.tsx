@@ -185,7 +185,7 @@ export function TeacherAiJobs({ user }: { user: User }) {
 
       <section className="panel section-gap" aria-label="Danh sách tác vụ AI">
         <div className="panel-heading">
-          <h2>
+          <h2 className="flex items-center gap-2">
             <IconRobot size={18} aria-hidden="true" /> Lịch sử tác vụ AI
           </h2>
           {result.state === 'ready' && (

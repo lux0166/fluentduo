@@ -5,6 +5,10 @@ import { errorCode } from './copy';
 import { fullDay, timeLabel } from './dates';
 import { formatScoreWithUnit, resolveRubricMetadata } from './rubric-catalog';
 import { Empty, Field, LoadState, Notice } from './ui';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { NativeSelect } from '@/components/ui/native-select';
+import { Textarea } from '@/components/ui/textarea';
 import './goal-evidence.css';
 
 export type Evidence = Output<'/api/v1/learning-plan-items/{itemId}/evidence'>;
@@ -46,7 +50,7 @@ export function EvidenceContent({ evidence }: { evidence: Observation }) {
       <div className="goal-evidence-heading">
         <strong>{attainmentNames[evidence.attainment]}</strong>
         {evidence.source_score !== null && (
-          <span className="pill">{formatEvidenceScore(evidence.source_score, evidence)}</span>
+          <Badge variant="outline">{formatEvidenceScore(evidence.source_score, evidence)}</Badge>
         )}
       </div>
       <p className="prose">{evidence.comment}</p>
@@ -55,7 +59,7 @@ export function EvidenceContent({ evidence }: { evidence: Observation }) {
         {timeLabel(evidence.created_at)}
       </p>
       <details>
-        <summary>
+        <summary className="inline-flex min-h-11 cursor-pointer items-center rounded-md font-medium text-foreground focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">
           {evidenceNames[evidence.source_kind]}
           {evidence.submission_attempt_no !== null
             ? ' · Bản nộp ' + evidence.submission_attempt_no
@@ -126,7 +130,7 @@ export function EvidenceForm({
       }}
     >
       <Field id={id + '-source'} label="Nguồn bằng chứng">
-        <select
+        <NativeSelect
           id={id + '-source'}
           value={selected}
           required
@@ -139,11 +143,13 @@ export function EvidenceForm({
               {evidenceNames[row.source_kind]} · {row.title.slice(0, 90)}
             </option>
           ))}
-        </select>
+        </NativeSelect>
       </Field>
       {source && (
         <details open>
-          <summary>Trích nội dung nguồn</summary>
+          <summary className="inline-flex min-h-11 cursor-pointer items-center rounded-md font-medium text-foreground focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">
+            Trích nội dung nguồn
+          </summary>
           {source.source_score !== null && (
             <p>
               <strong>{formatEvidenceScore(source.source_score, source)}</strong>
@@ -153,7 +159,7 @@ export function EvidenceForm({
         </details>
       )}
       <Field id={id + '-attainment'} label="Mức đạt quan sát được">
-        <select
+        <NativeSelect
           id={id + '-attainment'}
           value={attainment}
           disabled={action.busy}
@@ -164,10 +170,10 @@ export function EvidenceForm({
               {name}
             </option>
           ))}
-        </select>
+        </NativeSelect>
       </Field>
       <Field id={id + '-comment'} label="Nhận xét dựa trên nguồn">
-        <textarea
+        <Textarea
           id={id + '-comment'}
           rows={3}
           required
@@ -180,9 +186,10 @@ export function EvidenceForm({
       {message && <Notice>{message}</Notice>}
       {action.error && <Notice error>{action.error}</Notice>}
       {stale && (
-        <button
+        <Button
           type="button"
-          className="button secondary"
+          variant="outline"
+          className="justify-self-start"
           disabled={action.busy}
           onClick={() => {
             void action.run(async () => {
@@ -194,18 +201,15 @@ export function EvidenceForm({
           }}
         >
           Tải lại nguồn
-        </button>
+        </Button>
       )}
-      <div className="form-actions">
-        <button type="button" className="button secondary" disabled={action.busy} onClick={cancel}>
+      <div className="form-actions flex flex-wrap gap-2">
+        <Button type="button" variant="outline" disabled={action.busy} onClick={cancel}>
           Quay lại
-        </button>
-        <button
-          className="button primary"
-          disabled={action.busy || stale || !source || !comment.trim()}
-        >
+        </Button>
+        <Button type="submit" disabled={action.busy || stale || !source || !comment.trim()}>
           {action.busy ? 'Đang ghi…' : 'Ghi bằng chứng'}
-        </button>
+        </Button>
       </div>
     </form>
   );
@@ -240,7 +244,9 @@ export function GoalEvidence({
       {message && <Notice>{message}</Notice>}
       {data.lineage.length > 1 && (
         <details>
-          <summary>Các phiên bản của mục tiêu</summary>
+          <summary className="inline-flex min-h-11 cursor-pointer items-center rounded-md font-medium text-foreground focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">
+            Các phiên bản của mục tiêu
+          </summary>
           <ol>
             {data.lineage.map((row) => (
               <li key={row.item_id}>
@@ -257,37 +263,39 @@ export function GoalEvidence({
         <Empty>Chưa có bằng chứng được ghi cho mục tiêu này.</Empty>
       )}
       {(previous.length > 0 || data.next_cursor) && (
-        <div className="form-actions">
+        <div className="form-actions flex flex-wrap gap-2">
           {previous.length > 0 && (
-            <button
-              className="button secondary"
+            <Button
+              type="button"
+              variant="outline"
               onClick={() => {
                 setCursor(previous.at(-1) ?? '');
                 setPrevious(previous.slice(0, -1));
               }}
             >
               Bằng chứng mới hơn
-            </button>
+            </Button>
           )}
           {data.next_cursor && (
-            <button
-              className="button secondary"
+            <Button
+              type="button"
+              variant="outline"
               onClick={() => {
                 setPrevious([...previous, cursor]);
                 setCursor(data.next_cursor ?? '');
               }}
             >
               Bằng chứng trước đó
-            </button>
+            </Button>
           )}
         </div>
       )}
       {editable && !writing && (
-        <div className="form-actions">
+        <div className="form-actions flex flex-wrap gap-2">
           {data.source_options.length ? (
-            <button className="button secondary" onClick={() => setWriting(true)}>
+            <Button type="button" variant="outline" onClick={() => setWriting(true)}>
               Ghi bằng chứng
-            </button>
+            </Button>
           ) : (
             <p className="muted">
               Có thể ghi bằng chứng khi buổi gắn mục tiêu đã hoàn thành, bài đã chấm hoặc đánh giá

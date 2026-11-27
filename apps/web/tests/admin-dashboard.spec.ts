@@ -230,26 +230,36 @@ for (const width of [1440, 1281, 1250, 1200, 1151, 1024, 1001, 801, 768, 390, 32
         () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
       ),
     ).toBe(true);
-    if (width > 800) {
-      const header = page.locator('.shell-header');
-      const frame = await header.boundingBox();
-      const brand = await header.locator('.brand-logo').boundingBox();
-      const nav = await header.locator('.nav-dock').boundingBox();
-      if (!frame || !brand || !nav) throw new Error('Admin header must be visible');
-      expect(brand.x + brand.width).toBeLessThanOrEqual(nav.x);
-      for (const control of await header
-        .locator('.notification-link, .account summary, .account-avatar, .account-meta:visible')
-        .all()) {
-        const box = await control.boundingBox();
-        if (!box) throw new Error('Admin header control must be visible');
-        expect(box.x).toBeGreaterThanOrEqual(nav.x + nav.width);
-        expect(box.x + box.width).toBeLessThanOrEqual(frame.x + frame.width);
-      }
+    const header = page.locator('.shell-header');
+    const frame = await header.boundingBox();
+    if (!frame) throw new Error('Admin header must be visible');
+    for (const control of await header.locator('.notification-link, .account-trigger').all()) {
+      const box = await control.boundingBox();
+      if (!box) throw new Error('Admin header control must be visible');
+      expect(box.width >= 44 && box.height >= 44).toBe(true);
+      expect(box.x + box.width).toBeLessThanOrEqual(frame.x + frame.width + 1);
     }
-    for (const link of await page.locator('.nav-dock a').all()) {
-      await expect(link).toBeInViewport();
-      const box = await link.boundingBox();
-      expect(box && box.width >= 44 && box.height >= 44).toBe(true);
+    if (width >= 768) {
+      const sidebar = page.locator('aside[data-slot="sidebar"]');
+      await expect(sidebar).toBeVisible();
+      const sidebarBox = await sidebar.boundingBox();
+      if (!sidebarBox) throw new Error('Admin sidebar must be visible');
+      expect(sidebarBox.x + sidebarBox.width).toBeLessThanOrEqual(frame.x + 1);
+      for (const link of await sidebar.locator('nav[aria-label="Điều hướng chính"] a').all()) {
+        const box = await link.boundingBox();
+        expect(box && box.width >= 44 && box.height >= 44).toBe(true);
+      }
+    } else {
+      const trigger = page.locator('button[data-slot="sidebar-trigger"]');
+      await expect(trigger).toBeVisible();
+      const triggerBox = await trigger.boundingBox();
+      expect(triggerBox && triggerBox.width >= 44 && triggerBox.height >= 44).toBe(true);
+      await trigger.click();
+      const drawerNav = page.getByRole('dialog').locator('nav[aria-label="Điều hướng chính"] a');
+      await expect(drawerNav.first()).toBeVisible();
+      const firstBox = await drawerNav.first().boundingBox();
+      expect(firstBox && firstBox.width >= 44 && firstBox.height >= 44).toBe(true);
+      await page.keyboard.press('Escape');
     }
     const folder = resolve(import.meta.dirname, '../../../.data/admin-dashboard-visual');
     await mkdir(folder, { recursive: true });

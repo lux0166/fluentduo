@@ -12,6 +12,9 @@ import {
   Notice,
   useFormFocusVisibility,
 } from './ui';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
+import { Textarea } from '@/components/ui/textarea';
 import './quality.css';
 
 type Feedback = Output<'/api/v1/lessons/{id}/feedback'>;
@@ -86,37 +89,44 @@ export function LessonFeedback({ lesson, canSubmit }: { lesson: Lesson; canSubmi
   }, [saved, result.state]);
   const row = saved ?? (result.state === 'ready' ? result.data : null);
   return (
-    <section className="panel section-gap feedback-panel" aria-labelledby="feedback-title">
-      <h2 ref={title} tabIndex={-1} id="feedback-title">
-        Phản hồi buổi học
-      </h2>
-      {message && <Notice>{message}</Notice>}
-      {row ? (
-        <Content feedback={row} />
-      ) : result.state !== 'ready' ? (
-        <LoadState
-          {...(result.state === 'error' && {
-            message: result.message,
-            retry: () => {
-              returnFocus.current = true;
-              reload();
-            },
-          })}
-        />
-      ) : !canSubmit ? (
-        <Empty>Học viên chưa gửi phản hồi cho buổi học này.</Empty>
-      ) : lesson.status !== 'completed' || !lesson.ended_at ? (
-        <Empty>Bạn có thể gửi phản hồi sau khi giáo viên ghi nhận buổi học là đã học.</Empty>
-      ) : (
-        <FeedbackForm
-          lesson={lesson}
-          saved={(row) => {
-            setSaved(row);
-            setMessage('Đã gửi phản hồi. Bạn có thể xem lại tại đây.');
-          }}
-        />
-      )}
-    </section>
+    <Card className="section-gap" aria-labelledby="feedback-title">
+      <CardContent className="flex flex-col gap-4 feedback-panel p-5 sm:p-6">
+        <h2
+          ref={title}
+          tabIndex={-1}
+          id="feedback-title"
+          className="text-base font-semibold tracking-tight text-foreground"
+        >
+          Phản hồi buổi học
+        </h2>
+        {message && <Notice>{message}</Notice>}
+        {row ? (
+          <Content feedback={row} />
+        ) : result.state !== 'ready' ? (
+          <LoadState
+            {...(result.state === 'error' && {
+              message: result.message,
+              retry: () => {
+                returnFocus.current = true;
+                reload();
+              },
+            })}
+          />
+        ) : !canSubmit ? (
+          <Empty>Học viên chưa gửi phản hồi cho buổi học này.</Empty>
+        ) : lesson.status !== 'completed' || !lesson.ended_at ? (
+          <Empty>Bạn có thể gửi phản hồi sau khi giáo viên ghi nhận buổi học là đã học.</Empty>
+        ) : (
+          <FeedbackForm
+            lesson={lesson}
+            saved={(row) => {
+              setSaved(row);
+              setMessage('Đã gửi phản hồi. Bạn có thể xem lại tại đây.');
+            }}
+          />
+        )}
+      </CardContent>
+    </Card>
   );
 }
 function FeedbackForm({ lesson, saved }: { lesson: Lesson; saved: (feedback: Feedback) => void }) {
@@ -142,7 +152,9 @@ function FeedbackForm({ lesson, saved }: { lesson: Lesson; saved: (feedback: Fee
     if (target) keepFocusedControlVisible(target);
   }, [action.busy, errors, pending, canonical]);
   const locked = action.busy || Boolean(pending) || Boolean(closed) || Boolean(canonical);
-  const deadline = new Date(Date.parse(lesson.ended_at!) + 30 * 86400000).toISOString();
+  const deadline = new Date(
+    Date.parse(lesson.ended_at ?? lesson.ends_at) + 30 * 86400000,
+  ).toISOString();
   async function reconcile(body: Body, duplicate: boolean) {
     const row = await readFeedback(lesson.id, timeoutSignal());
     if (row) {
@@ -177,7 +189,7 @@ function FeedbackForm({ lesson, saved }: { lesson: Lesson; saved: (feedback: Fee
         const invalid: Record<string, string> = {};
         if (!body.satisfaction) invalid.satisfaction = validation.satisfaction;
         if (!body.content_fit) invalid.content_fit = validation.content_fit;
-        if (body.comment!.length > 2000) invalid.comment = validation.comment;
+        if ((body.comment ?? '').length > 2000) invalid.comment = validation.comment;
         setErrors(invalid);
         focusField('feedback-', invalid);
         if (Object.keys(invalid).length) return;
@@ -285,7 +297,7 @@ function FeedbackForm({ lesson, saved }: { lesson: Lesson; saved: (feedback: Fee
             help="Tối đa 2.000 ký tự."
             error={errors.comment}
           >
-            <textarea
+            <Textarea
               id="feedback-comment"
               rows={4}
               maxLength={2000}
@@ -308,22 +320,22 @@ function FeedbackForm({ lesson, saved }: { lesson: Lesson; saved: (feedback: Fee
       {closed && <Notice error>{closed}</Notice>}
       {action.error && <Notice error>{action.error}</Notice>}
       {!canonical && (
-        <div className="form-actions">
+        <div className="form-actions flex flex-wrap gap-2">
           {pending ? (
-            <button
+            <Button
               ref={checkButton}
-              className="button secondary"
+              variant="outline"
               type="button"
               disabled={action.busy}
               onClick={() => void action.run(() => reconcile(pending, knownSubmitted))}
             >
               {action.busy ? 'Đang kiểm tra…' : 'Kiểm tra kết quả'}
-            </button>
+            </Button>
           ) : (
             !closed && (
-              <button id="feedback-send" className="button primary" disabled={action.busy}>
+              <Button id="feedback-send" type="submit" disabled={action.busy}>
                 {action.busy ? 'Đang gửi…' : 'Gửi phản hồi'}
-              </button>
+              </Button>
             )
           )}
         </div>

@@ -5,6 +5,8 @@ import { errorCode } from './copy';
 import { EvidenceContent, EvidenceForm } from './goal-evidence';
 import { uncertainWrite } from './setup-forms';
 import { Empty, keepFocusedControlVisible, LoadState, Modal, Notice } from './ui';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
 
 type Links = Output<'/api/v1/lessons/{id}/learning-goals'>;
 type Goal = Links['available_items'][number];
@@ -49,93 +51,101 @@ export function ActivityGoals({
     reload();
   }
   return (
-    <section className="panel section-gap activity-goals" aria-labelledby={titleId}>
-      <div className="panel-heading">
-        <h2 id={titleId}>{kind === 'lesson' ? 'Mục tiêu của buổi học' : 'Mục tiêu của bài tập'}</h2>
-        {!readOnly && result.state === 'ready' && result.data.can_edit && (
-          <button
-            id={titleId + '-edit'}
-            className="button secondary"
-            onClick={(event) => {
-              returnFocus.current = event.currentTarget.id;
-              setMessage('');
-              setEditing(true);
-            }}
-          >
-            Chọn mục tiêu
-          </button>
-        )}
-      </div>
-      {message && <Notice>{message}</Notice>}
-      {result.state !== 'ready' ? (
-        <LoadState {...(result.state === 'error' && { message: result.message, retry: reload })} />
-      ) : (
-        <>
-          {result.data.items.length ? (
-            <ul className="activity-goal-list">
-              {result.data.items.map((item) => (
-                <li key={item.id}>
-                  <h3>{item.objective}</h3>
-                  <p className="muted">Lộ trình · phiên bản {item.plan_revision}</p>
-                  {item.evidence && <EvidenceContent evidence={item.evidence} />}
-                  {!readOnly && item.can_record && result.data.source && (
-                    <button
-                      id={titleId + item.id}
-                      aria-label={'Ghi bằng chứng · ' + item.objective}
-                      className="button secondary"
-                      onClick={(event) => {
-                        returnFocus.current = event.currentTarget.id;
-                        setMessage('');
-                        setRecording(item);
-                      }}
-                    >
-                      Ghi bằng chứng
-                    </button>
-                  )}
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <Empty>
-              {kind === 'lesson'
-                ? 'Buổi học chưa gắn với mục tiêu nào.'
-                : 'Bài tập chưa gắn với mục tiêu nào.'}
-            </Empty>
-          )}
-          {editing && (
-            <GoalPicker
-              path={path}
-              initial={result.data}
-              close={close}
-              saved={(confirmation) => {
-                setMessage(confirmation);
-                close();
-                onChanged?.();
+    <Card className="section-gap" aria-labelledby={titleId}>
+      <CardContent className="flex flex-col gap-4 activity-goals p-5 sm:p-6">
+        <div className="panel-heading flex flex-wrap items-center justify-between gap-2">
+          <h2 id={titleId} className="text-base font-semibold tracking-tight text-foreground">
+            {kind === 'lesson' ? 'Mục tiêu của buổi học' : 'Mục tiêu của bài tập'}
+          </h2>
+          {!readOnly && result.state === 'ready' && result.data.can_edit && (
+            <Button
+              type="button"
+              variant="outline"
+              id={titleId + '-edit'}
+              onClick={(event) => {
+                returnFocus.current = event.currentTarget.id;
+                setMessage('');
+                setEditing(true);
               }}
-            />
+            >
+              Chọn mục tiêu
+            </Button>
           )}
-          {recording && result.data.source && (
-            <Modal title="Ghi bằng chứng học tập" close={close} busy={writingBusy}>
-              <p className="stage-objective">{recording.objective}</p>
-              <EvidenceForm
-                busyChanged={setWritingBusy}
-                itemId={recording.id}
-                sources={[result.data.source]}
-                refresh={async () => {
-                  const latest = await request<Links>(path, { signal: timeoutSignal() });
-                  return latest.source ? [latest.source] : [];
-                }}
-                saved={() => {
-                  setMessage('Đã ghi bằng chứng học tập.');
+        </div>
+        {message && <Notice>{message}</Notice>}
+        {result.state !== 'ready' ? (
+          <LoadState
+            {...(result.state === 'error' && { message: result.message, retry: reload })}
+          />
+        ) : (
+          <>
+            {result.data.items.length ? (
+              <ul className="activity-goal-list">
+                {result.data.items.map((item) => (
+                  <li key={item.id}>
+                    <h3>{item.objective}</h3>
+                    <p className="muted">Lộ trình · phiên bản {item.plan_revision}</p>
+                    {item.evidence && <EvidenceContent evidence={item.evidence} />}
+                    {!readOnly && item.can_record && result.data.source && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        id={titleId + item.id}
+                        aria-label={'Ghi bằng chứng · ' + item.objective}
+                        onClick={(event) => {
+                          returnFocus.current = event.currentTarget.id;
+                          setMessage('');
+                          setRecording(item);
+                        }}
+                      >
+                        Ghi bằng chứng
+                      </Button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <Empty>
+                {kind === 'lesson'
+                  ? 'Buổi học chưa gắn với mục tiêu nào.'
+                  : 'Bài tập chưa gắn với mục tiêu nào.'}
+              </Empty>
+            )}
+            {editing && (
+              <GoalPicker
+                path={path}
+                initial={result.data}
+                close={close}
+                saved={(confirmation) => {
+                  setMessage(confirmation);
                   close();
+                  onChanged?.();
                 }}
-                cancel={close}
               />
-            </Modal>
-          )}
-        </>
-      )}
-    </section>
+            )}
+            {recording && result.data.source && (
+              <Modal title="Ghi bằng chứng học tập" close={close} busy={writingBusy}>
+                <p className="stage-objective">{recording.objective}</p>
+                <EvidenceForm
+                  busyChanged={setWritingBusy}
+                  itemId={recording.id}
+                  sources={[result.data.source]}
+                  refresh={async () => {
+                    const latest = await request<Links>(path, { signal: timeoutSignal() });
+                    return latest.source ? [latest.source] : [];
+                  }}
+                  saved={() => {
+                    setMessage('Đã ghi bằng chứng học tập.');
+                    close();
+                  }}
+                  cancel={close}
+                />
+              </Modal>
+            )}
+          </>
+        )}
+      </CardContent>
+    </Card>
   );
 }
 
@@ -256,31 +266,30 @@ function GoalPicker({
                 {!latest.items.length && <p>Chưa gắn mục tiêu.</p>}
               </>
             )}
-            <div className="form-actions">
-              <button
+            <div className="form-actions flex flex-wrap gap-2">
+              <Button
                 type="button"
-                className="button secondary"
+                variant="outline"
                 disabled={action.busy}
                 onClick={() => {
                   void action.run(compare);
                 }}
               >
                 Tải lại mục tiêu
-              </button>
+              </Button>
               {matches ? (
-                <button
+                <Button
                   type="button"
-                  className="button primary"
                   disabled={action.busy}
                   onClick={() => saved('Đã tải mục tiêu hiện tại.')}
                 >
                   Dùng kết quả hiện tại
-                </button>
+                </Button>
               ) : (
                 latest && (
-                  <button
+                  <Button
                     type="button"
-                    className="button secondary"
+                    variant="outline"
                     disabled={action.busy}
                     onClick={() => {
                       setVersion(latest.version);
@@ -289,19 +298,19 @@ function GoalPicker({
                     }}
                   >
                     Giữ lựa chọn và thử lại
-                  </button>
+                  </Button>
                 )
               )}
             </div>
           </div>
         )}
-        <div className="form-actions">
-          <button type="button" className="button secondary" disabled={action.busy} onClick={close}>
+        <div className="form-actions flex flex-wrap gap-2">
+          <Button type="button" variant="outline" disabled={action.busy} onClick={close}>
             Quay lại
-          </button>
-          <button className="button primary" disabled={action.busy || blocked || invalid}>
+          </Button>
+          <Button type="submit" disabled={action.busy || blocked || invalid}>
             {action.busy ? 'Đang lưu…' : 'Lưu mục tiêu'}
-          </button>
+          </Button>
         </div>
       </form>
     </Modal>

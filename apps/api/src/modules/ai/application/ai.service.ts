@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import type { Actor } from '../../../shared/authorization/actor';
 import { isAdmin, requireRole } from '../../../shared/authorization/actor';
 import { Clock } from '../../../shared/clock/clock';
@@ -35,6 +35,7 @@ import type {
 import { AiProviderRegistry } from '../infrastructure/ai-provider';
 import { AiRepository } from '../infrastructure/ai.repository';
 import { AiWorkerService } from './ai-worker.service';
+import { KnowledgeGraphService } from './knowledge-graph.service';
 import { verifySourceFreshness } from './source-freshness';
 
 const VN_DATE_FORMAT = new Intl.DateTimeFormat('en-CA', {
@@ -60,6 +61,9 @@ export class AiService {
     @Inject(AiRepository) private readonly repo: AiRepository,
     @Inject(AiProviderRegistry) private readonly providers: AiProviderRegistry,
     @Inject(AiWorkerService) private readonly worker: AiWorkerService,
+    @Optional()
+    @Inject(KnowledgeGraphService)
+    private readonly knowledgeGraph?: KnowledgeGraphService,
   ) {}
 
   async getConsent(actor: Actor, enrollmentId: string): Promise<AiConsentView> {
@@ -407,6 +411,12 @@ export class AiService {
               : await this.repo.listRubricCriteria(tx, rubric.version, 'writing', writingTaskType)
             : await this.repo.listRubricCriteria(tx, rubric.version, focusSkill, null);
 
+        const knowledgeGraphSnapshot =
+          input.task_kind === 'assignment_suggestion' ||
+          input.task_kind === 'plan_adaptation_suggestion'
+            ? await this.knowledgeGraph?.loadAiSnapshot(tx, enrollmentId, this.clock.now())
+            : null;
+
         const sanitizedContext = buildSanitizedAiContext(
           {
             task_kind: input.task_kind,
@@ -422,6 +432,7 @@ export class AiService {
             focus_skill: focusSkill,
             teacher_guidance: input.teacher_guidance ?? null,
             consent_version: consentVersion,
+            knowledge_graph_snapshot: knowledgeGraphSnapshot ?? null,
           },
           this.config.env.AI_MAX_INPUT_CHARS,
         );

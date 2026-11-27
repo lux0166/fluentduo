@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { canonicalJson } from '../../../shared/idempotency/idempotency';
 import type { Skill } from '../../learning/learning.public';
 import type { AiTaskKind, SanitizedAiContext, WritingTaskType } from '../ai.dto';
+import type { KnowledgeGraphAiSnapshot } from '../knowledge-graph.dto';
 
 export interface RawRubricMeta {
   version: string;
@@ -81,6 +82,7 @@ export interface RawAiContextInput {
   focus_skill: Skill | null;
   teacher_guidance: string | null;
   consent_version?: number;
+  knowledge_graph_snapshot?: KnowledgeGraphAiSnapshot | null;
 }
 
 const EMAIL_PATTERN = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
@@ -211,6 +213,42 @@ export function buildSanitizedAiContext(
       ? clampText(raw.teacher_guidance, 1000)
       : null;
 
+  const knowledgeGraphSnapshot = raw.knowledge_graph_snapshot
+    ? {
+        skill_summary: raw.knowledge_graph_snapshot.skill_summary.slice(0, 4).map((item) => ({
+          skill: item.skill,
+          mastery_state: item.mastery_state,
+          score_bucket: item.score_bucket,
+          at_risk_cards: Math.max(0, Math.trunc(item.at_risk_cards)),
+        })),
+        weak_criteria: raw.knowledge_graph_snapshot.weak_criteria.slice(0, 6).map((item) => ({
+          skill: item.skill,
+          criterion_code: clampText(item.criterion_code, 64),
+          title: clampText(item.title, 120),
+        })),
+        recurring_errors: raw.knowledge_graph_snapshot.recurring_errors.slice(0, 6).map((item) => ({
+          skill: item.skill,
+          category: clampText(item.category, 40),
+          pattern: clampText(item.pattern, 140),
+          count: Math.max(1, Math.trunc(item.count)),
+        })),
+        at_risk_fsrs_topics: raw.knowledge_graph_snapshot.at_risk_fsrs_topics
+          .slice(0, 6)
+          .map((item) => ({
+            skill: item.skill,
+            category: clampText(item.category, 40),
+            risk_bucket: item.risk_bucket,
+            label: clampText(item.label, 140),
+          })),
+        mastered_highlights: raw.knowledge_graph_snapshot.mastered_highlights
+          .slice(0, 4)
+          .map((item) => ({
+            skill: item.skill,
+            label: clampText(item.label, 120),
+          })),
+      }
+    : undefined;
+
   return {
     schema_version: 1,
     task_kind: raw.task_kind,
@@ -241,6 +279,7 @@ export function buildSanitizedAiContext(
     submission,
     focus_skill: raw.focus_skill,
     teacher_guidance: guidance,
+    ...(knowledgeGraphSnapshot ? { knowledge_graph_snapshot: knowledgeGraphSnapshot } : {}),
     source_snapshot: {
       mentor_id: raw.mentor_id,
       plan_id: raw.plan_snapshot?.plan_id ?? null,

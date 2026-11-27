@@ -46,8 +46,9 @@ test('Student AI consent toggle disables AI generation across Learner & Teacher 
     expect(enrollmentRes.status()).toBe(201);
     const enrollment = (await enrollmentRes.json()) as { id: string };
 
-    // Student opens AI Self-Practice workspace
+    // Student opens AI Self-Practice workspace -> open Settings popover to manage AI Consent
     await student.goto(`/student/tu-luyen?ho-so=${enrollment.id}`);
+    await student.getByTestId('ai-practice-settings-btn').click();
     const consentCard = student.getByTestId('ai-consent-card');
     await expect(consentCard).toBeVisible();
     await expect(consentCard).toContainText('Quyền đồng thuận AI: Đang bật');
@@ -61,6 +62,7 @@ test('Student AI consent toggle disables AI generation across Learner & Teacher 
     const toggleBtn = student.getByTestId('ai-consent-toggle-btn');
     await toggleBtn.click();
     await expect(consentCard).toContainText('Quyền đồng thuận AI: Đang tắt');
+    await expect(student.getByTestId('ai-consent-off-banner')).toBeVisible();
     await expect(createBtn).toBeDisabled();
 
     // Verify Teacher AI job creation is rejected with 409 AI_CONSENT_REQUIRED
@@ -73,9 +75,9 @@ test('Student AI consent toggle disables AI generation across Learner & Teacher 
     const blockedBody = (await blockedTeacherJob.json()) as { code: string };
     expect(blockedBody.code).toBe('AI_CONSENT_REQUIRED');
 
-    // Verify Leitner review deck still renders without errors while AI consent is off
+    // Verify FSRS review deck still renders without errors while AI consent is off
     await expect(
-      student.getByRole('region', { name: 'Bộ thẻ ôn tập Leitner', exact: true }),
+      student.getByRole('region', { name: 'Bộ thẻ ôn tập FSRS', exact: true }),
     ).toBeVisible();
 
     // Toggle AI consent back ON -> session creation re-enables and Teacher AI succeeds

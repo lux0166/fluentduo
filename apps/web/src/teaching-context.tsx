@@ -1,5 +1,4 @@
-import { useId } from 'react';
-import './lesson-workbench.css';
+import { lazy, Suspense, useId, useState } from 'react';
 import { request, useLoad } from './api';
 import type { Output } from './api';
 import { skillNames } from './assessment-data';
@@ -7,10 +6,19 @@ import { errorCode } from './copy';
 import { AssessmentResult } from './competency-profile';
 import { StructuredNoteDetails } from './lesson-notes';
 import { PlanContent } from './plan-content';
+import { resolveRubricMetadata } from './rubric-catalog';
 import { fullDay, timeLabel, timeRange } from './dates';
 import { Empty, LoadState } from './ui';
+import './lesson-workbench.css';
 
 type Context = Output<'/api/v1/enrollments/{id}/teaching-context'>;
+type KnowledgeGraphData = Output<'/api/v1/enrollments/{id}/knowledge-graph'>;
+
+const LearnerKnowledgeGraph = lazy(() =>
+  import('./components/knowledge-graph/learner-knowledge-graph').then((m) => ({
+    default: m.LearnerKnowledgeGraph,
+  })),
+);
 
 const PRACTICE_CATEGORY_LABELS: Record<string, string> = {
   pronunciation: 'Phát âm',
@@ -76,21 +84,78 @@ export function TeachingContext({
           trách.
         </Empty>
       ) : (
-        <ContextContent context={result.data} sections={sections} />
+        <ContextContent enrollmentId={enrollmentId} context={result.data} sections={sections} />
       )}
     </section>
   );
 }
 
+function TeacherKnowledgeGraphSection({ enrollmentId }: { enrollmentId: string }) {
+  const [expanded, setExpanded] = useState(false);
+  return (
+    <details
+      className="panel teaching-context-details"
+      onToggle={(event) => setExpanded(event.currentTarget.open)}
+    >
+      <summary>Bản đồ tri thức học viên</summary>
+      {expanded && (
+        <div className="section-gap">
+          <TeacherKnowledgeGraphLoader enrollmentId={enrollmentId} />
+        </div>
+      )}
+    </details>
+  );
+}
+
+function TeacherKnowledgeGraphLoader({ enrollmentId }: { enrollmentId: string }) {
+  const { result, reload } = useLoad(`${enrollmentId}:teacher-knowledge-graph`, (signal) =>
+    request<KnowledgeGraphData>(`/enrollments/${enrollmentId}/knowledge-graph`, { signal }),
+  );
+  const validGraphData =
+    result.state === 'ready' &&
+    typeof result.data === 'object' &&
+    result.data !== null &&
+    typeof result.data.summary === 'object' &&
+    result.data.summary !== null &&
+    Array.isArray(result.data.nodes) &&
+    Array.isArray(result.data.edges)
+      ? result.data
+      : null;
+
+  if (result.state !== 'ready') {
+    return (
+      <LoadState {...(result.state === 'error' && { message: result.message, retry: reload })} />
+    );
+  }
+  if (!validGraphData) {
+    return <Empty>Chưa có dữ liệu bản đồ tri thức cho hồ sơ này.</Empty>;
+  }
+  return (
+    <Suspense fallback={<LoadState />}>
+      <LearnerKnowledgeGraph
+        data={validGraphData}
+        enrollmentId={enrollmentId}
+        role="teacher"
+        compact
+      />
+    </Suspense>
+  );
+}
+
 function ContextContent({
+  enrollmentId,
   context,
   sections,
 }: {
+  enrollmentId: string;
   context: Context;
   sections: readonly TeachingContextSection[];
 }) {
   const practice = context.recent_practice_summary;
   const recentLessons = context.recent_lessons ?? [];
+  const activeRubric = context.latest_assessment
+    ? resolveRubricMetadata(context.latest_assessment.rubric_version)
+    : undefined;
   const has = (section: TeachingContextSection) => sections.includes(section);
   return (
     <>
@@ -110,11 +175,16 @@ function ContextContent({
             <PlanContent
               plan={context.current_plan.plan}
               progress={context.current_plan.progress}
+              rubric={activeRubric}
+              embedded
             />
           ) : (
             <Empty>Chưa có lộ trình được công bố.</Empty>
           )}
         </details>
+      )}
+      {(has('assessment') || has('plan')) && (
+        <TeacherKnowledgeGraphSection enrollmentId={enrollmentId} />
       )}
       {has('assessment') && (
         <details className="panel teaching-context-details">
@@ -170,12 +240,12 @@ function ContextContent({
           {practice.total_sessions === 0 &&
           practice.due_review_count === 0 &&
           practice.mastered_review_count === 0 ? (
-            <Empty>Học viên chưa có phiên tự luyện AI hoặc thẻ ôn tập Leitner nào.</Empty>
+            <Empty>Học viên chưa có phiên tự luyện AI hoặc thẻ ôn tập FSRS nào.</Empty>
           ) : (
             <div className="section-gap">
               <p className="prose">
                 Tổng số phiên tự luyện: <strong>{practice.total_sessions}</strong> (đã hoàn thành{' '}
-                <strong>{practice.completed_sessions}</strong> phiên) · Thẻ Leitner đến hạn:{' '}
+                <strong>{practice.completed_sessions}</strong> phiên) · Thẻ FSRS đến hạn:{' '}
                 <strong>{practice.due_review_count}</strong> · Thẻ đã thành thạo:{' '}
                 <strong>{practice.mastered_review_count}</strong>.
               </p>

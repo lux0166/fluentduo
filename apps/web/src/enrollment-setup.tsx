@@ -1,13 +1,16 @@
 import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
+import { IconArrowRight } from '@tabler/icons-react';
 import { collectPages, timeoutSignal, useAction, useLoad } from './api';
 import type { Enrollment, Input, Output } from './api';
 import type { Course } from './courses';
-import { loadTeachers } from './enrollments';
+import { invalidateTeachersCache, loadTeachers } from './enrollments';
 import { errorCode, errorMessage, onboardingPolicies } from './copy';
 import { focusField, serverFields, uncertainWrite, vnd } from './setup-forms';
-import { Empty, Field, Heading, LoadState } from './ui';
-import './setup.css';
+import { Empty, Field, Heading, LoadState, Notice, TextLink } from './ui';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
+import { NativeSelect } from '@/components/ui/native-select';
 
 type Student = Output<'/api/v1/users'>['items'][number];
 type EnrollmentInput = Input<'/api/v1/enrollments'>;
@@ -34,7 +37,7 @@ export function EnrollmentSetup() {
   const options = useLoad('enrollment-setup', async (signal) => {
     const [students, teachers, courses] = await Promise.all([
       collectPages<Student>('/users', { role: 'student', status: 'active' }, signal),
-      loadTeachers(signal),
+      loadTeachers(signal, { force: true }),
       collectPages<Course>('/courses', { status: 'active' }, signal),
     ]);
     return { students, teachers, courses };
@@ -81,15 +84,15 @@ export function EnrollmentSetup() {
       fieldErrors.mentor_id = 'Giáo viên này không còn hoạt động. Hãy chọn giáo viên khác.';
   }
   return (
-    <>
-      <div className="setup-back">
-        <Link className="text-link" to="/admin/ho-so">
+    <div className="flex flex-col gap-5">
+      <div>
+        <TextLink to="/admin/ho-so" direction="back">
           Về hồ sơ học
-        </Link>
+        </TextLink>
       </div>
       <Heading
         title="Tạo hồ sơ học"
-        description="Chọn học viên, khóa học và giáo viên phụ trách lộ trình."
+        hint="Chọn học viên, khóa học và giáo viên phụ trách lộ trình."
       />
       {options.result.state !== 'ready' ? (
         <LoadState
@@ -103,18 +106,19 @@ export function EnrollmentSetup() {
         !options.result.data.courses.length ? (
         <Empty
           action={
-            <Link
-              className="button secondary"
-              to={
-                !options.result.data.students.length || !options.result.data.teachers.length
-                  ? '/admin/dang-ky'
-                  : '/admin/khoa-hoc'
-              }
-            >
-              {!options.result.data.students.length || !options.result.data.teachers.length
-                ? 'Mở hồ sơ đăng ký'
-                : 'Mở khóa học'}
-            </Link>
+            <Button asChild variant="outline">
+              <Link
+                to={
+                  !options.result.data.students.length || !options.result.data.teachers.length
+                    ? '/admin/dang-ky'
+                    : '/admin/khoa-hoc'
+                }
+              >
+                {!options.result.data.students.length || !options.result.data.teachers.length
+                  ? 'Mở hồ sơ đăng ký'
+                  : 'Mở khóa học'}
+              </Link>
+            </Button>
           }
         >
           {!options.result.data.students.length
@@ -124,245 +128,282 @@ export function EnrollmentSetup() {
               : 'Chưa có khóa học đang áp dụng. Hãy thêm khóa học trước khi tạo hồ sơ học.'}
         </Empty>
       ) : (
-        <div className="setup-layout">
-          <section className="panel" aria-labelledby="enrollment-form-title">
-            <h2 id="enrollment-form-title">Thông tin học tập</h2>
-            <form
-              noValidate
-              onSubmit={(event) => {
-                event.preventDefault();
-                if (pending) return;
-                const invalid: Record<string, string> = {};
-                if (!student) invalid.student_id = fieldCopy.student_id;
-                if (!course) invalid.course_id = fieldCopy.course_id;
-                if (!teacher) invalid.mentor_id = fieldCopy.mentor_id;
-                setErrors(invalid);
-                focusField('setup-', invalid);
-                if (Object.keys(invalid).length) return;
-                const body: EnrollmentInput = { ...values, onboarding_policy: effectivePolicy };
-                let sent = false;
-                let before: string[] = [];
-                void action.run(
-                  async () => {
-                    try {
-                      before = (
-                        await collectPages<Enrollment>(
-                          '/enrollments',
-                          { student_id: body.student_id },
-                          timeoutSignal(),
-                        )
-                      ).map((row) => row.id);
-                      sent = true;
-                      const enrollment = await action.send<
-                        Output<'/api/v1/enrollments', 'post', 201>
-                      >('/enrollments', { method: 'POST', body }, true);
-                      navigate('/admin?ho-so=' + enrollment.id, {
-                        state: { createdEnrollmentId: enrollment.id },
-                      });
-                    } catch (error) {
-                      if (sent && uncertainWrite(error)) {
-                        const attempt = { body, before, matches: [] };
-                        setPending(attempt);
-                        await reconcile(attempt);
-                        return;
-                      }
-                      const fields = serverFields(error, fieldCopy);
-                      setErrors(fields);
-                      focusField('setup-', fields);
-                      if (errorCode(error) === 'NOT_FOUND') {
-                        setStale(true);
-                        options.reload();
-                      }
-                      throw error;
-                    }
-                  },
-                  (error) =>
-                    errorCode(error) === 'NOT_FOUND'
-                      ? 'Không thể tạo hồ sơ với thông tin vừa chọn. Hãy kiểm tra lại học viên, giáo viên và khóa học.'
-                      : errorCode(error) === 'VALIDATION_FAILED' &&
-                          Object.keys(serverFields(error, fieldCopy)).length
-                        ? ''
-                        : errorMessage(error),
-                );
-              }}
-            >
-              <Field id="setup-student_id" label="Học viên" error={fieldErrors.student_id}>
-                <select
-                  id="setup-student_id"
-                  value={values.student_id}
-                  onChange={(event) => setValues({ ...values, student_id: event.target.value })}
-                  disabled={action.busy || Boolean(pending)}
-                  aria-invalid={Boolean(fieldErrors.student_id)}
-                  aria-describedby={fieldErrors.student_id ? 'setup-student_id-error' : undefined}
-                >
-                  <option value="">Chọn học viên</option>
-                  {values.student_id && !student && (
-                    <option value={values.student_id} disabled>
-                      Tài khoản đã chọn không còn hoạt động
-                    </option>
-                  )}
-                  {options.result.data.students.map((row) => (
-                    <option key={row.id} value={row.id}>
-                      {row.display_name} · {row.email}
-                    </option>
-                  ))}
-                </select>
-              </Field>
-              <Field id="setup-course_id" label="Khóa học" error={fieldErrors.course_id}>
-                <select
-                  id="setup-course_id"
-                  value={values.course_id}
-                  onChange={(event) => {
-                    setPolicyOverride(undefined);
-                    setValues({ ...values, course_id: event.target.value });
-                  }}
-                  disabled={action.busy || Boolean(pending)}
-                  aria-invalid={Boolean(fieldErrors.course_id)}
-                  aria-describedby={fieldErrors.course_id ? 'setup-course_id-error' : undefined}
-                >
-                  <option value="">Chọn khóa học</option>
-                  {values.course_id && !course && (
-                    <option value={values.course_id} disabled>
-                      Khóa học đã chọn không còn áp dụng
-                    </option>
-                  )}
-                  {options.result.data.courses.map((row) => (
-                    <option key={row.id} value={row.id}>
-                      {row.title} · {row.package_units} buổi
-                    </option>
-                  ))}
-                </select>
-              </Field>
-              <Field
-                id="setup-mentor_id"
-                label="Giáo viên phụ trách"
-                help="Giáo viên này theo dõi năng lực và xây dựng lộ trình cho học viên."
-                error={fieldErrors.mentor_id}
+        <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_21rem]">
+          <Card aria-labelledby="enrollment-form-title">
+            <CardContent className="flex flex-col gap-4 p-5 sm:p-6">
+              <h2
+                id="enrollment-form-title"
+                className="text-base font-semibold tracking-tight text-foreground"
               >
-                <select
-                  id="setup-mentor_id"
-                  value={values.mentor_id}
-                  onChange={(event) => setValues({ ...values, mentor_id: event.target.value })}
-                  disabled={action.busy || Boolean(pending)}
-                  aria-invalid={Boolean(fieldErrors.mentor_id)}
-                  aria-describedby={
-                    fieldErrors.mentor_id ? 'setup-mentor_id-error' : 'setup-mentor_id-help'
-                  }
-                >
-                  <option value="">Chọn giáo viên</option>
-                  {values.mentor_id && !teacher && (
-                    <option value={values.mentor_id} disabled>
-                      Giáo viên đã chọn không còn hoạt động
-                    </option>
-                  )}
-                  {options.result.data.teachers.map((row) => (
-                    <option key={row.id} value={row.id}>
-                      {row.display_name}
-                    </option>
-                  ))}
-                </select>
-              </Field>
-              <Field
-                id="setup-onboarding_policy"
-                label="Chính sách đầu vào"
-                help="Mặc định lấy theo khóa học; có thể điều chỉnh riêng cho hồ sơ này."
+                Thông tin học tập
+              </h2>
+              <form
+                className="flex flex-col gap-4"
+                noValidate
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  if (pending) return;
+                  const invalid: Record<string, string> = {};
+                  if (!student) invalid.student_id = fieldCopy.student_id;
+                  if (!course) invalid.course_id = fieldCopy.course_id;
+                  if (!teacher) invalid.mentor_id = fieldCopy.mentor_id;
+                  setErrors(invalid);
+                  focusField('setup-', invalid);
+                  if (Object.keys(invalid).length) return;
+                  const body: EnrollmentInput = { ...values, onboarding_policy: effectivePolicy };
+                  let sent = false;
+                  let before: string[] = [];
+                  void action.run(
+                    async () => {
+                      try {
+                        before = (
+                          await collectPages<Enrollment>(
+                            '/enrollments',
+                            { student_id: body.student_id },
+                            timeoutSignal(),
+                          )
+                        ).map((row) => row.id);
+                        sent = true;
+                        const enrollment = await action.send<
+                          Output<'/api/v1/enrollments', 'post', 201>
+                        >('/enrollments', { method: 'POST', body }, true);
+                        navigate('/admin?ho-so=' + enrollment.id, {
+                          state: { createdEnrollmentId: enrollment.id },
+                        });
+                      } catch (error) {
+                        if (sent && uncertainWrite(error)) {
+                          const attempt = { body, before, matches: [] };
+                          setPending(attempt);
+                          await reconcile(attempt);
+                          return;
+                        }
+                        const fields = serverFields(error, fieldCopy);
+                        setErrors(fields);
+                        focusField('setup-', fields);
+                        if (errorCode(error) === 'NOT_FOUND') {
+                          setStale(true);
+                          invalidateTeachersCache();
+                          options.reload();
+                        }
+                        throw error;
+                      }
+                    },
+                    (error) =>
+                      errorCode(error) === 'NOT_FOUND'
+                        ? 'Không thể tạo hồ sơ với thông tin vừa chọn. Hãy kiểm tra lại học viên, giáo viên và khóa học.'
+                        : errorCode(error) === 'VALIDATION_FAILED' &&
+                            Object.keys(serverFields(error, fieldCopy)).length
+                          ? ''
+                          : errorMessage(error),
+                  );
+                }}
               >
-                <select
-                  id="setup-onboarding_policy"
-                  value={effectivePolicy}
-                  onChange={(event) =>
-                    setPolicyOverride(event.target.value as Course['onboarding_policy'])
-                  }
-                  disabled={action.busy || Boolean(pending)}
-                  aria-describedby="setup-onboarding_policy-help"
-                >
-                  <option value="flexible">{onboardingPolicies.flexible}</option>
-                  <option value="diagnostic_required">
-                    {onboardingPolicies.diagnostic_required}
-                  </option>
-                </select>
-              </Field>
-              {action.error && (
-                <p className="notice notice-error" role="alert">
-                  {action.error}
-                </p>
-              )}
-              <div className="form-actions">
-                <button className="button primary" disabled={action.busy || Boolean(pending)}>
-                  {action.busy ? 'Đang kiểm tra và tạo…' : 'Tạo hồ sơ học'}
-                </button>
-              </div>
-            </form>
-            {pending && (
-              <div className="setup-result" role="status">
-                <h3>
-                  {pending.matches.length === 1
-                    ? 'Đã tìm thấy hồ sơ cùng thông tin'
-                    : 'Chưa xác nhận được kết quả tạo hồ sơ'}
-                </h3>
-                <p>
-                  {pending.matches.length === 1
-                    ? 'Hồ sơ đã xuất hiện trong danh sách. Mở hồ sơ để kiểm tra trước khi tạo thêm.'
-                    : pending.matches.length > 1
-                      ? 'Có nhiều hồ sơ cùng thông tin. Hãy kiểm tra danh sách hồ sơ học trước khi tạo thêm.'
-                      : 'Thông tin bạn chọn vẫn được giữ. Hãy kiểm tra lại kết quả trước khi tạo thêm hồ sơ.'}
-                </p>
-                {match ? (
-                  <Link className="button primary" to={'/admin?ho-so=' + match.id}>
-                    Mở hồ sơ học
-                  </Link>
-                ) : (
-                  <button
-                    type="button"
-                    className="button secondary"
-                    disabled={action.busy}
-                    onClick={() => void action.run(() => reconcile(pending))}
+                <Field id="setup-student_id" label="Học viên" error={fieldErrors.student_id}>
+                  <NativeSelect
+                    id="setup-student_id"
+                    value={values.student_id}
+                    onChange={(event) => setValues({ ...values, student_id: event.target.value })}
+                    disabled={action.busy || Boolean(pending)}
+                    aria-invalid={Boolean(fieldErrors.student_id)}
+                    aria-describedby={fieldErrors.student_id ? 'setup-student_id-error' : undefined}
                   >
-                    {action.busy ? 'Đang kiểm tra…' : 'Kiểm tra lại kết quả'}
-                  </button>
-                )}
-                {pending.matches.length > 1 && (
-                  <Link className="text-link" to="/admin/ho-so">
-                    Mở danh sách hồ sơ học
-                  </Link>
-                )}
-              </div>
-            )}
-          </section>
-          <aside className="panel setup-summary" aria-labelledby="setup-summary-title">
-            <h2 id="setup-summary-title">Thông tin hồ sơ</h2>
-            <dl>
-              <div>
-                <dt>Học viên</dt>
-                <dd>{student?.display_name ?? 'Chưa chọn học viên'}</dd>
-              </div>
-              <div>
-                <dt>Khóa học</dt>
-                <dd>{course?.title ?? 'Chưa chọn khóa học'}</dd>
-              </div>
-              <div>
-                <dt>Số buổi theo khóa học</dt>
-                <dd>{course ? course.package_units + ' buổi' : 'Chưa có thông tin'}</dd>
-              </div>
-              <div>
-                <dt>Học phí</dt>
-                <dd>{course ? vnd.format(course.price_vnd) : 'Chưa có thông tin'}</dd>
-              </div>
-              <div>
-                <dt>Giáo viên phụ trách lộ trình</dt>
-                <dd>{teacher?.display_name ?? 'Chưa chọn giáo viên'}</dd>
-              </div>
-              <div>
-                <dt>Chính sách đầu vào</dt>
-                <dd>{course ? onboardingPolicies[effectivePolicy] : 'Chưa có thông tin'}</dd>
-              </div>
-            </dl>
-            <p>
-              Tạo hồ sơ chưa cộng buổi học. Số buổi chỉ được cập nhật khi thanh toán được xác nhận.
-            </p>
+                    <option value="">Chọn học viên</option>
+                    {values.student_id && !student && (
+                      <option value={values.student_id} disabled>
+                        Tài khoản đã chọn không còn hoạt động
+                      </option>
+                    )}
+                    {options.result.data.students.map((row) => (
+                      <option key={row.id} value={row.id}>
+                        {row.display_name} · {row.email}
+                      </option>
+                    ))}
+                  </NativeSelect>
+                </Field>
+                <Field id="setup-course_id" label="Khóa học" error={fieldErrors.course_id}>
+                  <NativeSelect
+                    id="setup-course_id"
+                    value={values.course_id}
+                    onChange={(event) => {
+                      setPolicyOverride(undefined);
+                      setValues({ ...values, course_id: event.target.value });
+                    }}
+                    disabled={action.busy || Boolean(pending)}
+                    aria-invalid={Boolean(fieldErrors.course_id)}
+                    aria-describedby={fieldErrors.course_id ? 'setup-course_id-error' : undefined}
+                  >
+                    <option value="">Chọn khóa học</option>
+                    {values.course_id && !course && (
+                      <option value={values.course_id} disabled>
+                        Khóa học đã chọn không còn áp dụng
+                      </option>
+                    )}
+                    {options.result.data.courses.map((row) => (
+                      <option key={row.id} value={row.id}>
+                        {row.title} · {row.package_units} buổi
+                      </option>
+                    ))}
+                  </NativeSelect>
+                </Field>
+                <Field
+                  id="setup-mentor_id"
+                  label="Giáo viên phụ trách"
+                  help="Theo dõi năng lực và xây dựng lộ trình."
+                  error={fieldErrors.mentor_id}
+                >
+                  <NativeSelect
+                    id="setup-mentor_id"
+                    value={values.mentor_id}
+                    onChange={(event) => setValues({ ...values, mentor_id: event.target.value })}
+                    disabled={action.busy || Boolean(pending)}
+                    aria-invalid={Boolean(fieldErrors.mentor_id)}
+                    aria-describedby={
+                      fieldErrors.mentor_id ? 'setup-mentor_id-error' : 'setup-mentor_id-help'
+                    }
+                  >
+                    <option value="">Chọn giáo viên</option>
+                    {values.mentor_id && !teacher && (
+                      <option value={values.mentor_id} disabled>
+                        Giáo viên đã chọn không còn hoạt động
+                      </option>
+                    )}
+                    {options.result.data.teachers.map((row) => (
+                      <option key={row.id} value={row.id}>
+                        {row.display_name}
+                      </option>
+                    ))}
+                  </NativeSelect>
+                </Field>
+                <Field
+                  id="setup-onboarding_policy"
+                  label="Chính sách đầu vào"
+                  help="Mặc định lấy theo khóa học."
+                >
+                  <NativeSelect
+                    id="setup-onboarding_policy"
+                    value={effectivePolicy}
+                    onChange={(event) =>
+                      setPolicyOverride(event.target.value as Course['onboarding_policy'])
+                    }
+                    disabled={action.busy || Boolean(pending)}
+                    aria-describedby="setup-onboarding_policy-help"
+                  >
+                    <option value="flexible">{onboardingPolicies.flexible}</option>
+                    <option value="diagnostic_required">
+                      {onboardingPolicies.diagnostic_required}
+                    </option>
+                  </NativeSelect>
+                </Field>
+                {action.error && <Notice error>{action.error}</Notice>}
+                <div className="pt-1">
+                  <Button type="submit" disabled={action.busy || Boolean(pending)}>
+                    <span>{action.busy ? 'Đang kiểm tra và tạo…' : 'Tạo hồ sơ học'}</span>
+                    <IconArrowRight data-icon="inline-end" aria-hidden="true" />
+                  </Button>
+                </div>
+              </form>
+              {pending && (
+                <div
+                  className="flex flex-col gap-3 rounded-lg border border-border bg-muted/50 p-4 text-sm"
+                  role="status"
+                >
+                  <h3 className="font-semibold text-foreground">
+                    {pending.matches.length === 1
+                      ? 'Đã tìm thấy hồ sơ cùng thông tin'
+                      : 'Chưa xác nhận được kết quả tạo hồ sơ'}
+                  </h3>
+                  <p className="text-muted-foreground">
+                    {pending.matches.length === 1
+                      ? 'Hồ sơ đã xuất hiện trong danh sách. Mở hồ sơ để kiểm tra trước khi tạo thêm.'
+                      : pending.matches.length > 1
+                        ? 'Có nhiều hồ sơ cùng thông tin. Hãy kiểm tra danh sách hồ sơ học trước khi tạo thêm.'
+                        : 'Thông tin bạn chọn vẫn được giữ. Hãy kiểm tra lại kết quả trước khi tạo thêm hồ sơ.'}
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    {match ? (
+                      <Button asChild>
+                        <Link to={'/admin?ho-so=' + match.id}>Mở hồ sơ học</Link>
+                      </Button>
+                    ) : (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={action.busy}
+                        onClick={() => void action.run(() => reconcile(pending))}
+                      >
+                        {action.busy ? 'Đang kiểm tra…' : 'Kiểm tra lại kết quả'}
+                      </Button>
+                    )}
+                    {pending.matches.length > 1 && (
+                      <TextLink to="/admin/ho-so">Mở danh sách hồ sơ học</TextLink>
+                    )}
+                  </div>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+          <aside className="lg:sticky lg:top-6" aria-labelledby="setup-summary-title">
+            <Card>
+              <CardContent className="flex flex-col gap-4 p-5 sm:p-6">
+                <h2
+                  id="setup-summary-title"
+                  className="text-base font-semibold tracking-tight text-foreground"
+                >
+                  Thông tin hồ sơ
+                </h2>
+                <dl className="divide-y divide-border text-sm">
+                  <div className="flex flex-col gap-0.5 py-2.5 first:pt-0">
+                    <dt className="text-xs font-medium text-muted-foreground">Học viên</dt>
+                    <dd className="font-medium text-foreground">
+                      {student?.display_name ?? 'Chưa chọn học viên'}
+                    </dd>
+                  </div>
+                  <div className="flex flex-col gap-0.5 py-2.5">
+                    <dt className="text-xs font-medium text-muted-foreground">Khóa học</dt>
+                    <dd className="font-medium text-foreground">
+                      {course?.title ?? 'Chưa chọn khóa học'}
+                    </dd>
+                  </div>
+                  <div className="flex flex-col gap-0.5 py-2.5">
+                    <dt className="text-xs font-medium text-muted-foreground">
+                      Số buổi theo khóa học
+                    </dt>
+                    <dd className="font-medium tabular-nums text-foreground">
+                      {course ? course.package_units + ' buổi' : 'Chưa có thông tin'}
+                    </dd>
+                  </div>
+                  <div className="flex flex-col gap-0.5 py-2.5">
+                    <dt className="text-xs font-medium text-muted-foreground">Học phí</dt>
+                    <dd className="font-semibold tabular-nums text-foreground">
+                      {course ? vnd.format(course.price_vnd) : 'Chưa có thông tin'}
+                    </dd>
+                  </div>
+                  <div className="flex flex-col gap-0.5 py-2.5">
+                    <dt className="text-xs font-medium text-muted-foreground">
+                      Giáo viên phụ trách lộ trình
+                    </dt>
+                    <dd className="font-medium text-foreground">
+                      {teacher?.display_name ?? 'Chưa chọn giáo viên'}
+                    </dd>
+                  </div>
+                  <div className="flex flex-col gap-0.5 py-2.5 last:pb-0">
+                    <dt className="text-xs font-medium text-muted-foreground">
+                      Chính sách đầu vào
+                    </dt>
+                    <dd className="font-medium text-foreground">
+                      {course ? onboardingPolicies[effectivePolicy] : 'Chưa có thông tin'}
+                    </dd>
+                  </div>
+                </dl>
+                <p className="rounded-lg border border-border bg-muted/40 p-3 text-xs leading-relaxed text-muted-foreground">
+                  Tạo hồ sơ chưa cộng buổi học. Số buổi chỉ được cập nhật khi thanh toán được xác
+                  nhận.
+                </p>
+              </CardContent>
+            </Card>
           </aside>
         </div>
       )}
-    </>
+    </div>
   );
 }

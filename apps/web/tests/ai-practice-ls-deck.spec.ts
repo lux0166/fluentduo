@@ -68,7 +68,7 @@ test('student completes Listening session (transcript unlocked post-submit), Spe
       name: 'Tự chọn cấu hình phiên luyện tập',
       exact: true,
     });
-    await creatorRegion.getByLabel('Kỹ năng', { exact: true }).selectOption('listening');
+    await creatorRegion.getByRole('button', { name: 'Nghe', exact: true }).click();
     await creatorRegion
       .getByRole('button', { name: 'Tạo phiên luyện tập mới', exact: true })
       .click();
@@ -114,7 +114,7 @@ test('student completes Listening session (transcript unlocked post-submit), Spe
     );
 
     // 3. Student creates a Speaking practice session -> verifies 3/4 criteria & omitted Pronunciation card
-    await creatorRegion.getByLabel('Kỹ năng', { exact: true }).selectOption('speaking');
+    await creatorRegion.getByRole('button', { name: 'Nói', exact: true }).click();
     await creatorRegion
       .getByRole('button', { name: 'Tạo phiên luyện tập mới', exact: true })
       .click();
@@ -155,21 +155,20 @@ test('student completes Listening session (transcript unlocked post-submit), Spe
       'pronunciation_intelligibility',
     );
 
-    // 4. Student interacts with the Leitner Spaced-Repetition Deck synced from the speaking attempt error
+    // 4. Student interacts with the FSRS Spaced-Repetition Deck synced from the speaking attempt error
     const reviewDeck = student.getByTestId('practice-review-deck');
     await expect(reviewDeck).toBeVisible();
     await reviewDeck.getByRole('button', { name: 'Đồng bộ thẻ', exact: true }).click();
 
-    const firstCard = reviewDeck.getByTestId('leitner-review-card').first();
+    const firstCard = reviewDeck.getByTestId('fsrs-focus-card').first();
     await expect(firstCard).toBeVisible();
-    await expect(firstCard).toContainText('Hộp 1/5');
+    await expect(firstCard).toContainText('Mức 1/5');
 
     await firstCard.getByRole('button', { name: 'Lật xem đáp án', exact: true }).click();
-    await expect(firstCard.getByTestId('leitner-card-back')).toBeVisible();
+    await expect(firstCard.getByTestId('fsrs-card-back')).toBeVisible();
 
-    await firstCard.getByRole('button', { name: 'Đã nhớ (Tăng hộp)', exact: true }).click();
-    await expect(reviewDeck).toContainText('Hộp 1 → Hộp 2');
-    await expect(firstCard).toContainText('Hộp 2/5');
+    await firstCard.getByRole('button', { name: /3 · Tốt/ }).click();
+    await expect(reviewDeck).toContainText('Mức 1 → 2');
 
     // 5. Book & complete a lesson with structured error_items -> student uses LessonDetail CTA -> teacher sees recent_practice_summary in TeachingContext
     const payRes = await write(admin, '/payment-records', {

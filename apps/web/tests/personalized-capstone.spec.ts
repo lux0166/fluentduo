@@ -451,7 +451,7 @@ test('one enrollment preserves handover, revision snapshots, evidence and reasse
     await expect(teacher.getByLabel('Nhận xét', { exact: true })).toHaveValue(finalFeedback);
     await expect(
       teacher
-        .locator('.panel')
+        .locator('[data-slot="card"]')
         .filter({ has: teacher.getByRole('heading', { name: 'Bài nộp', exact: true }) })
         .getByText(finalAnswer, { exact: true }),
     ).toBeVisible();
