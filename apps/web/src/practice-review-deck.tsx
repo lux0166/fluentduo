@@ -59,6 +59,7 @@ const SOURCE_LABELS: Record<ReviewCard['source_type'], string> = {
   lesson_takeaway: 'Cụm từ buổi học',
   ai_practice_error: 'Lỗi tự luyện AI',
   learner_saved: 'Tự lưu',
+  teacher_pushed: 'Giảng viên gửi',
 };
 
 const CATEGORY_LABELS: Record<ReviewCard['category'], string> = {
@@ -541,6 +542,7 @@ export function PracticeReviewDeck({
               <option value="lesson_error">Lỗi buổi học</option>
               <option value="lesson_takeaway">Cụm từ buổi học</option>
               <option value="ai_practice_error">Lỗi tự luyện AI</option>
+              <option value="teacher_pushed">Giảng viên gửi</option>
             </NativeSelect>
           </Field>
 
@@ -997,7 +999,7 @@ export function PracticeReviewDeck({
                     <article
                       key={card.id}
                       className="flex flex-col justify-between gap-4 rounded-2xl border border-border/80 bg-card p-4 shadow-2xs"
-                      data-testid="fsrs-review-card"
+                      data-testid="leitner-review-card"
                     >
                       <div className="flex flex-col gap-3">
                         <div className="flex flex-wrap items-center gap-1.5">
@@ -1024,6 +1026,25 @@ export function PracticeReviewDeck({
                             {card.prompt_front}
                           </p>
                         </div>
+
+                        {isRevealed && (
+                          <div
+                            className="flex flex-col gap-2 rounded-2xl border border-border/80 bg-muted/35 p-4"
+                            data-testid="leitner-card-back"
+                          >
+                            <span className="text-xs font-medium text-muted-foreground">
+                              Đáp án &amp; giải thích
+                            </span>
+                            <p className="text-sm font-medium text-foreground">
+                              {card.answer_back}
+                            </p>
+                            {card.example_sentence && (
+                              <p className="text-xs text-muted-foreground">
+                                Ví dụ chuẩn: “{card.example_sentence}”
+                              </p>
+                            )}
+                          </div>
+                        )}
 
                         <PracticeActiveRecall
                           card={card}

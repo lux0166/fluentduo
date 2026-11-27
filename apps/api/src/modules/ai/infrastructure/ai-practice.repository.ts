@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
+import { DatabaseError } from 'pg';
 import type { SqlClient } from '../../../shared/database/database';
 import type { OnboardingPolicy, OnboardingStatus } from '../../academics/onboarding.policy';
 import { ENROLLMENT_COLUMNS, ONBOARDING_STATUS_SQL } from '../../academics/academics.public';
@@ -151,6 +152,26 @@ export interface ReviewCardRow {
   updated_at: string;
 }
 
+export interface TeacherVocabCardRow {
+  id: string;
+  enrollment_id: string;
+  student_id: string;
+  source_type: 'teacher_pushed';
+  source_lesson_id: string;
+  created_by: string;
+  skill: Skill;
+  category: PracticeErrorCategory;
+  prompt_front: string;
+  answer_back: string;
+  example_sentence: string | null;
+  learning_plan_item_id: string | null;
+  leitner_box: number;
+  due_at: string;
+  status: ReviewCardStatus;
+  version: number;
+  created_at: string;
+}
+
 const TS = (column: string, alias: string) =>
   `to_char(${column} AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS ${alias}`;
 
@@ -159,6 +180,8 @@ const SESSION_COLUMNS = `s.id,s.enrollment_id,s.student_id,s.skill,s.mode,s.rubr
 const ATTEMPT_COLUMNS = `a.id,a.session_id,a.attempt_number,a.submission_payload,a.transcript_text,a.ai_feedback_payload,a.rubric_version,a.criteria_evaluated,a.criteria_omitted,a.overall_band_estimate::float8 AS overall_band_estimate,a.grading_mode,a.status,a.provider_name,a.model_name,a.error_code,a.retry_count,${TS('a.created_at', 'created_at')},${TS('a.completed_at', 'completed_at')}`;
 
 const REVIEW_CARD_COLUMNS = `c.id,c.enrollment_id,c.student_id,c.source_type,c.source_id,c.skill,c.category,c.prompt_front,c.answer_back,c.example_sentence,c.learning_plan_item_id,c.leitner_box,${TS('c.due_at', 'due_at')},${TS('c.last_reviewed_at', 'last_reviewed_at')},c.repetitions,c.lapses,c.status,c.fsrs_state,c.fsrs_stability::float8 AS fsrs_stability,c.fsrs_difficulty::float8 AS fsrs_difficulty,c.fsrs_elapsed_days,c.fsrs_scheduled_days,c.fsrs_step,c.version,${TS('c.created_at', 'created_at')},${TS('c.updated_at', 'updated_at')}`;
+
+const TEACHER_VOCAB_CARD_COLUMNS = `c.id,c.enrollment_id,c.student_id,c.source_type,c.source_lesson_id,c.created_by,c.skill,c.category,c.prompt_front,c.answer_back,c.example_sentence,c.learning_plan_item_id,c.leitner_box,${TS('c.due_at', 'due_at')},c.status,c.version,${TS('c.created_at', 'created_at')}`;
 
 @Injectable()
 export class AiPracticeRepository {
@@ -2117,6 +2140,109 @@ export class AiPracticeRepository {
       upcomingLesson48h: upcomingRow ?? null,
       urgentAssignment: urgentRow ?? null,
     };
+  }
+
+  async listLessonVocabCards(
+    sql: SqlClient,
+    lessonId: string,
+    enrollmentId: string,
+  ): Promise<TeacherVocabCardRow[]> {
+    return (
+      await sql.query<TeacherVocabCardRow>(
+        `SELECT ${TEACHER_VOCAB_CARD_COLUMNS}
+         FROM ai_practice_review_cards c
+         WHERE c.source_type='teacher_pushed' AND c.source_lesson_id=$1 AND c.enrollment_id=$2
+         ORDER BY c.created_at ASC, c.id ASC`,
+        [lessonId, enrollmentId],
+      )
+    ).rows;
+  }
+
+  async countTeacherPushedLessonCards(sql: SqlClient, lessonId: string): Promise<number> {
+    const row = (
+      await sql.query<{ count: number }>(
+        `SELECT COUNT(*)::int AS count
+         FROM ai_practice_review_cards
+         WHERE source_type='teacher_pushed' AND source_lesson_id=$1`,
+        [lessonId],
+      )
+    ).rows[0];
+    return row?.count ?? 0;
+  }
+
+  async countTeacherPushedEnrollmentCards(sql: SqlClient, enrollmentId: string): Promise<number> {
+    const row = (
+      await sql.query<{ count: number }>(
+        `SELECT COUNT(*)::int AS count
+         FROM ai_practice_review_cards
+         WHERE enrollment_id=$1 AND source_type='teacher_pushed'`,
+        [enrollmentId],
+      )
+    ).rows[0];
+    return row?.count ?? 0;
+  }
+
+  async insertTeacherVocabCardWithSavepoint(
+    sql: SqlClient,
+    savepointIndex: number,
+    data: {
+      id: string;
+      enrollment_id: string;
+      student_id: string;
+      source_lesson_id: string;
+      created_by: string;
+      skill: Skill;
+      category: PracticeErrorCategory;
+      prompt_front: string;
+      answer_back: string;
+      example_sentence: string | null;
+      learning_plan_item_id: string | null;
+      now: Date;
+    },
+  ): Promise<TeacherVocabCardRow | null> {
+    if (!Number.isInteger(savepointIndex) || savepointIndex < 0) {
+      throw new Error(`Invalid savepoint index: ${savepointIndex}`);
+    }
+    const savepoint = `teacher_vocab_${savepointIndex}`;
+    await sql.query(`SAVEPOINT ${savepoint}`);
+    try {
+      const inserted = (
+        await sql.query<TeacherVocabCardRow>(
+          `INSERT INTO ai_practice_review_cards (
+             id,enrollment_id,student_id,source_type,source_id,source_lesson_id,created_by,
+             skill,category,prompt_front,answer_back,example_sentence,learning_plan_item_id,
+             leitner_box,due_at,repetitions,lapses,status,version,created_at,updated_at
+           ) VALUES ($1,$2,$3,'teacher_pushed',$1,$4,$5,$6,$7,$8,$9,$10,$11,1,$12,0,0,'active',1,$12,$12)
+           RETURNING id,enrollment_id,student_id,source_type,source_lesson_id,created_by,
+                     skill,category,prompt_front,answer_back,example_sentence,learning_plan_item_id,
+                     leitner_box,${TS('due_at', 'due_at')},status,version,${TS('created_at', 'created_at')}`,
+          [
+            data.id,
+            data.enrollment_id,
+            data.student_id,
+            data.source_lesson_id,
+            data.created_by,
+            data.skill,
+            data.category,
+            data.prompt_front,
+            data.answer_back,
+            data.example_sentence,
+            data.learning_plan_item_id,
+            data.now,
+          ],
+        )
+      ).rows[0];
+      await sql.query(`RELEASE SAVEPOINT ${savepoint}`);
+      if (!inserted) throw new Error('Inserted teacher vocab card missing');
+      return inserted;
+    } catch (error) {
+      await sql.query(`ROLLBACK TO SAVEPOINT ${savepoint}`);
+      await sql.query(`RELEASE SAVEPOINT ${savepoint}`);
+      if (error instanceof DatabaseError && error.code === '23505') {
+        return null;
+      }
+      throw error;
+    }
   }
 
   async listPracticeScoreHistory(

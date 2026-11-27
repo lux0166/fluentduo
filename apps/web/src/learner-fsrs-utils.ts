@@ -13,7 +13,8 @@ export interface FsrsIntervalPreviewLike {
 
 export interface FsrsReviewCardLike {
   id: string;
-  source_type: 'lesson_error' | 'lesson_takeaway' | 'ai_practice_error' | 'learner_saved';
+  source_type:
+    'lesson_error' | 'lesson_takeaway' | 'ai_practice_error' | 'learner_saved' | 'teacher_pushed';
   skill: Skill;
   category: string;
   prompt_front: string;

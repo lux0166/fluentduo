@@ -95,12 +95,17 @@ export class RescheduleService {
         await settleCredit(tx, actor, enrollment.id, oldLesson.id, 'release');
         await cancelLessonReminders(tx, oldLesson.id);
 
+        const defaultMeetingUrl = await this.lessons.teacherDefaultMeetingUrl(
+          tx,
+          targetAvailability.teacher_id,
+        );
         const created = await this.lessons.create(
           tx,
           enrollment.id,
           targetAvailability.id,
           newStart,
           oldLesson.lesson_kind,
+          defaultMeetingUrl,
         );
         const credits = await reserveCredit(tx, actor, enrollment.id, created.id);
 

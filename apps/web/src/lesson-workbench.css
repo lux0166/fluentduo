@@ -157,3 +157,127 @@
     margin-top: 3px;
   }
 }
+
+.lesson-live-status-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--fd-space-2);
+  margin-bottom: var(--fd-space-4);
+}
+
+.lesson-live-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 5px 12px;
+  border-radius: var(--fd-radius-pill);
+  border: 1px solid var(--fd-color-line);
+  background: var(--fd-color-surface-subtle);
+  color: var(--fd-color-ink);
+  font-size: var(--fd-text-sm);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.lesson-live-badge[data-live-state='upcoming'] {
+  background: var(--fd-color-accent-soft);
+  color: var(--fd-color-accent-text);
+  border-color: var(--fd-color-line);
+}
+
+.lesson-live-badge[data-live-state='live'] {
+  background: var(--fd-color-success-soft);
+  color: var(--fd-color-success);
+  border-color: var(--fd-color-success-line);
+}
+
+.lesson-live-badge[data-live-state='ended'] {
+  background: var(--fd-color-warning-soft);
+  color: var(--fd-color-warning);
+  border-color: var(--fd-color-line);
+}
+
+.lesson-live-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+  background: currentColor;
+}
+
+.lesson-live-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--fd-space-4);
+  margin-top: var(--fd-space-6);
+  align-items: start;
+}
+
+.lesson-live-primary,
+.lesson-live-context {
+  display: grid;
+  gap: var(--fd-space-4);
+  min-width: 0;
+}
+
+.lesson-live-grid .section-gap {
+  margin-top: 0;
+}
+
+@media (min-width: 1024px) {
+  .lesson-live-grid {
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+    gap: var(--fd-space-6);
+  }
+}
+
+.lesson-vocab-form {
+  display: grid;
+  gap: var(--fd-space-3);
+}
+
+.lesson-vocab-row-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.lesson-vocab-form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--fd-space-3);
+  margin-top: var(--fd-space-2);
+}
+
+.lesson-vocab-form-actions .button,
+.lesson-vocab-row-actions .button {
+  min-height: var(--fd-target-min);
+}
+
+.lesson-vocab-pushed {
+  margin-top: var(--fd-space-4);
+}
+
+.lesson-vocab-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+@media (max-width: 480px) {
+  .lesson-vocab-form-actions .button {
+    flex: 1 1 auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lesson-live-badge,
+  .lesson-live-dot,
+  .lesson-vocab-panel .button {
+    transition: none;
+    animation: none;
+  }
+}

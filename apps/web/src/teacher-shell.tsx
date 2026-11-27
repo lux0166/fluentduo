@@ -19,7 +19,7 @@ import {
   IconX,
 } from '@tabler/icons-react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router';
-import { collectPages, mapConcurrent, readStudentProfile, useLoad } from './api';
+import { request, useLoad } from './api';
 import type { Enrollment } from './api';
 import { Aurora } from './aurora';
 import { useMotion } from './motion';
@@ -40,14 +40,20 @@ import { AccountMenu, Modal, navigation } from './ui';
 import {
   TeacherWorkspaceContext,
   useTeacherWorkspace,
+  type TeacherRoster,
+  type TeacherRosterItem,
   type TeacherWorkspaceContextValue,
 } from './teacher-workspace-context';
 
-export { useTeacherWorkspace, type TeacherWorkspaceContextValue };
+export {
+  useTeacherWorkspace,
+  type TeacherRoster,
+  type TeacherRosterItem,
+  type TeacherWorkspaceContextValue,
+};
 
 const TEACHER_AURORA_STOPS = ['#1a96f0', '#12c48b', '#5b4fe9'] as const;
 const emptyNames: ReadonlyMap<string, string> = new Map();
-
 const FOCUSABLE_SELECTOR =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
@@ -91,74 +97,101 @@ export function TeacherShell({
   const toggleBtnRef = useRef<HTMLButtonElement>(null);
   const restoreToggleFocusRef = useRef(false);
 
-  const enrollmentsLoad = useLoad(
-    'teacher-shell:enrollments:' + userId,
+  const rosterLoad = useLoad(
+    'teacher-shell:roster:' + userId,
     async (signal) => {
       try {
-        const raw = await collectPages<Enrollment>('/enrollments', { role: 'teacher' }, signal);
-        const rows = raw.filter(
+        const raw = await request<TeacherRoster>('/teacher/roster', { signal });
+        const items = raw.items.filter(
           (item) => (!userId || item.mentor_id === userId) && item.student_id !== userId,
         );
+        const enrollments: Enrollment[] = items.map((item) => ({
+          id: item.enrollment_id,
+          student_id: item.student_id,
+          mentor_id: item.mentor_id,
+          course_id: item.course_id,
+          course_title_snapshot: item.course_title,
+          package_units_snapshot: item.package_units,
+          agreed_price_vnd: 0,
+          onboarding_policy_snapshot: item.onboarding_policy,
+          onboarding_status: item.onboarding_status,
+          status: item.status,
+          version: item.version,
+          created_at: item.created_at,
+          student_display_name: item.student_name,
+        }));
         const names = new Map<string, string>();
-        const missingIds: string[] = [];
-        for (const row of rows) {
-          const inlineName = row.student_display_name?.trim();
-          if (inlineName) {
-            names.set(row.student_id, inlineName);
-          } else if (!names.has(row.student_id) && !missingIds.includes(row.student_id)) {
-            missingIds.push(row.student_id);
+        for (const item of items) {
+          const displayName = item.student_name.trim();
+          if (displayName) {
+            names.set(item.student_id, displayName);
           }
         }
-        if (missingIds.length > 0) {
-          const resolved = await mapConcurrent(missingIds, 4, async (id) => {
-            try {
-              const profile = await readStudentProfile(id, signal);
-              return [id, profile.display_name] as const;
-            } catch {
-              return [id, 'Học viên'] as const;
-            }
-          });
-          for (const [id, displayName] of resolved) {
-            names.set(id, displayName);
-          }
-        }
-        return { enrollments: rows, names, failed: false };
+        return {
+          roster: { ...raw, items },
+          enrollments,
+          names,
+          failed: false,
+        };
       } catch {
-        return { enrollments: [] as Enrollment[], names: new Map<string, string>(), failed: true };
+        return {
+          roster: null as TeacherRoster | null,
+          enrollments: [] as Enrollment[],
+          names: new Map<string, string>(),
+          failed: true,
+        };
       }
     },
     { retainOnReload: true },
   );
 
-  const reloadEnrollmentsRef = useRef(enrollmentsLoad.reload);
+  const reloadEnrollmentsRef = useRef(rosterLoad.reload);
   useEffect(() => {
-    reloadEnrollmentsRef.current = enrollmentsLoad.reload;
-  }, [enrollmentsLoad.reload]);
+    reloadEnrollmentsRef.current = rosterLoad.reload;
+  }, [rosterLoad.reload]);
   const reloadEnrollments = useCallback(() => reloadEnrollmentsRef.current(), []);
+  const prevPathnameRef = useRef(pathname);
+  useEffect(() => {
+    const prev = prevPathnameRef.current;
+    prevPathnameRef.current = pathname;
+    if (prev !== pathname && pathname.replace(/\/+$/, '') === '/teacher/hoc-vien') {
+      reloadEnrollmentsRef.current();
+    }
+  }, [pathname]);
 
+  const roster = useMemo<TeacherRoster | null>(
+    () => (rosterLoad.result.state === 'ready' ? rosterLoad.result.data.roster : null),
+    [rosterLoad.result],
+  );
   const enrollments = useMemo(
-    () => (enrollmentsLoad.result.state === 'ready' ? enrollmentsLoad.result.data.enrollments : []),
-    [enrollmentsLoad.result],
+    () => (rosterLoad.result.state === 'ready' ? rosterLoad.result.data.enrollments : []),
+    [rosterLoad.result],
   );
   const studentNames = useMemo<ReadonlyMap<string, string>>(
-    () =>
-      enrollmentsLoad.result.state === 'ready' ? enrollmentsLoad.result.data.names : emptyNames,
-    [enrollmentsLoad.result],
+    () => (rosterLoad.result.state === 'ready' ? rosterLoad.result.data.names : emptyNames),
+    [rosterLoad.result],
   );
-  const enrollmentsFailed =
-    enrollmentsLoad.result.state === 'ready' && enrollmentsLoad.result.data.failed;
+  const enrollmentsFailed = rosterLoad.result.state === 'ready' && rosterLoad.result.data.failed;
   const courses = useMemo(() => groupCoursesFromEnrollments(enrollments), [enrollments]);
 
   const workspaceContextValue = useMemo<TeacherWorkspaceContextValue>(
     () => ({
       inShell: true,
-      loading: enrollmentsLoad.result.state === 'loading',
+      loading: rosterLoad.result.state === 'loading',
       failed: enrollmentsFailed,
+      roster,
       enrollments,
       studentNames,
       reloadEnrollments,
     }),
-    [enrollmentsLoad.result.state, enrollmentsFailed, enrollments, studentNames, reloadEnrollments],
+    [
+      rosterLoad.result.state,
+      enrollmentsFailed,
+      roster,
+      enrollments,
+      studentNames,
+      reloadEnrollments,
+    ],
   );
 
   useEffect(() => {

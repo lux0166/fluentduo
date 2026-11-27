@@ -348,9 +348,22 @@ export function Aurora({
         antialias: false,
         depth: false,
         stencil: false,
+        failIfMajorPerformanceCaveat: true,
       });
       if (!gl) {
         container.dataset.auroraState = 'fallback';
+        return undefined;
+      }
+
+      const debugInfo = gl.getExtension('WEBGL_debug_renderer_info');
+      const renderer = String(
+        (debugInfo
+          ? gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL)
+          : gl.getParameter(gl.RENDERER)) ?? '',
+      );
+      if (/swiftshader|llvmpipe|software|mesa offscreen|basic render/i.test(renderer)) {
+        container.dataset.auroraState = 'fallback';
+        gl.getExtension('WEBGL_lose_context')?.loseContext();
         return undefined;
       }
 

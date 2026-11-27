@@ -703,7 +703,7 @@ export class KanbanRepository {
              WHERE c.enrollment_id=$1
                AND c.origin='teacher'
                AND c.source_ref_type='assignment'
-               AND c.source_ref_id=a.id
+               AND c.source_ref_id=a.id::text
            )
          ORDER BY a.created_at ASC, a.id ASC`,
         [enrollmentId],

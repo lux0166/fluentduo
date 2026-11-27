@@ -54,7 +54,7 @@ export function CardAction({ className, ...props }: ComponentProps<'div'>) {
   return (
     <div
       data-slot="card-action"
-      className={cn('flex items-center gap-2 shrink-0', className)}
+      className={cn('flex min-w-0 max-w-full flex-wrap items-center gap-2', className)}
       {...props}
     />
   );

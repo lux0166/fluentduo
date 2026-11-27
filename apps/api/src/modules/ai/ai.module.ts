@@ -15,6 +15,7 @@ import { AiConversationController } from './presentation/ai-conversation.control
 import { AiPracticeController } from './presentation/ai-practice.controller';
 import { AiController } from './presentation/ai.controller';
 import { KnowledgeGraphController } from './presentation/knowledge-graph.controller';
+import { LessonVocabController } from './presentation/lesson-vocab.controller';
 
 export const AI_CONTROLLERS = [
   AiController,
@@ -22,6 +23,7 @@ export const AI_CONTROLLERS = [
   AiPracticeController,
   AiConversationController,
   KnowledgeGraphController,
+  LessonVocabController,
 ];
 export const AI_PROVIDERS = [
   AiRepository,

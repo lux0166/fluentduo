@@ -22,6 +22,7 @@ import { TeachingContext } from './teaching-context';
 import { TeacherToday } from './teacher-today';
 import { TeacherRoster } from './teacher-roster';
 import { TeacherAssignments } from './teacher-assignments';
+import { TeacherGradingQueue } from './teacher-grading-queue';
 import { TeacherAiJobs } from './teacher-ai-jobs';
 import { TeacherLessonHistory } from './teacher-lesson-history';
 import { Empty, Heading, LoadState, Notice, TextLink } from './ui';
@@ -190,6 +191,7 @@ export function TeacherArea({ user }: { user: User }) {
       <Route index element={<TeachingSchedule user={user} />} />
       <Route path="hom-nay" element={<TeacherToday user={user} />} />
       <Route path="bai-tap" element={<TeacherAssignments user={user} />} />
+      <Route path="bai-tap/cham-lien-tiep" element={<TeacherGradingQueue user={user} />} />
       <Route path="tac-vu-ai" element={<TeacherAiJobs user={user} />} />
       <Route path="lich-su-buoi-hoc" element={<TeacherLessonHistory user={user} />} />
       <Route path="thang-danh-gia" element={<RubricDirectory role="teacher" />} />

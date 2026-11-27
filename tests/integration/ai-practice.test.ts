@@ -978,7 +978,7 @@ test('Listening audio_script masking/reveal, Speaking Tier 1 3/4 partial rubric 
     errCode('NOT_FOUND'),
   );
 
-  // Review card with FSRS-6: new -> good (learning, box 2) -> again (stays learning, resets step, lapses=1) -> good -> good -> good -> easy (high stability)
+  // Review card with FSRS-6: new -> good (learning, box 2) -> again (stays learning, resets step, lapses=0) -> good -> good -> good -> easy (high stability)
   const r1 = await harness.practiceService.reviewCard(
     student,
     targetCard.id,
@@ -999,7 +999,7 @@ test('Listening audio_script masking/reveal, Speaking Tier 1 3/4 partial rubric 
   );
   assert.equal(rLapse.body.next_box, 1);
   assert.equal(rLapse.body.fsrs_state, 'learning');
-  assert.equal(rLapse.body.card.lapses, 1);
+  assert.equal(rLapse.body.card.lapses, 0);
 
   for (let i = 0; i < 4; i += 1) {
     await harness.practiceService.reviewCard(

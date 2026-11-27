@@ -107,7 +107,17 @@ export function PracticeConversationWorkspace({
     captureRef.current?.stop(false);
     captureRef.current = null;
     acquiringMicRef.current = false;
+    setIsRecording(false);
   }, [activeConv?.id]);
+
+  useEffect(() => {
+    if (!activeConv || activeConv.status !== 'active' || !aiEnabled || !aiConsentAllowed) {
+      captureRef.current?.stop(false);
+      captureRef.current = null;
+      acquiringMicRef.current = false;
+      setIsRecording(false);
+    }
+  }, [activeConv?.status, aiEnabled, aiConsentAllowed]);
 
   useEffect(() => {
     unmountedRef.current = false;
@@ -226,6 +236,22 @@ export function PracticeConversationWorkspace({
     );
   }
 
+  async function computeAudioFingerprint(wavBlob: Blob, transcriptText?: string): Promise<string> {
+    const cleanTranscript = transcriptText?.trim() ?? '';
+    if (typeof crypto !== 'undefined' && typeof crypto.subtle?.digest === 'function') {
+      try {
+        const digest = await crypto.subtle.digest('SHA-256', await wavBlob.arrayBuffer());
+        const hex = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join(
+          '',
+        );
+        return `${hex}:${cleanTranscript}`;
+      } catch {
+        // Fall through to size/type fingerprint
+      }
+    }
+    return `${wavBlob.size}:${wavBlob.type}:${cleanTranscript}`;
+  }
+
   function sendAudioBlobTurn(wavBlob: Blob, transcriptText?: string) {
     if (!activeConv || activeConv.status !== 'active') return;
     setCaptureNotice('');
@@ -236,13 +262,11 @@ export function PracticeConversationWorkspace({
         if (transcriptText?.trim()) {
           form.append('transcript_text', transcriptText.trim());
         }
-        const updated = await turnAction.send<ConversationView>(
+        const fingerprint = await computeAudioFingerprint(wavBlob, transcriptText);
+        const updated = await turnAction.sendFormData<ConversationView>(
           `/ai-practice/conversations/${encodeURIComponent(activeConv.id)}/turns/audio`,
-          {
-            method: 'POST',
-            body: form,
-          },
-          true,
+          form,
+          fingerprint,
         );
         setActiveConv(updated);
         history.reload();
@@ -276,7 +300,7 @@ export function PracticeConversationWorkspace({
       let submitOnStop = true;
       let activeRecorder: MediaRecorder | null = null;
       acquiringMicRef.current = true;
-      captureRef.current = {
+      const handle: ActiveCaptureHandle = {
         stop: (submit = true) => {
           submitOnStop = submit;
           if (!submit) cancelled = true;
@@ -285,13 +309,14 @@ export function PracticeConversationWorkspace({
           }
         },
       };
+      captureRef.current = handle;
       void navigator.mediaDevices
         .getUserMedia({ audio: true })
         .then((stream) => {
-          acquiringMicRef.current = false;
-          if (cancelled || unmountedRef.current) {
+          if (captureRef.current === handle) acquiringMicRef.current = false;
+          if (cancelled || unmountedRef.current || captureRef.current !== handle) {
             stream.getTracks().forEach((t) => t.stop());
-            captureRef.current = null;
+            if (captureRef.current === handle) captureRef.current = null;
             return;
           }
           const chunks: BlobPart[] = [];
@@ -303,7 +328,7 @@ export function PracticeConversationWorkspace({
             };
             recorder.onstop = () => {
               stream.getTracks().forEach((t) => t.stop());
-              captureRef.current = null;
+              if (captureRef.current === handle) captureRef.current = null;
               if (unmountedRef.current) return;
               setIsRecording(false);
               if (!submitOnStop) return;
@@ -331,7 +356,7 @@ export function PracticeConversationWorkspace({
             setIsRecording(true);
           } catch {
             stream.getTracks().forEach((t) => t.stop());
-            captureRef.current = null;
+            if (captureRef.current === handle) captureRef.current = null;
             if (!unmountedRef.current) {
               setIsRecording(false);
               setShowTextComposer(true);
@@ -342,8 +367,10 @@ export function PracticeConversationWorkspace({
           }
         })
         .catch(() => {
-          acquiringMicRef.current = false;
-          captureRef.current = null;
+          if (captureRef.current === handle) {
+            acquiringMicRef.current = false;
+            captureRef.current = null;
+          }
           if (unmountedRef.current) return;
           setIsRecording(false);
           setShowTextComposer(true);
@@ -379,6 +406,16 @@ export function PracticeConversationWorkspace({
     let finalTranscript = '';
     let submitOnStop = true;
     const rec = new SpeechRecCtor();
+    const handle: ActiveCaptureHandle = {
+      stop: (submit = true) => {
+        submitOnStop = submit;
+        try {
+          rec.stop();
+        } catch {
+          // Ignore SpeechRecognition stop race on teardown
+        }
+      },
+    };
     rec.lang = 'en-US';
     rec.continuous = false;
     rec.interimResults = true;
@@ -392,7 +429,7 @@ export function PracticeConversationWorkspace({
       setTypedDraft(finalTranscript);
     };
     rec.onerror = () => {
-      captureRef.current = null;
+      if (captureRef.current === handle) captureRef.current = null;
       if (unmountedRef.current) return;
       setIsRecording(false);
       if (!submitOnStop) return;
@@ -400,28 +437,19 @@ export function PracticeConversationWorkspace({
       setCaptureNotice('Không thu được giọng nói. Bạn có thể gõ trực tiếp hoặc thử lại.');
     };
     rec.onend = () => {
-      captureRef.current = null;
+      if (captureRef.current === handle) captureRef.current = null;
       if (unmountedRef.current) return;
       setIsRecording(false);
       if (submitOnStop && finalTranscript.trim()) {
         sendTextTurn(finalTranscript.trim(), 'speech_recognition');
       }
     };
-    captureRef.current = {
-      stop: (submit = true) => {
-        submitOnStop = submit;
-        try {
-          rec.stop();
-        } catch {
-          // Ignore SpeechRecognition stop race on teardown
-        }
-      },
-    };
+    captureRef.current = handle;
     try {
       rec.start();
       setIsRecording(true);
     } catch {
-      captureRef.current = null;
+      if (captureRef.current === handle) captureRef.current = null;
       setIsRecording(false);
       setShowTextComposer(true);
       setCaptureNotice('Không khởi động được nhận diện giọng nói. Bạn có thể gõ chữ.');
@@ -430,6 +458,10 @@ export function PracticeConversationWorkspace({
 
   function handleFinishConversation() {
     if (!activeConv || activeConv.status !== 'active') return;
+    captureRef.current?.stop(false);
+    captureRef.current = null;
+    acquiringMicRef.current = false;
+    setIsRecording(false);
     void finishAction.run(
       async () => {
         const finished = await finishAction.send<ConversationView>(

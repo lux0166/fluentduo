@@ -281,6 +281,7 @@ export function AdminAvailability() {
         teacherId={teacher.id}
         teacherName={teacher.display_name}
         scheduleHref="/admin/lich-hoc"
+        lessonDetailBase="/admin/buoi-hoc"
       />
     </div>
   );

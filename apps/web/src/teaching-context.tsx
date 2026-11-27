@@ -115,8 +115,10 @@ function TeacherKnowledgeGraphLoader({ enrollmentId }: { enrollmentId: string })
     result.state === 'ready' &&
     typeof result.data === 'object' &&
     result.data !== null &&
-    'summary' in result.data &&
-    Array.isArray(result.data.nodes)
+    typeof result.data.summary === 'object' &&
+    result.data.summary !== null &&
+    Array.isArray(result.data.nodes) &&
+    Array.isArray(result.data.edges)
       ? result.data
       : null;
 
