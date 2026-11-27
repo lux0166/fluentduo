@@ -1,50 +1,3 @@
-@import 'tailwindcss/theme.css' layer(theme);
-@import 'tailwindcss/utilities.css' layer(utilities);
-
-@custom-variant dark (&:where([data-admin-theme='dark'], [data-admin-theme='dark'] *));
-
-@theme inline {
-  --font-sans: var(--fd-font-text);
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --color-card: var(--card);
-  --color-card-foreground: var(--card-foreground);
-  --color-popover: var(--popover);
-  --color-popover-foreground: var(--popover-foreground);
-  --color-primary: var(--primary);
-  --color-primary-foreground: var(--primary-foreground);
-  --color-secondary: var(--secondary);
-  --color-secondary-foreground: var(--secondary-foreground);
-  --color-muted: var(--muted);
-  --color-muted-foreground: var(--muted-foreground);
-  --color-accent: var(--accent);
-  --color-accent-foreground: var(--accent-foreground);
-  --color-accent-brand: var(--accent-brand);
-  --color-accent-brand-foreground: var(--accent-brand-foreground);
-  --color-destructive: var(--destructive);
-  --color-destructive-foreground: var(--destructive-foreground);
-  --color-border: var(--border);
-  --color-input: var(--input);
-  --color-ring: var(--ring);
-  --color-chart-1: var(--chart-1);
-  --color-chart-2: var(--chart-2);
-  --color-chart-3: var(--chart-3);
-  --color-chart-4: var(--chart-4);
-  --color-chart-5: var(--chart-5);
-  --color-sidebar: var(--sidebar);
-  --color-sidebar-foreground: var(--sidebar-foreground);
-  --color-sidebar-primary: var(--sidebar-primary);
-  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
-  --color-sidebar-accent: var(--sidebar-accent);
-  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
-  --color-sidebar-border: var(--sidebar-border);
-  --color-sidebar-ring: var(--sidebar-ring);
-}
-
 html[data-admin-theme='light'],
 .admin-workspace,
 [data-admin-portal] {
@@ -68,8 +21,20 @@ html[data-admin-theme='light'],
   --destructive: #dc2626;
   --destructive-foreground: #ffffff;
   --border: #e6e8ec;
-  --input: #d0d5dd;
+  --input: #737d8f;
   --ring: #f04b2d;
+  --status-success-bg: #ecfdf5;
+  --status-success-fg: #065f46;
+  --status-success-border: #a7f3d0;
+  --status-warning-bg: #fffbeb;
+  --status-warning-fg: #92400e;
+  --status-warning-border: #fde68a;
+  --status-danger-bg: #fff1f2;
+  --status-danger-fg: #9f1239;
+  --status-danger-border: #fecdd3;
+  --status-info-bg: #eff6ff;
+  --status-info-fg: #1e40af;
+  --status-info-border: #bfdbfe;
   --admin-card-shadow: 0 1px 2px rgba(16, 24, 40, 0.04), 0 2px 6px -1px rgba(16, 24, 40, 0.04);
   --chart-1: #10b981;
   --chart-2: #f04b2d;
@@ -112,6 +77,18 @@ html[data-admin-theme='dark'] [data-admin-portal] {
   --border: #262934;
   --input: #343948;
   --ring: #ff6b4a;
+  --status-success-bg: #0f2922;
+  --status-success-fg: #6ee7b7;
+  --status-success-border: rgb(16 185 129 / 0.25);
+  --status-warning-bg: #2b2111;
+  --status-warning-fg: #fcd34d;
+  --status-warning-border: rgb(245 158 11 / 0.25);
+  --status-danger-bg: #2c1517;
+  --status-danger-fg: #fda4af;
+  --status-danger-border: rgb(244 63 94 / 0.25);
+  --status-info-bg: #172554;
+  --status-info-fg: #93c5fd;
+  --status-info-border: rgb(59 130 246 / 0.25);
   --admin-card-shadow: 0 1px 3px rgba(0, 0, 0, 0.3), 0 2px 6px -1px rgba(0, 0, 0, 0.22);
   --chart-1: #34d399;
   --chart-2: #fb7185;
@@ -354,7 +331,17 @@ html[data-admin-theme='dark'] [data-admin-portal] {
     border-color: var(--primary);
   }
 
+  .admin-workspace .account {
+    position: relative;
+    max-width: 100%;
+  }
+
   .admin-workspace .account summary {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    list-style: none;
+    max-width: 100%;
     min-height: 44px;
     padding: 4px 10px 4px 4px;
     border-radius: 999px;
@@ -364,15 +351,33 @@ html[data-admin-theme='dark'] [data-admin-portal] {
     cursor: pointer;
   }
 
+  .admin-workspace .account summary::-webkit-details-marker {
+    display: none;
+  }
+
   .admin-workspace .account summary:hover {
     background: var(--accent);
   }
 
   .admin-workspace .account-avatar {
+    display: grid;
+    place-items: center;
+    flex: none;
     width: 34px;
     height: 34px;
+    border-radius: 50%;
     background: var(--secondary);
     color: var(--foreground);
+    font-size: 0.78rem;
+    font-weight: 600;
+  }
+
+  .admin-workspace .account-meta {
+    display: grid;
+    gap: 2px;
+    min-width: 0;
+    font-size: 0.76rem;
+    line-height: 1.25;
   }
 
   .admin-workspace .account-meta strong {
@@ -387,17 +392,35 @@ html[data-admin-theme='dark'] [data-admin-portal] {
     color: var(--muted-foreground);
   }
 
-  @media (max-width: 639px) {
+  @media (max-width: 1100px) {
     .admin-workspace .account-meta {
       display: none;
+    }
+
+    .admin-workspace .account summary {
+      padding: 4px;
     }
   }
 
   .admin-workspace .account-menu {
+    position: absolute;
+    top: calc(100% + 10px);
+    right: 0;
     z-index: 60;
+    min-width: 210px;
+    display: grid;
+    gap: 8px;
+    padding: 12px;
+    border: 1px solid var(--border);
+    border-radius: 16px;
     background: var(--popover);
     color: var(--popover-foreground);
-    border-color: var(--border);
+    box-shadow: var(--admin-card-shadow);
+  }
+
+  .admin-workspace .account-title {
+    font-weight: 600;
+    font-size: 0.875rem;
   }
 
   .admin-workspace .selector-strip,

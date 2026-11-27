@@ -50,10 +50,10 @@ import {
 import { RescheduleModal } from './lesson-reschedule';
 import { TeacherAvailability } from './teacher-availability';
 import { LoadState, lessonStatus } from './ui';
-import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Alert, AlertDescription } from '@/admin/ui/alert';
+import { Badge } from '@/admin/ui/badge';
+import { Button } from '@/admin/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/admin/ui/card';
 import {
   Dialog,
   DialogContent,
@@ -61,25 +61,12 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@/components/ui/dialog';
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from '@/components/ui/empty';
-import { Field, FieldGroup, FieldLabel } from '@/components/ui/field';
-import { Label } from '@/components/ui/label';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
-import { Textarea } from '@/components/ui/textarea';
+} from '@/admin/ui/dialog';
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/admin/ui/empty';
+import { Field, FieldGroup, FieldLabel } from '@/admin/ui/field';
+import { Label } from '@/admin/ui/label';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/admin/ui/table';
+import { Textarea } from '@/admin/ui/textarea';
 import { AdminEnrollmentSection } from '@/admin/admin-enrollment-toolbar';
 import { hasAdminPermission, useAdminUser } from '@/admin/admin-permissions';
 import { AdminSelect } from '@/admin/admin-select';
@@ -766,11 +753,15 @@ function AdminLessonDetail({ id, actor }: { id: string; actor: User }) {
                       title={meetingLink.host}
                       target="_blank"
                       rel="noopener noreferrer"
+                      aria-describedby={'admin-meeting-new-tab-' + lesson.id}
                     >
                       <IconExternalLink data-icon="inline-start" />
                       Mở liên kết buổi học
                     </a>
                   </Button>
+                  <span id={'admin-meeting-new-tab-' + lesson.id} className="sr-only">
+                    Mở trong tab mới
+                  </span>
                   <span className="text-xs text-muted-foreground">({meetingLink.host})</span>
                 </>
               )}

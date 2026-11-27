@@ -6,11 +6,11 @@ import type { Enrollment, Output } from '../api';
 import { useCursorHistory } from '../cursor-history';
 import { Heading, LoadState } from '../ui';
 import { cn } from '@/lib/utils';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
-import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/components/ui/empty';
-import { Input } from '@/components/ui/input';
+import { Badge } from '@/admin/ui/badge';
+import { Button } from '@/admin/ui/button';
+import { Card, CardContent } from '@/admin/ui/card';
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/admin/ui/empty';
+import { Input } from '@/admin/ui/input';
 import { AdminSelect } from './admin-select';
 
 type EnrollmentPage = Output<'/api/v1/enrollments'>;

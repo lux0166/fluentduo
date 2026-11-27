@@ -9,7 +9,11 @@ import {
   hasAnyAdminPermission,
   type AdminPermission,
 } from './admin/admin-permissions';
-import { Brand, Empty, Heading, LoadState, Notice, Shell } from './ui';
+import { cn } from './lib/utils';
+import { Button } from './components/ui/button';
+import { Card, CardContent } from './components/ui/card';
+import { notifyUnreadNotificationsChanged } from './components/shell/notification-bell-link';
+import { AccountMenu, Brand, Empty, Heading, LoadState, Notice } from './ui';
 import { WorkspaceArea } from './workspace-area';
 
 let LoadedLanding: ComponentType | undefined;
@@ -49,9 +53,15 @@ const AdminTeachingQuality = lazy(() =>
 const StudentProfile = lazy(() =>
   import('./student-profile').then((module) => ({ default: module.StudentProfile })),
 );
+const StudentAiConsentSettings = lazy(() =>
+  import('./ai-consent').then((module) => ({ default: module.StudentAiConsentSettings })),
+);
 
 const StaffProfile = lazy(() =>
   import('./staff-profile').then((module) => ({ default: module.StaffProfile })),
+);
+const AdminShell = lazy(() =>
+  import('./admin/admin-shell').then((module) => ({ default: module.AdminShell })),
 );
 const AdminProfilePage = lazy(() =>
   import('./admin/admin-profile').then((module) => ({
@@ -75,6 +85,7 @@ function RequireAdminPermission({
 }) {
   return hasAnyAdminPermission(user, anyOf) ? <>{children}</> : <AdminForbiddenPage user={user} />;
 }
+const WorkspaceShell = lazy(() => import('./workspace-shell'));
 
 class ChunkErrorBoundary extends Component<
   { children: ReactNode; standalone?: boolean },
@@ -89,9 +100,9 @@ class ChunkErrorBoundary extends Component<
     const content = (
       <Empty
         action={
-          <button className="button secondary" onClick={() => location.reload()}>
+          <Button type="button" variant="outline" onClick={() => location.reload()}>
             Tải lại trang
-          </button>
+          </Button>
         }
       >
         Chưa tải được nội dung. Hãy tải lại trang để tiếp tục.
@@ -122,16 +133,24 @@ function Workspace({
   const { pathname, search, hash, state } = useLocation();
   const navigate = useNavigate();
   const action = useAction();
+  const role = user.roles.find((value) => pathname.split('/')[1] === value);
+  const defaultRole = user.roles[0] ?? 'student';
+  const isAdminWorkspace = role === 'admin';
   const notifications = useLoad(
-    'unread-notifications:' + user.id,
-    (signal) =>
-      request<Output<'/api/v1/notifications'>>('/notifications?limit=1&include_unread=true', {
-        signal,
-      }),
+    isAdminWorkspace ? 'unread-notifications:' + user.id : 'unread-notifications:skip:' + user.id,
+    async (signal) =>
+      isAdminWorkspace
+        ? request<Output<'/api/v1/notifications'>>('/notifications?limit=1&include_unread=true', {
+            signal,
+          })
+        : { items: [], next_cursor: null, unread_count: 0 },
     { retainOnReload: true },
   );
-  const refreshUnread = useEffectEvent(() => notifications.reload());
+  const refreshUnread = useEffectEvent(() => {
+    if (isAdminWorkspace) notifications.reload();
+  });
   useEffect(() => {
+    if (!isAdminWorkspace) return;
     const refresh = () => {
       if (!document.hidden) refreshUnread();
     };
@@ -141,198 +160,313 @@ function Workspace({
       document.removeEventListener('visibilitychange', refresh);
       window.clearInterval(interval);
     };
-  }, []);
-  const role = user.roles.find((value) => pathname.split('/')[1] === value);
-  const defaultRole = user.roles[0] ?? 'student';
+  }, [isAdminWorkspace]);
   useEffect(() => {
     document.title = role ? roles[role] + ' · FluentDuo' : 'FluentDuo';
   }, [role]);
   if (!role)
     return (
-      <main className="standalone panel">
-        <Brand />
-        <h1>Không mở được trang</h1>
-        <Empty>Tài khoản này không có quyền mở trang hoặc địa chỉ không còn hợp lệ.</Empty>
-        <Link className="button primary" to={'/' + defaultRole}>
-          Về trang chính
-        </Link>
+      <main
+        data-workspace-shell=""
+        className="mx-auto flex min-h-screen max-w-lg items-center px-4 py-12"
+      >
+        <Card className="w-full">
+          <CardContent className="flex flex-col gap-4 p-6">
+            <Brand />
+            <h1 className="text-xl font-semibold tracking-tight text-foreground">
+              Không mở được trang
+            </h1>
+            <Empty>Tài khoản này không có quyền mở trang hoặc địa chỉ không còn hợp lệ.</Empty>
+            <Button asChild className="self-start">
+              <Link to={'/' + defaultRole}>Về trang chính</Link>
+            </Button>
+          </CardContent>
+        </Card>
       </main>
     );
 
-  return (
-    <Shell
-      role={role}
-      user={user}
-      userId={user.id}
-      name={user.display_name}
-      unreadCount={
-        notifications.result.state === 'ready' ? notifications.result.data.unread_count : undefined
-      }
-      account={
-        <>
-          <p className="account-title">{user.display_name}</p>
-          <Link
-            className="button secondary"
-            to="/doi-mat-khau"
-            state={{ returnTo: pathname + search + hash }}
-            onClick={(event) => event.currentTarget.closest('details')?.removeAttribute('open')}
-          >
-            Đổi mật khẩu
-          </Link>
-          {role === 'student' && (
-            <>
-              <Link
-                className="button secondary"
-                to="/student/ho-so"
-                onClick={(event) => event.currentTarget.closest('details')?.removeAttribute('open')}
-              >
-                Thông tin học viên
-              </Link>
-              <Link
-                className="button secondary"
-                to="/student/hoc-phi"
-                onClick={(event) => event.currentTarget.closest('details')?.removeAttribute('open')}
-              >
-                Học phí &amp; hoàn buổi
-              </Link>
-            </>
-          )}
-          {role !== 'student' && (
-            <Link
-              className="button secondary"
-              to={'/' + role + '/thong-tin'}
-              onClick={(event) => event.currentTarget.closest('details')?.removeAttribute('open')}
-            >
-              Thông tin cá nhân
-            </Link>
-          )}
-          {(role === 'teacher' ||
-            (role === 'admin' && hasAdminPermission(user, 'quality.view'))) && (
-            <Link
-              className="button secondary"
-              to={'/' + role + '/chat-luong'}
-              onClick={(event) => event.currentTarget.closest('details')?.removeAttribute('open')}
-            >
-              Chất lượng giảng dạy
-            </Link>
-          )}
-          <Link className="button secondary" to="/">
-            Giới thiệu FluentDuo
-          </Link>
-          {user.roles.length > 1 &&
-            user.roles
-              .filter((value) => value !== role)
-              .map((value) => (
-                <button
-                  key={value}
-                  className="button secondary"
-                  onClick={(event) => {
-                    event.currentTarget.closest('details')?.removeAttribute('open');
-                    navigate('/' + value);
-                  }}
-                >
-                  Chuyển sang {roles[value].toLowerCase()}
-                </button>
-              ))}
-          {action.error && <Notice error>{action.error}</Notice>}
-          <button
-            className="button secondary"
-            onClick={() => void action.run(logout)}
-            disabled={action.busy}
-          >
-            Đăng xuất
-          </button>
-        </>
-      }
-    >
-      <ChunkErrorBoundary>
-        {state?.passwordChanged === true && <Notice>Đã đổi mật khẩu.</Notice>}
+  if (role === 'admin') {
+    const closeAdminMenu = (event: { currentTarget: HTMLElement }) => {
+      event.currentTarget.closest('details')?.removeAttribute('open');
+    };
+    return (
+      <ChunkErrorBoundary standalone>
         <Suspense fallback={<LoadState />}>
-          <Routes>
-            {role === 'student' && (
-              <Route
-                path="/student/ho-so"
-                element={
+          <AdminShell
+            user={user}
+            unreadCount={
+              notifications.result.state === 'ready'
+                ? notifications.result.data.unread_count
+                : undefined
+            }
+            accountMenu={
+              <AccountMenu
+                name={user.display_name}
+                role="admin"
+                account={
                   <>
-                    <Heading
-                      title="Thông tin cá nhân"
-                      description="Cập nhật cách liên hệ và mục tiêu học của bạn."
-                    />
-                    <StudentProfile key={user.id} studentId={user.id} />
+                    <p className="account-title">{user.display_name}</p>
+                    <Link
+                      className="button secondary"
+                      to="/doi-mat-khau"
+                      state={{ returnTo: pathname + search + hash }}
+                      onClick={closeAdminMenu}
+                    >
+                      Đổi mật khẩu
+                    </Link>
+                    <Link
+                      className="button secondary"
+                      to="/admin/thong-tin"
+                      onClick={closeAdminMenu}
+                    >
+                      Thông tin cá nhân
+                    </Link>
+                    {hasAdminPermission(user, 'quality.view') && (
+                      <Link
+                        className="button secondary"
+                        to="/admin/chat-luong"
+                        onClick={closeAdminMenu}
+                      >
+                        Chất lượng giảng dạy
+                      </Link>
+                    )}
+                    <Link className="button secondary" to="/">
+                      Giới thiệu FluentDuo
+                    </Link>
+                    {user.roles.length > 1 &&
+                      user.roles
+                        .filter((value) => value !== 'admin')
+                        .map((value) => (
+                          <button
+                            key={value}
+                            type="button"
+                            className="button secondary"
+                            onClick={(event) => {
+                              closeAdminMenu(event);
+                              navigate('/' + value);
+                            }}
+                          >
+                            Chuyển sang {roles[value].toLowerCase()}
+                          </button>
+                        ))}
+                    {action.error && <Notice error>{action.error}</Notice>}
+                    <button
+                      type="button"
+                      className="button secondary"
+                      onClick={() => void action.run(logout)}
+                      disabled={action.busy}
+                    >
+                      Đăng xuất
+                    </button>
                   </>
                 }
               />
-            )}
-            {role === 'admin' && (
-              <Route
-                path="/admin/thong-tin"
-                element={<AdminProfilePage user={user} role="admin" />}
-              />
-            )}
-            {role === 'teacher' && (
-              <Route
-                path="/teacher/thong-tin"
-                element={<StaffProfile user={user} role="teacher" />}
-              />
-            )}
-            {role === 'admin' && (
-              <Route
-                path="/admin/chat-luong"
-                element={
-                  <RequireAdminPermission user={user} anyOf={['quality.view']}>
-                    <AdminTeachingQuality user={user} />
-                  </RequireAdminPermission>
-                }
-              />
-            )}
-            {role === 'teacher' && (
-              <Route
-                path="/teacher/chat-luong"
-                element={<TeachingQuality key={role} user={user} role={role} />}
-              />
-            )}
-            {role === 'admin' ? (
-              <Route
-                path="/admin/thong-bao"
-                element={
-                  <AdminNotificationsPage
-                    key={role}
-                    user={user}
-                    role={role}
-                    onChanged={notifications.reload}
+            }
+          >
+            <ChunkErrorBoundary>
+              {state?.passwordChanged === true && <Notice>Đã đổi mật khẩu.</Notice>}
+              <Suspense fallback={<LoadState />}>
+                <Routes>
+                  <Route
+                    path="/admin/thong-tin"
+                    element={<AdminProfilePage user={user} role="admin" />}
                   />
-                }
-              />
-            ) : (
-              <Route
-                path={'/' + role + '/thong-bao'}
-                element={
-                  <Notifications
-                    key={role}
-                    user={user}
-                    role={role}
-                    onChanged={notifications.reload}
+                  <Route
+                    path="/admin/chat-luong"
+                    element={
+                      <RequireAdminPermission user={user} anyOf={['quality.view']}>
+                        <AdminTeachingQuality user={user} />
+                      </RequireAdminPermission>
+                    }
                   />
-                }
-              />
-            )}
-            <Route
-              path={'/' + role + '/*'}
-              element={
-                <div key={role}>
-                  <WorkspaceArea
-                    role={role}
-                    user={user}
-                    ownUpdated={ownUpdated}
-                    revoked={revoked}
+                  <Route
+                    path="/admin/thong-bao"
+                    element={
+                      <AdminNotificationsPage
+                        key="admin"
+                        user={user}
+                        role="admin"
+                        onChanged={notifications.reload}
+                      />
+                    }
                   />
-                </div>
-              }
-            />
-          </Routes>
+                  <Route
+                    path="/admin/*"
+                    element={
+                      <div key="admin">
+                        <WorkspaceArea
+                          role="admin"
+                          user={user}
+                          ownUpdated={ownUpdated}
+                          revoked={revoked}
+                        />
+                      </div>
+                    }
+                  />
+                </Routes>
+              </Suspense>
+            </ChunkErrorBoundary>
+          </AdminShell>
         </Suspense>
       </ChunkErrorBoundary>
-    </Shell>
+    );
+  }
+
+  const accountItemClass =
+    role === 'teacher'
+      ? 'button secondary'
+      : 'flex min-h-11 items-center gap-2 rounded-lg px-2.5 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring';
+
+  const closeTeacherAccountMenu =
+    role === 'teacher'
+      ? (event: { currentTarget: HTMLElement }) => {
+          event.currentTarget.closest('details')?.removeAttribute('open');
+        }
+      : undefined;
+
+  return (
+    <ChunkErrorBoundary standalone>
+      <Suspense fallback={<LoadState />}>
+        <WorkspaceShell
+          role={role}
+          name={user.display_name}
+          userId={user.id}
+          account={
+            <>
+              {role === 'teacher' && <p className="account-title">{user.display_name}</p>}
+              <Link
+                className={accountItemClass}
+                to="/doi-mat-khau"
+                state={{ returnTo: pathname + search + hash }}
+                onClick={closeTeacherAccountMenu}
+              >
+                Đổi mật khẩu
+              </Link>
+              {role === 'student' && (
+                <>
+                  <Link className={accountItemClass} to="/student/ho-so">
+                    Thông tin học viên
+                  </Link>
+                  <Link className={accountItemClass} to="/student/hoc-phi">
+                    Học phí &amp; hoàn buổi
+                  </Link>
+                </>
+              )}
+              {role !== 'student' && (
+                <Link
+                  className={accountItemClass}
+                  to={'/' + role + '/thong-tin'}
+                  onClick={closeTeacherAccountMenu}
+                >
+                  Thông tin cá nhân
+                </Link>
+              )}
+              {role !== 'student' && (
+                <Link
+                  className={accountItemClass}
+                  to={'/' + role + '/chat-luong'}
+                  onClick={closeTeacherAccountMenu}
+                >
+                  Chất lượng giảng dạy
+                </Link>
+              )}
+              <Link className={accountItemClass} to="/" onClick={closeTeacherAccountMenu}>
+                Giới thiệu FluentDuo
+              </Link>
+              {user.roles.length > 1 &&
+                user.roles
+                  .filter((value) => value !== role)
+                  .map((value) => (
+                    <button
+                      key={value}
+                      type="button"
+                      data-close-menu="true"
+                      className={cn(accountItemClass, role !== 'teacher' && 'w-full text-left')}
+                      onClick={(event) => {
+                        closeTeacherAccountMenu?.(event);
+                        navigate('/' + value);
+                      }}
+                    >
+                      Chuyển sang {roles[value].toLowerCase()}
+                    </button>
+                  ))}
+              {action.error && <Notice error>{action.error}</Notice>}
+              <button
+                type="button"
+                className={
+                  role === 'teacher'
+                    ? accountItemClass
+                    : 'flex min-h-11 w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm font-medium text-status-danger-fg transition-colors hover:bg-status-danger-bg focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50'
+                }
+                onClick={() => void action.run(logout)}
+                disabled={action.busy}
+              >
+                Đăng xuất
+              </button>
+            </>
+          }
+        >
+          <ChunkErrorBoundary>
+            {state?.passwordChanged === true && <Notice>Đã đổi mật khẩu.</Notice>}
+            <Suspense fallback={<LoadState />}>
+              <Routes>
+                {role === 'student' && (
+                  <Route
+                    path="/student/ho-so"
+                    element={
+                      <>
+                        <Heading
+                          title="Thông tin cá nhân"
+                          description="Cập nhật liên hệ, mục tiêu học và quyền riêng tư AI."
+                        />
+                        <StudentProfile key={user.id} studentId={user.id} />
+                        <StudentAiConsentSettings key={`${user.id}:consent`} studentId={user.id} />
+                      </>
+                    }
+                  />
+                )}
+                {role !== 'student' && (
+                  <Route
+                    path={'/' + role + '/thong-tin'}
+                    element={<StaffProfile user={user} role={role} />}
+                  />
+                )}
+                {role !== 'student' && (
+                  <Route
+                    path={'/' + role + '/chat-luong'}
+                    element={<TeachingQuality key={role} user={user} role={role} />}
+                  />
+                )}
+                <Route
+                  path={'/' + role + '/thong-bao'}
+                  element={
+                    <Notifications
+                      key={role}
+                      user={user}
+                      role={role}
+                      onChanged={notifyUnreadNotificationsChanged}
+                    />
+                  }
+                />
+                <Route
+                  path={'/' + role + '/*'}
+                  element={
+                    <div key={role}>
+                      <WorkspaceArea
+                        role={role}
+                        user={user}
+                        ownUpdated={ownUpdated}
+                        revoked={revoked}
+                      />
+                    </div>
+                  }
+                />
+              </Routes>
+            </Suspense>
+          </ChunkErrorBoundary>
+        </WorkspaceShell>
+      </Suspense>
+    </ChunkErrorBoundary>
   );
 }
 
@@ -450,18 +584,27 @@ export function App() {
   const isProtectedPath = /^\/(student|teacher|admin|doi-mat-khau)(?:\/|$)/.test(pathname);
   if (!user && pathname !== '/dang-nhap' && !isProtectedPath)
     return (
-      <main className="standalone panel">
-        <Brand />
-        <h1>Không tìm thấy trang</h1>
-        <Empty>Đường dẫn bạn truy cập không tồn tại hoặc đã thay đổi.</Empty>
-        <div className="form-actions">
-          <Link className="button secondary" to="/">
-            Về trang giới thiệu
-          </Link>
-          <Link className="button primary" to="/dang-nhap">
-            Đăng nhập
-          </Link>
-        </div>
+      <main
+        data-workspace-shell=""
+        className="mx-auto flex min-h-screen max-w-lg items-center px-4 py-12"
+      >
+        <Card className="w-full">
+          <CardContent className="flex flex-col gap-4 p-6">
+            <Brand />
+            <h1 className="text-xl font-semibold tracking-tight text-foreground">
+              Không tìm thấy trang
+            </h1>
+            <Empty>Đường dẫn bạn truy cập không tồn tại hoặc đã thay đổi.</Empty>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button asChild variant="outline">
+                <Link to="/">Về trang giới thiệu</Link>
+              </Button>
+              <Button asChild>
+                <Link to="/dang-nhap">Đăng nhập</Link>
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
       </main>
     );
   if (!user && pathname !== '/dang-nhap')

@@ -20,12 +20,12 @@ import { calendarDate, timeLabel } from '../dates';
 import { LoadState } from '../ui';
 import { AdminAiSubnav } from '../admin-ai-jobs';
 import { AdminSelect } from '@/admin/admin-select';
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Checkbox } from '@/components/ui/checkbox';
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
+import { Alert, AlertDescription, AlertTitle } from '@/admin/ui/alert';
+import { Badge } from '@/admin/ui/badge';
+import { Button } from '@/admin/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/admin/ui/card';
+import { Checkbox } from '@/admin/ui/checkbox';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/admin/ui/collapsible';
 import {
   Dialog,
   DialogContent,
@@ -33,10 +33,10 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@/components/ui/dialog';
-import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field';
-import { Input as TextInput } from '@/components/ui/input';
-import { Separator } from '@/components/ui/separator';
+} from '@/admin/ui/dialog';
+import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/admin/ui/field';
+import { Input as TextInput } from '@/admin/ui/input';
+import { Separator } from '@/admin/ui/separator';
 import { cn } from '@/lib/utils';
 
 type AiSettings = Output<'/api/v1/admin/ai-settings'>;

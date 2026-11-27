@@ -14,10 +14,10 @@ import { fullDay, timeLabel } from '../dates';
 import { defaultHistoryRange, historyRange } from '../history-data';
 import { focusField } from '../setup-forms';
 import { keepFocusedControlVisible, LoadState, useFormFocusVisibility } from '../ui';
-import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Alert, AlertDescription } from '@/admin/ui/alert';
+import { Badge } from '@/admin/ui/badge';
+import { Button } from '@/admin/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/admin/ui/card';
 import {
   Dialog,
   DialogContent,
@@ -25,24 +25,11 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@/components/ui/dialog';
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from '@/components/ui/empty';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
+} from '@/admin/ui/dialog';
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/admin/ui/empty';
+import { Input } from '@/admin/ui/input';
+import { Label } from '@/admin/ui/label';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/admin/ui/table';
 import { AdminSelect } from './admin-select';
 
 type Report = Output<'/api/v1/reports/teaching-quality'>;

@@ -980,7 +980,7 @@ test('Listening audio_script masking/reveal, Speaking Tier 1 3/4 partial rubric 
     errCode('NOT_FOUND'),
   );
 
-  // Review Box 1 -> good -> Box 2 (+3d) -> again -> Box 1 -> good (2) -> good (3) -> good (4) -> good (5) -> good (mastered, +30d)
+  // Review card with FSRS-6: new -> good (learning, box 2) -> again (stays learning, resets step, lapses=0) -> 2×good + 8×easy (stability >= 30, box 5, mastered)
   const r1 = await harness.practiceService.reviewCard(
     student,
     targetCard.id,
@@ -989,7 +989,9 @@ test('Listening audio_script masking/reveal, Speaking Tier 1 3/4 partial rubric 
   );
   assert.equal(r1.body.previous_box, 1);
   assert.equal(r1.body.next_box, 2);
-  assert.equal(r1.body.interval_days, 3);
+  assert.equal(r1.body.fsrs_state, 'learning');
+  assert.ok(r1.body.fsrs_stability >= 2);
+  assert.ok(r1.body.interval_minutes >= 1);
 
   const rLapse = await harness.practiceService.reviewCard(
     student,
@@ -998,30 +1000,32 @@ test('Listening audio_script masking/reveal, Speaking Tier 1 3/4 partial rubric 
     randomUUID(),
   );
   assert.equal(rLapse.body.next_box, 1);
-  assert.equal(rLapse.body.card.lapses, 1);
+  assert.equal(rLapse.body.fsrs_state, 'learning');
+  assert.equal(rLapse.body.card.lapses, 0);
 
-  for (const expectedBox of [2, 3, 4, 5]) {
-    const step = await harness.practiceService.reviewCard(
+  for (let i = 0; i < 10; i += 1) {
+    await harness.practiceService.reviewCard(
       student,
       targetCard.id,
-      { rating: 'good' },
+      { rating: i >= 2 ? 'easy' : 'good' },
       randomUUID(),
     );
-    assert.equal(step.body.next_box, expectedBox);
-    assert.equal(step.body.card.status, 'active');
   }
 
-  const masteredStep = await harness.practiceService.reviewCard(
-    student,
-    targetCard.id,
-    { rating: 'good' },
-    randomUUID(),
-  );
-  assert.equal(masteredStep.body.next_box, 5);
-  assert.equal(masteredStep.body.card.status, 'mastered');
-  assert.ok(masteredStep.body.summary.mastered_count >= 1);
+  const finalCheck = await harness.practiceService.listReviewCards(student, {
+    enrollment_id: enrollmentId,
+    limit: 20,
+    sort: 'due_asc',
+  });
+  const reviewedTarget = finalCheck.items.find((c) => c.id === targetCard.id);
+  assert.ok(reviewedTarget);
+  assert.equal(reviewedTarget.fsrs_state, 'review');
+  assert.equal(reviewedTarget.status, 'mastered');
+  assert.ok(reviewedTarget.fsrs_stability >= 30);
+  assert.ok(reviewedTarget.interval_previews.easy.interval_days >= 1);
+  assert.ok(finalCheck.summary.fsrs_counts.review_count >= 1);
 
-  // 4. Verify Leitner review deck still works offline when AI_ENABLED=false
+  // 4. Verify FSRS review deck still works offline when AI_ENABLED=false
   const offlineHarness = createHarness({
     AI_ENABLED: 'false',
     AI_EXECUTION_MODE: 'disabled',
@@ -1041,7 +1045,7 @@ test('Listening audio_script masking/reveal, Speaking Tier 1 3/4 partial rubric 
       randomUUID(),
     );
     assert.equal(offlineReviewed.body.next_box, 1);
-    assert.equal(offlineReviewed.body.interval_days, 1);
+    assert.equal(offlineReviewed.body.fsrs_state, 'learning');
   } finally {
     await offlineHarness.close();
   }

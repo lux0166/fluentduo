@@ -24,8 +24,8 @@ import {
 import { request, type Output, type User } from '../api';
 import { cn } from '@/lib/utils';
 import { useIsMobile } from '@/hooks/use-mobile';
-import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
+import { Button } from '@/admin/ui/button';
+import { Badge } from '@/admin/ui/badge';
 import {
   Breadcrumb,
   BreadcrumbItem,
@@ -33,7 +33,7 @@ import {
   BreadcrumbList,
   BreadcrumbPage,
   BreadcrumbSeparator,
-} from '@/components/ui/breadcrumb';
+} from '@/admin/ui/breadcrumb';
 import {
   CommandDialog,
   CommandEmpty,
@@ -42,11 +42,11 @@ import {
   CommandItem,
   CommandList,
   CommandSeparator,
-} from '@/components/ui/command';
-import { ScrollArea } from '@/components/ui/scroll-area';
-import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
-import { Toaster } from '@/components/ui/sonner';
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
+} from '@/admin/ui/command';
+import { ScrollArea } from '@/admin/ui/scroll-area';
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/admin/ui/sheet';
+import { Toaster } from '@/admin/ui/sonner';
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/admin/ui/tooltip';
 import {
   ADMIN_MOBILE_DOCK,
   ADMIN_NAV_ITEMS,
@@ -129,7 +129,7 @@ function SidebarNavContent({
                   aria-current={active ? 'page' : undefined}
                   {...(onNavigate ? { onClick: onNavigate } : {})}
                   className={cn(
-                    'flex min-h-9 items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13.5px] font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                    'flex min-h-11 items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13.5px] font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring',
                     collapsed && 'justify-center px-0',
                     active
                       ? 'bg-[var(--sidebar-accent)] text-[var(--sidebar-accent-foreground)] font-medium shadow-xs border border-border/70'
@@ -409,7 +409,10 @@ function AdminShellInner({
 
       {/* Desktop Collapsible Sidebar */}
       <aside
+        id="admin-sidebar"
         data-admin-sidebar=""
+        data-slot="sidebar"
+        data-state={sidebarCollapsed ? 'collapsed' : 'expanded'}
         aria-label="Thanh bên quản trị"
         className={cn(
           'hidden md:sticky md:top-0 md:flex md:h-dvh md:shrink-0 md:flex-col bg-sidebar text-sidebar-foreground transition-[width] duration-150',
@@ -519,7 +522,10 @@ function AdminShellInner({
                     type="button"
                     variant="ghost"
                     size="icon"
+                    data-slot="sidebar-trigger"
                     onClick={toggleSidebarCollapsed}
+                    aria-expanded={!sidebarCollapsed}
+                    aria-controls="admin-sidebar"
                     aria-label={sidebarCollapsed ? 'Mở rộng thanh bên' : 'Thu gọn thanh bên'}
                     className="hidden md:inline-flex size-8 shrink-0 text-muted-foreground hover:text-foreground"
                   >
@@ -573,7 +579,7 @@ function AdminShellInner({
                 aria-label="Tìm kiếm nhanh"
                 className="h-9 gap-2 px-2 sm:px-2.5 text-muted-foreground hover:text-foreground"
               >
-                <IconSearch className="size-4 shrink-0" />
+                <IconSearch data-icon="inline-start" className="size-4 shrink-0" />
                 <span className="hidden lg:inline text-xs font-normal">Tìm nhanh...</span>
                 <kbd className="hidden sm:inline-flex items-center rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-[10px] font-medium text-muted-foreground">
                   ⌘K

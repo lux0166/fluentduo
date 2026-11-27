@@ -1,7 +1,26 @@
 import { ApiError } from './api';
 import type { Input, Plan } from './api';
 import type { Skill } from './assessment-data';
-import type { GoalRequirement, PlanWithRequirement, RequiredAttainment } from './rubric-catalog';
+import { FALLBACK_RUBRICS, scoreValidationMessage, validateScoreText } from './rubric-catalog';
+import type {
+  GoalRequirement,
+  PlanWithRequirement,
+  RequiredAttainment,
+  RubricMetadata,
+} from './rubric-catalog';
+
+export type TargetScoreRubric = Pick<
+  RubricMetadata,
+  'scale_min' | 'scale_max' | 'step' | 'unit_label'
+>;
+const DEFAULT_TARGET_RUBRIC = FALLBACK_RUBRICS['internal-v1'] as TargetScoreRubric;
+
+export function targetScoreValidationMessage(rubric: TargetScoreRubric = DEFAULT_TARGET_RUBRIC) {
+  if (rubric.scale_min === 0 && rubric.scale_max === 100 && rubric.step === 0.01) {
+    return itemMessages.target_score;
+  }
+  return scoreValidationMessage(rubric).replace(/\.$/, '') + ', hoặc để trống.';
+}
 
 export type PlanItemValues = {
   key: string;
@@ -56,7 +75,10 @@ export function planValues(plan?: Plan | null): PlanValues {
     })) ?? [newPlanItem()],
   };
 }
-export function validatePlan(values: PlanValues) {
+export function validatePlan(
+  values: PlanValues,
+  rubric: TargetScoreRubric = DEFAULT_TARGET_RUBRIC,
+) {
   const errors: Record<string, string> = {};
   const data: PlanContentInput = { goal: values.goal.trim(), items: [] };
   if (!data.goal || data.goal.length > 5000)
@@ -69,17 +91,17 @@ export function validatePlan(values: PlanValues) {
       scoreText = item.target_score.trim(),
       date = item.target_date.trim(),
       evidenceText = (item.min_evidence_count ?? '').trim();
-    const score = scoreText ? Number(scoreText.replace(',', '.')) : null;
+    let score: number | null = null;
     if (!item.skill) errors[key + 'skill'] = itemMessages.skill;
     if (!objective || objective.length > 2000) errors[key + 'objective'] = itemMessages.objective;
-    if (
-      score !== null &&
-      (!/^\d+(?:[.,]\d{1,2})?$/.test(scoreText) ||
-        !Number.isFinite(score) ||
-        score < 0 ||
-        score > 100)
-    )
-      errors[key + 'target_score'] = itemMessages.target_score;
+    if (scoreText) {
+      const checked = validateScoreText(scoreText, rubric);
+      if (checked.value === null) {
+        errors[key + 'target_score'] = targetScoreValidationMessage(rubric);
+      } else {
+        score = checked.value;
+      }
+    }
     if (
       date &&
       (!/^\d{4}-\d{2}-\d{2}$/.test(date) ||
@@ -111,7 +133,11 @@ export function validatePlan(values: PlanValues) {
   }
   return { data, errors };
 }
-export function planFieldErrors(error: unknown, values: PlanValues) {
+export function planFieldErrors(
+  error: unknown,
+  values: PlanValues,
+  rubric: TargetScoreRubric = DEFAULT_TARGET_RUBRIC,
+) {
   const errors: Record<string, string> = {};
   if (error instanceof ApiError && error.code === 'VALIDATION_FAILED')
     for (const issue of error.errors) {
@@ -127,7 +153,9 @@ export function planFieldErrors(error: unknown, values: PlanValues) {
         if (item) {
           const targetField = property === 'goal_requirement' ? 'min_evidence_count' : property;
           errors['item-' + item.key + '-' + targetField] =
-            itemMessages[property as keyof typeof itemMessages];
+            property === 'target_score'
+              ? targetScoreValidationMessage(rubric)
+              : itemMessages[property as keyof typeof itemMessages];
         }
       } else if (name === 'items') errors.items = 'Lộ trình cần từ 1 đến 100 nội dung.';
     }

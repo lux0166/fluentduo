@@ -15,9 +15,9 @@ import { ApiError, request, useLoad } from '../api';
 import type { Input, Output, User } from '../api';
 import { errorCode } from '../copy';
 import { cn } from '@/lib/utils';
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
+import { Alert, AlertDescription, AlertTitle } from '@/admin/ui/alert';
+import { Badge } from '@/admin/ui/badge';
+import { Button } from '@/admin/ui/button';
 import {
   Card,
   CardContent,
@@ -25,8 +25,8 @@ import {
   CardFooter,
   CardHeader,
   CardTitle,
-} from '@/components/ui/card';
-import { Checkbox } from '@/components/ui/checkbox';
+} from '@/admin/ui/card';
+import { Checkbox } from '@/admin/ui/checkbox';
 import {
   Dialog,
   DialogContent,
@@ -34,13 +34,13 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@/components/ui/dialog';
-import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field';
-import { Input as TextInput } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Separator } from '@/components/ui/separator';
-import { Skeleton } from '@/components/ui/skeleton';
-import { Textarea } from '@/components/ui/textarea';
+} from '@/admin/ui/dialog';
+import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/admin/ui/field';
+import { Input as TextInput } from '@/admin/ui/input';
+import { Label } from '@/admin/ui/label';
+import { Separator } from '@/admin/ui/separator';
+import { Skeleton } from '@/admin/ui/skeleton';
+import { Textarea } from '@/admin/ui/textarea';
 import {
   ADMIN_PERMISSION_GROUPS,
   hasAdminPermission,

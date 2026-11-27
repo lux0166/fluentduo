@@ -33,6 +33,7 @@ const METADATA_KEYS = new Set([
   'attempt_number',
   'grading_mode',
   'leitner_box',
+  'fsrs_state',
   'rating',
   'allowed',
   'stale_jobs_count',

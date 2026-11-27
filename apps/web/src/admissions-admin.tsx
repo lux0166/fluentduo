@@ -18,21 +18,15 @@ import { AdminSelect } from './admin/admin-select';
 import { errorCode } from './copy';
 import { fullDay, timeLabel } from './dates';
 import { validPassword } from './setup-forms';
-import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from '@/components/ui/empty';
-import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field';
-import { Input as TextInput } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Separator } from '@/components/ui/separator';
+import { Alert, AlertDescription } from '@/admin/ui/alert';
+import { Badge } from '@/admin/ui/badge';
+import { Button } from '@/admin/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/admin/ui/card';
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/admin/ui/empty';
+import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/admin/ui/field';
+import { Input as TextInput } from '@/admin/ui/input';
+import { Label } from '@/admin/ui/label';
+import { Separator } from '@/admin/ui/separator';
 import {
   Sheet,
   SheetContent,
@@ -40,10 +34,10 @@ import {
   SheetFooter,
   SheetHeader,
   SheetTitle,
-} from '@/components/ui/sheet';
-import { Spinner } from '@/components/ui/spinner';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Textarea } from '@/components/ui/textarea';
+} from '@/admin/ui/sheet';
+import { Spinner } from '@/admin/ui/spinner';
+import { Tabs, TabsList, TabsTrigger } from '@/admin/ui/tabs';
+import { Textarea } from '@/admin/ui/textarea';
 
 type Admission = Output<'/api/v1/admissions'>['items'][number];
 
@@ -362,8 +356,8 @@ export function AdmissionsAdmin() {
                 <Button
                   type="button"
                   variant="ghost"
-                  size="sm"
-                  className="h-9 px-2"
+                  size="icon-sm"
+                  className="h-9 w-9"
                   aria-label="Xóa từ khóa"
                   onClick={() => {
                     const next = new URLSearchParams(search);
@@ -460,15 +454,21 @@ export function AdmissionsAdmin() {
                           </span>
                         )}
                         {profileLink && (
-                          <a
-                            className="inline-flex w-fit items-center gap-1 font-medium text-primary hover:underline"
-                            href={profileLink.href}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                          >
-                            Hồ sơ ({profileLink.host})
-                            <IconArrowRight className="size-3.5" />
-                          </a>
+                          <>
+                            <a
+                              className="inline-flex w-fit items-center gap-1 font-medium text-primary hover:underline"
+                              href={profileLink.href}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              aria-describedby={'admission-profile-new-tab-' + item.id}
+                            >
+                              Hồ sơ ({profileLink.host})
+                              <IconArrowRight className="size-3.5" />
+                            </a>
+                            <span id={'admission-profile-new-tab-' + item.id} className="sr-only">
+                              Mở trong tab mới
+                            </span>
+                          </>
                         )}
                       </div>
 
@@ -598,15 +598,24 @@ export function AdmissionsAdmin() {
                     const profileLink = safeHttpsUrl(selected.profile_url);
                     return (
                       profileLink && (
-                        <a
-                          className="inline-flex w-fit items-center gap-1 text-sm font-medium text-primary hover:underline"
-                          href={profileLink.href}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                        >
-                          Mở CV hoặc hồ sơ giảng dạy ({profileLink.host})
-                          <IconArrowRight className="size-4" />
-                        </a>
+                        <>
+                          <a
+                            className="inline-flex w-fit items-center gap-1 text-sm font-medium text-primary hover:underline"
+                            href={profileLink.href}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            aria-describedby={'admission-detail-profile-new-tab-' + selected.id}
+                          >
+                            Mở CV hoặc hồ sơ giảng dạy ({profileLink.host})
+                            <IconArrowRight className="size-4" />
+                          </a>
+                          <span
+                            id={'admission-detail-profile-new-tab-' + selected.id}
+                            className="sr-only"
+                          >
+                            Mở trong tab mới
+                          </span>
+                        </>
                       )
                     );
                   })()}

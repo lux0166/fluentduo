@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import {
   IconArrowLeft,
@@ -180,6 +180,7 @@ function SnippetModal({
 }
 
 export function TeacherGradingQueue({ user }: { user: User }) {
+  const newTabHintId = useId();
   const [params] = useSearchParams();
   const rawSkill = params.get('ky-nang')?.trim() ?? '';
   const focusSkill = assessmentSkills.includes(rawSkill as Skill) ? (rawSkill as Skill) : '';
@@ -319,14 +320,14 @@ export function TeacherGradingQueue({ user }: { user: User }) {
 
   function skipCurrentItem() {
     if (gradingBusy || queue.length <= 1) return;
-    setQueueState((prev) =>
-      prev.items.length <= 1
-        ? prev
-        : {
-            ...prev,
-            items: [...prev.items.slice(1), prev.items[0]!],
-          },
-    );
+    setQueueState((prev) => {
+      const first = prev.items[0];
+      if (prev.items.length <= 1 || !first) return prev;
+      return {
+        ...prev,
+        items: [...prev.items.slice(1), first],
+      };
+    });
     setAiBusy(false);
     setScore('');
     setFeedback('');
@@ -557,9 +558,13 @@ export function TeacherGradingQueue({ user }: { user: User }) {
                             href={safeUrl.href}
                             target="_blank"
                             rel="noopener noreferrer"
+                            aria-describedby={newTabHintId}
                           >
                             Mở liên kết bài làm <IconExternalLink size={15} aria-hidden="true" />
                           </a>
+                          <span id={newTabHintId} className="sr-only">
+                            Mở trong tab mới
+                          </span>
                         </p>
                       )}
                     </div>

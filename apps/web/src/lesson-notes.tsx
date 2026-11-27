@@ -16,6 +16,12 @@ import {
   Notice,
   useFormFocusVisibility,
 } from './ui';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
+import { Input as TextInput } from '@/components/ui/input';
+import { NativeSelect } from '@/components/ui/native-select';
+import { Textarea } from '@/components/ui/textarea';
 import './lesson-workbench.css';
 
 export { preserveLessonFlags } from './lesson-flags';
@@ -96,9 +102,9 @@ export function StructuredNoteDetails({
       {savedNotice && <Notice>{savedNotice}</Notice>}
       {practiceHref && (
         <div className="form-actions" data-testid="lesson-detail-ai-practice-cta">
-          <Link className="button secondary" to={practiceHref}>
-            Tự luyện lỗi buổi học với AI
-          </Link>
+          <Button asChild variant="outline">
+            <Link to={practiceHref}>Tự luyện lỗi buổi học với AI</Link>
+          </Button>
         </div>
       )}
       {note.error_items.length > 0 && (
@@ -113,7 +119,7 @@ export function StructuredNoteDetails({
               return (
                 <li key={item.id}>
                   <div className="lesson-structured-head">
-                    <span className="pill">{errorCategoryLabels[item.category]}</span>
+                    <Badge variant="outline">{errorCategoryLabels[item.category]}</Badge>
                     {studentEnrollmentId && (
                       <div className="practice-badge-row">
                         <Link
@@ -276,56 +282,70 @@ export function LessonNotes({
     }
   }, [editing, result.state]);
   return (
-    <section className="panel section-gap" aria-labelledby="lesson-notes-title">
-      <div className="panel-heading">
-        <div>
-          <h2 id="lesson-notes-title">Nhận xét buổi học</h2>
-          {canEdit && <p>Học viên xem được nhận xét ngay sau khi lưu.</p>}
+    <Card className="section-gap" aria-labelledby="lesson-notes-title">
+      <CardContent className="flex flex-col gap-4 p-5 sm:p-6">
+        <div className="panel-heading flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2
+              id="lesson-notes-title"
+              className="text-base font-semibold tracking-tight text-foreground"
+            >
+              Nhận xét buổi học
+            </h2>
+            {canEdit && (
+              <p className="text-sm text-muted-foreground">
+                Học viên xem được nhận xét ngay sau khi lưu.
+              </p>
+            )}
+          </div>
+          {canEdit && !editing && result.state === 'ready' && (
+            <Button
+              type="button"
+              variant="outline"
+              id="lesson-note-edit"
+              onClick={() => {
+                setMessage('');
+                setEditing({ note: result.data });
+              }}
+            >
+              {result.data ? 'Sửa nhận xét' : 'Viết nhận xét'}
+            </Button>
+          )}
         </div>
-        {canEdit && !editing && result.state === 'ready' && (
-          <button
-            id="lesson-note-edit"
-            className="button secondary"
-            onClick={() => {
-              setMessage('');
-              setEditing({ note: result.data });
+        {message && <Notice>{message}</Notice>}
+        {editing ? (
+          <NoteForm
+            lessonId={lessonId}
+            initial={editing.note}
+            onConfirmed={() => {
+              setCreated(true);
+              onSaved?.();
             }}
-          >
-            {result.data ? 'Sửa nhận xét' : 'Viết nhận xét'}
-          </button>
+            close={() => {
+              returnFocus.current = true;
+              setEditing(undefined);
+              reload();
+            }}
+            saved={(confirmation) => {
+              returnFocus.current = true;
+              setCreated(true);
+              onSaved?.();
+              setMessage(confirmation);
+              setEditing(undefined);
+              reload();
+            }}
+          />
+        ) : result.state !== 'ready' ? (
+          <LoadState
+            {...(result.state === 'error' && { message: result.message, retry: reload })}
+          />
+        ) : result.data ? (
+          <NoteContent note={result.data} studentEnrollmentId={studentEnrollmentId} />
+        ) : (
+          <Empty>Giáo viên chưa ghi nhận xét cho buổi học này.</Empty>
         )}
-      </div>
-      {message && <Notice>{message}</Notice>}
-      {editing ? (
-        <NoteForm
-          lessonId={lessonId}
-          initial={editing.note}
-          onConfirmed={() => {
-            setCreated(true);
-            onSaved?.();
-          }}
-          close={() => {
-            returnFocus.current = true;
-            setEditing(undefined);
-            reload();
-          }}
-          saved={(confirmation) => {
-            returnFocus.current = true;
-            setCreated(true);
-            onSaved?.();
-            setMessage(confirmation);
-            setEditing(undefined);
-            reload();
-          }}
-        />
-      ) : result.state !== 'ready' ? (
-        <LoadState {...(result.state === 'error' && { message: result.message, retry: reload })} />
-      ) : result.data ? (
-        <NoteContent note={result.data} studentEnrollmentId={studentEnrollmentId} />
-      ) : (
-        <Empty>Giáo viên chưa ghi nhận xét cho buổi học này.</Empty>
-      )}
-    </section>
+      </CardContent>
+    </Card>
   );
 }
 
@@ -471,7 +491,7 @@ function NoteForm({
           }
           error={errors[name]}
         >
-          <textarea
+          <Textarea
             id={'lesson-note-' + name}
             ref={name === 'summary' ? firstInput : undefined}
             rows={name === 'summary' ? 5 : 3}
@@ -498,9 +518,9 @@ function NoteForm({
               giờ.
             </p>
           </div>
-          <button
+          <Button
             type="button"
-            className="button secondary"
+            variant="outline"
             disabled={action.busy || Boolean(pending) || errorItems.length >= 20}
             onClick={() =>
               setErrorItems([
@@ -515,13 +535,13 @@ function NoteForm({
             }
           >
             Thêm lỗi cần sửa
-          </button>
+          </Button>
         </div>
         {errorItems.map((item, index) => (
           <fieldset className="lesson-fieldset-row" key={index}>
             <legend>Lỗi {index + 1}</legend>
             <Field id={`lesson-note-error-${index}-category`} label="Phân loại lỗi">
-              <select
+              <NativeSelect
                 id={`lesson-note-error-${index}-category`}
                 value={item.category}
                 disabled={action.busy || Boolean(pending)}
@@ -540,14 +560,14 @@ function NoteForm({
                     {title}
                   </option>
                 ))}
-              </select>
+              </NativeSelect>
             </Field>
             <Field
               id={`lesson-note-error-${index}-learner`}
               label="Cách học viên nói/viết"
               error={errors[`error-${index}-learner`]}
             >
-              <input
+              <TextInput
                 id={`lesson-note-error-${index}-learner`}
                 value={item.learner_expression}
                 maxLength={1000}
@@ -567,7 +587,7 @@ function NoteForm({
               label="Cách diễn đạt đúng"
               error={errors[`error-${index}-corrected`]}
             >
-              <input
+              <TextInput
                 id={`lesson-note-error-${index}-corrected`}
                 value={item.corrected_expression}
                 maxLength={1000}
@@ -587,7 +607,7 @@ function NoteForm({
               label="Giải thích (không bắt buộc)"
               error={errors[`error-${index}-explanation`]}
             >
-              <input
+              <TextInput
                 id={`lesson-note-error-${index}-explanation`}
                 value={item.explanation ?? ''}
                 maxLength={2000}
@@ -602,14 +622,14 @@ function NoteForm({
                 }
               />
             </Field>
-            <button
+            <Button
               type="button"
-              className="button secondary"
+              variant="outline"
               disabled={action.busy || Boolean(pending)}
               onClick={() => setErrorItems(errorItems.filter((_, idx) => idx !== index))}
             >
               Xóa lỗi {index + 1}
-            </button>
+            </Button>
           </fieldset>
         ))}
       </section>
@@ -619,14 +639,14 @@ function NoteForm({
             <h3>Cụm từ cần ghi nhớ</h3>
             <p className="muted">Tối đa 20 mục.</p>
           </div>
-          <button
+          <Button
             type="button"
-            className="button secondary"
+            variant="outline"
             disabled={action.busy || Boolean(pending) || takeaways.length >= 20}
             onClick={() => setTakeaways([...takeaways, { phrase: '', usage_note: '' }])}
           >
             Thêm cụm từ ghi nhớ
-          </button>
+          </Button>
         </div>
         {takeaways.map((item, index) => (
           <fieldset className="lesson-fieldset-row" key={index}>
@@ -636,7 +656,7 @@ function NoteForm({
               label="Cụm từ / mẫu câu"
               error={errors[`takeaway-${index}-phrase`]}
             >
-              <input
+              <TextInput
                 id={`lesson-note-takeaway-${index}-phrase`}
                 value={item.phrase}
                 maxLength={1000}
@@ -656,7 +676,7 @@ function NoteForm({
               label="Ghi chú cách dùng (không bắt buộc)"
               error={errors[`takeaway-${index}-usage`]}
             >
-              <input
+              <TextInput
                 id={`lesson-note-takeaway-${index}-usage`}
                 value={item.usage_note ?? ''}
                 maxLength={2000}
@@ -671,14 +691,14 @@ function NoteForm({
                 }
               />
             </Field>
-            <button
+            <Button
               type="button"
-              className="button secondary"
+              variant="outline"
               disabled={action.busy || Boolean(pending)}
               onClick={() => setTakeaways(takeaways.filter((_, idx) => idx !== index))}
             >
               Xóa ghi nhớ {index + 1}
-            </button>
+            </Button>
           </fieldset>
         ))}
       </section>
@@ -690,11 +710,11 @@ function NoteForm({
             Nhận xét đã thay đổi. Nội dung đang nhập vẫn được giữ. Kiểm tra bản mới trước khi lưu.
           </p>
           {latest ? (
-            <>
+            <div className="flex flex-wrap gap-2">
               <NoteContent note={latest} />
-              <button
+              <Button
                 type="button"
-                className="button secondary"
+                variant="outline"
                 onClick={() => {
                   setVersion(latest.version);
                   setConflict(false);
@@ -703,10 +723,10 @@ function NoteForm({
                 }}
               >
                 Giữ nội dung đang nhập
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
-                className="button secondary"
+                variant="outline"
                 onClick={() => {
                   setValues(valuesOf(latest));
                   setErrorItems(errorItemsOf(latest));
@@ -719,14 +739,14 @@ function NoteForm({
                 }}
               >
                 Nạp nhận xét mới
-              </button>
-            </>
+              </Button>
+            </div>
           ) : latest === null ? (
             <p>Chưa đọc được nhận xét hiện tại. Về buổi học để kiểm tra lại.</p>
           ) : (
-            <button
+            <Button
               type="button"
-              className="button secondary"
+              variant="outline"
               disabled={action.busy}
               onClick={() =>
                 void action.run(async () => {
@@ -735,7 +755,7 @@ function NoteForm({
               }
             >
               Tải nhận xét mới
-            </button>
+            </Button>
           )}
         </div>
       )}
@@ -747,32 +767,32 @@ function NoteForm({
               : 'Chưa xác nhận được kết quả lưu. Nội dung đang nhập vẫn được giữ. Hãy kiểm tra lại kết quả.'}
           </p>
           {match ? (
-            <button
+            <Button
               type="button"
-              className="button secondary"
+              variant="outline"
               onClick={() => saved('Đã tìm thấy nhận xét trùng nội dung trên hệ thống.')}
             >
               Xem nhận xét đã lưu
-            </button>
+            </Button>
           ) : (
-            <button
+            <Button
               type="button"
-              className="button secondary"
+              variant="outline"
               disabled={action.busy}
               onClick={() => void action.run(() => reconcile(pending))}
             >
               Kiểm tra kết quả
-            </button>
+            </Button>
           )}
         </div>
       )}
-      <div className="form-actions">
-        <button type="button" className="button secondary" disabled={action.busy} onClick={close}>
+      <div className="form-actions flex flex-wrap gap-2">
+        <Button type="button" variant="outline" disabled={action.busy} onClick={close}>
           Hủy
-        </button>
-        <button className="button primary" disabled={action.busy || Boolean(pending) || conflict}>
+        </Button>
+        <Button type="submit" disabled={action.busy || Boolean(pending) || conflict}>
           {action.busy ? 'Đang lưu…' : 'Lưu nhận xét'}
-        </button>
+        </Button>
       </div>
     </form>
   );

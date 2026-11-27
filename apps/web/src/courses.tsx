@@ -7,10 +7,10 @@ import { hasAdminPermission, useAdminUser } from './admin/admin-permissions';
 import { AdminSelect } from './admin/admin-select';
 import { errorCode, errorMessage, onboardingPolicies } from './copy';
 import { focusField, serverFields, uncertainWrite, vnd } from './setup-forms';
-import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Alert, AlertDescription } from '@/admin/ui/alert';
+import { Badge } from '@/admin/ui/badge';
+import { Button } from '@/admin/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/admin/ui/card';
 import {
   Dialog,
   DialogClose,
@@ -19,19 +19,13 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@/components/ui/dialog';
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from '@/components/ui/empty';
-import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field';
-import { Input as TextInput } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Spinner } from '@/components/ui/spinner';
-import { Textarea } from '@/components/ui/textarea';
+} from '@/admin/ui/dialog';
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/admin/ui/empty';
+import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/admin/ui/field';
+import { Input as TextInput } from '@/admin/ui/input';
+import { Label } from '@/admin/ui/label';
+import { Spinner } from '@/admin/ui/spinner';
+import { Textarea } from '@/admin/ui/textarea';
 
 export type Course = Output<'/api/v1/courses'>['items'][number];
 
@@ -493,8 +487,8 @@ export function Courses() {
               <Button
                 type="button"
                 variant="ghost"
-                size="sm"
-                className="h-9 px-2"
+                size="icon-sm"
+                className="h-9 w-9"
                 aria-label="Xóa từ khóa"
                 onClick={() => {
                   const next = new URLSearchParams(searchParams);

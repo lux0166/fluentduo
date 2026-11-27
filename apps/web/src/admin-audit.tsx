@@ -7,26 +7,13 @@ import { calendarDate, timeLabel } from './dates';
 import { defaultHistoryRange, historyRange } from './history-data';
 import { Empty, Heading, LoadState, Notice, TextLink } from './ui';
 import { AdminSelect } from '@/admin/admin-select';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader } from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from '@/components/ui/sheet';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
+import { Badge } from '@/admin/ui/badge';
+import { Button } from '@/admin/ui/button';
+import { Card, CardContent, CardDescription, CardHeader } from '@/admin/ui/card';
+import { Input } from '@/admin/ui/input';
+import { Label } from '@/admin/ui/label';
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/admin/ui/sheet';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/admin/ui/table';
 import './learning-history.css';
 
 type AuditPage = Output<'/api/v1/audit-events'>;

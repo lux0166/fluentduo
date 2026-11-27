@@ -41,6 +41,7 @@ import { AiRepository } from '../infrastructure/ai.repository';
 import { AiSettingsService, appConfigToResolved } from './ai-settings.service';
 import type { ResolvedAiConfig } from './ai-settings.service';
 import { AiWorkerService } from './ai-worker.service';
+import { KnowledgeGraphService } from './knowledge-graph.service';
 import { verifySourceFreshness } from './source-freshness';
 
 const VN_DATE_FORMAT = new Intl.DateTimeFormat('en-CA', {
@@ -67,6 +68,9 @@ export class AiService {
     @Inject(AiProviderRegistry) private readonly providers: AiProviderRegistry,
     @Inject(AiWorkerService) private readonly worker: AiWorkerService,
     @Optional() @Inject(AiSettingsService) private readonly settings?: AiSettingsService,
+    @Optional()
+    @Inject(KnowledgeGraphService)
+    private readonly knowledgeGraph?: KnowledgeGraphService,
   ) {}
 
   private async effectiveConfig(): Promise<ResolvedAiConfig> {
@@ -445,6 +449,12 @@ export class AiService {
               : await this.repo.listRubricCriteria(tx, rubric.version, 'writing', writingTaskType)
             : await this.repo.listRubricCriteria(tx, rubric.version, focusSkill, null);
 
+        const knowledgeGraphSnapshot =
+          input.task_kind === 'assignment_suggestion' ||
+          input.task_kind === 'plan_adaptation_suggestion'
+            ? await this.knowledgeGraph?.loadAiSnapshot(tx, enrollmentId, this.clock.now())
+            : null;
+
         const sanitizedContext = buildSanitizedAiContext(
           {
             task_kind: input.task_kind,
@@ -460,6 +470,7 @@ export class AiService {
             focus_skill: focusSkill,
             teacher_guidance: input.teacher_guidance ?? null,
             consent_version: consentVersion,
+            knowledge_graph_snapshot: knowledgeGraphSnapshot ?? null,
           },
           effective.max_input_chars,
         );

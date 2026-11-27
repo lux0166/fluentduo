@@ -8,10 +8,10 @@ import type { PaymentOrder, PaymentOrderStatus } from '../../billing-types';
 import { errorCode, errorMessage } from '../../copy';
 import { fullDay, timeLabel } from '../../dates';
 import { cn } from '@/lib/utils';
-import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader } from '@/components/ui/card';
+import { Alert, AlertDescription } from '@/admin/ui/alert';
+import { Badge } from '@/admin/ui/badge';
+import { Button } from '@/admin/ui/button';
+import { Card, CardContent, CardDescription, CardHeader } from '@/admin/ui/card';
 import {
   Dialog,
   DialogContent,
@@ -19,17 +19,11 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@/components/ui/dialog';
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from '@/components/ui/empty';
-import { Field, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui/field';
-import { Input } from '@/components/ui/input';
-import { Textarea } from '@/components/ui/textarea';
+} from '@/admin/ui/dialog';
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/admin/ui/empty';
+import { Field, FieldDescription, FieldGroup, FieldLabel } from '@/admin/ui/field';
+import { Input } from '@/admin/ui/input';
+import { Textarea } from '@/admin/ui/textarea';
 import { LoadState } from '../../ui';
 import { hasAdminPermission, useAdminUser } from '../admin-permissions';
 

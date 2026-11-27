@@ -15,18 +15,12 @@ import { useCursorHistory } from '../cursor-history';
 import { fullDay, timeLabel } from '../dates';
 import { uncertainWrite } from '../setup-forms';
 import { keepFocusedControlVisible, useFormFocusVisibility } from '../ui';
-import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from '@/components/ui/empty';
-import { Skeleton } from '@/components/ui/skeleton';
+import { Alert, AlertDescription } from '@/admin/ui/alert';
+import { Badge } from '@/admin/ui/badge';
+import { Button } from '@/admin/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/admin/ui/card';
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/admin/ui/empty';
+import { Skeleton } from '@/admin/ui/skeleton';
 import { cn } from '@/lib/utils';
 
 type NotificationPage = Output<'/api/v1/notifications'>;
@@ -112,7 +106,7 @@ export function AdminNotificationsPage({
   return (
     <div className="flex min-w-0 flex-col gap-5">
       <div className="page-heading flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0 space-y-1">
+        <div className="flex min-w-0 flex-col gap-1">
           <h1
             id="notifications-title"
             tabIndex={-1}
@@ -133,7 +127,7 @@ export function AdminNotificationsPage({
           onClick={refresh}
           className="shrink-0"
         >
-          <IconRefresh className="size-4" aria-hidden="true" />
+          <IconRefresh data-icon="inline-start" className="size-4" aria-hidden="true" />
           Tải lại thông báo
         </Button>
       </div>
@@ -286,7 +280,11 @@ export function AdminNotificationsPage({
                           <Button asChild variant="outline" size="sm">
                             <Link to={'/admin/buoi-hoc/' + row.lesson_id}>
                               Xem buổi học
-                              <IconArrowRight className="size-4" aria-hidden="true" />
+                              <IconArrowRight
+                                data-icon="inline-end"
+                                className="size-4"
+                                aria-hidden="true"
+                              />
                             </Link>
                           </Button>
                         )}

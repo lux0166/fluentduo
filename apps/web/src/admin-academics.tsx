@@ -14,8 +14,8 @@ import { SubmissionHistory } from './submission-history';
 import { LoadState } from './ui';
 import { AdminEnrollmentSection } from '@/admin/admin-enrollment-toolbar';
 import { AdminSelect } from '@/admin/admin-select';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
+import { Badge } from '@/admin/ui/badge';
+import { Button } from '@/admin/ui/button';
 import {
   Card,
   CardContent,
@@ -23,17 +23,10 @@ import {
   CardFooter,
   CardHeader,
   CardTitle,
-} from '@/components/ui/card';
-import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/components/ui/empty';
-import { Label } from '@/components/ui/label';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
+} from '@/admin/ui/card';
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/admin/ui/empty';
+import { Label } from '@/admin/ui/label';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/admin/ui/table';
 import { cn } from '@/lib/utils';
 
 const planStatus: Record<Plan['status'], string> = {
@@ -484,11 +477,19 @@ export function AdminAssignmentDetail() {
               {submission?.answer_url && (
                 <div data-testid="submission-answer-url-display">
                   <Button asChild variant="outline" size="sm">
-                    <a href={submission.answer_url} target="_blank" rel="noopener noreferrer">
+                    <a
+                      href={submission.answer_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-describedby="submission-answer-url-new-tab"
+                    >
                       <IconExternalLink data-icon="inline-start" />
                       Mở liên kết bài làm
                     </a>
                   </Button>
+                  <span id="submission-answer-url-new-tab" className="sr-only">
+                    Mở trong tab mới
+                  </span>
                 </div>
               )}
             </CardContent>

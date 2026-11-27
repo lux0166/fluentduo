@@ -243,6 +243,7 @@ export class SchedulingController {
   @Post('lessons/:id/cancellations')
   @Idempotent()
   @HttpCode(200)
+  @ApiParam({ name: 'id', required: true, schema: { type: 'string', format: 'uuid' } })
   @ApiInput(cancellationInput)
   @ApiOutput(lessonWithCreditsOutput)
   async cancel(
@@ -257,6 +258,7 @@ export class SchedulingController {
   @Post('lessons/:id/completions')
   @Idempotent()
   @HttpCode(200)
+  @ApiParam({ name: 'id', required: true, schema: { type: 'string', format: 'uuid' } })
   @ApiInput(completionInput)
   @ApiOutput(lessonWithCreditsOutput)
   async complete(
@@ -268,11 +270,11 @@ export class SchedulingController {
     return (await this.state.complete(actorFrom(r), parse(id, raw), parse(completionInput, b), key))
       .body;
   }
-  @Patch('lessons/:id/meeting-link') @ApiInput(meetingInput) @ApiOutput(lessonOutput) meeting(
-    @Req() r: AuthRequest,
-    @Param('id') raw: string,
-    @Body() b: unknown,
-  ) {
+  @Patch('lessons/:id/meeting-link')
+  @ApiParam({ name: 'id', required: true, schema: { type: 'string', format: 'uuid' } })
+  @ApiInput(meetingInput)
+  @ApiOutput(lessonOutput)
+  meeting(@Req() r: AuthRequest, @Param('id') raw: string, @Body() b: unknown) {
     return this.state.meeting(actorFrom(r), parse(id, raw), parse(meetingInput, b));
   }
   @Post('lessons/bulk-meeting-link')

@@ -12,12 +12,14 @@ import {
   Notice,
   useFormFocusVisibility,
 } from './ui';
+import { EnrollmentStatusBadge, enrollmentStatusLabels } from './status-badges';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
+import { InfoTip } from '@/components/ui/info-tip';
+import { NativeSelect } from '@/components/ui/native-select';
+import { Textarea } from '@/components/ui/textarea';
 
-export const enrollmentStatuses: Record<Enrollment['status'], string> = {
-  active: 'Đang học',
-  paused: 'Tạm dừng',
-  closed: 'Đã kết thúc',
-};
+export const enrollmentStatuses = enrollmentStatusLabels;
 type Body = Input<'/api/v1/enrollments/{id}', 'patch'>;
 type Teacher = Output<'/api/v1/users'>['items'][number];
 type Operation = 'mentor' | 'status' | 'onboarding_policy';
@@ -68,83 +70,94 @@ export function EnrollmentManagement({
   const [operation, setOperation] = useState<Operation>();
   const [message, setMessage] = useState('');
   return (
-    <section
-      className="panel section-gap record-management"
-      aria-labelledby="record-management-title"
-    >
-      <div className="panel-heading">
-        <div>
-          <h2 id="record-management-title">Quản lý hồ sơ học</h2>
-          <p className="muted">Đổi người phụ trách lộ trình hoặc cập nhật trạng thái học.</p>
+    <Card className="record-management" aria-labelledby="record-management-title">
+      <CardContent className="flex flex-col gap-4 p-5 sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-1.5">
+            <h2
+              id="record-management-title"
+              className="text-base font-semibold tracking-tight text-foreground"
+            >
+              Quản lý hồ sơ học
+            </h2>
+            <InfoTip label="Thông tin quản lý hồ sơ học">
+              Đổi người phụ trách lộ trình hoặc cập nhật trạng thái và chính sách đầu vào.
+            </InfoTip>
+          </div>
+          <EnrollmentStatusBadge status={enrollment.status} />
         </div>
-        <span className={'pill ' + (enrollment.status === 'active' ? 'positive' : '')}>
-          {enrollmentStatuses[enrollment.status]}
-        </span>
-      </div>
-      <dl className="detail-list">
-        <div>
-          <dt>Chính sách đầu vào</dt>
-          <dd>{onboardingPolicies[enrollment.onboarding_policy_snapshot]}</dd>
+        <dl className="grid gap-3 border-t border-border pt-4 sm:grid-cols-2">
+          <div className="flex flex-col gap-0.5">
+            <dt className="text-xs font-medium text-muted-foreground">Chính sách đầu vào</dt>
+            <dd className="text-sm font-medium text-foreground">
+              {onboardingPolicies[enrollment.onboarding_policy_snapshot]}
+            </dd>
+          </div>
+          <div className="flex flex-col gap-0.5">
+            <dt className="text-xs font-medium text-muted-foreground">Trạng thái đầu vào</dt>
+            <dd className="text-sm font-medium text-foreground">
+              {onboardingStatuses[enrollment.onboarding_status]}
+            </dd>
+          </div>
+        </dl>
+        {message && <Notice>{message}</Notice>}
+        <div className="flex flex-wrap gap-2 border-t border-border pt-4">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => {
+              setMessage('');
+              setOperation('mentor');
+            }}
+          >
+            Đổi giáo viên phụ trách
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => {
+              setMessage('');
+              setOperation('status');
+            }}
+          >
+            Cập nhật trạng thái hồ sơ
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => {
+              setMessage('');
+              setOperation('onboarding_policy');
+            }}
+          >
+            Cập nhật chính sách đầu vào
+          </Button>
         </div>
-        <div>
-          <dt>Trạng thái đầu vào</dt>
-          <dd>{onboardingStatuses[enrollment.onboarding_status]}</dd>
-        </div>
-      </dl>
-      {message && <Notice>{message}</Notice>}
-      <div className="form-actions">
-        <button
-          className="button secondary"
-          onClick={() => {
-            setMessage('');
-            setOperation('mentor');
-          }}
-        >
-          Đổi giáo viên phụ trách
-        </button>
-        <button
-          className="button secondary"
-          onClick={() => {
-            setMessage('');
-            setOperation('status');
-          }}
-        >
-          Cập nhật trạng thái hồ sơ
-        </button>
-        <button
-          className="button secondary"
-          onClick={() => {
-            setMessage('');
-            setOperation('onboarding_policy');
-          }}
-        >
-          Cập nhật chính sách đầu vào
-        </button>
-      </div>
-      {operation && (
-        <EnrollmentEdit
-          enrollment={enrollment}
-          operation={operation}
-          current={updated}
-          close={() => setOperation(undefined)}
-          saved={(row) => {
-            updated(row);
-            setOperation(undefined);
-            setMessage(
-              operation === 'mentor'
-                ? 'Đã đổi giáo viên phụ trách. Các buổi đã đặt giữ nguyên giáo viên.'
-                : operation === 'onboarding_policy'
-                  ? 'Đã cập nhật chính sách đầu vào: ' +
-                    onboardingPolicies[row.onboarding_policy_snapshot].toLowerCase() +
-                    '.'
-                  : 'Đã cập nhật trạng thái hồ sơ: ' +
-                    enrollmentStatuses[row.status].toLowerCase() +
-                    '.',
-            );
-          }}
-        />
-      )}
-    </section>
+        {operation && (
+          <EnrollmentEdit
+            enrollment={enrollment}
+            operation={operation}
+            current={updated}
+            close={() => setOperation(undefined)}
+            saved={(row) => {
+              updated(row);
+              setOperation(undefined);
+              setMessage(
+                operation === 'mentor'
+                  ? 'Đã đổi giáo viên phụ trách. Các buổi đã đặt giữ nguyên giáo viên.'
+                  : operation === 'onboarding_policy'
+                    ? 'Đã cập nhật chính sách đầu vào: ' +
+                      onboardingPolicies[row.onboarding_policy_snapshot].toLowerCase() +
+                      '.'
+                    : 'Đã cập nhật trạng thái hồ sơ: ' +
+                      enrollmentStatuses[row.status].toLowerCase() +
+                      '.',
+              );
+            }}
+          />
+        )}
+      </CardContent>
+    </Card>
   );
 }
 function EnrollmentEdit({
@@ -259,7 +272,7 @@ function EnrollmentEdit({
       ) : (
         <form
           ref={form}
-          className="record-modal-form"
+          className="flex flex-col gap-4 record-modal-form"
           noValidate
           {...visibility}
           onSubmit={(event) => {
@@ -310,7 +323,7 @@ function EnrollmentEdit({
         >
           {operation === 'mentor' ? (
             <Field id="manage-mentor_id" label="Giáo viên phụ trách mới" error={errors.mentor_id}>
-              <select
+              <NativeSelect
                 id="manage-mentor_id"
                 disabled={locked}
                 value={values.mentor_id}
@@ -332,11 +345,11 @@ function EnrollmentEdit({
                       {row.display_name}
                     </option>
                   ))}
-              </select>
+              </NativeSelect>
             </Field>
           ) : operation === 'status' ? (
             <Field id="manage-status" label="Trạng thái mới" error={errors.status}>
-              <select
+              <NativeSelect
                 id="manage-status"
                 disabled={locked}
                 value={values.status}
@@ -351,7 +364,7 @@ function EnrollmentEdit({
                     {name}
                   </option>
                 ))}
-              </select>
+              </NativeSelect>
             </Field>
           ) : (
             <Field
@@ -359,7 +372,7 @@ function EnrollmentEdit({
               label="Chính sách đầu vào mới"
               error={errors.onboarding_policy}
             >
-              <select
+              <NativeSelect
                 id="manage-onboarding_policy"
                 disabled={locked}
                 value={values.onboarding_policy}
@@ -380,12 +393,14 @@ function EnrollmentEdit({
                     {name}
                   </option>
                 ))}
-              </select>
+              </NativeSelect>
             </Field>
           )}
-          <div className="record-consequence">
-            <h3>Khi lưu thay đổi</h3>
-            <p>
+          <div className="flex flex-col gap-1 rounded-lg border border-border bg-muted/40 p-3.5 text-sm">
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-foreground">
+              Khi lưu thay đổi
+            </h3>
+            <p className="text-muted-foreground">
               {operation === 'mentor'
                 ? 'Giáo viên mới sẽ phụ trách hồ sơ và lộ trình. Các buổi đã đặt vẫn do giáo viên của từng buổi giảng dạy; lịch và số buổi không thay đổi.'
                 : operation === 'status'
@@ -399,7 +414,7 @@ function EnrollmentEdit({
             help="Bắt buộc. Tối đa 1.000 ký tự."
             error={errors.reason}
           >
-            <textarea
+            <Textarea
               id="manage-reason"
               rows={3}
               maxLength={1000}
@@ -412,7 +427,11 @@ function EnrollmentEdit({
               }
             />
           </Field>
-          {choice && <p role="status">{choice}</p>}
+          {choice && (
+            <p className="text-xs font-medium text-muted-foreground" role="status">
+              {choice}
+            </p>
+          )}
           {edit.error && <Notice error>{edit.error}</Notice>}
           <RecordComparison
             mode={edit.mode}
@@ -424,21 +443,29 @@ function EnrollmentEdit({
             load={() => choose(true)}
           >
             {edit.latest && (
-              <dl className="detail-list">
+              <dl className="grid gap-2 text-sm sm:grid-cols-2">
                 <div>
-                  <dt>Trạng thái</dt>
-                  <dd>{enrollmentStatuses[edit.latest.status]}</dd>
+                  <dt className="text-xs font-medium text-muted-foreground">Trạng thái</dt>
+                  <dd className="font-medium text-foreground">
+                    {enrollmentStatuses[edit.latest.status]}
+                  </dd>
                 </div>
                 {operation === 'onboarding_policy' && (
                   <div>
-                    <dt>Chính sách đầu vào</dt>
-                    <dd>{onboardingPolicies[edit.latest.onboarding_policy_snapshot]}</dd>
+                    <dt className="text-xs font-medium text-muted-foreground">
+                      Chính sách đầu vào
+                    </dt>
+                    <dd className="font-medium text-foreground">
+                      {onboardingPolicies[edit.latest.onboarding_policy_snapshot]}
+                    </dd>
                   </div>
                 )}
                 {operation === 'mentor' && (
                   <div>
-                    <dt>Giáo viên phụ trách</dt>
-                    <dd>
+                    <dt className="text-xs font-medium text-muted-foreground">
+                      Giáo viên phụ trách
+                    </dt>
+                    <dd className="font-medium text-foreground">
                       {teachers.find((row) => row.id === edit.latest?.mentor_id)?.display_name ??
                         'Chưa tải được tên giáo viên.'}
                     </dd>
@@ -447,11 +474,11 @@ function EnrollmentEdit({
               </dl>
             )}
           </RecordComparison>
-          <div className="form-actions">
-            <button className="button secondary" type="button" disabled={edit.busy} onClick={close}>
+          <div className="flex flex-wrap justify-end gap-2 pt-2">
+            <Button variant="outline" type="button" disabled={edit.busy} onClick={close}>
               Đóng
-            </button>
-            <button className="button primary" disabled={locked}>
+            </Button>
+            <Button type="submit" disabled={locked}>
               {edit.busy
                 ? 'Đang lưu…'
                 : operation === 'mentor'
@@ -459,7 +486,7 @@ function EnrollmentEdit({
                   : operation === 'onboarding_policy'
                     ? 'Lưu chính sách đầu vào'
                     : 'Lưu trạng thái hồ sơ'}
-            </button>
+            </Button>
           </div>
         </form>
       )}

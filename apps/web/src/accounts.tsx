@@ -16,11 +16,11 @@ import { AdminAccountRolesDialog } from '@/admin/admin-account-roles-dialog';
 import { hasAdminPermission, isPermissionSubset } from '@/admin/admin-permissions';
 import { AdminAccountsSubnav } from '@/admin/admin-roles';
 import { AdminSelect } from '@/admin/admin-select';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader } from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
+import { Badge } from '@/admin/ui/badge';
+import { Button } from '@/admin/ui/button';
+import { Card, CardContent, CardHeader } from '@/admin/ui/card';
+import { Input } from '@/admin/ui/input';
+import { Label } from '@/admin/ui/label';
 import {
   Sheet,
   SheetClose,
@@ -28,7 +28,7 @@ import {
   SheetDescription,
   SheetHeader,
   SheetTitle,
-} from '@/components/ui/sheet';
+} from '@/admin/ui/sheet';
 import './accounts.css';
 
 function AccountDetails({
@@ -510,7 +510,7 @@ export function Accounts(props: AccountsProps) {
                 Lọc tài khoản
               </Button>
               {hasFilters && (
-                <Button asChild variant="ghost" size="sm" className="h-9 px-2">
+                <Button asChild variant="ghost" size="icon-sm" className="h-9 w-9">
                   <Link to="/admin/tai-khoan" aria-label="Xóa bộ lọc">
                     <IconX className="size-4" />
                   </Link>

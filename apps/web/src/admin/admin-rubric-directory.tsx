@@ -6,20 +6,13 @@ import { assessmentSkills, skillNames } from '../assessment-data';
 import { formatScaleSubtitle, taskDisplayLabel, useRubrics } from '../rubric-catalog';
 import type { RubricDefinition } from '../rubric-catalog';
 import { LoadState } from '../ui';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader } from '@/components/ui/card';
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
-import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/components/ui/empty';
-import { Label } from '@/components/ui/label';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
+import { Badge } from '@/admin/ui/badge';
+import { Button } from '@/admin/ui/button';
+import { Card, CardContent, CardDescription, CardHeader } from '@/admin/ui/card';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/admin/ui/collapsible';
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/admin/ui/empty';
+import { Label } from '@/admin/ui/label';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/admin/ui/table';
 import { AdminSelect } from './admin-select';
 
 const aggregationName: Record<RubricDefinition['aggregation_rule'], string> = {

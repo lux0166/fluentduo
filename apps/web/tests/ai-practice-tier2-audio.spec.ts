@@ -100,8 +100,10 @@ test('Tier 2 Server Audio UI wiring (provider_audio upload & Listening WAV playe
 
     if (recs.audio_mode === 'provider_audio') {
       // 1. Listening server WAV playback in browser UI
+      await student.getByTestId('ai-practice-settings-btn').click();
       await expect(student.locator('body')).toContainText('Âm thanh máy chủ (4/4 tiêu chí)');
-      await creatorRegion.getByLabel('Kỹ năng', { exact: true }).selectOption('listening');
+      await student.keyboard.press('Escape');
+      await creatorRegion.getByRole('button', { name: 'Nghe', exact: true }).click();
       await creatorRegion
         .getByRole('button', { name: 'Tạo phiên luyện tập mới', exact: true })
         .click();
@@ -119,7 +121,7 @@ test('Tier 2 Server Audio UI wiring (provider_audio upload & Listening WAV playe
       await expect(student.getByTestId('listening-transcript-revealed')).toHaveCount(0);
 
       // 2. Speaking real multipart WAV upload (silent WAV rejected honestly; valid WAV scores 4/4 criteria)
-      await creatorRegion.getByLabel('Kỹ năng', { exact: true }).selectOption('speaking');
+      await creatorRegion.getByRole('button', { name: 'Nói', exact: true }).click();
       await creatorRegion
         .getByRole('button', { name: 'Tạo phiên luyện tập mới', exact: true })
         .click();
@@ -160,8 +162,8 @@ test('Tier 2 Server Audio UI wiring (provider_audio upload & Listening WAV playe
       await expect(student.getByTestId('speaking-transcribed-text')).toBeVisible();
       await expect(student.getByTestId('speaking-attempt-local-replay')).toBeVisible();
     } else {
-      // In default browser_only mode, verify strict guards + Speaking UI hides server file upload + Leitner easy (+2 boxes)
-      await creatorRegion.getByLabel('Kỹ năng', { exact: true }).selectOption('speaking');
+      // In default browser_only mode, verify strict guards + Speaking UI hides server file upload + FSRS easy
+      await creatorRegion.getByRole('button', { name: 'Nói', exact: true }).click();
       await creatorRegion
         .getByRole('button', { name: 'Tạo phiên luyện tập mới', exact: true })
         .click();
@@ -207,12 +209,11 @@ test('Tier 2 Server Audio UI wiring (provider_audio upload & Listening WAV playe
 
       const reviewDeck = student.getByTestId('practice-review-deck');
       await reviewDeck.getByRole('button', { name: 'Đồng bộ thẻ', exact: true }).click();
-      const firstCard = reviewDeck.getByTestId('leitner-review-card').first();
+      const firstCard = reviewDeck.getByTestId('fsrs-focus-card').first();
       await expect(firstCard).toBeVisible();
       await firstCard.getByRole('button', { name: 'Lật xem đáp án', exact: true }).click();
-      await firstCard.getByRole('button', { name: 'Rất nhớ (+2 hộp)', exact: true }).click();
-      await expect(reviewDeck).toContainText('Hộp 1 → Hộp 3');
-      await expect(firstCard).toContainText('Hộp 3/5');
+      await firstCard.getByRole('button', { name: /4 · Dễ/ }).click();
+      await expect(reviewDeck).toContainText('Mức 1 → 3');
     }
   } finally {
     await Promise.all(contexts.map((c) => c.close()));

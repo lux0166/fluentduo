@@ -58,14 +58,48 @@ export function parse<T>(schema: z.ZodType<T>, input: unknown): T {
   }
   return result.data;
 }
+function normalizeOpenApiNullableUnions(node: unknown): unknown {
+  if (Array.isArray(node)) {
+    return node.map(normalizeOpenApiNullableUnions);
+  }
+  if (!node || typeof node !== 'object') {
+    return node;
+  }
+  const copy: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(node)) {
+    copy[k] = normalizeOpenApiNullableUnions(v);
+  }
+  const branches = Array.isArray(copy.oneOf)
+    ? copy.oneOf
+    : Array.isArray(copy.anyOf)
+      ? copy.anyOf
+      : null;
+  if (copy.nullable === true && branches && !('type' in copy)) {
+    delete copy.nullable;
+    const hasNullBranch = branches.some((b) => {
+      if (!b || typeof b !== 'object' || !('enum' in b)) return false;
+      const enumValues = (b as { enum?: unknown }).enum;
+      return Array.isArray(enumValues) && enumValues.length === 1 && enumValues[0] === null;
+    });
+    if (!hasNullBranch) {
+      branches.push({ nullable: true, enum: [null] });
+    }
+  }
+  return copy;
+}
+
 export function ApiInput(schema: z.ZodType) {
-  const json = z.toJSONSchema(schema, { target: 'openapi-3.0', io: 'input' });
+  const json = normalizeOpenApiNullableUnions(
+    z.toJSONSchema(schema, { target: 'openapi-3.0', io: 'input' }),
+  );
   return applyDecorators(ApiBody({ schema: json as SchemaObject }));
 }
 export function ApiOutput(schema: z.ZodType, status = 200) {
   return ApiResponse({
     status,
-    schema: z.toJSONSchema(schema, { target: 'openapi-3.0', io: 'output' }) as SchemaObject,
+    schema: normalizeOpenApiNullableUnions(
+      z.toJSONSchema(schema, { target: 'openapi-3.0', io: 'output' }),
+    ) as SchemaObject,
   });
 }
 export function ApiQueryInput(schema: z.ZodType) {

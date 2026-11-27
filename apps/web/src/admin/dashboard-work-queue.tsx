@@ -1,16 +1,9 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
-import { Badge } from '@/components/ui/badge';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Badge } from '@/admin/ui/badge';
+import { Card, CardContent, CardHeader, CardTitle } from '@/admin/ui/card';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/admin/ui/table';
+import { Tabs, TabsList, TabsTrigger } from '@/admin/ui/tabs';
 import { shortDay, timeRange } from '../dates';
 import { formatVnd, type DashboardData } from './dashboard-utils';
 

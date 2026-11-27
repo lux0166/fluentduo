@@ -1,11 +1,11 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useSearchParams } from 'react-router';
 import { IconCalendar, IconRefresh } from '@tabler/icons-react';
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Skeleton } from '@/components/ui/skeleton';
+import { Alert, AlertDescription, AlertTitle } from '@/admin/ui/alert';
+import { Button } from '@/admin/ui/button';
+import { Input } from '@/admin/ui/input';
+import { Label } from '@/admin/ui/label';
+import { Skeleton } from '@/admin/ui/skeleton';
 import { request, useLoad } from './api';
 import { dateKey, shiftDay } from './dates';
 import { DashboardCharts } from './admin/dashboard-charts';
@@ -102,7 +102,7 @@ export function AdminDashboard() {
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between">
-        <div className="space-y-1">
+        <div className="flex flex-col gap-1">
           <h1 className="text-2xl font-semibold tracking-tight">Tổng quan trung tâm</h1>
           <p className="text-sm text-muted-foreground">
             {data

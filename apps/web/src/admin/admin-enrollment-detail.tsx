@@ -8,9 +8,9 @@ import { EnrollmentManagement, enrollmentStatuses } from '../enrollment-manageme
 import { LearningLinks } from '../learning-links';
 import { StudentProfile } from '../student-profile';
 import { Balance, LoadState } from '../ui';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Badge } from '@/admin/ui/badge';
+import { Button } from '@/admin/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/admin/ui/card';
 
 /** Detailed enrollment summary, credits, AI consent, status controls, and student profile for Admin. */
 export function AdminEnrollmentDetail({
@@ -58,7 +58,7 @@ export function AdminEnrollmentDetail({
         <div className="grid gap-4 xl:grid-cols-3">
           <Card className="xl:col-span-2 gap-4 py-4">
             <CardHeader className="flex flex-row items-start justify-between gap-3 px-4 pb-0">
-              <div className="space-y-1">
+              <div className="flex flex-col gap-1">
                 <CardDescription className="text-[11px] font-medium tracking-wider uppercase">
                   Hồ sơ học
                 </CardDescription>
@@ -81,15 +81,15 @@ export function AdminEnrollmentDetail({
 
             <CardContent className="flex flex-col gap-4 px-4">
               <dl className="grid gap-3 text-sm sm:grid-cols-3">
-                <div className="space-y-0.5 rounded-lg border border-border bg-background/50 p-3">
+                <div className="flex flex-col gap-0.5 rounded-lg border border-border bg-background/50 p-3">
                   <dt className="text-xs text-muted-foreground">Khóa học</dt>
                   <dd className="font-medium">{enrollment.course_title_snapshot}</dd>
                 </div>
-                <div className="space-y-0.5 rounded-lg border border-border bg-background/50 p-3">
+                <div className="flex flex-col gap-0.5 rounded-lg border border-border bg-background/50 p-3">
                   <dt className="text-xs text-muted-foreground">Giáo viên phụ trách</dt>
                   <dd className="font-medium">{result.data.teacherName ?? 'Chưa có thông tin'}</dd>
                 </div>
-                <div className="space-y-0.5 rounded-lg border border-border bg-background/50 p-3">
+                <div className="flex flex-col gap-0.5 rounded-lg border border-border bg-background/50 p-3">
                   <dt className="text-xs text-muted-foreground">
                     {enrollment.agreed_price_vnd !== undefined
                       ? 'Học phí thỏa thuận'

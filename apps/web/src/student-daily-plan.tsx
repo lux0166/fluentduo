@@ -65,7 +65,16 @@ export function StudentDailyPlan({ enrollment }: { enrollment: Enrollment }) {
   }
 
   const summary = result.data;
-  if (!summary) return null;
+  if (
+    !summary ||
+    !summary.streak ||
+    !summary.weekly_goal ||
+    !summary.roadmap ||
+    !summary.daily_plan ||
+    !summary.vocab_deck
+  ) {
+    return null;
+  }
 
   const { streak, weekly_goal: weekly, roadmap, daily_plan: daily, vocab_deck: vocab } = summary;
 

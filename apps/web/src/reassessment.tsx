@@ -13,6 +13,12 @@ import {
 import type { CheckpointWithRubric } from './rubric-catalog';
 import { CancelCycle } from './submission-history';
 import { Empty, Field, LoadState, Modal, Notice } from './ui';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
+import { Input as TextInput } from '@/components/ui/input';
+import { NativeSelect } from '@/components/ui/native-select';
+import { Textarea } from '@/components/ui/textarea';
 import './learning-cycles.css';
 
 type Page = Output<'/api/v1/enrollments/{id}/reassessment-checkpoints'>;
@@ -99,177 +105,186 @@ export function ReassessmentCheckpoints({
   }
   const canManage = role === 'teacher' && result.state === 'ready' && result.data.can_manage;
   return (
-    <section className="panel section-gap" aria-label="Mốc tái đánh giá">
-      <div className="panel-heading">
-        <h2>Mốc tái đánh giá</h2>
-        {canManage && (
-          <button
-            className="button secondary"
-            disabled={!result.data.measurement_options.length}
-            onClick={() => setCreating(true)}
-          >
-            Đặt mốc tái đánh giá
-          </button>
-        )}
-      </div>
-      {message && <Notice>{message}</Notice>}
-      {result.state !== 'ready' ? (
-        <LoadState {...(result.state === 'error' && { message: result.message, retry: reload })} />
-      ) : (
-        <>
-          {!result.data.items.length && (
-            <Empty>
-              {canManage && !result.data.measurement_options.length
-                ? 'Công bố đánh giá đầu tiên để đặt mốc tái đánh giá.'
-                : 'Chưa có mốc tái đánh giá.'}
-            </Empty>
+    <Card className="section-gap" aria-label="Mốc tái đánh giá">
+      <CardContent className="flex flex-col gap-4 p-5 sm:p-6">
+        <div className="panel-heading flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-base font-semibold tracking-tight text-foreground">
+            Mốc tái đánh giá
+          </h2>
+          {canManage && (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={!result.data.measurement_options.length}
+              onClick={() => setCreating(true)}
+            >
+              Đặt mốc tái đánh giá
+            </Button>
           )}
-          {result.data.items.map((row) => (
-            <article className="checkpoint-card" key={row.id} aria-label={row.reason}>
-              <div className="checkpoint-heading">
-                <h3>{row.reason}</h3>
-                <span
-                  className={
-                    'pill ' +
-                    (row.status === 'completed'
-                      ? 'positive'
-                      : row.status === 'due'
-                        ? 'pending'
-                        : '')
-                  }
-                >
-                  {statusNames[row.status]}
-                </span>
+        </div>
+        {message && <Notice>{message}</Notice>}
+        {result.state !== 'ready' ? (
+          <LoadState
+            {...(result.state === 'error' && { message: result.message, retry: reload })}
+          />
+        ) : (
+          <>
+            {!result.data.items.length && (
+              <Empty>
+                {canManage && !result.data.measurement_options.length
+                  ? 'Công bố đánh giá đầu tiên để đặt mốc tái đánh giá.'
+                  : 'Chưa có mốc tái đánh giá.'}
+              </Empty>
+            )}
+            {result.data.items.map((row) => (
+              <article className="checkpoint-card" key={row.id} aria-label={row.reason}>
+                <div className="checkpoint-heading">
+                  <h3>{row.reason}</h3>
+                  <Badge
+                    variant={
+                      row.status === 'completed'
+                        ? 'success'
+                        : row.status === 'due'
+                          ? 'warning'
+                          : 'secondary'
+                    }
+                  >
+                    {statusNames[row.status]}
+                  </Badge>
+                </div>
+                <p>
+                  {row.trigger_kind === 'date'
+                    ? 'Ngày hẹn: ' + calendarDate(row.due_date ?? '')
+                    : 'Mốc sau ' + row.completed_lessons + ' buổi học thêm.'}
+                </p>
+                {row.trigger_kind === 'completed_lessons' && (
+                  <p className="muted">
+                    Đã học thêm {row.completed_since} buổi
+                    {row.remaining_lessons !== null && row.remaining_lessons > 0
+                      ? ' · Còn ' + row.remaining_lessons + ' buổi'
+                      : ''}
+                    .
+                  </p>
+                )}
+                {row.plan_progress && (
+                  <p className="muted">
+                    Lộ trình phiên bản {row.plan_progress.revision} · Đã hoàn thành{' '}
+                    {row.plan_progress.completed}/{row.plan_progress.total} mục tiêu.
+                  </p>
+                )}
+                <CheckpointComparison checkpoint={row} />
+                {row.cancellation_reason && <p className="prose">{row.cancellation_reason}</p>}
+                {canManage && ['upcoming', 'due'].includes(row.status) && (
+                  <div className="form-actions flex flex-wrap gap-2">
+                    {onAssess && (
+                      <Button type="button" variant="outline" onClick={onAssess}>
+                        Đánh giá lại
+                      </Button>
+                    )}
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={
+                        !result.data.measurement_options.some(
+                          (option) =>
+                            option.id !== row.baseline_assessment_id &&
+                            option.rubric_version === row.rubric_version &&
+                            Date.parse(option.assessed_at) > Date.parse(row.baseline_assessed_at) &&
+                            Date.parse(option.assessed_at) >= Date.parse(row.created_at),
+                        )
+                      }
+                      onClick={() => setCompleting(row)}
+                    >
+                      Gắn kết quả tái đánh giá
+                    </Button>
+                    <Button type="button" variant="ghost" onClick={() => setCancelling(row)}>
+                      Hủy mốc
+                    </Button>
+                  </div>
+                )}
+                {row.status === 'completed' && (
+                  <div className="form-actions">
+                    <Link
+                      className="text-link"
+                      to={
+                        (role === 'teacher' ? '/teacher/hoc-vien' : '/' + role + '/lo-trinh') +
+                        '?ho-so=' +
+                        enrollmentId
+                      }
+                    >
+                      {role === 'teacher'
+                        ? 'Xem bằng chứng và điều chỉnh lộ trình'
+                        : 'Xem mục tiêu và bằng chứng'}
+                    </Link>
+                  </div>
+                )}
+              </article>
+            ))}
+            {(previous.length > 0 || result.data.next_cursor) && (
+              <div className="form-actions flex flex-wrap gap-2">
+                {previous.length > 0 && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      setCursor(previous.at(-1) ?? '');
+                      setPrevious(previous.slice(0, -1));
+                    }}
+                  >
+                    Mốc mới hơn
+                  </Button>
+                )}
+                {result.data.next_cursor && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      setPrevious([...previous, cursor]);
+                      setCursor(result.data.next_cursor ?? '');
+                    }}
+                  >
+                    Mốc trước
+                  </Button>
+                )}
               </div>
-              <p>
-                {row.trigger_kind === 'date'
-                  ? 'Ngày hẹn: ' + calendarDate(row.due_date ?? '')
-                  : 'Mốc sau ' + row.completed_lessons + ' buổi học thêm.'}
-              </p>
-              {row.trigger_kind === 'completed_lessons' && (
-                <p className="muted">
-                  Đã học thêm {row.completed_since} buổi
-                  {row.remaining_lessons !== null && row.remaining_lessons > 0
-                    ? ' · Còn ' + row.remaining_lessons + ' buổi'
-                    : ''}
-                  .
-                </p>
-              )}
-              {row.plan_progress && (
-                <p className="muted">
-                  Lộ trình phiên bản {row.plan_progress.revision} · Đã hoàn thành{' '}
-                  {row.plan_progress.completed}/{row.plan_progress.total} mục tiêu.
-                </p>
-              )}
-              <CheckpointComparison checkpoint={row} />
-              {row.cancellation_reason && <p className="prose">{row.cancellation_reason}</p>}
-              {canManage && ['upcoming', 'due'].includes(row.status) && (
-                <div className="form-actions">
-                  {onAssess && (
-                    <button className="button secondary" onClick={onAssess}>
-                      Đánh giá lại
-                    </button>
-                  )}
-                  <button
-                    className="button secondary"
-                    disabled={
-                      !result.data.measurement_options.some(
-                        (option) =>
-                          option.id !== row.baseline_assessment_id &&
-                          option.rubric_version === row.rubric_version &&
-                          Date.parse(option.assessed_at) > Date.parse(row.baseline_assessed_at) &&
-                          Date.parse(option.assessed_at) >= Date.parse(row.created_at),
-                      )
-                    }
-                    onClick={() => setCompleting(row)}
-                  >
-                    Gắn kết quả tái đánh giá
-                  </button>
-                  <button className="text-button" onClick={() => setCancelling(row)}>
-                    Hủy mốc
-                  </button>
-                </div>
-              )}
-              {row.status === 'completed' && (
-                <div className="form-actions">
-                  <Link
-                    className="text-link"
-                    to={
-                      (role === 'teacher' ? '/teacher/hoc-vien' : '/' + role + '/lo-trinh') +
-                      '?ho-so=' +
-                      enrollmentId
-                    }
-                  >
-                    {role === 'teacher'
-                      ? 'Xem bằng chứng và điều chỉnh lộ trình'
-                      : 'Xem mục tiêu và bằng chứng'}
-                  </Link>
-                </div>
-              )}
-            </article>
-          ))}
-          {(previous.length > 0 || result.data.next_cursor) && (
-            <div className="form-actions">
-              {previous.length > 0 && (
-                <button
-                  className="button secondary"
-                  onClick={() => {
-                    setCursor(previous.at(-1) ?? '');
-                    setPrevious(previous.slice(0, -1));
-                  }}
-                >
-                  Mốc mới hơn
-                </button>
-              )}
-              {result.data.next_cursor && (
-                <button
-                  className="button secondary"
-                  onClick={() => {
-                    setPrevious([...previous, cursor]);
-                    setCursor(result.data.next_cursor ?? '');
-                  }}
-                >
-                  Mốc trước
-                </button>
-              )}
-            </div>
-          )}
-          {creating && (
-            <CheckpointForm
-              enrollmentId={enrollmentId}
-              options={result.data.measurement_options}
-              close={() => setCreating(false)}
-              saved={() => {
-                saved();
-                setMessage('Đã đặt mốc tái đánh giá.');
-              }}
-            />
-          )}
-          {completing && (
-            <CompleteCheckpoint
-              checkpoint={completing}
-              options={result.data.measurement_options}
-              close={() => setCompleting(undefined)}
-              saved={() => {
-                saved();
-                setMessage('Đã ghi nhận kết quả tái đánh giá.');
-              }}
-            />
-          )}
-          {cancelling && (
-            <CancelCycle
-              title="Hủy mốc tái đánh giá"
-              path={'/reassessment-checkpoints/' + cancelling.id + '/cancellations'}
-              close={() => setCancelling(undefined)}
-              saved={() => {
-                saved();
-                setMessage('Đã hủy mốc tái đánh giá. Các kết quả đã công bố vẫn được giữ.');
-              }}
-            />
-          )}
-        </>
-      )}
-    </section>
+            )}
+            {creating && (
+              <CheckpointForm
+                enrollmentId={enrollmentId}
+                options={result.data.measurement_options}
+                close={() => setCreating(false)}
+                saved={() => {
+                  saved();
+                  setMessage('Đã đặt mốc tái đánh giá.');
+                }}
+              />
+            )}
+            {completing && (
+              <CompleteCheckpoint
+                checkpoint={completing}
+                options={result.data.measurement_options}
+                close={() => setCompleting(undefined)}
+                saved={() => {
+                  saved();
+                  setMessage('Đã ghi nhận kết quả tái đánh giá.');
+                }}
+              />
+            )}
+            {cancelling && (
+              <CancelCycle
+                title="Hủy mốc tái đánh giá"
+                path={'/reassessment-checkpoints/' + cancelling.id + '/cancellations'}
+                close={() => setCancelling(undefined)}
+                saved={() => {
+                  saved();
+                  setMessage('Đã hủy mốc tái đánh giá. Các kết quả đã công bố vẫn được giữ.');
+                }}
+              />
+            )}
+          </>
+        )}
+      </CardContent>
+    </Card>
   );
 }
 function CheckpointForm({
@@ -319,7 +334,7 @@ function CheckpointForm({
           label="Kết quả làm mốc so sánh"
           {...(options.length === 30 && { help: 'Hiển thị 30 lần đánh giá gần nhất.' })}
         >
-          <select
+          <NativeSelect
             id={id + '-base'}
             value={base}
             required
@@ -335,10 +350,10 @@ function CheckpointForm({
                 </option>
               );
             })}
-          </select>
+          </NativeSelect>
         </Field>
         <Field id={id + '-kind'} label="Thời điểm đánh giá lại">
-          <select
+          <NativeSelect
             id={id + '-kind'}
             value={trigger}
             disabled={action.busy}
@@ -346,7 +361,7 @@ function CheckpointForm({
           >
             <option value="completed_lessons">Sau một số buổi học thêm</option>
             <option value="date">Vào một ngày</option>
-          </select>
+          </NativeSelect>
         </Field>
         {trigger === 'completed_lessons' ? (
           <Field
@@ -354,7 +369,7 @@ function CheckpointForm({
             label="Số buổi học thêm"
             help="Chỉ tính các buổi hoàn thành kể từ khi đặt mốc."
           >
-            <input
+            <TextInput
               id={id + '-count'}
               type="number"
               min={1}
@@ -368,7 +383,7 @@ function CheckpointForm({
           </Field>
         ) : (
           <Field id={id + '-date'} label="Ngày đánh giá lại">
-            <input
+            <TextInput
               id={id + '-date'}
               type="date"
               min={dateKey(new Date())}
@@ -380,7 +395,7 @@ function CheckpointForm({
           </Field>
         )}
         <Field id={id + '-reason'} label="Điều cần đánh giá lại">
-          <textarea
+          <Textarea
             id={id + '-reason'}
             rows={3}
             required
@@ -391,13 +406,13 @@ function CheckpointForm({
           />
         </Field>
         {action.error && <Notice error>{action.error}</Notice>}
-        <div className="form-actions">
-          <button type="button" className="button secondary" disabled={action.busy} onClick={close}>
+        <div className="form-actions flex flex-wrap gap-2">
+          <Button type="button" variant="outline" disabled={action.busy} onClick={close}>
             Quay lại
-          </button>
-          <button className="button primary" disabled={action.busy || !reason.trim()}>
+          </Button>
+          <Button type="submit" disabled={action.busy || !reason.trim()}>
             {action.busy ? 'Đang lưu…' : 'Đặt mốc tái đánh giá'}
-          </button>
+          </Button>
         </div>
       </form>
     </Modal>
@@ -441,7 +456,7 @@ function CompleteCheckpoint({
         }}
       >
         <Field id={id} label="Kết quả đã công bố">
-          <select
+          <NativeSelect
             id={id}
             required
             value={selected}
@@ -457,7 +472,7 @@ function CompleteCheckpoint({
                 </option>
               );
             })}
-          </select>
+          </NativeSelect>
         </Field>
         <p className="muted">
           Kết quả này được dùng để đối chiếu với lần đánh giá làm mốc (
@@ -467,73 +482,16 @@ function CompleteCheckpoint({
           ).
         </p>
         {action.error && <Notice error>{action.error}</Notice>}
-        <div className="form-actions">
-          <button type="button" className="button secondary" disabled={action.busy} onClick={close}>
+        <div className="form-actions flex flex-wrap gap-2">
+          <Button type="button" variant="outline" disabled={action.busy} onClick={close}>
             Quay lại
-          </button>
-          <button className="button primary" disabled={action.busy || !selected}>
+          </Button>
+          <Button type="submit" disabled={action.busy || !selected}>
             {action.busy ? 'Đang ghi nhận…' : 'Ghi nhận kết quả'}
-          </button>
+          </Button>
         </div>
       </form>
     </Modal>
   );
 }
-export function ReassessmentReminder({ role }: { role: 'teacher' | 'student' }) {
-  const [cursor, setCursor] = useState('');
-  const { result, reload } = useLoad(role + ':due-checkpoints:' + cursor, (signal) =>
-    request<Output<'/api/v1/reassessment-checkpoints'>>(
-      '/reassessment-checkpoints?limit=3&role=' +
-        role +
-        (cursor ? '&cursor=' + encodeURIComponent(cursor) : ''),
-      { signal },
-    ),
-  );
-  if (result.state === 'loading') return null;
-  if (result.state === 'error')
-    return (
-      <div className="checkpoint-reminders">
-        <LoadState message={result.message} retry={reload} />
-      </div>
-    );
-  if (!result.data.items.length) return null;
-  return (
-    <section className="panel checkpoint-reminders" aria-label="Mốc tái đánh giá đến hạn">
-      <h2>Đến mốc tái đánh giá</h2>
-      {result.data.items.map((row) => (
-        <div className="list-row" key={row.id}>
-          <div className="row-copy">
-            <strong>
-              {role === 'teacher' ? row.student_name + ' · ' : ''}
-              {row.reason}
-            </strong>
-            <span>{row.course_title}</span>
-          </div>
-          <Link
-            className="text-link"
-            to={
-              (role === 'teacher' ? '/teacher/danh-gia' : '/student/nang-luc') +
-              '?ho-so=' +
-              row.enrollment_id
-            }
-          >
-            Xem đánh giá
-          </Link>
-        </div>
-      ))}
-      {result.data.next_cursor && (
-        <button
-          className="button secondary"
-          onClick={() => setCursor(result.data.next_cursor ?? '')}
-        >
-          Mốc đến hạn khác
-        </button>
-      )}
-      {cursor && (
-        <button className="button secondary" onClick={() => setCursor('')}>
-          Về các mốc đầu
-        </button>
-      )}
-    </section>
-  );
-}
+export { ReassessmentReminder } from './reassessment-reminder';

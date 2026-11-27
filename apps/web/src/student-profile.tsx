@@ -1,10 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
+import { IconEdit } from '@tabler/icons-react';
 import { Link } from 'react-router';
 import { cacheStudentProfile, request, timeoutSignal, useLoad } from './api';
 import type { Input, Output } from './api';
 import { errorMessage } from './copy';
 import { focusField, serverFields } from './setup-forms';
 import { RecordComparison, useRecordEdit } from './record-edit';
+import { Button } from './components/ui/button';
+import { Card, CardAction, CardContent, CardHeader, CardTitle } from './components/ui/card';
+import { InfoTip } from './components/ui/info-tip';
+import { Textarea } from './components/ui/textarea';
 import {
   Field,
   keepFocusedControlVisible,
@@ -21,6 +26,7 @@ const messages = {
   target_description: 'Mục tiêu học không được dài quá 2.000 ký tự.',
   weekly_study_goal_days: 'Chọn mục tiêu từ 1 đến 7 ngày mỗi tuần.',
 };
+
 export function StudentProfileDetails({
   profile,
   showContact,
@@ -30,24 +36,29 @@ export function StudentProfileDetails({
 }) {
   const goalDays = profile.weekly_study_goal_days ?? 4;
   return (
-    <dl className="detail-list">
+    <dl className="detail-list divide-y divide-border text-sm">
       {showContact && (
-        <div>
-          <dt>Thông tin liên hệ</dt>
-          <dd className="prose">{profile.contact || 'Chưa có thông tin liên hệ.'}</dd>
+        <div className="grid grid-cols-1 gap-1 py-3 first:pt-0 sm:grid-cols-[160px_1fr]">
+          <dt className="text-muted-foreground">Thông tin liên hệ</dt>
+          <dd className="whitespace-pre-wrap font-medium text-foreground">
+            {profile.contact || 'Chưa có thông tin liên hệ.'}
+          </dd>
         </div>
       )}
-      <div>
-        <dt>Mục tiêu học</dt>
-        <dd className="prose">{profile.target_description || 'Chưa ghi mục tiêu học.'}</dd>
+      <div className="grid grid-cols-1 gap-1 py-3 first:pt-0 sm:grid-cols-[160px_1fr]">
+        <dt className="text-muted-foreground">Mục tiêu học</dt>
+        <dd className="whitespace-pre-wrap font-medium text-foreground">
+          {profile.target_description || 'Chưa ghi mục tiêu học.'}
+        </dd>
       </div>
-      <div>
-        <dt>Mục tiêu tự học mỗi tuần</dt>
-        <dd>{goalDays} ngày/tuần</dd>
+      <div className="grid grid-cols-1 gap-1 py-3 first:pt-0 last:pb-0 sm:grid-cols-[160px_1fr]">
+        <dt className="text-muted-foreground">Mục tiêu tự học mỗi tuần</dt>
+        <dd className="font-medium text-foreground tabular-nums">{goalDays} ngày/tuần</dd>
       </div>
     </dl>
   );
 }
+
 export function StudentProfile({
   studentId,
   hidePasswordAction = false,
@@ -74,72 +85,81 @@ export function StudentProfile({
   }, [result.state]);
   const profile =
     saved?.user_id === studentId ? saved : result.state === 'ready' ? result.data : undefined;
+
   return (
-    <section className="panel section-gap student-profile" aria-labelledby="student-profile-title">
-      <div className="panel-heading">
-        <div>
-          <h2 id="student-profile-title" ref={title} tabIndex={-1}>
-            Thông tin học viên
-          </h2>
-          {profile && <p className="muted">{profile.display_name}</p>}
-        </div>
-        <div className="practice-badge-row">
-          {!hidePasswordAction && (
-            <Link
-              className="button secondary"
-              to="/doi-mat-khau"
-              state={{ returnTo: '/student/ho-so' }}
-            >
-              Đổi mật khẩu
-            </Link>
+    <section className="student-profile mt-5" aria-labelledby="student-profile-title">
+      <Card>
+        <CardHeader className="items-center">
+          <div className="flex items-center gap-1.5">
+            <div>
+              <CardTitle id="student-profile-title" ref={title} tabIndex={-1}>
+                Thông tin học viên
+              </CardTitle>
+              {profile && (
+                <p className="mt-0.5 text-xs text-muted-foreground">{profile.display_name}</p>
+              )}
+            </div>
+            <InfoTip label="Quyền xem thông tin học viên">
+              Thông tin liên hệ dành cho học viên và quản trị. Giáo viên xem được mục tiêu học.
+            </InfoTip>
+          </div>
+          <CardAction className="flex flex-wrap items-center gap-2">
+            {!hidePasswordAction && (
+              <Button variant="outline" size="sm" asChild>
+                <Link to="/doi-mat-khau" state={{ returnTo: '/student/ho-so' }}>
+                  Đổi mật khẩu
+                </Link>
+              </Button>
+            )}
+            {profile && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setMessage('');
+                  setEditing(true);
+                }}
+              >
+                <IconEdit data-icon="inline-start" stroke={1.75} aria-hidden="true" />
+                Sửa thông tin học viên
+              </Button>
+            )}
+          </CardAction>
+        </CardHeader>
+        <CardContent>
+          {message && <Notice>{message}</Notice>}
+          {profile ? (
+            <StudentProfileDetails profile={profile} showContact />
+          ) : (
+            <LoadState
+              {...(result.state === 'error' && {
+                message: result.message,
+                retry: () => {
+                  returnFocus.current = true;
+                  reload();
+                },
+              })}
+            />
           )}
-          {profile && (
-            <button
-              className="button secondary"
-              onClick={() => {
-                setMessage('');
-                setEditing(true);
-              }}
-            >
-              Sửa thông tin học viên
-            </button>
-          )}
-        </div>
-      </div>
-      {message && <Notice>{message}</Notice>}
-      {profile ? (
-        <>
-          <StudentProfileDetails profile={profile} showContact />
-          <p className="muted">
-            Thông tin liên hệ dành cho học viên và quản trị. Giáo viên xem được mục tiêu học.
-          </p>
-        </>
-      ) : (
-        <LoadState
-          {...(result.state === 'error' && {
-            message: result.message,
-            retry: () => {
-              returnFocus.current = true;
-              reload();
-            },
-          })}
-        />
-      )}
-      {editing && profile && (
-        <ProfileEdit
-          profile={profile}
-          current={setSaved}
-          close={() => setEditing(false)}
-          saved={(row) => {
-            setSaved(row);
-            setEditing(false);
-            setMessage('Đã cập nhật thông tin học viên. Lộ trình đã công bố giữ nguyên.');
-          }}
-        />
-      )}
+        </CardContent>
+        {editing && profile && (
+          <ProfileEdit
+            profile={profile}
+            current={setSaved}
+            close={() => setEditing(false)}
+            saved={(row) => {
+              setSaved(row);
+              setEditing(false);
+              setMessage('Đã cập nhật thông tin học viên. Lộ trình đã công bố giữ nguyên.');
+            }}
+          />
+        )}
+      </Card>
     </section>
   );
 }
+
 function ProfileEdit({
   profile,
   current,
@@ -226,7 +246,7 @@ function ProfileEdit({
     >
       <form
         ref={form}
-        className="record-modal-form"
+        className="record-modal-form grid gap-4"
         noValidate
         {...visibility}
         onSubmit={(event) => {
@@ -277,7 +297,7 @@ function ProfileEdit({
           help="Không bắt buộc. Số điện thoại hoặc cách liên hệ khác, tối đa 300 ký tự."
           error={errors.contact}
         >
-          <textarea
+          <Textarea
             id="profile-contact"
             rows={3}
             maxLength={300}
@@ -296,7 +316,7 @@ function ProfileEdit({
           help="Không bắt buộc. Tối đa 2.000 ký tự."
           error={errors.target_description}
         >
-          <textarea
+          <Textarea
             id="profile-target_description"
             rows={5}
             maxLength={2000}
@@ -331,10 +351,14 @@ function ProfileEdit({
             ))}
           </select>
         </Field>
-        <p className="muted">
+        <p className="text-xs text-muted-foreground">
           Giáo viên xem được mục tiêu học. Thay đổi tại đây không tự sửa lộ trình đã công bố.
         </p>
-        {choice && <p role="status">{choice}</p>}
+        {choice && (
+          <p role="status" className="text-xs font-medium text-foreground">
+            {choice}
+          </p>
+        )}
         {edit.error && <Notice error>{edit.error}</Notice>}
         <RecordComparison
           mode={edit.mode}
@@ -347,13 +371,13 @@ function ProfileEdit({
         >
           {edit.latest && <StudentProfileDetails profile={edit.latest} showContact />}
         </RecordComparison>
-        <div className="form-actions">
-          <button className="button secondary" type="button" disabled={edit.busy} onClick={close}>
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button variant="outline" type="button" disabled={edit.busy} onClick={close}>
             Đóng
-          </button>
-          <button className="button primary" disabled={locked}>
+          </Button>
+          <Button type="submit" disabled={locked}>
             {edit.busy ? 'Đang lưu…' : 'Lưu thông tin học viên'}
-          </button>
+          </Button>
         </div>
       </form>
     </Modal>

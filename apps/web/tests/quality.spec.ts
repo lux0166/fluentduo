@@ -626,7 +626,7 @@ for (const width of [1440, 1024, 768, 390, 320])
           if (!input || !header || !dock) return false;
           return (
             input.top >= header.bottom + 6 &&
-            input.bottom <= (innerWidth <= 800 ? dock.top - 6 : innerHeight - 6)
+            input.bottom <= (dock.top > innerHeight / 2 ? dock.top - 6 : innerHeight - 6)
           );
         }),
       )

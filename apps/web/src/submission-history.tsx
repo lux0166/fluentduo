@@ -4,6 +4,10 @@ import type { Input, Output, Submission } from './api';
 import { errorCode } from './copy';
 import { fullDay, timeLabel, vietnamDateTime } from './dates';
 import { Empty, Field, LoadState, Modal, Notice } from './ui';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
+import { Input as TextInput } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
 import './learning-cycles.css';
 
 type Attempts = Output<'/api/v1/assignments/{id}/submission-attempts'>;
@@ -48,28 +52,30 @@ function ReviewHistory({ attemptId }: { attemptId: string }) {
       {result.data.items.map((row) => (
         <ReviewContent review={row} key={row.id} />
       ))}
-      <div className="form-actions">
+      <div className="form-actions flex flex-wrap gap-2">
         {previous.length > 0 && (
-          <button
-            className="button secondary"
+          <Button
+            type="button"
+            variant="outline"
             onClick={() => {
               setCursor(previous.at(-1) ?? '');
               setPrevious(previous.slice(0, -1));
             }}
           >
             Lần chấm mới hơn
-          </button>
+          </Button>
         )}
         {result.data.next_cursor && (
-          <button
-            className="button secondary"
+          <Button
+            type="button"
+            variant="outline"
             onClick={() => {
               setPrevious([...previous, cursor]);
               setCursor(result.data.next_cursor ?? '');
             }}
           >
             Lần chấm trước
-          </button>
+          </Button>
         )}
       </div>
     </>
@@ -108,28 +114,30 @@ function RevisionHistory({ submissionId }: { submissionId: string }) {
           {row.cancellation_reason && <p className="prose">{row.cancellation_reason}</p>}
         </article>
       ))}
-      <div className="form-actions">
+      <div className="form-actions flex flex-wrap gap-2">
         {previous.length > 0 && (
-          <button
-            className="button secondary"
+          <Button
+            type="button"
+            variant="outline"
             onClick={() => {
               setCursor(previous.at(-1) ?? '');
               setPrevious(previous.slice(0, -1));
             }}
           >
             Yêu cầu mới hơn
-          </button>
+          </Button>
         )}
         {result.data.next_cursor && (
-          <button
-            className="button secondary"
+          <Button
+            type="button"
+            variant="outline"
             onClick={() => {
               setPrevious([...previous, cursor]);
               setCursor(result.data.next_cursor ?? '');
             }}
           >
             Yêu cầu trước
-          </button>
+          </Button>
         )}
       </div>
     </>
@@ -146,6 +154,7 @@ export function SubmissionHistory({
   permissions: (value: boolean) => void;
   alwaysShow?: boolean;
 }) {
+  const newTabHintId = useId();
   const [cursor, setCursor] = useState(''),
     [previous, setPrevious] = useState<string[]>([]),
     [reviews, setReviews] = useState<string>(),
@@ -172,119 +181,133 @@ export function SubmissionHistory({
   )
     return null;
   return (
-    <section className="panel section-gap submission-history" aria-label="Lịch sử bài nộp">
-      <h2>Lịch sử bài nộp</h2>
-      {result.state === 'ready' &&
-        result.data.items.some((row) => (row.latest_revision?.request_no ?? 0) > 1) &&
-        result.data.items[0] && (
-          <button
-            className="button secondary"
-            onClick={() => setRequests(result.data.items[0]?.submission_id)}
-          >
-            Xem các yêu cầu sửa bài
-          </button>
+    <Card className="section-gap" aria-label="Lịch sử bài nộp">
+      <CardContent className="flex flex-col gap-4 submission-history p-5 sm:p-6">
+        <span id={newTabHintId} className="sr-only">
+          Mở trong tab mới
+        </span>
+        <h2 className="text-base font-semibold tracking-tight text-foreground">Lịch sử bài nộp</h2>
+        {result.state === 'ready' &&
+          result.data.items.some((row) => (row.latest_revision?.request_no ?? 0) > 1) &&
+          result.data.items[0] && (
+            <Button
+              type="button"
+              variant="outline"
+              className="self-start"
+              onClick={() => setRequests(result.data.items[0]?.submission_id)}
+            >
+              Xem các yêu cầu sửa bài
+            </Button>
+          )}
+        {result.state !== 'ready' ? (
+          <LoadState
+            {...(result.state === 'error' && { message: result.message, retry: reload })}
+          />
+        ) : (
+          <>
+            {!result.data.items.length ? (
+              <Empty>Chưa có bài nộp để xem lịch sử.</Empty>
+            ) : (
+              result.data.items.map((row) => (
+                <article className="submission-attempt" key={row.id}>
+                  <h3>{row.imported ? 'Bản nộp đã lưu' : 'Bản nộp ' + row.attempt_no}</h3>
+                  <p className="muted">
+                    {fullDay(row.created_at)} · {timeLabel(row.created_at)}
+                  </p>
+                  {row.imported && (
+                    <p className="muted">Đây là bản nộp hiện có khi bắt đầu lưu lịch sử.</p>
+                  )}
+                  <details>
+                    <summary className="inline-flex min-h-11 cursor-pointer items-center rounded-md font-medium text-foreground focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">
+                      Nội dung bài nộp
+                    </summary>
+                    <p className="prose">{row.answer_text}</p>
+                    {(() => {
+                      const answerLink = safeHttpsUrl(row.answer_url);
+                      return (
+                        answerLink && (
+                          <a
+                            className="text-link"
+                            href={answerLink.href}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            aria-describedby={newTabHintId}
+                          >
+                            Mở liên kết bài làm ({answerLink.host})
+                          </a>
+                        )
+                      );
+                    })()}
+                  </details>
+                  {row.latest_review ? (
+                    <ReviewContent review={row.latest_review} />
+                  ) : (
+                    <p className="muted">Bản này chưa có điểm được lưu.</p>
+                  )}
+                  {row.review_count > 1 && (
+                    <Button type="button" variant="outline" onClick={() => setReviews(row.id)}>
+                      Xem các lần chấm
+                      <span className="cycle-sr-only"> · bản nộp {row.attempt_no}</span>
+                    </Button>
+                  )}
+                  {row.latest_revision && (
+                    <div className="revision-summary">
+                      <strong>{requestNames[row.latest_revision.status]}</strong>
+                      <p className="prose">{row.latest_revision.instructions}</p>
+                      <p className="muted">
+                        Hạn sửa {fullDay(row.latest_revision.due_at)} ·{' '}
+                        {timeLabel(row.latest_revision.due_at)}
+                      </p>
+                      {row.latest_revision.cancellation_reason && (
+                        <p>{row.latest_revision.cancellation_reason}</p>
+                      )}
+                    </div>
+                  )}
+                </article>
+              ))
+            )}
+            {(previous.length > 0 || result.data.next_cursor) && (
+              <div className="form-actions flex flex-wrap gap-2">
+                {previous.length > 0 && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      setCursor(previous.at(-1) ?? '');
+                      setPrevious(previous.slice(0, -1));
+                    }}
+                  >
+                    Bản nộp mới hơn
+                  </Button>
+                )}
+                {result.data.next_cursor && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      setPrevious([...previous, cursor]);
+                      setCursor(result.data.next_cursor ?? '');
+                    }}
+                  >
+                    Bản nộp trước
+                  </Button>
+                )}
+              </div>
+            )}
+          </>
         )}
-      {result.state !== 'ready' ? (
-        <LoadState {...(result.state === 'error' && { message: result.message, retry: reload })} />
-      ) : (
-        <>
-          {!result.data.items.length ? (
-            <Empty>Chưa có bài nộp để xem lịch sử.</Empty>
-          ) : (
-            result.data.items.map((row) => (
-              <article className="submission-attempt" key={row.id}>
-                <h3>{row.imported ? 'Bản nộp đã lưu' : 'Bản nộp ' + row.attempt_no}</h3>
-                <p className="muted">
-                  {fullDay(row.created_at)} · {timeLabel(row.created_at)}
-                </p>
-                {row.imported && (
-                  <p className="muted">Đây là bản nộp hiện có khi bắt đầu lưu lịch sử.</p>
-                )}
-                <details>
-                  <summary>Nội dung bài nộp</summary>
-                  <p className="prose">{row.answer_text}</p>
-                  {(() => {
-                    const answerLink = safeHttpsUrl(row.answer_url);
-                    return (
-                      answerLink && (
-                        <a
-                          className="text-link"
-                          href={answerLink.href}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                        >
-                          Mở liên kết bài làm ({answerLink.host})
-                        </a>
-                      )
-                    );
-                  })()}
-                </details>
-                {row.latest_review ? (
-                  <ReviewContent review={row.latest_review} />
-                ) : (
-                  <p className="muted">Bản này chưa có điểm được lưu.</p>
-                )}
-                {row.review_count > 1 && (
-                  <button className="button secondary" onClick={() => setReviews(row.id)}>
-                    Xem các lần chấm
-                    <span className="cycle-sr-only"> · bản nộp {row.attempt_no}</span>
-                  </button>
-                )}
-                {row.latest_revision && (
-                  <div className="revision-summary">
-                    <strong>{requestNames[row.latest_revision.status]}</strong>
-                    <p className="prose">{row.latest_revision.instructions}</p>
-                    <p className="muted">
-                      Hạn sửa {fullDay(row.latest_revision.due_at)} ·{' '}
-                      {timeLabel(row.latest_revision.due_at)}
-                    </p>
-                    {row.latest_revision.cancellation_reason && (
-                      <p>{row.latest_revision.cancellation_reason}</p>
-                    )}
-                  </div>
-                )}
-              </article>
-            ))
-          )}
-          {(previous.length > 0 || result.data.next_cursor) && (
-            <div className="form-actions">
-              {previous.length > 0 && (
-                <button
-                  className="button secondary"
-                  onClick={() => {
-                    setCursor(previous.at(-1) ?? '');
-                    setPrevious(previous.slice(0, -1));
-                  }}
-                >
-                  Bản nộp mới hơn
-                </button>
-              )}
-              {result.data.next_cursor && (
-                <button
-                  className="button secondary"
-                  onClick={() => {
-                    setPrevious([...previous, cursor]);
-                    setCursor(result.data.next_cursor ?? '');
-                  }}
-                >
-                  Bản nộp trước
-                </button>
-              )}
-            </div>
-          )}
-        </>
-      )}
-      {requests && (
-        <Modal title="Các yêu cầu sửa bài" close={() => setRequests(undefined)}>
-          <RevisionHistory submissionId={requests} />
-        </Modal>
-      )}
-      {reviews && (
-        <Modal title="Các lần chấm bài" close={() => setReviews(undefined)}>
-          <ReviewHistory attemptId={reviews} />
-        </Modal>
-      )}
-    </section>
+        {requests && (
+          <Modal title="Các yêu cầu sửa bài" close={() => setRequests(undefined)}>
+            <RevisionHistory submissionId={requests} />
+          </Modal>
+        )}
+        {reviews && (
+          <Modal title="Các lần chấm bài" close={() => setReviews(undefined)}>
+            <ReviewHistory attemptId={reviews} />
+          </Modal>
+        )}
+      </CardContent>
+    </Card>
   );
 }
 
@@ -307,16 +330,16 @@ export function RevisionControls({
   return (
     <div className="revision-controls">
       {message && <Notice>{message}</Notice>}
-      <div className="form-actions">
+      <div className="form-actions flex flex-wrap gap-2">
         {(!submission.revision_request_id || expired) && (
-          <button className="button secondary" onClick={() => setCreating(true)}>
+          <Button type="button" variant="outline" onClick={() => setCreating(true)}>
             Yêu cầu sửa bài
-          </button>
+          </Button>
         )}
         {submission.revision_request_id && (
-          <button className="button secondary" onClick={() => setCancelling(true)}>
+          <Button type="button" variant="outline" onClick={() => setCancelling(true)}>
             Rút yêu cầu sửa
-          </button>
+          </Button>
         )}
       </div>
       {creating && (
@@ -410,7 +433,7 @@ function RevisionForm({
         }}
       >
         <Field id={id + '-instructions'} label="Nội dung cần sửa">
-          <textarea
+          <Textarea
             id={id + '-instructions'}
             required
             maxLength={5000}
@@ -421,7 +444,7 @@ function RevisionForm({
           />
         </Field>
         <Field id={id + '-due'} label="Hạn nộp bản sửa" help="Giờ Việt Nam." error={dueError}>
-          <input
+          <TextInput
             id={id + '-due'}
             type="datetime-local"
             required
@@ -441,16 +464,21 @@ function RevisionForm({
             <p>Hướng dẫn bạn nhập được giữ lại.</p>
             {latest ? (
               <>
-                <p>Điểm hiện tại: {latest.score ?? 'Chưa chấm'}/100</p>
+                <p>
+                  Điểm hiện tại:{' '}
+                  {latest.score !== null && latest.score !== undefined
+                    ? `${latest.score}/100`
+                    : 'Chưa chấm'}
+                </p>
                 <p className="prose">{latest.feedback}</p>
                 {latest.revision_request_id &&
                 latest.revision_due_at &&
                 Date.parse(latest.revision_due_at) > Date.now() ? (
                   <p>Bài nộp đã có yêu cầu sửa. Đóng hộp thoại để tải lại thông tin.</p>
                 ) : (
-                  <button
+                  <Button
                     type="button"
-                    className="button secondary"
+                    variant="outline"
                     onClick={() => {
                       setVersion(latest.version);
                       setConflict(false);
@@ -458,13 +486,13 @@ function RevisionForm({
                     }}
                   >
                     Giữ hướng dẫn và dùng bản mới
-                  </button>
+                  </Button>
                 )}
               </>
             ) : (
-              <button
+              <Button
                 type="button"
-                className="button secondary"
+                variant="outline"
                 onClick={() => {
                   void action.run(async () =>
                     setLatest((await getSubmission(assignmentId, timeoutSignal())) ?? undefined),
@@ -472,20 +500,17 @@ function RevisionForm({
                 }}
               >
                 Tải lại bài nộp
-              </button>
+              </Button>
             )}
           </div>
         )}
-        <div className="form-actions">
-          <button type="button" className="button secondary" disabled={action.busy} onClick={close}>
+        <div className="form-actions flex flex-wrap gap-2">
+          <Button type="button" variant="outline" disabled={action.busy} onClick={close}>
             Quay lại
-          </button>
-          <button
-            className="button primary"
-            disabled={action.busy || conflict || !instructions.trim()}
-          >
+          </Button>
+          <Button type="submit" disabled={action.busy || conflict || !instructions.trim()}>
             {action.busy ? 'Đang gửi…' : 'Gửi yêu cầu sửa bài'}
-          </button>
+          </Button>
         </div>
       </form>
     </Modal>
@@ -518,7 +543,7 @@ export function CancelCycle({
         }}
       >
         <Field id={id} label="Lý do">
-          <textarea
+          <Textarea
             id={id}
             rows={3}
             required
@@ -529,13 +554,13 @@ export function CancelCycle({
           />
         </Field>
         {action.error && <Notice error>{action.error}</Notice>}
-        <div className="form-actions">
-          <button type="button" className="button secondary" disabled={action.busy} onClick={close}>
+        <div className="form-actions flex flex-wrap gap-2">
+          <Button type="button" variant="outline" disabled={action.busy} onClick={close}>
             Giữ lại
-          </button>
-          <button className="button primary" disabled={action.busy || !reason.trim()}>
+          </Button>
+          <Button type="submit" disabled={action.busy || !reason.trim()}>
             {action.busy ? 'Đang lưu…' : title}
-          </button>
+          </Button>
         </div>
       </form>
     </Modal>

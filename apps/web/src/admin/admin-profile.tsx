@@ -16,12 +16,12 @@ import type { User } from '../api';
 import { roles } from '../copy';
 import { VIETNAM_TIMEZONE } from '../dates';
 import { loadTeachers } from '../enrollments';
-import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Separator } from '@/components/ui/separator';
-import { Skeleton } from '@/components/ui/skeleton';
+import { Alert, AlertDescription } from '@/admin/ui/alert';
+import { Badge } from '@/admin/ui/badge';
+import { Button } from '@/admin/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/admin/ui/card';
+import { Separator } from '@/admin/ui/separator';
+import { Skeleton } from '@/admin/ui/skeleton';
 
 /** Pure shadcn/ui Bento profile page for Admin users (/admin/thong-tin). */
 export function AdminProfilePage({
@@ -41,7 +41,7 @@ export function AdminProfilePage({
   return (
     <div className="flex min-w-0 flex-col gap-5">
       <div className="page-heading flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0 space-y-1">
+        <div className="flex min-w-0 flex-col gap-1">
           <h1 className="text-2xl font-semibold tracking-tight text-foreground">
             Thông tin cá nhân
           </h1>
@@ -58,7 +58,7 @@ export function AdminProfilePage({
               <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
                 <IconUserCog className="size-5" aria-hidden="true" />
               </span>
-              <div className="min-w-0 space-y-1">
+              <div className="flex min-w-0 flex-col gap-1">
                 <CardTitle className="truncate text-lg font-semibold text-foreground">
                   {user.display_name}
                 </CardTitle>
@@ -162,7 +162,7 @@ export function AdminProfilePage({
         <div className="flex min-w-0 flex-col gap-4">
           <Card className="gap-3 py-5">
             <CardHeader className="flex flex-row items-center justify-between gap-2 px-4 pb-0 sm:px-5">
-              <div className="min-w-0 space-y-0.5">
+              <div className="flex min-w-0 flex-col gap-0.5">
                 <CardTitle className="text-sm font-semibold text-foreground">
                   Bảo mật &amp; phiên đăng nhập
                 </CardTitle>
@@ -178,7 +178,7 @@ export function AdminProfilePage({
               <Button asChild variant="outline" size="sm" className="w-full justify-between">
                 <Link to="/doi-mat-khau" state={{ returnTo: `/${role}/thong-tin` }}>
                   <span>Đổi mật khẩu</span>
-                  <IconArrowRight className="size-4" aria-hidden="true" />
+                  <IconArrowRight data-icon="inline-end" className="size-4" aria-hidden="true" />
                 </Link>
               </Button>
             </CardContent>

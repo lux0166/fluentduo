@@ -57,12 +57,18 @@ export function timeoutSignal(ms = REQUEST_TIMEOUT_MS) {
 
 let csrf: string | undefined;
 let pendingToken: Promise<string> | undefined;
+const sessionCacheClearers = new Set<() => void>();
+
+export function registerSessionCacheClearer(clearer: () => void) {
+  sessionCacheClearers.add(clearer);
+}
 
 export function clearSessionToken() {
   csrf = undefined;
   pendingToken = undefined;
   clearStudentProfileCache();
   clearAllCursorHistory();
+  sessionCacheClearers.forEach((clear) => clear());
 }
 
 type Options = {
@@ -422,7 +428,8 @@ export function useLoad<T>(
   }, [key, revision]);
 
   const result: Result<T> =
-    entry?.key === key &&
+    entry !== undefined &&
+    entry.key === key &&
     (entry.revision === revision || (retainOnReload && entry.result.state === 'ready'))
       ? entry.result
       : { state: 'loading' };

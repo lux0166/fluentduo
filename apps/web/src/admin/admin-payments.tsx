@@ -26,10 +26,10 @@ import { copy, errorCode, errorMessage } from '../copy';
 import { useCursorHistory } from '../cursor-history';
 import { fullDay } from '../dates';
 import { cn } from '@/lib/utils';
-import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Alert, AlertDescription } from '@/admin/ui/alert';
+import { Badge } from '@/admin/ui/badge';
+import { Button } from '@/admin/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/admin/ui/card';
 import {
   Dialog,
   DialogContent,
@@ -37,26 +37,13 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@/components/ui/dialog';
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from '@/components/ui/empty';
-import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field';
-import { Input as TextInput } from '@/components/ui/input';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Textarea } from '@/components/ui/textarea';
+} from '@/admin/ui/dialog';
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/admin/ui/empty';
+import { Field, FieldError, FieldGroup, FieldLabel } from '@/admin/ui/field';
+import { Input as TextInput } from '@/admin/ui/input';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/admin/ui/table';
+import { Tabs, TabsList, TabsTrigger } from '@/admin/ui/tabs';
+import { Textarea } from '@/admin/ui/textarea';
 import { LoadState } from '../ui';
 import { hasAdminPermission, useAdminUser } from './admin-permissions';
 import { AdminSelect } from './admin-select';

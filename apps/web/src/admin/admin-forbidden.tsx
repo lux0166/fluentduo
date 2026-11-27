@@ -1,8 +1,8 @@
 import { Link } from 'react-router';
 import { IconShieldLock } from '@tabler/icons-react';
 import type { User } from '../api';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
+import { Button } from '@/admin/ui/button';
+import { Card, CardContent } from '@/admin/ui/card';
 import {
   Empty,
   EmptyContent,
@@ -10,7 +10,7 @@ import {
   EmptyHeader,
   EmptyMedia,
   EmptyTitle,
-} from '@/components/ui/empty';
+} from '@/admin/ui/empty';
 import { firstAllowedAdminPath } from './admin-permissions';
 
 /** Standard access-denied view for admin routes blocked by missing RBAC permissions. */

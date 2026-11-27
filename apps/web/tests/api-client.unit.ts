@@ -294,17 +294,26 @@ test('clearSessionToken removes all cursor-stack sessionStorage keys while prese
   }
 });
 
-test('every target="_blank" anchor across apps/web/src/*.tsx includes rel="noopener noreferrer"', () => {
+test('every target="_blank" anchor across apps/web/src/**/*.tsx includes rel="noopener noreferrer"', () => {
   const candidate = path.join(process.cwd(), 'apps', 'web', 'src');
   const srcDir = existsSync(candidate) ? candidate : path.join(process.cwd(), 'src');
-  const tsxFiles = readdirSync(srcDir).filter((file) => file.endsWith('.tsx'));
+  function collectTsxFiles(dir: string): string[] {
+    const found: string[] = [];
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const fullPath = path.join(dir, entry.name);
+      if (entry.isDirectory()) found.push(...collectTsxFiles(fullPath));
+      else if (entry.name.endsWith('.tsx')) found.push(fullPath);
+    }
+    return found;
+  }
+  const tsxFiles = collectTsxFiles(srcDir);
   assert.ok(tsxFiles.length > 0, 'Expected .tsx files in web src directory');
 
   const anchorTagPattern = /<a(?=\s)(?:[^>"'{}]|"[^"]*"|'[^']*'|{(?:[^{}]|{[^{}]*})*})*>/g;
   let blankTargetCount = 0;
 
   for (const file of tsxFiles) {
-    const content = readFileSync(path.join(srcDir, file), 'utf8');
+    const content = readFileSync(file, 'utf8');
     for (const match of content.matchAll(anchorTagPattern)) {
       const tag = match[0];
       if (!/\btarget\s*=\s*["']_blank["']/.test(tag)) continue;
@@ -312,7 +321,7 @@ test('every target="_blank" anchor across apps/web/src/*.tsx includes rel="noope
       assert.match(
         tag,
         /\brel\s*=\s*["']noopener noreferrer["']/,
-        `${file} has target="_blank" without rel="noopener noreferrer": ${tag}`,
+        `${path.relative(srcDir, file)} has target="_blank" without rel="noopener noreferrer": ${tag}`,
       );
     }
   }

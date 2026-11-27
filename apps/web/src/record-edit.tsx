@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { useAction } from './api';
 import { errorCode, errorMessage } from './copy';
 import { uncertainWrite } from './setup-forms';
-import './record-edit.css';
+import { Button } from '@/components/ui/button';
 
 // These PATCH endpoints use optimistic versions, not Idempotency-Key.
 // A read may unlock a deliberate retry; it must never replay the write.
@@ -96,43 +96,61 @@ export function RecordComparison({
 }) {
   if (mode === 'ready') return null;
   return (
-    <section className="record-comparison" aria-label="Đối chiếu thông tin">
-      <p role="status">
+    <section
+      className="flex flex-col gap-3 record-comparison rounded-lg border border-border bg-muted/50 p-4 text-sm"
+      aria-label="Đối chiếu thông tin"
+    >
+      <p role="status" className="font-medium text-foreground">
         {mode === 'conflict'
           ? 'Thông tin này vừa được cập nhật. Nội dung đang nhập vẫn được giữ. Xem bản hiện tại trước khi lưu lại.'
           : 'Chưa xác định được thay đổi đã lưu hay chưa. Kiểm tra kết quả trước khi gửi lại.'}
       </p>
       {latest && (
-        <>
-          <h3>Thông tin hiện tại trên hệ thống</h3>
+        <div className="flex flex-col gap-3 border-t border-border pt-3">
+          <h3 className="text-xs font-semibold uppercase tracking-wide text-foreground">
+            Thông tin hiện tại trên hệ thống
+          </h3>
           {children}
           {!canChoose && (
-            <p role="alert">Chưa đọc được thông tin mới nhất. Hãy kiểm tra kết quả một lần nữa.</p>
+            <p role="alert" className="text-xs font-medium text-destructive">
+              Chưa đọc được thông tin mới nhất. Hãy kiểm tra kết quả một lần nữa.
+            </p>
           )}
-          <p>Chọn Giữ nội dung đang nhập để tiếp tục sửa. Bạn cần chọn nút lưu để gửi thay đổi.</p>
-          <div className="form-actions">
-            <button
-              className="button secondary"
+          <p className="text-xs text-muted-foreground">
+            Chọn Giữ nội dung đang nhập để tiếp tục sửa. Bạn cần chọn nút lưu để gửi thay đổi.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="outline"
+              size="sm"
               type="button"
               disabled={busy || !canChoose}
               onClick={keep}
             >
               Giữ nội dung đang nhập
-            </button>
-            <button
-              className="button secondary"
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
               type="button"
               disabled={busy || !canChoose}
               onClick={load}
             >
               Dùng thông tin đã lưu
-            </button>
+            </Button>
           </div>
-        </>
+        </div>
       )}
-      <button className="button secondary" type="button" disabled={busy} onClick={check}>
+      <Button
+        variant="outline"
+        size="sm"
+        type="button"
+        className="self-start"
+        disabled={busy}
+        onClick={check}
+      >
         {busy ? 'Đang kiểm tra…' : 'Kiểm tra kết quả'}
-      </button>
+      </Button>
     </section>
   );
 }

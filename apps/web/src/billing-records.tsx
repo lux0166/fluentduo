@@ -7,8 +7,8 @@ import { usePageCursor } from './cursor-history';
 import { calendarDate, timeLabel } from './dates';
 import { Empty, LoadState, PageControls } from './ui';
 import { AdminSelect } from '@/admin/admin-select';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
+import { Badge } from '@/admin/ui/badge';
+import { Button } from '@/admin/ui/button';
 import {
   Card,
   CardContent,
@@ -16,22 +16,10 @@ import {
   CardFooter,
   CardHeader,
   CardTitle,
-} from '@/components/ui/card';
-import {
-  Empty as ShadcnEmpty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyTitle,
-} from '@/components/ui/empty';
-import { Label } from '@/components/ui/label';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
+} from '@/admin/ui/card';
+import { Empty as ShadcnEmpty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/admin/ui/empty';
+import { Label } from '@/admin/ui/label';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/admin/ui/table';
 
 const paymentStatus = {
   pending: 'Chờ xác nhận',

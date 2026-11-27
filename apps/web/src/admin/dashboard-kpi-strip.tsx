@@ -7,7 +7,7 @@ import {
   IconReceiptRefund,
   IconUsersGroup,
 } from '@tabler/icons-react';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardHeader, CardTitle } from '@/admin/ui/card';
 import { cn } from '@/lib/utils';
 import { computeDeltaPercent, formatVnd, type DashboardData } from './dashboard-utils';
 

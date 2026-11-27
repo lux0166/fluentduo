@@ -1,9 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
-import { IconCheck, IconPencil, IconSparkles } from '@tabler/icons-react';
+import { IconCheck, IconPencil } from '@tabler/icons-react';
 import { useAction } from './api';
 import type { Output } from './api';
 import { errorMessage } from './copy';
 import { Empty, Field, Notice } from './ui';
+import { Button } from '@/components/ui/button';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Textarea } from '@/components/ui/textarea';
 
 type PracticeSession = Output<'/api/v1/ai-practice/sessions/{id}'>;
 type PracticeAttempt = PracticeSession['attempts'][number];
@@ -161,13 +164,13 @@ export function PracticeWritingWorkspace({
   function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
     const trimmed = essayText.trim();
-    if (!trimmed || !canSubmitAttempt) return;
+    if (!trimmed || !canSubmitAttempt || submitAction.busy) return;
     setLocalNotice('');
     setPendingSubmittedAttempt(null);
     void submitAction.run(
       async () => {
         const res = await submitAction.send<AttemptSubmitResponse>(
-          `/ai-practice/sessions/${session.id}/attempts`,
+          `/ai-practice/sessions/${encodeURIComponent(session.id)}/attempts`,
           {
             method: 'POST',
             body: { essay_text: trimmed },
@@ -194,13 +197,13 @@ export function PracticeWritingWorkspace({
   }
 
   function handleComplete() {
-    if (!canComplete) return;
+    if (!canComplete || completeAction.busy) return;
     setLocalNotice('');
     setPendingSubmittedAttempt(null);
     void completeAction.run(
       async () => {
         const updated = await completeAction.send<PracticeSession>(
-          `/ai-practice/sessions/${session.id}/complete`,
+          `/ai-practice/sessions/${encodeURIComponent(session.id)}/complete`,
           {
             method: 'POST',
             body: {},
@@ -218,11 +221,11 @@ export function PracticeWritingWorkspace({
     <div className="practice-writing-layout" data-testid="practice-writing-workspace">
       <div className="practice-workspace-header">
         <div>
-          <p className="eyebrow">
+          <h3>{prompt.prompt_title}</h3>
+          <p className="muted">
             Luyện Viết · {TASK_TYPE_LABELS[prompt.writing_task_type]} ·{' '}
             {DIFFICULTY_LABELS[prompt.difficulty_band]}
           </p>
-          <h3>{prompt.prompt_title}</h3>
         </div>
         <div className="practice-badge-row">
           <span className="pill">{session.resolved_rubric.title}</span>
@@ -279,7 +282,7 @@ export function PracticeWritingWorkspace({
           label="Bài viết của bạn"
           help={`Mục tiêu độ dài: ${prompt.target_word_range.min}–${prompt.target_word_range.max} từ. Bạn có tối đa 3 lượt nộp để sửa bài và theo dõi tiến bộ.`}
         >
-          <textarea
+          <Textarea
             id={`writing-essay-${session.id}`}
             className="practice-essay-textarea"
             value={essayText}
@@ -290,16 +293,23 @@ export function PracticeWritingWorkspace({
         </Field>
 
         <div className="practice-word-row">
-          <span className={`practice-word-counter ${inWordRange ? 'in-range' : 'out-of-range'}`}>
+          <span
+            className={`inline-flex items-center rounded-full border px-3 py-1 text-xs font-semibold tabular-nums ${
+              inWordRange
+                ? 'border-status-success-border bg-status-success-bg/70 text-status-success-fg'
+                : 'border-status-warning-border bg-status-warning-bg/70 text-status-warning-fg'
+            }`}
+          >
             Số từ hiện tại: {words} từ (gợi ý {prompt.target_word_range.min}–
             {prompt.target_word_range.max} từ)
           </span>
           {latestAttempt &&
             'essay_text' in latestAttempt.submission_payload &&
             canSubmitAttempt && (
-              <button
+              <Button
                 type="button"
-                className="text-button"
+                variant="ghost"
+                size="sm"
                 onClick={() => {
                   const sub = latestAttempt.submission_payload;
                   if ('essay_text' in sub) {
@@ -308,24 +318,20 @@ export function PracticeWritingWorkspace({
                 }}
               >
                 Khôi phục bài lượt trước
-              </button>
+              </Button>
             )}
         </div>
 
-        <div className="form-actions">
+        <div className="form-actions flex flex-wrap gap-2">
           {canSubmitAttempt ? (
-            <button
-              type="submit"
-              className="button primary"
-              disabled={!essayText.trim() || submitAction.busy}
-            >
-              <IconPencil size={18} aria-hidden="true" />
+            <Button type="submit" disabled={!essayText.trim() || submitAction.busy}>
+              <IconPencil data-icon="inline-start" aria-hidden="true" />
               <span>
                 {submitAction.busy
                   ? 'Đang gửi bài…'
                   : `Nộp bài Viết (lượt ${attempts.length + 1}/3)`}
               </span>
-            </button>
+            </Button>
           ) : !hasPendingAttempt ? (
             <span className="muted">
               {session.status === 'completed'
@@ -335,123 +341,133 @@ export function PracticeWritingWorkspace({
           ) : null}
 
           {canComplete && (
-            <button
+            <Button
               type="button"
-              className="button secondary"
+              variant="outline"
               disabled={completeAction.busy}
               onClick={handleComplete}
             >
-              <IconCheck size={18} aria-hidden="true" />
+              <IconCheck data-icon="inline-start" aria-hidden="true" />
               <span>{completeAction.busy ? 'Đang hoàn tất…' : 'Hoàn thành phiên'}</span>
-            </button>
+            </Button>
           )}
         </div>
       </form>
 
       {attempts.length > 0 && (
-        <div className="practice-attempt-tabs" role="tablist" aria-label="Các lượt nộp bài Viết">
-          {attempts.map((att) => (
-            <button
-              key={att.id}
-              type="button"
-              role="tab"
-              aria-selected={viewedAttempt?.attempt_number === att.attempt_number}
-              className={
-                'practice-attempt-tab' +
-                (viewedAttempt?.attempt_number === att.attempt_number ? ' active' : '')
-              }
-              onClick={() => setViewedAttemptNum(att.attempt_number)}
-            >
-              Lượt {att.attempt_number}
-              {att.status === 'queued' || att.status === 'running' ? ' (đang chấm…)' : ''}
-            </button>
-          ))}
-        </div>
-      )}
-
-      {viewedFeedback && (
-        <section className="practice-writing-layout" aria-label="Nhận xét bài viết theo rubric">
-          <div className="ai-score-summary">
-            <div className="ai-score-highlight">
-              <strong>
-                {viewedFeedback.overall_score} {viewedFeedback.unit_label}
-              </strong>
-              <span>
-                ({viewedFeedback.score_percent}% · thang {viewedFeedback.scale_min}–
-                {viewedFeedback.scale_max})
-              </span>
-            </div>
-            {deltaBadge && (
-              <span className={`practice-delta-badge ${deltaBadge.tone}`}>{deltaBadge.text}</span>
-            )}
-            <p style={{ margin: 0, width: '100%' }}>{viewedFeedback.overall_comment}</p>
-          </div>
-
-          <ul className="ai-criteria-list" aria-label="Điểm theo từng tiêu chí rubric">
-            {viewedFeedback.criterion_scores.map((criterion) => (
-              <li key={criterion.criterion_code} className="ai-criterion-card">
-                <div className="ai-criterion-top">
-                  <strong>{criterion.title}</strong>
-                  <span className="pill">
-                    {criterion.score} / {viewedFeedback.scale_max} {viewedFeedback.unit_label}
-                  </span>
-                </div>
-                <p style={{ margin: 0 }}>{criterion.rationale}</p>
-                <blockquote className="ai-quote">
-                  <span className="ai-quote-label">Trích dẫn trong bài viết</span>“
-                  {criterion.evidence_quote}”
-                </blockquote>
-              </li>
+        <Tabs
+          value={String(viewedAttempt?.attempt_number ?? '')}
+          onValueChange={(value) => setViewedAttemptNum(Number(value))}
+        >
+          <TabsList className="practice-attempt-tabs" aria-label="Các lượt nộp bài Viết">
+            {attempts.map((att) => (
+              <TabsTrigger
+                key={att.id}
+                value={String(att.attempt_number)}
+                className="practice-attempt-tab"
+              >
+                Lượt {att.attempt_number}
+                {att.status === 'queued' || att.status === 'running' ? ' (đang chấm…)' : ''}
+              </TabsTrigger>
             ))}
-          </ul>
-
-          <div className="ai-points-grid">
-            <div className="ai-points-card">
-              <div className="practice-badge-row">
-                <IconSparkles size={16} aria-hidden="true" />
-                <strong>Điểm làm tốt</strong>
-              </div>
-              <ul>
-                {viewedFeedback.strengths.map((item, idx) => (
-                  <li key={idx}>{item}</li>
-                ))}
-              </ul>
-            </div>
-
-            <div className="ai-points-card">
-              <strong>Bước cải thiện tiếp theo</strong>
-              <ul>
-                {viewedFeedback.next_steps.map((item, idx) => (
-                  <li key={idx}>{item}</li>
-                ))}
-              </ul>
-            </div>
-          </div>
-
-          {viewedFeedback.errors.length > 0 && (
-            <div>
-              <h4>Lỗi cần chỉnh sửa ({viewedFeedback.errors.length})</h4>
-              <ul className="practice-error-list">
-                {viewedFeedback.errors.map((err, idx) => (
-                  <li key={idx} className="practice-error-card">
-                    <div className="practice-badge-row">
-                      <span className="pill pending">{ERROR_CATEGORY_LABELS[err.category]}</span>
+          </TabsList>
+          {attempts.map((att) => (
+            <TabsContent key={att.id} value={String(att.attempt_number)}>
+              {viewedFeedback && (
+                <section
+                  className="practice-writing-layout"
+                  aria-label="Nhận xét bài viết theo rubric"
+                >
+                  <div className="ai-score-summary">
+                    <div className="ai-score-highlight">
+                      <strong>
+                        {viewedFeedback.overall_score} {viewedFeedback.unit_label}
+                      </strong>
+                      <span>
+                        ({viewedFeedback.score_percent}% · thang {viewedFeedback.scale_min}–
+                        {viewedFeedback.scale_max})
+                      </span>
                     </div>
+                    {deltaBadge && (
+                      <span className={`practice-delta-badge ${deltaBadge.tone}`}>
+                        {deltaBadge.text}
+                      </span>
+                    )}
+                    <p style={{ margin: 0, width: '100%' }}>{viewedFeedback.overall_comment}</p>
+                  </div>
+
+                  <ul className="ai-criteria-list" aria-label="Điểm theo từng tiêu chí rubric">
+                    {viewedFeedback.criterion_scores.map((criterion) => (
+                      <li key={criterion.criterion_code} className="ai-criterion-card">
+                        <div className="ai-criterion-top">
+                          <strong>{criterion.title}</strong>
+                          <span className="pill">
+                            {criterion.score} / {viewedFeedback.scale_max}{' '}
+                            {viewedFeedback.unit_label}
+                          </span>
+                        </div>
+                        <p style={{ margin: 0 }}>{criterion.rationale}</p>
+                        <blockquote className="ai-quote">
+                          <span className="ai-quote-label">Trích dẫn trong bài viết</span>“
+                          {criterion.evidence_quote}”
+                        </blockquote>
+                      </li>
+                    ))}
+                  </ul>
+
+                  <div className="ai-points-grid">
+                    <div className="ai-points-card">
+                      <div className="practice-badge-row">
+                        <IconCheck size={16} aria-hidden="true" />
+                        <strong>Điểm làm tốt</strong>
+                      </div>
+                      <ul>
+                        {viewedFeedback.strengths.map((item, idx) => (
+                          <li key={idx}>{item}</li>
+                        ))}
+                      </ul>
+                    </div>
+
+                    <div className="ai-points-card">
+                      <strong>Bước cải thiện tiếp theo</strong>
+                      <ul>
+                        {viewedFeedback.next_steps.map((item, idx) => (
+                          <li key={idx}>{item}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  </div>
+
+                  {viewedFeedback.errors.length > 0 && (
                     <div>
-                      <strong>Câu gốc:</strong> “{err.quote}”
+                      <h3>Lỗi cần chỉnh sửa ({viewedFeedback.errors.length})</h3>
+                      <ul className="practice-error-list">
+                        {viewedFeedback.errors.map((err, idx) => (
+                          <li key={idx} className="practice-error-card">
+                            <div className="practice-badge-row">
+                              <span className="pill pending">
+                                {ERROR_CATEGORY_LABELS[err.category]}
+                              </span>
+                            </div>
+                            <div>
+                              <strong>Câu gốc:</strong> “{err.quote}”
+                            </div>
+                            <div>
+                              <strong>Gợi ý sửa:</strong> “{err.correction}”
+                            </div>
+                            <p style={{ margin: 0 }} className="muted">
+                              {err.explanation}
+                            </p>
+                          </li>
+                        ))}
+                      </ul>
                     </div>
-                    <div>
-                      <strong>Gợi ý sửa:</strong> “{err.correction}”
-                    </div>
-                    <p style={{ margin: 0 }} className="muted">
-                      {err.explanation}
-                    </p>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-        </section>
+                  )}
+                </section>
+              )}
+            </TabsContent>
+          ))}
+        </Tabs>
       )}
     </div>
   );

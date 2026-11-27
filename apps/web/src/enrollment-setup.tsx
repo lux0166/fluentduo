@@ -5,12 +5,12 @@ import { collectPages, timeoutSignal, useAction, useLoad } from './api';
 import type { Enrollment, Input, Output } from './api';
 import { AdminSelect } from './admin/admin-select';
 import type { Course } from './courses';
-import { loadTeachers } from './enrollments';
+import { invalidateTeachersCache, loadTeachers } from './enrollments';
 import { errorCode, errorMessage, onboardingPolicies } from './copy';
 import { focusField, serverFields, uncertainWrite, vnd } from './setup-forms';
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Alert, AlertDescription, AlertTitle } from '@/admin/ui/alert';
+import { Button } from '@/admin/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/admin/ui/card';
 import {
   Empty,
   EmptyContent,
@@ -18,10 +18,10 @@ import {
   EmptyHeader,
   EmptyMedia,
   EmptyTitle,
-} from '@/components/ui/empty';
-import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field';
-import { Separator } from '@/components/ui/separator';
-import { Spinner } from '@/components/ui/spinner';
+} from '@/admin/ui/empty';
+import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/admin/ui/field';
+import { Separator } from '@/admin/ui/separator';
+import { Spinner } from '@/admin/ui/spinner';
 
 type Student = Output<'/api/v1/users'>['items'][number];
 type EnrollmentInput = Input<'/api/v1/enrollments'>;
@@ -51,7 +51,7 @@ export function EnrollmentSetup() {
   const options = useLoad('enrollment-setup', async (signal) => {
     const [students, teachers, courses] = await Promise.all([
       collectPages<Student>('/users', { role: 'student', status: 'active' }, signal),
-      loadTeachers(signal),
+      loadTeachers(signal, { force: true }),
       collectPages<Course>('/courses', { status: 'active' }, signal),
     ]);
     return { students, teachers, courses };
@@ -148,6 +148,7 @@ export function EnrollmentSetup() {
           focusField('setup-', fields);
           if (errorCode(error) === 'NOT_FOUND') {
             setStale(true);
+            invalidateTeachersCache();
             options.reload();
           }
           throw error;

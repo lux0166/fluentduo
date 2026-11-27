@@ -5,24 +5,11 @@ import { listPath, request, useLoad } from '../../api';
 import type { Output } from '../../api';
 import { calendarDate, timeLabel } from '../../dates';
 import { cn } from '@/lib/utils';
-import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from '@/components/ui/empty';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
+import { Button } from '@/admin/ui/button';
+import { Card } from '@/admin/ui/card';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/admin/ui/collapsible';
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/admin/ui/empty';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/admin/ui/table';
 import { LoadState } from '../../ui';
 
 type Ledger = Output<'/api/v1/enrollments/{id}/credit-ledger'>;

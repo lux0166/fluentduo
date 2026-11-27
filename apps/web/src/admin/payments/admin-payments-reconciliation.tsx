@@ -10,12 +10,12 @@ import type {
   WebhookEvent,
   WebhookEventStatus,
 } from '../../billing-types';
-import { errorMessage } from '../../copy';
+import { errorCode, errorMessage } from '../../copy';
 import { fullDay, timeLabel } from '../../dates';
-import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader } from '@/components/ui/card';
+import { Alert, AlertDescription } from '@/admin/ui/alert';
+import { Badge } from '@/admin/ui/badge';
+import { Button } from '@/admin/ui/button';
+import { Card, CardContent, CardDescription, CardHeader } from '@/admin/ui/card';
 import {
   Dialog,
   DialogContent,
@@ -23,17 +23,11 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@/components/ui/dialog';
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from '@/components/ui/empty';
-import { Field, FieldGroup, FieldLabel } from '@/components/ui/field';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Textarea } from '@/components/ui/textarea';
+} from '@/admin/ui/dialog';
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/admin/ui/empty';
+import { Field, FieldGroup, FieldLabel } from '@/admin/ui/field';
+import { Tabs, TabsList, TabsTrigger } from '@/admin/ui/tabs';
+import { Textarea } from '@/admin/ui/textarea';
 import { LoadState } from '../../ui';
 import { hasAdminPermission, useAdminUser } from '../admin-permissions';
 
@@ -74,6 +68,7 @@ export function AdminReconciliationCard({
   const [chosenOrderId, setChosenOrderId] = useState<string>();
   const [reason, setReason] = useState('');
   const [notice, setNotice] = useState('');
+  const [panelError, setPanelError] = useState('');
   const action = useAction();
 
   const { result, reload } = useLoad(
@@ -131,6 +126,8 @@ export function AdminReconciliationCard({
   function openReconcileModal(event: WebhookEvent) {
     action.clearError();
     setReason('');
+    setNotice('');
+    setPanelError('');
     setChosenOrderId(undefined);
     setReconcileTarget(event);
   }
@@ -139,32 +136,50 @@ export function AdminReconciliationCard({
     event.preventDefault();
     const target = mode === 'reconcile' ? reconcileTarget : ignoreTarget;
     if (!target) return;
+    setNotice('');
+    setPanelError('');
     void action.run(
       async () => {
-        await action.send(
-          `/billing/webhook-events/${target.id}/resolutions`,
-          {
-            method: 'POST',
-            body: {
-              action: mode,
-              ...(mode === 'reconcile' ? { order_id: selectedOrderId } : {}),
-              version: target.version,
-              reason: reason.trim(),
+        try {
+          await action.send(
+            `/billing/webhook-events/${target.id}/resolutions`,
+            {
+              method: 'POST',
+              body: {
+                action: mode,
+                ...(mode === 'reconcile' ? { order_id: selectedOrderId } : {}),
+                version: target.version,
+                reason: reason.trim(),
+              },
             },
-          },
-          true,
-        );
-        setReconcileTarget(undefined);
-        setIgnoreTarget(undefined);
-        setReason('');
-        setNotice(
-          mode === 'reconcile'
-            ? 'Đã đối soát giao dịch và cộng buổi học cho học viên.'
-            : 'Đã đánh dấu bỏ qua giao dịch webhook.',
-        );
-        reload();
-        ordersLoad.reload();
-        onChanged?.();
+            true,
+          );
+          setReconcileTarget(undefined);
+          setIgnoreTarget(undefined);
+          setReason('');
+          setNotice(
+            mode === 'reconcile'
+              ? 'Đã đối soát giao dịch và cộng buổi học cho học viên.'
+              : 'Đã đánh dấu bỏ qua giao dịch webhook.',
+          );
+          reload();
+          ordersLoad.reload();
+          onChanged?.();
+        } catch (caught) {
+          if (errorCode(caught) === 'VERSION_CONFLICT') {
+            setReconcileTarget(undefined);
+            setIgnoreTarget(undefined);
+            setReason('');
+            setPanelError(
+              'Dữ liệu đã thay đổi ở nơi khác. Hệ thống đã tải phiên bản mới nhất, vui lòng kiểm tra lại.',
+            );
+            reload();
+            ordersLoad.reload();
+            onChanged?.();
+            return;
+          }
+          throw caught;
+        }
       },
       (caught) => billingErrorMessage(caught, errorMessage),
     );
@@ -173,18 +188,35 @@ export function AdminReconciliationCard({
   function handleVerifyLegacy(event: FormEvent) {
     event.preventDefault();
     if (!verifyTarget) return;
+    setNotice('');
+    setPanelError('');
     void action.run(
       async () => {
-        await action.send(`/payment-records/${verifyTarget.payment_id}/lot-verifications`, {
-          method: 'POST',
-          body: { version: verifyTarget.payment_version, reason: reason.trim() },
-        });
-        setVerifyTarget(undefined);
-        setReason('');
-        setNotice('Đã xác minh nguồn thu cho lô buổi học cũ.');
-        reload();
-        ordersLoad.reload();
-        onChanged?.();
+        try {
+          await action.send(`/payment-records/${verifyTarget.payment_id}/lot-verifications`, {
+            method: 'POST',
+            body: { version: verifyTarget.payment_version, reason: reason.trim() },
+          });
+          setVerifyTarget(undefined);
+          setReason('');
+          setNotice('Đã xác minh nguồn thu cho lô buổi học cũ.');
+          reload();
+          ordersLoad.reload();
+          onChanged?.();
+        } catch (caught) {
+          if (errorCode(caught) === 'VERSION_CONFLICT') {
+            setVerifyTarget(undefined);
+            setReason('');
+            setPanelError(
+              'Dữ liệu đã thay đổi ở nơi khác. Hệ thống đã tải phiên bản mới nhất, vui lòng kiểm tra lại.',
+            );
+            reload();
+            ordersLoad.reload();
+            onChanged?.();
+            return;
+          }
+          throw caught;
+        }
       },
       (caught) => billingErrorMessage(caught, errorMessage),
     );
@@ -220,6 +252,11 @@ export function AdminReconciliationCard({
           {notice && (
             <Alert role="status">
               <AlertDescription>{notice}</AlertDescription>
+            </Alert>
+          )}
+          {panelError && (
+            <Alert variant="destructive">
+              <AlertDescription>{panelError}</AlertDescription>
             </Alert>
           )}
 

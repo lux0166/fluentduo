@@ -1,5 +1,18 @@
-import { useEffect, useState } from 'react';
-import { IconArchive, IconEdit, IconPlus, IconRefresh, IconSearch } from '@tabler/icons-react';
+import { useEffect, useEffectEvent, useState } from 'react';
+import {
+  IconArchive,
+  IconCards,
+  IconCheck,
+  IconChevronLeft,
+  IconChevronRight,
+  IconEdit,
+  IconList,
+  IconPlus,
+  IconRefresh,
+  IconSearch,
+  IconSparkles,
+  IconVolume,
+} from '@tabler/icons-react';
 import { listPath, request, useAction, useLoad } from './api';
 import type { Output } from './api';
 import { assessmentSkills, skillNames } from './assessment-data';
@@ -7,11 +20,30 @@ import type { Skill } from './assessment-data';
 import { usePageCursor } from './cursor-history';
 import { errorMessage } from './copy';
 import { fullDay } from './dates';
+import {
+  buildClozePrompt,
+  buildMcqChoices,
+  checkClozeAnswer,
+  formatFsrsIntervalLabel,
+  fsrsStateLabel,
+  normalizeReviewCard,
+} from './learner-fsrs-utils';
+import type { FsrsRating, StudyMode } from './learner-fsrs-utils';
+import { LEARNER_SKILL_META, renderSkillIcon } from './learner-skill-meta';
+import { cn } from './lib/utils';
 import { PracticeActiveRecall } from './practice-recall-panel';
 import type { RecallMode } from './practice-active-recall';
 import { PracticeCardEditor } from './practice-card-editor';
 import type { PlanGoalOption } from './practice-card-editor';
 import { Empty, Field, LoadState, Notice, PageControls } from './ui';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
+import { InfoTip } from '@/components/ui/info-tip';
+import { Input } from '@/components/ui/input';
+import { NativeSelect } from '@/components/ui/native-select';
+import { Progress } from '@/components/ui/progress';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 
 type ReviewCardListResponse = Output<'/api/v1/ai-practice/review-cards'>;
 type ReviewCard = ReviewCardListResponse['items'][number];
@@ -21,7 +53,6 @@ type ReviewCardDecisionResponse = Output<
   200
 >;
 type ReviewCardMutationResponse = Output<'/api/v1/ai-practice/review-cards', 'post', 201>;
-type Rating = 'again' | 'hard' | 'good' | 'easy';
 
 const SOURCE_LABELS: Record<ReviewCard['source_type'], string> = {
   lesson_error: 'Lỗi buổi học',
@@ -40,30 +71,156 @@ const CATEGORY_LABELS: Record<ReviewCard['category'], string> = {
   coherence: 'Mạch lạc',
 };
 
+const RATING_CONFIG: ReadonlyArray<{
+  rating: FsrsRating;
+  shortcut: string;
+  label: string;
+  fallbackDays: number;
+}> = [
+  { rating: 'again', shortcut: '1', label: 'Lại', fallbackDays: 0 },
+  { rating: 'hard', shortcut: '2', label: 'Khó', fallbackDays: 1 },
+  { rating: 'good', shortcut: '3', label: 'Tốt', fallbackDays: 2 },
+  { rating: 'easy', shortcut: '4', label: 'Dễ', fallbackDays: 7 },
+];
+
+function formatNumberVi(value: number): string {
+  return new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 1 }).format(value);
+}
+
+function speakEnglishSample(text: string) {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window) || !text) return;
+  try {
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.lang = 'en-US';
+    utterance.rate = 0.95;
+    window.speechSynthesis.speak(utterance);
+  } catch {
+    // Ignore browser speech synthesis failures quietly.
+  }
+}
+
+function CardStatusBadge({ card }: { card: ReviewCard }) {
+  const state = card.fsrs_state;
+  const stability = card.fsrs_stability;
+  const retrievability = card.fsrs_retrievability;
+
+  const metricLabel =
+    typeof stability === 'number' && typeof retrievability === 'number' && stability > 0
+      ? `${fsrsStateLabel(state)} · S ${formatNumberVi(Math.round(stability * 10) / 10)}ng · R ${Math.round(retrievability * 100)}%`
+      : state
+        ? `${fsrsStateLabel(state)} · Mức ${card.leitner_box}/5`
+        : `Mức ${card.leitner_box}/5`;
+
+  return (
+    <Badge
+      variant={card.status === 'mastered' ? 'success' : card.is_due ? 'warning' : 'secondary'}
+      className="tabular-nums"
+    >
+      {metricLabel} ·{' '}
+      {card.status === 'mastered'
+        ? 'Thành thạo'
+        : card.is_due
+          ? 'Đến hạn'
+          : `Hẹn ${fullDay(card.due_at)}`}
+    </Badge>
+  );
+}
+
+function FsrsRatingButtons({
+  card,
+  busy,
+  recommended,
+  onRate,
+}: {
+  card: ReviewCard;
+  busy: boolean;
+  recommended?: FsrsRating | undefined;
+  onRate: (card: ReviewCard, rating: FsrsRating) => void;
+}) {
+  return (
+    <div
+      className="grid grid-cols-2 gap-2 sm:grid-cols-4"
+      role="group"
+      aria-label="Đánh giá mức độ ghi nhớ thẻ"
+    >
+      {RATING_CONFIG.map((item) => {
+        const preview = card.interval_previews?.[item.rating];
+        const intervalText = formatFsrsIntervalLabel(preview, item.fallbackDays);
+        const isRecommended = recommended ? recommended === item.rating : item.rating === 'good';
+        return (
+          <Button
+            key={item.rating}
+            type="button"
+            variant={isRecommended ? 'default' : 'outline'}
+            disabled={busy}
+            onClick={() => onRate(card, item.rating)}
+            className="flex h-auto min-h-11 flex-col items-center justify-center gap-0.5 px-2.5 py-2"
+          >
+            <span className="text-xs font-semibold">
+              {item.shortcut} · {item.label}
+            </span>
+            <span
+              className={cn(
+                'text-[11px] font-medium tabular-nums',
+                isRecommended ? 'text-primary-foreground/85' : 'text-muted-foreground',
+              )}
+            >
+              {intervalText}
+            </span>
+          </Button>
+        );
+      })}
+    </div>
+  );
+}
+
 export function PracticeReviewDeck({
   enrollmentId,
+  initialSkill = '',
   onReviewed,
   initialDueOnly = false,
   initialGoalId = '',
   planGoals = [],
   canMutate = true,
+  initialViewMode = 'focus',
 }: {
   enrollmentId: string;
+  initialSkill?: Skill | '';
   onReviewed?: (() => void) | undefined;
   initialDueOnly?: boolean;
   initialGoalId?: string | undefined;
   planGoals?: readonly PlanGoalOption[];
   canMutate?: boolean;
+  initialViewMode?: 'focus' | 'list';
 }) {
   const [dueOnly, setDueOnly] = useState(initialDueOnly);
-  const [skill, setSkill] = useState<Skill | ''>('');
+  const [skill, setSkill] = useState<Skill | ''>(initialSkill);
   const [status, setStatus] = useState<ReviewCard['status'] | ''>('');
   const [sourceType, setSourceType] = useState<ReviewCard['source_type'] | ''>('');
   const [goalId, setGoalId] = useState<string>(initialGoalId);
   const [searchInput, setSearchInput] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
+  const [viewMode, setViewMode] = useState<'focus' | 'list'>(initialViewMode);
+  const [studyMode, setStudyMode] = useState<StudyMode>('flashcard');
+  const [focusIndex, setFocusIndex] = useState(0);
+
+  useEffect(() => {
+    if (initialSkill) {
+      setSkill(initialSkill);
+      setFocusIndex(0);
+    }
+  }, [initialSkill]);
+
+  useEffect(() => {
+    setViewMode(initialViewMode);
+  }, [initialViewMode]);
+
   const pages = usePageCursor();
   const [revealedIds, setRevealedIds] = useState<Record<string, boolean>>({});
+  const [selectedMcq, setSelectedMcq] = useState<Record<string, string>>({});
+  const [clozeInputs, setClozeInputs] = useState<Record<string, string>>({});
+  const [clozeChecked, setClozeChecked] = useState<Record<string, boolean>>({});
   const [lastFeedback, setLastFeedback] = useState('');
   const [editorState, setEditorState] = useState<{ open: boolean; card?: ReviewCard }>({
     open: false,
@@ -96,6 +253,7 @@ export function PracticeReviewDeck({
     due_only: dueOnly ? 'true' : undefined,
     skill: skill || undefined,
     status: status || undefined,
+    sort: 'due_asc',
     source_type: sourceType || undefined,
     learning_plan_item_id: goalId || undefined,
     q: searchQuery || undefined,
@@ -105,6 +263,10 @@ export function PracticeReviewDeck({
     request<ReviewCardListResponse>(path, { signal }),
   );
   const nextCursor = result.state === 'ready' ? result.data.next_cursor : null;
+  const items = result.state === 'ready' ? result.data.items : [];
+  const safeIndex = items.length > 0 ? Math.min(focusIndex, items.length - 1) : 0;
+  const activeCard = items[safeIndex];
+  const ttsSupported = typeof window !== 'undefined' && 'speechSynthesis' in window;
 
   function toggleReveal(cardId: string) {
     setRevealedIds((prev) => ({ ...prev, [cardId]: !prev[cardId] }));
@@ -114,29 +276,97 @@ export function PracticeReviewDeck({
     setRevealedIds((prev) => (prev[cardId] ? prev : { ...prev, [cardId]: true }));
   }
 
-  function submitReview(card: ReviewCard, rating: Rating, recallMode: RecallMode) {
+  function submitReview(card: ReviewCard, rating: FsrsRating, recallMode: RecallMode = 'flip') {
     setLastFeedback('');
     void reviewAction.run(
       async () => {
         const res = await reviewAction.send<ReviewCardDecisionResponse>(
-          `/ai-practice/review-cards/${card.id}/reviews`,
+          `/ai-practice/review-cards/${encodeURIComponent(card.id)}/reviews`,
           {
             method: 'POST',
             body: { rating, recall_mode: recallMode },
           },
           true,
         );
+        const intervalLabel = formatFsrsIntervalLabel(
+          res.interval_minutes
+            ? {
+                interval_days: res.interval_days,
+                interval_minutes: res.interval_minutes,
+              }
+            : undefined,
+          res.interval_days,
+        );
         setLastFeedback(
           res.card.status === 'mastered'
-            ? 'Đã hoàn tất thẻ ở Hộp 5 (Thành thạo)!'
-            : `Đã cập nhật thẻ: Hộp ${res.previous_box} → Hộp ${res.next_box} (ôn lại sau ${res.interval_days} ngày).`,
+            ? `Đã đạt mức Thành thạo (Độ bền ${formatNumberVi(res.fsrs_stability ?? 30)} ngày, hẹn sau ${intervalLabel}).`
+            : `Đã cập nhật FSRS (Mức ${res.previous_box} → ${res.next_box}) · Hẹn ôn lại sau ${intervalLabel}.`,
         );
+        setRevealedIds((prev) => {
+          const copy = { ...prev };
+          delete copy[card.id];
+          return copy;
+        });
+        setSelectedMcq((prev) => {
+          const copy = { ...prev };
+          delete copy[card.id];
+          return copy;
+        });
+        setClozeChecked((prev) => {
+          const copy = { ...prev };
+          delete copy[card.id];
+          return copy;
+        });
         reload();
         onReviewed?.();
       },
       (caught) => errorMessage(caught),
     );
   }
+
+  const activeCardReadyToRate = (() => {
+    if (!activeCard || viewMode !== 'focus' || activeCard.status === 'archived') return false;
+    if (studyMode === 'flashcard') return Boolean(revealedIds[activeCard.id]);
+    if (studyMode === 'mcq') return Boolean(selectedMcq[activeCard.id]);
+    return Boolean(clozeChecked[activeCard.id]);
+  })();
+
+  const handleShortcutRate = useEffectEvent((card: ReviewCard, rating: FsrsRating) => {
+    submitReview(card, rating, studyMode === 'cloze' ? 'cloze' : 'flip');
+  });
+
+  useEffect(() => {
+    if (viewMode !== 'focus' || !activeCard) return;
+
+    function handleKeyDown(event: KeyboardEvent) {
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+
+      if (event.code === 'Space' && studyMode === 'flashcard' && activeCard) {
+        event.preventDefault();
+        setRevealedIds((prev) => ({ ...prev, [activeCard.id]: !prev[activeCard.id] }));
+        return;
+      }
+
+      if (!activeCardReadyToRate || reviewAction.busy || !activeCard) return;
+      const shortcutMatch = RATING_CONFIG.find((cfg) => cfg.shortcut === event.key);
+      if (shortcutMatch) {
+        event.preventDefault();
+        handleShortcutRate(activeCard, shortcutMatch.rating);
+      }
+    }
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [viewMode, activeCard, studyMode, activeCardReadyToRate, reviewAction.busy]);
 
   function handleArchiveToggle(card: ReviewCard) {
     setLastFeedback('');
@@ -170,302 +400,700 @@ export function PracticeReviewDeck({
     const trimmed = searchInput.trim();
     if (trimmed !== searchQuery) {
       setSearchQuery(trimmed);
+      setFocusIndex(0);
       pages.reset();
     }
   }
 
   const hasFilters = Boolean(skill || status || sourceType || goalId || searchQuery);
 
+  const summary = result.state === 'ready' ? result.data.summary : undefined;
+  const fsrsLearningCount = summary
+    ? (summary.fsrs_counts?.new_count ?? 0) +
+      (summary.fsrs_counts?.learning_count ?? 0) +
+      (summary.fsrs_counts?.relearning_count ?? summary.box_counts.box_1)
+    : 0;
+  const fsrsReviewCount = summary
+    ? (summary.fsrs_counts?.review_count ??
+      summary.box_counts.box_2 + summary.box_counts.box_3 + summary.box_counts.box_4)
+    : 0;
+
   return (
-    <section
-      className="panel practice-jump-target"
+    <Card
+      className="practice-jump-target overflow-hidden rounded-3xl border-border/80 bg-card shadow-xs"
       id="practice-review-deck"
+      role="region"
       tabIndex={-1}
-      aria-label="Bộ thẻ ôn tập Leitner"
+      aria-label="Bộ thẻ ôn tập FSRS"
       data-testid="practice-review-deck"
     >
-      <div className="panel-heading">
-        <h2>Thẻ ôn tập Leitner &amp; Sổ từ</h2>
-        <div className="practice-badge-row">
-          {canMutate && (
-            <button
-              type="button"
-              className="button primary"
-              onClick={() => setEditorState({ open: true })}
-            >
-              <IconPlus size={16} aria-hidden="true" />
-              <span>Thêm thẻ từ vựng</span>
-            </button>
-          )}
-          <button
-            type="button"
-            className="button secondary"
-            onClick={() => {
-              setDueOnly((prev) => !prev);
-              pages.reset();
-            }}
-          >
-            <span>{dueOnly ? 'Hiện tất cả thẻ' : 'Chỉ thẻ đến hạn'}</span>
-          </button>
-          <button type="button" className="button secondary" onClick={reload}>
-            <IconRefresh size={16} aria-hidden="true" />
-            <span>Đồng bộ thẻ</span>
-          </button>
-        </div>
-      </div>
-
-      <form className="deck-filter-grid" onSubmit={handleSearchSubmit}>
-        <Field id="deck-search" label="Tìm trong sổ từ">
-          <div className="recall-input-row">
-            <input
-              id="deck-search"
-              type="search"
-              maxLength={120}
-              placeholder="Tìm từ, cụm từ hoặc câu ví dụ…"
-              value={searchInput}
-              onChange={(event) => setSearchInput(event.target.value)}
-            />
-            <button type="submit" className="button secondary" aria-label="Tìm kiếm thẻ">
-              <IconSearch size={16} aria-hidden="true" />
-              <span>Tìm</span>
-            </button>
+      <CardContent className="flex flex-col gap-5 p-5 sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-base font-semibold tracking-tight text-foreground">
+              Thẻ ôn tập FSRS
+            </h2>
+            <InfoTip label="Giải thích thuật toán FSRS">
+              FSRS tính độ khó (D), độ bền trí nhớ (S) và xác suất nhớ lại (R) của từng thẻ để xếp
+              thẻ sắp quên lên trước và giảm lượt ôn dư thừa.
+            </InfoTip>
           </div>
-        </Field>
 
-        <Field id="deck-skill" label="Kỹ năng của thẻ">
-          <select
-            id="deck-skill"
-            value={skill}
-            onChange={(event) => {
-              setSkill(event.target.value as Skill | '');
-              pages.reset();
-            }}
-          >
-            <option value="">Tất cả kỹ năng</option>
-            {assessmentSkills.map((value) => (
-              <option key={value} value={value}>
-                {skillNames[value]}
-              </option>
-            ))}
-          </select>
-        </Field>
+          <div className="flex flex-wrap items-center gap-2">
+            {canMutate && (
+              <Button type="button" onClick={() => setEditorState({ open: true })}>
+                <IconPlus data-icon="inline-start" stroke={1.75} aria-hidden="true" />
+                <span>Thêm thẻ từ vựng</span>
+              </Button>
+            )}
 
-        <Field id="deck-source" label="Nguồn thẻ">
-          <select
-            id="deck-source"
-            value={sourceType}
-            onChange={(event) => {
-              setSourceType(event.target.value as ReviewCard['source_type'] | '');
-              pages.reset();
-            }}
-          >
-            <option value="">Tất cả nguồn</option>
-            <option value="learner_saved">Tự lưu</option>
-            <option value="lesson_error">Lỗi buổi học</option>
-            <option value="lesson_takeaway">Cụm từ buổi học</option>
-            <option value="ai_practice_error">Lỗi tự luyện AI</option>
-            <option value="teacher_pushed">Giảng viên gửi</option>
-          </select>
-        </Field>
+            <ToggleGroup
+              type="single"
+              value={viewMode}
+              onValueChange={(next) => {
+                if (next === 'focus' || next === 'list') setViewMode(next);
+              }}
+              aria-label="Chế độ hiển thị bộ thẻ"
+            >
+              <ToggleGroupItem value="focus" className="gap-1.5 px-3 text-xs">
+                <IconSparkles size={14} stroke={1.75} aria-hidden="true" />
+                <span>Học tập trung</span>
+              </ToggleGroupItem>
+              <ToggleGroupItem value="list" className="gap-1.5 px-3 text-xs">
+                <IconList size={14} stroke={1.75} aria-hidden="true" />
+                <span>Danh sách</span>
+              </ToggleGroupItem>
+            </ToggleGroup>
 
-        <Field id="deck-status" label="Trạng thái thẻ">
-          <select
-            id="deck-status"
-            value={status}
-            onChange={(event) => {
-              setStatus(event.target.value as ReviewCard['status'] | '');
-              pages.reset();
-            }}
-          >
-            <option value="">Tất cả trạng thái</option>
-            <option value="active">Đang ôn tập</option>
-            <option value="mastered">Thành thạo</option>
-            <option value="archived">Đã lưu trữ</option>
-          </select>
-        </Field>
-
-        {(planGoals.length > 0 || goalId) && (
-          <Field id="deck-goal" label="Mục tiêu lộ trình">
-            <select
-              id="deck-goal"
-              value={goalId}
-              onChange={(event) => {
-                setGoalId(event.target.value);
+            <Button
+              type="button"
+              variant={dueOnly ? 'default' : 'outline'}
+              onClick={() => {
+                setDueOnly((prev) => !prev);
+                setFocusIndex(0);
                 pages.reset();
               }}
             >
-              <option value="">Tất cả mục tiêu</option>
-              {planGoals.map((goal) => (
-                <option key={goal.id} value={goal.id}>
-                  Mục tiêu {goal.sequence_no} ({skillNames[goal.skill]}): {goal.objective}
+              <span>{dueOnly ? 'Hiện tất cả thẻ' : 'Chỉ thẻ đến hạn'}</span>
+            </Button>
+
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              aria-label="Đồng bộ thẻ"
+              title="Đồng bộ thẻ"
+              onClick={reload}
+            >
+              <IconRefresh aria-hidden="true" />
+            </Button>
+          </div>
+        </div>
+
+        <form className="deck-filter-grid" onSubmit={handleSearchSubmit}>
+          <Field id="deck-search" label="Tìm trong sổ từ">
+            <div className="recall-input-row">
+              <Input
+                id="deck-search"
+                type="search"
+                maxLength={120}
+                placeholder="Tìm từ, cụm từ hoặc câu ví dụ…"
+                value={searchInput}
+                onChange={(event) => setSearchInput(event.target.value)}
+              />
+              <Button type="submit" variant="outline" aria-label="Tìm kiếm thẻ">
+                <IconSearch data-icon="inline-start" aria-hidden="true" />
+                <span>Tìm</span>
+              </Button>
+            </div>
+          </Field>
+
+          <Field id="deck-skill" label="Kỹ năng của thẻ">
+            <NativeSelect
+              id="deck-skill"
+              value={skill}
+              onChange={(event) => {
+                setSkill(event.target.value as Skill | '');
+                setFocusIndex(0);
+                pages.reset();
+              }}
+            >
+              <option value="">Tất cả kỹ năng</option>
+              {assessmentSkills.map((value) => (
+                <option key={value} value={value}>
+                  {skillNames[value]}
                 </option>
               ))}
-            </select>
+            </NativeSelect>
           </Field>
-        )}
-      </form>
 
-      {result.state !== 'ready' ? (
-        <LoadState {...(result.state === 'error' && { message: result.message, retry: reload })} />
-      ) : (
-        <>
-          <div className="practice-stats-strip" data-testid="leitner-box-summary">
-            <div className="practice-stat-card">
-              <span className="practice-stat-label">Đến hạn hôm nay</span>
-              <span className="practice-stat-value">{result.data.summary.due_count} thẻ</span>
-            </div>
-            <div className="practice-stat-card">
-              <span className="practice-stat-label">Hộp 1 · Ôn ngay</span>
-              <span className="practice-stat-value">
-                {result.data.summary.box_counts.box_1} thẻ
-              </span>
-            </div>
-            <div className="practice-stat-card">
-              <span className="practice-stat-label">Hộp 2–4 · Đang củng cố</span>
-              <span className="practice-stat-value">
-                {result.data.summary.box_counts.box_2 +
-                  result.data.summary.box_counts.box_3 +
-                  result.data.summary.box_counts.box_4}{' '}
-                thẻ
-              </span>
-            </div>
-            <div className="practice-stat-card">
-              <span className="practice-stat-label">Hộp 5 · Thành thạo</span>
-              <span className="practice-stat-value">
-                {result.data.summary.box_counts.box_5} thẻ · {result.data.summary.mastered_count}/
-                {result.data.summary.box_counts.box_1 +
-                  result.data.summary.box_counts.box_2 +
-                  result.data.summary.box_counts.box_3 +
-                  result.data.summary.box_counts.box_4 +
-                  result.data.summary.box_counts.box_5}{' '}
-                đã thuộc
-              </span>
-            </div>
-          </div>
+          <Field id="deck-source" label="Nguồn thẻ">
+            <NativeSelect
+              id="deck-source"
+              value={sourceType}
+              onChange={(event) => {
+                setSourceType(event.target.value as ReviewCard['source_type'] | '');
+                setFocusIndex(0);
+                pages.reset();
+              }}
+            >
+              <option value="">Tất cả nguồn</option>
+              <option value="learner_saved">Tự lưu</option>
+              <option value="lesson_error">Lỗi buổi học</option>
+              <option value="lesson_takeaway">Cụm từ buổi học</option>
+              <option value="ai_practice_error">Lỗi tự luyện AI</option>
+              <option value="teacher_pushed">Giảng viên gửi</option>
+            </NativeSelect>
+          </Field>
 
-          {lastFeedback && <Notice>{lastFeedback}</Notice>}
-          {reviewAction.error && <Notice error>{reviewAction.error}</Notice>}
+          <Field id="deck-status" label="Trạng thái thẻ">
+            <NativeSelect
+              id="deck-status"
+              value={status}
+              onChange={(event) => {
+                setStatus(event.target.value as ReviewCard['status'] | '');
+                setFocusIndex(0);
+                pages.reset();
+              }}
+            >
+              <option value="">Tất cả trạng thái</option>
+              <option value="active">Đang ôn tập</option>
+              <option value="mastered">Thành thạo</option>
+              <option value="archived">Đã lưu trữ</option>
+            </NativeSelect>
+          </Field>
 
-          {result.data.items.length === 0 ? (
-            <Empty>
-              {pages.cursor
-                ? 'Không còn thẻ ở trang này. Quay lại trang trước để xem các thẻ khác.'
-                : hasFilters
-                  ? 'Không có thẻ khớp với bộ lọc.'
-                  : dueOnly
-                    ? 'Chưa có thẻ đến hạn hôm nay.'
-                    : 'Chưa có thẻ ôn tập. Thẻ được tạo từ lỗi trong buổi học, từ vựng cần nhớ và bài tự luyện.'}
-            </Empty>
-          ) : (
-            <div className="practice-rec-grid">
-              {result.data.items.map((card) => {
-                const isRevealed = Boolean(revealedIds[card.id]);
-                const linkedGoal = card.learning_plan_item_id
-                  ? planGoals.find((g) => g.id === card.learning_plan_item_id)
-                  : undefined;
+          {(planGoals.length > 0 || goalId) && (
+            <Field id="deck-goal" label="Mục tiêu lộ trình">
+              <NativeSelect
+                id="deck-goal"
+                value={goalId}
+                onChange={(event) => {
+                  setGoalId(event.target.value);
+                  setFocusIndex(0);
+                  pages.reset();
+                }}
+              >
+                <option value="">Tất cả mục tiêu</option>
+                {planGoals.map((goal) => (
+                  <option key={goal.id} value={goal.id}>
+                    Mục tiêu {goal.sequence_no} ({skillNames[goal.skill]}): {goal.objective}
+                  </option>
+                ))}
+              </NativeSelect>
+            </Field>
+          )}
+        </form>
+
+        {result.state !== 'ready' || !summary ? (
+          <LoadState
+            {...(result.state === 'error' && { message: result.message, retry: reload })}
+          />
+        ) : (
+          <>
+            <div className="flex flex-col gap-3 border-b border-border/70 pb-3.5 sm:flex-row sm:items-center sm:justify-between">
+              <div
+                className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground tabular-nums"
+                data-testid="fsrs-summary"
+                role="group"
+                aria-label="Tóm tắt bộ thẻ FSRS"
+              >
+                <span>
+                  <strong className="font-semibold text-primary">{summary.due_count}</strong> đến
+                  hạn
+                </span>
+                <span aria-hidden="true">·</span>
+                <span>
+                  <strong className="font-semibold text-foreground">{fsrsLearningCount}</strong>{' '}
+                  đang học
+                </span>
+                <span aria-hidden="true">·</span>
+                <span>
+                  <strong className="font-semibold text-foreground">{fsrsReviewCount}</strong> củng
+                  cố
+                </span>
+                <span aria-hidden="true">·</span>
+                <span>
+                  <strong className="font-semibold text-status-success-fg">
+                    {summary.mastered_count}
+                  </strong>{' '}
+                  thành thạo
+                </span>
+              </div>
+            </div>
+
+            {lastFeedback && <Notice>{lastFeedback}</Notice>}
+            {reviewAction.error && <Notice error>{reviewAction.error}</Notice>}
+
+            {items.length === 0 ? (
+              <Empty>
+                {pages.cursor
+                  ? 'Không còn thẻ ở trang này. Quay lại trang trước để xem các thẻ khác.'
+                  : hasFilters
+                    ? 'Không có thẻ khớp với bộ lọc.'
+                    : dueOnly
+                      ? 'Chưa có thẻ đến hạn hôm nay.'
+                      : 'Chưa có thẻ ôn tập. Thẻ được tạo từ lỗi trong buổi học, từ vựng cần nhớ và bài tự luyện.'}
+              </Empty>
+            ) : viewMode === 'focus' && activeCard ? (
+              (() => {
+                const normalized = normalizeReviewCard(activeCard);
+                const skillTheme = LEARNER_SKILL_META[activeCard.skill];
+                const isRevealed = Boolean(revealedIds[activeCard.id]);
+                const mcqChoices = studyMode === 'mcq' ? buildMcqChoices(activeCard, items) : null;
+                const chosenMcqId = selectedMcq[activeCard.id];
+                const chosenMcqObj = mcqChoices?.find((c) => c.id === chosenMcqId);
+                const clozePrompt = studyMode === 'cloze' ? buildClozePrompt(activeCard) : null;
+                const clozeValue = clozeInputs[activeCard.id] ?? '';
+                const isClozeSubmitted = Boolean(clozeChecked[activeCard.id]);
+                const isClozeCorrect =
+                  isClozeSubmitted && clozePrompt
+                    ? checkClozeAnswer(clozeValue, clozePrompt.answer)
+                    : false;
+
+                const recommendedRating: FsrsRating | undefined =
+                  studyMode === 'mcq' && chosenMcqObj
+                    ? chosenMcqObj.isCorrect
+                      ? 'good'
+                      : 'again'
+                    : studyMode === 'cloze' && isClozeSubmitted
+                      ? isClozeCorrect
+                        ? 'good'
+                        : 'again'
+                      : undefined;
 
                 return (
-                  <article
-                    key={card.id}
-                    className="practice-rec-card"
-                    data-testid="leitner-review-card"
-                  >
-                    <div className="practice-writing-layout">
-                      <div className="practice-rec-badges">
-                        <span className="pill">{skillNames[card.skill]}</span>
-                        <span className="pill">{CATEGORY_LABELS[card.category]}</span>
-                        <span className="pill">{SOURCE_LABELS[card.source_type]}</span>
-                        {linkedGoal && (
-                          <span className="pill">Mục tiêu {linkedGoal.sequence_no}</span>
-                        )}
-                        <span
-                          className={
-                            'pill ' +
-                            (card.status === 'mastered' ? 'positive' : card.is_due ? 'pending' : '')
+                  <div className="flex flex-col gap-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <ToggleGroup
+                        type="single"
+                        value={studyMode}
+                        onValueChange={(next) => {
+                          if (next === 'flashcard' || next === 'mcq' || next === 'cloze') {
+                            setStudyMode(next);
                           }
-                        >
-                          Hộp {card.leitner_box}/5 ·{' '}
-                          {card.status === 'mastered'
-                            ? 'Thành thạo'
-                            : card.status === 'archived'
-                              ? 'Đã lưu trữ'
-                              : card.is_due
-                                ? 'Đến hạn'
-                                : `Hẹn ${fullDay(card.due_at)}`}
+                        }}
+                        aria-label="Chế độ ôn tập thẻ"
+                      >
+                        <ToggleGroupItem value="flashcard" className="px-3 text-xs">
+                          Lật thẻ
+                        </ToggleGroupItem>
+                        <ToggleGroupItem value="mcq" className="px-3 text-xs">
+                          Trắc nghiệm
+                        </ToggleGroupItem>
+                        <ToggleGroupItem value="cloze" className="px-3 text-xs">
+                          Điền khuyết
+                        </ToggleGroupItem>
+                      </ToggleGroup>
+
+                      <div className="flex items-center gap-2.5">
+                        <span className="text-xs font-semibold text-muted-foreground tabular-nums">
+                          Thẻ {safeIndex + 1}/{items.length}
                         </span>
+                        <Progress
+                          value={Math.round(((safeIndex + 1) / items.length) * 100)}
+                          className="h-2 w-24 sm:w-28"
+                          aria-label="Tiến độ phiên ôn thẻ"
+                        />
+                        {items.length > 1 && (
+                          <div className="flex items-center gap-1">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="icon"
+                              aria-label="Thẻ trước"
+                              disabled={safeIndex <= 0}
+                              onClick={() => setFocusIndex((i) => Math.max(0, i - 1))}
+                            >
+                              <IconChevronLeft aria-hidden="true" />
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="icon"
+                              aria-label="Thẻ sau"
+                              disabled={safeIndex >= items.length - 1}
+                              onClick={() =>
+                                setFocusIndex((i) => Math.min(items.length - 1, i + 1))
+                              }
+                            >
+                              <IconChevronRight aria-hidden="true" />
+                            </Button>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    <article
+                      className="flex flex-col gap-4 rounded-2xl border border-border/80 bg-card p-5 shadow-2xs sm:p-6"
+                      data-testid="fsrs-focus-card"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Badge
+                            variant="outline"
+                            className={skillTheme.chipClass}
+                            icon={renderSkillIcon(activeCard.skill, 13)}
+                          >
+                            <span>{skillNames[activeCard.skill]}</span>
+                          </Badge>
+                          <Badge variant="outline">{CATEGORY_LABELS[activeCard.category]}</Badge>
+                          <Badge variant="secondary">{SOURCE_LABELS[activeCard.source_type]}</Badge>
+                          <CardStatusBadge card={activeCard} />
+                        </div>
+
+                        {ttsSupported && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            onClick={() => speakEnglishSample(normalized.ttsText)}
+                          >
+                            <IconVolume data-icon="inline-start" aria-hidden="true" />
+                            <span>Nghe mẫu</span>
+                          </Button>
+                        )}
                       </div>
 
-                      <div>
-                        <strong style={{ display: 'block', marginBottom: 4 }}>
-                          Mặt trước (Câu hỏi / Lỗi cần sửa):
-                        </strong>
-                        <p style={{ margin: 0 }}>{card.prompt_front}</p>
-                      </div>
-
-                      {isRevealed && (
-                        <div
-                          className="practice-question-explanation"
-                          data-testid="leitner-card-back"
-                        >
-                          <strong style={{ display: 'block', marginBottom: 4 }}>
-                            Đáp án &amp; giải thích:
-                          </strong>
-                          <p style={{ margin: 0 }}>{card.answer_back}</p>
-                          {card.example_sentence && (
-                            <p className="muted" style={{ margin: '6px 0 0' }}>
-                              Ví dụ chuẩn: “{card.example_sentence}”
+                      {studyMode === 'flashcard' && (
+                        <div className="flex flex-col gap-4">
+                          <div className="flex flex-col gap-1.5">
+                            <span className="text-xs font-medium text-muted-foreground">
+                              Mặt trước (Gợi nhớ chủ động)
+                            </span>
+                            <p className="text-base font-semibold leading-relaxed text-foreground">
+                              {normalized.promptFront}
                             </p>
+                          </div>
+
+                          {!isRevealed ? (
+                            <div className="flex flex-wrap items-center gap-3">
+                              <Button
+                                type="button"
+                                variant="outline"
+                                onClick={() => toggleReveal(activeCard.id)}
+                              >
+                                <IconCards data-icon="inline-start" aria-hidden="true" />
+                                <span>Lật xem đáp án</span>
+                              </Button>
+                              <span className="text-xs text-muted-foreground">
+                                Phím tắt: Space để lật · 1–4 để đánh giá
+                              </span>
+                            </div>
+                          ) : (
+                            <div
+                              className="flex flex-col gap-2 rounded-2xl border border-border/80 bg-muted/35 p-4"
+                              data-testid="fsrs-card-back"
+                            >
+                              <span className="text-xs font-medium text-muted-foreground">
+                                Đáp án chuẩn
+                              </span>
+                              <p className="text-base font-semibold text-primary">
+                                {normalized.targetAnswer}
+                              </p>
+                              {normalized.explanation !== normalized.targetAnswer && (
+                                <p className="text-sm text-foreground">{normalized.explanation}</p>
+                              )}
+                              {activeCard.example_sentence &&
+                                activeCard.example_sentence !== normalized.targetAnswer && (
+                                  <p className="text-xs text-muted-foreground">
+                                    Ví dụ: “{activeCard.example_sentence}”
+                                  </p>
+                                )}
+                            </div>
                           )}
                         </div>
                       )}
-                    </div>
 
-                    <PracticeActiveRecall
-                      card={card}
-                      isRevealed={isRevealed}
-                      busy={reviewAction.busy}
-                      onToggleReveal={() => toggleReveal(card.id)}
-                      onReveal={() => revealCard(card.id)}
-                      onRate={(rating, recallMode) => submitReview(card, rating, recallMode)}
-                    />
+                      {studyMode === 'mcq' && (
+                        <div className="flex flex-col gap-4">
+                          <div className="flex flex-col gap-1.5">
+                            <span className="text-xs font-medium text-muted-foreground">
+                              Chọn đáp án đúng nhất
+                            </span>
+                            <p className="text-base font-semibold leading-relaxed text-foreground">
+                              {normalized.isTakeaway
+                                ? normalized.explanation
+                                : normalized.promptFront}
+                            </p>
+                          </div>
 
-                    {canMutate && (
-                      <div className="deck-card-manage-row">
-                        {card.source_type === 'learner_saved' && (
-                          <button
-                            type="button"
-                            className="button secondary"
-                            disabled={reviewAction.busy}
-                            onClick={() => setEditorState({ open: true, card })}
+                          {!mcqChoices ? (
+                            <div className="flex flex-col items-start gap-3 rounded-2xl border border-dashed border-border bg-muted/25 p-4">
+                              <p className="text-xs text-muted-foreground">
+                                Cần ít nhất 4 thẻ có đáp án khác nhau trong danh sách để tạo trắc
+                                nghiệm 4 lựa chọn.
+                              </p>
+                              <div className="flex flex-wrap gap-2">
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  onClick={() => setStudyMode('flashcard')}
+                                >
+                                  Chuyển sang Lật thẻ
+                                </Button>
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  onClick={() => setStudyMode('cloze')}
+                                >
+                                  Chuyển sang Điền khuyết
+                                </Button>
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                              {mcqChoices.map((choice, optIdx) => {
+                                const letter = String.fromCharCode(65 + optIdx);
+                                const isPicked = chosenMcqId === choice.id;
+                                const showResult = Boolean(chosenMcqId);
+                                return (
+                                  <button
+                                    key={choice.id}
+                                    type="button"
+                                    disabled={showResult}
+                                    onClick={() =>
+                                      setSelectedMcq((prev) => ({
+                                        ...prev,
+                                        [activeCard.id]: choice.id,
+                                      }))
+                                    }
+                                    className={cn(
+                                      'flex min-h-11 items-center gap-2.5 rounded-xl border px-3.5 py-2.5 text-left text-sm transition-colors focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
+                                      !showResult
+                                        ? 'cursor-pointer border-border bg-card text-foreground hover:bg-muted/45'
+                                        : choice.isCorrect
+                                          ? 'border-status-success-border bg-status-success-bg text-status-success-fg font-semibold'
+                                          : isPicked
+                                            ? 'border-status-danger-border bg-status-danger-bg text-status-danger-fg'
+                                            : 'border-border/60 bg-muted/25 text-muted-foreground',
+                                    )}
+                                  >
+                                    <span className="flex size-6 shrink-0 items-center justify-center rounded-full border border-current/25 text-xs font-bold">
+                                      {letter}
+                                    </span>
+                                    <span className="min-w-0 flex-1">{choice.text}</span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
+
+                          {chosenMcqObj && (
+                            <div
+                              className={cn(
+                                'rounded-2xl border p-3.5 text-sm',
+                                chosenMcqObj.isCorrect
+                                  ? 'border-status-success-border bg-status-success-bg/70 text-status-success-fg'
+                                  : 'border-status-danger-border bg-status-danger-bg/70 text-status-danger-fg',
+                              )}
+                            >
+                              <strong className="font-semibold">
+                                {chosenMcqObj.isCorrect
+                                  ? 'Chính xác! '
+                                  : `Chưa đúng — Đáp án là "${normalized.targetAnswer}". `}
+                              </strong>
+                              {normalized.explanation !== normalized.targetAnswer && (
+                                <span className="text-foreground">{normalized.explanation}</span>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {studyMode === 'cloze' && clozePrompt && (
+                        <div className="flex flex-col gap-4">
+                          <div className="flex flex-col gap-1.5">
+                            <span className="text-xs font-medium text-muted-foreground">
+                              Tự gõ đáp án chuẩn
+                            </span>
+                            <p className="text-base font-semibold leading-relaxed text-foreground">
+                              {clozePrompt.prompt}
+                            </p>
+                            {clozePrompt.hint && (
+                              <span className="text-xs text-muted-foreground">
+                                Gợi ý: {clozePrompt.hint}
+                              </span>
+                            )}
+                          </div>
+
+                          <form
+                            className="flex flex-col gap-2 sm:flex-row sm:items-center"
+                            onSubmit={(event) => {
+                              event.preventDefault();
+                              setClozeChecked((prev) => ({
+                                ...prev,
+                                [activeCard.id]: true,
+                              }));
+                            }}
                           >
-                            <IconEdit size={16} aria-hidden="true" />
-                            <span>Sửa thẻ</span>
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          className="button secondary"
-                          disabled={reviewAction.busy}
-                          onClick={() => handleArchiveToggle(card)}
-                        >
-                          <IconArchive size={16} aria-hidden="true" />
-                          <span>{card.status === 'archived' ? 'Khôi phục' : 'Lưu trữ'}</span>
-                        </button>
-                      </div>
-                    )}
-                  </article>
-                );
-              })}
-            </div>
-          )}
-        </>
-      )}
+                            <Input
+                              aria-label="Nhập đáp án điền khuyết"
+                              value={clozeValue}
+                              disabled={isClozeSubmitted}
+                              onChange={(event) =>
+                                setClozeInputs((prev) => ({
+                                  ...prev,
+                                  [activeCard.id]: event.target.value,
+                                }))
+                              }
+                              placeholder="Gõ cụm từ hoặc câu đúng…"
+                              className="flex-1"
+                            />
+                            <Button
+                              type="submit"
+                              variant="outline"
+                              disabled={isClozeSubmitted || !clozeValue.trim()}
+                            >
+                              <IconCheck data-icon="inline-start" aria-hidden="true" />
+                              <span>Kiểm tra</span>
+                            </Button>
+                          </form>
 
-      <PageControls
-        label="Trang bộ thẻ ôn tập"
-        previous={pages.previous}
-        next={nextCursor ? () => pages.next(nextCursor) : undefined}
-      />
+                          {isClozeSubmitted && (
+                            <div
+                              className={cn(
+                                'rounded-2xl border p-3.5 text-sm',
+                                isClozeCorrect
+                                  ? 'border-status-success-border bg-status-success-bg/70 text-status-success-fg'
+                                  : 'border-status-warning-border bg-status-warning-bg/70 text-status-warning-fg',
+                              )}
+                            >
+                              <strong className="font-semibold">
+                                {isClozeCorrect
+                                  ? 'Chính xác! '
+                                  : `Đáp án gợi ý: "${clozePrompt.answer}". `}
+                              </strong>
+                              {activeCard.example_sentence && (
+                                <span className="text-foreground">
+                                  Ví dụ: “{activeCard.example_sentence}”
+                                </span>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {activeCardReadyToRate && (
+                        <FsrsRatingButtons
+                          card={activeCard}
+                          busy={reviewAction.busy}
+                          recommended={recommendedRating}
+                          onRate={(card, rating) =>
+                            submitReview(card, rating, studyMode === 'cloze' ? 'cloze' : 'flip')
+                          }
+                        />
+                      )}
+                    </article>
+                  </div>
+                );
+              })()
+            ) : (
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                {items.map((card) => {
+                  const isRevealed = Boolean(revealedIds[card.id]);
+                  const skillTheme = LEARNER_SKILL_META[card.skill];
+                  const linkedGoal = card.learning_plan_item_id
+                    ? planGoals.find((g) => g.id === card.learning_plan_item_id)
+                    : undefined;
+                  return (
+                    <article
+                      key={card.id}
+                      className="flex flex-col justify-between gap-4 rounded-2xl border border-border/80 bg-card p-4 shadow-2xs"
+                      data-testid="leitner-review-card"
+                    >
+                      <div className="flex flex-col gap-3">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Badge
+                            variant="outline"
+                            className={skillTheme.chipClass}
+                            icon={renderSkillIcon(card.skill, 13)}
+                          >
+                            <span>{skillNames[card.skill]}</span>
+                          </Badge>
+                          <Badge variant="outline">{CATEGORY_LABELS[card.category]}</Badge>
+                          <Badge variant="secondary">{SOURCE_LABELS[card.source_type]}</Badge>
+                          {linkedGoal && (
+                            <Badge variant="outline">Mục tiêu {linkedGoal.sequence_no}</Badge>
+                          )}
+                          <CardStatusBadge card={card} />
+                        </div>
+
+                        <div className="flex flex-col gap-1">
+                          <span className="text-xs font-medium text-muted-foreground">
+                            Mặt trước
+                          </span>
+                          <p className="text-sm font-semibold text-foreground">
+                            {card.prompt_front}
+                          </p>
+                        </div>
+
+                        {isRevealed && (
+                          <div
+                            className="flex flex-col gap-2 rounded-2xl border border-border/80 bg-muted/35 p-4"
+                            data-testid="leitner-card-back"
+                          >
+                            <span className="text-xs font-medium text-muted-foreground">
+                              Đáp án &amp; giải thích
+                            </span>
+                            <p className="text-sm font-medium text-foreground">
+                              {card.answer_back}
+                            </p>
+                            {card.example_sentence && (
+                              <p className="text-xs text-muted-foreground">
+                                Ví dụ chuẩn: “{card.example_sentence}”
+                              </p>
+                            )}
+                          </div>
+                        )}
+
+                        <PracticeActiveRecall
+                          card={card}
+                          isRevealed={isRevealed}
+                          busy={reviewAction.busy}
+                          onToggleReveal={() => toggleReveal(card.id)}
+                          onReveal={() => revealCard(card.id)}
+                          onRate={(rating, recallMode) => submitReview(card, rating, recallMode)}
+                        />
+                      </div>
+
+                      {canMutate && (
+                        <div className="deck-card-manage-row">
+                          {card.source_type === 'learner_saved' && (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              disabled={reviewAction.busy}
+                              onClick={() => setEditorState({ open: true, card })}
+                            >
+                              <IconEdit data-icon="inline-start" aria-hidden="true" />
+                              <span>Sửa thẻ</span>
+                            </Button>
+                          )}
+                          <Button
+                            type="button"
+                            variant="outline"
+                            disabled={reviewAction.busy}
+                            onClick={() => handleArchiveToggle(card)}
+                          >
+                            <IconArchive data-icon="inline-start" aria-hidden="true" />
+                            <span>{card.status === 'archived' ? 'Khôi phục' : 'Lưu trữ'}</span>
+                          </Button>
+                        </div>
+                      )}
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </>
+        )}
+
+        <PageControls
+          label="Trang bộ thẻ ôn tập"
+          previous={pages.previous}
+          next={nextCursor ? () => pages.next(nextCursor) : undefined}
+        />
+      </CardContent>
 
       {editorState.open && (
         <PracticeCardEditor
@@ -484,6 +1112,6 @@ export function PracticeReviewDeck({
           }}
         />
       )}
-    </section>
+    </Card>
   );
 }

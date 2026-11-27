@@ -16,19 +16,12 @@ import { calendarDate, timeLabel } from './dates';
 import { Empty, Heading, LoadState, PageControls, TextLink } from './ui';
 import { hasAdminPermission, useAdminUser } from '@/admin/admin-permissions';
 import { AdminSelect } from '@/admin/admin-select';
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Label } from '@/components/ui/label';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
+import { Alert, AlertDescription, AlertTitle } from '@/admin/ui/alert';
+import { Badge } from '@/admin/ui/badge';
+import { Button } from '@/admin/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/admin/ui/card';
+import { Label } from '@/admin/ui/label';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/admin/ui/table';
 
 type Jobs = Output<'/api/v1/ai-jobs'>;
 type Job = Output<'/api/v1/ai-jobs/{id}'>;

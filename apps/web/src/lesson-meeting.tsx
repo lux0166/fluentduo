@@ -4,6 +4,8 @@ import type { Lesson } from './api';
 import { errorCode } from './copy';
 import { focusField, serverFields, uncertainWrite } from './setup-forms';
 import { Field, Modal, Notice, lessonStatus } from './ui';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 
 export function MeetingForm({
   lesson,
@@ -96,7 +98,7 @@ export function MeetingForm({
           help="Dán liên kết phòng học bắt đầu bằng https://."
           error={fieldError}
         >
-          <input
+          <Input
             id="meeting-url"
             type="url"
             value={value}
@@ -124,10 +126,10 @@ export function MeetingForm({
                   <span className="lesson-url">{latest.meeting_url ?? 'Chưa có liên kết'}</span>
                 </p>
                 {latest.status === 'scheduled' ? (
-                  <>
-                    <button
+                  <div className="flex flex-wrap gap-2">
+                    <Button
                       type="button"
-                      className="button secondary"
+                      variant="outline"
                       onClick={() => {
                         setVersion(latest.version);
                         setConflict(false);
@@ -136,10 +138,10 @@ export function MeetingForm({
                       }}
                     >
                       Giữ liên kết đang nhập
-                    </button>
-                    <button
+                    </Button>
+                    <Button
                       type="button"
-                      className="button secondary"
+                      variant="outline"
                       onClick={() => {
                         setValue(latest.meeting_url ?? '');
                         setVersion(latest.version);
@@ -150,16 +152,16 @@ export function MeetingForm({
                       }}
                     >
                       Nạp liên kết mới
-                    </button>
-                  </>
+                    </Button>
+                  </div>
                 ) : (
                   <p>Chỉ có thể sửa liên kết khi buổi học đang được đặt.</p>
                 )}
               </>
             ) : (
-              <button
+              <Button
                 type="button"
-                className="button secondary"
+                variant="outline"
                 disabled={action.busy}
                 onClick={() =>
                   void action.run(async () => {
@@ -168,7 +170,7 @@ export function MeetingForm({
                 }
               >
                 Tải thông tin mới
-              </button>
+              </Button>
             )}
           </div>
         )}
@@ -180,32 +182,32 @@ export function MeetingForm({
                 : 'Chưa xác nhận được kết quả lưu. Liên kết đang nhập vẫn được giữ. Hãy kiểm tra lại kết quả.'}
             </p>
             {match ? (
-              <button
+              <Button
                 type="button"
-                className="button secondary"
+                variant="outline"
                 onClick={() => saved(match, 'Đã tìm thấy liên kết này trên hệ thống.')}
               >
                 Xem buổi học đã cập nhật
-              </button>
+              </Button>
             ) : (
-              <button
+              <Button
                 type="button"
-                className="button secondary"
+                variant="outline"
                 disabled={action.busy}
                 onClick={() => void action.run(() => reconcile(pending))}
               >
                 Kiểm tra kết quả
-              </button>
+              </Button>
             )}
           </div>
         )}
-        <div className="form-actions">
-          <button type="button" className="button secondary" disabled={action.busy} onClick={close}>
+        <div className="form-actions flex flex-wrap gap-2">
+          <Button type="button" variant="outline" disabled={action.busy} onClick={close}>
             Hủy
-          </button>
-          <button className="button primary" disabled={action.busy || Boolean(pending) || conflict}>
+          </Button>
+          <Button type="submit" disabled={action.busy || Boolean(pending) || conflict}>
             {action.busy ? 'Đang lưu…' : 'Lưu liên kết'}
-          </button>
+          </Button>
         </div>
       </form>
     </Modal>

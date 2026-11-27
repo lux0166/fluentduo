@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { ApiError } from '../src/api';
 import { planFieldErrors, validatePlan } from '../src/plan-form';
 import type { PlanValues } from '../src/plan-form';
+import { FALLBACK_RUBRICS } from '../src/rubric-catalog';
 
 function values(score = ''): PlanValues {
   return {
@@ -65,4 +66,20 @@ test('server array paths map to stable form keys after reordering', () => {
         'Nhập điểm từ 0 đến 100, tối đa hai chữ số thập phân, hoặc để trống.',
     },
   );
+});
+test('plan target_score validation respects IELTS 0-9 half-band rubric scale', () => {
+  const ielts = FALLBACK_RUBRICS['ielts-academic-v1'];
+  assert.ok(ielts);
+  assert.equal(validatePlan(values('6,5'), ielts).data.items[0]?.target_score, 6.5);
+  assert.deepEqual(validatePlan(values('7.5'), ielts).errors, {});
+  assert.ok(validatePlan(values('7.25'), ielts).errors['item-stable-target_score']);
+  assert.ok(validatePlan(values('9.5'), ielts).errors['item-stable-target_score']);
+  const mapped = planFieldErrors(
+    new ApiError('VALIDATION_FAILED', 422, [
+      { path: ['items', 0, 'target_score'], code: 'TOO_BIG' },
+    ]),
+    values('9.5'),
+    ielts,
+  );
+  assert.match(mapped['item-stable-target_score'] ?? '', /band từ 0 đến 9/);
 });

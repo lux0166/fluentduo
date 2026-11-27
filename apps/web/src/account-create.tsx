@@ -12,7 +12,6 @@ import {
 import { errorCode, roles } from './copy';
 import { focusField, serverFields, uncertainWrite, validEmail, validPassword } from './setup-forms';
 import { Field, Modal, Notice, PasswordInput, useFormFocusVisibility } from './ui';
-import './record-edit.css';
 
 const messages = {
   display_name: 'Nhập họ và tên từ 1 đến 120 ký tự.',

@@ -1,30 +1,45 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useId, useRef } from 'react';
 import { ApiError, collectPages, getSubmission, request, safeHttpsUrl, useLoad } from './api';
 import type { Assignment, Enrollment, Lesson, Output, Plan, Submission } from './api';
 import { AssessmentResult } from './competency-profile';
-import { loadAssessments } from './assessment-data';
+import { latestAssessment, loadAssessments } from './assessment-data';
 import { fullDay, timeRange } from './dates';
 import { PlanContent } from './learning';
 import { LessonNotes } from './lesson-notes';
 import { LessonFeedback } from './lesson-feedback';
+import { resolveRubricMetadata } from './rubric-catalog';
 import { StageProgress } from './stage-progress';
 import { Empty, LoadState } from './ui';
+import { Card, CardContent } from '@/components/ui/card';
 
 async function loadResource(enrollment: Enrollment, type: string, id: string, signal: AbortSignal) {
   if (type === 'learning_plan') {
-    const plans = await collectPages<Plan>(
-      '/enrollments/' + enrollment.id + '/learning-plans',
-      {},
-      signal,
-    );
+    const [plans, assessments] = await Promise.all([
+      collectPages<Plan>(
+        '/enrollments/' + encodeURIComponent(enrollment.id) + '/learning-plans',
+        {},
+        signal,
+      ),
+      loadAssessments(enrollment.id, signal).catch((caught) => {
+        if (signal.aborted) throw caught;
+        return [];
+      }),
+    ]);
     const plan = plans.find((row) => row.id === id);
     if (!plan) throw new ApiError('NOT_FOUND', 404);
-    return { type: 'plan' as const, plan };
+    const latestPublished = latestAssessment(
+      assessments.filter((row) => row.status === 'published'),
+    );
+    const rubric = latestPublished
+      ? resolveRubricMetadata(latestPublished.rubric_version, undefined, latestPublished.rubric)
+      : undefined;
+    return { type: 'plan' as const, plan, rubric };
   }
   if (type === 'assessment') {
-    const assessment = await request<Output<'/api/v1/assessments/{id}'>>('/assessments/' + id, {
-      signal,
-    });
+    const assessment = await request<Output<'/api/v1/assessments/{id}'>>(
+      '/assessments/' + encodeURIComponent(id),
+      { signal },
+    );
     if (assessment.enrollment_id !== enrollment.id) throw new ApiError('NOT_FOUND', 404);
     const rows = await loadAssessments(enrollment.id, signal);
     return {
@@ -36,14 +51,14 @@ async function loadResource(enrollment: Enrollment, type: string, id: string, si
     };
   }
   if (type === 'lesson') {
-    const lesson = await request<Lesson>('/lessons/' + id, { signal });
+    const lesson = await request<Lesson>('/lessons/' + encodeURIComponent(id), { signal });
     if (lesson.enrollment_id !== enrollment.id) throw new ApiError('NOT_FOUND', 404);
     return { type: 'lesson' as const, lesson };
   }
   let assignment: Assignment | undefined;
   let submission: Submission | null = null;
   if (type === 'assignment') {
-    assignment = await request<Assignment>('/assignments/' + id, { signal });
+    assignment = await request<Assignment>('/assignments/' + encodeURIComponent(id), { signal });
     if (assignment.enrollment_id !== enrollment.id) throw new ApiError('NOT_FOUND', 404);
     submission =
       assignment.submission_state === 'not_submitted'
@@ -123,6 +138,7 @@ export function HistoryResource({
   id: string;
   canReadFeedback?: boolean;
 }) {
+  const newTabHintId = useId();
   const returnFocus = useRef(false);
   const { result, reload } = useLoad(enrollment.id + ':' + type + ':' + id, (signal) =>
     loadResource(enrollment, type, id, signal),
@@ -150,9 +166,9 @@ export function HistoryResource({
   const data = result.data;
   if (data.type === 'plan')
     return data.plan.status === 'draft' ? (
-      <PlanContent plan={data.plan} />
+      <PlanContent plan={data.plan} rubric={data.rubric} />
     ) : (
-      <StageProgress plan={data.plan} />
+      <StageProgress plan={data.plan} rubric={data.rubric} />
     );
   if (data.type === 'assessment')
     return <AssessmentResult assessment={data.assessment} replaced={data.replaced} />;
@@ -174,42 +190,50 @@ export function HistoryResource({
       </>
     );
   return (
-    <section className="panel" aria-label="Bài tập và bài nộp">
-      <h2>{data.assignment.title}</h2>
-      <p className="muted">Hạn nộp {fullDay(data.assignment.due_at)}</p>
-      <p className="prose">{data.assignment.instructions}</p>
-      <h3>Bài nộp</h3>
-      {data.submission ? (
-        <>
-          <p className="prose">{data.submission.answer_text}</p>
-          {(() => {
-            const answerLink = safeHttpsUrl(data.submission.answer_url);
-            return (
-              answerLink && (
-                <a
-                  className="text-link"
-                  href={answerLink.href}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  Mở liên kết bài nộp ({answerLink.host})
-                </a>
-              )
-            );
-          })()}
-          {data.submission.reviewed_at ? (
-            <>
-              <h3>Điểm và nhận xét</h3>
-              <p>{data.submission.score}/100</p>
-              <p className="prose">{data.submission.feedback}</p>
-            </>
-          ) : (
-            <p className="muted">Chưa chấm bài.</p>
-          )}
-        </>
-      ) : (
-        <Empty>Học viên chưa nộp bài.</Empty>
-      )}
-    </section>
+    <Card aria-label="Bài tập và bài nộp">
+      <CardContent className="flex flex-col gap-3 p-5">
+        <h2 className="text-base font-semibold text-foreground">{data.assignment.title}</h2>
+        <p className="text-xs text-muted-foreground">Hạn nộp {fullDay(data.assignment.due_at)}</p>
+        <p className="prose">{data.assignment.instructions}</p>
+        <h3 className="text-sm font-semibold text-foreground">Bài nộp</h3>
+        {data.submission ? (
+          <>
+            <p className="prose">{data.submission.answer_text}</p>
+            {(() => {
+              const answerLink = safeHttpsUrl(data.submission.answer_url);
+              return (
+                answerLink && (
+                  <>
+                    <a
+                      className="text-link"
+                      href={answerLink.href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-describedby={newTabHintId}
+                    >
+                      Mở liên kết bài nộp ({answerLink.host})
+                    </a>
+                    <span id={newTabHintId} className="sr-only">
+                      Mở trong tab mới
+                    </span>
+                  </>
+                )
+              );
+            })()}
+            {data.submission.reviewed_at ? (
+              <>
+                <h3 className="text-sm font-semibold text-foreground">Điểm và nhận xét</h3>
+                <p className="font-medium tabular-nums">{data.submission.score}/100</p>
+                <p className="prose">{data.submission.feedback}</p>
+              </>
+            ) : (
+              <p className="text-xs text-muted-foreground">Chưa chấm bài.</p>
+            )}
+          </>
+        ) : (
+          <Empty>Học viên chưa nộp bài.</Empty>
+        )}
+      </CardContent>
+    </Card>
   );
 }

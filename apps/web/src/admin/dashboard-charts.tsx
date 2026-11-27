@@ -1,16 +1,16 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from 'recharts';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/admin/ui/card';
 import {
   ChartContainer,
   ChartTooltip,
   ChartTooltipContent,
   type ChartConfig,
-} from '@/components/ui/chart';
-import { Badge } from '@/components/ui/badge';
-import { Progress } from '@/components/ui/progress';
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+} from '@/admin/ui/chart';
+import { Badge } from '@/admin/ui/badge';
+import { Progress } from '@/admin/ui/progress';
+import { ToggleGroup, ToggleGroupItem } from '@/admin/ui/toggle-group';
 import {
   aggregateDashboardSeries,
   formatVnd,
@@ -59,7 +59,7 @@ export function DashboardCharts({ data }: { data: DashboardData }) {
     <section aria-label="Biểu đồ và vận hành" className="grid gap-4 lg:grid-cols-3">
       <Card className="lg:col-span-2 gap-4 py-4">
         <CardHeader className="flex flex-col gap-3 px-4 pb-0 sm:flex-row sm:items-center sm:justify-between">
-          <div className="space-y-0.5">
+          <div className="flex flex-col gap-0.5">
             <CardTitle className="text-base font-semibold">Dòng tiền trong kỳ</CardTitle>
             <CardDescription className="text-xs">
               So sánh thực thu và hoàn tiền từ {data.from} đến {data.to}

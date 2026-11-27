@@ -1,5 +1,13 @@
-import { useEffect, useEffectEvent, useMemo, useState } from 'react';
-import { IconCheck, IconCopy, IconQrcode, IconRefresh } from '@tabler/icons-react';
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
+import {
+  IconCheck,
+  IconCircleCheck,
+  IconCircleX,
+  IconClock,
+  IconCopy,
+  IconQrcode,
+  IconRefresh,
+} from '@tabler/icons-react';
 import { ApiError, collectPages, request, timeoutSignal, useAction, useLoad } from './api';
 import type { Enrollment, Output } from './api';
 import { errorCode, errorMessage } from './copy';
@@ -7,7 +15,12 @@ import { fullDay, timeLabel } from './dates';
 import { Empty, Field, LoadState, Modal, Notice } from './ui';
 import { bankNameFromBin, billingErrorMessage, formatVnd, generateQrMatrix } from './billing-types';
 import type { PaymentOrder, PaymentOrderStatus } from './billing-types';
-import './billing.css';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
+import { InfoTip } from '@/components/ui/info-tip';
+import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
 
 const ORDER_STATUS_LABELS: Record<PaymentOrderStatus, string> = {
   pending: 'Chờ chuyển khoản',
@@ -18,33 +31,69 @@ const ORDER_STATUS_LABELS: Record<PaymentOrderStatus, string> = {
 const ORDER_POLL_MS = 5_000;
 type OrderQuote = Output<'/api/v1/enrollments/{id}/payment-order-quote'>;
 
+export function OrderStatusBadge({
+  status,
+  live = false,
+}: {
+  status: PaymentOrderStatus;
+  live?: boolean;
+}) {
+  const Icon = status === 'paid' ? IconCircleCheck : status === 'pending' ? IconClock : IconCircleX;
+  return (
+    <Badge
+      aria-live={live ? 'polite' : undefined}
+      aria-atomic={live ? 'true' : undefined}
+      variant={status === 'paid' ? 'success' : status === 'pending' ? 'warning' : 'destructive'}
+      className={
+        'pill ' + (status === 'paid' ? 'positive' : status === 'pending' ? 'pending' : 'danger')
+      }
+    >
+      <Icon size={14} aria-hidden="true" />
+      <span>{ORDER_STATUS_LABELS[status]}</span>
+    </Badge>
+  );
+}
+
 function CopyFieldButton({ value, label }: { value: string; label: string }) {
   const [copied, setCopied] = useState(false);
+  const timerRef = useRef<number | undefined>(undefined);
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current !== undefined) window.clearTimeout(timerRef.current);
+    };
+  }, []);
 
   async function handleCopy() {
     try {
       await navigator.clipboard.writeText(value);
       setCopied(true);
-      window.setTimeout(() => setCopied(false), 1800);
+      if (timerRef.current !== undefined) window.clearTimeout(timerRef.current);
+      timerRef.current = window.setTimeout(() => {
+        setCopied(false);
+        timerRef.current = undefined;
+      }, 1800);
     } catch {
       setCopied(false);
     }
   }
 
   return (
-    <button
+    <Button
       type="button"
-      className="button secondary billing-copy-btn"
-      aria-label={`Sao chép ${label}`}
+      variant="outline"
+      size="sm"
+      className="shrink-0"
+      aria-label={copied ? `Đã sao chép ${label}` : `Sao chép ${label}`}
       onClick={() => void handleCopy()}
     >
       {copied ? (
-        <IconCheck size={16} aria-hidden="true" />
+        <IconCheck data-icon="inline-start" aria-hidden="true" />
       ) : (
-        <IconCopy size={16} aria-hidden="true" />
+        <IconCopy data-icon="inline-start" aria-hidden="true" />
       )}
       <span>{copied ? 'Đã sao chép' : 'Sao chép'}</span>
-    </button>
+    </Button>
   );
 }
 
@@ -69,14 +118,14 @@ export function VietQrSvg({ payload, orderCode }: { payload: string; orderCode: 
 
   return (
     <svg
-      className="qr-svg"
+      className="size-44 rounded-lg border border-border bg-card p-1.5 sm:size-48"
       viewBox={`0 0 ${viewSize} ${viewSize}`}
       role="img"
       aria-label={`Mã VietQR cho lệnh ${orderCode}`}
       shapeRendering="crispEdges"
     >
       <rect x={0} y={0} width={viewSize} height={viewSize} fill="#ffffff" />
-      <path d={pathData} fill="#0d1c4d" />
+      <path d={pathData} fill="#0f172a" />
     </svg>
   );
 }
@@ -84,96 +133,86 @@ export function VietQrSvg({ payload, orderCode }: { payload: string; orderCode: 
 export function VietQrCard({ order, onCancel }: { order: PaymentOrder; onCancel?: () => void }) {
   const pending = order.status === 'pending';
   return (
-    <div className={'qr-card' + (pending ? '' : ' qr-card-summary')} data-testid="vietqr-card">
+    <div
+      className={
+        'rounded-lg border border-border bg-muted/30 p-4 sm:p-5 ' +
+        (pending ? 'grid gap-5 md:grid-cols-[auto_minmax(0,1fr)] md:items-start' : '')
+      }
+      data-testid="vietqr-card"
+    >
       {pending && (
-        <div className="qr-svg-wrap">
+        <div className="flex flex-col items-center gap-2">
           <VietQrSvg payload={order.qr_payload} orderCode={order.order_code} />
+          <span className="text-xs font-medium text-muted-foreground">VietQR Napas247</span>
         </div>
       )}
-      <div className="qr-meta">
-        <div className="panel-heading">
-          <div>
-            <p className="eyebrow">VietQR Napas247</p>
-            <h3>{order.order_code}</h3>
+      <div className="flex flex-col gap-4 min-w-0">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="font-mono text-base font-semibold text-foreground">
+              {order.order_code}
+            </h3>
+            {!pending && <Badge variant="outline">VietQR Napas247</Badge>}
           </div>
-          <span
-            aria-live="polite"
-            aria-atomic="true"
-            className={
-              'pill ' +
-              (order.status === 'paid'
-                ? 'positive'
-                : order.status === 'pending'
-                  ? 'pending'
-                  : 'danger')
-            }
-          >
-            {ORDER_STATUS_LABELS[order.status]}
-          </span>
+          <OrderStatusBadge status={order.status} live />
         </div>
 
-        <dl>
+        <dl className="divide-y divide-border border-t border-border text-sm">
           {pending && (
             <>
-              <div className="qr-field">
-                <div>
-                  <dt>Ngân hàng</dt>
-                  <dd className="qr-value">{bankNameFromBin(order.bank_bin)}</dd>
-                </div>
+              <div className="flex flex-col gap-0.5 py-2.5">
+                <dt className="text-xs text-muted-foreground">Ngân hàng</dt>
+                <dd className="font-medium text-foreground">{bankNameFromBin(order.bank_bin)}</dd>
               </div>
-              <div className="qr-field">
-                <div>
-                  <dt>Số tài khoản</dt>
-                  <dd className="qr-value">{order.account_number}</dd>
-                </div>
-                <CopyFieldButton value={order.account_number} label="số tài khoản" />
+              <div className="flex flex-col gap-1 py-2.5">
+                <dt className="text-xs text-muted-foreground">Số tài khoản</dt>
+                <dd className="flex flex-wrap items-center justify-between gap-2 font-mono font-semibold text-foreground">
+                  <span className="min-w-0 break-all">{order.account_number}</span>
+                  <CopyFieldButton value={order.account_number} label="số tài khoản" />
+                </dd>
               </div>
-              <div className="qr-field">
-                <div>
-                  <dt>Chủ tài khoản</dt>
-                  <dd className="qr-value">{order.account_name}</dd>
-                </div>
+              <div className="flex flex-col gap-0.5 py-2.5">
+                <dt className="text-xs text-muted-foreground">Chủ tài khoản</dt>
+                <dd className="font-medium text-foreground">{order.account_name}</dd>
               </div>
-              <div className="qr-field">
-                <div>
-                  <dt>Nội dung chuyển khoản</dt>
-                  <dd className="qr-value">{order.transfer_content}</dd>
-                </div>
-                <CopyFieldButton value={order.transfer_content} label="nội dung chuyển khoản" />
+              <div className="flex flex-col gap-1 py-2.5">
+                <dt className="text-xs text-muted-foreground">Nội dung chuyển khoản</dt>
+                <dd className="flex flex-wrap items-center justify-between gap-2 font-mono font-semibold text-foreground">
+                  <span className="min-w-0 break-all">{order.transfer_content}</span>
+                  <CopyFieldButton value={order.transfer_content} label="nội dung chuyển khoản" />
+                </dd>
               </div>
             </>
           )}
-          <div className="qr-field">
-            <div>
-              <dt>Số tiền</dt>
-              <dd className="qr-value">{formatVnd(order.amount_vnd)}</dd>
-            </div>
-            {pending && <CopyFieldButton value={String(order.amount_vnd)} label="số tiền" />}
+          <div className="flex flex-col gap-1 py-2.5">
+            <dt className="text-xs text-muted-foreground">Số tiền</dt>
+            <dd className="flex flex-wrap items-center justify-between gap-2 font-semibold tabular-nums text-foreground">
+              <span>{formatVnd(order.amount_vnd)}</span>
+              {pending && <CopyFieldButton value={String(order.amount_vnd)} label="số tiền" />}
+            </dd>
           </div>
-          <div className="qr-field">
-            <div>
-              <dt>
-                {pending || order.status === 'paid' ? 'Số buổi nhận được' : 'Số buổi của lệnh'}
-              </dt>
-              <dd className="qr-value">{order.credit_units} buổi</dd>
-            </div>
+          <div className="flex flex-col gap-0.5 py-2.5">
+            <dt className="text-xs text-muted-foreground">
+              {pending || order.status === 'paid' ? 'Số buổi nhận được' : 'Số buổi của lệnh'}
+            </dt>
+            <dd className="font-medium tabular-nums text-foreground">{order.credit_units} buổi</dd>
           </div>
-          <div className="qr-field">
-            <div>
-              <dt>{order.paid_at ? 'Thời điểm thanh toán' : 'Hạn thanh toán'}</dt>
-              <dd className="qr-value">
-                {fullDay(order.paid_at ?? order.expires_at)} ·{' '}
-                {timeLabel(order.paid_at ?? order.expires_at)}
-              </dd>
-            </div>
+          <div className="flex flex-col gap-0.5 py-2.5 last:pb-0">
+            <dt className="text-xs text-muted-foreground">
+              {order.paid_at ? 'Thời điểm thanh toán' : 'Hạn thanh toán'}
+            </dt>
+            <dd className="font-medium tabular-nums text-foreground">
+              {fullDay(order.paid_at ?? order.expires_at)} ·{' '}
+              {timeLabel(order.paid_at ?? order.expires_at)}
+            </dd>
           </div>
         </dl>
 
         {order.status === 'pending' && onCancel && (
-          <div className="billing-actions">
-            <button type="button" className="button secondary" onClick={onCancel}>
+          <div className="border-t border-border pt-3">
+            <Button type="button" variant="outline" size="sm" onClick={onCancel}>
               Hủy lệnh chuyển khoản
-            </button>
+            </Button>
           </div>
         )}
       </div>
@@ -204,11 +243,8 @@ export function PaymentOrdersPanel({
   const createAction = useAction();
   const cancelAction = useAction();
 
-  const { result, reload } = useLoad(
-    `payment-orders:${enrollment.id}:${revision}`,
-    (signal) =>
-      collectPages<PaymentOrder>('/payment-orders', { enrollment_id: enrollment.id }, signal),
-    { retainOnReload: true },
+  const { result, reload } = useLoad(`payment-orders:${enrollment.id}:${revision}`, (signal) =>
+    collectPages<PaymentOrder>('/payment-orders', { enrollment_id: enrollment.id }, signal),
   );
 
   const quotePath = '/enrollments/' + enrollment.id + '/payment-order-quote';
@@ -324,25 +360,14 @@ export function PaymentOrdersPanel({
     if (!cancelTarget || !canCancelTarget) return;
     void cancelAction.run(
       async () => {
-        const cancelled = await cancelAction.send<PaymentOrder>(
-          `/payment-orders/${cancelTarget.id}/cancellations`,
+        await cancelAction.send(
+          `/payment-orders/${encodeURIComponent(cancelTarget.id)}/cancellations`,
           {
             method: 'POST',
             body: { version: cancelTarget.version, reason: cancelReason.trim() },
           },
           true,
         );
-        const resolvedCancelled: PaymentOrder =
-          cancelled && cancelled.id
-            ? cancelled
-            : {
-                ...cancelTarget,
-                status: 'cancelled',
-                can_cancel: false,
-                version: cancelTarget.version + 1,
-              };
-        setPolledOrders((previous) => ({ ...previous, [resolvedCancelled.id]: resolvedCancelled }));
-        setSelectedId(resolvedCancelled.id);
         setCancelTarget(undefined);
         setCancelReason('');
         setNotice('Đã hủy lệnh thanh toán.');
@@ -357,205 +382,205 @@ export function PaymentOrdersPanel({
   }
 
   return (
-    <section
-      className="panel billing-stack"
-      aria-label={role === 'admin' ? 'Lệnh thanh toán VietQR' : 'Học phí và mã VietQR'}
-    >
-      <div className="panel-heading">
-        <div>
-          <p className="eyebrow">Thanh toán chuyển khoản</p>
-          <h2>{role === 'admin' ? 'Lệnh thanh toán VietQR' : 'Học phí & VietQR'}</h2>
-          <p>
-            {role === 'admin'
-              ? 'Theo dõi lệnh chuyển khoản của hồ sơ học này.'
-              : 'Quét mã VietQR hoặc chuyển khoản đúng nội dung để hệ thống tự động cộng buổi học.'}
-          </p>
-        </div>
-        <button
-          type="button"
-          className="button secondary"
-          onClick={() => {
-            reload();
-            defaults.reload();
-            customQuote.reload();
-            onOrderPaid?.();
-          }}
-        >
-          <IconRefresh size={18} aria-hidden="true" />
-          <span>Làm mới</span>
-        </button>
-      </div>
-
-      {notice && <Notice>{notice}</Notice>}
-      {createAction.error && <Notice error>{createAction.error}</Notice>}
-
-      {defaults.result.state !== 'ready' ? (
-        <LoadState
-          {...(defaults.result.state === 'error' && {
-            message: defaults.result.message,
-            retry: defaults.reload,
-          })}
-        />
-      ) : defaults.result.data.can_choose_credit_units ? (
-        <form className="form-grid" onSubmit={handleCreate}>
-          <Field
-            id={`qr-units-${enrollment.id}`}
-            label={role === 'admin' ? 'Số buổi học viên muốn mua' : 'Số buổi muốn mua'}
-            help={quote?.amount_vnd != null ? 'Tạm tính ' + formatVnd(quote.amount_vnd) : undefined}
+    <Card aria-label={role === 'admin' ? 'Lệnh thanh toán VietQR' : 'Học phí và mã VietQR'}>
+      <CardContent className="flex flex-col gap-5 p-5 sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-1.5">
+            <h2 className="text-base font-semibold tracking-tight text-foreground">
+              {role === 'admin' ? 'Lệnh thanh toán VietQR' : 'Học phí & VietQR'}
+            </h2>
+            <InfoTip label="Thông tin thanh toán VietQR">
+              {role === 'admin'
+                ? 'Theo dõi lệnh chuyển khoản VietQR của hồ sơ học này.'
+                : 'Quét mã VietQR hoặc chuyển khoản đúng nội dung để hệ thống tự động cộng buổi học.'}
+            </InfoTip>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              reload();
+              onOrderPaid?.();
+            }}
           >
-            <input
-              id={`qr-units-${enrollment.id}`}
-              type="number"
-              min={defaults.result.data.min_credit_units}
-              max={defaults.result.data.max_credit_units}
-              step={1}
-              value={units ?? String(defaults.result.data.credit_units)}
-              onChange={(event) => setUnits(event.target.value)}
-              required
-            />
-          </Field>
-          <div className="form-actions">
-            <button
-              type="submit"
-              className="button primary"
-              disabled={createAction.busy || !quote?.available}
-            >
-              <IconQrcode size={18} aria-hidden="true" />
-              <span>{createAction.busy ? 'Đang tạo mã…' : 'Tạo mã VietQR thanh toán'}</span>
-            </button>
-          </div>
-        </form>
-      ) : (
-        <Notice error>
-          {billingErrorMessage(
-            new ApiError(defaults.result.data.blocked_code ?? 'REQUEST_FAILED', 409),
-            errorMessage,
-          )}
-        </Notice>
-      )}
-
-      {customQuantity !== undefined && customQuote.result.state === 'error' && (
-        <LoadState message={customQuote.result.message} retry={customQuote.reload} />
-      )}
-      {initialQuote?.can_choose_credit_units && quote?.blocked_code && (
-        <Notice error>
-          {billingErrorMessage(new ApiError(quote.blocked_code, 422), errorMessage)}
-        </Notice>
-      )}
-
-      {result.state !== 'ready' ? (
-        <LoadState {...(result.state === 'error' && { message: result.message, retry: reload })} />
-      ) : orders.length === 0 ? (
-        <Empty>Chưa có lệnh chuyển khoản VietQR nào cho hồ sơ này.</Empty>
-      ) : (
-        <div className="billing-stack">
-          {activeOrder && (
-            <>
-              {pendingId && (
-                <p className="muted" role="status">
-                  {failedPollId === pendingId
-                    ? 'Chưa thể kiểm tra trạng thái. Hệ thống sẽ thử lại. Bạn cũng có thể bấm Làm mới.'
-                    : 'Trạng thái tự cập nhật trong khi bạn mở trang này.'}
-                </p>
-              )}
-              <VietQrCard
-                order={activeOrder}
-                {...(activeOrder.can_cancel && {
-                  onCancel: () => {
-                    cancelAction.clearError();
-                    setCancelReason('');
-                    setCancelTarget(activeOrder);
-                  },
-                })}
-              />
-            </>
-          )}
-
-          <div>
-            <h3>Lịch sử lệnh VietQR</h3>
-            {orders.map((order) => (
-              <div className="list-row" key={order.id}>
-                <div className="row-copy">
-                  <strong>
-                    {order.order_code} · {formatVnd(order.amount_vnd)} ({order.credit_units} buổi)
-                  </strong>
-                  <span>
-                    Tạo lúc {fullDay(order.created_at)} · Hạn {fullDay(order.expires_at)}{' '}
-                    {timeLabel(order.expires_at)}
-                  </span>
-                </div>
-                <span
-                  className={
-                    'pill ' +
-                    (order.status === 'paid'
-                      ? 'positive'
-                      : order.status === 'pending'
-                        ? 'pending'
-                        : 'danger')
-                  }
-                >
-                  {ORDER_STATUS_LABELS[order.status]}
-                </span>
-                <button
-                  type="button"
-                  className="button secondary"
-                  onClick={() => setSelectedId(order.id)}
-                >
-                  {order.status === 'pending' ? 'Xem mã' : 'Xem chi tiết'}
-                </button>
-              </div>
-            ))}
-          </div>
+            <IconRefresh data-icon="inline-start" aria-hidden="true" />
+            <span>Làm mới</span>
+          </Button>
         </div>
-      )}
 
-      {cancelTarget && (
-        <Modal
-          title={`Hủy lệnh ${cancelTarget.order_code}`}
-          close={() => setCancelTarget(undefined)}
-          busy={cancelAction.busy}
-          initialFocusId="cancel-order-reason"
-        >
-          <p>
-            Lệnh thanh toán {formatVnd(cancelTarget.amount_vnd)} cho {cancelTarget.credit_units}{' '}
-            buổi sẽ bị hủy và không thể tự động đối soát nữa.
-          </p>
-          <form onSubmit={handleCancelSubmit}>
-            <Field id="cancel-order-reason" label="Lý do hủy">
-              <textarea
-                id="cancel-order-reason"
-                value={cancelReason}
-                maxLength={1000}
+        {notice && <Notice>{notice}</Notice>}
+        {createAction.error && <Notice error>{createAction.error}</Notice>}
+
+        {defaults.result.state !== 'ready' ? (
+          <LoadState
+            {...(defaults.result.state === 'error' && {
+              message: defaults.result.message,
+              retry: defaults.reload,
+            })}
+          />
+        ) : defaults.result.data.can_choose_credit_units ? (
+          <form
+            className="grid items-end gap-3 border-t border-border pt-4 sm:grid-cols-[minmax(0,14rem)_auto]"
+            onSubmit={handleCreate}
+          >
+            <Field
+              id={`qr-units-${enrollment.id}`}
+              label={role === 'admin' ? 'Số buổi học viên muốn mua' : 'Số buổi muốn mua'}
+              help={
+                quote?.amount_vnd != null ? 'Tạm tính ' + formatVnd(quote.amount_vnd) : undefined
+              }
+            >
+              <Input
+                id={`qr-units-${enrollment.id}`}
+                type="number"
+                min={defaults.result.data.min_credit_units}
+                max={defaults.result.data.max_credit_units}
+                step={1}
+                value={units ?? String(defaults.result.data.credit_units)}
+                onChange={(event) => setUnits(event.target.value)}
                 required
-                onChange={(event) => setCancelReason(event.target.value)}
               />
             </Field>
-            {!canCancelTarget && result.state === 'ready' && (
-              <Notice error>
-                Lệnh đã thay đổi trạng thái. Kiểm tra chi tiết lệnh trước khi tiếp tục.
-              </Notice>
-            )}
-            {cancelAction.error && <Notice error>{cancelAction.error}</Notice>}
-            <div className="form-actions">
-              <button
-                type="button"
-                className="button secondary"
-                disabled={cancelAction.busy}
-                onClick={() => setCancelTarget(undefined)}
-              >
-                Quay lại
-              </button>
-              <button
-                type="submit"
-                className="button destructive"
-                disabled={cancelAction.busy || !cancelReason.trim() || !canCancelTarget}
-              >
-                {cancelAction.busy ? 'Đang hủy…' : 'Xác nhận hủy lệnh'}
-              </button>
+            <div className="sm:pb-0.5">
+              <Button type="submit" disabled={createAction.busy || !quote?.available}>
+                <IconQrcode data-icon="inline-start" aria-hidden="true" />
+                <span>{createAction.busy ? 'Đang tạo mã…' : 'Tạo mã VietQR thanh toán'}</span>
+              </Button>
             </div>
           </form>
-        </Modal>
-      )}
-    </section>
+        ) : (
+          <Notice error>
+            {billingErrorMessage(
+              new ApiError(defaults.result.data.blocked_code ?? 'REQUEST_FAILED', 409),
+              errorMessage,
+            )}
+          </Notice>
+        )}
+
+        {customQuantity !== undefined && customQuote.result.state === 'error' && (
+          <LoadState message={customQuote.result.message} retry={customQuote.reload} />
+        )}
+        {initialQuote?.can_choose_credit_units && quote?.blocked_code && (
+          <Notice error>
+            {billingErrorMessage(new ApiError(quote.blocked_code, 422), errorMessage)}
+          </Notice>
+        )}
+
+        {result.state !== 'ready' ? (
+          <LoadState
+            {...(result.state === 'error' && { message: result.message, retry: reload })}
+          />
+        ) : orders.length === 0 ? (
+          <Empty>Chưa có lệnh chuyển khoản VietQR nào cho hồ sơ này.</Empty>
+        ) : (
+          <div className="flex flex-col gap-5">
+            {activeOrder && (
+              <div className="flex flex-col gap-2.5">
+                {pendingId && (
+                  <p className="text-xs text-muted-foreground" role="status">
+                    {failedPollId === pendingId
+                      ? 'Chưa thể kiểm tra trạng thái. Hệ thống sẽ thử lại. Bạn cũng có thể bấm Làm mới.'
+                      : 'Trạng thái tự cập nhật trong khi bạn mở trang này.'}
+                  </p>
+                )}
+                <VietQrCard
+                  order={activeOrder}
+                  {...(activeOrder.can_cancel && {
+                    onCancel: () => {
+                      cancelAction.clearError();
+                      setCancelReason('');
+                      setCancelTarget(activeOrder);
+                    },
+                  })}
+                />
+              </div>
+            )}
+
+            <div className="flex flex-col gap-2">
+              <h3 className="text-sm font-semibold text-foreground">Lịch sử lệnh VietQR</h3>
+              <div className="divide-y divide-border border-t border-border">
+                {orders.map((order) => (
+                  <div
+                    className="flex flex-wrap items-center justify-between gap-3 py-3"
+                    key={order.id}
+                  >
+                    <div className="flex flex-col gap-0.5 min-w-0 flex-1">
+                      <strong className="block text-sm font-semibold tabular-nums text-foreground">
+                        {order.order_code} · {formatVnd(order.amount_vnd)} ({order.credit_units}{' '}
+                        buổi)
+                      </strong>
+                      <span className="block text-xs text-muted-foreground">
+                        Tạo lúc {fullDay(order.created_at)} · Hạn {fullDay(order.expires_at)}{' '}
+                        {timeLabel(order.expires_at)}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <OrderStatusBadge status={order.status} />
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setSelectedId(order.id)}
+                      >
+                        {order.status === 'pending' ? 'Xem mã' : 'Xem chi tiết'}
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {cancelTarget && (
+          <Modal
+            title={`Hủy lệnh ${cancelTarget.order_code}`}
+            close={() => setCancelTarget(undefined)}
+            busy={cancelAction.busy}
+            initialFocusId="cancel-order-reason"
+          >
+            <p className="text-sm text-muted-foreground">
+              Lệnh thanh toán {formatVnd(cancelTarget.amount_vnd)} cho {cancelTarget.credit_units}{' '}
+              buổi sẽ bị hủy và không thể tự động đối soát nữa.
+            </p>
+            <form className="flex flex-col gap-4 mt-4" onSubmit={handleCancelSubmit}>
+              <Field id="cancel-order-reason" label="Lý do hủy">
+                <Textarea
+                  id="cancel-order-reason"
+                  value={cancelReason}
+                  maxLength={1000}
+                  required
+                  onChange={(event) => setCancelReason(event.target.value)}
+                />
+              </Field>
+              {!canCancelTarget && result.state === 'ready' && (
+                <Notice error>
+                  Lệnh đã thay đổi trạng thái. Kiểm tra chi tiết lệnh trước khi tiếp tục.
+                </Notice>
+              )}
+              {cancelAction.error && <Notice error>{cancelAction.error}</Notice>}
+              <div className="flex flex-wrap justify-end gap-2 pt-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={cancelAction.busy}
+                  onClick={() => setCancelTarget(undefined)}
+                >
+                  Quay lại
+                </Button>
+                <Button
+                  type="submit"
+                  variant="destructive"
+                  disabled={cancelAction.busy || !cancelReason.trim() || !canCancelTarget}
+                >
+                  {cancelAction.busy ? 'Đang hủy…' : 'Xác nhận hủy lệnh'}
+                </Button>
+              </div>
+            </form>
+          </Modal>
+        )}
+      </CardContent>
+    </Card>
   );
 }

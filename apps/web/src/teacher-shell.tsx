@@ -1,12 +1,4 @@
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
   IconBell,
@@ -28,7 +20,7 @@ import {
 } from '@tabler/icons-react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router';
 import { request, useLoad } from './api';
-import type { Enrollment, Output } from './api';
+import type { Enrollment } from './api';
 import { Aurora } from './aurora';
 import { useMotion } from './motion';
 import {
@@ -45,38 +37,23 @@ import {
   teacherBreadcrumb,
 } from './teacher-schedule-data';
 import { AccountMenu, Modal, navigation } from './ui';
+import {
+  TeacherWorkspaceContext,
+  useTeacherWorkspace,
+  type TeacherRoster,
+  type TeacherRosterItem,
+  type TeacherWorkspaceContextValue,
+} from './teacher-workspace-context';
+
+export {
+  useTeacherWorkspace,
+  type TeacherRoster,
+  type TeacherRosterItem,
+  type TeacherWorkspaceContextValue,
+};
 
 const TEACHER_AURORA_STOPS = ['#1a96f0', '#12c48b', '#5b4fe9'] as const;
-
-export type TeacherRoster = Output<'/api/v1/teacher/roster'>;
-export type TeacherRosterItem = TeacherRoster['items'][number];
-
-export interface TeacherWorkspaceContextValue {
-  inShell: boolean;
-  loading: boolean;
-  failed: boolean;
-  roster: TeacherRoster | null;
-  enrollments: readonly Enrollment[];
-  studentNames: ReadonlyMap<string, string>;
-  reloadEnrollments: () => void;
-}
-
 const emptyNames: ReadonlyMap<string, string> = new Map();
-
-const TeacherWorkspaceContext = createContext<TeacherWorkspaceContextValue>({
-  inShell: false,
-  loading: false,
-  failed: false,
-  roster: null,
-  enrollments: [],
-  studentNames: emptyNames,
-  reloadEnrollments: () => {},
-});
-
-export function useTeacherWorkspace() {
-  return useContext(TeacherWorkspaceContext);
-}
-
 const FOCUSABLE_SELECTOR =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 

@@ -10,6 +10,9 @@ import { request, UPLOAD_TIMEOUT_MS, useAction } from './api';
 import type { Output } from './api';
 import { errorMessage } from './copy';
 import { Empty, Notice } from './ui';
+import { cn } from '@/lib/utils';
+import { Button } from '@/components/ui/button';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 
 type PracticeSession = Output<'/api/v1/ai-practice/sessions/{id}'>;
 type PracticeAttempt = PracticeSession['attempts'][number];
@@ -17,13 +20,35 @@ type AttemptSubmitResponse = Output<'/api/v1/ai-practice/sessions/{id}/attempts'
 type ListeningAudioResponse = Output<'/api/v1/ai-practice/sessions/{id}/audio'>;
 type OptionKey = 'A' | 'B' | 'C' | 'D';
 
+const ALLOWED_AUDIO_MIMES = new Set([
+  'audio/mpeg',
+  'audio/mp3',
+  'audio/wav',
+  'audio/x-wav',
+  'audio/wave',
+  'audio/ogg',
+  'audio/webm',
+  'audio/mp4',
+  'audio/aac',
+  'audio/flac',
+]);
+
+export function sanitizeAudioMimeType(mimeType: string): string {
+  const base = mimeType.split(';')[0]?.trim().toLowerCase() ?? '';
+  if (!ALLOWED_AUDIO_MIMES.has(base)) {
+    throw new Error('Định dạng âm thanh không được hỗ trợ.');
+  }
+  return base;
+}
+
 function base64ToBlobUrl(base64: string, mimeType: string): string {
+  const safeMime = sanitizeAudioMimeType(mimeType);
   const binary = window.atob(base64);
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i += 1) {
     bytes[i] = binary.charCodeAt(i);
   }
-  return URL.createObjectURL(new Blob([bytes], { type: mimeType }));
+  return URL.createObjectURL(new Blob([bytes], { type: safeMime }));
 }
 
 const DIFFICULTY_LABELS: Record<PracticeSession['difficulty_band'], string> = {
@@ -71,7 +96,7 @@ export function PracticeListeningWorkspace({
   );
   const [answers, setAnswers] = useState<Record<string, OptionKey>>({});
   const [localNotice, setLocalNotice] = useState('');
-  const [playbackRate, setPlaybackRate] = useState<0.85 | 1.0>(1.0);
+  const [playbackRate, setPlaybackRate] = useState<0.75 | 0.85 | 1.0 | 1.2>(1.0);
   const [isPlaying, setIsPlaying] = useState(false);
   const [playCount, setPlayCount] = useState(0);
   const [activeSegmentIdx, setActiveSegmentIdx] = useState<number | null>(null);
@@ -224,7 +249,7 @@ export function PracticeListeningWorkspace({
       setServerAudioLoading(true);
       try {
         const res = await request<ListeningAudioResponse>(
-          `/ai-practice/sessions/${session.id}/audio`,
+          `/ai-practice/sessions/${encodeURIComponent(session.id)}/audio`,
           { signal: playback.signal, timeoutMs: UPLOAD_TIMEOUT_MS },
         );
         if (playback.signal.aborted || playbackGenRef.current !== gen) {
@@ -430,7 +455,7 @@ export function PracticeListeningWorkspace({
     void submitAction.run(
       async () => {
         const res = await submitAction.send<AttemptSubmitResponse>(
-          `/ai-practice/sessions/${session.id}/attempts`,
+          `/ai-practice/sessions/${encodeURIComponent(session.id)}/attempts`,
           {
             method: 'POST',
             body: payload,
@@ -461,7 +486,7 @@ export function PracticeListeningWorkspace({
     void completeAction.run(
       async () => {
         const updated = await completeAction.send<PracticeSession>(
-          `/ai-practice/sessions/${session.id}/complete`,
+          `/ai-practice/sessions/${encodeURIComponent(session.id)}/complete`,
           {
             method: 'POST',
             body: {},
@@ -483,9 +508,10 @@ export function PracticeListeningWorkspace({
     <div className="practice-writing-layout" data-testid="practice-listening-workspace">
       <div className="practice-workspace-header">
         <div>
-          <p className="eyebrow">Luyện Nghe · {DIFFICULTY_LABELS[prompt.difficulty_band]}</p>
           <h3>{prompt.scenario_title}</h3>
-          <p className="muted">{prompt.instructions}</p>
+          <p className="muted">
+            Luyện Nghe · {DIFFICULTY_LABELS[prompt.difficulty_band]} · {prompt.instructions}
+          </p>
         </div>
         <div className="practice-badge-row">
           <span className="pill">{session.resolved_rubric.title}</span>
@@ -526,14 +552,13 @@ export function PracticeListeningWorkspace({
 
         <div className="practice-audio-controls">
           {!isPlaying ? (
-            <button
+            <Button
               type="button"
-              className="button primary"
               disabled={serverAudioLoading}
               onClick={startPlayback}
               data-testid="listening-play-btn"
             >
-              <IconPlayerPlay size={18} aria-hidden="true" />
+              <IconPlayerPlay data-icon="inline-start" aria-hidden="true" />
               <span>
                 {serverAudioLoading
                   ? 'Đang tải âm thanh máy chủ…'
@@ -541,36 +566,56 @@ export function PracticeListeningWorkspace({
                     ? 'Nghe lại đoạn hội thoại'
                     : 'Phát bài nghe'}
               </span>
-            </button>
+            </Button>
           ) : (
-            <button
+            <Button
               type="button"
-              className="button secondary"
+              variant="outline"
               onClick={stopPlayback}
               data-testid="listening-stop-btn"
             >
-              <IconPlayerStop size={18} aria-hidden="true" />
+              <IconPlayerStop data-icon="inline-start" aria-hidden="true" />
               <span>Dừng phát</span>
-            </button>
+            </Button>
           )}
 
           <div className="practice-speed-group" role="group" aria-label="Tốc độ phát giọng đọc">
-            <button
+            <Button
               type="button"
-              className={'button secondary' + (playbackRate === 0.85 ? ' active-speed' : '')}
+              variant={playbackRate === 0.75 ? 'secondary' : 'outline'}
+              className={playbackRate === 0.75 ? 'active-speed' : undefined}
+              aria-pressed={playbackRate === 0.75}
+              onClick={() => setPlaybackRate(0.75)}
+            >
+              0.75x
+            </Button>
+            <Button
+              type="button"
+              variant={playbackRate === 0.85 ? 'secondary' : 'outline'}
+              className={playbackRate === 0.85 ? 'active-speed' : undefined}
               aria-pressed={playbackRate === 0.85}
               onClick={() => setPlaybackRate(0.85)}
             >
               0.85x (Chậm rõ)
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
-              className={'button secondary' + (playbackRate === 1.0 ? ' active-speed' : '')}
+              variant={playbackRate === 1.0 ? 'secondary' : 'outline'}
+              className={playbackRate === 1.0 ? 'active-speed' : undefined}
               aria-pressed={playbackRate === 1.0}
               onClick={() => setPlaybackRate(1.0)}
             >
               1.0x (Chuẩn)
-            </button>
+            </Button>
+            <Button
+              type="button"
+              variant={playbackRate === 1.2 ? 'secondary' : 'outline'}
+              className={playbackRate === 1.2 ? 'active-speed' : undefined}
+              aria-pressed={playbackRate === 1.2}
+              onClick={() => setPlaybackRate(1.2)}
+            >
+              1.2x
+            </Button>
           </div>
         </div>
 
@@ -609,41 +654,45 @@ export function PracticeListeningWorkspace({
       </section>
 
       {attempts.length > 0 && (
-        <div className="practice-attempt-tabs" role="tablist" aria-label="Các lượt nộp bài Nghe">
+        <Tabs
+          value={String(viewedAttempt?.attempt_number ?? '')}
+          onValueChange={(value) => setViewedAttemptNum(Number(value))}
+        >
+          <TabsList className="practice-attempt-tabs" aria-label="Các lượt nộp bài Nghe">
+            {attempts.map((att) => (
+              <TabsTrigger
+                key={att.id}
+                value={String(att.attempt_number)}
+                className="practice-attempt-tab"
+              >
+                Lượt {att.attempt_number}
+              </TabsTrigger>
+            ))}
+          </TabsList>
           {attempts.map((att) => (
-            <button
-              key={att.id}
-              type="button"
-              role="tab"
-              aria-selected={viewedAttempt?.attempt_number === att.attempt_number}
-              className={
-                'practice-attempt-tab' +
-                (viewedAttempt?.attempt_number === att.attempt_number ? ' active' : '')
-              }
-              onClick={() => setViewedAttemptNum(att.attempt_number)}
-            >
-              Lượt {att.attempt_number}
-            </button>
+            <TabsContent key={att.id} value={String(att.attempt_number)}>
+              {viewedFeedback && (
+                <section className="ai-score-summary" aria-label="Kết quả lượt làm bài Nghe">
+                  <div className="ai-score-highlight">
+                    <strong>
+                      {viewedFeedback.correct_count}/{viewedFeedback.total_questions} câu đúng
+                    </strong>
+                    <span>
+                      ({viewedFeedback.score_percent}% · {viewedFeedback.rubric_score}{' '}
+                      {viewedFeedback.unit_label})
+                    </span>
+                  </div>
+                  {deltaBadge && (
+                    <span className={`practice-delta-badge ${deltaBadge.tone}`}>
+                      {deltaBadge.text}
+                    </span>
+                  )}
+                  <p style={{ margin: 0, width: '100%' }}>{viewedFeedback.summary}</p>
+                </section>
+              )}
+            </TabsContent>
           ))}
-        </div>
-      )}
-
-      {viewedFeedback && (
-        <section className="ai-score-summary" aria-label="Kết quả lượt làm bài Nghe">
-          <div className="ai-score-highlight">
-            <strong>
-              {viewedFeedback.correct_count}/{viewedFeedback.total_questions} câu đúng
-            </strong>
-            <span>
-              ({viewedFeedback.score_percent}% · {viewedFeedback.rubric_score}{' '}
-              {viewedFeedback.unit_label})
-            </span>
-          </div>
-          {deltaBadge && (
-            <span className={`practice-delta-badge ${deltaBadge.tone}`}>{deltaBadge.text}</span>
-          )}
-          <p style={{ margin: 0, width: '100%' }}>{viewedFeedback.summary}</p>
-        </section>
+        </Tabs>
       )}
 
       {revealedAudioScript && (
@@ -721,7 +770,7 @@ export function PracticeListeningWorkspace({
                   <div className="practice-badge-row" style={{ marginBottom: 4 }}>
                     {resultForQuestion && (
                       <span
-                        className={'pill ' + (resultForQuestion.is_correct ? 'positive' : 'danger')}
+                        className={cn('pill', resultForQuestion.is_correct ? 'positive' : 'danger')}
                       >
                         {resultForQuestion.is_correct ? 'Chính xác' : 'Chưa đúng'} (Bạn chọn:{' '}
                         {resultForQuestion.selected_option})
@@ -740,20 +789,16 @@ export function PracticeListeningWorkspace({
           );
         })}
 
-        <div className="form-actions">
+        <div className="form-actions flex flex-wrap gap-2">
           {canSubmitAttempt ? (
-            <button
-              type="submit"
-              className="button primary"
-              disabled={!allAnswered || submitAction.busy}
-            >
-              <IconHeadphones size={18} aria-hidden="true" />
+            <Button type="submit" disabled={!allAnswered || submitAction.busy}>
+              <IconHeadphones data-icon="inline-start" aria-hidden="true" />
               <span>
                 {submitAction.busy
                   ? 'Đang chấm bài…'
                   : `Nộp bài Nghe (lượt ${attempts.length + 1}/3 · đã chọn ${answeredCount}/${prompt.questions.length})`}
               </span>
-            </button>
+            </Button>
           ) : (
             <span className="muted">
               {session.status === 'completed'
@@ -763,17 +808,17 @@ export function PracticeListeningWorkspace({
           )}
 
           {canComplete && (
-            <button
+            <Button
               type="button"
-              className="button secondary"
+              variant="outline"
               disabled={completeAction.busy}
               onClick={handleComplete}
             >
-              <IconCheck size={18} aria-hidden="true" />
+              <IconCheck data-icon="inline-start" aria-hidden="true" />
               <span>
                 {completeAction.busy ? 'Đang hoàn tất…' : 'Hoàn thành & mở khóa transcript/đáp án'}
               </span>
-            </button>
+            </Button>
           )}
         </div>
       </form>

@@ -20,14 +20,14 @@ import type {
   RefundRequest,
   RefundStatus,
 } from '../../billing-types';
-import { errorMessage } from '../../copy';
+import { errorCode, errorMessage } from '../../copy';
 import { fullDay } from '../../dates';
 import { cn } from '@/lib/utils';
-import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader } from '@/components/ui/card';
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
+import { Alert, AlertDescription } from '@/admin/ui/alert';
+import { Badge } from '@/admin/ui/badge';
+import { Button } from '@/admin/ui/button';
+import { Card, CardContent, CardDescription, CardHeader } from '@/admin/ui/card';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/admin/ui/collapsible';
 import {
   Dialog,
   DialogContent,
@@ -35,17 +35,11 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@/components/ui/dialog';
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from '@/components/ui/empty';
-import { Field, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui/field';
-import { Input } from '@/components/ui/input';
-import { Textarea } from '@/components/ui/textarea';
+} from '@/admin/ui/dialog';
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/admin/ui/empty';
+import { Field, FieldDescription, FieldGroup, FieldLabel } from '@/admin/ui/field';
+import { Input } from '@/admin/ui/input';
+import { Textarea } from '@/admin/ui/textarea';
 import { LoadState } from '../../ui';
 import { hasAdminPermission, useAdminUser } from '../admin-permissions';
 
@@ -89,7 +83,7 @@ export function AdminRefundsCard({
     adminUser === undefined || hasAdminPermission(adminUser, 'billing.manage');
   const canApproveRefunds =
     adminUser === undefined || hasAdminPermission(adminUser, 'billing.refunds.approve');
-  const [quoteUnits, setQuoteUnits] = useState(1);
+  const [quoteUnitsInput, setQuoteUnitsInput] = useState('1');
   const [requestReason, setRequestReason] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
   const [lotsExpanded, setLotsExpanded] = useState<boolean>();
@@ -97,6 +91,7 @@ export function AdminRefundsCard({
   const [actionReason, setActionReason] = useState('');
   const [payoutRef, setPayoutRef] = useState('');
   const [notice, setNotice] = useState('');
+  const [panelError, setPanelError] = useState('');
   const createAction = useAction();
   const modalAction = useAction();
 
@@ -111,38 +106,43 @@ export function AdminRefundsCard({
 
   const maxRefundable =
     baseLoad.result.state === 'ready' ? baseLoad.result.data.defaultQuote.max_refundable_units : 0;
-  const activeQuoteUnits = Math.min(Math.max(1, quoteUnits), Math.max(1, maxRefundable));
+  const trimmedUnits = quoteUnitsInput.trim();
+  const parsedUnits = /^\d+$/.test(trimmedUnits) ? Number.parseInt(trimmedUnits, 10) : null;
+  const validUnits =
+    parsedUnits !== null && parsedUnits >= 1 && parsedUnits <= maxRefundable ? parsedUnits : null;
 
   const quoteLoad = useLoad(
-    createOpen && maxRefundable >= 1
-      ? `refund-quote:${enrollment.id}:${maxRefundable}:${activeQuoteUnits}`
+    createOpen && maxRefundable >= 1 && validUnits !== null
+      ? `refund-quote:${enrollment.id}:${maxRefundable}:${validUnits}`
       : '',
     async (signal) => {
-      if (!createOpen || maxRefundable < 1) return null;
+      if (!createOpen || maxRefundable < 1 || validUnits === null) return null;
       return request<RefundQuote>(
-        `/enrollments/${enrollment.id}/refund-quote?units=${activeQuoteUnits}`,
+        `/enrollments/${enrollment.id}/refund-quote?units=${validUnits}`,
         { signal },
       );
     },
   );
   const readyQuote =
+    validUnits !== null &&
     quoteLoad.result.state === 'ready' &&
     quoteLoad.result.data !== null &&
-    quoteLoad.result.data.requested_units === activeQuoteUnits
+    quoteLoad.result.data.requested_units === validUnits
       ? quoteLoad.result.data
       : null;
   const quoteReady = readyQuote !== null;
 
   function refreshAll() {
     baseLoad.reload();
-    if (createOpen) quoteLoad.reload();
+    if (createOpen && validUnits !== null) quoteLoad.reload();
     onChanged?.();
   }
 
   function handleCreateRefund(event: FormEvent) {
     event.preventDefault();
-    if (!quoteReady) return;
+    if (!quoteReady || validUnits === null) return;
     setNotice('');
+    setPanelError('');
     void createAction.run(
       async () => {
         await createAction.send(
@@ -151,14 +151,14 @@ export function AdminRefundsCard({
             method: 'POST',
             body: {
               enrollment_id: enrollment.id,
-              units: activeQuoteUnits,
+              units: validUnits,
               reason: requestReason.trim(),
             },
           },
           true,
         );
         setRequestReason('');
-        setQuoteUnits(1);
+        setQuoteUnitsInput('1');
         setCreateOpen(false);
         setNotice('Đã tạo yêu cầu hoàn tiền theo thứ tự FIFO.');
         refreshAll();
@@ -172,65 +172,79 @@ export function AdminRefundsCard({
     setActionReason('');
     setPayoutRef('');
     setNotice('');
+    setPanelError('');
     setModal(next);
   }
 
   function handleModalSubmit(event: FormEvent) {
     event.preventDefault();
     if (!modal) return;
+    setPanelError('');
     void modalAction.run(
       async () => {
-        if (modal.kind === 'verify_lot') {
-          await modalAction.send(`/payment-records/${modal.lot.payment_id}/lot-verifications`, {
-            method: 'POST',
-            body: { version: modal.lot.payment_version, reason: actionReason.trim() },
-          });
-          setNotice('Đã xác minh lô dữ liệu cũ và mở lại chức năng hoàn tiền FIFO.');
-        } else if (modal.kind === 'uncertain') {
-          await modalAction.send(`/refund-requests/${modal.refund.id}/uncertain-transfers`, {
-            method: 'POST',
-            body: { version: modal.refund.version, reason: actionReason.trim() },
-          });
-          setNotice('Đã chuyển yêu cầu sang trạng thái cần đối soát chuyển khoản.');
-        } else if (modal.kind === 'settle') {
-          await modalAction.send(
-            `/refund-requests/${modal.refund.id}/settlements`,
-            {
+        try {
+          if (modal.kind === 'verify_lot') {
+            await modalAction.send(`/payment-records/${modal.lot.payment_id}/lot-verifications`, {
               method: 'POST',
-              body: {
-                version: modal.refund.version,
-                payout_reference: payoutRef.trim(),
-                reason: actionReason.trim(),
-              },
-            },
-            true,
-          );
-          setNotice('Đã xác nhận chi trả hoàn tiền thành công.');
-        } else {
-          const suffix =
-            modal.kind === 'cancel'
-              ? 'cancellations'
-              : modal.kind === 'approve'
-                ? 'approvals'
-                : 'rejections';
-          await modalAction.send(
-            `/refund-requests/${modal.refund.id}/${suffix}`,
-            {
+              body: { version: modal.lot.payment_version, reason: actionReason.trim() },
+            });
+            setNotice('Đã xác minh lô dữ liệu cũ và mở lại chức năng hoàn tiền FIFO.');
+          } else if (modal.kind === 'uncertain') {
+            await modalAction.send(`/refund-requests/${modal.refund.id}/uncertain-transfers`, {
               method: 'POST',
               body: { version: modal.refund.version, reason: actionReason.trim() },
-            },
-            true,
-          );
-          setNotice(
-            modal.kind === 'approve'
-              ? 'Đã duyệt yêu cầu hoàn tiền.'
-              : modal.kind === 'reject'
-                ? 'Đã từ chối yêu cầu và hoàn lại số buổi khả dụng.'
-                : 'Đã hủy yêu cầu và hoàn lại số buổi khả dụng.',
-          );
+            });
+            setNotice('Đã chuyển yêu cầu sang trạng thái cần đối soát chuyển khoản.');
+          } else if (modal.kind === 'settle') {
+            await modalAction.send(
+              `/refund-requests/${modal.refund.id}/settlements`,
+              {
+                method: 'POST',
+                body: {
+                  version: modal.refund.version,
+                  payout_reference: payoutRef.trim(),
+                  reason: actionReason.trim(),
+                },
+              },
+              true,
+            );
+            setNotice('Đã xác nhận chi trả hoàn tiền thành công.');
+          } else {
+            const suffix =
+              modal.kind === 'cancel'
+                ? 'cancellations'
+                : modal.kind === 'approve'
+                  ? 'approvals'
+                  : 'rejections';
+            await modalAction.send(
+              `/refund-requests/${modal.refund.id}/${suffix}`,
+              {
+                method: 'POST',
+                body: { version: modal.refund.version, reason: actionReason.trim() },
+              },
+              true,
+            );
+            setNotice(
+              modal.kind === 'approve'
+                ? 'Đã duyệt yêu cầu hoàn tiền.'
+                : modal.kind === 'reject'
+                  ? 'Đã từ chối yêu cầu và hoàn lại số buổi khả dụng.'
+                  : 'Đã hủy yêu cầu và hoàn lại số buổi khả dụng.',
+            );
+          }
+          setModal(undefined);
+          refreshAll();
+        } catch (caught) {
+          if (errorCode(caught) === 'VERSION_CONFLICT') {
+            setModal(undefined);
+            setPanelError(
+              'Dữ liệu đã thay đổi ở nơi khác. Hệ thống đã tải phiên bản mới nhất, vui lòng kiểm tra lại.',
+            );
+            refreshAll();
+            return;
+          }
+          throw caught;
         }
-        setModal(undefined);
-        refreshAll();
       },
       (caught) => billingErrorMessage(caught, errorMessage),
     );
@@ -260,6 +274,8 @@ export function AdminRefundsCard({
                 disabled={!readyData || maxRefundable < 1 || readyData.lotsData.legacy_blocked}
                 onClick={() => {
                   createAction.clearError();
+                  setPanelError('');
+                  setQuoteUnitsInput('1');
                   setCreateOpen(true);
                 }}
               >
@@ -281,8 +297,13 @@ export function AdminRefundsCard({
 
         <CardContent className="flex flex-col gap-4 px-4">
           {notice && (
-            <Alert>
+            <Alert role="status">
               <AlertDescription>{notice}</AlertDescription>
+            </Alert>
+          )}
+          {panelError && (
+            <Alert variant="destructive">
+              <AlertDescription>{panelError}</AlertDescription>
             </Alert>
           )}
 
@@ -554,15 +575,15 @@ export function AdminRefundsCard({
                   min={1}
                   max={Math.max(1, maxRefundable)}
                   step={1}
-                  value={activeQuoteUnits}
-                  onChange={(event) => setQuoteUnits(Math.max(1, Number(event.target.value) || 1))}
+                  value={quoteUnitsInput}
+                  onChange={(event) => setQuoteUnitsInput(event.target.value)}
                   required
                 />
                 <FieldDescription>Tối đa có thể hoàn: {maxRefundable} buổi.</FieldDescription>
               </Field>
 
               {quoteLoad.result.state === 'loading' && (
-                <Alert>
+                <Alert role="status">
                   <AlertDescription>Đang tính số tiền hoàn dự kiến…</AlertDescription>
                 </Alert>
               )}
@@ -573,7 +594,7 @@ export function AdminRefundsCard({
                     <AlertDescription>{quoteLoad.result.message}</AlertDescription>
                   </Alert>
                   <Button type="button" variant="outline" size="sm" onClick={quoteLoad.reload}>
-                    Thử tải lại báo giá
+                    Thử lại
                   </Button>
                 </div>
               )}

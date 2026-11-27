@@ -838,10 +838,10 @@ test('student profile displays and updates weekly_study_goal_days and exposes vo
     weekly_study_goal_days: 6,
   });
 
-  await page.locator('details.account > summary').click();
+  await page.locator('button.account-trigger').click();
   await expect(
     page
-      .locator('details.account .account-menu')
+      .locator('[data-slot="popover-content"]')
       .getByRole('link', { name: 'Đổi mật khẩu', exact: true }),
   ).toHaveAttribute('href', '/doi-mat-khau');
 });
