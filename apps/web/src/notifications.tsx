@@ -128,7 +128,7 @@ export function Notifications({
                             {row.title}
                           </h2>
                           <Badge
-                            variant={unread ? 'warning' : 'secondary'}
+                            variant={unread ? 'info' : 'secondary'}
                             icon={
                               unread ? (
                                 <IconBellRinging size={13} stroke={2} aria-hidden="true" />
@@ -136,7 +136,11 @@ export function Notifications({
                                 <IconCheck size={13} stroke={2} aria-hidden="true" />
                               )
                             }
-                            className={cn('pill', unread && 'notification-unread')}
+                            className={cn(
+                              'pill',
+                              unread &&
+                                'notification-unread bg-[var(--fd-color-sky)] text-[var(--fd-color-ink)] border-border/70',
+                            )}
                           >
                             {unread ? 'Chưa đọc' : 'Đã đọc'}
                           </Badge>

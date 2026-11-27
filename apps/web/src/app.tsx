@@ -120,7 +120,16 @@ function Workspace({
     );
 
   const accountItemClass =
-    'flex min-h-11 items-center gap-2 rounded-lg px-2.5 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring';
+    role === 'teacher'
+      ? 'button secondary'
+      : 'flex min-h-11 items-center gap-2 rounded-lg px-2.5 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring';
+
+  const closeTeacherAccountMenu =
+    role === 'teacher'
+      ? (event: { currentTarget: HTMLElement }) => {
+          event.currentTarget.closest('details')?.removeAttribute('open');
+        }
+      : undefined;
 
   return (
     <ChunkErrorBoundary standalone>
@@ -131,10 +140,12 @@ function Workspace({
           userId={user.id}
           account={
             <>
+              {role === 'teacher' && <p className="account-title">{user.display_name}</p>}
               <Link
                 className={accountItemClass}
                 to="/doi-mat-khau"
                 state={{ returnTo: pathname + search + hash }}
+                onClick={closeTeacherAccountMenu}
               >
                 Đổi mật khẩu
               </Link>
@@ -149,16 +160,24 @@ function Workspace({
                 </>
               )}
               {role !== 'student' && (
-                <Link className={accountItemClass} to={'/' + role + '/thong-tin'}>
+                <Link
+                  className={accountItemClass}
+                  to={'/' + role + '/thong-tin'}
+                  onClick={closeTeacherAccountMenu}
+                >
                   Thông tin cá nhân
                 </Link>
               )}
               {role !== 'student' && (
-                <Link className={accountItemClass} to={'/' + role + '/chat-luong'}>
+                <Link
+                  className={accountItemClass}
+                  to={'/' + role + '/chat-luong'}
+                  onClick={closeTeacherAccountMenu}
+                >
                   Chất lượng giảng dạy
                 </Link>
               )}
-              <Link className={accountItemClass} to="/">
+              <Link className={accountItemClass} to="/" onClick={closeTeacherAccountMenu}>
                 Giới thiệu FluentDuo
               </Link>
               {user.roles.length > 1 &&
@@ -169,8 +188,9 @@ function Workspace({
                       key={value}
                       type="button"
                       data-close-menu="true"
-                      className={cn(accountItemClass, 'w-full text-left')}
-                      onClick={() => {
+                      className={cn(accountItemClass, role !== 'teacher' && 'w-full text-left')}
+                      onClick={(event) => {
+                        closeTeacherAccountMenu?.(event);
                         navigate('/' + value);
                       }}
                     >
@@ -180,7 +200,11 @@ function Workspace({
               {action.error && <Notice error>{action.error}</Notice>}
               <button
                 type="button"
-                className="flex min-h-11 w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm font-medium text-status-danger-fg transition-colors hover:bg-status-danger-bg focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+                className={
+                  role === 'teacher'
+                    ? accountItemClass
+                    : 'flex min-h-11 w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm font-medium text-status-danger-fg transition-colors hover:bg-status-danger-bg focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50'
+                }
                 onClick={() => void action.run(logout)}
                 disabled={action.busy}
               >
@@ -217,7 +241,7 @@ function Workspace({
                 {role !== 'student' && (
                   <Route
                     path={'/' + role + '/chat-luong'}
-                    element={<TeachingQuality key={role} user={user} />}
+                    element={<TeachingQuality key={role} user={user} role={role} />}
                   />
                 )}
                 <Route

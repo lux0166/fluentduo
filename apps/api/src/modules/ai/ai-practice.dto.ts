@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { id, instant, pageInput } from '../../bootstrap/input';
+import { id, instant, pageInput, version } from '../../bootstrap/input';
 import { ONBOARDING_STATUSES } from '../academics/onboarding.policy';
 import { ERROR_CATEGORIES, SKILLS } from '../learning/learning.public';
 import {
@@ -93,6 +93,7 @@ export const REVIEW_CARD_SOURCE_TYPES = [
   'lesson_error',
   'lesson_takeaway',
   'ai_practice_error',
+  'learner_saved',
 ] as const;
 export type ReviewCardSourceType = (typeof REVIEW_CARD_SOURCE_TYPES)[number];
 
@@ -107,6 +108,9 @@ export type FsrsStateView = (typeof FSRS_STATES)[number];
 
 export const REVIEW_CARD_SORTS = ['due_asc', 'recent'] as const;
 export type ReviewCardSort = (typeof REVIEW_CARD_SORTS)[number];
+
+export const REVIEW_CARD_RECALL_MODES = ['flip', 'cloze', 'typed'] as const;
+export type ReviewCardRecallMode = (typeof REVIEW_CARD_RECALL_MODES)[number];
 
 export const practiceRecommendationsQuery = z
   .object({
@@ -693,6 +697,9 @@ export const listReviewCardsQuery = pageInput
     enrollment_id: id,
     status: z.enum(REVIEW_CARD_STATUSES).optional(),
     skill: z.enum(ALL_PRACTICE_SKILLS).optional(),
+    source_type: z.enum(REVIEW_CARD_SOURCE_TYPES).optional(),
+    learning_plan_item_id: id.optional(),
+    q: z.string().trim().min(1).max(120).optional(),
     due_only: z
       .enum(['true', 'false'])
       .transform((value) => value === 'true')
@@ -734,6 +741,7 @@ export const reviewCardOutput = z
     prompt_front: z.string(),
     answer_back: z.string(),
     example_sentence: z.string().nullable(),
+    learning_plan_item_id: id.nullable(),
     leitner_box: z.number().int().min(1).max(5),
     due_at: instant,
     last_reviewed_at: instant.nullable(),
@@ -746,6 +754,7 @@ export const reviewCardOutput = z
     fsrs_difficulty: z.number().min(0).max(10),
     fsrs_retrievability: z.number().min(0).max(1),
     interval_previews: reviewCardIntervalPreviewsOutput,
+    version,
     created_at: instant,
     updated_at: instant,
   })
@@ -794,9 +803,67 @@ export const reviewCardListOutput = z
   .strict();
 export type ReviewCardListView = z.infer<typeof reviewCardListOutput>;
 
+export const createReviewCardInput = z
+  .object({
+    enrollment_id: id,
+    skill: z.enum(PRACTICE_SKILLS),
+    category: z.enum(PRACTICE_ERROR_CATEGORIES),
+    prompt_front: z.string().trim().min(1).max(500),
+    answer_back: z.string().trim().min(1).max(1000),
+    example_sentence: z
+      .string()
+      .trim()
+      .max(500)
+      .transform((value) => (value === '' ? null : value))
+      .nullable()
+      .optional(),
+    learning_plan_item_id: id.nullable().optional(),
+  })
+  .strict();
+export type CreateReviewCardInput = z.infer<typeof createReviewCardInput>;
+
+export const patchReviewCardInput = z
+  .object({
+    prompt_front: z.string().trim().min(1).max(500).optional(),
+    answer_back: z.string().trim().min(1).max(1000).optional(),
+    example_sentence: z
+      .string()
+      .trim()
+      .max(500)
+      .transform((value) => (value === '' ? null : value))
+      .nullable()
+      .optional(),
+    skill: z.enum(PRACTICE_SKILLS).optional(),
+    category: z.enum(PRACTICE_ERROR_CATEGORIES).optional(),
+    learning_plan_item_id: id.nullable().optional(),
+    status: z.enum(['active', 'archived']).optional(),
+    version,
+  })
+  .strict()
+  .refine(
+    (v) =>
+      v.prompt_front !== undefined ||
+      v.answer_back !== undefined ||
+      v.example_sentence !== undefined ||
+      v.skill !== undefined ||
+      v.category !== undefined ||
+      v.learning_plan_item_id !== undefined ||
+      v.status !== undefined,
+  );
+export type PatchReviewCardInput = z.infer<typeof patchReviewCardInput>;
+
+export const reviewCardMutationOutput = z
+  .object({
+    card: reviewCardOutput,
+    summary: reviewCardSummaryOutput,
+  })
+  .strict();
+export type ReviewCardMutationView = z.infer<typeof reviewCardMutationOutput>;
+
 export const reviewCardDecisionInput = z
   .object({
     rating: z.enum(REVIEW_CARD_RATINGS),
+    recall_mode: z.enum(REVIEW_CARD_RECALL_MODES).optional(),
   })
   .strict();
 export type ReviewCardDecisionInput = z.infer<typeof reviewCardDecisionInput>;
@@ -828,3 +895,159 @@ export const listeningAudioSynthesisOutput = z
   })
   .strict();
 export type ListeningAudioSynthesisView = z.infer<typeof listeningAudioSynthesisOutput>;
+
+export const studySummaryQuery = z
+  .object({
+    enrollment_id: id,
+  })
+  .strict();
+export type StudySummaryQuery = z.infer<typeof studySummaryQuery>;
+
+export const ROADMAP_PHASES = [
+  'awaiting_diagnostic',
+  'awaiting_plan',
+  'active_plan',
+  'reassessment_due',
+  'plan_completed',
+  'paused',
+  'closed',
+] as const;
+
+export const DAILY_STEP_KINDS = [
+  'diagnostic_onboarding',
+  'reassessment_checkpoint',
+  'homework_due',
+  'lesson_prep',
+  'review_cards',
+  'ai_practice',
+] as const;
+
+export const studyStreakOutput = z
+  .object({
+    current_streak_days: z.number().int().nonnegative(),
+    longest_streak_days: z.number().int().nonnegative(),
+    studied_today: z.boolean(),
+    last_activity_date: z.string().nullable(),
+  })
+  .strict();
+
+export const weeklyStudyDayOutput = z
+  .object({
+    date: z.string(),
+    is_today: z.boolean(),
+    is_future: z.boolean(),
+    active: z.boolean(),
+    activity_count: z.number().int().nonnegative(),
+  })
+  .strict();
+
+export const weeklyStudyGoalOutput = z
+  .object({
+    week_start_date: z.string(),
+    week_end_date: z.string(),
+    target_days: z.number().int().min(1).max(7),
+    active_days: z.number().int().nonnegative(),
+    remaining_days: z.number().int().nonnegative(),
+    goal_met: z.boolean(),
+    days: z.array(weeklyStudyDayOutput),
+  })
+  .strict();
+
+export const roadmapFocusGoalOutput = z
+  .object({
+    id,
+    sequence_no: z.number().int().positive(),
+    skill: z.enum(ALL_PRACTICE_SKILLS),
+    objective: z.string(),
+    status: z.enum(['not_started', 'in_progress', 'completed']),
+    overdue: z.boolean(),
+    target_date: z.string().nullable(),
+  })
+  .strict();
+
+export const roadmapFocusSummaryOutput = z
+  .object({
+    phase: z.enum(ROADMAP_PHASES),
+    plan_id: id.nullable(),
+    plan_revision: z.number().int().positive().nullable(),
+    plan_goal: z.string().nullable(),
+    completion_percent: z.number().min(0).max(100),
+    completed_goals: z.number().int().nonnegative(),
+    total_goals: z.number().int().nonnegative(),
+    overdue_goals: z.number().int().nonnegative(),
+    focus_goal: roadmapFocusGoalOutput.nullable(),
+    reassessment_due: z.boolean(),
+  })
+  .strict();
+
+export const dailyStudyStepOutput = z
+  .object({
+    step_id: z.string(),
+    kind: z.enum(DAILY_STEP_KINDS),
+    title: z.string(),
+    detail: z.string(),
+    estimated_minutes: z.number().int().nonnegative(),
+    status: z.enum(['pending', 'completed']),
+    action_href: z.string(),
+    blocked_reason: z.string().nullable(),
+  })
+  .strict();
+
+export const dailyStudyPlanOutput = z
+  .object({
+    estimated_total_minutes: z.number().int().nonnegative(),
+    completed_steps: z.number().int().nonnegative(),
+    total_steps: z.number().int().nonnegative(),
+    steps: z.array(dailyStudyStepOutput),
+  })
+  .strict();
+
+export const studySummaryVocabDeckOutput = z
+  .object({
+    due_count: z.number().int().nonnegative(),
+    active_count: z.number().int().nonnegative(),
+    mastered_count: z.number().int().nonnegative(),
+    learner_saved_count: z.number().int().nonnegative(),
+    reviewed_today_count: z.number().int().nonnegative(),
+  })
+  .strict();
+
+export const skillProgressPointOutput = z
+  .object({
+    date: z.string(),
+    score: z.number(),
+    normalized_score: z.number().min(0).max(100),
+    rubric_version: z.string(),
+    unit_label: z.string(),
+  })
+  .strict();
+
+export const practiceSkillProgressItemOutput = z
+  .object({
+    skill: z.enum(PRACTICE_SKILLS),
+    baseline_score: z.number().nullable(),
+    baseline_normalized: z.number().min(0).max(100).nullable(),
+    latest_practice_score: z.number().nullable(),
+    previous_practice_score: z.number().nullable(),
+    delta: z.number().nullable(),
+    scale_max: z.number().positive().nullable(),
+    unit_label: z.string().nullable(),
+    completed_attempts_count: z.number().int().nonnegative(),
+    points: z.array(skillProgressPointOutput),
+  })
+  .strict();
+
+export const studySummaryOutput = z
+  .object({
+    enrollment_id: id,
+    as_of_date: z.string(),
+    timezone: z.literal('Asia/Ho_Chi_Minh'),
+    streak: studyStreakOutput,
+    weekly_goal: weeklyStudyGoalOutput,
+    roadmap: roadmapFocusSummaryOutput,
+    daily_plan: dailyStudyPlanOutput,
+    vocab_deck: studySummaryVocabDeckOutput,
+    skill_progress: z.array(practiceSkillProgressItemOutput),
+  })
+  .strict();
+export type StudySummaryView = z.infer<typeof studySummaryOutput>;

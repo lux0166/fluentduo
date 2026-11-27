@@ -46,7 +46,7 @@ type ConversationList = Output<'/api/v1/ai-practice/conversations'>;
 type ConversationAudio = Output<'/api/v1/ai-practice/conversations/{id}/turns/{turnId}/audio'>;
 
 interface ActiveCaptureHandle {
-  stop: () => void;
+  stop: (submit?: boolean) => void;
 }
 
 export function PracticeConversationWorkspace({
@@ -78,6 +78,8 @@ export function PracticeConversationWorkspace({
   const [playingTurnId, setPlayingTurnId] = useState<string | null>(null);
 
   const captureRef = useRef<ActiveCaptureHandle | null>(null);
+  const acquiringMicRef = useRef(false);
+  const unmountedRef = useRef(false);
   const audioElRef = useRef<HTMLAudioElement | null>(null);
   const lastSpokenTurnRef = useRef<string | null>(null);
   const topicInputId = useId();
@@ -102,8 +104,18 @@ export function PracticeConversationWorkspace({
   }, [initialTopicHint]);
 
   useEffect(() => {
+    captureRef.current?.stop(false);
+    captureRef.current = null;
+    acquiringMicRef.current = false;
+  }, [activeConv?.id]);
+
+  useEffect(() => {
+    unmountedRef.current = false;
     return () => {
-      captureRef.current?.stop();
+      unmountedRef.current = true;
+      acquiringMicRef.current = false;
+      captureRef.current?.stop(false);
+      captureRef.current = null;
       stopBrowserSpeech();
       if (audioElRef.current) {
         audioElRef.current.pause();
@@ -241,10 +253,17 @@ export function PracticeConversationWorkspace({
 
   function handleToggleMicrophone() {
     if (isRecording) {
-      captureRef.current?.stop();
+      captureRef.current?.stop(true);
       return;
     }
-    if (!activeConv || activeConv.status !== 'active' || turnAction.busy) return;
+    if (
+      acquiringMicRef.current ||
+      !activeConv ||
+      activeConv.status !== 'active' ||
+      turnAction.busy
+    ) {
+      return;
+    }
     setCaptureNotice('');
 
     if (
@@ -253,51 +272,79 @@ export function PracticeConversationWorkspace({
       typeof navigator.mediaDevices?.getUserMedia === 'function' &&
       typeof MediaRecorder === 'function'
     ) {
-      let stopped = false;
+      let cancelled = false;
+      let submitOnStop = true;
+      let activeRecorder: MediaRecorder | null = null;
+      acquiringMicRef.current = true;
+      captureRef.current = {
+        stop: (submit = true) => {
+          submitOnStop = submit;
+          if (!submit) cancelled = true;
+          if (activeRecorder && activeRecorder.state !== 'inactive') {
+            activeRecorder.stop();
+          }
+        },
+      };
       void navigator.mediaDevices
         .getUserMedia({ audio: true })
         .then((stream) => {
-          if (stopped) {
+          acquiringMicRef.current = false;
+          if (cancelled || unmountedRef.current) {
             stream.getTracks().forEach((t) => t.stop());
+            captureRef.current = null;
             return;
           }
           const chunks: BlobPart[] = [];
-          const recorder = new MediaRecorder(stream);
-          recorder.ondataavailable = (e) => {
-            if (e.data.size > 0) chunks.push(e.data);
-          };
-          recorder.onstop = () => {
-            stream.getTracks().forEach((t) => t.stop());
-            setIsRecording(false);
-            captureRef.current = null;
-            const rawBlob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' });
-            if (rawBlob.size < 256) return;
-            void convertAudioBlobToWav(rawBlob)
-              .then((wav) => {
-                if (!wav) {
+          try {
+            const recorder = new MediaRecorder(stream);
+            activeRecorder = recorder;
+            recorder.ondataavailable = (e) => {
+              if (e.data.size > 0) chunks.push(e.data);
+            };
+            recorder.onstop = () => {
+              stream.getTracks().forEach((t) => t.stop());
+              captureRef.current = null;
+              if (unmountedRef.current) return;
+              setIsRecording(false);
+              if (!submitOnStop) return;
+              const rawBlob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' });
+              if (rawBlob.size < 256) return;
+              void convertAudioBlobToWav(rawBlob)
+                .then((wav) => {
+                  if (!submitOnStop || unmountedRef.current) return;
+                  if (!wav) {
+                    setCaptureNotice(
+                      'Âm thanh quá ngắn hoặc không rõ, bạn có thể thử lại hoặc gõ chữ.',
+                    );
+                    return;
+                  }
+                  sendAudioBlobTurn(wav);
+                })
+                .catch(() => {
+                  if (!submitOnStop || unmountedRef.current) return;
                   setCaptureNotice(
-                    'Âm thanh quá ngắn hoặc không rõ, bạn có thể thử lại hoặc gõ chữ.',
+                    'Không chuyển đổi được âm thanh micro, bạn có thể thử lại hoặc gõ chữ.',
                   );
-                  return;
-                }
-                sendAudioBlobTurn(wav);
-              })
-              .catch(() => {
-                setCaptureNotice(
-                  'Không chuyển đổi được âm thanh micro, bạn có thể thử lại hoặc gõ chữ.',
-                );
-              });
-          };
-          captureRef.current = {
-            stop: () => {
-              stopped = true;
-              if (recorder.state !== 'inactive') recorder.stop();
-            },
-          };
-          setIsRecording(true);
-          recorder.start();
+                });
+            };
+            recorder.start();
+            setIsRecording(true);
+          } catch {
+            stream.getTracks().forEach((t) => t.stop());
+            captureRef.current = null;
+            if (!unmountedRef.current) {
+              setIsRecording(false);
+              setShowTextComposer(true);
+              setCaptureNotice(
+                'Không khởi tạo được bộ ghi âm micro. Bạn có thể chuyển sang gõ chữ.',
+              );
+            }
+          }
         })
         .catch(() => {
+          acquiringMicRef.current = false;
+          captureRef.current = null;
+          if (unmountedRef.current) return;
           setIsRecording(false);
           setShowTextComposer(true);
           setCaptureNotice(
@@ -330,6 +377,7 @@ export function PracticeConversationWorkspace({
     }
 
     let finalTranscript = '';
+    let submitOnStop = true;
     const rec = new SpeechRecCtor();
     rec.lang = 'en-US';
     rec.continuous = false;
@@ -344,25 +392,40 @@ export function PracticeConversationWorkspace({
       setTypedDraft(finalTranscript);
     };
     rec.onerror = () => {
-      setIsRecording(false);
       captureRef.current = null;
+      if (unmountedRef.current) return;
+      setIsRecording(false);
+      if (!submitOnStop) return;
       setShowTextComposer(true);
       setCaptureNotice('Không thu được giọng nói. Bạn có thể gõ trực tiếp hoặc thử lại.');
     };
     rec.onend = () => {
-      setIsRecording(false);
       captureRef.current = null;
-      if (finalTranscript.trim()) {
+      if (unmountedRef.current) return;
+      setIsRecording(false);
+      if (submitOnStop && finalTranscript.trim()) {
         sendTextTurn(finalTranscript.trim(), 'speech_recognition');
       }
     };
     captureRef.current = {
-      stop: () => {
-        rec.stop();
+      stop: (submit = true) => {
+        submitOnStop = submit;
+        try {
+          rec.stop();
+        } catch {
+          // Ignore SpeechRecognition stop race on teardown
+        }
       },
     };
-    setIsRecording(true);
-    rec.start();
+    try {
+      rec.start();
+      setIsRecording(true);
+    } catch {
+      captureRef.current = null;
+      setIsRecording(false);
+      setShowTextComposer(true);
+      setCaptureNotice('Không khởi động được nhận diện giọng nói. Bạn có thể gõ chữ.');
+    }
   }
 
   function handleFinishConversation() {

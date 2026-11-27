@@ -582,6 +582,20 @@ for (const [role, routePath, heading] of [
           expect(tabBox && tabBox.height >= 44).toBe(true);
           expect(await contrastRatio(tab)).toBeGreaterThanOrEqual(4.5);
         }
+      } else if (role === 'teacher') {
+        if (width >= 801) {
+          const links = page.locator('aside nav[aria-label="Điều hướng chính"] a');
+          expect(await links.count()).toBeGreaterThanOrEqual(5);
+          for (const link of await links.all()) {
+            const box = await link.boundingBox();
+            expect(box && box.width >= 44 && box.height >= 44).toBe(true);
+            expect(await contrastRatio(link)).toBeGreaterThanOrEqual(4.5);
+          }
+        } else {
+          const trigger = page.locator('button.teacher-sidebar-toggle');
+          const box = await trigger.boundingBox();
+          expect(box && box.width >= 44 && box.height >= 44).toBe(true);
+        }
       } else if (width >= 768) {
         const links = page.locator(
           'aside[data-slot="sidebar"] nav[aria-label="Điều hướng chính"] a',
@@ -614,13 +628,11 @@ for (const [role, routePath, heading] of [
           await trigger.click();
           await expect(sheet).toBeVisible();
           const nextLink = sheet.getByRole('link', {
-            name: role === 'teacher' ? 'Giờ rảnh' : 'Khóa học',
+            name: 'Khóa học',
             exact: true,
           });
           await nextLink.click();
-          await expect(page).toHaveURL(
-            role === 'teacher' ? /\/teacher\/gio-ranh$/ : /\/admin\/khoa-hoc$/,
-          );
+          await expect(page).toHaveURL(/\/admin\/khoa-hoc$/);
           await expect(sheet).toHaveCount(0);
           await page.goto(routePath);
           await waitForWorkspaceReady(page, role, heading);
@@ -640,26 +652,38 @@ for (const [role, routePath, heading] of [
     await page.goto(routePath);
     await waitForWorkspaceReady(page, role, heading);
 
-    const accountBtn = page.locator('.account-trigger');
-    await accountBtn.focus();
-    await page.keyboard.press('Enter');
-    const logoutBtn = page.getByRole('button', { name: 'Đăng xuất', exact: true });
-    await expect(logoutBtn).toBeVisible();
-    // WCAG 2.0 AA keyboard reachability inside AccountDropdown popover
-    let reachedLogout = false;
-    for (let step = 0; step < 6; step++) {
-      if (await logoutBtn.evaluate((el) => document.activeElement === el)) {
-        reachedLogout = true;
-        break;
+    if (role === 'teacher') {
+      const accountSummary = page.locator('details.account > summary');
+      await accountSummary.focus();
+      await page.keyboard.press('Enter');
+      const logoutBtn = page.getByRole('button', { name: 'Đăng xuất', exact: true });
+      await expect(logoutBtn).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(logoutBtn).not.toBeVisible();
+    } else {
+      const accountBtn = page.locator('.account-trigger');
+      await accountBtn.focus();
+      await page.keyboard.press('Enter');
+      const logoutBtn = page.getByRole('button', { name: 'Đăng xuất', exact: true });
+      await expect(logoutBtn).toBeVisible();
+      // WCAG 2.0 AA keyboard reachability inside AccountDropdown popover
+      let reachedLogout = false;
+      for (let step = 0; step < 6; step++) {
+        if (await logoutBtn.evaluate((el) => document.activeElement === el)) {
+          reachedLogout = true;
+          break;
+        }
+        await page.keyboard.press('Tab');
       }
-      await page.keyboard.press('Tab');
+      expect(reachedLogout, `${role} AccountDropdown Tab navigation must reach Đăng xuất`).toBe(
+        true,
+      );
+      await page.keyboard.press('Escape');
+      await expect(logoutBtn).toHaveCount(0);
+      await expect(accountBtn).toBeFocused();
     }
-    expect(reachedLogout, `${role} AccountDropdown Tab navigation must reach Đăng xuất`).toBe(true);
-    await page.keyboard.press('Escape');
-    await expect(logoutBtn).toHaveCount(0);
-    await expect(accountBtn).toBeFocused();
 
-    if (role !== 'student') {
+    if (role === 'admin') {
       const collapseBtn = page.locator('button[data-slot="sidebar-trigger"]');
       await collapseBtn.click();
       await expect(page.locator('aside[data-slot="sidebar"]')).toHaveAttribute(

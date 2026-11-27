@@ -1,5 +1,4 @@
 import { lazy, Suspense, useId, useState } from 'react';
-import { IconChevronDown, IconTarget } from '@tabler/icons-react';
 import { request, useLoad } from './api';
 import type { Output } from './api';
 import { skillNames } from './assessment-data';
@@ -9,9 +8,6 @@ import { StructuredNoteDetails } from './lesson-notes';
 import { PlanContent } from './plan-content';
 import { resolveRubricMetadata } from './rubric-catalog';
 import { fullDay, timeLabel, timeRange } from './dates';
-import { Badge } from './components/ui/badge';
-import { Card, CardContent, CardHeader, CardTitle } from './components/ui/card';
-import { InfoTip } from './components/ui/info-tip';
 import { Empty, LoadState } from './ui';
 import './lesson-workbench.css';
 
@@ -42,12 +38,26 @@ const PRACTICE_SESSION_STATUS_LABELS: Record<string, string> = {
   expired: 'Hết hạn',
 };
 
+export type TeachingContextSection = 'goal' | 'plan' | 'assessment' | 'recent_lessons' | 'practice';
+
+const ALL_SECTIONS: readonly TeachingContextSection[] = [
+  'goal',
+  'plan',
+  'assessment',
+  'recent_lessons',
+  'practice',
+];
+
 export function TeachingContext({
   enrollmentId,
   revision,
+  sections = ALL_SECTIONS,
+  title = 'Lộ trình và kết quả học tập',
 }: {
   enrollmentId: string;
   revision: number;
+  sections?: readonly TeachingContextSection[];
+  title?: string;
 }) {
   const titleId = useId();
   const { result, reload } = useLoad(
@@ -64,10 +74,8 @@ export function TeachingContext({
     },
   );
   return (
-    <section className="flex flex-col gap-3" aria-labelledby={titleId}>
-      <h2 id={titleId} className="text-base font-semibold tracking-tight text-foreground">
-        Lộ trình và kết quả học tập
-      </h2>
+    <section className="section-gap teaching-context" aria-labelledby={titleId}>
+      <h2 id={titleId}>{title}</h2>
       {result.state !== 'ready' ? (
         <LoadState {...(result.state === 'error' && { message: result.message, retry: reload })} />
       ) : !result.data ? (
@@ -76,7 +84,7 @@ export function TeachingContext({
           trách.
         </Empty>
       ) : (
-        <ContextContent enrollmentId={enrollmentId} context={result.data} />
+        <ContextContent enrollmentId={enrollmentId} context={result.data} sections={sections} />
       )}
     </section>
   );
@@ -86,20 +94,12 @@ function TeacherKnowledgeGraphSection({ enrollmentId }: { enrollmentId: string }
   const [expanded, setExpanded] = useState(false);
   return (
     <details
-      className="group rounded-xl border border-border bg-card p-4"
+      className="panel teaching-context-details"
       onToggle={(event) => setExpanded(event.currentTarget.open)}
     >
-      <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 text-sm font-semibold text-foreground [&::-webkit-details-marker]:hidden">
-        <span>Bản đồ tri thức học viên</span>
-        <IconChevronDown
-          size={16}
-          stroke={1.75}
-          aria-hidden="true"
-          className="text-muted-foreground transition-transform group-open:rotate-180"
-        />
-      </summary>
+      <summary>Bản đồ tri thức học viên</summary>
       {expanded && (
-        <div className="mt-3 border-t border-border pt-3">
+        <div className="section-gap">
           <TeacherKnowledgeGraphLoader enrollmentId={enrollmentId} />
         </div>
       )}
@@ -140,41 +140,35 @@ function TeacherKnowledgeGraphLoader({ enrollmentId }: { enrollmentId: string })
   );
 }
 
-function ContextContent({ enrollmentId, context }: { enrollmentId: string; context: Context }) {
+function ContextContent({
+  enrollmentId,
+  context,
+  sections,
+}: {
+  enrollmentId: string;
+  context: Context;
+  sections: readonly TeachingContextSection[];
+}) {
   const practice = context.recent_practice_summary;
+  const recentLessons = context.recent_lessons ?? [];
   const activeRubric = context.latest_assessment
     ? resolveRubricMetadata(context.latest_assessment.rubric_version)
     : undefined;
+  const has = (section: TeachingContextSection) => sections.includes(section);
   return (
-    <div className="flex flex-col gap-3">
-      <Card>
-        <CardHeader className="pb-2">
-          <CardTitle className="flex items-center gap-2 text-sm">
-            <IconTarget size={16} stroke={1.75} aria-hidden="true" />
-            Mục tiêu của học viên
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-2 text-sm">
-          <p className="whitespace-pre-wrap text-foreground">
+    <>
+      {has('goal') && (
+        <div className="panel">
+          <h3>Mục tiêu của học viên</h3>
+          <p className="prose">
             {context.target_description || 'Học viên chưa ghi mục tiêu học tập.'}
           </p>
-          <p className="text-xs text-muted-foreground">
-            Giáo viên phụ trách: <strong className="text-foreground">{context.mentor_name}</strong>
-          </p>
-        </CardContent>
-      </Card>
-
-      <details className="group rounded-xl border border-border bg-card p-4">
-        <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 text-sm font-semibold text-foreground [&::-webkit-details-marker]:hidden">
-          <span>Lộ trình đang học</span>
-          <IconChevronDown
-            size={16}
-            stroke={1.75}
-            aria-hidden="true"
-            className="text-muted-foreground transition-transform group-open:rotate-180"
-          />
-        </summary>
-        <div className="mt-3 border-t border-border pt-3">
+          <p className="muted">Giáo viên phụ trách: {context.mentor_name}</p>
+        </div>
+      )}
+      {has('plan') && (
+        <details className="panel teaching-context-details">
+          <summary>Lộ trình đang học</summary>
           {context.current_plan ? (
             <PlanContent
               plan={context.current_plan.plan}
@@ -185,69 +179,43 @@ function ContextContent({ enrollmentId, context }: { enrollmentId: string; conte
           ) : (
             <Empty>Chưa có lộ trình được công bố.</Empty>
           )}
-        </div>
-      </details>
-
-      <TeacherKnowledgeGraphSection enrollmentId={enrollmentId} />
-
-      <details className="group rounded-xl border border-border bg-card p-4">
-        <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 text-sm font-semibold text-foreground [&::-webkit-details-marker]:hidden">
-          <span>Đánh giá năng lực gần nhất</span>
-          <IconChevronDown
-            size={16}
-            stroke={1.75}
-            aria-hidden="true"
-            className="text-muted-foreground transition-transform group-open:rotate-180"
-          />
-        </summary>
-        <div className="mt-3 border-t border-border pt-3">
+        </details>
+      )}
+      {(has('assessment') || has('plan')) && (
+        <TeacherKnowledgeGraphSection enrollmentId={enrollmentId} />
+      )}
+      {has('assessment') && (
+        <details className="panel teaching-context-details">
+          <summary>Đánh giá năng lực gần nhất</summary>
           {context.latest_assessment ? (
-            <AssessmentResult assessment={context.latest_assessment} embedded />
+            <AssessmentResult assessment={context.latest_assessment} />
           ) : (
             <Empty>Chưa có đánh giá năng lực được công bố.</Empty>
           )}
-        </div>
-      </details>
-
-      <details className="group rounded-xl border border-border bg-card p-4">
-        <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 text-sm font-semibold text-foreground [&::-webkit-details-marker]:hidden">
-          <span>Tổng kết các buổi gần đây</span>
-          <IconChevronDown
-            size={16}
-            stroke={1.75}
-            aria-hidden="true"
-            className="text-muted-foreground transition-transform group-open:rotate-180"
-          />
-        </summary>
-        <div className="flex flex-col gap-3 mt-3">
-          {context.recent_lessons.length ? (
-            context.recent_lessons.map((lesson) => (
-              <article
-                className="flex flex-col gap-2 border-t border-border pt-3 first:border-t-0 first:pt-0 text-sm"
-                key={lesson.id}
-              >
-                <div>
-                  <h3 className="text-sm font-semibold text-foreground tabular-nums">
-                    {fullDay(lesson.starts_at)} · {timeRange(lesson.starts_at, lesson.ends_at)}
-                  </h3>
-                  <p className="text-xs text-muted-foreground">Giáo viên: {lesson.teacher_name}</p>
-                </div>
-                <p className="whitespace-pre-wrap text-foreground">{lesson.note.summary}</p>
+        </details>
+      )}
+      {has('recent_lessons') && (
+        <details className="panel teaching-context-details">
+          <summary>Tổng kết các buổi gần đây</summary>
+          {recentLessons.length ? (
+            recentLessons.map((lesson) => (
+              <article className="teaching-context-note" key={lesson.id}>
+                <h3>
+                  {fullDay(lesson.starts_at)} · {timeRange(lesson.starts_at, lesson.ends_at)}
+                </h3>
+                <p className="muted">Giáo viên: {lesson.teacher_name}</p>
+                <p className="prose">{lesson.note.summary}</p>
                 {lesson.note.strengths && (
-                  <div>
-                    <h4 className="text-xs font-semibold text-muted-foreground">Điểm làm tốt</h4>
-                    <p className="whitespace-pre-wrap text-foreground">{lesson.note.strengths}</p>
-                  </div>
+                  <>
+                    <h4>Điểm làm tốt</h4>
+                    <p className="prose">{lesson.note.strengths}</p>
+                  </>
                 )}
                 {lesson.note.improvements && (
-                  <div>
-                    <h4 className="text-xs font-semibold text-muted-foreground">
-                      Phần cần luyện thêm
-                    </h4>
-                    <p className="whitespace-pre-wrap text-foreground">
-                      {lesson.note.improvements}
-                    </p>
-                  </div>
+                  <>
+                    <h4>Phần cần luyện thêm</h4>
+                    <p className="prose">{lesson.note.improvements}</p>
+                  </>
                 )}
                 <StructuredNoteDetails note={lesson.note} />
               </article>
@@ -255,61 +223,40 @@ function ContextContent({ enrollmentId, context }: { enrollmentId: string; conte
           ) : (
             <Empty>Chưa có tổng kết từ buổi học đã hoàn thành.</Empty>
           )}
-        </div>
-      </details>
-
-      <details
-        className="group rounded-xl border border-border bg-card p-4"
-        data-testid="teaching-context-practice-summary"
-      >
-        <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 text-sm font-semibold text-foreground [&::-webkit-details-marker]:hidden">
-          <span className="inline-flex items-center gap-1.5">
-            <span>Tóm tắt tự luyện AI của học viên</span>
-          </span>
-          <IconChevronDown
-            size={16}
-            stroke={1.75}
-            aria-hidden="true"
-            className="text-muted-foreground transition-transform group-open:rotate-180"
-          />
-        </summary>
-        <div className="flex flex-col gap-3 mt-3 text-sm">
-          <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-            <span>Dữ liệu chẩn đoán chỉ đọc</span>
-            <InfoTip label="Giải thích tóm tắt tự luyện AI">
-              Tóm tắt chẩn đoán chỉ đọc từ hoạt động tự luyện giữa giờ — không tự động thay đổi điểm
-              đánh giá hay lộ trình chính thức.
-            </InfoTip>
-          </div>
-          {!practice ||
-          (practice.total_sessions === 0 &&
-            practice.due_review_count === 0 &&
-            practice.mastered_review_count === 0) ? (
+        </details>
+      )}
+      {has('practice') && practice && (
+        <details
+          className="panel teaching-context-details"
+          data-testid="teaching-context-practice-summary"
+        >
+          <summary>Tóm tắt tự luyện AI của học viên</summary>
+          <p className="muted">
+            Tóm tắt chẩn đoán chỉ đọc từ hoạt động tự luyện giữa giờ — không tự động thay đổi điểm
+            đánh giá hay lộ trình chính thức.
+          </p>
+          {practice.total_sessions === 0 &&
+          practice.due_review_count === 0 &&
+          practice.mastered_review_count === 0 ? (
             <Empty>Học viên chưa có phiên tự luyện AI hoặc thẻ ôn tập FSRS nào.</Empty>
           ) : (
-            <div className="flex flex-col gap-3">
-              <div className="flex flex-wrap gap-1.5">
-                <Badge variant="secondary">
-                  Tổng: {practice.total_sessions} ({practice.completed_sessions} hoàn thành)
-                </Badge>
-                <Badge variant="warning">Đến hạn: {practice.due_review_count}</Badge>
-                <Badge variant="success">Thành thạo: {practice.mastered_review_count}</Badge>
-              </div>
+            <div className="section-gap">
+              <p className="prose">
+                Tổng số phiên tự luyện: <strong>{practice.total_sessions}</strong> (đã hoàn thành{' '}
+                <strong>{practice.completed_sessions}</strong> phiên) · Thẻ FSRS đến hạn:{' '}
+                <strong>{practice.due_review_count}</strong> · Thẻ đã thành thạo:{' '}
+                <strong>{practice.mastered_review_count}</strong>.
+              </p>
               {practice.skill_breakdown.length > 0 && (
                 <div>
-                  <h3 className="mb-1.5 text-xs font-semibold text-muted-foreground">
-                    Phân bổ theo kỹ năng
-                  </h3>
-                  <ul className="flex flex-col gap-1 m-0 list-none p-0 text-xs">
+                  <h4>Phân bổ tự luyện theo kỹ năng</h4>
+                  <ul className="lesson-structured-list">
                     {practice.skill_breakdown.map((row) => (
-                      <li key={row.skill} className="flex items-center justify-between gap-2">
-                        <strong className="text-foreground">{skillNames[row.skill]}</strong>
-                        <span className="text-muted-foreground tabular-nums">
-                          {row.session_count} phiên
-                          {row.latest_band_estimate !== null
-                            ? ` · ước tính ${row.latest_band_estimate}`
-                            : ''}
-                        </span>
+                      <li key={row.skill}>
+                        <strong>{skillNames[row.skill]}:</strong> {row.session_count} phiên
+                        {row.latest_band_estimate !== null
+                          ? ` · điểm ước tính gần nhất: ${row.latest_band_estimate}`
+                          : ''}
                       </li>
                     ))}
                   </ul>
@@ -317,31 +264,24 @@ function ContextContent({ enrollmentId, context }: { enrollmentId: string; conte
               )}
               {practice.recurring_error_categories.length > 0 && (
                 <div>
-                  <h3 className="mb-1.5 text-xs font-semibold text-muted-foreground">
-                    Nhóm lỗi đang ôn tập
-                  </h3>
-                  <div className="flex flex-wrap gap-1">
-                    {practice.recurring_error_categories.map((cat) => (
-                      <Badge key={cat} variant="outline">
-                        {PRACTICE_CATEGORY_LABELS[cat] ?? cat}
-                      </Badge>
-                    ))}
-                  </div>
+                  <h4>Nhóm lỗi đang ôn tập</h4>
+                  <p className="prose">
+                    {practice.recurring_error_categories
+                      .map((cat) => PRACTICE_CATEGORY_LABELS[cat] ?? cat)
+                      .join(' · ')}
+                  </p>
                 </div>
               )}
               {practice.recent_sessions.length > 0 && (
                 <div>
-                  <h3 className="mb-1.5 text-xs font-semibold text-muted-foreground">
-                    Các phiên tự luyện gần nhất
-                  </h3>
+                  <h4>Các phiên tự luyện gần nhất</h4>
                   <ul
-                    className="m-0 list-none divide-y divide-border p-0 text-xs"
+                    className="lesson-structured-list"
                     data-testid="teaching-context-recent-sessions"
                   >
                     {practice.recent_sessions.map((item) => (
-                      <li key={item.id} className="py-2 first:pt-0 last:pb-0">
-                        <strong className="text-foreground">{skillNames[item.skill]}</strong> ·{' '}
-                        {item.topic_title} ·{' '}
+                      <li key={item.id}>
+                        <strong>{skillNames[item.skill]}</strong> · {item.topic_title} ·{' '}
                         {PRACTICE_SESSION_STATUS_LABELS[item.status] ?? item.status} (
                         {item.attempts_count}/3 lượt
                         {item.latest_band_estimate !== null
@@ -355,8 +295,8 @@ function ContextContent({ enrollmentId, context }: { enrollmentId: string; conte
               )}
             </div>
           )}
-        </div>
-      </details>
-    </div>
+        </details>
+      )}
+    </>
   );
 }

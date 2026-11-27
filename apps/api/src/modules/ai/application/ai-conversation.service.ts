@@ -1,7 +1,12 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import type { Actor } from '../../../shared/authorization/actor';
 import { requireRole } from '../../../shared/authorization/actor';
+import {
+  MemoryThrottleStore,
+  Throttle,
+  ThrottleStore,
+} from '../../../shared/authorization/throttle-store';
 import { Clock } from '../../../shared/clock/clock';
 import { AppConfig } from '../../../shared/config/app-config';
 import { Database } from '../../../shared/database/database';
@@ -103,8 +108,16 @@ function mapConversationRow(
   };
 }
 
+const TTS_USER_LIMIT_PER_HOUR = 15;
+const TTS_WINDOW_MS = 60 * 60 * 1000;
+const MAX_CACHED_TURN_AUDIO_ENTRIES = 128;
+
 @Injectable()
 export class AiConversationService {
+  private readonly ttsThrottle: Throttle;
+  private readonly turnAudioCache = new Map<string, ConversationAudioView>();
+  private readonly inFlightTurnAudio = new Map<string, Promise<ConversationAudioView>>();
+
   constructor(
     @Inject(Database) private readonly db: Database,
     @Inject(AppConfig) private readonly config: AppConfig,
@@ -115,9 +128,14 @@ export class AiConversationService {
     @Inject(AiPracticeRepository) private readonly practiceRepo: AiPracticeRepository,
     @Inject(AiProviderRegistry) private readonly providers: AiProviderRegistry,
     @Optional()
+    @Inject(ThrottleStore)
+    throttleStore: ThrottleStore = new MemoryThrottleStore(),
+    @Optional()
     @Inject(KnowledgeGraphService)
     private readonly knowledgeGraph?: KnowledgeGraphService,
-  ) {}
+  ) {
+    this.ttsThrottle = new Throttle(throttleStore, TTS_USER_LIMIT_PER_HOUR, TTS_WINDOW_MS);
+  }
 
   private mapProviderError(error: unknown): never {
     if (error instanceof AppError) throw error;
@@ -133,6 +151,22 @@ export class AiConversationService {
     idempotencyKey: unknown,
   ): Promise<{ status: number; body: ConversationView }> {
     requireRole(actor, 'student');
+    const replay = await this.idem.lookupReplay(
+      actor,
+      'POST /ai-practice/conversations',
+      idempotencyKey,
+      input,
+      async (tx) => {
+        requireRole(actor, 'student');
+        const enrollment = await this.practiceRepo.findEnrollment(tx, input.enrollment_id);
+        if (!enrollment || enrollment.student_id !== actor.id) {
+          throw new AppError(404, 'NOT_FOUND');
+        }
+      },
+    );
+    if (replay) {
+      return { status: replay.status, body: replay.body as ConversationView };
+    }
     if (!this.providers.isEnabled()) {
       throw new AppError(503, 'AI_DISABLED');
     }
@@ -383,9 +417,13 @@ export class AiConversationService {
     conversationId: string,
     idempotencyKey: unknown,
   ): Promise<void> {
-    if (typeof idempotencyKey !== 'string' || idempotencyKey.trim().length === 0) {
-      throw new AppError(400, 'IDEMPOTENCY_KEY_REQUIRED');
-    }
+    requireRole(actor, 'student');
+    const existing = await this.idem.hasActiveRecord(
+      actor,
+      `POST /ai-practice/conversations/${conversationId}/turns/audio`,
+      idempotencyKey,
+    );
+    if (existing) return;
     await this.verifyTurnAllowed(actor, conversationId, true);
   }
 
@@ -430,12 +468,15 @@ export class AiConversationService {
       ? scrubSensitiveText(audioPayload.transcriptText).trim()
       : undefined;
 
+    const audioSha256 = createHash('sha256').update(audioPayload.buffer).digest('hex');
+
     return this.processTurn({
       actor,
       conversationId,
       idempotencyKey,
       idempotencyPath: `POST /ai-practice/conversations/${conversationId}/turns/audio`,
       idempotencyPayload: {
+        audioSha256,
         byteLength: audioPayload.buffer.byteLength,
         mimeType: inspected.normalizedMimeType,
         transcriptText: cleanTranscript ?? '',
@@ -460,6 +501,23 @@ export class AiConversationService {
     learnerText?: string | undefined;
     audioInput?: { mimeType: string; dataBase64: string; durationSeconds: number } | undefined;
   }): Promise<{ status: number; body: ConversationView }> {
+    const replay = await this.idem.lookupReplay(
+      params.actor,
+      params.idempotencyPath,
+      params.idempotencyKey,
+      params.idempotencyPayload,
+      async (tx) => {
+        requireRole(params.actor, 'student');
+        const conv = await this.repo.findById(tx, params.conversationId);
+        if (!conv || conv.student_id !== params.actor.id) {
+          throw new AppError(404, 'NOT_FOUND');
+        }
+      },
+    );
+    if (replay) {
+      return { status: replay.status, body: replay.body as ConversationView };
+    }
+
     const preflight = await this.verifyTurnAllowed(
       params.actor,
       params.conversationId,
@@ -511,6 +569,17 @@ export class AiConversationService {
         }
         if (conv.status !== 'active') {
           throw new AppError(409, 'INVALID_STATE');
+        }
+        const enrollment = await this.practiceRepo.findEnrollment(tx, conv.enrollment_id, 'share');
+        if (!enrollment || enrollment.status !== 'active') {
+          throw new AppError(409, 'INVALID_STATE');
+        }
+        const consent = await this.practiceRepo.findAiConsent(tx, conv.enrollment_id, 'share');
+        const allowed = consent
+          ? consent.allowed
+          : this.config.env.AI_CONSENT_DEFAULT === 'allowed';
+        if (!allowed) {
+          throw new AppError(409, 'AI_CONSENT_REQUIRED');
         }
         const turns = (await this.repo.listTurns(tx, [conv.id])).get(conv.id) ?? [];
         const studentTurnsCount = turns.filter((t) => t.speaker === 'student').length;
@@ -585,6 +654,11 @@ export class AiConversationService {
       if (!conv || conv.student_id !== actor.id) {
         throw new AppError(404, 'NOT_FOUND');
       }
+      const consent = await this.practiceRepo.findAiConsent(tx, conv.enrollment_id);
+      const allowed = consent ? consent.allowed : this.config.env.AI_CONSENT_DEFAULT === 'allowed';
+      if (!allowed) {
+        throw new AppError(409, 'AI_CONSENT_REQUIRED');
+      }
       const turn = await this.repo.findTurnById(tx, conversationId, turnId);
       if (!turn || turn.speaker !== 'assistant') {
         throw new AppError(404, 'NOT_FOUND');
@@ -592,26 +666,66 @@ export class AiConversationService {
       return { conv, turn };
     });
 
-    try {
-      const synth = await this.providers.synthesizeListeningAudio({
-        sessionId: turnData.turn.id,
-        audioScript: turnData.turn.content_text,
-        segments: [
-          {
-            speaker_label: turnData.conv.persona_name.split('·')[0]?.trim() || 'Alex',
-            text: turnData.turn.content_text,
-          },
-        ],
-      });
-      return {
+    const cacheKey = `${conversationId}:${turnId}`;
+    const cached = this.turnAudioCache.get(cacheKey);
+    if (cached) {
+      return cached;
+    }
+
+    const existingInFlight = this.inFlightTurnAudio.get(cacheKey);
+    if (existingInFlight) {
+      return existingInFlight;
+    }
+
+    const synthesisTask = (async (): Promise<ConversationAudioView> => {
+      const stillCached = this.turnAudioCache.get(cacheKey);
+      if (stillCached) return stillCached;
+
+      await this.ttsThrottle.hit(`ai-tts:user:${actor.id}`, this.clock.now().getTime());
+
+      let synth;
+      try {
+        synth = await this.providers.synthesizeListeningAudio({
+          sessionId: turnData.turn.id,
+          audioScript: turnData.turn.content_text,
+          segments: [
+            {
+              speaker_label: turnData.conv.persona_name.split('·')[0]?.trim() || 'Alex',
+              text: turnData.turn.content_text,
+            },
+          ],
+        });
+      } catch (error) {
+        this.mapProviderError(error);
+      }
+
+      const view: ConversationAudioView = {
         conversation_id: conversationId,
         turn_id: turnId,
         mime_type: 'audio/wav',
         duration_seconds: synth.durationSeconds,
         audio_base64: synth.buffer.toString('base64'),
       };
-    } catch (error) {
-      this.mapProviderError(error);
+      if (
+        !this.turnAudioCache.has(cacheKey) &&
+        this.turnAudioCache.size >= MAX_CACHED_TURN_AUDIO_ENTRIES
+      ) {
+        const oldest = this.turnAudioCache.keys().next().value;
+        if (oldest !== undefined) {
+          this.turnAudioCache.delete(oldest);
+        }
+      }
+      this.turnAudioCache.set(cacheKey, view);
+      return view;
+    })();
+
+    this.inFlightTurnAudio.set(cacheKey, synthesisTask);
+    try {
+      return await synthesisTask;
+    } finally {
+      if (this.inFlightTurnAudio.get(cacheKey) === synthesisTask) {
+        this.inFlightTurnAudio.delete(cacheKey);
+      }
     }
   }
 
@@ -621,6 +735,22 @@ export class AiConversationService {
     idempotencyKey: unknown,
   ): Promise<{ status: number; body: ConversationView }> {
     requireRole(actor, 'student');
+    const replay = await this.idem.lookupReplay(
+      actor,
+      `POST /ai-practice/conversations/${conversationId}/finish`,
+      idempotencyKey,
+      {},
+      async (tx) => {
+        requireRole(actor, 'student');
+        const conv = await this.repo.findById(tx, conversationId);
+        if (!conv || conv.student_id !== actor.id) {
+          throw new AppError(404, 'NOT_FOUND');
+        }
+      },
+    );
+    if (replay) {
+      return { status: replay.status, body: replay.body as ConversationView };
+    }
     if (!this.providers.isEnabled()) {
       throw new AppError(503, 'AI_DISABLED');
     }
@@ -635,6 +765,15 @@ export class AiConversationService {
         throw new AppError(409, 'INVALID_STATE');
       }
       const turns = (await this.repo.listTurns(tx, [conv.id])).get(conv.id) ?? [];
+      if (turns.some((t) => t.speaker === 'student')) {
+        const consent = await this.practiceRepo.findAiConsent(tx, conv.enrollment_id);
+        const allowed = consent
+          ? consent.allowed
+          : this.config.env.AI_CONSENT_DEFAULT === 'allowed';
+        if (!allowed) {
+          throw new AppError(409, 'AI_CONSENT_REQUIRED');
+        }
+      }
       const enrollment = required(await this.practiceRepo.findEnrollment(tx, conv.enrollment_id));
       const assessment = await this.practiceRepo.findLatestAssessmentContext(
         tx,
@@ -697,6 +836,19 @@ export class AiConversationService {
         if (conv.status !== 'active') {
           throw new AppError(409, 'INVALID_STATE');
         }
+        const lockedTurns = (await this.repo.listTurns(tx, [conv.id])).get(conv.id) ?? [];
+        if (lockedTurns.length !== preflight.turns.length) {
+          throw new AppError(409, 'CONFLICT');
+        }
+        if (hasStudentTurns) {
+          const consent = await this.practiceRepo.findAiConsent(tx, conv.enrollment_id, 'share');
+          const allowed = consent
+            ? consent.allowed
+            : this.config.env.AI_CONSENT_DEFAULT === 'allowed';
+          if (!allowed) {
+            throw new AppError(409, 'AI_CONSENT_REQUIRED');
+          }
+        }
         const now = this.clock.now();
         const summaryPayload =
           debriefData !== null
@@ -718,9 +870,13 @@ export class AiConversationService {
               source_id: deterministicConversationErrorSourceId(conv.id, idx),
               skill: 'speaking' as const,
               category: err.category,
-              prompt_front: `Chỉnh lại câu nói: "${err.learner_expression}"`,
-              answer_back: err.corrected_expression,
-              example_sentence: err.explanation,
+              prompt_front: `Chỉnh lại câu nói: "${err.learner_expression}"`.slice(0, 500),
+              answer_back:
+                `${err.corrected_expression}${err.explanation ? ` — ${err.explanation}` : ''}`.slice(
+                  0,
+                  1000,
+                ),
+              example_sentence: err.corrected_expression.slice(0, 500),
               now,
             })),
           );

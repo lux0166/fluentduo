@@ -40,6 +40,8 @@ import { RubricsRepository } from './infrastructure/rubrics.repository';
 import { KanbanController } from './presentation/kanban.controller';
 import { KanbanService } from './application/kanban.service';
 import { KanbanRepository } from './infrastructure/kanban.repository';
+import { TeacherDashboardController } from './presentation/teacher-dashboard.controller';
+import { TeacherDashboardService } from './application/teacher-dashboard.service';
 
 export const LEARNING_CONTROLLERS = [
   LearningCyclesController,
@@ -55,6 +57,7 @@ export const LEARNING_CONTROLLERS = [
   TeachingContextController,
   RubricsController,
   KanbanController,
+  TeacherDashboardController,
 ];
 export const LEARNING_PROVIDERS = [
   SubmissionCyclesService,
@@ -85,6 +88,7 @@ export const LEARNING_PROVIDERS = [
   RubricsRepository,
   KanbanService,
   KanbanRepository,
+  TeacherDashboardService,
 ];
 @Module({
   controllers: LEARNING_CONTROLLERS,

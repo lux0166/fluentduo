@@ -37,6 +37,7 @@ interface Profile {
   contact: string | null;
   target_description: string;
   timezone: string;
+  weekly_study_goal_days: number;
   version: number;
 }
 const COURSE_COLUMNS =
@@ -169,7 +170,7 @@ export class AcademicsRepository {
   }
   async enrollments(actor: Actor, input: z.infer<typeof enrollmentQuery>) {
     const scope =
-      `enrollments:${actor.id}:${input.student_id ?? ''}:${input.status ?? ''}` +
+      `enrollments:${actor.id}:${actor.roles.join(',')}:${input.student_id ?? ''}:${input.status ?? ''}` +
       (input.q ? ':' + input.q : '');
     const c = this.pages.read(input.cursor, scope);
     const rows = (
@@ -246,7 +247,7 @@ export class AcademicsRepository {
     const row = required(
       (
         await sql.query<Profile>(
-          `SELECT p.user_id,u.display_name,p.contact,p.target_description,p.timezone,p.version FROM student_profiles p JOIN users u ON u.id=p.user_id WHERE p.user_id=$1${lock ? ' FOR UPDATE OF p' : ''}`,
+          `SELECT p.user_id,u.display_name,p.contact,p.target_description,p.timezone,p.weekly_study_goal_days,p.version FROM student_profiles p JOIN users u ON u.id=p.user_id WHERE p.user_id=$1${lock ? ' FOR UPDATE OF p' : ''}`,
           [studentId],
         )
       ).rows[0],
@@ -270,12 +271,18 @@ export class AcademicsRepository {
     const row = await this.student(tx, actor, studentId, true);
     checkVersion(row.version, input.version);
     await tx.query(
-      `UPDATE student_profiles SET contact=CASE WHEN $2 THEN $3 ELSE contact END,target_description=COALESCE($4,target_description),version=version+1 WHERE user_id=$1`,
+      `UPDATE student_profiles
+       SET contact=CASE WHEN $2 THEN $3 ELSE contact END,
+           target_description=COALESCE($4,target_description),
+           weekly_study_goal_days=COALESCE($5,weekly_study_goal_days),
+           version=version+1
+       WHERE user_id=$1`,
       [
         studentId,
         Object.hasOwn(input, 'contact'),
         input.contact ?? null,
         input.target_description ?? null,
+        input.weekly_study_goal_days ?? null,
       ],
     );
     await appendAudit(tx, actor, 'student.profile_updated', 'student', studentId);

@@ -31,6 +31,16 @@ import './rubrics.css';
 
 const DEFAULT_PLAN_RUBRIC = FALLBACK_RUBRICS['internal-v1'] as RubricMetadata;
 
+function formatPlanTargetScore(score: number, rubric?: RubricMetadata): string {
+  if (rubric && score >= rubric.scale_min && score <= rubric.scale_max) {
+    return formatScoreWithUnit(score, rubric);
+  }
+  if (!rubric && score >= DEFAULT_PLAN_RUBRIC.scale_min && score <= DEFAULT_PLAN_RUBRIC.scale_max) {
+    return formatScoreWithUnit(score, DEFAULT_PLAN_RUBRIC);
+  }
+  return formatNumberVi(score);
+}
+
 export function PlanContent({
   plan,
   rubric,
@@ -38,6 +48,7 @@ export function PlanContent({
   updateStage,
   viewEvidence,
   practiceHref,
+  vocabHref,
   embedded = false,
 }: {
   viewEvidence?: ((itemId: string) => void) | undefined;
@@ -46,9 +57,9 @@ export function PlanContent({
   progress?: StageReport | undefined;
   updateStage?: ((item: StageItem) => void) | undefined;
   practiceHref?: ((item: Plan['items'][number]) => string | undefined) | undefined;
+  vocabHref?: ((item: Plan['items'][number]) => string | undefined) | undefined;
   embedded?: boolean;
 }) {
-  const activeRubric = rubric ?? DEFAULT_PLAN_RUBRIC;
   const typedPlan = plan as PlanWithRequirement;
   const statusLabel =
     typedPlan.status === 'published'
@@ -154,6 +165,7 @@ export function PlanContent({
           const qualifyingCount = state?.qualifying_evidence_count ?? 0;
           const ready = requirement !== null && qualifyingCount >= requirement.min_evidence_count;
           const practiceUrl = practiceHref?.(item);
+          const vocabUrl = vocabHref?.(item);
           return (
             <li
               className="flex flex-wrap items-start gap-3 py-4 first:pt-1 last:pb-0"
@@ -173,7 +185,7 @@ export function PlanContent({
                 <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                   {item.target_score !== null && (
                     <span className="tabular-nums">
-                      Điểm mục tiêu {formatScoreWithUnit(item.target_score, activeRubric)}
+                      Điểm mục tiêu {formatPlanTargetScore(item.target_score, rubric)}
                     </span>
                   )}
                   <span>
@@ -247,7 +259,7 @@ export function PlanContent({
                   </div>
                 )}
               </div>
-              {(viewEvidence || practiceUrl || (state && updateStage)) && (
+              {(viewEvidence || practiceUrl || vocabUrl || (state && updateStage)) && (
                 <div className="flex flex-wrap items-center gap-2">
                   {viewEvidence && (
                     <Button
@@ -269,6 +281,13 @@ export function PlanContent({
                           aria-hidden="true"
                         />
                         Tự luyện AI
+                      </Link>
+                    </Button>
+                  )}
+                  {vocabUrl && (
+                    <Button variant="outline" size="sm" asChild>
+                      <Link aria-label={'Sổ từ mục tiêu · ' + item.objective} to={vocabUrl}>
+                        Sổ từ mục tiêu
                       </Link>
                     </Button>
                   )}

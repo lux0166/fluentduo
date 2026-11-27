@@ -48,6 +48,7 @@ export const studentOutput = z
     contact: z.string().nullable(),
     target_description: z.string(),
     timezone: z.string(),
+    weekly_study_goal_days: z.number().int().min(1).max(7),
     version,
   })
   .strict();
@@ -137,6 +138,7 @@ export const lessonOutput = z
     series_id: id.nullable(),
     has_notes: z.boolean().optional(),
     has_feedback: z.boolean().optional(),
+    course_title_snapshot: z.string().optional(),
   })
   .strict();
 export const lessonWithCreditsOutput = lessonOutput.extend({ credits: creditsOutput }).strict();

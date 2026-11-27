@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
+import { IconBookmarkPlus } from '@tabler/icons-react';
 import { request, timeoutSignal, useAction, useLoad } from './api';
 import type { Input, Output } from './api';
 import { errorCode } from './copy';
 import { fullDay, timeLabel } from './dates';
+import { PracticeCardEditor } from './practice-card-editor';
+import type { CardEditorInitial } from './practice-card-editor';
 import { focusField, serverFields, uncertainWrite } from './setup-forms';
 import {
   Empty,
@@ -79,6 +82,8 @@ export function StructuredNoteDetails({
   note: Pick<LessonNote, 'error_items' | 'takeaways'>;
   studentEnrollmentId?: string | undefined;
 }) {
+  const [saveCardInitial, setSaveCardInitial] = useState<CardEditorInitial | null>(null);
+  const [savedNotice, setSavedNotice] = useState('');
   const firstError = note.error_items[0];
   const firstTakeaway = note.takeaways[0];
   const practiceHref =
@@ -94,6 +99,7 @@ export function StructuredNoteDetails({
 
   return (
     <>
+      {savedNotice && <Notice>{savedNotice}</Notice>}
       {practiceHref && (
         <div className="form-actions" data-testid="lesson-detail-ai-practice-cta">
           <Button asChild variant="outline">
@@ -105,32 +111,61 @@ export function StructuredNoteDetails({
         <div>
           <h3>Lỗi cần sửa</h3>
           <ul className="lesson-structured-list">
-            {note.error_items.map((item) => (
-              <li key={item.id}>
-                <div className="lesson-structured-head">
-                  <Badge variant="outline">{errorCategoryLabels[item.category]}</Badge>
-                  {studentEnrollmentId && (
-                    <Link
-                      className="text-link"
-                      to={`/student/tu-luyen?ho-so=${encodeURIComponent(studentEnrollmentId)}&loi-buoi-hoc=${encodeURIComponent(item.id)}&ky-nang=${
-                        item.category === 'pronunciation' || item.category === 'fluency'
-                          ? 'speaking'
-                          : 'writing'
-                      }`}
-                    >
-                      Luyện sửa lỗi này với AI
-                    </Link>
-                  )}
-                </div>
-                <p>
-                  <strong>Nói/viết chưa chuẩn:</strong> <span>{item.learner_expression}</span>
-                </p>
-                <p>
-                  <strong>Diễn đạt đúng:</strong> <span>{item.corrected_expression}</span>
-                </p>
-                {item.explanation && <p className="muted">{item.explanation}</p>}
-              </li>
-            ))}
+            {note.error_items.map((item) => {
+              const skill =
+                item.category === 'pronunciation' || item.category === 'fluency'
+                  ? 'speaking'
+                  : 'writing';
+              return (
+                <li key={item.id}>
+                  <div className="lesson-structured-head">
+                    <Badge variant="outline">{errorCategoryLabels[item.category]}</Badge>
+                    {studentEnrollmentId && (
+                      <div className="practice-badge-row">
+                        <Link
+                          className="text-link"
+                          to={`/student/tu-luyen?ho-so=${encodeURIComponent(studentEnrollmentId)}&loi-buoi-hoc=${encodeURIComponent(item.id)}&ky-nang=${skill}`}
+                        >
+                          Luyện sửa lỗi này với AI
+                        </Link>
+                        <button
+                          type="button"
+                          className="button secondary"
+                          onClick={() => {
+                            setSavedNotice('');
+                            setSaveCardInitial({
+                              skill,
+                              category: item.category,
+                              prompt_front:
+                                `Sửa lỗi (${errorCategoryLabels[item.category]}): "${item.learner_expression}"`.slice(
+                                  0,
+                                  500,
+                                ),
+                              answer_back:
+                                `${item.corrected_expression}${item.explanation ? ` — ${item.explanation}` : ''}`.slice(
+                                  0,
+                                  1000,
+                                ),
+                              example_sentence: item.corrected_expression.slice(0, 500),
+                            });
+                          }}
+                        >
+                          <IconBookmarkPlus size={16} aria-hidden="true" />
+                          <span>Lưu vào sổ từ</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                  <p>
+                    <strong>Nói/viết chưa chuẩn:</strong> <span>{item.learner_expression}</span>
+                  </p>
+                  <p>
+                    <strong>Diễn đạt đúng:</strong> <span>{item.corrected_expression}</span>
+                  </p>
+                  {item.explanation && <p className="muted">{item.explanation}</p>}
+                </li>
+              );
+            })}
           </ul>
         </div>
       )}
@@ -140,14 +175,46 @@ export function StructuredNoteDetails({
           <ul className="lesson-structured-list">
             {note.takeaways.map((item) => (
               <li key={item.id}>
-                <p>
-                  <strong>{item.phrase}</strong>
-                </p>
+                <div className="lesson-structured-head">
+                  <p style={{ margin: 0 }}>
+                    <strong>{item.phrase}</strong>
+                  </p>
+                  {studentEnrollmentId && (
+                    <button
+                      type="button"
+                      className="button secondary"
+                      onClick={() => {
+                        setSavedNotice('');
+                        setSaveCardInitial({
+                          skill: 'speaking',
+                          category: 'vocabulary',
+                          prompt_front: item.phrase.slice(0, 500),
+                          answer_back: (item.usage_note || item.phrase).slice(0, 1000),
+                          example_sentence: item.phrase.slice(0, 500),
+                        });
+                      }}
+                    >
+                      <IconBookmarkPlus size={16} aria-hidden="true" />
+                      <span>Lưu vào sổ từ</span>
+                    </button>
+                  )}
+                </div>
                 {item.usage_note && <p className="muted">{item.usage_note}</p>}
               </li>
             ))}
           </ul>
         </div>
+      )}
+      {studentEnrollmentId && saveCardInitial && (
+        <PracticeCardEditor
+          enrollmentId={studentEnrollmentId}
+          initial={saveCardInitial}
+          onClose={() => setSaveCardInitial(null)}
+          onSaved={() => {
+            setSaveCardInitial(null);
+            setSavedNotice('Đã lưu thẻ vào sổ từ ôn tập.');
+          }}
+        />
       )}
     </>
   );

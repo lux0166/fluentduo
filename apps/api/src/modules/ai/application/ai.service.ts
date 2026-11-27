@@ -518,6 +518,10 @@ export class AiService {
   }
 
   async listJobs(actor: Actor, query: ListAiJobsQuery) {
+    if (query.role) {
+      requireRole(actor, query.role);
+      actor = { ...actor, roles: [query.role] };
+    }
     requireRole(actor, 'teacher', 'admin');
     const admin = isAdmin(actor);
     return this.db.transaction(async (tx) => {

@@ -60,6 +60,7 @@ const reviewCard = (number: number, prompt: string) => ({
   prompt_front: prompt,
   answer_back: 'Câu trả lời.',
   example_sentence: null,
+  learning_plan_item_id: null,
   leitner_box: 1,
   due_at: time,
   last_reviewed_at: null,
@@ -67,6 +68,7 @@ const reviewCard = (number: number, prompt: string) => ({
   lapses: 0,
   status: 'active',
   is_due: true,
+  version: 1,
   created_at: time,
   updated_at: time,
 });
@@ -895,7 +897,7 @@ test('explicit logout does not leak previous user returnTo while deep links keep
 
   await page.goto('/teacher/thong-bao');
   await expect(page.getByRole('heading', { level: 1, name: 'Thông báo' })).toBeVisible();
-  await page.locator('.account-trigger').click();
+  await page.locator('details.account summary').click();
   await page.getByRole('button', { name: 'Đăng xuất', exact: true }).click();
   await expect(page).toHaveURL(/\/dang-nhap$/);
 
@@ -903,9 +905,9 @@ test('explicit logout does not leak previous user returnTo while deep links keep
   await page.getByLabel('Mật khẩu', { exact: true }).fill('ValidPassword123!');
   await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
   await expect(page).toHaveURL(/\/teacher$/);
-  await expect(page.locator('.account')).toContainText('Giáo viên Nam');
+  await expect(page.locator('details.account')).toContainText('Giáo viên Nam');
 
-  await page.locator('.account-trigger').click();
+  await page.locator('details.account summary').click();
   await page.getByRole('button', { name: 'Đăng xuất', exact: true }).click();
   await expect(page).toHaveURL(/\/dang-nhap$/);
 
@@ -918,7 +920,7 @@ test('explicit logout does not leak previous user returnTo while deep links keep
   await expect(page.getByRole('heading', { level: 1, name: 'Thông báo' })).toBeVisible();
 
   logoutStatus = 401;
-  await page.locator('.account-trigger').click();
+  await page.locator('details.account summary').click();
   await page.getByRole('button', { name: 'Đăng xuất', exact: true }).click();
   await expect(page).toHaveURL(/\/dang-nhap$/);
   await expect(page.getByText(/Phiên đăng nhập đã hết hạn/)).toHaveCount(0);

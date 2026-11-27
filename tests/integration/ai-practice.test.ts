@@ -25,6 +25,7 @@ import { Database } from '../../apps/api/src/shared/database/database';
 import { Pagination } from '../../apps/api/src/shared/database/pagination';
 import { AppError } from '../../apps/api/src/shared/errors/app-error';
 import { Idempotency } from '../../apps/api/src/shared/idempotency/idempotency';
+import { expectedPublicTables } from '../helpers/schema';
 
 class TestClock extends Clock {
   instant = new Date('2026-11-19T08:00:00Z');
@@ -265,7 +266,7 @@ after(async () => {
   if (harness) await harness.close();
 });
 
-test('0025 schema creates 65 public tables including ai_practice audio, review, and ai_consents tables', async () => {
+test('0030 schema creates 66 public tables including ai_practice audio, review, review logs, and ai_consents tables', async () => {
   const res = await harness.fixtures.query<{ table_name: string }>(
     `SELECT table_name FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE' ORDER BY table_name`,
   );
@@ -275,8 +276,9 @@ test('0025 schema creates 65 public tables including ai_practice audio, review, 
   assert.ok(names.includes('ai_practice_attempt_audio'));
   assert.ok(names.includes('ai_practice_listening_audio'));
   assert.ok(names.includes('ai_practice_review_cards'));
+  assert.ok(names.includes('ai_practice_review_logs'));
   assert.ok(names.includes('ai_consents'));
-  assert.equal(names.length, 65);
+  assert.equal(names.length, expectedPublicTables.length);
 });
 
 test('warmup gate, RBAC, Reading masking/completion reveal, IELTS rubric fallback, and 3-attempt Writing revision lifecycle', async () => {
@@ -976,7 +978,7 @@ test('Listening audio_script masking/reveal, Speaking Tier 1 3/4 partial rubric 
     errCode('NOT_FOUND'),
   );
 
-  // Review card with FSRS-6: new -> good (learning, box 2) -> again (relearning, box 1, lapses=1) -> good -> good -> good -> easy (high stability)
+  // Review card with FSRS-6: new -> good (learning, box 2) -> again (stays learning, resets step, lapses=1) -> good -> good -> good -> easy (high stability)
   const r1 = await harness.practiceService.reviewCard(
     student,
     targetCard.id,
@@ -996,7 +998,7 @@ test('Listening audio_script masking/reveal, Speaking Tier 1 3/4 partial rubric 
     randomUUID(),
   );
   assert.equal(rLapse.body.next_box, 1);
-  assert.equal(rLapse.body.fsrs_state, 'relearning');
+  assert.equal(rLapse.body.fsrs_state, 'learning');
   assert.equal(rLapse.body.card.lapses, 1);
 
   for (let i = 0; i < 4; i += 1) {

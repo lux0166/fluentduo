@@ -15,22 +15,33 @@ import {
   IconArrowLeft,
   IconArrowRight,
   IconBan,
+  IconBooks,
+  IconCalendar,
   IconCalendarEvent,
+  IconCalendarTime,
+  IconChartBar,
   IconCheck,
   IconChevronLeft,
   IconChevronRight,
   IconCircleCheck,
+  IconClipboardText,
   IconEye,
   IconEyeOff,
+  IconHome,
+  IconLayoutList,
+  IconMap2,
+  IconSparkles,
   IconUserOff,
+  IconUsers,
   IconWallet,
   IconX,
 } from '@tabler/icons-react';
-import { Link } from 'react-router';
-import type { Credits, DetailedCredits, Lesson } from './api';
-import { copy } from './copy';
+import { Link, useLocation } from 'react-router';
+import type { Credits, DetailedCredits, Lesson, Role } from './api';
+import { copy, roles } from './copy';
 import { dateKey, fullDay, shortDay, shiftDay, timeRange } from './dates';
 import { isKeyboardInteraction, isMotionReduced, subscribeMotion } from './motion';
+import { MotionSettings } from './motion-settings';
 import { Alert } from './components/ui/alert';
 import { Badge } from './components/ui/badge';
 import { Button } from './components/ui/button';
@@ -42,6 +53,32 @@ import { cn } from './lib/utils';
 const LazyInfoTip = lazy(() =>
   import('./components/ui/info-tip').then((m) => ({ default: m.InfoTip })),
 );
+
+export const navigation = {
+  student: [
+    ['/student', 'Hôm nay', IconHome],
+    ['/student/lich-hoc', 'Lịch học', IconCalendar],
+    ['/student/lo-trinh', 'Lộ trình', IconMap2],
+    ['/student/bai-tap', 'Bài tập', IconClipboardText],
+    ['/student/nang-luc', 'Năng lực', IconChartBar],
+    ['/student/tu-luyen', 'Tự luyện AI', IconSparkles],
+  ],
+  teacher: [
+    ['/teacher', 'Lịch dạy', IconCalendar],
+    ['/teacher/hoc-vien', 'Học viên', IconUsers],
+    ['/teacher/bai-tap', 'Bài tập', IconClipboardText],
+    ['/teacher/danh-gia', 'Đánh giá', IconChartBar],
+    ['/teacher/gio-ranh', 'Giờ rảnh', IconCalendarTime],
+  ],
+  admin: [
+    ['/admin', 'Tổng quan', IconHome],
+    ['/admin/ho-so', 'Hồ sơ học', IconLayoutList],
+    ['/admin/khoa-hoc', 'Khóa học', IconBooks],
+    ['/admin/thanh-toan', 'Thanh toán', IconWallet],
+    ['/admin/dang-ky', 'Hồ sơ đăng ký', IconClipboardText],
+    ['/admin/tai-khoan', 'Tài khoản', IconUsers],
+  ],
+} as const;
 
 export function Brand({ dark = false, compact = false }: { dark?: boolean; compact?: boolean }) {
   return (
@@ -58,6 +95,84 @@ export function Brand({ dark = false, compact = false }: { dark?: boolean; compa
   );
 }
 
+export function AccountMenu({
+  name,
+  role,
+  account,
+}: {
+  name: string;
+  role: Role;
+  account: ReactNode;
+}) {
+  const ref = useRef<HTMLDetailsElement>(null);
+  const pointerInside = useRef(false);
+  const { pathname } = useLocation();
+  useEffect(() => {
+    if (ref.current) ref.current.open = false;
+  }, [pathname]);
+  useEffect(() => {
+    function outside(event: PointerEvent) {
+      if (ref.current?.open && event.target instanceof Node && !ref.current.contains(event.target))
+        ref.current.open = false;
+    }
+    function resetPointer() {
+      pointerInside.current = false;
+    }
+    document.addEventListener('pointerdown', outside);
+    document.addEventListener('pointerup', resetPointer, true);
+    document.addEventListener('pointercancel', resetPointer, true);
+    return () => {
+      document.removeEventListener('pointerdown', outside);
+      document.removeEventListener('pointerup', resetPointer, true);
+      document.removeEventListener('pointercancel', resetPointer, true);
+    };
+  }, []);
+  return (
+    <details
+      ref={ref}
+      className="account"
+      onPointerDown={() => {
+        pointerInside.current = true;
+      }}
+      onBlur={(event) => {
+        if (!ref.current?.open) return;
+        const next = event.relatedTarget;
+        if (next instanceof Node) {
+          if (!event.currentTarget.contains(next)) event.currentTarget.open = false;
+          return;
+        }
+        if (!pointerInside.current) {
+          queueMicrotask(() => {
+            if (ref.current?.open && !ref.current.contains(document.activeElement))
+              ref.current.open = false;
+          });
+        }
+      }}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape' && ref.current?.open) {
+          event.preventDefault();
+          event.stopPropagation();
+          ref.current.open = false;
+          ref.current.querySelector('summary')?.focus();
+        }
+      }}
+    >
+      <summary aria-label={'Tài khoản ' + name}>
+        <span className="account-avatar" aria-hidden="true">
+          {name.trim().charAt(0).toUpperCase()}
+        </span>
+        <span className="account-meta">
+          <strong>{name}</strong>
+          <span>{roles[role]}</span>
+        </span>
+      </summary>
+      <div className="account-menu">
+        {account}
+        <MotionSettings />
+      </div>
+    </details>
+  );
+}
 export function Heading({
   title,
   description,

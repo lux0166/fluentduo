@@ -10,6 +10,14 @@ export interface SkillVisualTheme {
   dotClass: string;
 }
 
+const FALLBACK_SKILL_THEME: SkillVisualTheme = {
+  strokeVar: 'var(--muted-foreground)',
+  chipClass: 'border-border bg-secondary text-foreground',
+  barClass: 'bg-primary',
+  textClass: 'text-foreground',
+  dotClass: 'bg-muted-foreground',
+};
+
 export const LEARNER_SKILL_META: Record<Skill, SkillVisualTheme> = {
   listening: {
     strokeVar: 'var(--learner-dot-gold)',
@@ -41,9 +49,15 @@ export const LEARNER_SKILL_META: Record<Skill, SkillVisualTheme> = {
   },
 };
 
-export function renderSkillIcon(skill: Skill, size = 14): ReactNode {
+export function getLearnerSkillMeta(skill: string): SkillVisualTheme {
+  return LEARNER_SKILL_META[skill as Skill] ?? FALLBACK_SKILL_THEME;
+}
+
+export function renderSkillIcon(skill: string, size = 14): ReactNode {
   if (skill === 'listening') return <IconHeadphones size={size} stroke={2} aria-hidden="true" />;
   if (skill === 'speaking') return <IconMicrophone size={size} stroke={2} aria-hidden="true" />;
-  if (skill === 'reading') return <IconBook size={size} stroke={2} aria-hidden="true" />;
+  if (skill === 'reading' || skill === 'vocabulary') {
+    return <IconBook size={size} stroke={2} aria-hidden="true" />;
+  }
   return <IconPencil size={size} stroke={2} aria-hidden="true" />;
 }

@@ -543,3 +543,35 @@ test('computeSparsePosition computes midpoint, POSITION_GAP increments, and sign
     needsRebalance: true,
   });
 });
+
+test('matchAiCardSessionStatus auto-completes speaking Kanban card from completed conversation candidate', () => {
+  const cardCreatedAt = '2026-11-26T08:00:00.000Z';
+  const card = {
+    sourceRefType: 'ai_recommendation' as const,
+    sourceRefId: 'skill-practice-speaking',
+    skill: 'speaking' as const,
+    createdAt: cardCreatedAt,
+  };
+
+  assert.equal(
+    matchAiCardSessionStatus(card, [
+      {
+        skill: 'speaking',
+        mode: 'skill_practice',
+        status: 'completed',
+        focus_goal_id: null,
+        source_lesson_error_id: null,
+        created_at: '2026-11-26T09:00:00.000Z',
+      },
+    ]),
+    'completed',
+  );
+  assert.equal(
+    resolveEffectiveColumn({
+      origin: 'ai',
+      storedColumn: 'in_progress',
+      aiSessionStatus: 'completed',
+    }),
+    'done',
+  );
+});

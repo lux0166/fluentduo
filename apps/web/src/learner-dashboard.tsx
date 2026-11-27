@@ -47,6 +47,7 @@ import { Card } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Empty, LoadState, Notice } from './ui';
+import { StudentDailyPlan } from './student-daily-plan';
 
 export type RecommendationsResponse = Output<'/api/v1/ai-practice/recommendations'>;
 
@@ -1312,6 +1313,8 @@ export function LearnerDashboard({
             </TabsContent>
           </Tabs>
         </Card>
+
+        <StudentDailyPlan enrollment={enrollment} />
       </div>
 
       {/* Right Docked AI Coach Panel (preserves aria-label="Tự luyện AI giữa buổi học" & link "Tự luyện AI") */}

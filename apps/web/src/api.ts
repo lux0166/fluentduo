@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useRef, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
 import type { paths, components } from '@fluentduo/contracts';
 import { errorMessage } from './copy';
 import { clearAllCursorHistory } from './cursor-history';
@@ -391,7 +391,8 @@ export function useLoad<T>(
     (entry.revision === revision || (retainOnReload && entry.result.state === 'ready'))
       ? entry.result
       : { state: 'loading' };
-  return { result, reload: () => setRevision((value) => value + 1) };
+  const reload = useCallback(() => setRevision((value) => value + 1), []);
+  return { result, reload };
 }
 
 export function useAction() {

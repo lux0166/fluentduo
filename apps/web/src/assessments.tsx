@@ -14,6 +14,7 @@ import { Empty, Heading, LoadState, Modal, Notice } from './ui';
 import { LearningLinks } from './learning-links';
 import { ReassessmentCheckpoints } from './reassessment';
 import { loadRubrics } from './rubric-catalog';
+import { useTeacherWorkspace } from './teacher-shell';
 
 export function Assessments({
   enrollment,
@@ -24,6 +25,7 @@ export function Assessments({
   user: User;
   role?: 'admin' | 'teacher';
 }) {
+  const workspace = useTeacherWorkspace();
   const [params, setParams] = useSearchParams();
   const [editing, setEditing] = useState<{ initial?: Assessment; correction?: boolean }>();
   const [publishing, setPublishing] = useState<Assessment>();
@@ -39,7 +41,10 @@ export function Assessments({
     return { rows, profile, rubrics };
   });
   const writable =
-    role === 'teacher' && user.roles.includes('teacher') && user.id === enrollment.mentor_id;
+    role === 'teacher' &&
+    user.roles.includes('teacher') &&
+    user.id === enrollment.mentor_id &&
+    enrollment.status !== 'closed';
   useEffect(() => {
     if (editing) wasEditing.current = true;
     else if (wasEditing.current && result.state === 'ready') {
@@ -150,7 +155,11 @@ export function Assessments({
             </CardContent>
           </Card>
           {!writable && (
-            <Notice>Chỉ giáo viên phụ trách hồ sơ này được ghi nhận và công bố đánh giá.</Notice>
+            <Notice>
+              {enrollment.status === 'closed'
+                ? 'Hồ sơ đã kết thúc nên không thể ghi nhận hoặc chỉnh sửa đánh giá.'
+                : 'Chỉ giáo viên phụ trách hồ sơ này được ghi nhận và công bố đánh giá.'}
+            </Notice>
           )}
           {current ? (
             <>
@@ -266,6 +275,7 @@ export function Assessments({
                     setMessage(
                       'Đã công bố đánh giá. Học viên có thể xem điểm và nhận xét từ bây giờ.',
                     );
+                    workspace.reloadEnrollments();
                     reload();
                   },
                   (error) => {
@@ -275,6 +285,7 @@ export function Assessments({
                       )
                     ) {
                       setPublishing(undefined);
+                      workspace.reloadEnrollments();
                       reload();
                     }
                     return errorMessage(error);

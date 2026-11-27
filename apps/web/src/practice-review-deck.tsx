@@ -1,11 +1,15 @@
 import { useEffect, useEffectEvent, useState } from 'react';
 import {
+  IconArchive,
   IconCards,
   IconCheck,
   IconChevronLeft,
   IconChevronRight,
+  IconEdit,
   IconList,
+  IconPlus,
   IconRefresh,
+  IconSearch,
   IconSparkles,
   IconVolume,
 } from '@tabler/icons-react';
@@ -27,7 +31,11 @@ import {
 import type { FsrsRating, StudyMode } from './learner-fsrs-utils';
 import { LEARNER_SKILL_META, renderSkillIcon } from './learner-skill-meta';
 import { cn } from './lib/utils';
-import { Empty, LoadState, Notice, PageControls } from './ui';
+import { PracticeActiveRecall } from './practice-recall-panel';
+import type { RecallMode } from './practice-active-recall';
+import { PracticeCardEditor } from './practice-card-editor';
+import type { PlanGoalOption } from './practice-card-editor';
+import { Empty, Field, LoadState, Notice, PageControls } from './ui';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -44,11 +52,13 @@ type ReviewCardDecisionResponse = Output<
   'post',
   200
 >;
+type ReviewCardMutationResponse = Output<'/api/v1/ai-practice/review-cards', 'post', 201>;
 
 const SOURCE_LABELS: Record<ReviewCard['source_type'], string> = {
   lesson_error: 'Lỗi buổi học',
   lesson_takeaway: 'Cụm từ buổi học',
   ai_practice_error: 'Lỗi tự luyện AI',
+  learner_saved: 'Tự lưu',
 };
 
 const CATEGORY_LABELS: Record<ReviewCard['category'], string> = {
@@ -168,14 +178,31 @@ export function PracticeReviewDeck({
   enrollmentId,
   initialSkill = '',
   onReviewed,
+  initialDueOnly = false,
+  initialGoalId = '',
+  planGoals = [],
+  canMutate = true,
+  initialViewMode = 'focus',
 }: {
   enrollmentId: string;
   initialSkill?: Skill | '';
-  onReviewed?: () => void;
+  onReviewed?: (() => void) | undefined;
+  initialDueOnly?: boolean;
+  initialGoalId?: string | undefined;
+  planGoals?: readonly PlanGoalOption[];
+  canMutate?: boolean;
+  initialViewMode?: 'focus' | 'list';
 }) {
-  const [dueOnly, setDueOnly] = useState(false);
+  const [dueOnly, setDueOnly] = useState(initialDueOnly);
   const [skill, setSkill] = useState<Skill | ''>(initialSkill);
   const [status, setStatus] = useState<ReviewCard['status'] | ''>('');
+  const [sourceType, setSourceType] = useState<ReviewCard['source_type'] | ''>('');
+  const [goalId, setGoalId] = useState<string>(initialGoalId);
+  const [searchInput, setSearchInput] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [viewMode, setViewMode] = useState<'focus' | 'list'>(initialViewMode);
+  const [studyMode, setStudyMode] = useState<StudyMode>('flashcard');
+  const [focusIndex, setFocusIndex] = useState(0);
 
   useEffect(() => {
     if (initialSkill) {
@@ -183,17 +210,41 @@ export function PracticeReviewDeck({
       setFocusIndex(0);
     }
   }, [initialSkill]);
-  const [viewMode, setViewMode] = useState<'focus' | 'list'>('focus');
-  const [studyMode, setStudyMode] = useState<StudyMode>('flashcard');
-  const [focusIndex, setFocusIndex] = useState(0);
+
+  useEffect(() => {
+    setViewMode(initialViewMode);
+  }, [initialViewMode]);
+
+  const pages = usePageCursor();
   const [revealedIds, setRevealedIds] = useState<Record<string, boolean>>({});
   const [selectedMcq, setSelectedMcq] = useState<Record<string, string>>({});
   const [clozeInputs, setClozeInputs] = useState<Record<string, string>>({});
   const [clozeChecked, setClozeChecked] = useState<Record<string, boolean>>({});
   const [lastFeedback, setLastFeedback] = useState('');
-
-  const pages = usePageCursor();
+  const [editorState, setEditorState] = useState<{ open: boolean; card?: ReviewCard }>({
+    open: false,
+  });
   const reviewAction = useAction();
+
+  useEffect(() => {
+    setDueOnly(initialDueOnly);
+    pages.reset();
+  }, [initialDueOnly]);
+
+  useEffect(() => {
+    setGoalId(initialGoalId);
+    pages.reset();
+  }, [initialGoalId]);
+
+  useEffect(() => {
+    const trimmed = searchInput.trim();
+    if (trimmed === searchQuery) return;
+    const handle = window.setTimeout(() => {
+      setSearchQuery(trimmed);
+      pages.reset();
+    }, 250);
+    return () => window.clearTimeout(handle);
+  }, [searchInput, searchQuery]);
 
   const path = listPath('/ai-practice/review-cards', {
     enrollment_id: enrollmentId,
@@ -202,6 +253,9 @@ export function PracticeReviewDeck({
     skill: skill || undefined,
     status: status || undefined,
     sort: 'due_asc',
+    source_type: sourceType || undefined,
+    learning_plan_item_id: goalId || undefined,
+    q: searchQuery || undefined,
     cursor: pages.cursor,
   });
   const { result, reload } = useLoad(path, (signal) =>
@@ -217,7 +271,11 @@ export function PracticeReviewDeck({
     setRevealedIds((prev) => ({ ...prev, [cardId]: !prev[cardId] }));
   }
 
-  function submitReview(card: ReviewCard, rating: FsrsRating) {
+  function revealCard(cardId: string) {
+    setRevealedIds((prev) => (prev[cardId] ? prev : { ...prev, [cardId]: true }));
+  }
+
+  function submitReview(card: ReviewCard, rating: FsrsRating, recallMode: RecallMode = 'flip') {
     setLastFeedback('');
     void reviewAction.run(
       async () => {
@@ -225,7 +283,7 @@ export function PracticeReviewDeck({
           `/ai-practice/review-cards/${encodeURIComponent(card.id)}/reviews`,
           {
             method: 'POST',
-            body: { rating },
+            body: { rating, recall_mode: recallMode },
           },
           true,
         );
@@ -273,7 +331,7 @@ export function PracticeReviewDeck({
   })();
 
   const handleShortcutRate = useEffectEvent((card: ReviewCard, rating: FsrsRating) => {
-    submitReview(card, rating);
+    submitReview(card, rating, studyMode === 'cloze' ? 'cloze' : 'flip');
   });
 
   useEffect(() => {
@@ -309,6 +367,45 @@ export function PracticeReviewDeck({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [viewMode, activeCard, studyMode, activeCardReadyToRate, reviewAction.busy]);
 
+  function handleArchiveToggle(card: ReviewCard) {
+    setLastFeedback('');
+    const nextStatus = card.status === 'archived' ? 'active' : 'archived';
+    void reviewAction.run(
+      async () => {
+        await reviewAction.send<ReviewCardMutationResponse>(
+          `/ai-practice/review-cards/${card.id}`,
+          {
+            method: 'PATCH',
+            body: {
+              status: nextStatus,
+              version: card.version ?? 1,
+            },
+          },
+        );
+        setLastFeedback(
+          nextStatus === 'archived'
+            ? 'Đã lưu trữ thẻ khỏi hàng đợi ôn tập.'
+            : 'Đã khôi phục thẻ về hàng đợi ôn tập hôm nay.',
+        );
+        reload();
+        onReviewed?.();
+      },
+      (caught) => errorMessage(caught),
+    );
+  }
+
+  function handleSearchSubmit(event: React.FormEvent) {
+    event.preventDefault();
+    const trimmed = searchInput.trim();
+    if (trimmed !== searchQuery) {
+      setSearchQuery(trimmed);
+      setFocusIndex(0);
+      pages.reset();
+    }
+  }
+
+  const hasFilters = Boolean(skill || status || sourceType || goalId || searchQuery);
+
   const summary = result.state === 'ready' ? result.data.summary : undefined;
   const fsrsLearningCount = summary
     ? (summary.fsrs_counts?.new_count ?? 0) +
@@ -342,6 +439,13 @@ export function PracticeReviewDeck({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {canMutate && (
+              <Button type="button" onClick={() => setEditorState({ open: true })}>
+                <IconPlus data-icon="inline-start" stroke={1.75} aria-hidden="true" />
+                <span>Thêm thẻ từ vựng</span>
+              </Button>
+            )}
+
             <ToggleGroup
               type="single"
               value={viewMode}
@@ -385,6 +489,100 @@ export function PracticeReviewDeck({
           </div>
         </div>
 
+        <form className="deck-filter-grid" onSubmit={handleSearchSubmit}>
+          <Field id="deck-search" label="Tìm trong sổ từ">
+            <div className="recall-input-row">
+              <Input
+                id="deck-search"
+                type="search"
+                maxLength={120}
+                placeholder="Tìm từ, cụm từ hoặc câu ví dụ…"
+                value={searchInput}
+                onChange={(event) => setSearchInput(event.target.value)}
+              />
+              <Button type="submit" variant="outline" aria-label="Tìm kiếm thẻ">
+                <IconSearch data-icon="inline-start" aria-hidden="true" />
+                <span>Tìm</span>
+              </Button>
+            </div>
+          </Field>
+
+          <Field id="deck-skill" label="Kỹ năng của thẻ">
+            <NativeSelect
+              id="deck-skill"
+              value={skill}
+              onChange={(event) => {
+                setSkill(event.target.value as Skill | '');
+                setFocusIndex(0);
+                pages.reset();
+              }}
+            >
+              <option value="">Tất cả kỹ năng</option>
+              {assessmentSkills.map((value) => (
+                <option key={value} value={value}>
+                  {skillNames[value]}
+                </option>
+              ))}
+            </NativeSelect>
+          </Field>
+
+          <Field id="deck-source" label="Nguồn thẻ">
+            <NativeSelect
+              id="deck-source"
+              value={sourceType}
+              onChange={(event) => {
+                setSourceType(event.target.value as ReviewCard['source_type'] | '');
+                setFocusIndex(0);
+                pages.reset();
+              }}
+            >
+              <option value="">Tất cả nguồn</option>
+              <option value="learner_saved">Tự lưu</option>
+              <option value="lesson_error">Lỗi buổi học</option>
+              <option value="lesson_takeaway">Cụm từ buổi học</option>
+              <option value="ai_practice_error">Lỗi tự luyện AI</option>
+            </NativeSelect>
+          </Field>
+
+          <Field id="deck-status" label="Trạng thái thẻ">
+            <NativeSelect
+              id="deck-status"
+              value={status}
+              onChange={(event) => {
+                setStatus(event.target.value as ReviewCard['status'] | '');
+                setFocusIndex(0);
+                pages.reset();
+              }}
+            >
+              <option value="">Tất cả trạng thái</option>
+              <option value="active">Đang ôn tập</option>
+              <option value="mastered">Thành thạo</option>
+              <option value="archived">Đã lưu trữ</option>
+            </NativeSelect>
+          </Field>
+
+          {(planGoals.length > 0 || goalId) && (
+            <Field id="deck-goal" label="Mục tiêu lộ trình">
+              <NativeSelect
+                id="deck-goal"
+                value={goalId}
+                onChange={(event) => {
+                  setGoalId(event.target.value);
+                  setFocusIndex(0);
+                  pages.reset();
+                }}
+              >
+                <option value="">Tất cả mục tiêu</option>
+                {planGoals.map((goal) => (
+                  <option key={goal.id} value={goal.id}>
+                    Mục tiêu {goal.sequence_no} ({skillNames[goal.skill]}): {goal.objective}
+                  </option>
+                ))}
+              </NativeSelect>
+            </Field>
+          )}
+        </form>
+
         {result.state !== 'ready' || !summary ? (
           <LoadState
             {...(result.state === 'error' && { message: result.message, retry: reload })}
@@ -420,49 +618,6 @@ export function PracticeReviewDeck({
                   thành thạo
                 </span>
               </div>
-
-              <div className="grid grid-cols-2 gap-2 sm:w-auto sm:min-w-[290px]">
-                <div>
-                  <label htmlFor="deck-skill" className="sr-only">
-                    Kỹ năng của thẻ
-                  </label>
-                  <NativeSelect
-                    id="deck-skill"
-                    value={skill}
-                    onChange={(event) => {
-                      setSkill(event.target.value as Skill | '');
-                      setFocusIndex(0);
-                      pages.reset();
-                    }}
-                  >
-                    <option value="">Tất cả kỹ năng</option>
-                    {assessmentSkills.map((value) => (
-                      <option key={value} value={value}>
-                        {skillNames[value]}
-                      </option>
-                    ))}
-                  </NativeSelect>
-                </div>
-                <div>
-                  <label htmlFor="deck-status" className="sr-only">
-                    Trạng thái thẻ
-                  </label>
-                  <NativeSelect
-                    id="deck-status"
-                    value={status}
-                    onChange={(event) => {
-                      setStatus(event.target.value as ReviewCard['status'] | '');
-                      setFocusIndex(0);
-                      pages.reset();
-                    }}
-                  >
-                    <option value="">Tất cả trạng thái</option>
-                    <option value="active">Đang ôn tập</option>
-                    <option value="mastered">Thành thạo</option>
-                    <option value="archived">Đã lưu trữ</option>
-                  </NativeSelect>
-                </div>
-              </div>
             </div>
 
             {lastFeedback && <Notice>{lastFeedback}</Notice>}
@@ -472,7 +627,7 @@ export function PracticeReviewDeck({
               <Empty>
                 {pages.cursor
                   ? 'Không còn thẻ ở trang này. Quay lại trang trước để xem các thẻ khác.'
-                  : skill || status
+                  : hasFilters
                     ? 'Không có thẻ khớp với bộ lọc.'
                     : dueOnly
                       ? 'Chưa có thẻ đến hạn hôm nay.'
@@ -589,7 +744,6 @@ export function PracticeReviewDeck({
                           <Button
                             type="button"
                             variant="outline"
-                            size="sm"
                             onClick={() => speakEnglishSample(normalized.ttsText)}
                           >
                             <IconVolume data-icon="inline-start" aria-hidden="true" />
@@ -671,7 +825,6 @@ export function PracticeReviewDeck({
                                 <Button
                                   type="button"
                                   variant="outline"
-                                  size="sm"
                                   onClick={() => setStudyMode('flashcard')}
                                 >
                                   Chuyển sang Lật thẻ
@@ -679,7 +832,6 @@ export function PracticeReviewDeck({
                                 <Button
                                   type="button"
                                   variant="outline"
-                                  size="sm"
                                   onClick={() => setStudyMode('cloze')}
                                 >
                                   Chuyển sang Điền khuyết
@@ -824,7 +976,9 @@ export function PracticeReviewDeck({
                           card={activeCard}
                           busy={reviewAction.busy}
                           recommended={recommendedRating}
-                          onRate={submitReview}
+                          onRate={(card, rating) =>
+                            submitReview(card, rating, studyMode === 'cloze' ? 'cloze' : 'flip')
+                          }
                         />
                       )}
                     </article>
@@ -835,8 +989,10 @@ export function PracticeReviewDeck({
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                 {items.map((card) => {
                   const isRevealed = Boolean(revealedIds[card.id]);
-                  const normalized = normalizeReviewCard(card);
                   const skillTheme = LEARNER_SKILL_META[card.skill];
+                  const linkedGoal = card.learning_plan_item_id
+                    ? planGoals.find((g) => g.id === card.learning_plan_item_id)
+                    : undefined;
                   return (
                     <article
                       key={card.id}
@@ -854,6 +1010,9 @@ export function PracticeReviewDeck({
                           </Badge>
                           <Badge variant="outline">{CATEGORY_LABELS[card.category]}</Badge>
                           <Badge variant="secondary">{SOURCE_LABELS[card.source_type]}</Badge>
+                          {linkedGoal && (
+                            <Badge variant="outline">Mục tiêu {linkedGoal.sequence_no}</Badge>
+                          )}
                           <CardStatusBadge card={card} />
                         </div>
 
@@ -866,57 +1025,40 @@ export function PracticeReviewDeck({
                           </p>
                         </div>
 
-                        {isRevealed && (
-                          <div
-                            className="flex flex-col gap-1.5 rounded-xl border border-border/80 bg-muted/35 p-3"
-                            data-testid="fsrs-card-back"
-                          >
-                            <p className="text-sm font-semibold text-primary">
-                              {normalized.targetAnswer}
-                            </p>
-                            {normalized.explanation !== normalized.targetAnswer && (
-                              <p className="text-xs text-foreground">{normalized.explanation}</p>
-                            )}
-                            {card.example_sentence && (
-                              <p className="text-xs text-muted-foreground">
-                                Ví dụ: “{card.example_sentence}”
-                              </p>
-                            )}
-                          </div>
-                        )}
+                        <PracticeActiveRecall
+                          card={card}
+                          isRevealed={isRevealed}
+                          busy={reviewAction.busy}
+                          onToggleReveal={() => toggleReveal(card.id)}
+                          onReveal={() => revealCard(card.id)}
+                          onRate={(rating, recallMode) => submitReview(card, rating, recallMode)}
+                        />
                       </div>
 
-                      <div className="flex flex-col gap-3">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <Button
-                            type="button"
-                            variant="outline"
-                            onClick={() => toggleReveal(card.id)}
-                          >
-                            <IconCards data-icon="inline-start" aria-hidden="true" />
-                            <span>{isRevealed ? 'Ẩn đáp án' : 'Lật xem đáp án'}</span>
-                          </Button>
-                          {ttsSupported && (
+                      {canMutate && (
+                        <div className="deck-card-manage-row">
+                          {card.source_type === 'learner_saved' && (
                             <Button
                               type="button"
                               variant="outline"
-                              size="sm"
-                              onClick={() => speakEnglishSample(normalized.ttsText)}
+                              disabled={reviewAction.busy}
+                              onClick={() => setEditorState({ open: true, card })}
                             >
-                              <IconVolume data-icon="inline-start" aria-hidden="true" />
-                              <span>Nghe</span>
+                              <IconEdit data-icon="inline-start" aria-hidden="true" />
+                              <span>Sửa thẻ</span>
                             </Button>
                           )}
+                          <Button
+                            type="button"
+                            variant="outline"
+                            disabled={reviewAction.busy}
+                            onClick={() => handleArchiveToggle(card)}
+                          >
+                            <IconArchive data-icon="inline-start" aria-hidden="true" />
+                            <span>{card.status === 'archived' ? 'Khôi phục' : 'Lưu trữ'}</span>
+                          </Button>
                         </div>
-
-                        {isRevealed && card.status !== 'archived' && (
-                          <FsrsRatingButtons
-                            card={card}
-                            busy={reviewAction.busy}
-                            onRate={submitReview}
-                          />
-                        )}
-                      </div>
+                      )}
                     </article>
                   );
                 })}
@@ -931,6 +1073,24 @@ export function PracticeReviewDeck({
           next={nextCursor ? () => pages.next(nextCursor) : undefined}
         />
       </CardContent>
+
+      {editorState.open && (
+        <PracticeCardEditor
+          enrollmentId={enrollmentId}
+          editingCard={editorState.card}
+          initial={goalId ? { learning_plan_item_id: goalId } : undefined}
+          planGoals={planGoals}
+          onClose={() => setEditorState({ open: false })}
+          onSaved={() => {
+            setLastFeedback(
+              editorState.card ? 'Đã cập nhật thẻ từ vựng.' : 'Đã lưu thẻ mới vào sổ từ.',
+            );
+            setEditorState({ open: false });
+            reload();
+            onReviewed?.();
+          }}
+        />
+      )}
     </Card>
   );
 }

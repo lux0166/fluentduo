@@ -18,7 +18,7 @@ import { assignmentOutput, pageOf, submissionOutput } from '../../../bootstrap/o
 import { actorFrom } from '../../../shared/authorization/actor';
 import type { AuthRequest } from '../../../shared/authorization/actor';
 import { AssignmentsService } from '../application/assignments.service';
-import { assignmentInput, enrollmentQuery, reviewInput, submissionInput } from './learning-input';
+import { assignmentInput, assignmentQuery, reviewInput, submissionInput } from './learning-input';
 
 @ApiTags('Assignments')
 @ApiCookieAuth()
@@ -32,11 +32,10 @@ export class AssignmentsController {
     return this.assignments.create(actorFrom(req), parse(assignmentInput, body));
   }
   @ApiOutput(pageOf(assignmentOutput))
-  @ApiQueryInput(enrollmentQuery)
+  @ApiQueryInput(assignmentQuery)
   @Get('assignments')
   list(@Req() req: AuthRequest, @Query() query: unknown) {
-    const input = parse(enrollmentQuery, query);
-    return this.assignments.list(actorFrom(req), input.enrollment_id, input.limit, input.cursor);
+    return this.assignments.list(actorFrom(req), parse(assignmentQuery, query));
   }
   @ApiOutput(assignmentOutput)
   @Get('assignments/:id')

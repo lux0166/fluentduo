@@ -655,23 +655,74 @@ export class KanbanRepository {
   ): Promise<AiPracticeSessionSummaryRow[]> {
     return (
       await sql.query<AiPracticeSessionSummaryRow>(
-        `SELECT s.skill,
-                s.mode,
-                CASE
-                  WHEN s.status IN ('ready','in_progress') AND s.expires_at IS NOT NULL AND s.expires_at <= $2::timestamptz
-                    THEN 'expired'
-                  ELSE s.status
-                END AS status,
-                s.focus_goal_id,
-                s.source_lesson_error_id,
-                ${TS('s.created_at', 'created_at')}
-         FROM ai_practice_sessions s
-         WHERE s.enrollment_id=$1
-         ORDER BY s.created_at DESC, s.id DESC
+        `SELECT * FROM (
+           SELECT s.skill,
+                  s.mode::text AS mode,
+                  CASE
+                    WHEN s.status IN ('ready','in_progress') AND s.expires_at IS NOT NULL AND s.expires_at <= $2::timestamptz
+                      THEN 'expired'
+                    ELSE s.status::text
+                  END AS status,
+                  s.focus_goal_id,
+                  s.source_lesson_error_id,
+                  ${TS('s.created_at', 'created_at')}
+           FROM ai_practice_sessions s
+           WHERE s.enrollment_id=$1
+           UNION ALL
+           SELECT 'speaking' AS skill,
+                  'skill_practice' AS mode,
+                  CASE
+                    WHEN c.status='completed' THEN 'completed'
+                    ELSE 'in_progress'
+                  END AS status,
+                  NULL::uuid AS focus_goal_id,
+                  NULL::uuid AS source_lesson_error_id,
+                  ${TS('c.created_at', 'created_at')}
+           FROM ai_practice_conversations c
+           WHERE c.enrollment_id=$1 AND c.status IN ('completed','active')
+         ) combined
+         ORDER BY combined.created_at DESC
          LIMIT 100`,
         [enrollmentId, asOf],
       )
     ).rows;
+  }
+
+  async findMissingAssignmentIdsForBackfill(
+    sql: SqlClient,
+    enrollmentId: string,
+  ): Promise<string[]> {
+    return (
+      await sql.query<{ id: string }>(
+        `SELECT a.id
+         FROM assignments a
+         WHERE a.enrollment_id=$1
+           AND NOT EXISTS (
+             SELECT 1
+             FROM learning_kanban_cards c
+             WHERE c.enrollment_id=$1
+               AND c.origin='teacher'
+               AND c.source_ref_type='assignment'
+               AND c.source_ref_id=a.id
+           )
+         ORDER BY a.created_at ASC, a.id ASC`,
+        [enrollmentId],
+      )
+    ).rows.map((row) => row.id);
+  }
+
+  async listRoadmapSourceIdsForEnrollment(sql: SqlClient, enrollmentId: string): Promise<string[]> {
+    return (
+      await sql.query<{ source_ref_id: string }>(
+        `SELECT DISTINCT source_ref_id
+         FROM learning_kanban_cards
+         WHERE enrollment_id=$1
+           AND origin='roadmap'
+           AND source_ref_type='plan_item'
+           AND source_ref_id IS NOT NULL`,
+        [enrollmentId],
+      )
+    ).rows.map((row) => row.source_ref_id);
   }
 
   async countDueReviewCards(

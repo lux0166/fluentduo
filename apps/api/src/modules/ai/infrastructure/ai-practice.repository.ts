@@ -4,6 +4,7 @@ import type { SqlClient } from '../../../shared/database/database';
 import type { OnboardingPolicy, OnboardingStatus } from '../../academics/onboarding.policy';
 import { ENROLLMENT_COLUMNS, ONBOARDING_STATUS_SQL } from '../../academics/academics.public';
 import type { RubricCriterion, RubricMetadata, Skill } from '../../learning/learning.public';
+import type { StageRow } from '../../learning/domain/stage-model';
 import type { AiProviderName } from '../ai.dto';
 import type {
   DifficultyBand,
@@ -13,8 +14,10 @@ import type {
   PracticeGradingMode,
   PracticeMode,
   PracticeSessionStatus,
+  PracticeSkill,
   PracticeSubmissionPayload,
   ReviewCardRating,
+  ReviewCardRecallMode,
   ReviewCardSort,
   ReviewCardSourceType,
   ReviewCardStatus,
@@ -115,6 +118,7 @@ export interface ReviewCardUpsertInput {
   prompt_front: string;
   answer_back: string;
   example_sentence: string | null;
+  learning_plan_item_id?: string | null | undefined;
   now: Date;
 }
 
@@ -129,6 +133,7 @@ export interface ReviewCardRow {
   prompt_front: string;
   answer_back: string;
   example_sentence: string | null;
+  learning_plan_item_id: string | null;
   leitner_box: number;
   due_at: string;
   last_reviewed_at: string | null;
@@ -141,6 +146,7 @@ export interface ReviewCardRow {
   fsrs_elapsed_days: number;
   fsrs_scheduled_days: number;
   fsrs_step: number;
+  version: number;
   created_at: string;
   updated_at: string;
 }
@@ -152,7 +158,7 @@ const SESSION_COLUMNS = `s.id,s.enrollment_id,s.student_id,s.skill,s.mode,s.rubr
 
 const ATTEMPT_COLUMNS = `a.id,a.session_id,a.attempt_number,a.submission_payload,a.transcript_text,a.ai_feedback_payload,a.rubric_version,a.criteria_evaluated,a.criteria_omitted,a.overall_band_estimate::float8 AS overall_band_estimate,a.grading_mode,a.status,a.provider_name,a.model_name,a.error_code,a.retry_count,${TS('a.created_at', 'created_at')},${TS('a.completed_at', 'completed_at')}`;
 
-const REVIEW_CARD_COLUMNS = `c.id,c.enrollment_id,c.student_id,c.source_type,c.source_id,c.skill,c.category,c.prompt_front,c.answer_back,c.example_sentence,c.leitner_box,${TS('c.due_at', 'due_at')},${TS('c.last_reviewed_at', 'last_reviewed_at')},c.repetitions,c.lapses,c.status,c.fsrs_state,c.fsrs_stability::float8 AS fsrs_stability,c.fsrs_difficulty::float8 AS fsrs_difficulty,c.fsrs_elapsed_days,c.fsrs_scheduled_days,c.fsrs_step,${TS('c.created_at', 'created_at')},${TS('c.updated_at', 'updated_at')}`;
+const REVIEW_CARD_COLUMNS = `c.id,c.enrollment_id,c.student_id,c.source_type,c.source_id,c.skill,c.category,c.prompt_front,c.answer_back,c.example_sentence,c.learning_plan_item_id,c.leitner_box,${TS('c.due_at', 'due_at')},${TS('c.last_reviewed_at', 'last_reviewed_at')},c.repetitions,c.lapses,c.status,c.fsrs_state,c.fsrs_stability::float8 AS fsrs_stability,c.fsrs_difficulty::float8 AS fsrs_difficulty,c.fsrs_elapsed_days,c.fsrs_scheduled_days,c.fsrs_step,c.version,${TS('c.created_at', 'created_at')},${TS('c.updated_at', 'updated_at')}`;
 
 @Injectable()
 export class AiPracticeRepository {
@@ -221,6 +227,20 @@ export class AiPracticeRepository {
     const row = (
       await sql.query<{ count: number }>(
         'SELECT COUNT(*)::int AS count FROM ai_practice_sessions WHERE student_id=$1 AND created_at>=$2::timestamptz',
+        [studentId, sinceIso],
+      )
+    ).rows[0];
+    return row?.count ?? 0;
+  }
+
+  async countStudentConversationsSince(
+    sql: SqlClient,
+    studentId: string,
+    sinceIso: string,
+  ): Promise<number> {
+    const row = (
+      await sql.query<{ count: number }>(
+        'SELECT COUNT(*)::int AS count FROM ai_practice_conversations WHERE student_id=$1 AND created_at>=$2::timestamptz',
         [studentId, sinceIso],
       )
     ).rows[0];
@@ -298,6 +318,7 @@ export class AiPracticeRepository {
     const fronts: string[] = [];
     const backs: string[] = [];
     const examples: (string | null)[] = [];
+    const goalIds: (string | null)[] = [];
     const timestamps: Date[] = [];
 
     for (const data of items) {
@@ -317,6 +338,7 @@ export class AiPracticeRepository {
       fronts.push(front);
       backs.push(back);
       examples.push(example);
+      goalIds.push(data.learning_plan_item_id ?? null);
       timestamps.push(data.now);
     }
 
@@ -325,19 +347,19 @@ export class AiPracticeRepository {
     await sql.query(
       `INSERT INTO ai_practice_review_cards (
          id,enrollment_id,student_id,source_type,source_id,skill,category,
-         prompt_front,answer_back,example_sentence,leitner_box,due_at,
-         repetitions,lapses,status,created_at,updated_at
+         prompt_front,answer_back,example_sentence,learning_plan_item_id,leitner_box,due_at,
+         repetitions,lapses,status,version,created_at,updated_at
        )
        SELECT
          t.id,t.enrollment_id,t.student_id,t.source_type,t.source_id,t.skill,t.category,
-         t.prompt_front,t.answer_back,t.example_sentence,1,t.now,
-         0,0,'active',t.now,t.now
+         t.prompt_front,t.answer_back,t.example_sentence,t.learning_plan_item_id,1,t.now,
+         0,0,'active',1,t.now,t.now
        FROM UNNEST(
          $1::uuid[],$2::uuid[],$3::uuid[],$4::text[],$5::uuid[],$6::text[],$7::text[],
-         $8::text[],$9::text[],$10::text[],$11::timestamptz[]
+         $8::text[],$9::text[],$10::text[],$11::uuid[],$12::timestamptz[]
        ) AS t(
          id,enrollment_id,student_id,source_type,source_id,skill,category,
-         prompt_front,answer_back,example_sentence,now
+         prompt_front,answer_back,example_sentence,learning_plan_item_id,now
        )
        ON CONFLICT (enrollment_id,source_type,source_id) DO NOTHING`,
       [
@@ -351,6 +373,7 @@ export class AiPracticeRepository {
         fronts,
         backs,
         examples,
+        goalIds,
         timestamps,
       ],
     );
@@ -363,6 +386,7 @@ export class AiPracticeRepository {
       student_id: string;
       skill: Skill;
       attempt_id: string;
+      learning_plan_item_id?: string | null | undefined;
       errors: ReadonlyArray<{
         category: PracticeErrorCategory;
         quote: string;
@@ -386,6 +410,7 @@ export class AiPracticeRepository {
         prompt_front: `Khắc phục lỗi tự luyện: "${err.quote}"`,
         answer_back: `${err.correction} — ${err.explanation}`,
         example_sentence: err.correction,
+        learning_plan_item_id: data.learning_plan_item_id ?? null,
         now: data.now,
       });
     }
@@ -407,12 +432,31 @@ export class AiPracticeRepository {
         learner_expression: string;
         corrected_expression: string;
         explanation: string;
+        learning_plan_item_id: string | null;
       }>(
-        `SELECT ei.id,ei.category,ei.learner_expression,ei.corrected_expression,ei.explanation
+        `SELECT ei.id,ei.category,ei.learner_expression,ei.corrected_expression,ei.explanation,
+                lg.item_id AS learning_plan_item_id
          FROM lesson_error_items ei
          JOIN lesson_notes ln ON ln.lesson_id=ei.lesson_id
          JOIN lessons l ON l.id=ln.lesson_id
+         LEFT JOIN LATERAL (
+           SELECT llg.item_id
+           FROM lesson_learning_goals llg
+           JOIN learning_plan_items lpi ON lpi.id=llg.item_id
+           JOIN learning_plans lp ON lp.id=lpi.plan_id
+           WHERE llg.lesson_id=l.id
+             AND lp.enrollment_id=$1
+           ORDER BY (lp.status = 'published') DESC, lp.revision DESC, lpi.sequence_no ASC
+           LIMIT 1
+         ) lg ON TRUE
          WHERE l.enrollment_id=$1
+           AND NOT EXISTS (
+             SELECT 1
+             FROM ai_practice_review_cards c
+             WHERE c.enrollment_id=$1
+               AND c.source_type='lesson_error'
+               AND c.source_id=ei.id
+           )
          ORDER BY ln.updated_at DESC,ei.sequence_no ASC
          LIMIT 100`,
         [enrollmentId],
@@ -432,17 +476,40 @@ export class AiPracticeRepository {
         prompt_front: `Sửa lỗi buổi học (${err.category}): "${err.learner_expression}"`,
         answer_back: `${err.corrected_expression}${err.explanation ? ` — ${err.explanation}` : ''}`,
         example_sentence: err.corrected_expression,
+        learning_plan_item_id: err.learning_plan_item_id,
         now,
       });
     }
 
     const takeawayRows = (
-      await sql.query<{ id: string; phrase: string; usage_note: string }>(
-        `SELECT lt.id,lt.phrase,lt.usage_note
+      await sql.query<{
+        id: string;
+        phrase: string;
+        usage_note: string;
+        learning_plan_item_id: string | null;
+      }>(
+        `SELECT lt.id,lt.phrase,lt.usage_note,lg.item_id AS learning_plan_item_id
          FROM lesson_takeaways lt
          JOIN lesson_notes ln ON ln.lesson_id=lt.lesson_id
          JOIN lessons l ON l.id=ln.lesson_id
+         LEFT JOIN LATERAL (
+           SELECT llg.item_id
+           FROM lesson_learning_goals llg
+           JOIN learning_plan_items lpi ON lpi.id=llg.item_id
+           JOIN learning_plans lp ON lp.id=lpi.plan_id
+           WHERE llg.lesson_id=l.id
+             AND lp.enrollment_id=$1
+           ORDER BY (lp.status = 'published') DESC, lp.revision DESC, lpi.sequence_no ASC
+           LIMIT 1
+         ) lg ON TRUE
          WHERE l.enrollment_id=$1
+           AND NOT EXISTS (
+             SELECT 1
+             FROM ai_practice_review_cards c
+             WHERE c.enrollment_id=$1
+               AND c.source_type='lesson_takeaway'
+               AND c.source_id=lt.id
+           )
          ORDER BY ln.updated_at DESC,lt.sequence_no ASC
          LIMIT 100`,
         [enrollmentId],
@@ -460,6 +527,7 @@ export class AiPracticeRepository {
         prompt_front: `Ghi nhớ & đặt câu với cụm từ: "${item.phrase}"`,
         answer_back: item.usage_note || item.phrase,
         example_sentence: item.phrase,
+        learning_plan_item_id: item.learning_plan_item_id,
         now,
       });
     }
@@ -468,6 +536,7 @@ export class AiPracticeRepository {
       await sql.query<{
         attempt_id: string;
         skill: Skill;
+        focus_goal_id: string | null;
         session_status: PracticeSessionStatus;
         session_attempt_rank: number;
         prompt_payload: unknown;
@@ -475,6 +544,7 @@ export class AiPracticeRepository {
       }>(
         `SELECT a.id AS attempt_id,
                 s.skill,
+                s.focus_goal_id,
                 s.status AS session_status,
                 ROW_NUMBER() OVER (
                   PARTITION BY a.session_id
@@ -508,6 +578,7 @@ export class AiPracticeRepository {
             prompt_front: `Khắc phục lỗi tự luyện: "${err.quote}"`,
             answer_back: `${err.correction} — ${err.explanation}`,
             example_sentence: err.correction,
+            learning_plan_item_id: att.focus_goal_id,
             now,
           });
         }
@@ -530,6 +601,7 @@ export class AiPracticeRepository {
             prompt_front: `Khắc phục lỗi tự luyện: "${err.quote}"`,
             answer_back: `${err.correction} — ${err.explanation}`,
             example_sentence: err.correction,
+            learning_plan_item_id: att.focus_goal_id,
             now,
           });
         }
@@ -546,6 +618,9 @@ export class AiPracticeRepository {
       student_id: string;
       status?: ReviewCardStatus | undefined;
       skill?: Skill | undefined;
+      source_type?: ReviewCardSourceType | undefined;
+      learning_plan_item_id?: string | undefined;
+      q?: string | undefined;
       due_only?: boolean | undefined;
       as_of_iso: string;
       sort: ReviewCardSort;
@@ -555,13 +630,15 @@ export class AiPracticeRepository {
   ): Promise<ReviewCardRow[]> {
     const cursorClause =
       filter.sort === 'due_asc'
-        ? 'AND ($7::timestamptz IS NULL OR (c.due_at,c.id)>($7::timestamptz,$8::uuid))'
-        : 'AND ($7::timestamptz IS NULL OR (c.created_at,c.id)<($7::timestamptz,$8::uuid))';
+        ? 'AND ($10::timestamptz IS NULL OR (c.due_at,c.id)>($10::timestamptz,$11::uuid))'
+        : 'AND ($10::timestamptz IS NULL OR (c.created_at,c.id)<($10::timestamptz,$11::uuid))';
     const orderClause =
       filter.sort === 'due_asc'
         ? 'ORDER BY c.due_at ASC,c.id ASC'
         : 'ORDER BY c.created_at DESC,c.id DESC';
-
+    const searchPattern = filter.q
+      ? `%${filter.q.replaceAll('\\', '\\\\').replaceAll('%', '\\%').replaceAll('_', '\\_')}%`
+      : null;
     return (
       await sql.query<ReviewCardRow>(
         `SELECT ${REVIEW_CARD_COLUMNS}
@@ -570,9 +647,17 @@ export class AiPracticeRepository {
            AND ($3::text IS NULL OR c.status=$3)
            AND ($4::text IS NULL OR c.skill=$4)
            AND (NOT $5::boolean OR (c.status='active' AND c.due_at<=$6::timestamptz))
+           AND ($7::text IS NULL OR c.source_type=$7)
+           AND ($8::uuid IS NULL OR c.learning_plan_item_id=$8)
+           AND (
+             $9::text IS NULL
+             OR c.prompt_front ILIKE $9 ESCAPE '\\'
+             OR c.answer_back ILIKE $9 ESCAPE '\\'
+             OR COALESCE(c.example_sentence,'') ILIKE $9 ESCAPE '\\'
+           )
            ${cursorClause}
          ${orderClause}
-         LIMIT $9`,
+         LIMIT $12`,
         [
           filter.enrollment_id,
           filter.student_id,
@@ -580,6 +665,9 @@ export class AiPracticeRepository {
           filter.skill ?? null,
           Boolean(filter.due_only),
           filter.as_of_iso,
+          filter.source_type ?? null,
+          filter.learning_plan_item_id ?? null,
+          searchPattern,
           afterCursor?.created_at ?? null,
           afterCursor?.id ?? null,
           limit,
@@ -671,9 +759,6 @@ export class AiPracticeRepository {
     sql: SqlClient,
     cardId: string,
     data: {
-      enrollment_id: string;
-      student_id: string;
-      rating: ReviewCardRating;
       leitner_box: number;
       due_at: Date;
       last_reviewed_at: Date;
@@ -686,23 +771,13 @@ export class AiPracticeRepository {
       fsrs_elapsed_days: number;
       fsrs_scheduled_days: number;
       fsrs_step: number;
-      log: {
-        state_before: FsrsState;
-        state_after: FsrsState;
-        stability_before: number;
-        stability_after: number;
-        difficulty_before: number;
-        difficulty_after: number;
-        elapsed_days: number;
-        scheduled_days: number;
-      };
     },
   ): Promise<ReviewCardRow> {
     await sql.query(
       `UPDATE ai_practice_review_cards
        SET leitner_box=$2,due_at=$3,last_reviewed_at=$4,repetitions=$5,lapses=$6,status=$7,
            fsrs_state=$8,fsrs_stability=$9,fsrs_difficulty=$10,fsrs_elapsed_days=$11,
-           fsrs_scheduled_days=$12,fsrs_step=$13,updated_at=$4
+           fsrs_scheduled_days=$12,fsrs_step=$13,version=version+1,updated_at=$4
        WHERE id=$1`,
       [
         cardId,
@@ -721,33 +796,167 @@ export class AiPracticeRepository {
       ],
     );
 
-    await sql.query(
-      `INSERT INTO ai_practice_review_logs (
-         id,card_id,enrollment_id,student_id,rating,
-         state_before,state_after,stability_before,stability_after,
-         difficulty_before,difficulty_after,elapsed_days,scheduled_days,reviewed_at
-       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
-      [
-        randomUUID(),
-        cardId,
-        data.enrollment_id,
-        data.student_id,
-        data.rating,
-        data.log.state_before,
-        data.log.state_after,
-        data.log.stability_before,
-        data.log.stability_after,
-        data.log.difficulty_before,
-        data.log.difficulty_after,
-        data.log.elapsed_days,
-        data.log.scheduled_days,
-        data.last_reviewed_at,
-      ],
-    );
-
     const updated = await this.findReviewCardById(sql, cardId);
     if (!updated) throw new Error('Updated ai_practice_review_card missing');
     return updated;
+  }
+
+  async countLearnerSavedCards(
+    sql: SqlClient,
+    enrollmentId: string,
+    studentId: string,
+  ): Promise<number> {
+    const row = (
+      await sql.query<{ count: number }>(
+        `SELECT COUNT(*)::int AS count
+         FROM ai_practice_review_cards
+         WHERE enrollment_id=$1 AND student_id=$2 AND source_type='learner_saved'`,
+        [enrollmentId, studentId],
+      )
+    ).rows[0];
+    return row?.count ?? 0;
+  }
+
+  async insertLearnerReviewCard(
+    sql: SqlClient,
+    data: {
+      id: string;
+      enrollment_id: string;
+      student_id: string;
+      skill: Skill;
+      category: PracticeErrorCategory;
+      prompt_front: string;
+      answer_back: string;
+      example_sentence: string | null;
+      learning_plan_item_id: string | null;
+      now: Date;
+    },
+  ): Promise<ReviewCardRow> {
+    await sql.query(
+      `INSERT INTO ai_practice_review_cards (
+         id,enrollment_id,student_id,source_type,source_id,skill,category,
+         prompt_front,answer_back,example_sentence,learning_plan_item_id,
+         leitner_box,due_at,repetitions,lapses,status,version,created_at,updated_at
+       ) VALUES ($1,$2,$3,'learner_saved',$1,$4,$5,$6,$7,$8,$9,1,$10,0,0,'active',1,$10,$10)`,
+      [
+        data.id,
+        data.enrollment_id,
+        data.student_id,
+        data.skill,
+        data.category,
+        data.prompt_front,
+        data.answer_back,
+        data.example_sentence,
+        data.learning_plan_item_id,
+        data.now,
+      ],
+    );
+    const created = await this.findReviewCardById(sql, data.id);
+    if (!created) throw new Error('Inserted learner review card missing');
+    return created;
+  }
+
+  async updateReviewCardContentOrStatus(
+    sql: SqlClient,
+    cardId: string,
+    data: {
+      prompt_front?: string | undefined;
+      answer_back?: string | undefined;
+      has_example_sentence: boolean;
+      example_sentence: string | null;
+      skill?: Skill | undefined;
+      category?: PracticeErrorCategory | undefined;
+      has_learning_plan_item_id: boolean;
+      learning_plan_item_id: string | null;
+      status?: 'active' | 'archived' | undefined;
+      restore_due_at: Date | null;
+      now: Date;
+    },
+  ): Promise<ReviewCardRow> {
+    await sql.query(
+      `UPDATE ai_practice_review_cards
+       SET prompt_front=COALESCE($2,prompt_front),
+           answer_back=COALESCE($3,answer_back),
+           example_sentence=CASE WHEN $4 THEN $5 ELSE example_sentence END,
+           skill=COALESCE($6,skill),
+           category=COALESCE($7,category),
+           learning_plan_item_id=CASE WHEN $8 THEN $9 ELSE learning_plan_item_id END,
+           status=COALESCE($10,status),
+           due_at=COALESCE($11,due_at),
+           version=version+1,
+           updated_at=$12
+       WHERE id=$1`,
+      [
+        cardId,
+        data.prompt_front ?? null,
+        data.answer_back ?? null,
+        data.has_example_sentence,
+        data.example_sentence,
+        data.skill ?? null,
+        data.category ?? null,
+        data.has_learning_plan_item_id,
+        data.learning_plan_item_id,
+        data.status ?? null,
+        data.restore_due_at,
+        data.now,
+      ],
+    );
+    const updated = await this.findReviewCardById(sql, cardId);
+    if (!updated) throw new Error('Updated learner review card missing');
+    return updated;
+  }
+
+  async insertReviewLog(
+    sql: SqlClient,
+    data: {
+      id: string;
+      card_id: string;
+      enrollment_id: string;
+      student_id: string;
+      rating: ReviewCardRating;
+      recall_mode: ReviewCardRecallMode;
+      previous_box: number;
+      next_box: number;
+      interval_days: number;
+      state_before: FsrsState;
+      state_after: FsrsState;
+      stability_before: number;
+      stability_after: number;
+      difficulty_before: number;
+      difficulty_after: number;
+      elapsed_days: number;
+      scheduled_days: number;
+      reviewed_at: Date;
+    },
+  ): Promise<void> {
+    await sql.query(
+      `INSERT INTO ai_practice_review_logs (
+         id,card_id,enrollment_id,student_id,rating,recall_mode,
+         previous_box,next_box,interval_days,
+         state_before,state_after,stability_before,stability_after,
+         difficulty_before,difficulty_after,elapsed_days,scheduled_days,reviewed_at
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
+      [
+        data.id,
+        data.card_id,
+        data.enrollment_id,
+        data.student_id,
+        data.rating,
+        data.recall_mode,
+        data.previous_box,
+        data.next_box,
+        data.interval_days,
+        data.state_before,
+        data.state_after,
+        data.stability_before,
+        data.stability_after,
+        data.difficulty_before,
+        data.difficulty_after,
+        data.elapsed_days,
+        data.scheduled_days,
+        data.reviewed_at,
+      ],
+    );
   }
 
   async findLatestAssessmentContext(
@@ -1625,14 +1834,333 @@ export class AiPracticeRepository {
          ORDER BY created_at ASC,id ASC LIMIT 50`,
       )
     ).rows;
-    const attemptRows = (
+    const rows = (
       await sql.query<{ id: string }>(
         `SELECT id FROM ai_practice_attempts WHERE status='queued' ORDER BY created_at ASC,id ASC LIMIT 50`,
       )
     ).rows;
     return {
       sessionIds: sessionRows.map((r) => r.id),
-      attemptIds: attemptRows.map((r) => r.id),
+      attemptIds: rows.map((r) => r.id),
     };
+  }
+
+  async findStudentWeeklyGoalDays(sql: SqlClient, studentId: string): Promise<number> {
+    const row = (
+      await sql.query<{ weekly_study_goal_days: number }>(
+        `SELECT weekly_study_goal_days FROM student_profiles WHERE user_id=$1`,
+        [studentId],
+      )
+    ).rows[0];
+    return row?.weekly_study_goal_days ?? 4;
+  }
+
+  async listEnrollmentActiveDateKeys(
+    sql: SqlClient,
+    enrollmentId: string,
+    studentId: string,
+  ): Promise<string[]> {
+    const rows = (
+      await sql.query<{ date_key: string }>(
+        `SELECT DISTINCT to_char(t.ts AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM-DD') AS date_key
+         FROM (
+           SELECT l.ended_at AS ts
+           FROM lessons l
+           WHERE l.enrollment_id=$1
+             AND l.status='completed'
+             AND l.ended_at IS NOT NULL
+           UNION ALL
+           SELECT sa.created_at AS ts
+           FROM submission_attempts sa
+           JOIN submissions s ON s.id=sa.submission_id
+           JOIN assignments a ON a.id=s.assignment_id
+           WHERE a.enrollment_id=$1
+           UNION ALL
+           SELECT COALESCE(pa.completed_at, pa.created_at) AS ts
+           FROM ai_practice_attempts pa
+           JOIN ai_practice_sessions ps ON ps.id=pa.session_id
+           WHERE ps.enrollment_id=$1
+             AND ps.student_id=$2
+             AND pa.status='succeeded'
+           UNION ALL
+           SELECT rl.reviewed_at AS ts
+           FROM ai_practice_review_logs rl
+           WHERE rl.enrollment_id=$1
+             AND rl.student_id=$2
+         ) t
+         ORDER BY date_key ASC`,
+        [enrollmentId, studentId],
+      )
+    ).rows;
+    return rows.map((r) => r.date_key);
+  }
+
+  async listEnrollmentActivityInstants(
+    sql: SqlClient,
+    enrollmentId: string,
+    studentId: string,
+    sinceIso: string,
+  ): Promise<
+    Array<{
+      occurred_at: string;
+      kind: 'lesson' | 'assignment' | 'ai_practice' | 'review_log';
+      skill: PracticeSkill | null;
+    }>
+  > {
+    return (
+      await sql.query<{
+        occurred_at: string;
+        kind: 'lesson' | 'assignment' | 'ai_practice' | 'review_log';
+        skill: PracticeSkill | null;
+      }>(
+        `SELECT to_char(t.ts AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS occurred_at,
+                t.kind,
+                t.skill
+         FROM (
+           SELECT l.ended_at AS ts, 'lesson'::text AS kind, NULL::text AS skill
+           FROM lessons l
+           WHERE l.enrollment_id=$1
+             AND l.status='completed'
+             AND l.ended_at IS NOT NULL
+             AND l.ended_at>=$3::timestamptz
+           UNION ALL
+           SELECT sa.created_at AS ts, 'assignment'::text AS kind, NULL::text AS skill
+           FROM submission_attempts sa
+           JOIN submissions s ON s.id=sa.submission_id
+           JOIN assignments a ON a.id=s.assignment_id
+           WHERE a.enrollment_id=$1
+             AND sa.created_at>=$3::timestamptz
+           UNION ALL
+           SELECT COALESCE(pa.completed_at, pa.created_at) AS ts, 'ai_practice'::text AS kind, ps.skill
+           FROM ai_practice_attempts pa
+           JOIN ai_practice_sessions ps ON ps.id=pa.session_id
+           WHERE ps.enrollment_id=$1
+             AND ps.student_id=$2
+             AND pa.status='succeeded'
+             AND COALESCE(pa.completed_at, pa.created_at)>=$3::timestamptz
+           UNION ALL
+           SELECT rl.reviewed_at AS ts, 'review_log'::text AS kind, NULL::text AS skill
+           FROM ai_practice_review_logs rl
+           WHERE rl.enrollment_id=$1
+             AND rl.student_id=$2
+             AND rl.reviewed_at>=$3::timestamptz
+         ) t
+         ORDER BY t.ts DESC`,
+        [enrollmentId, studentId, sinceIso],
+      )
+    ).rows;
+  }
+
+  async findPublishedPlanWithStages(
+    sql: SqlClient,
+    enrollmentId: string,
+  ): Promise<{
+    id: string;
+    revision: number;
+    goal: string;
+    rows: Array<StageRow & { skill: Skill }>;
+  } | null> {
+    const plan = (
+      await sql.query<{ id: string; revision: number; goal: string }>(
+        `SELECT id,revision,goal FROM learning_plans WHERE enrollment_id=$1 AND status='published' LIMIT 1`,
+        [enrollmentId],
+      )
+    ).rows[0];
+    if (!plan) return null;
+
+    const rows = (
+      await sql.query<StageRow & { skill: Skill }>(
+        `SELECT i.id AS item_id,
+                i.sequence_no,
+                i.skill,
+                i.objective,
+                to_char(i.target_date, 'YYYY-MM-DD') AS target_date,
+                COALESCE(sp.status, 'not_started') AS status,
+                COALESCE(sp.reason, '') AS reason,
+                sp.updated_by,
+                sp.updated_at,
+                COALESCE(sp.version, 0) AS version
+         FROM learning_plan_items i
+         LEFT JOIN learning_stage_progress sp ON sp.item_id=i.id
+         WHERE i.plan_id=$1
+         ORDER BY i.sequence_no ASC`,
+        [plan.id],
+      )
+    ).rows;
+
+    return {
+      id: plan.id,
+      revision: plan.revision,
+      goal: plan.goal,
+      rows,
+    };
+  }
+
+  async findOpenReassessmentCheckpoint(
+    sql: SqlClient,
+    enrollmentId: string,
+  ): Promise<{
+    id: string;
+    trigger_kind: 'date' | 'completed_lessons';
+    due_date: string | null;
+    completed_lessons: number | null;
+    baseline_completed_count: number;
+    completed_lessons_now: number;
+  } | null> {
+    const cp = (
+      await sql.query<{
+        id: string;
+        trigger_kind: 'date' | 'completed_lessons';
+        due_date: string | null;
+        completed_lessons: number | null;
+        baseline_completed_count: number;
+      }>(
+        `SELECT rc.id,
+                rc.trigger_kind,
+                to_char(rc.due_date, 'YYYY-MM-DD') AS due_date,
+                rc.completed_lessons,
+                rc.baseline_completed_count
+         FROM reassessment_checkpoints rc
+         WHERE rc.enrollment_id=$1
+           AND NOT EXISTS (SELECT 1 FROM reassessment_checkpoint_outcomes o WHERE o.checkpoint_id=rc.id)
+           AND NOT EXISTS (SELECT 1 FROM reassessment_checkpoint_cancellations c WHERE c.checkpoint_id=rc.id)
+         ORDER BY rc.created_at DESC, rc.id DESC
+         LIMIT 1`,
+        [enrollmentId],
+      )
+    ).rows[0];
+    if (!cp) return null;
+
+    const completedNowRow = (
+      await sql.query<{ count: number }>(
+        `SELECT COUNT(*)::int AS count FROM lessons WHERE enrollment_id=$1 AND status='completed'`,
+        [enrollmentId],
+      )
+    ).rows[0];
+
+    return {
+      ...cp,
+      completed_lessons_now: completedNowRow?.count ?? 0,
+    };
+  }
+
+  async findStudyPlanSchedulingContext(
+    sql: SqlClient,
+    enrollmentId: string,
+    asOfIso: string,
+  ): Promise<{
+    hasAvailableCredits: boolean;
+    hasScheduledDiagnosticLesson: boolean;
+    upcomingLesson48h: { id: string; has_student_prep: boolean } | null;
+    urgentAssignment: { id: string; title: string; submission_state: string } | null;
+  }> {
+    const creditRow = (
+      await sql.query<{ available: number }>(
+        `SELECT COALESCE(SUM(available_delta), 0)::int AS available
+         FROM credit_entries
+         WHERE enrollment_id=$1`,
+        [enrollmentId],
+      )
+    ).rows[0];
+
+    const diagRow = (
+      await sql.query<{ scheduled: boolean }>(
+        `SELECT EXISTS (
+           SELECT 1 FROM lessons
+           WHERE enrollment_id=$1 AND status='scheduled' AND lesson_kind='diagnostic'
+         ) AS scheduled`,
+        [enrollmentId],
+      )
+    ).rows[0];
+
+    const upcomingRow = (
+      await sql.query<{ id: string; has_student_prep: boolean }>(
+        `SELECT l.id,
+                (length(btrim(COALESCE(la.student_questions, ''))) > 0) AS has_student_prep
+         FROM lesson_details l
+         LEFT JOIN lesson_agendas la ON la.lesson_id=l.id
+         WHERE l.enrollment_id=$1
+           AND l.status='scheduled'
+           AND l.ends_at>$2::timestamptz
+           AND l.starts_at<=($2::timestamptz + INTERVAL '48 hours')
+           AND length(btrim(COALESCE(la.student_questions, ''))) = 0
+         ORDER BY l.starts_at ASC, l.id ASC
+         LIMIT 1`,
+        [enrollmentId, asOfIso],
+      )
+    ).rows[0];
+
+    const urgentRow = (
+      await sql.query<{ id: string; title: string; submission_state: string }>(
+        `SELECT a.id,
+                a.title,
+                CASE
+                  WHEN s.id IS NULL THEN 'not_submitted'
+                  ELSE 'revision_requested'
+                END AS submission_state
+         FROM assignment_details a
+         LEFT JOIN submission_details s ON s.assignment_id=a.id
+         WHERE a.enrollment_id=$1
+           AND (
+             (s.id IS NULL AND a.due_at>$2::timestamptz)
+             OR (s.revision_request_id IS NOT NULL AND s.revision_due_at>$2::timestamptz)
+           )
+         ORDER BY COALESCE(s.revision_due_at, a.due_at) ASC, a.id ASC
+         LIMIT 1`,
+        [enrollmentId, asOfIso],
+      )
+    ).rows[0];
+
+    return {
+      hasAvailableCredits: (creditRow?.available ?? 0) > 0,
+      hasScheduledDiagnosticLesson: Boolean(diagRow?.scheduled),
+      upcomingLesson48h: upcomingRow ?? null,
+      urgentAssignment: urgentRow ?? null,
+    };
+  }
+
+  async listPracticeScoreHistory(
+    sql: SqlClient,
+    enrollmentId: string,
+    studentId: string,
+  ): Promise<
+    Array<{
+      skill: PracticeSkill;
+      score: number;
+      scale_min: number;
+      scale_max: number;
+      unit_label: string;
+      rubric_version: string;
+      completed_at: string;
+    }>
+  > {
+    return (
+      await sql.query<{
+        skill: PracticeSkill;
+        score: number;
+        scale_min: number;
+        scale_max: number;
+        unit_label: string;
+        rubric_version: string;
+        completed_at: string;
+      }>(
+        `SELECT ps.skill,
+                pa.overall_band_estimate::float8 AS score,
+                d.scale_min::float8 AS scale_min,
+                d.scale_max::float8 AS scale_max,
+                d.unit_label,
+                COALESCE(pa.rubric_version, ps.rubric_version) AS rubric_version,
+                to_char(COALESCE(pa.completed_at, pa.created_at) AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS completed_at
+         FROM ai_practice_attempts pa
+         JOIN ai_practice_sessions ps ON ps.id=pa.session_id
+         JOIN rubric_definitions d ON d.version=COALESCE(pa.rubric_version, ps.rubric_version)
+         WHERE ps.enrollment_id=$1
+           AND ps.student_id=$2
+           AND pa.status='succeeded'
+           AND pa.overall_band_estimate IS NOT NULL
+         ORDER BY COALESCE(pa.completed_at, pa.created_at) ASC, pa.attempt_number ASC, pa.id ASC`,
+        [enrollmentId, studentId],
+      )
+    ).rows;
   }
 }

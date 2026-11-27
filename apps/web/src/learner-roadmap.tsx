@@ -23,7 +23,7 @@ import { skillNames } from './assessment-data';
 import type { Assessment } from './assessment-data';
 import { calendarDate, fullDay, timeLabel } from './dates';
 import { GoalEvidence } from './goal-evidence';
-import { LEARNER_SKILL_META, renderSkillIcon } from './learner-skill-meta';
+import { getLearnerSkillMeta, renderSkillIcon } from './learner-skill-meta';
 import { normalizeScore } from './learner-charts-utils';
 import {
   buildSkillTargetSummaries,
@@ -67,6 +67,13 @@ import { Empty, LoadState, Modal, keepFocusedControlVisible } from './ui';
 
 const DEFAULT_PLAN_RUBRIC = FALLBACK_RUBRICS['internal-v1'] as RubricMetadata;
 
+function formatSkillLabel(skill: string): string {
+  return (
+    skillNames[skill as keyof typeof skillNames] ??
+    (skill === 'vocabulary' ? 'Từ vựng' : skill === 'grammar' ? 'Ngữ pháp' : skill)
+  );
+}
+
 function buildWithEnrollment(path: string, enrollment: Enrollment, extra?: string) {
   return path + '?ho-so=' + encodeURIComponent(enrollment.id) + (extra ? '&' + extra : '');
 }
@@ -76,6 +83,14 @@ function buildPracticeHref(enrollment: Enrollment, item: Plan['items'][number]):
     '/student/tu-luyen',
     enrollment,
     'muc-tieu=' + encodeURIComponent(item.id) + '&ky-nang=' + encodeURIComponent(item.skill),
+  );
+}
+
+function buildVocabHref(enrollment: Enrollment, item: Plan['items'][number]): string {
+  return buildWithEnrollment(
+    '/student/tu-luyen',
+    enrollment,
+    'muc=so-tu&muc-tieu=' + encodeURIComponent(item.id),
   );
 }
 
@@ -553,7 +568,7 @@ function JourneyPathMap({
                 : null;
             const currentSkillScore = currentSkillScores.get(item.skill) ?? null;
             const isSelected = selectedNodeId === item.id;
-            const theme = LEARNER_SKILL_META[item.skill];
+            const theme = getLearnerSkillMeta(item.skill);
 
             const scoreCue =
               currentSkillScore !== null && item.target_score !== null
@@ -575,7 +590,7 @@ function JourneyPathMap({
                 <button
                   type="button"
                   aria-pressed={isSelected}
-                  aria-label={`Chặng ${item.sequence_no} · ${skillNames[item.skill]} · ${item.objective}`}
+                  aria-label={`Chặng ${item.sequence_no} · ${formatSkillLabel(item.skill)} · ${item.objective}`}
                   onClick={() => onSelectNode(item.id)}
                   className={cn(
                     'flex min-h-11 shrink-0 items-center gap-2.5 rounded-2xl border px-3 py-2 text-left transition-colors focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
@@ -598,7 +613,7 @@ function JourneyPathMap({
                   <span className="min-w-0">
                     <span className="flex items-center gap-1 text-xs font-semibold text-foreground">
                       <span className={theme.textClass}>{renderSkillIcon(item.skill, 13)}</span>
-                      <span>{skillNames[item.skill]}</span>
+                      <span>{formatSkillLabel(item.skill)}</span>
                     </span>
                     <span className="block text-[11px] font-medium text-muted-foreground tabular-nums">
                       {scoreCue}
@@ -742,6 +757,12 @@ export function LearnerRoadmap({
   }
 
   const progress = result.state === 'ready' && result.data ? result.data : undefined;
+  const completionPercent = progress
+    ? (progress.summary.completion_percent ??
+      (progress.summary.total > 0
+        ? Math.round((progress.summary.completed / progress.summary.total) * 100)
+        : 0))
+    : 0;
   const publishedPlan = plans.find((row) => row.status === 'published');
   const isPublished = typedPlan.status === 'published';
   const statusLabel =
@@ -880,11 +901,11 @@ export function LearnerRoadmap({
                         Đã hoàn thành {progress.summary.completed}/{progress.summary.total} mục tiêu
                       </span>
                       <strong className="text-2xl font-bold leading-none text-primary tabular-nums">
-                        {formatNumberVi(progress.summary.completion_percent)}%
+                        {formatNumberVi(completionPercent)}%
                       </strong>
                     </div>
                     <Progress
-                      value={progress.summary.completion_percent}
+                      value={completionPercent}
                       aria-label="Tỷ lệ hoàn thành mục tiêu"
                       className="mt-2.5 h-2.5 bg-secondary"
                     />
@@ -974,7 +995,7 @@ export function LearnerRoadmap({
 
                 <div className="flex flex-col gap-3">
                   {skillSummaries.map((summary) => {
-                    const theme = LEARNER_SKILL_META[summary.skill];
+                    const theme = getLearnerSkillMeta(summary.skill);
                     const currentPct =
                       summary.currentScore !== null
                         ? Math.round(
@@ -1003,7 +1024,7 @@ export function LearnerRoadmap({
                             <span className={theme.textClass}>
                               {renderSkillIcon(summary.skill, 14)}
                             </span>
-                            <span>{skillNames[summary.skill]}</span>
+                            <span>{formatSkillLabel(summary.skill)}</span>
                           </span>
                           <span className="font-semibold text-foreground tabular-nums">
                             {readout}
@@ -1110,7 +1131,7 @@ export function LearnerRoadmap({
                 const state = progress?.items.find((row) => row.item_id === item.id) as
                   StageItemWithRequirement | undefined;
                 const visualState = resolveMilestoneState(state);
-                const theme = LEARNER_SKILL_META[item.skill];
+                const theme = getLearnerSkillMeta(item.skill);
                 const requirement = state?.goal_requirement ?? item.goal_requirement ?? null;
                 const qualifyingCount = state?.qualifying_evidence_count ?? 0;
                 const ready =
@@ -1162,7 +1183,7 @@ export function LearnerRoadmap({
                               )}
                             >
                               {renderSkillIcon(item.skill, 14)}
-                              <span>{skillNames[item.skill]}</span>
+                              <span>{formatSkillLabel(item.skill)}</span>
                             </span>
                             {state && (
                               <Badge
@@ -1302,24 +1323,34 @@ export function LearnerRoadmap({
                           </Button>
 
                           {isPublished && (
-                            <Button
-                              variant={isSpotlight ? 'default' : 'outline'}
-                              size="sm"
-                              className="rounded-xl"
-                              asChild
-                            >
-                              <Link
-                                aria-label={'Tự luyện AI · ' + item.objective}
-                                to={buildPracticeHref(enrollment, item)}
+                            <>
+                              <Button
+                                variant={isSpotlight ? 'default' : 'outline'}
+                                size="sm"
+                                className="rounded-xl"
+                                asChild
                               >
-                                <IconMessageChatbot
-                                  data-icon="inline-start"
-                                  stroke={1.75}
-                                  aria-hidden="true"
-                                />
-                                <span>Tự luyện AI</span>
-                              </Link>
-                            </Button>
+                                <Link
+                                  aria-label={'Tự luyện AI · ' + item.objective}
+                                  to={buildPracticeHref(enrollment, item)}
+                                >
+                                  <IconMessageChatbot
+                                    data-icon="inline-start"
+                                    stroke={1.75}
+                                    aria-hidden="true"
+                                  />
+                                  <span>Tự luyện AI</span>
+                                </Link>
+                              </Button>
+                              <Button variant="outline" size="sm" className="rounded-xl" asChild>
+                                <Link
+                                  aria-label={'Sổ từ mục tiêu · ' + item.objective}
+                                  to={buildVocabHref(enrollment, item)}
+                                >
+                                  <span>Sổ từ mục tiêu</span>
+                                </Link>
+                              </Button>
+                            </>
                           )}
                         </div>
                       </div>

@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
-import { IconBook2, IconCheck, IconMessageChatbot } from '@tabler/icons-react';
+import { IconBook2, IconBookmarkPlus, IconCheck, IconMessageChatbot } from '@tabler/icons-react';
 import { useAction } from './api';
 import type { Output } from './api';
 import { errorMessage } from './copy';
+import { PracticeCardEditor } from './practice-card-editor';
+import type { CardEditorInitial, PlanGoalOption } from './practice-card-editor';
 import { Empty, Notice } from './ui';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
@@ -39,9 +41,15 @@ function formatDeltaBadge(
 export function PracticeReadingWorkspace({
   session,
   onSessionUpdated,
+  canSaveVocab = false,
+  planGoals = [],
+  onCardSaved,
 }: {
   session: PracticeSession;
   onSessionUpdated: (next: PracticeSession) => void;
+  canSaveVocab?: boolean;
+  planGoals?: readonly PlanGoalOption[];
+  onCardSaved?: () => void;
 }) {
   const prompt = session.prompt_payload?.skill === 'reading' ? session.prompt_payload : null;
   const attempts = useMemo(
@@ -54,6 +62,7 @@ export function PracticeReadingWorkspace({
   );
   const [answers, setAnswers] = useState<Record<string, OptionKey>>({});
   const [localNotice, setLocalNotice] = useState('');
+  const [saveCardInitial, setSaveCardInitial] = useState<CardEditorInitial | null>(null);
 
   const submitAction = useAction();
   const completeAction = useAction();
@@ -224,9 +233,33 @@ export function PracticeReadingWorkspace({
           className="practice-passage-card practice-passage-sticky"
           aria-label="Đoạn văn luyện đọc"
         >
-          <div className="practice-badge-row">
-            <IconBook2 size={18} aria-hidden="true" />
-            <strong>{prompt.passage_title}</strong>
+          <div className="panel-heading" style={{ marginBottom: 8 }}>
+            <div className="practice-badge-row">
+              <IconBook2 size={18} aria-hidden="true" />
+              <strong>{prompt.passage_title}</strong>
+            </div>
+            {canSaveVocab && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  const selectedText =
+                    typeof window !== 'undefined'
+                      ? (window.getSelection()?.toString().trim().slice(0, 120) ?? '')
+                      : '';
+                  setSaveCardInitial({
+                    skill: 'reading',
+                    category: 'vocabulary',
+                    prompt_front: selectedText,
+                    learning_plan_item_id: session.focus_goal_id,
+                  });
+                }}
+              >
+                <IconBookmarkPlus data-icon="inline-start" aria-hidden="true" />
+                <span>Lưu vào sổ từ</span>
+              </Button>
+            )}
           </div>
           <p className="practice-passage-text">{prompt.passage_text}</p>
         </article>
@@ -295,6 +328,26 @@ export function PracticeReadingWorkspace({
                       {revealedCorrectOption && (
                         <span className="pill positive">Đáp án: {revealedCorrectOption}</span>
                       )}
+                      {canSaveVocab && (
+                        <button
+                          type="button"
+                          className="button secondary"
+                          onClick={() =>
+                            setSaveCardInitial({
+                              skill: 'reading',
+                              category: 'comprehension',
+                              prompt_front: question.prompt.slice(0, 500),
+                              answer_back: (
+                                question.explanation ?? resultForQuestion.explanation
+                              ).slice(0, 1000),
+                              learning_plan_item_id: session.focus_goal_id,
+                            })
+                          }
+                        >
+                          <IconBookmarkPlus size={16} aria-hidden="true" />
+                          <span>Lưu vào sổ từ</span>
+                        </button>
+                      )}
                     </div>
                     <p style={{ margin: 0 }}>
                       {question.explanation ?? resultForQuestion.explanation}
@@ -304,9 +357,27 @@ export function PracticeReadingWorkspace({
 
                 {!resultForQuestion && revealedCorrectOption && question.explanation && (
                   <div className="practice-question-explanation">
-                    <span className="pill positive" style={{ marginBottom: 4 }}>
-                      Đáp án: {revealedCorrectOption}
-                    </span>
+                    <div className="practice-badge-row" style={{ marginBottom: 4 }}>
+                      <span className="pill positive">Đáp án: {revealedCorrectOption}</span>
+                      {canSaveVocab && (
+                        <button
+                          type="button"
+                          className="button secondary"
+                          onClick={() =>
+                            setSaveCardInitial({
+                              skill: 'reading',
+                              category: 'comprehension',
+                              prompt_front: question.prompt.slice(0, 500),
+                              answer_back: (question.explanation ?? '').slice(0, 1000),
+                              learning_plan_item_id: session.focus_goal_id,
+                            })
+                          }
+                        >
+                          <IconBookmarkPlus size={16} aria-hidden="true" />
+                          <span>Lưu vào sổ từ</span>
+                        </button>
+                      )}
+                    </div>
                     <p style={{ margin: 0 }}>{question.explanation}</p>
                   </div>
                 )}
@@ -346,6 +417,20 @@ export function PracticeReadingWorkspace({
           </div>
         </form>
       </div>
+
+      {saveCardInitial && (
+        <PracticeCardEditor
+          enrollmentId={session.enrollment_id}
+          initial={saveCardInitial}
+          planGoals={planGoals}
+          onClose={() => setSaveCardInitial(null)}
+          onSaved={() => {
+            setSaveCardInitial(null);
+            setLocalNotice('Đã lưu thẻ vào sổ từ ôn tập.');
+            onCardSaved?.();
+          }}
+        />
+      )}
     </div>
   );
 }

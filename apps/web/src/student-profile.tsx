@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { IconEdit } from '@tabler/icons-react';
+import { Link } from 'react-router';
 import { cacheStudentProfile, request, timeoutSignal, useLoad } from './api';
 import type { Input, Output } from './api';
 import { errorMessage } from './copy';
@@ -23,6 +24,7 @@ type Body = Input<'/api/v1/students/{id}', 'patch'>;
 const messages = {
   contact: 'Thông tin liên hệ không được dài quá 300 ký tự.',
   target_description: 'Mục tiêu học không được dài quá 2.000 ký tự.',
+  weekly_study_goal_days: 'Chọn mục tiêu từ 1 đến 7 ngày mỗi tuần.',
 };
 
 export function StudentProfileDetails({
@@ -32,6 +34,7 @@ export function StudentProfileDetails({
   profile: StudentProfileRecord;
   showContact: boolean;
 }) {
+  const goalDays = profile.weekly_study_goal_days ?? 4;
   return (
     <dl className="detail-list divide-y divide-border text-sm">
       {showContact && (
@@ -42,11 +45,15 @@ export function StudentProfileDetails({
           </dd>
         </div>
       )}
-      <div className="grid grid-cols-1 gap-1 py-3 first:pt-0 last:pb-0 sm:grid-cols-[160px_1fr]">
+      <div className="grid grid-cols-1 gap-1 py-3 first:pt-0 sm:grid-cols-[160px_1fr]">
         <dt className="text-muted-foreground">Mục tiêu học</dt>
         <dd className="whitespace-pre-wrap font-medium text-foreground">
           {profile.target_description || 'Chưa ghi mục tiêu học.'}
         </dd>
+      </div>
+      <div className="grid grid-cols-1 gap-1 py-3 first:pt-0 last:pb-0 sm:grid-cols-[160px_1fr]">
+        <dt className="text-muted-foreground">Mục tiêu tự học mỗi tuần</dt>
+        <dd className="font-medium text-foreground tabular-nums">{goalDays} ngày/tuần</dd>
       </div>
     </dl>
   );
@@ -74,67 +81,74 @@ export function StudentProfile({ studentId }: { studentId: string }) {
     saved?.user_id === studentId ? saved : result.state === 'ready' ? result.data : undefined;
 
   return (
-    <Card className="student-profile mt-5" aria-labelledby="student-profile-title">
-      <CardHeader className="items-center">
-        <div className="flex items-center gap-1.5">
-          <div>
-            <CardTitle id="student-profile-title" ref={title} tabIndex={-1}>
-              Thông tin học viên
-            </CardTitle>
-            {profile && (
-              <p className="mt-0.5 text-xs text-muted-foreground">{profile.display_name}</p>
-            )}
+    <section className="student-profile mt-5" aria-labelledby="student-profile-title">
+      <Card>
+        <CardHeader className="items-center">
+          <div className="flex items-center gap-1.5">
+            <div>
+              <CardTitle id="student-profile-title" ref={title} tabIndex={-1}>
+                Thông tin học viên
+              </CardTitle>
+              {profile && (
+                <p className="mt-0.5 text-xs text-muted-foreground">{profile.display_name}</p>
+              )}
+            </div>
+            <InfoTip label="Quyền xem thông tin học viên">
+              Thông tin liên hệ dành cho học viên và quản trị. Giáo viên xem được mục tiêu học.
+            </InfoTip>
           </div>
-          <InfoTip label="Quyền xem thông tin học viên">
-            Thông tin liên hệ dành cho học viên và quản trị. Giáo viên xem được mục tiêu học.
-          </InfoTip>
-        </div>
-        {profile && (
-          <CardAction>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                setMessage('');
-                setEditing(true);
-              }}
-            >
-              <IconEdit data-icon="inline-start" stroke={1.75} aria-hidden="true" />
-              Sửa thông tin học viên
+          <CardAction className="flex flex-wrap items-center gap-2">
+            <Button variant="outline" size="sm" asChild>
+              <Link to="/doi-mat-khau" state={{ returnTo: '/student/ho-so' }}>
+                Đổi mật khẩu
+              </Link>
             </Button>
+            {profile && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setMessage('');
+                  setEditing(true);
+                }}
+              >
+                <IconEdit data-icon="inline-start" stroke={1.75} aria-hidden="true" />
+                Sửa thông tin học viên
+              </Button>
+            )}
           </CardAction>
-        )}
-      </CardHeader>
-      <CardContent>
-        {message && <Notice>{message}</Notice>}
-        {profile ? (
-          <StudentProfileDetails profile={profile} showContact />
-        ) : (
-          <LoadState
-            {...(result.state === 'error' && {
-              message: result.message,
-              retry: () => {
-                returnFocus.current = true;
-                reload();
-              },
-            })}
+        </CardHeader>
+        <CardContent>
+          {message && <Notice>{message}</Notice>}
+          {profile ? (
+            <StudentProfileDetails profile={profile} showContact />
+          ) : (
+            <LoadState
+              {...(result.state === 'error' && {
+                message: result.message,
+                retry: () => {
+                  returnFocus.current = true;
+                  reload();
+                },
+              })}
+            />
+          )}
+        </CardContent>
+        {editing && profile && (
+          <ProfileEdit
+            profile={profile}
+            current={setSaved}
+            close={() => setEditing(false)}
+            saved={(row) => {
+              setSaved(row);
+              setEditing(false);
+              setMessage('Đã cập nhật thông tin học viên. Lộ trình đã công bố giữ nguyên.');
+            }}
           />
         )}
-      </CardContent>
-      {editing && profile && (
-        <ProfileEdit
-          profile={profile}
-          current={setSaved}
-          close={() => setEditing(false)}
-          saved={(row) => {
-            setSaved(row);
-            setEditing(false);
-            setMessage('Đã cập nhật thông tin học viên. Lộ trình đã công bố giữ nguyên.');
-          }}
-        />
-      )}
-    </Card>
+      </Card>
+    </section>
   );
 }
 
@@ -153,6 +167,7 @@ function ProfileEdit({
   const [values, setValues] = useState({
     contact: profile.contact ?? '',
     target_description: profile.target_description,
+    weekly_study_goal_days: profile.weekly_study_goal_days ?? 4,
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [choice, setChoice] = useState('');
@@ -176,7 +191,10 @@ function ProfileEdit({
     },
     matches: (row, body) =>
       (!Object.hasOwn(body, 'contact') || row.contact === body.contact) &&
-      (body.target_description === undefined || row.target_description === body.target_description),
+      (body.target_description === undefined ||
+        row.target_description === body.target_description) &&
+      (body.weekly_study_goal_days === undefined ||
+        (row.weekly_study_goal_days ?? 4) === body.weekly_study_goal_days),
     saved,
     current,
   });
@@ -196,6 +214,7 @@ function ProfileEdit({
       setValues({
         contact: edit.latest.contact ?? '',
         target_description: edit.latest.target_description,
+        weekly_study_goal_days: edit.latest.weekly_study_goal_days ?? 4,
       });
     setErrors({});
     edit.resolve();
@@ -227,10 +246,22 @@ function ProfileEdit({
           if (locked) return;
           const contact = values.contact.trim() || null,
             target = values.target_description.trim();
+          const baseGoalDays = baseline.weekly_study_goal_days ?? 4;
           const invalid: Record<string, string> = {};
           if (values.contact.trim().length > 300) invalid.contact = messages.contact;
           if (target.length > 2000) invalid.target_description = messages.target_description;
-          if (contact === baseline.contact && target === baseline.target_description)
+          if (
+            !Number.isInteger(values.weekly_study_goal_days) ||
+            values.weekly_study_goal_days < 1 ||
+            values.weekly_study_goal_days > 7
+          ) {
+            invalid.weekly_study_goal_days = messages.weekly_study_goal_days;
+          }
+          if (
+            contact === baseline.contact &&
+            target === baseline.target_description &&
+            values.weekly_study_goal_days === baseGoalDays
+          )
             invalid.target_description =
               'Thông tin chưa thay đổi. Sửa nội dung cần cập nhật hoặc đóng form.';
           setErrors(invalid);
@@ -240,6 +271,9 @@ function ProfileEdit({
             version: baseline.version,
             ...(contact !== baseline.contact && { contact }),
             ...(target !== baseline.target_description && { target_description: target }),
+            ...(values.weekly_study_goal_days !== baseGoalDays && {
+              weekly_study_goal_days: values.weekly_study_goal_days,
+            }),
           };
           setChoice('');
           void edit.submit(body, (error) => {
@@ -287,6 +321,27 @@ function ProfileEdit({
               (errors.target_description ? ' profile-target_description-error' : '')
             }
           />
+        </Field>
+        <Field
+          id="profile-weekly_study_goal_days"
+          label="Mục tiêu tự học mỗi tuần"
+          help="Số ngày bạn đặt mục tiêu duy trì thói quen học trong tuần (1–7 ngày)."
+          error={errors.weekly_study_goal_days}
+        >
+          <select
+            id="profile-weekly_study_goal_days"
+            disabled={locked}
+            value={String(values.weekly_study_goal_days)}
+            onChange={(event) =>
+              setValues({ ...values, weekly_study_goal_days: Number(event.target.value) })
+            }
+          >
+            {[1, 2, 3, 4, 5, 6, 7].map((days) => (
+              <option key={days} value={days}>
+                {days} ngày/tuần
+              </option>
+            ))}
+          </select>
         </Field>
         <p className="text-xs text-muted-foreground">
           Giáo viên xem được mục tiêu học. Thay đổi tại đây không tự sửa lộ trình đã công bố.

@@ -10,13 +10,14 @@ import '@fontsource/be-vietnam-pro/vietnamese-600.css';
 import '@fontsource/be-vietnam-pro/latin-600.css';
 import '@fontsource/be-vietnam-pro/vietnamese-700.css';
 import '@fontsource/be-vietnam-pro/latin-700.css';
-import { App, preloadLanding } from './app';
-import { initializeMotion } from './motion';
 import './brand-tokens.css';
 import './design-system.css';
 import './tailwind.css';
 import './styles.css';
 import './motion.css';
+import './teacher-workspace.css';
+import { App, preloadLanding } from './app';
+import { initializeMotion } from './motion';
 
 initializeMotion();
 if (location.pathname === '/' || location.pathname === '/index.html')

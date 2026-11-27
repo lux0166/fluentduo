@@ -162,22 +162,31 @@ export function LearnerBillingConsole({
   );
 
   const refundsLoad = useLoad(`refunds:${enrollment.id}:${revision}`, async (signal) => {
-    const [lotsData, refunds, defaultQuote] = await Promise.all([
+    const [lotsData, refunds] = await Promise.all([
       request<CreditLotsResponse>(`/enrollments/${encodeURIComponent(enrollment.id)}/credit-lots`, {
         signal,
       }),
       collectPages<RefundRequest>('/refund-requests', { enrollment_id: enrollment.id }, signal),
-      request<RefundQuote>(`/enrollments/${encodeURIComponent(enrollment.id)}/refund-quote`, {
-        signal,
-      }),
     ]);
-    return { lotsData, refunds, defaultQuote };
+    let defaultQuote: RefundQuote | null = null;
+    let defaultQuoteError: string | null = null;
+    try {
+      defaultQuote = await request<RefundQuote>(
+        `/enrollments/${encodeURIComponent(enrollment.id)}/refund-quote`,
+        { signal },
+      );
+    } catch (caught) {
+      if (signal.aborted) throw caught;
+      defaultQuoteError = errorMessage(caught);
+    }
+    return { lotsData, refunds, defaultQuote, defaultQuoteError };
   });
 
-  const maxRefundable =
-    refundsLoad.result.state === 'ready'
-      ? refundsLoad.result.data.defaultQuote.max_refundable_units
-      : 0;
+  const defaultQuote =
+    refundsLoad.result.state === 'ready' ? refundsLoad.result.data.defaultQuote : null;
+  const defaultQuoteError =
+    refundsLoad.result.state === 'ready' ? refundsLoad.result.data.defaultQuoteError : null;
+  const maxRefundable = defaultQuote ? defaultQuote.max_refundable_units : 0;
   const trimmedRefundUnits = quoteUnitsText.trim();
   const parsedRefundUnits = /^\d+$/.test(trimmedRefundUnits) ? Number(trimmedRefundUnits) : null;
   const validRefundUnits =
@@ -1125,7 +1134,9 @@ export function LearnerBillingConsole({
                     </Notice>
                   )}
 
-                  {maxRefundable < 1 ? (
+                  {defaultQuoteError ? (
+                    <Notice error>{defaultQuoteError}</Notice>
+                  ) : maxRefundable < 1 ? (
                     <Empty>Hiện không có buổi khả dụng để hoàn.</Empty>
                   ) : (
                     <form className="flex flex-col gap-3.5" onSubmit={handleCreateRefund}>

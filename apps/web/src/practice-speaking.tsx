@@ -140,6 +140,7 @@ export function PracticeSpeakingWorkspace({
   audioMode = 'browser_only',
   supportedAudioMimes = DEFAULT_SUPPORTED_AUDIO_MIMES,
   attemptAudioReplays,
+  isVisible = true,
   onAttemptAudioSaved,
   onSessionUpdated,
 }: {
@@ -147,6 +148,7 @@ export function PracticeSpeakingWorkspace({
   audioMode?: 'browser_only' | 'provider_audio';
   supportedAudioMimes?: readonly string[];
   attemptAudioReplays?: Record<number, { url: string; filename: string }>;
+  isVisible?: boolean;
   onAttemptAudioSaved?: (
     sessionId: string,
     attemptNumber: number,
@@ -267,6 +269,12 @@ export function PracticeSpeakingWorkspace({
   }, [session.id]);
 
   useEffect(() => {
+    if (!isVisible && captureRef.current) {
+      stopSpeechCapture(true);
+    }
+  }, [isVisible]);
+
+  useEffect(() => {
     if (latestAttempt) {
       setViewedAttemptNum(latestAttempt.attempt_number);
     }
@@ -345,7 +353,7 @@ export function PracticeSpeakingWorkspace({
   }
 
   function startSpeechCapture() {
-    if (captureRef.current) return;
+    if (!isVisible || captureRef.current) return;
     setLocalNotice('');
     const sessGen = sessionGenRef.current;
     const mediaDevices = navigator.mediaDevices;

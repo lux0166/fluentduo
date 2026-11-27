@@ -11,23 +11,34 @@ import type { Availability } from './availability-data';
 import { errorCode } from './copy';
 import { focusField, serverFields, uncertainWrite } from './setup-forms';
 import { Field, LoadState, Modal, Notice } from './ui';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 
 export function AvailabilityForm({
   teacherId,
   initial,
+  prefill,
   close,
   saved,
+  onDeleted,
 }: {
   teacherId: string;
   initial?: Availability | undefined;
+  prefill?: { starts_at: string; ends_at: string } | undefined;
   close: () => void;
   saved: (row: Availability, message: string) => void;
+  onDeleted?: ((id: string, message: string) => void) | undefined;
 }) {
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [values, setValues] = useState({
-    starts_at: initial ? localAvailabilityTime(initial.starts_at) : '',
-    ends_at: initial ? localAvailabilityTime(initial.ends_at) : '',
+    starts_at: initial
+      ? localAvailabilityTime(initial.starts_at)
+      : prefill
+        ? localAvailabilityTime(prefill.starts_at)
+        : '',
+    ends_at: initial
+      ? localAvailabilityTime(initial.ends_at)
+      : prefill
+        ? localAvailabilityTime(prefill.ends_at)
+        : '',
   });
   const [version, setVersion] = useState(initial?.version ?? 0),
     [errors, setErrors] = useState<Record<string, string>>({});
@@ -151,7 +162,7 @@ export function AvailabilityForm({
             label={name === 'starts_at' ? 'Bắt đầu' : 'Kết thúc'}
             error={errors[name]}
           >
-            <Input
+            <input
               id={'availability-' + name}
               type="datetime-local"
               step="any"
@@ -172,14 +183,14 @@ export function AvailabilityForm({
               lưu.
             </p>
             {latest ? (
-              <div className="flex flex-wrap gap-2">
-                <p className="w-full">
+              <>
+                <p>
                   Bắt đầu: {availabilityTimeLabel(latest.starts_at)}
                   <br />
                   Kết thúc: {availabilityTimeLabel(latest.ends_at)}
                 </p>
-                <Button
-                  variant="outline"
+                <button
+                  className="button secondary"
                   type="button"
                   disabled={action.busy}
                   onClick={() => {
@@ -191,9 +202,9 @@ export function AvailabilityForm({
                   }}
                 >
                   Dùng thời gian đang nhập
-                </Button>
-                <Button
-                  variant="outline"
+                </button>
+                <button
+                  className="button secondary"
                   type="button"
                   disabled={action.busy}
                   onClick={() => {
@@ -208,19 +219,19 @@ export function AvailabilityForm({
                   }}
                 >
                   Nạp khung giờ mới
-                </Button>
-              </div>
+                </button>
+              </>
             ) : latest === null ? (
               <p>Khung giờ này không còn tồn tại. Đóng hộp thoại để kiểm tra danh sách.</p>
             ) : (
-              <Button
-                variant="outline"
+              <button
+                className="button secondary"
                 type="button"
                 disabled={action.busy}
                 onClick={() => void action.run(compareLatest)}
               >
                 Tải khung giờ mới
-              </Button>
+              </button>
             )}
           </div>
         )}
@@ -232,33 +243,92 @@ export function AvailabilityForm({
                 : 'Chưa xác nhận được kết quả lưu. Thời gian đang nhập vẫn được giữ. Hãy kiểm tra lại kết quả.'}
             </p>
             {match ? (
-              <Button
-                variant="outline"
+              <button
+                className="button secondary"
                 type="button"
                 disabled={action.busy}
                 onClick={() => saved(match, 'Đã tìm thấy khung giờ cùng thời gian trên hệ thống.')}
               >
                 Mở danh sách giờ rảnh
-              </Button>
+              </button>
             ) : (
-              <Button
-                variant="outline"
+              <button
+                className="button secondary"
                 type="button"
                 disabled={action.busy}
                 onClick={() => void action.run(() => reconcile(pending))}
               >
                 Kiểm tra kết quả
-              </Button>
+              </button>
             )}
           </div>
         )}
-        <div className="form-actions flex flex-wrap gap-2">
-          <Button variant="outline" type="button" disabled={action.busy} onClick={close}>
+        {confirmingDelete && initial && onDeleted && (
+          <div className="availability-conflict" role="alert">
+            <p>
+              Xóa khung giờ rảnh này? Nếu đã có buổi học được đặt trong khung giờ, hệ thống sẽ giữ
+              lại để bảo vệ lịch học.
+            </p>
+            <div className="form-actions">
+              <button
+                type="button"
+                className="button secondary"
+                disabled={action.busy}
+                onClick={() => setConfirmingDelete(false)}
+              >
+                Giữ khung giờ
+              </button>
+              <button
+                type="button"
+                className="button destructive"
+                disabled={action.busy}
+                onClick={() =>
+                  void action.run(
+                    async () => {
+                      await request('/teacher-availabilities/' + initial.id, {
+                        method: 'DELETE',
+                        body: { version },
+                      });
+                      onDeleted(initial.id, 'Đã xóa giờ rảnh.');
+                    },
+                    (error) =>
+                      errorCode(error) === 'CONTAINS_LESSONS'
+                        ? 'Khung giờ này đã có buổi học nên không thể xóa. Hãy kiểm tra lịch dạy.'
+                        : serverFields(error, availabilityFields).ends_at ||
+                          (error instanceof Error && errorCode(error) === 'VERSION_CONFLICT'
+                            ? 'Khung giờ đã thay đổi. Đóng và mở lại để tải bản mới.'
+                            : 'Không thể xóa khung giờ rảnh.'),
+                  )
+                }
+              >
+                {action.busy ? 'Đang xóa…' : 'Xác nhận xóa'}
+              </button>
+            </div>
+          </div>
+        )}
+        <div className="form-actions">
+          {initial && onDeleted && !confirmingDelete && (
+            <button
+              className="button secondary"
+              type="button"
+              disabled={locked}
+              onClick={() => {
+                action.clearError();
+                setConfirmingDelete(true);
+              }}
+            >
+              Xóa giờ rảnh
+            </button>
+          )}
+          <button className="button secondary" type="button" disabled={action.busy} onClick={close}>
             Hủy
-          </Button>
-          <Button type="submit" disabled={locked || conflict || limits.result.state !== 'ready'}>
+          </button>
+          <button
+            className="button primary"
+            disabled={locked || conflict || confirmingDelete || limits.result.state !== 'ready'}
+          >
             {action.busy ? 'Đang lưu…' : 'Lưu giờ rảnh'}
-          </Button>
+          </button>
         </div>
       </form>
     </Modal>

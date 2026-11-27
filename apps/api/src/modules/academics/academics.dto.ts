@@ -37,6 +37,7 @@ export const enrollmentQuery = pageInput
     student_id: id.optional(),
     status: z.enum(['active', 'paused', 'closed']).optional(),
     q: text(120).optional(),
+    role: z.enum(['admin', 'teacher', 'student']).optional(),
   })
   .strict();
 export const enrollmentPatch = z
@@ -61,7 +62,13 @@ export const studentPatch = z
       .nullable()
       .optional(),
     target_description: z.string().trim().max(2000).optional(),
+    weekly_study_goal_days: z.number().int().min(1).max(7).optional(),
     version,
   })
   .strict()
-  .refine((v) => v.contact !== undefined || v.target_description !== undefined);
+  .refine(
+    (v) =>
+      v.contact !== undefined ||
+      v.target_description !== undefined ||
+      v.weekly_study_goal_days !== undefined,
+  );

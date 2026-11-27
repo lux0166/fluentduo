@@ -77,10 +77,12 @@ function formatDeltaBadge(
 export function PracticeListeningWorkspace({
   session,
   audioMode = 'browser_only',
+  isVisible = true,
   onSessionUpdated,
 }: {
   session: PracticeSession;
   audioMode?: 'browser_only' | 'provider_audio';
+  isVisible?: boolean;
   onSessionUpdated: (next: PracticeSession) => void;
 }) {
   const prompt = session.prompt_payload?.skill === 'listening' ? session.prompt_payload : null;
@@ -112,6 +114,7 @@ export function PracticeListeningWorkspace({
   const playbackRequestRef = useRef<AbortController | null>(null);
   const audioElRef = useRef<HTMLAudioElement | null>(null);
   const serverAudioUrlRef = useRef<string | null>(null);
+  const wasVisibleRef = useRef(isVisible);
 
   const submitAction = useAction();
   const completeAction = useAction();
@@ -175,6 +178,20 @@ export function PracticeListeningWorkspace({
       }
     };
   }, [session.id]);
+
+  useEffect(() => {
+    const wasVisible = wasVisibleRef.current;
+    wasVisibleRef.current = isVisible;
+    if (!wasVisible || isVisible) return;
+    const hasActivePlayback =
+      isPlaying ||
+      playbackRequestRef.current !== null ||
+      utteranceRef.current !== null ||
+      Boolean(audioElRef.current && !audioElRef.current.paused);
+    if (hasActivePlayback) {
+      stopPlayback();
+    }
+  }, [isVisible]);
 
   useEffect(() => {
     if (audioElRef.current) {

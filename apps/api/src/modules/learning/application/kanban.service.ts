@@ -345,9 +345,56 @@ export class KanbanService {
     includeArchived = false,
   ): Promise<KanbanBoardView> {
     requireRole(actor, 'student', 'teacher', 'admin');
-    return this.db.transaction(async (tx) => {
+    const initial = await this.db.transaction(async (tx) => {
       await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
-      await enrollmentFor(tx, actor, enrollmentId, 'read', false);
+      const authEnrollment = await enrollmentFor(tx, actor, enrollmentId, 'read', false);
+      const isStudentOwner =
+        actor.roles.includes('student') && authEnrollment.student_id === actor.id;
+      if (isStudentOwner) {
+        const [enrollment, planContext, existingRoadmapSourceIds, missingAssignmentIds] =
+          await Promise.all([
+            this.repo.findEnrollmentContext(tx, enrollmentId),
+            this.repo.findPublishedPlanContext(tx, enrollmentId),
+            this.repo.listRoadmapSourceIdsForEnrollment(tx, enrollmentId),
+            this.repo.findMissingAssignmentIdsForBackfill(tx, enrollmentId),
+          ]);
+        const roadmapReady =
+          enrollment !== null &&
+          shouldMaterializeRoadmapCards({
+            onboardingPolicy: enrollment.onboarding_policy_snapshot,
+            onboardingStatus: enrollment.onboarding_status,
+            hasPublishedPlan: Boolean(planContext),
+          });
+        const existingRoadmapSet = new Set(existingRoadmapSourceIds);
+        const hasMissingRoadmap =
+          roadmapReady &&
+          Boolean(planContext?.items.some((item) => !existingRoadmapSet.has(item.id)));
+        if (hasMissingRoadmap || missingAssignmentIds.length > 0) {
+          return {
+            needsBackfill: true as const,
+            hasMissingRoadmap,
+            missingAssignmentIds,
+          };
+        }
+      }
+      return {
+        needsBackfill: false as const,
+        board: await this.loadBoardView(tx, actor, enrollmentId, includeArchived),
+      };
+    });
+
+    if (!initial.needsBackfill) {
+      return initial.board;
+    }
+
+    return this.db.transaction(async (tx) => {
+      await enrollmentFor(tx, actor, enrollmentId, 'read', true);
+      if (initial.hasMissingRoadmap) {
+        await this.syncEnrollmentRoadmap(tx, enrollmentId);
+      }
+      for (const assignmentId of initial.missingAssignmentIds) {
+        await this.syncEnrollmentAssignment(tx, enrollmentId, assignmentId);
+      }
       return this.loadBoardView(tx, actor, enrollmentId, includeArchived);
     });
   }

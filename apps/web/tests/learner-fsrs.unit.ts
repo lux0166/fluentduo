@@ -107,3 +107,18 @@ test('formatFsrsIntervalLabel and fsrsStateLabel render concise Vietnamese FSRS 
   assert.equal(fsrsStateLabel('review'), 'Ôn tập');
   assert.equal(fsrsStateLabel('relearning'), 'Học lại');
 });
+
+test('normalizeReviewCard accepts learner_saved cards alongside system sources', () => {
+  const savedCard = makeCard({
+    id: 'c-saved',
+    source_type: 'learner_saved',
+    category: 'vocabulary',
+    prompt_front: 'sustainable urbanism',
+    answer_back: 'đô thị hóa bền vững',
+    example_sentence: 'Cities embrace sustainable urbanism.',
+  });
+  const normalized = normalizeReviewCard(savedCard);
+  assert.equal(normalized.promptFront, 'sustainable urbanism');
+  assert.equal(normalized.targetAnswer, 'Cities embrace sustainable urbanism.');
+  assert.equal(normalized.explanation, 'đô thị hóa bền vững');
+});

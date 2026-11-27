@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, Optional } from '@nestjs/common';
+import { DatabaseError } from 'pg';
 import { z } from 'zod';
 import type { Actor } from '../../../shared/authorization/actor';
 import { requireRole } from '../../../shared/authorization/actor';
@@ -13,30 +14,44 @@ import { AppConfig } from '../../../shared/config/app-config';
 import { Database } from '../../../shared/database/database';
 import type { SqlClient } from '../../../shared/database/database';
 import { Pagination } from '../../../shared/database/pagination';
-import { AppError, required } from '../../../shared/errors/app-error';
+import { AppError, checkVersion, required } from '../../../shared/errors/app-error';
 import { Idempotency } from '../../../shared/idempotency/idempotency';
 import { appendAudit } from '../../audit/audit.public';
 import type { RubricCriterion, RubricMetadata, Skill } from '../../learning/learning.public';
+import { summarizeStages } from '../../learning/domain/stage-progress';
 import type { WritingTaskType } from '../ai.dto';
 import type {
   CreatePracticeAttemptInput,
   CreatePracticeSessionInput,
+  CreateReviewCardInput,
   ListeningAudioSynthesisView,
   ListPracticeSessionsQuery,
   ListReviewCardsQuery,
+  PatchReviewCardInput,
   PracticeAttemptSubmitView,
   PracticeAttemptView,
   PracticeRecommendationsView,
   PracticeSessionListView,
   PracticeSessionView,
+  PracticeSkill,
   ReviewCardDecisionInput,
   ReviewCardDecisionView,
   ReviewCardListView,
+  ReviewCardMutationView,
   ReviewCardView,
   SpeakingPartKind,
+  StudySummaryView,
 } from '../ai-practice.dto';
 import { listeningPromptStoredSchema } from '../ai-practice.dto';
 import { scrubSensitiveText } from '../domain/context-sanitizer';
+import {
+  buildDailyStudyPlan,
+  computePracticeSkillProgress,
+  computeStudyStreak,
+  computeWeeklyStudyWindow,
+  resolveRoadmapFocus,
+  toVietnamDateKey,
+} from '../domain/study-loop-policy';
 import {
   buildObjectiveAttemptErrorsForReviewCards,
   buildRecommendationsList,
@@ -101,7 +116,8 @@ function mapAttemptRow(row: PracticeAttemptRow): PracticeAttemptView {
   };
 }
 
-function mapReviewCardRow(row: ReviewCardRow, now: Date): ReviewCardView {
+function mapReviewCardRow(row: ReviewCardRow, nowOrMs: Date | number): ReviewCardView {
+  const now = nowOrMs instanceof Date ? nowOrMs : new Date(nowOrMs);
   return {
     id: row.id,
     enrollment_id: row.enrollment_id,
@@ -113,6 +129,7 @@ function mapReviewCardRow(row: ReviewCardRow, now: Date): ReviewCardView {
     prompt_front: row.prompt_front,
     answer_back: row.answer_back,
     example_sentence: row.example_sentence,
+    learning_plan_item_id: row.learning_plan_item_id,
     leitner_box: row.leitner_box,
     due_at: row.due_at,
     last_reviewed_at: row.last_reviewed_at,
@@ -125,6 +142,7 @@ function mapReviewCardRow(row: ReviewCardRow, now: Date): ReviewCardView {
     fsrs_difficulty: row.fsrs_difficulty,
     fsrs_retrievability: computeFsrsRetrievability(row, now),
     interval_previews: computeFsrsIntervalPreviews(row, now),
+    version: row.version,
     created_at: row.created_at,
     updated_at: row.updated_at,
   };
@@ -251,6 +269,97 @@ export class AiPracticeService {
     return this.toSessionView(row, attemptsMap.get(row.id) ?? [], rubric, criteria);
   }
 
+  private async computeRecommendationContext(
+    sql: SqlClient,
+    actor: Actor,
+    enrollment: Awaited<ReturnType<AiPracticeRepository['findEnrollment']>> & object,
+    now: Date,
+  ) {
+    const practiceAccess = resolvePracticeAccess(enrollment.status, enrollment.onboarding_status);
+    const assessmentContext = await this.repo.findLatestAssessmentContext(sql, enrollment.id);
+    const planSummary = await this.repo.findPublishedPlanSummary(sql, enrollment.id);
+    const errorSignals = await this.repo.findLessonErrorSignals(sql, enrollment.id);
+    const recentPracticeScores =
+      practiceAccess === 'full'
+        ? await this.repo.findRecentPracticeSkillScores(sql, enrollment.id, actor.id)
+        : [];
+
+    const rubricVersion = resolveAnalyticRubricVersion({
+      latestAssessmentRubric: assessmentContext.rubric_version,
+      courseTitle: enrollment.course_title_snapshot,
+      courseCode: enrollment.course_code,
+      targetDescription: enrollment.target_description,
+      planGoal: planSummary?.goal ?? null,
+    });
+    const resolvedRubric = required(await this.repo.findRubricMetadata(sql, rubricVersion));
+
+    const graphSnapshot =
+      practiceAccess === 'full'
+        ? await this.knowledgeGraph?.loadAiSnapshot(sql, enrollment.id, now)
+        : null;
+    const atRiskFsrsCountBySkill: Partial<Record<Skill, number>> = {};
+    const weakCriteriaBySkill: Partial<Record<Skill, string[]>> = {};
+    if (graphSnapshot) {
+      for (const item of graphSnapshot.skill_summary) {
+        if (item.at_risk_cards > 0) {
+          atRiskFsrsCountBySkill[item.skill] = item.at_risk_cards;
+        }
+      }
+      for (const wc of graphSnapshot.weak_criteria) {
+        const existing = weakCriteriaBySkill[wc.skill] ?? [];
+        existing.push(wc.title);
+        weakCriteriaBySkill[wc.skill] = existing;
+      }
+    }
+
+    const weakestSkills = computeWeakestSkills({
+      enrollmentStatus: enrollment.status,
+      onboardingStatus: enrollment.onboarding_status,
+      latestAssessmentScores: assessmentContext.scores,
+      incompletePlanSkills: planSummary?.incomplete_items ?? [],
+      lessonErrorCountBySkill: errorSignals.errorCountBySkill,
+      recentPracticeScores,
+      atRiskFsrsCountBySkill,
+      weakCriteriaBySkill,
+    });
+
+    const dueReviewCount = await this.repo.countDueReviewCards(
+      sql,
+      enrollment.id,
+      actor.id,
+      now.toISOString(),
+    );
+    const aiEnabled = this.providers.isEnabled();
+    const consent = await this.repo.findAiConsent(sql, enrollment.id);
+    const aiConsentAllowed = consent
+      ? consent.allowed
+      : this.config.env.AI_CONSENT_DEFAULT === 'allowed';
+    const aiConsentVersion = consent ? consent.version : 0;
+
+    const recommendations = buildRecommendationsList({
+      aiEnabled,
+      aiConsentAllowed,
+      practiceAccess,
+      rubricVersion,
+      weakestSkills,
+      incompleteGoals: planSummary?.incomplete_items ?? [],
+      latestError: errorSignals.latestError,
+      latestTakeaway: errorSignals.latestTakeaway,
+    });
+
+    return {
+      practiceAccess,
+      assessmentContext,
+      resolvedRubric,
+      weakestSkills,
+      dueReviewCount,
+      aiEnabled,
+      aiConsentAllowed,
+      aiConsentVersion,
+      recommendations,
+    };
+  }
+
   async getRecommendations(
     actor: Actor,
     enrollmentId: string,
@@ -264,99 +373,154 @@ export class AiPracticeService {
       }
 
       const now = this.clock.now();
-      const practiceAccess = resolvePracticeAccess(enrollment.status, enrollment.onboarding_status);
-      const assessmentContext = await this.repo.findLatestAssessmentContext(tx, enrollmentId);
-      const planSummary = await this.repo.findPublishedPlanSummary(tx, enrollmentId);
-      const errorSignals = await this.repo.findLessonErrorSignals(tx, enrollmentId);
-      const recentPracticeScores =
-        practiceAccess === 'full'
-          ? await this.repo.findRecentPracticeSkillScores(tx, enrollmentId, actor.id)
-          : [];
-
-      const rubricVersion = resolveAnalyticRubricVersion({
-        latestAssessmentRubric: assessmentContext.rubric_version,
-        courseTitle: enrollment.course_title_snapshot,
-        courseCode: enrollment.course_code,
-        targetDescription: enrollment.target_description,
-        planGoal: planSummary?.goal ?? null,
-      });
-      const resolvedRubric = required(await this.repo.findRubricMetadata(tx, rubricVersion));
-
-      const graphSnapshot =
-        practiceAccess === 'full'
-          ? await this.knowledgeGraph?.loadAiSnapshot(tx, enrollmentId, now)
-          : null;
-      const atRiskFsrsCountBySkill: Partial<Record<Skill, number>> = {};
-      const weakCriteriaBySkill: Partial<Record<Skill, string[]>> = {};
-      if (graphSnapshot) {
-        for (const item of graphSnapshot.skill_summary) {
-          if (item.at_risk_cards > 0) {
-            atRiskFsrsCountBySkill[item.skill] = item.at_risk_cards;
-          }
-        }
-        for (const wc of graphSnapshot.weak_criteria) {
-          const existing = weakCriteriaBySkill[wc.skill] ?? [];
-          existing.push(wc.title);
-          weakCriteriaBySkill[wc.skill] = existing;
-        }
-      }
-
-      const weakestSkills = computeWeakestSkills({
-        enrollmentStatus: enrollment.status,
-        onboardingStatus: enrollment.onboarding_status,
-        latestAssessmentScores: assessmentContext.scores,
-        incompletePlanSkills: planSummary?.incomplete_items ?? [],
-        lessonErrorCountBySkill: errorSignals.errorCountBySkill,
-        recentPracticeScores,
-        atRiskFsrsCountBySkill,
-        weakCriteriaBySkill,
-      });
-
-      const dueReviewCount = await this.repo.countDueReviewCards(
-        tx,
-        enrollmentId,
-        actor.id,
-        now.toISOString(),
-      );
-      const dailyUsed = await this.repo.countStudentSessionsSince(
-        tx,
-        actor.id,
-        startOfVnDayIso(now),
-      );
-      const aiEnabled = this.providers.isEnabled();
-      const consent = await this.repo.findAiConsent(tx, enrollmentId);
-      const aiConsentAllowed = consent
-        ? consent.allowed
-        : this.config.env.AI_CONSENT_DEFAULT === 'allowed';
-      const aiConsentVersion = consent ? consent.version : 0;
-
-      const recommendations = buildRecommendationsList({
-        aiEnabled,
-        aiConsentAllowed,
-        practiceAccess,
-        rubricVersion,
-        weakestSkills,
-        incompleteGoals: planSummary?.incomplete_items ?? [],
-        latestError: errorSignals.latestError,
-        latestTakeaway: errorSignals.latestTakeaway,
-      });
+      const ctx = await this.computeRecommendationContext(tx, actor, enrollment, now);
+      const dayStart = startOfVnDayIso(now);
+      const [sessionUsed, convUsed] = await Promise.all([
+        this.repo.countStudentSessionsSince(tx, actor.id, dayStart),
+        this.repo.countStudentConversationsSince(tx, actor.id, dayStart),
+      ]);
+      const dailyUsed = sessionUsed + convUsed;
 
       return {
         enrollment_id: enrollment.id,
-        ai_enabled: aiEnabled,
-        ai_consent_allowed: aiConsentAllowed,
-        ai_consent_version: aiConsentVersion,
-        execution_mode: aiEnabled ? this.config.env.AI_EXECUTION_MODE : 'disabled',
+        ai_enabled: ctx.aiEnabled,
+        ai_consent_allowed: ctx.aiConsentAllowed,
+        ai_consent_version: ctx.aiConsentVersion,
+        execution_mode: ctx.aiEnabled ? this.config.env.AI_EXECUTION_MODE : 'disabled',
         audio_mode: this.config.env.AI_AUDIO_MODE,
         supported_audio_mimes: this.providers.supportedAudioUploadMimes(),
         onboarding_status: enrollment.onboarding_status,
-        practice_access: practiceAccess,
-        resolved_rubric: resolvedRubric,
-        weakest_skills: weakestSkills,
-        due_review_count: dueReviewCount,
+        practice_access: ctx.practiceAccess,
+        resolved_rubric: ctx.resolvedRubric,
+        weakest_skills: ctx.weakestSkills,
+        due_review_count: ctx.dueReviewCount,
         daily_limit: this.config.env.AI_LEARNER_DAILY_LIMIT,
         daily_used: dailyUsed,
-        recommendations,
+        recommendations: ctx.recommendations,
+      };
+    });
+  }
+
+  async getStudySummary(actor: Actor, enrollmentId: string): Promise<StudySummaryView> {
+    requireRole(actor, 'student');
+    return this.db.transaction(async (tx) => {
+      await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+      const enrollment = await this.repo.findEnrollment(tx, enrollmentId);
+      if (!enrollment || enrollment.student_id !== actor.id) {
+        throw new AppError(404, 'NOT_FOUND');
+      }
+
+      const now = this.clock.now();
+      const nowIso = now.toISOString();
+      const todayKey = toVietnamDateKey(now);
+      const recentSinceIso = new Date(now.getTime() - 14 * 86_400_000).toISOString();
+
+      const weeklyGoalDays = await this.repo.findStudentWeeklyGoalDays(tx, actor.id);
+      const activeDateKeys = await this.repo.listEnrollmentActiveDateKeys(
+        tx,
+        enrollmentId,
+        actor.id,
+      );
+      const activityRows = await this.repo.listEnrollmentActivityInstants(
+        tx,
+        enrollmentId,
+        actor.id,
+        recentSinceIso,
+      );
+      const publishedPlan = await this.repo.findPublishedPlanWithStages(tx, enrollmentId);
+      const openCheckpoint = await this.repo.findOpenReassessmentCheckpoint(tx, enrollmentId);
+      const schedulingContext = await this.repo.findStudyPlanSchedulingContext(
+        tx,
+        enrollmentId,
+        nowIso,
+      );
+      const cardSummary = await this.repo.getReviewCardSummary(tx, enrollmentId, actor.id, nowIso);
+      const learnerSavedCount = await this.repo.countLearnerSavedCards(tx, enrollmentId, actor.id);
+      const recCtx = await this.computeRecommendationContext(tx, actor, enrollment, now);
+      const scoreHistory = await this.repo.listPracticeScoreHistory(tx, enrollmentId, actor.id);
+
+      const streak = computeStudyStreak(activeDateKeys, now);
+      const weeklyGoal = computeWeeklyStudyWindow(
+        activityRows.map((row) => row.occurred_at),
+        weeklyGoalDays,
+        now,
+      );
+
+      let reviewedTodayCount = 0;
+      const practiceSkillsTodaySet = new Set<PracticeSkill>();
+      for (const row of activityRows) {
+        if (toVietnamDateKey(row.occurred_at) !== todayKey) continue;
+        if (row.kind === 'review_log') reviewedTodayCount += 1;
+        else if (row.kind === 'ai_practice' && row.skill) practiceSkillsTodaySet.add(row.skill);
+      }
+      const practiceAttemptSkillsToday = [...practiceSkillsTodaySet];
+
+      const stageSummary = publishedPlan ? summarizeStages(publishedPlan.rows, now) : null;
+      const skillByItemId = new Map(
+        publishedPlan?.rows.map((row) => [row.item_id, row.skill]) ?? [],
+      );
+      const roadmap = resolveRoadmapFocus({
+        enrollmentStatus: enrollment.status,
+        onboardingStatus: enrollment.onboarding_status,
+        publishedPlan:
+          publishedPlan && stageSummary
+            ? {
+                id: publishedPlan.id,
+                revision: publishedPlan.revision,
+                goal: publishedPlan.goal,
+                stageSummary: {
+                  items: stageSummary.items.map((item) => ({
+                    item_id: item.item_id,
+                    sequence_no: item.sequence_no,
+                    skill: skillByItemId.get(item.item_id) ?? 'speaking',
+                    objective: item.objective,
+                    target_date: item.target_date,
+                    status: item.status,
+                    overdue: item.overdue,
+                  })),
+                  summary: stageSummary.summary,
+                },
+              }
+            : null,
+        openReassessmentCheckpoint: openCheckpoint,
+        now,
+      });
+
+      const dailyPlan = buildDailyStudyPlan({
+        enrollmentId: enrollment.id,
+        mentorId: enrollment.mentor_id,
+        hasAvailableCredits: schedulingContext.hasAvailableCredits,
+        hasScheduledDiagnosticLesson: schedulingContext.hasScheduledDiagnosticLesson,
+        roadmap,
+        urgentAssignment: schedulingContext.urgentAssignment,
+        upcomingLesson48h: schedulingContext.upcomingLesson48h,
+        dueReviewCount: recCtx.dueReviewCount,
+        reviewedTodayCount,
+        practiceAttemptSkillsToday,
+        recommendations: recCtx.recommendations,
+      });
+
+      const skillProgress = computePracticeSkillProgress(
+        scoreHistory,
+        recCtx.assessmentContext.scores,
+      );
+
+      return {
+        enrollment_id: enrollment.id,
+        as_of_date: todayKey,
+        timezone: 'Asia/Ho_Chi_Minh',
+        streak,
+        weekly_goal: weeklyGoal,
+        roadmap,
+        daily_plan: dailyPlan,
+        vocab_deck: {
+          due_count: recCtx.dueReviewCount,
+          active_count: cardSummary.active_count,
+          mastered_count: cardSummary.mastered_count,
+          learner_saved_count: learnerSavedCount,
+          reviewed_today_count: reviewedTodayCount,
+        },
+        skill_progress: skillProgress,
       };
     });
   }
@@ -525,12 +689,12 @@ export class AiPracticeService {
 
         await this.repo.lockStudentQuotaScope(tx, actor.id);
         const now = this.clock.now();
-        const usedToday = await this.repo.countStudentSessionsSince(
-          tx,
-          actor.id,
-          startOfVnDayIso(now),
-        );
-        if (usedToday >= this.config.env.AI_LEARNER_DAILY_LIMIT) {
+        const dayStart = startOfVnDayIso(now);
+        const [sessionUsed, convUsed] = await Promise.all([
+          this.repo.countStudentSessionsSince(tx, actor.id, dayStart),
+          this.repo.countStudentConversationsSince(tx, actor.id, dayStart),
+        ]);
+        if (sessionUsed + convUsed >= this.config.env.AI_LEARNER_DAILY_LIMIT) {
           throw new AppError(429, 'RATE_LIMITED');
         }
 
@@ -932,6 +1096,7 @@ export class AiPracticeService {
                 student_id: session.student_id,
                 skill: 'reading',
                 attempt_id: attemptId,
+                learning_plan_item_id: session.focus_goal_id,
                 errors: objectiveErrors,
                 now,
               });
@@ -1042,6 +1207,7 @@ export class AiPracticeService {
                 student_id: session.student_id,
                 skill: 'listening',
                 attempt_id: attemptId,
+                learning_plan_item_id: session.focus_goal_id,
                 errors: objectiveErrors,
                 now,
               });
@@ -1297,6 +1463,7 @@ export class AiPracticeService {
                 student_id: session.student_id,
                 skill: session.skill,
                 attempt_id: latestSucceeded.id,
+                learning_plan_item_id: session.focus_goal_id,
                 errors: objectiveErrors,
                 now,
               });
@@ -1355,6 +1522,9 @@ export class AiPracticeService {
         query.enrollment_id,
         query.status ?? null,
         query.skill ?? null,
+        query.source_type ?? null,
+        query.learning_plan_item_id ?? null,
+        query.q ?? null,
         Boolean(query.due_only),
         sort,
       ]);
@@ -1366,6 +1536,9 @@ export class AiPracticeService {
           student_id: actor.id,
           status: query.status,
           skill: query.skill,
+          source_type: query.source_type,
+          learning_plan_item_id: query.learning_plan_item_id,
+          q: query.q,
           due_only: query.due_only,
           as_of_iso: nowIso,
           sort,
@@ -1392,6 +1565,241 @@ export class AiPracticeService {
       return {
         items: cursorPaged.items.map((entry) => mapReviewCardRow(entry.row, now)),
         next_cursor: cursorPaged.next_cursor,
+        summary,
+      };
+    });
+  }
+
+  async createReviewCard(
+    actor: Actor,
+    input: CreateReviewCardInput,
+    idempotencyKey: unknown,
+  ): Promise<{ status: number; body: ReviewCardMutationView }> {
+    requireRole(actor, 'student');
+    const result = await this.idem.execute(
+      actor,
+      'POST /ai-practice/review-cards',
+      idempotencyKey,
+      input,
+      async (tx) => {
+        const enrollment = await this.repo.findEnrollment(tx, input.enrollment_id, 'update');
+        if (!enrollment || enrollment.student_id !== actor.id) {
+          throw new AppError(404, 'NOT_FOUND');
+        }
+        if (enrollment.status === 'closed') {
+          throw new AppError(409, 'ENROLLMENT_CLOSED');
+        }
+        if (enrollment.status !== 'active') {
+          throw new AppError(409, 'INVALID_STATE');
+        }
+
+        const learnerCount = await this.repo.countLearnerSavedCards(tx, enrollment.id, actor.id);
+        if (learnerCount >= 500) {
+          throw new AppError(422, 'REVIEW_CARD_LIMIT_REACHED');
+        }
+
+        const learningPlanItemId = input.learning_plan_item_id ?? null;
+        if (learningPlanItemId !== null) {
+          const foundGoal = await this.repo.findGoalItemInEnrollment(
+            tx,
+            enrollment.id,
+            learningPlanItemId,
+          );
+          if (!foundGoal) {
+            throw new AppError(404, 'NOT_FOUND');
+          }
+          if (foundGoal.plan_status !== 'published') {
+            throw new AppError(422, 'GOAL_NOT_CURRENT');
+          }
+        }
+
+        const promptFront = scrubSensitiveText(input.prompt_front).trim().slice(0, 500);
+        const answerBack = scrubSensitiveText(input.answer_back).trim().slice(0, 1000);
+        const exampleSentence = input.example_sentence
+          ? scrubSensitiveText(input.example_sentence).trim().slice(0, 500) || null
+          : null;
+        if (!promptFront || !answerBack) {
+          throw new AppError(422, 'VALIDATION_FAILED');
+        }
+
+        const now = this.clock.now();
+        const cardId = randomUUID();
+        let createdRow: ReviewCardRow;
+        try {
+          createdRow = await this.repo.insertLearnerReviewCard(tx, {
+            id: cardId,
+            enrollment_id: enrollment.id,
+            student_id: actor.id,
+            skill: input.skill,
+            category: input.category,
+            prompt_front: promptFront,
+            answer_back: answerBack,
+            example_sentence: exampleSentence,
+            learning_plan_item_id: learningPlanItemId,
+            now,
+          });
+        } catch (error) {
+          if (error instanceof DatabaseError && error.code === '23505') {
+            throw new AppError(409, 'REVIEW_CARD_EXISTS');
+          }
+          throw error;
+        }
+
+        await appendAudit(
+          tx,
+          actor,
+          'ai_practice_review_card.created',
+          'ai_practice_review_card',
+          cardId,
+          {
+            focus_skill: input.skill,
+            source_type: 'learner_saved',
+          },
+        );
+
+        const summary = await this.repo.getReviewCardSummary(
+          tx,
+          enrollment.id,
+          actor.id,
+          now.toISOString(),
+        );
+
+        return {
+          status: 201,
+          body: {
+            card: mapReviewCardRow(createdRow, now.getTime()),
+            summary,
+          },
+        };
+      },
+      async (tx) => {
+        requireRole(actor, 'student');
+        const enrollment = await this.repo.findEnrollment(tx, input.enrollment_id);
+        if (!enrollment || enrollment.student_id !== actor.id) {
+          throw new AppError(404, 'NOT_FOUND');
+        }
+      },
+    );
+
+    return {
+      status: result.status,
+      body: result.body as ReviewCardMutationView,
+    };
+  }
+
+  async patchReviewCard(
+    actor: Actor,
+    cardId: string,
+    input: PatchReviewCardInput,
+  ): Promise<ReviewCardMutationView> {
+    requireRole(actor, 'student');
+    return this.db.transaction(async (tx) => {
+      // Lock enrollments -> ai_practice_review_cards in canonical parent-to-child order.
+      const cardRef = required(await this.repo.findReviewCardById(tx, cardId, 'none'));
+      if (cardRef.student_id !== actor.id) {
+        throw new AppError(404, 'NOT_FOUND');
+      }
+      const enrollment = required(
+        await this.repo.findEnrollment(tx, cardRef.enrollment_id, 'share'),
+      );
+      if (enrollment.student_id !== actor.id) {
+        throw new AppError(404, 'NOT_FOUND');
+      }
+      const card = required(await this.repo.findReviewCardById(tx, cardId, 'update'));
+      if (enrollment.status === 'closed') {
+        throw new AppError(409, 'ENROLLMENT_CLOSED');
+      }
+      if (enrollment.status !== 'active') {
+        throw new AppError(409, 'INVALID_STATE');
+      }
+
+      checkVersion(card.version, input.version);
+
+      const mutatesContent =
+        input.prompt_front !== undefined ||
+        input.answer_back !== undefined ||
+        input.example_sentence !== undefined ||
+        input.skill !== undefined ||
+        input.category !== undefined;
+      if (card.source_type !== 'learner_saved' && mutatesContent) {
+        throw new AppError(422, 'CARD_TEXT_IMMUTABLE');
+      }
+
+      const hasGoalId = Object.hasOwn(input, 'learning_plan_item_id');
+      const nextGoalId = hasGoalId ? (input.learning_plan_item_id ?? null) : null;
+      if (hasGoalId && nextGoalId !== null && nextGoalId !== card.learning_plan_item_id) {
+        const foundGoal = await this.repo.findGoalItemInEnrollment(tx, enrollment.id, nextGoalId);
+        if (!foundGoal) {
+          throw new AppError(404, 'NOT_FOUND');
+        }
+        if (foundGoal.plan_status !== 'published') {
+          throw new AppError(422, 'GOAL_NOT_CURRENT');
+        }
+      }
+
+      const nextFront =
+        input.prompt_front !== undefined
+          ? scrubSensitiveText(input.prompt_front).trim().slice(0, 500)
+          : undefined;
+      const nextBack =
+        input.answer_back !== undefined
+          ? scrubSensitiveText(input.answer_back).trim().slice(0, 1000)
+          : undefined;
+      if ((nextFront !== undefined && !nextFront) || (nextBack !== undefined && !nextBack)) {
+        throw new AppError(422, 'VALIDATION_FAILED');
+      }
+
+      const hasExample = Object.hasOwn(input, 'example_sentence');
+      const nextExample =
+        hasExample && input.example_sentence
+          ? scrubSensitiveText(input.example_sentence).trim().slice(0, 500) || null
+          : null;
+
+      const now = this.clock.now();
+      const restoringToActive = card.status === 'archived' && input.status === 'active';
+      let updated: ReviewCardRow;
+      try {
+        updated = await this.repo.updateReviewCardContentOrStatus(tx, card.id, {
+          prompt_front: nextFront,
+          answer_back: nextBack,
+          has_example_sentence: hasExample,
+          example_sentence: nextExample,
+          skill: input.skill,
+          category: input.category,
+          has_learning_plan_item_id: hasGoalId,
+          learning_plan_item_id: nextGoalId,
+          status: input.status,
+          restore_due_at: restoringToActive ? now : null,
+          now,
+        });
+      } catch (error) {
+        if (error instanceof DatabaseError && error.code === '23505') {
+          throw new AppError(409, 'REVIEW_CARD_EXISTS');
+        }
+        throw error;
+      }
+
+      await appendAudit(
+        tx,
+        actor,
+        'ai_practice_review_card.updated',
+        'ai_practice_review_card',
+        card.id,
+        {
+          focus_skill: updated.skill,
+          status: updated.status,
+        },
+      );
+
+      const summary = await this.repo.getReviewCardSummary(
+        tx,
+        card.enrollment_id,
+        actor.id,
+        now.toISOString(),
+      );
+
+      return {
+        card: mapReviewCardRow(updated, now.getTime()),
         summary,
       };
     });
@@ -1430,11 +1838,9 @@ export class AiPracticeService {
         }
 
         const now = this.clock.now();
+        const recallMode = input.recall_mode ?? 'flip';
         const transition = computeFsrsReviewTransition(card, input.rating, now);
         const updated = await this.repo.updateReviewCardAfterReview(tx, card.id, {
-          enrollment_id: card.enrollment_id,
-          student_id: card.student_id,
-          rating: input.rating,
           leitner_box: transition.next_box,
           due_at: transition.due_at,
           last_reviewed_at: now,
@@ -1447,7 +1853,27 @@ export class AiPracticeService {
           fsrs_elapsed_days: transition.fsrs_elapsed_days,
           fsrs_scheduled_days: transition.fsrs_scheduled_days,
           fsrs_step: transition.fsrs_step,
-          log: transition.log,
+        });
+
+        await this.repo.insertReviewLog(tx, {
+          id: randomUUID(),
+          card_id: card.id,
+          enrollment_id: card.enrollment_id,
+          student_id: actor.id,
+          rating: input.rating,
+          recall_mode: recallMode,
+          previous_box: transition.previous_box,
+          next_box: transition.next_box,
+          interval_days: transition.interval_days,
+          state_before: transition.log.state_before,
+          state_after: transition.log.state_after,
+          stability_before: transition.log.stability_before,
+          stability_after: transition.log.stability_after,
+          difficulty_before: transition.log.difficulty_before,
+          difficulty_after: transition.log.difficulty_after,
+          elapsed_days: transition.log.elapsed_days,
+          scheduled_days: transition.log.scheduled_days,
+          reviewed_at: now,
         });
 
         await appendAudit(
@@ -1462,6 +1888,7 @@ export class AiPracticeService {
             leitner_box: transition.next_box,
             fsrs_state: transition.fsrs_state,
             rating: input.rating,
+            recall_mode: recallMode,
           },
         );
 

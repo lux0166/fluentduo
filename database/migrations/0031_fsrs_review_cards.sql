@@ -1,3 +1,8 @@
+-- Add FSRS-6 scheduling state to review cards and extend review logs.
+-- Planned deploy-window lock note: migration runner wraps this file in a single transaction,
+-- so ALTER TABLE + backfill UPDATE + CREATE INDEX briefly holds an ACCESS EXCLUSIVE lock
+-- on ai_practice_review_cards during deployment.
+
 ALTER TABLE ai_practice_review_cards
     ADD COLUMN fsrs_state TEXT NOT NULL DEFAULT 'new' CHECK (fsrs_state IN ('new', 'learning', 'review', 'relearning')),
     ADD COLUMN fsrs_stability DOUBLE PRECISION NOT NULL DEFAULT 0 CHECK (fsrs_stability >= 0),
@@ -31,30 +36,26 @@ SET fsrs_state = CASE
         WHEN leitner_box = 3 THEN 7
         WHEN leitner_box = 4 THEN 14
         ELSE 30
-    END;
+    END,
+    version = version + 1;
 
 CREATE INDEX ai_practice_review_cards_due_asc_idx
     ON ai_practice_review_cards(enrollment_id, student_id, status, due_at ASC, id ASC);
 
-CREATE TABLE ai_practice_review_logs (
-    id UUID PRIMARY KEY,
-    card_id UUID NOT NULL REFERENCES ai_practice_review_cards(id) ON DELETE CASCADE,
-    enrollment_id UUID NOT NULL REFERENCES enrollments(id),
-    student_id UUID NOT NULL REFERENCES users(id),
-    rating TEXT NOT NULL CHECK (rating IN ('again', 'hard', 'good', 'easy')),
-    state_before TEXT NOT NULL CHECK (state_before IN ('new', 'learning', 'review', 'relearning')),
-    state_after TEXT NOT NULL CHECK (state_after IN ('new', 'learning', 'review', 'relearning')),
-    stability_before DOUBLE PRECISION NOT NULL CHECK (stability_before >= 0),
-    stability_after DOUBLE PRECISION NOT NULL CHECK (stability_after >= 0),
-    difficulty_before DOUBLE PRECISION NOT NULL CHECK (difficulty_before >= 0 AND difficulty_before <= 10),
-    difficulty_after DOUBLE PRECISION NOT NULL CHECK (difficulty_after >= 0 AND difficulty_after <= 10),
-    elapsed_days INTEGER NOT NULL CHECK (elapsed_days >= 0),
-    scheduled_days INTEGER NOT NULL CHECK (scheduled_days >= 0),
-    reviewed_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-
-CREATE INDEX ai_practice_review_logs_card_idx
-    ON ai_practice_review_logs(card_id, reviewed_at DESC);
-
-GRANT SELECT ON ai_practice_review_logs TO app_reader;
-GRANT INSERT ON ai_practice_review_logs TO app_writer;
+ALTER TABLE ai_practice_review_logs
+    ADD COLUMN state_before TEXT NOT NULL DEFAULT 'new'
+        CHECK (state_before IN ('new', 'learning', 'review', 'relearning')),
+    ADD COLUMN state_after TEXT NOT NULL DEFAULT 'learning'
+        CHECK (state_after IN ('new', 'learning', 'review', 'relearning')),
+    ADD COLUMN stability_before DOUBLE PRECISION NOT NULL DEFAULT 0
+        CHECK (stability_before >= 0),
+    ADD COLUMN stability_after DOUBLE PRECISION NOT NULL DEFAULT 0
+        CHECK (stability_after >= 0),
+    ADD COLUMN difficulty_before DOUBLE PRECISION NOT NULL DEFAULT 0
+        CHECK (difficulty_before >= 0 AND difficulty_before <= 10),
+    ADD COLUMN difficulty_after DOUBLE PRECISION NOT NULL DEFAULT 0
+        CHECK (difficulty_after >= 0 AND difficulty_after <= 10),
+    ADD COLUMN elapsed_days INTEGER NOT NULL DEFAULT 0
+        CHECK (elapsed_days >= 0),
+    ADD COLUMN scheduled_days INTEGER NOT NULL DEFAULT 0
+        CHECK (scheduled_days >= 0);

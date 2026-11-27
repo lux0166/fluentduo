@@ -11,15 +11,10 @@ export function notifyUnreadNotificationsChanged() {
   refreshListeners.forEach((listener) => listener());
 }
 
-export function NotificationBellLink({
-  to,
-  userId,
-  unreadCount: overrideCount,
-}: {
-  to: string;
-  userId?: string | undefined;
-  unreadCount?: number | undefined;
-}) {
+export function useUnreadNotificationsCount(
+  userId?: string | undefined,
+  overrideCount?: number | undefined,
+): number {
   const notifications = useLoad(
     overrideCount === undefined && userId ? 'unread-notifications:' + userId : '',
     (signal) =>
@@ -51,9 +46,22 @@ export function NotificationBellLink({
     };
   }, [overrideCount, userId]);
 
-  const unreadCount =
+  return (
     overrideCount ??
-    (notifications.result.state === 'ready' ? (notifications.result.data?.unread_count ?? 0) : 0);
+    (notifications.result.state === 'ready' ? (notifications.result.data?.unread_count ?? 0) : 0)
+  );
+}
+
+export function NotificationBellLink({
+  to,
+  userId,
+  unreadCount: overrideCount,
+}: {
+  to: string;
+  userId?: string | undefined;
+  unreadCount?: number | undefined;
+}) {
+  const unreadCount = useUnreadNotificationsCount(userId, overrideCount);
 
   return (
     <NavLink

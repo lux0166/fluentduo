@@ -169,6 +169,11 @@ const errors: Record<string, string> = {
     'Chưa thể chuyển thẻ này sang cột đã chọn theo trạng thái lộ trình hoặc bài tập.',
   KANBAN_ORIGIN_IMMUTABLE: 'Chỉ có thể sửa nội dung hoặc xóa thẻ do bạn tự thêm.',
   KANBAN_LIMIT_REACHED: 'Bạn đã đạt giới hạn tối đa số thẻ hoặc việc nhỏ cho phép.',
+  REVIEW_CARD_EXISTS: 'Từ hoặc câu này đã có trong sổ từ của hồ sơ học hiện tại.',
+  REVIEW_CARD_LIMIT_REACHED:
+    'Sổ từ tự tạo của hồ sơ này đã đạt giới hạn 500 thẻ. Bạn có thể chỉnh sửa trực tiếp các thẻ đã lưu.',
+  CARD_TEXT_IMMUTABLE:
+    'Thẻ đồng bộ từ buổi học hoặc bài tự luyện không thể sửa nội dung gốc; bạn chỉ có thể lưu trữ hoặc gắn mục tiêu.',
 };
 
 export function errorCode(error: unknown) {

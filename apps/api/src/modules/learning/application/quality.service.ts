@@ -65,6 +65,10 @@ export class QualityService {
     });
   }
   async report(actor: Actor, input: QualityQuery) {
+    if (input.role) {
+      requireRole(actor, input.role);
+      actor = { ...actor, roles: [input.role] };
+    }
     requireRole(actor, 'admin', 'teacher');
     const admin = isAdmin(actor);
     if (!admin && actor.id !== input.teacher_id) throw new AppError(404, 'NOT_FOUND');

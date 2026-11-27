@@ -14,7 +14,12 @@ import { AssignmentsRepository } from '../infrastructure/assignments.repository'
 import type { Assignment } from '../infrastructure/assignments.repository';
 import { SubmissionCyclesRepository } from '../infrastructure/submission-cycles.repository';
 import { assertSubmissionEditable } from '../domain/learning-policy';
-import type { AssignmentInput, SubmissionInput, ReviewInput } from '../presentation/learning-input';
+import type {
+  AssignmentInput,
+  AssignmentQuery,
+  SubmissionInput,
+  ReviewInput,
+} from '../presentation/learning-input';
 import { KanbanService } from './kanban.service';
 
 @Injectable()
@@ -110,33 +115,80 @@ export class AssignmentsService {
       return required(await this.repo.find(tx, id, false, this.clock.now()));
     });
   }
-  async list(actor: Actor, enrollmentId: string, limit: number, cursor?: string) {
-    let teacherId: string | null = null;
-    try {
-      await enrollmentFor(this.db, actor, enrollmentId);
-    } catch (error) {
-      if (
-        !(error instanceof AppError) ||
-        error.code !== 'NOT_FOUND' ||
-        !actor.roles.includes('teacher') ||
-        !(await this.repo.hasOwned(this.db, enrollmentId, actor.id))
-      )
-        throw error;
-      teacherId = actor.id;
+  async list(
+    actor: Actor,
+    query: AssignmentQuery,
+  ): Promise<{ items: Assignment[]; next_cursor: string | null }>;
+  async list(
+    actor: Actor,
+    enrollmentId: string,
+    limit: number,
+    cursor?: string,
+  ): Promise<{ items: Assignment[]; next_cursor: string | null }>;
+  async list(
+    actor: Actor,
+    enrollmentIdOrQuery: string | AssignmentQuery,
+    limitArg?: number,
+    cursorArg?: string,
+  ) {
+    const query: AssignmentQuery =
+      typeof enrollmentIdOrQuery === 'string'
+        ? {
+            enrollment_id: enrollmentIdOrQuery,
+            limit: limitArg ?? 20,
+            ...(cursorArg !== undefined && { cursor: cursorArg }),
+          }
+        : enrollmentIdOrQuery;
+    if (query.role) {
+      requireRole(actor, query.role);
+      actor = { ...actor, roles: [query.role] };
     }
-    const scope = `assignments:${actor.id}:${enrollmentId}:${teacherId ?? 'all'}`;
-    const after = this.pagination.read(cursor, scope);
+    let teacherId: string | null = null;
+    let mentorOrTeacherId: string | null = null;
+    if (query.enrollment_id) {
+      try {
+        await enrollmentFor(this.db, actor, query.enrollment_id);
+      } catch (error) {
+        if (
+          !(error instanceof AppError) ||
+          error.code !== 'NOT_FOUND' ||
+          !actor.roles.includes('teacher') ||
+          !(await this.repo.hasOwned(this.db, query.enrollment_id, actor.id))
+        )
+          throw error;
+        teacherId = actor.id;
+      }
+    } else {
+      requireRole(actor, 'teacher');
+      mentorOrTeacherId = actor.id;
+    }
+    const scope = JSON.stringify([
+      'assignments',
+      actor.id,
+      query.enrollment_id ?? null,
+      teacherId ?? (mentorOrTeacherId ? `teacher:${mentorOrTeacherId}` : 'all'),
+      query.lesson_id ?? null,
+      query.submission_state ?? null,
+      query.focus_skill ?? null,
+    ]);
+    const after = this.pagination.read(query.cursor, scope);
     return this.pagination.page(
       await this.repo.list(
         this.db,
-        enrollmentId,
-        limit + 1,
+        {
+          enrollmentId: query.enrollment_id ?? null,
+          teacherId,
+          mentorOrTeacherId,
+          lessonId: query.lesson_id ?? null,
+          submissionState: query.submission_state ?? null,
+          focusSkill: query.focus_skill ?? null,
+        },
+        query.limit + 1,
         after?.created_at ?? null,
         after?.id ?? null,
-        teacherId,
         this.clock.now(),
       ),
-      limit,
+      query.limit,
       scope,
     );
   }
