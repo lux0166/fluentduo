@@ -14,6 +14,7 @@ import { App, preloadLanding } from './app';
 import { initializeMotion } from './motion';
 import './brand-tokens.css';
 import './design-system.css';
+import './tailwind.css';
 import './styles.css';
 import './motion.css';
 

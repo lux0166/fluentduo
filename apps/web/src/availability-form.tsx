@@ -11,6 +11,8 @@ import type { Availability } from './availability-data';
 import { errorCode } from './copy';
 import { focusField, serverFields, uncertainWrite } from './setup-forms';
 import { Field, LoadState, Modal, Notice } from './ui';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 
 export function AvailabilityForm({
   teacherId,
@@ -149,7 +151,7 @@ export function AvailabilityForm({
             label={name === 'starts_at' ? 'Bắt đầu' : 'Kết thúc'}
             error={errors[name]}
           >
-            <input
+            <Input
               id={'availability-' + name}
               type="datetime-local"
               step="any"
@@ -170,14 +172,14 @@ export function AvailabilityForm({
               lưu.
             </p>
             {latest ? (
-              <>
-                <p>
+              <div className="flex flex-wrap gap-2">
+                <p className="w-full">
                   Bắt đầu: {availabilityTimeLabel(latest.starts_at)}
                   <br />
                   Kết thúc: {availabilityTimeLabel(latest.ends_at)}
                 </p>
-                <button
-                  className="button secondary"
+                <Button
+                  variant="outline"
                   type="button"
                   disabled={action.busy}
                   onClick={() => {
@@ -189,9 +191,9 @@ export function AvailabilityForm({
                   }}
                 >
                   Dùng thời gian đang nhập
-                </button>
-                <button
-                  className="button secondary"
+                </Button>
+                <Button
+                  variant="outline"
                   type="button"
                   disabled={action.busy}
                   onClick={() => {
@@ -206,19 +208,19 @@ export function AvailabilityForm({
                   }}
                 >
                   Nạp khung giờ mới
-                </button>
-              </>
+                </Button>
+              </div>
             ) : latest === null ? (
               <p>Khung giờ này không còn tồn tại. Đóng hộp thoại để kiểm tra danh sách.</p>
             ) : (
-              <button
-                className="button secondary"
+              <Button
+                variant="outline"
                 type="button"
                 disabled={action.busy}
                 onClick={() => void action.run(compareLatest)}
               >
                 Tải khung giờ mới
-              </button>
+              </Button>
             )}
           </div>
         )}
@@ -230,36 +232,33 @@ export function AvailabilityForm({
                 : 'Chưa xác nhận được kết quả lưu. Thời gian đang nhập vẫn được giữ. Hãy kiểm tra lại kết quả.'}
             </p>
             {match ? (
-              <button
-                className="button secondary"
+              <Button
+                variant="outline"
                 type="button"
                 disabled={action.busy}
                 onClick={() => saved(match, 'Đã tìm thấy khung giờ cùng thời gian trên hệ thống.')}
               >
                 Mở danh sách giờ rảnh
-              </button>
+              </Button>
             ) : (
-              <button
-                className="button secondary"
+              <Button
+                variant="outline"
                 type="button"
                 disabled={action.busy}
                 onClick={() => void action.run(() => reconcile(pending))}
               >
                 Kiểm tra kết quả
-              </button>
+              </Button>
             )}
           </div>
         )}
-        <div className="form-actions">
-          <button className="button secondary" type="button" disabled={action.busy} onClick={close}>
+        <div className="form-actions flex flex-wrap gap-2">
+          <Button variant="outline" type="button" disabled={action.busy} onClick={close}>
             Hủy
-          </button>
-          <button
-            className="button primary"
-            disabled={locked || conflict || limits.result.state !== 'ready'}
-          >
+          </Button>
+          <Button type="submit" disabled={locked || conflict || limits.result.state !== 'ready'}>
             {action.busy ? 'Đang lưu…' : 'Lưu giờ rảnh'}
-          </button>
+          </Button>
         </div>
       </form>
     </Modal>

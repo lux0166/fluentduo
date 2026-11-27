@@ -102,6 +102,12 @@ export type ReviewCardStatus = (typeof REVIEW_CARD_STATUSES)[number];
 export const REVIEW_CARD_RATINGS = ['again', 'hard', 'good', 'easy'] as const;
 export type ReviewCardRating = (typeof REVIEW_CARD_RATINGS)[number];
 
+export const FSRS_STATES = ['new', 'learning', 'review', 'relearning'] as const;
+export type FsrsStateView = (typeof FSRS_STATES)[number];
+
+export const REVIEW_CARD_SORTS = ['due_asc', 'recent'] as const;
+export type ReviewCardSort = (typeof REVIEW_CARD_SORTS)[number];
+
 export const practiceRecommendationsQuery = z
   .object({
     enrollment_id: id,
@@ -691,9 +697,30 @@ export const listReviewCardsQuery = pageInput
       .enum(['true', 'false'])
       .transform((value) => value === 'true')
       .optional(),
+    sort: z.enum(REVIEW_CARD_SORTS).optional(),
   })
   .strict();
 export type ListReviewCardsQuery = z.infer<typeof listReviewCardsQuery>;
+
+export const reviewCardIntervalPreviewOutput = z
+  .object({
+    interval_days: z.number().int().nonnegative(),
+    interval_minutes: z.number().int().positive(),
+    due_at: instant,
+    next_state: z.enum(FSRS_STATES),
+  })
+  .strict();
+export type ReviewCardIntervalPreviewView = z.infer<typeof reviewCardIntervalPreviewOutput>;
+
+export const reviewCardIntervalPreviewsOutput = z
+  .object({
+    again: reviewCardIntervalPreviewOutput,
+    hard: reviewCardIntervalPreviewOutput,
+    good: reviewCardIntervalPreviewOutput,
+    easy: reviewCardIntervalPreviewOutput,
+  })
+  .strict();
+export type ReviewCardIntervalPreviewsView = z.infer<typeof reviewCardIntervalPreviewsOutput>;
 
 export const reviewCardOutput = z
   .object({
@@ -714,6 +741,11 @@ export const reviewCardOutput = z
     lapses: z.number().int().nonnegative(),
     status: z.enum(REVIEW_CARD_STATUSES),
     is_due: z.boolean(),
+    fsrs_state: z.enum(FSRS_STATES),
+    fsrs_stability: z.number().nonnegative(),
+    fsrs_difficulty: z.number().min(0).max(10),
+    fsrs_retrievability: z.number().min(0).max(1),
+    interval_previews: reviewCardIntervalPreviewsOutput,
     created_at: instant,
     updated_at: instant,
   })
@@ -731,6 +763,16 @@ export const reviewCardBoxCountsOutput = z
   .strict();
 export type ReviewCardBoxCounts = z.infer<typeof reviewCardBoxCountsOutput>;
 
+export const reviewCardFsrsCountsOutput = z
+  .object({
+    new_count: z.number().int().nonnegative(),
+    learning_count: z.number().int().nonnegative(),
+    review_count: z.number().int().nonnegative(),
+    relearning_count: z.number().int().nonnegative(),
+  })
+  .strict();
+export type ReviewCardFsrsCounts = z.infer<typeof reviewCardFsrsCountsOutput>;
+
 export const reviewCardSummaryOutput = z
   .object({
     due_count: z.number().int().nonnegative(),
@@ -738,6 +780,7 @@ export const reviewCardSummaryOutput = z
     mastered_count: z.number().int().nonnegative(),
     archived_count: z.number().int().nonnegative(),
     box_counts: reviewCardBoxCountsOutput,
+    fsrs_counts: reviewCardFsrsCountsOutput,
   })
   .strict();
 export type ReviewCardSummaryView = z.infer<typeof reviewCardSummaryOutput>;
@@ -764,6 +807,10 @@ export const reviewCardDecisionOutput = z
     previous_box: z.number().int().min(1).max(5),
     next_box: z.number().int().min(1).max(5),
     interval_days: z.number().int().nonnegative(),
+    interval_minutes: z.number().int().positive(),
+    fsrs_state: z.enum(FSRS_STATES),
+    fsrs_stability: z.number().nonnegative(),
+    fsrs_difficulty: z.number().min(0).max(10),
     summary: reviewCardSummaryOutput,
   })
   .strict();

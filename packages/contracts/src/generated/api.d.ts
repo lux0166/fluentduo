@@ -1296,6 +1296,150 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/enrollments/{id}/kanban": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["KanbanController_getBoard"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/enrollments/{id}/kanban/cards": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["KanbanController_createCard"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/enrollments/{id}/kanban/sync-ai": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["KanbanController_syncAi"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/kanban/cards/{cardId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["KanbanController_deleteCard"];
+        options?: never;
+        head?: never;
+        patch: operations["KanbanController_updateCard"];
+        trace?: never;
+    };
+    "/api/v1/kanban/cards/{cardId}/move": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["KanbanController_moveCard"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/kanban/cards/{cardId}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["KanbanController_archiveCard"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/kanban/cards/{cardId}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["KanbanController_restoreCard"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/kanban/cards/{cardId}/subtasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["KanbanController_createSubtask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/kanban/cards/{cardId}/subtasks/{subtaskId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["KanbanController_deleteSubtask"];
+        options?: never;
+        head?: never;
+        patch: operations["KanbanController_updateSubtask"];
+        trace?: never;
+    };
     "/api/v1/ai-jobs": {
         parameters: {
             query?: never;
@@ -1498,6 +1642,118 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["AiPracticeController_reviewCard"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai-practice/conversations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["AiConversationController_list"];
+        put?: never;
+        post: operations["AiConversationController_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai-practice/conversations/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["AiConversationController_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai-practice/conversations/{id}/turns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["AiConversationController_sendTurn"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai-practice/conversations/{id}/turns/audio": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["AiConversationController_sendAudioTurn"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai-practice/conversations/{id}/turns/{turnId}/audio": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["AiConversationController_getTurnAudio"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai-practice/conversations/{id}/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["AiConversationController_finish"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/enrollments/{id}/knowledge-graph": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["KnowledgeGraphController_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -9264,6 +9520,986 @@ export interface operations {
             503: components["responses"]["Problem"];
         };
     };
+    KanbanController_getBoard: {
+        parameters: {
+            query?: {
+                include_archived?: "true" | "false";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        enrollment_id: string;
+                        /** @enum {string} */
+                        enrollment_status: "active" | "paused" | "closed";
+                        /** @enum {string} */
+                        onboarding_policy: "flexible" | "diagnostic_required";
+                        /** @enum {string} */
+                        onboarding_status: "not_applicable" | "awaiting_diagnostic" | "awaiting_plan" | "ready";
+                        can_edit: boolean;
+                        roadmap_ready: boolean;
+                        ai_ready: boolean;
+                        /** @enum {string|null} */
+                        ai_block_reason: "ai_disabled" | "consent_required" | "enrollment_paused" | "enrollment_closed" | null;
+                        wip_limit: number;
+                        published_plan: {
+                            /** Format: uuid */
+                            id: string;
+                            revision: number;
+                            goal: string;
+                        } | null;
+                        plan_items: {
+                            /** Format: uuid */
+                            id: string;
+                            sequence_no: number;
+                            /** @enum {string} */
+                            skill: "listening" | "speaking" | "reading" | "writing";
+                            objective: string;
+                        }[];
+                        cards: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            enrollment_id: string;
+                            /** Format: uuid */
+                            student_id: string;
+                            /** @enum {string} */
+                            origin: "roadmap" | "teacher" | "ai" | "personal";
+                            /** @enum {string|null} */
+                            source_ref_type: "plan_item" | "assignment" | "ai_recommendation" | "fsrs_due" | null;
+                            source_ref_id: string | null;
+                            /** @enum {string} */
+                            column_status: "todo" | "in_progress" | "in_review" | "done";
+                            /** @enum {string} */
+                            stored_column_status: "todo" | "in_progress" | "in_review" | "done";
+                            position: number;
+                            title: string;
+                            notes: string;
+                            /** @enum {string|null} */
+                            skill: "listening" | "speaking" | "reading" | "writing" | null;
+                            /** @enum {string} */
+                            priority: "low" | "normal" | "high";
+                            /** Format: date */
+                            due_date: string | null;
+                            /** Format: uuid */
+                            linked_plan_item_id: string | null;
+                            /** Format: date-time */
+                            archived_at: string | null;
+                            /** Format: date-time */
+                            dismissed_at: string | null;
+                            version: number;
+                            /** Format: date-time */
+                            created_at: string;
+                            /** Format: date-time */
+                            updated_at: string;
+                            allowed_target_columns: ("todo" | "in_progress" | "in_review" | "done")[];
+                            cta_path: string | null;
+                            /** @enum {string|null} */
+                            stage_status: "not_started" | "in_progress" | "completed" | null;
+                            evidence_count: number | null;
+                            min_evidence_count: number | null;
+                            /** @enum {string|null} */
+                            submission_state: "not_submitted" | "submitted" | "reviewed" | "revision_requested" | "revision_expired" | null;
+                            assignment_score: number | null;
+                            /** @enum {string|null} */
+                            ai_session_status: "queued" | "ready" | "in_progress" | "completed" | "failed" | "expired" | null;
+                            due_review_count: number | null;
+                            subtask_done_count: number;
+                            subtask_total_count: number;
+                            subtasks: {
+                                /** Format: uuid */
+                                id: string;
+                                /** Format: uuid */
+                                card_id: string;
+                                title: string;
+                                is_done: boolean;
+                                position: number;
+                                /** Format: date-time */
+                                created_at: string;
+                            }[];
+                        }[];
+                        summary: {
+                            total: number;
+                            todo: number;
+                            in_progress: number;
+                            in_review: number;
+                            done: number;
+                            archived: number;
+                        };
+                        /** Format: date-time */
+                        last_ai_synced_at: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    KanbanController_createCard: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    title: string;
+                    /** @default  */
+                    notes?: string;
+                    /**
+                     * @default todo
+                     * @enum {string}
+                     */
+                    column_status?: "todo" | "in_progress" | "in_review" | "done";
+                    /**
+                     * @default null
+                     * @enum {string|null}
+                     */
+                    skill?: "listening" | "speaking" | "reading" | "writing" | null;
+                    /**
+                     * @default normal
+                     * @enum {string}
+                     */
+                    priority?: "low" | "normal" | "high";
+                    /**
+                     * Format: date
+                     * @default null
+                     */
+                    due_date?: string | null;
+                    /**
+                     * Format: uuid
+                     * @default null
+                     */
+                    linked_plan_item_id?: string | null;
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        enrollment_id: string;
+                        /** Format: uuid */
+                        student_id: string;
+                        /** @enum {string} */
+                        origin: "roadmap" | "teacher" | "ai" | "personal";
+                        /** @enum {string|null} */
+                        source_ref_type: "plan_item" | "assignment" | "ai_recommendation" | "fsrs_due" | null;
+                        source_ref_id: string | null;
+                        /** @enum {string} */
+                        column_status: "todo" | "in_progress" | "in_review" | "done";
+                        /** @enum {string} */
+                        stored_column_status: "todo" | "in_progress" | "in_review" | "done";
+                        position: number;
+                        title: string;
+                        notes: string;
+                        /** @enum {string|null} */
+                        skill: "listening" | "speaking" | "reading" | "writing" | null;
+                        /** @enum {string} */
+                        priority: "low" | "normal" | "high";
+                        /** Format: date */
+                        due_date: string | null;
+                        /** Format: uuid */
+                        linked_plan_item_id: string | null;
+                        /** Format: date-time */
+                        archived_at: string | null;
+                        /** Format: date-time */
+                        dismissed_at: string | null;
+                        version: number;
+                        /** Format: date-time */
+                        created_at: string;
+                        /** Format: date-time */
+                        updated_at: string;
+                        allowed_target_columns: ("todo" | "in_progress" | "in_review" | "done")[];
+                        cta_path: string | null;
+                        /** @enum {string|null} */
+                        stage_status: "not_started" | "in_progress" | "completed" | null;
+                        evidence_count: number | null;
+                        min_evidence_count: number | null;
+                        /** @enum {string|null} */
+                        submission_state: "not_submitted" | "submitted" | "reviewed" | "revision_requested" | "revision_expired" | null;
+                        assignment_score: number | null;
+                        /** @enum {string|null} */
+                        ai_session_status: "queued" | "ready" | "in_progress" | "completed" | "failed" | "expired" | null;
+                        due_review_count: number | null;
+                        subtask_done_count: number;
+                        subtask_total_count: number;
+                        subtasks: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            card_id: string;
+                            title: string;
+                            is_done: boolean;
+                            position: number;
+                            /** Format: date-time */
+                            created_at: string;
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    KanbanController_syncAi: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        enrollment_id: string;
+                        /** @enum {string} */
+                        enrollment_status: "active" | "paused" | "closed";
+                        /** @enum {string} */
+                        onboarding_policy: "flexible" | "diagnostic_required";
+                        /** @enum {string} */
+                        onboarding_status: "not_applicable" | "awaiting_diagnostic" | "awaiting_plan" | "ready";
+                        can_edit: boolean;
+                        roadmap_ready: boolean;
+                        ai_ready: boolean;
+                        /** @enum {string|null} */
+                        ai_block_reason: "ai_disabled" | "consent_required" | "enrollment_paused" | "enrollment_closed" | null;
+                        wip_limit: number;
+                        published_plan: {
+                            /** Format: uuid */
+                            id: string;
+                            revision: number;
+                            goal: string;
+                        } | null;
+                        plan_items: {
+                            /** Format: uuid */
+                            id: string;
+                            sequence_no: number;
+                            /** @enum {string} */
+                            skill: "listening" | "speaking" | "reading" | "writing";
+                            objective: string;
+                        }[];
+                        cards: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            enrollment_id: string;
+                            /** Format: uuid */
+                            student_id: string;
+                            /** @enum {string} */
+                            origin: "roadmap" | "teacher" | "ai" | "personal";
+                            /** @enum {string|null} */
+                            source_ref_type: "plan_item" | "assignment" | "ai_recommendation" | "fsrs_due" | null;
+                            source_ref_id: string | null;
+                            /** @enum {string} */
+                            column_status: "todo" | "in_progress" | "in_review" | "done";
+                            /** @enum {string} */
+                            stored_column_status: "todo" | "in_progress" | "in_review" | "done";
+                            position: number;
+                            title: string;
+                            notes: string;
+                            /** @enum {string|null} */
+                            skill: "listening" | "speaking" | "reading" | "writing" | null;
+                            /** @enum {string} */
+                            priority: "low" | "normal" | "high";
+                            /** Format: date */
+                            due_date: string | null;
+                            /** Format: uuid */
+                            linked_plan_item_id: string | null;
+                            /** Format: date-time */
+                            archived_at: string | null;
+                            /** Format: date-time */
+                            dismissed_at: string | null;
+                            version: number;
+                            /** Format: date-time */
+                            created_at: string;
+                            /** Format: date-time */
+                            updated_at: string;
+                            allowed_target_columns: ("todo" | "in_progress" | "in_review" | "done")[];
+                            cta_path: string | null;
+                            /** @enum {string|null} */
+                            stage_status: "not_started" | "in_progress" | "completed" | null;
+                            evidence_count: number | null;
+                            min_evidence_count: number | null;
+                            /** @enum {string|null} */
+                            submission_state: "not_submitted" | "submitted" | "reviewed" | "revision_requested" | "revision_expired" | null;
+                            assignment_score: number | null;
+                            /** @enum {string|null} */
+                            ai_session_status: "queued" | "ready" | "in_progress" | "completed" | "failed" | "expired" | null;
+                            due_review_count: number | null;
+                            subtask_done_count: number;
+                            subtask_total_count: number;
+                            subtasks: {
+                                /** Format: uuid */
+                                id: string;
+                                /** Format: uuid */
+                                card_id: string;
+                                title: string;
+                                is_done: boolean;
+                                position: number;
+                                /** Format: date-time */
+                                created_at: string;
+                            }[];
+                        }[];
+                        summary: {
+                            total: number;
+                            todo: number;
+                            in_progress: number;
+                            in_review: number;
+                            done: number;
+                            archived: number;
+                        };
+                        /** Format: date-time */
+                        last_ai_synced_at: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    KanbanController_deleteCard: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path: {
+                cardId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    KanbanController_updateCard: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path: {
+                cardId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    title?: string;
+                    notes?: string;
+                    /** @enum {string|null} */
+                    skill?: "listening" | "speaking" | "reading" | "writing" | null;
+                    /** @enum {string} */
+                    priority?: "low" | "normal" | "high";
+                    /** Format: date */
+                    due_date?: string | null;
+                    /** Format: uuid */
+                    linked_plan_item_id?: string | null;
+                    dismissed?: boolean;
+                    version: number;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        enrollment_id: string;
+                        /** Format: uuid */
+                        student_id: string;
+                        /** @enum {string} */
+                        origin: "roadmap" | "teacher" | "ai" | "personal";
+                        /** @enum {string|null} */
+                        source_ref_type: "plan_item" | "assignment" | "ai_recommendation" | "fsrs_due" | null;
+                        source_ref_id: string | null;
+                        /** @enum {string} */
+                        column_status: "todo" | "in_progress" | "in_review" | "done";
+                        /** @enum {string} */
+                        stored_column_status: "todo" | "in_progress" | "in_review" | "done";
+                        position: number;
+                        title: string;
+                        notes: string;
+                        /** @enum {string|null} */
+                        skill: "listening" | "speaking" | "reading" | "writing" | null;
+                        /** @enum {string} */
+                        priority: "low" | "normal" | "high";
+                        /** Format: date */
+                        due_date: string | null;
+                        /** Format: uuid */
+                        linked_plan_item_id: string | null;
+                        /** Format: date-time */
+                        archived_at: string | null;
+                        /** Format: date-time */
+                        dismissed_at: string | null;
+                        version: number;
+                        /** Format: date-time */
+                        created_at: string;
+                        /** Format: date-time */
+                        updated_at: string;
+                        allowed_target_columns: ("todo" | "in_progress" | "in_review" | "done")[];
+                        cta_path: string | null;
+                        /** @enum {string|null} */
+                        stage_status: "not_started" | "in_progress" | "completed" | null;
+                        evidence_count: number | null;
+                        min_evidence_count: number | null;
+                        /** @enum {string|null} */
+                        submission_state: "not_submitted" | "submitted" | "reviewed" | "revision_requested" | "revision_expired" | null;
+                        assignment_score: number | null;
+                        /** @enum {string|null} */
+                        ai_session_status: "queued" | "ready" | "in_progress" | "completed" | "failed" | "expired" | null;
+                        due_review_count: number | null;
+                        subtask_done_count: number;
+                        subtask_total_count: number;
+                        subtasks: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            card_id: string;
+                            title: string;
+                            is_done: boolean;
+                            position: number;
+                            /** Format: date-time */
+                            created_at: string;
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    KanbanController_moveCard: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path: {
+                cardId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    column_status: "todo" | "in_progress" | "in_review" | "done";
+                    /** Format: uuid */
+                    prev_card_id?: string | null;
+                    /** Format: uuid */
+                    next_card_id?: string | null;
+                    version: number;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        card: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            enrollment_id: string;
+                            /** Format: uuid */
+                            student_id: string;
+                            /** @enum {string} */
+                            origin: "roadmap" | "teacher" | "ai" | "personal";
+                            /** @enum {string|null} */
+                            source_ref_type: "plan_item" | "assignment" | "ai_recommendation" | "fsrs_due" | null;
+                            source_ref_id: string | null;
+                            /** @enum {string} */
+                            column_status: "todo" | "in_progress" | "in_review" | "done";
+                            /** @enum {string} */
+                            stored_column_status: "todo" | "in_progress" | "in_review" | "done";
+                            position: number;
+                            title: string;
+                            notes: string;
+                            /** @enum {string|null} */
+                            skill: "listening" | "speaking" | "reading" | "writing" | null;
+                            /** @enum {string} */
+                            priority: "low" | "normal" | "high";
+                            /** Format: date */
+                            due_date: string | null;
+                            /** Format: uuid */
+                            linked_plan_item_id: string | null;
+                            /** Format: date-time */
+                            archived_at: string | null;
+                            /** Format: date-time */
+                            dismissed_at: string | null;
+                            version: number;
+                            /** Format: date-time */
+                            created_at: string;
+                            /** Format: date-time */
+                            updated_at: string;
+                            allowed_target_columns: ("todo" | "in_progress" | "in_review" | "done")[];
+                            cta_path: string | null;
+                            /** @enum {string|null} */
+                            stage_status: "not_started" | "in_progress" | "completed" | null;
+                            evidence_count: number | null;
+                            min_evidence_count: number | null;
+                            /** @enum {string|null} */
+                            submission_state: "not_submitted" | "submitted" | "reviewed" | "revision_requested" | "revision_expired" | null;
+                            assignment_score: number | null;
+                            /** @enum {string|null} */
+                            ai_session_status: "queued" | "ready" | "in_progress" | "completed" | "failed" | "expired" | null;
+                            due_review_count: number | null;
+                            subtask_done_count: number;
+                            subtask_total_count: number;
+                            subtasks: {
+                                /** Format: uuid */
+                                id: string;
+                                /** Format: uuid */
+                                card_id: string;
+                                title: string;
+                                is_done: boolean;
+                                position: number;
+                                /** Format: date-time */
+                                created_at: string;
+                            }[];
+                        };
+                        affected_positions: {
+                            /** Format: uuid */
+                            id: string;
+                            position: number;
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    KanbanController_archiveCard: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path: {
+                cardId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    version?: number;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        enrollment_id: string;
+                        /** Format: uuid */
+                        student_id: string;
+                        /** @enum {string} */
+                        origin: "roadmap" | "teacher" | "ai" | "personal";
+                        /** @enum {string|null} */
+                        source_ref_type: "plan_item" | "assignment" | "ai_recommendation" | "fsrs_due" | null;
+                        source_ref_id: string | null;
+                        /** @enum {string} */
+                        column_status: "todo" | "in_progress" | "in_review" | "done";
+                        /** @enum {string} */
+                        stored_column_status: "todo" | "in_progress" | "in_review" | "done";
+                        position: number;
+                        title: string;
+                        notes: string;
+                        /** @enum {string|null} */
+                        skill: "listening" | "speaking" | "reading" | "writing" | null;
+                        /** @enum {string} */
+                        priority: "low" | "normal" | "high";
+                        /** Format: date */
+                        due_date: string | null;
+                        /** Format: uuid */
+                        linked_plan_item_id: string | null;
+                        /** Format: date-time */
+                        archived_at: string | null;
+                        /** Format: date-time */
+                        dismissed_at: string | null;
+                        version: number;
+                        /** Format: date-time */
+                        created_at: string;
+                        /** Format: date-time */
+                        updated_at: string;
+                        allowed_target_columns: ("todo" | "in_progress" | "in_review" | "done")[];
+                        cta_path: string | null;
+                        /** @enum {string|null} */
+                        stage_status: "not_started" | "in_progress" | "completed" | null;
+                        evidence_count: number | null;
+                        min_evidence_count: number | null;
+                        /** @enum {string|null} */
+                        submission_state: "not_submitted" | "submitted" | "reviewed" | "revision_requested" | "revision_expired" | null;
+                        assignment_score: number | null;
+                        /** @enum {string|null} */
+                        ai_session_status: "queued" | "ready" | "in_progress" | "completed" | "failed" | "expired" | null;
+                        due_review_count: number | null;
+                        subtask_done_count: number;
+                        subtask_total_count: number;
+                        subtasks: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            card_id: string;
+                            title: string;
+                            is_done: boolean;
+                            position: number;
+                            /** Format: date-time */
+                            created_at: string;
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    KanbanController_restoreCard: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path: {
+                cardId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    version?: number;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        enrollment_id: string;
+                        /** Format: uuid */
+                        student_id: string;
+                        /** @enum {string} */
+                        origin: "roadmap" | "teacher" | "ai" | "personal";
+                        /** @enum {string|null} */
+                        source_ref_type: "plan_item" | "assignment" | "ai_recommendation" | "fsrs_due" | null;
+                        source_ref_id: string | null;
+                        /** @enum {string} */
+                        column_status: "todo" | "in_progress" | "in_review" | "done";
+                        /** @enum {string} */
+                        stored_column_status: "todo" | "in_progress" | "in_review" | "done";
+                        position: number;
+                        title: string;
+                        notes: string;
+                        /** @enum {string|null} */
+                        skill: "listening" | "speaking" | "reading" | "writing" | null;
+                        /** @enum {string} */
+                        priority: "low" | "normal" | "high";
+                        /** Format: date */
+                        due_date: string | null;
+                        /** Format: uuid */
+                        linked_plan_item_id: string | null;
+                        /** Format: date-time */
+                        archived_at: string | null;
+                        /** Format: date-time */
+                        dismissed_at: string | null;
+                        version: number;
+                        /** Format: date-time */
+                        created_at: string;
+                        /** Format: date-time */
+                        updated_at: string;
+                        allowed_target_columns: ("todo" | "in_progress" | "in_review" | "done")[];
+                        cta_path: string | null;
+                        /** @enum {string|null} */
+                        stage_status: "not_started" | "in_progress" | "completed" | null;
+                        evidence_count: number | null;
+                        min_evidence_count: number | null;
+                        /** @enum {string|null} */
+                        submission_state: "not_submitted" | "submitted" | "reviewed" | "revision_requested" | "revision_expired" | null;
+                        assignment_score: number | null;
+                        /** @enum {string|null} */
+                        ai_session_status: "queued" | "ready" | "in_progress" | "completed" | "failed" | "expired" | null;
+                        due_review_count: number | null;
+                        subtask_done_count: number;
+                        subtask_total_count: number;
+                        subtasks: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            card_id: string;
+                            title: string;
+                            is_done: boolean;
+                            position: number;
+                            /** Format: date-time */
+                            created_at: string;
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    KanbanController_createSubtask: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path: {
+                cardId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    title: string;
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        card_id: string;
+                        title: string;
+                        is_done: boolean;
+                        position: number;
+                        /** Format: date-time */
+                        created_at: string;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    KanbanController_deleteSubtask: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path: {
+                subtaskId: string;
+                cardId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    KanbanController_updateSubtask: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path: {
+                subtaskId: string;
+                cardId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    title?: string;
+                    is_done?: boolean;
+                    position?: number;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        card_id: string;
+                        title: string;
+                        is_done: boolean;
+                        position: number;
+                        /** Format: date-time */
+                        created_at: string;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
     AiController_list: {
         parameters: {
             query?: {
@@ -9386,6 +10622,43 @@ export interface operations {
                                 /** @enum {string|null} */
                                 focus_skill: "listening" | "speaking" | "reading" | "writing" | null;
                                 teacher_guidance: string | null;
+                                knowledge_graph_snapshot?: {
+                                    skill_summary: {
+                                        /** @enum {string} */
+                                        skill: "listening" | "speaking" | "reading" | "writing";
+                                        /** @enum {string} */
+                                        mastery_state: "mastered" | "in_progress" | "weak" | "unassessed";
+                                        /** @enum {string} */
+                                        score_bucket: "low" | "mid" | "high" | "unassessed";
+                                        at_risk_cards: number;
+                                    }[];
+                                    weak_criteria: {
+                                        /** @enum {string} */
+                                        skill: "listening" | "speaking" | "reading" | "writing";
+                                        criterion_code: string;
+                                        title: string;
+                                    }[];
+                                    recurring_errors: {
+                                        /** @enum {string} */
+                                        skill: "listening" | "speaking" | "reading" | "writing";
+                                        category: string;
+                                        pattern: string;
+                                        count: number;
+                                    }[];
+                                    at_risk_fsrs_topics: {
+                                        /** @enum {string} */
+                                        skill: "listening" | "speaking" | "reading" | "writing";
+                                        category: string;
+                                        /** @enum {string} */
+                                        risk_bucket: "due_now" | "at_risk";
+                                        label: string;
+                                    }[];
+                                    mastered_highlights: {
+                                        /** @enum {string} */
+                                        skill: "listening" | "speaking" | "reading" | "writing";
+                                        label: string;
+                                    }[];
+                                } | null;
                                 source_snapshot: {
                                     /** Format: uuid */
                                     mentor_id: string;
@@ -9716,6 +10989,43 @@ export interface operations {
                             /** @enum {string|null} */
                             focus_skill: "listening" | "speaking" | "reading" | "writing" | null;
                             teacher_guidance: string | null;
+                            knowledge_graph_snapshot?: {
+                                skill_summary: {
+                                    /** @enum {string} */
+                                    skill: "listening" | "speaking" | "reading" | "writing";
+                                    /** @enum {string} */
+                                    mastery_state: "mastered" | "in_progress" | "weak" | "unassessed";
+                                    /** @enum {string} */
+                                    score_bucket: "low" | "mid" | "high" | "unassessed";
+                                    at_risk_cards: number;
+                                }[];
+                                weak_criteria: {
+                                    /** @enum {string} */
+                                    skill: "listening" | "speaking" | "reading" | "writing";
+                                    criterion_code: string;
+                                    title: string;
+                                }[];
+                                recurring_errors: {
+                                    /** @enum {string} */
+                                    skill: "listening" | "speaking" | "reading" | "writing";
+                                    category: string;
+                                    pattern: string;
+                                    count: number;
+                                }[];
+                                at_risk_fsrs_topics: {
+                                    /** @enum {string} */
+                                    skill: "listening" | "speaking" | "reading" | "writing";
+                                    category: string;
+                                    /** @enum {string} */
+                                    risk_bucket: "due_now" | "at_risk";
+                                    label: string;
+                                }[];
+                                mastered_highlights: {
+                                    /** @enum {string} */
+                                    skill: "listening" | "speaking" | "reading" | "writing";
+                                    label: string;
+                                }[];
+                            } | null;
                             source_snapshot: {
                                 /** Format: uuid */
                                 mentor_id: string;
@@ -9972,6 +11282,43 @@ export interface operations {
                             /** @enum {string|null} */
                             focus_skill: "listening" | "speaking" | "reading" | "writing" | null;
                             teacher_guidance: string | null;
+                            knowledge_graph_snapshot?: {
+                                skill_summary: {
+                                    /** @enum {string} */
+                                    skill: "listening" | "speaking" | "reading" | "writing";
+                                    /** @enum {string} */
+                                    mastery_state: "mastered" | "in_progress" | "weak" | "unassessed";
+                                    /** @enum {string} */
+                                    score_bucket: "low" | "mid" | "high" | "unassessed";
+                                    at_risk_cards: number;
+                                }[];
+                                weak_criteria: {
+                                    /** @enum {string} */
+                                    skill: "listening" | "speaking" | "reading" | "writing";
+                                    criterion_code: string;
+                                    title: string;
+                                }[];
+                                recurring_errors: {
+                                    /** @enum {string} */
+                                    skill: "listening" | "speaking" | "reading" | "writing";
+                                    category: string;
+                                    pattern: string;
+                                    count: number;
+                                }[];
+                                at_risk_fsrs_topics: {
+                                    /** @enum {string} */
+                                    skill: "listening" | "speaking" | "reading" | "writing";
+                                    category: string;
+                                    /** @enum {string} */
+                                    risk_bucket: "due_now" | "at_risk";
+                                    label: string;
+                                }[];
+                                mastered_highlights: {
+                                    /** @enum {string} */
+                                    skill: "listening" | "speaking" | "reading" | "writing";
+                                    label: string;
+                                }[];
+                            } | null;
                             source_snapshot: {
                                 /** Format: uuid */
                                 mentor_id: string;
@@ -10249,6 +11596,43 @@ export interface operations {
                             /** @enum {string|null} */
                             focus_skill: "listening" | "speaking" | "reading" | "writing" | null;
                             teacher_guidance: string | null;
+                            knowledge_graph_snapshot?: {
+                                skill_summary: {
+                                    /** @enum {string} */
+                                    skill: "listening" | "speaking" | "reading" | "writing";
+                                    /** @enum {string} */
+                                    mastery_state: "mastered" | "in_progress" | "weak" | "unassessed";
+                                    /** @enum {string} */
+                                    score_bucket: "low" | "mid" | "high" | "unassessed";
+                                    at_risk_cards: number;
+                                }[];
+                                weak_criteria: {
+                                    /** @enum {string} */
+                                    skill: "listening" | "speaking" | "reading" | "writing";
+                                    criterion_code: string;
+                                    title: string;
+                                }[];
+                                recurring_errors: {
+                                    /** @enum {string} */
+                                    skill: "listening" | "speaking" | "reading" | "writing";
+                                    category: string;
+                                    pattern: string;
+                                    count: number;
+                                }[];
+                                at_risk_fsrs_topics: {
+                                    /** @enum {string} */
+                                    skill: "listening" | "speaking" | "reading" | "writing";
+                                    category: string;
+                                    /** @enum {string} */
+                                    risk_bucket: "due_now" | "at_risk";
+                                    label: string;
+                                }[];
+                                mastered_highlights: {
+                                    /** @enum {string} */
+                                    skill: "listening" | "speaking" | "reading" | "writing";
+                                    label: string;
+                                }[];
+                            } | null;
                             source_snapshot: {
                                 /** Format: uuid */
                                 mentor_id: string;
@@ -10580,6 +11964,43 @@ export interface operations {
                                 /** @enum {string|null} */
                                 focus_skill: "listening" | "speaking" | "reading" | "writing" | null;
                                 teacher_guidance: string | null;
+                                knowledge_graph_snapshot?: {
+                                    skill_summary: {
+                                        /** @enum {string} */
+                                        skill: "listening" | "speaking" | "reading" | "writing";
+                                        /** @enum {string} */
+                                        mastery_state: "mastered" | "in_progress" | "weak" | "unassessed";
+                                        /** @enum {string} */
+                                        score_bucket: "low" | "mid" | "high" | "unassessed";
+                                        at_risk_cards: number;
+                                    }[];
+                                    weak_criteria: {
+                                        /** @enum {string} */
+                                        skill: "listening" | "speaking" | "reading" | "writing";
+                                        criterion_code: string;
+                                        title: string;
+                                    }[];
+                                    recurring_errors: {
+                                        /** @enum {string} */
+                                        skill: "listening" | "speaking" | "reading" | "writing";
+                                        category: string;
+                                        pattern: string;
+                                        count: number;
+                                    }[];
+                                    at_risk_fsrs_topics: {
+                                        /** @enum {string} */
+                                        skill: "listening" | "speaking" | "reading" | "writing";
+                                        category: string;
+                                        /** @enum {string} */
+                                        risk_bucket: "due_now" | "at_risk";
+                                        label: string;
+                                    }[];
+                                    mastered_highlights: {
+                                        /** @enum {string} */
+                                        skill: "listening" | "speaking" | "reading" | "writing";
+                                        label: string;
+                                    }[];
+                                } | null;
                                 source_snapshot: {
                                     /** Format: uuid */
                                     mentor_id: string;
@@ -13540,6 +14961,7 @@ export interface operations {
                 status?: "active" | "mastered" | "archived";
                 skill?: "listening" | "speaking" | "reading" | "writing";
                 due_only?: "true" | "false";
+                sort?: "due_asc" | "recent";
             };
             header?: never;
             path?: never;
@@ -13581,6 +15003,45 @@ export interface operations {
                             /** @enum {string} */
                             status: "active" | "mastered" | "archived";
                             is_due: boolean;
+                            /** @enum {string} */
+                            fsrs_state: "new" | "learning" | "review" | "relearning";
+                            fsrs_stability: number;
+                            fsrs_difficulty: number;
+                            fsrs_retrievability: number;
+                            interval_previews: {
+                                again: {
+                                    interval_days: number;
+                                    interval_minutes: number;
+                                    /** Format: date-time */
+                                    due_at: string;
+                                    /** @enum {string} */
+                                    next_state: "new" | "learning" | "review" | "relearning";
+                                };
+                                hard: {
+                                    interval_days: number;
+                                    interval_minutes: number;
+                                    /** Format: date-time */
+                                    due_at: string;
+                                    /** @enum {string} */
+                                    next_state: "new" | "learning" | "review" | "relearning";
+                                };
+                                good: {
+                                    interval_days: number;
+                                    interval_minutes: number;
+                                    /** Format: date-time */
+                                    due_at: string;
+                                    /** @enum {string} */
+                                    next_state: "new" | "learning" | "review" | "relearning";
+                                };
+                                easy: {
+                                    interval_days: number;
+                                    interval_minutes: number;
+                                    /** Format: date-time */
+                                    due_at: string;
+                                    /** @enum {string} */
+                                    next_state: "new" | "learning" | "review" | "relearning";
+                                };
+                            };
                             /** Format: date-time */
                             created_at: string;
                             /** Format: date-time */
@@ -13598,6 +15059,12 @@ export interface operations {
                                 box_3: number;
                                 box_4: number;
                                 box_5: number;
+                            };
+                            fsrs_counts: {
+                                new_count: number;
+                                learning_count: number;
+                                review_count: number;
+                                relearning_count: number;
                             };
                         };
                     };
@@ -13668,6 +15135,45 @@ export interface operations {
                             /** @enum {string} */
                             status: "active" | "mastered" | "archived";
                             is_due: boolean;
+                            /** @enum {string} */
+                            fsrs_state: "new" | "learning" | "review" | "relearning";
+                            fsrs_stability: number;
+                            fsrs_difficulty: number;
+                            fsrs_retrievability: number;
+                            interval_previews: {
+                                again: {
+                                    interval_days: number;
+                                    interval_minutes: number;
+                                    /** Format: date-time */
+                                    due_at: string;
+                                    /** @enum {string} */
+                                    next_state: "new" | "learning" | "review" | "relearning";
+                                };
+                                hard: {
+                                    interval_days: number;
+                                    interval_minutes: number;
+                                    /** Format: date-time */
+                                    due_at: string;
+                                    /** @enum {string} */
+                                    next_state: "new" | "learning" | "review" | "relearning";
+                                };
+                                good: {
+                                    interval_days: number;
+                                    interval_minutes: number;
+                                    /** Format: date-time */
+                                    due_at: string;
+                                    /** @enum {string} */
+                                    next_state: "new" | "learning" | "review" | "relearning";
+                                };
+                                easy: {
+                                    interval_days: number;
+                                    interval_minutes: number;
+                                    /** Format: date-time */
+                                    due_at: string;
+                                    /** @enum {string} */
+                                    next_state: "new" | "learning" | "review" | "relearning";
+                                };
+                            };
                             /** Format: date-time */
                             created_at: string;
                             /** Format: date-time */
@@ -13676,6 +15182,11 @@ export interface operations {
                         previous_box: number;
                         next_box: number;
                         interval_days: number;
+                        interval_minutes: number;
+                        /** @enum {string} */
+                        fsrs_state: "new" | "learning" | "review" | "relearning";
+                        fsrs_stability: number;
+                        fsrs_difficulty: number;
                         summary: {
                             due_count: number;
                             active_count: number;
@@ -13688,7 +15199,800 @@ export interface operations {
                                 box_4: number;
                                 box_5: number;
                             };
+                            fsrs_counts: {
+                                new_count: number;
+                                learning_count: number;
+                                review_count: number;
+                                relearning_count: number;
+                            };
                         };
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    AiConversationController_list: {
+        parameters: {
+            query: {
+                limit?: number;
+                cursor?: string;
+                enrollment_id: string;
+                status?: "active" | "completed" | "abandoned";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            enrollment_id: string;
+                            /** Format: uuid */
+                            student_id: string;
+                            /** @enum {string} */
+                            scenario_kind: "weakness_focus" | "daily_life" | "workplace" | "ielts_speaking" | "free_talk";
+                            topic_title: string;
+                            persona_name: string;
+                            /** @enum {string} */
+                            difficulty_band: "foundation" | "core" | "stretch";
+                            target_phrases: string[];
+                            /** @enum {string} */
+                            status: "active" | "completed" | "abandoned";
+                            turn_count: number;
+                            student_turn_count: number;
+                            max_student_turns: number;
+                            summary_payload: {
+                                estimated_score: number;
+                                scale_max: number;
+                                unit_label: string;
+                                cefr_level: string;
+                                overall_comment_vi: string;
+                                strengths: string[];
+                                errors: {
+                                    /** @enum {string} */
+                                    category: "pronunciation" | "grammar" | "vocabulary" | "fluency" | "coherence";
+                                    learner_expression: string;
+                                    corrected_expression: string;
+                                    explanation: string;
+                                }[];
+                                takeaways: string[];
+                                next_focus_vi: string;
+                                created_review_cards_count: number;
+                            } | null;
+                            /** @enum {string} */
+                            provider_name: "deterministic_fixture" | "openai_compatible" | "gemini_rest";
+                            model_name: string;
+                            version: number;
+                            /** Format: date-time */
+                            created_at: string;
+                            /** Format: date-time */
+                            completed_at: string | null;
+                            turns: {
+                                /** Format: uuid */
+                                id: string;
+                                /** Format: uuid */
+                                conversation_id: string;
+                                turn_number: number;
+                                /** @enum {string} */
+                                speaker: "assistant" | "student";
+                                content_text: string;
+                                /** @enum {string|null} */
+                                input_modality: "voice_audio" | "speech_recognition" | "typed" | null;
+                                micro_correction: {
+                                    has_error: boolean;
+                                    /** @enum {string|null} */
+                                    category: "pronunciation" | "grammar" | "vocabulary" | "fluency" | "coherence" | null;
+                                    natural_version: string | null;
+                                    short_tip_vi: string | null;
+                                } | null;
+                                vietnamese_hint: string | null;
+                                suggested_replies: string[];
+                                /** Format: date-time */
+                                created_at: string;
+                            }[];
+                        }[];
+                        next_cursor: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    AiConversationController_create: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    enrollment_id: string;
+                    /**
+                     * @default weakness_focus
+                     * @enum {string}
+                     */
+                    scenario_kind?: "weakness_focus" | "daily_life" | "workplace" | "ielts_speaking" | "free_talk";
+                    /**
+                     * @default core
+                     * @enum {string}
+                     */
+                    difficulty_band?: "foundation" | "core" | "stretch";
+                    topic_hint?: string;
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        enrollment_id: string;
+                        /** Format: uuid */
+                        student_id: string;
+                        /** @enum {string} */
+                        scenario_kind: "weakness_focus" | "daily_life" | "workplace" | "ielts_speaking" | "free_talk";
+                        topic_title: string;
+                        persona_name: string;
+                        /** @enum {string} */
+                        difficulty_band: "foundation" | "core" | "stretch";
+                        target_phrases: string[];
+                        /** @enum {string} */
+                        status: "active" | "completed" | "abandoned";
+                        turn_count: number;
+                        student_turn_count: number;
+                        max_student_turns: number;
+                        summary_payload: {
+                            estimated_score: number;
+                            scale_max: number;
+                            unit_label: string;
+                            cefr_level: string;
+                            overall_comment_vi: string;
+                            strengths: string[];
+                            errors: {
+                                /** @enum {string} */
+                                category: "pronunciation" | "grammar" | "vocabulary" | "fluency" | "coherence";
+                                learner_expression: string;
+                                corrected_expression: string;
+                                explanation: string;
+                            }[];
+                            takeaways: string[];
+                            next_focus_vi: string;
+                            created_review_cards_count: number;
+                        } | null;
+                        /** @enum {string} */
+                        provider_name: "deterministic_fixture" | "openai_compatible" | "gemini_rest";
+                        model_name: string;
+                        version: number;
+                        /** Format: date-time */
+                        created_at: string;
+                        /** Format: date-time */
+                        completed_at: string | null;
+                        turns: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            conversation_id: string;
+                            turn_number: number;
+                            /** @enum {string} */
+                            speaker: "assistant" | "student";
+                            content_text: string;
+                            /** @enum {string|null} */
+                            input_modality: "voice_audio" | "speech_recognition" | "typed" | null;
+                            micro_correction: {
+                                has_error: boolean;
+                                /** @enum {string|null} */
+                                category: "pronunciation" | "grammar" | "vocabulary" | "fluency" | "coherence" | null;
+                                natural_version: string | null;
+                                short_tip_vi: string | null;
+                            } | null;
+                            vietnamese_hint: string | null;
+                            suggested_replies: string[];
+                            /** Format: date-time */
+                            created_at: string;
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    AiConversationController_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        enrollment_id: string;
+                        /** Format: uuid */
+                        student_id: string;
+                        /** @enum {string} */
+                        scenario_kind: "weakness_focus" | "daily_life" | "workplace" | "ielts_speaking" | "free_talk";
+                        topic_title: string;
+                        persona_name: string;
+                        /** @enum {string} */
+                        difficulty_band: "foundation" | "core" | "stretch";
+                        target_phrases: string[];
+                        /** @enum {string} */
+                        status: "active" | "completed" | "abandoned";
+                        turn_count: number;
+                        student_turn_count: number;
+                        max_student_turns: number;
+                        summary_payload: {
+                            estimated_score: number;
+                            scale_max: number;
+                            unit_label: string;
+                            cefr_level: string;
+                            overall_comment_vi: string;
+                            strengths: string[];
+                            errors: {
+                                /** @enum {string} */
+                                category: "pronunciation" | "grammar" | "vocabulary" | "fluency" | "coherence";
+                                learner_expression: string;
+                                corrected_expression: string;
+                                explanation: string;
+                            }[];
+                            takeaways: string[];
+                            next_focus_vi: string;
+                            created_review_cards_count: number;
+                        } | null;
+                        /** @enum {string} */
+                        provider_name: "deterministic_fixture" | "openai_compatible" | "gemini_rest";
+                        model_name: string;
+                        version: number;
+                        /** Format: date-time */
+                        created_at: string;
+                        /** Format: date-time */
+                        completed_at: string | null;
+                        turns: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            conversation_id: string;
+                            turn_number: number;
+                            /** @enum {string} */
+                            speaker: "assistant" | "student";
+                            content_text: string;
+                            /** @enum {string|null} */
+                            input_modality: "voice_audio" | "speech_recognition" | "typed" | null;
+                            micro_correction: {
+                                has_error: boolean;
+                                /** @enum {string|null} */
+                                category: "pronunciation" | "grammar" | "vocabulary" | "fluency" | "coherence" | null;
+                                natural_version: string | null;
+                                short_tip_vi: string | null;
+                            } | null;
+                            vietnamese_hint: string | null;
+                            suggested_replies: string[];
+                            /** Format: date-time */
+                            created_at: string;
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    AiConversationController_sendTurn: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    content_text: string;
+                    /**
+                     * @default typed
+                     * @enum {string}
+                     */
+                    input_modality?: "speech_recognition" | "typed";
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        enrollment_id: string;
+                        /** Format: uuid */
+                        student_id: string;
+                        /** @enum {string} */
+                        scenario_kind: "weakness_focus" | "daily_life" | "workplace" | "ielts_speaking" | "free_talk";
+                        topic_title: string;
+                        persona_name: string;
+                        /** @enum {string} */
+                        difficulty_band: "foundation" | "core" | "stretch";
+                        target_phrases: string[];
+                        /** @enum {string} */
+                        status: "active" | "completed" | "abandoned";
+                        turn_count: number;
+                        student_turn_count: number;
+                        max_student_turns: number;
+                        summary_payload: {
+                            estimated_score: number;
+                            scale_max: number;
+                            unit_label: string;
+                            cefr_level: string;
+                            overall_comment_vi: string;
+                            strengths: string[];
+                            errors: {
+                                /** @enum {string} */
+                                category: "pronunciation" | "grammar" | "vocabulary" | "fluency" | "coherence";
+                                learner_expression: string;
+                                corrected_expression: string;
+                                explanation: string;
+                            }[];
+                            takeaways: string[];
+                            next_focus_vi: string;
+                            created_review_cards_count: number;
+                        } | null;
+                        /** @enum {string} */
+                        provider_name: "deterministic_fixture" | "openai_compatible" | "gemini_rest";
+                        model_name: string;
+                        version: number;
+                        /** Format: date-time */
+                        created_at: string;
+                        /** Format: date-time */
+                        completed_at: string | null;
+                        turns: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            conversation_id: string;
+                            turn_number: number;
+                            /** @enum {string} */
+                            speaker: "assistant" | "student";
+                            content_text: string;
+                            /** @enum {string|null} */
+                            input_modality: "voice_audio" | "speech_recognition" | "typed" | null;
+                            micro_correction: {
+                                has_error: boolean;
+                                /** @enum {string|null} */
+                                category: "pronunciation" | "grammar" | "vocabulary" | "fluency" | "coherence" | null;
+                                natural_version: string | null;
+                                short_tip_vi: string | null;
+                            } | null;
+                            vietnamese_hint: string | null;
+                            suggested_replies: string[];
+                            /** Format: date-time */
+                            created_at: string;
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    AiConversationController_sendAudioTurn: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    audio: string;
+                    transcript_text?: string;
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        enrollment_id: string;
+                        /** Format: uuid */
+                        student_id: string;
+                        /** @enum {string} */
+                        scenario_kind: "weakness_focus" | "daily_life" | "workplace" | "ielts_speaking" | "free_talk";
+                        topic_title: string;
+                        persona_name: string;
+                        /** @enum {string} */
+                        difficulty_band: "foundation" | "core" | "stretch";
+                        target_phrases: string[];
+                        /** @enum {string} */
+                        status: "active" | "completed" | "abandoned";
+                        turn_count: number;
+                        student_turn_count: number;
+                        max_student_turns: number;
+                        summary_payload: {
+                            estimated_score: number;
+                            scale_max: number;
+                            unit_label: string;
+                            cefr_level: string;
+                            overall_comment_vi: string;
+                            strengths: string[];
+                            errors: {
+                                /** @enum {string} */
+                                category: "pronunciation" | "grammar" | "vocabulary" | "fluency" | "coherence";
+                                learner_expression: string;
+                                corrected_expression: string;
+                                explanation: string;
+                            }[];
+                            takeaways: string[];
+                            next_focus_vi: string;
+                            created_review_cards_count: number;
+                        } | null;
+                        /** @enum {string} */
+                        provider_name: "deterministic_fixture" | "openai_compatible" | "gemini_rest";
+                        model_name: string;
+                        version: number;
+                        /** Format: date-time */
+                        created_at: string;
+                        /** Format: date-time */
+                        completed_at: string | null;
+                        turns: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            conversation_id: string;
+                            turn_number: number;
+                            /** @enum {string} */
+                            speaker: "assistant" | "student";
+                            content_text: string;
+                            /** @enum {string|null} */
+                            input_modality: "voice_audio" | "speech_recognition" | "typed" | null;
+                            micro_correction: {
+                                has_error: boolean;
+                                /** @enum {string|null} */
+                                category: "pronunciation" | "grammar" | "vocabulary" | "fluency" | "coherence" | null;
+                                natural_version: string | null;
+                                short_tip_vi: string | null;
+                            } | null;
+                            vietnamese_hint: string | null;
+                            suggested_replies: string[];
+                            /** Format: date-time */
+                            created_at: string;
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    AiConversationController_getTurnAudio: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        conversation_id: string;
+                        /** Format: uuid */
+                        turn_id: string;
+                        /** @enum {string} */
+                        mime_type: "audio/wav";
+                        duration_seconds: number;
+                        audio_base64: string;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    AiConversationController_finish: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        enrollment_id: string;
+                        /** Format: uuid */
+                        student_id: string;
+                        /** @enum {string} */
+                        scenario_kind: "weakness_focus" | "daily_life" | "workplace" | "ielts_speaking" | "free_talk";
+                        topic_title: string;
+                        persona_name: string;
+                        /** @enum {string} */
+                        difficulty_band: "foundation" | "core" | "stretch";
+                        target_phrases: string[];
+                        /** @enum {string} */
+                        status: "active" | "completed" | "abandoned";
+                        turn_count: number;
+                        student_turn_count: number;
+                        max_student_turns: number;
+                        summary_payload: {
+                            estimated_score: number;
+                            scale_max: number;
+                            unit_label: string;
+                            cefr_level: string;
+                            overall_comment_vi: string;
+                            strengths: string[];
+                            errors: {
+                                /** @enum {string} */
+                                category: "pronunciation" | "grammar" | "vocabulary" | "fluency" | "coherence";
+                                learner_expression: string;
+                                corrected_expression: string;
+                                explanation: string;
+                            }[];
+                            takeaways: string[];
+                            next_focus_vi: string;
+                            created_review_cards_count: number;
+                        } | null;
+                        /** @enum {string} */
+                        provider_name: "deterministic_fixture" | "openai_compatible" | "gemini_rest";
+                        model_name: string;
+                        version: number;
+                        /** Format: date-time */
+                        created_at: string;
+                        /** Format: date-time */
+                        completed_at: string | null;
+                        turns: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            conversation_id: string;
+                            turn_number: number;
+                            /** @enum {string} */
+                            speaker: "assistant" | "student";
+                            content_text: string;
+                            /** @enum {string|null} */
+                            input_modality: "voice_audio" | "speech_recognition" | "typed" | null;
+                            micro_correction: {
+                                has_error: boolean;
+                                /** @enum {string|null} */
+                                category: "pronunciation" | "grammar" | "vocabulary" | "fluency" | "coherence" | null;
+                                natural_version: string | null;
+                                short_tip_vi: string | null;
+                            } | null;
+                            vietnamese_hint: string | null;
+                            suggested_replies: string[];
+                            /** Format: date-time */
+                            created_at: string;
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    KnowledgeGraphController_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        enrollment_id: string;
+                        course_title: string;
+                        learner_label: string;
+                        /** Format: date-time */
+                        generated_at: string;
+                        summary: {
+                            total_nodes: number;
+                            counts_by_state: {
+                                mastered: number;
+                                in_progress: number;
+                                weak: number;
+                                unassessed: number;
+                            };
+                            counts_by_skill: {
+                                listening: number;
+                                speaking: number;
+                                reading: number;
+                                writing: number;
+                            };
+                            at_risk_fsrs_count: number;
+                            due_fsrs_count: number;
+                            top_strengths: string[];
+                            top_weaknesses: string[];
+                            rubric_version: string;
+                            rubric_title: string;
+                        };
+                        nodes: {
+                            id: string;
+                            label: string;
+                            short_label: string;
+                            /** @enum {string} */
+                            kind: "center" | "skill" | "criterion" | "goal" | "fsrs_card" | "lesson_error" | "takeaway";
+                            /** @enum {string|null} */
+                            skill: "listening" | "speaking" | "reading" | "writing" | null;
+                            /** @enum {string} */
+                            mastery_state: "mastered" | "in_progress" | "weak" | "unassessed";
+                            mastery_score: number | null;
+                            hub: boolean;
+                            x: number;
+                            y: number;
+                            z: number;
+                            r: number;
+                            category: string | null;
+                            detail: {
+                                subtitle: string;
+                                original_text: string | null;
+                                corrected_text: string | null;
+                                explanation: string | null;
+                                score_display: string | null;
+                                fsrs_retrievability: number | null;
+                                fsrs_stability_days: number | null;
+                                fsrs_state: string | null;
+                                fsrs_due: boolean | null;
+                                lapses: number | null;
+                                attainment: string | null;
+                                error_count: number | null;
+                            };
+                            action: {
+                                /** @enum {string} */
+                                kind: "review_fsrs" | "practice_error" | "practice_goal" | "practice_skill" | "conversation_speaking" | "view_plan" | "none";
+                                label: string;
+                                /** @enum {string|null} */
+                                skill: "listening" | "speaking" | "reading" | "writing" | null;
+                                /** Format: uuid */
+                                goal_id: string | null;
+                                /** Format: uuid */
+                                error_id: string | null;
+                                /** Format: uuid */
+                                takeaway_id: string | null;
+                                topic_hint: string | null;
+                            } | null;
+                        }[];
+                        edges: {
+                            source: string;
+                            target: string;
+                            weight: 1 | 3;
+                            /** @enum {string} */
+                            relation: "hierarchy" | "cross_impact" | "evidence";
+                        }[];
                     };
                 };
             };

@@ -1,17 +1,26 @@
-import { useState } from 'react';
-import { useParams } from 'react-router';
-import { getSubmission, request, timeoutSignal, useAction, useLoad } from './api';
+import { useId, useState } from 'react';
+import { Link, useParams } from 'react-router';
+import { IconExternalLink, IconMessageChatbot } from '@tabler/icons-react';
+import { getSubmission, request, safeHttpsUrl, timeoutSignal, useAction, useLoad } from './api';
 import type { Assignment, Input, Submission } from './api';
 import { assessmentSkills, skillNames } from './assessment-data';
 import type { Skill } from './assessment-data';
 import { ActivityGoals } from './activity-goals';
+import { AssignmentState } from './assignment-state';
 import { TeachingContext } from './teaching-context';
 import { RevisionControls, SubmissionHistory } from './submission-history';
 import { AiWritingReviewPanel } from './ai-assistant';
 import { errorCode, errorMessage } from './copy';
 import { fullDay, timeLabel, vietnamDateTime } from './dates';
+import { LEARNER_SKILL_META, renderSkillIcon } from './learner-skill-meta';
 import { focusField, serverFields } from './setup-forms';
 import { Empty, Field, Heading, LoadState, Modal, Notice, TextLink } from './ui';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
+import { Input as TextInput } from '@/components/ui/input';
+import { NativeSelect } from '@/components/ui/native-select';
+import { Textarea } from '@/components/ui/textarea';
 
 export { PlanContent } from './plan-content';
 
@@ -31,6 +40,7 @@ export function AssignForm({
   return (
     <Modal title="Giao bài tập" close={close} busy={action.busy}>
       <form
+        className="flex flex-col gap-4"
         onSubmit={(event) => {
           event.preventDefault();
           const fields = new FormData(event.currentTarget);
@@ -59,10 +69,10 @@ export function AssignForm({
         }}
       >
         <Field id="task-title" label="Tên bài tập">
-          <input id="task-title" name="title" required maxLength={250} />
+          <TextInput id="task-title" name="title" required maxLength={250} />
         </Field>
         <Field id="task-instructions" label="Yêu cầu">
-          <textarea
+          <Textarea
             id="task-instructions"
             name="instructions"
             rows={4}
@@ -71,17 +81,17 @@ export function AssignForm({
           />
         </Field>
         <Field id="task-focus-skill" label="Kỹ năng trọng tâm (không bắt buộc)">
-          <select id="task-focus-skill" name="focus_skill" defaultValue="">
+          <NativeSelect id="task-focus-skill" name="focus_skill" defaultValue="">
             <option value="">Không chọn (tự nhận theo mục tiêu nếu có)</option>
             {assessmentSkills.map((skill) => (
               <option key={skill} value={skill}>
                 {skillNames[skill]}
               </option>
             ))}
-          </select>
+          </NativeSelect>
         </Field>
         <Field id="task-due" label="Hạn nộp" help="Giờ Việt Nam." error={dueError}>
-          <input
+          <TextInput
             id="task-due"
             name="due"
             type="datetime-local"
@@ -92,13 +102,13 @@ export function AssignForm({
           />
         </Field>
         {action.error && <Notice error>{action.error}</Notice>}
-        <div className="form-actions">
-          <button type="button" className="button secondary" onClick={close} disabled={action.busy}>
+        <div className="flex flex-wrap justify-end gap-2 pt-2">
+          <Button type="button" variant="outline" onClick={close} disabled={action.busy}>
             Quay lại
-          </button>
-          <button className="button primary" disabled={action.busy}>
+          </Button>
+          <Button type="submit" disabled={action.busy}>
             {action.busy ? 'Đang giao…' : 'Giao bài tập'}
-          </button>
+          </Button>
         </div>
       </form>
     </Modal>
@@ -114,6 +124,7 @@ function SubmissionForm({
   assignment: Assignment;
   initial: Submission | null;
 }) {
+  const newTabHintId = useId();
   const [submission, setSubmission] = useState(initial);
   const [answer, setAnswer] = useState(initial?.answer_text ?? '');
   const [answerUrl, setAnswerUrl] = useState(initial?.answer_url ?? '');
@@ -140,6 +151,7 @@ function SubmissionForm({
         : 'Tùy chọn: dán liên kết HTTPS tới tài liệu, bài viết hoặc bản ghi âm bổ sung.';
   const historyRevision =
     String(submission?.version ?? 0) + ':' + (submission?.revision_request_id ?? '');
+  const answerLink = safeHttpsUrl(submission?.answer_url);
   function refreshSubmission() {
     void getSubmission(assignment.id, timeoutSignal()).then(
       (latest) => {
@@ -162,244 +174,267 @@ function SubmissionForm({
   }
 
   return (
-    <>
-      <section className="panel">
-        <h2>{student ? 'Bài làm của bạn' : 'Bài nộp'}</h2>
-        {confirmation && <Notice>{confirmation}</Notice>}
-        {action.error && <Notice error>{action.error}</Notice>}
-        {revisionRequested && (
-          <div className="revision-summary">
-            <h3>{pastDue ? 'Đã quá hạn sửa bài' : 'Yêu cầu sửa bài'}</h3>
-            <p className="prose">{submission?.revision_instructions}</p>
-            <p className="muted">
-              Hạn sửa {fullDay(submission?.revision_due_at ?? '')} ·{' '}
-              {timeLabel(submission?.revision_due_at ?? '')}
-            </p>
-          </div>
-        )}
-        {student && !editable && (
-          <>
-            {submission && !reviewed && !revisionRequested ? (
-              <p className="muted">
-                {pastDue
-                  ? 'Đã hết hạn chỉnh sửa. Bài làm của bạn đã được nộp và đang chờ giáo viên chấm.'
-                  : 'Bài làm đang chờ giáo viên chấm.'}
+    <div className="flex flex-col gap-5">
+      <Card>
+        <CardContent className="flex flex-col gap-4 p-5 sm:p-6">
+          <h2 className="text-base font-semibold tracking-tight text-foreground">
+            {student ? 'Bài làm của bạn' : 'Bài nộp'}
+          </h2>
+          {confirmation && <Notice>{confirmation}</Notice>}
+          {action.error && <Notice error>{action.error}</Notice>}
+          {revisionRequested && (
+            <div className="flex flex-col gap-1.5 rounded-lg border border-status-warning-border bg-status-warning-bg p-4 text-sm">
+              <h3 className="font-semibold text-foreground">
+                {pastDue ? 'Đã quá hạn sửa bài' : 'Yêu cầu sửa bài'}
+              </h3>
+              <p className="prose whitespace-pre-wrap text-foreground">
+                {submission?.revision_instructions}
               </p>
-            ) : (
-              pastDue &&
-              !reviewed &&
-              !revisionRequested && <p className="muted">Bài tập đã quá hạn nộp.</p>
-            )}
-            {submission ? (
-              <>
-                <p className="prose">{submission.answer_text}</p>
-                {submission.answer_url && /^https:\/\//i.test(submission.answer_url) && (
-                  <p>
-                    <a
-                      className="text-link"
-                      href={submission.answer_url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                    >
-                      Mở liên kết bản ghi âm (tab mới)
-                    </a>
-                  </p>
-                )}
-              </>
-            ) : (
-              <Empty>Bạn chưa nộp bài tập này.</Empty>
-            )}
-            {answer.trim() !== (submission?.answer_text ?? '') && answer.trim() && (
-              <div className="cycle-comparison">
-                <h3>Nội dung chưa gửi</h3>
-                <p className="prose">{answer}</p>
-                <p className="muted">Phần này chưa được lưu vào bài nộp.</p>
-              </div>
-            )}
-          </>
-        )}
-        {(student || role === 'admin') && reviewed && (
-          <div className="review-box">
-            <h3>{revisionRequested ? 'Điểm và nhận xét trước khi sửa' : 'Điểm và nhận xét'}</h3>
-            <strong>{submission?.score}/100</strong>
-            <p className="prose">{submission?.feedback}</p>
-          </div>
-        )}
-        {!student && !submission && <Empty>Học viên chưa nộp bài.</Empty>}
-        {!student && submission && <p className="prose">{submission.answer_text}</p>}
-        {submission?.answer_url && (
-          <p data-testid="submission-answer-url-display">
-            <a
-              className="text-link"
-              href={submission.answer_url}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Mở liên kết bài làm
-            </a>
-          </p>
-        )}
-        {(editable || (!student && submission && canReview)) && (
-          <form
-            onSubmit={(event) => {
-              event.preventDefault();
-              const trimmedUrl = answerUrl.trim();
-              setAnswerUrlError('');
-              void action.run(
-                async () => {
-                  if (student) {
-                    const body: Input<'/api/v1/assignments/{id}/submission', 'put'> = {
-                      answer_text: answer.trim(),
-                      answer_url: trimmedUrl || null,
-                      version: submission?.version ?? 0,
-                    };
-                    const savedSub = await action.send<Submission>(
-                      '/assignments/' + assignment.id + '/submission',
-                      {
-                        method: 'PUT',
-                        body,
-                      },
-                    );
-                    setSubmission(savedSub);
-                    setAnswerUrl((current) =>
-                      current.trim() === trimmedUrl ? (savedSub.answer_url ?? '') : current,
-                    );
-                    setConfirmation(
-                      'Đã nộp bài. Bạn sẽ thấy điểm và nhận xét tại đây sau khi giáo viên chấm.',
-                    );
-                  } else if (submission) {
-                    const body: Input<'/api/v1/submissions/{id}/reviews'> = {
-                      score: Number(score),
-                      feedback: feedback.trim(),
-                      version: submission.version,
-                    };
-                    setSubmission(
-                      await action.send<Submission>('/submissions/' + submission.id + '/reviews', {
-                        method: 'POST',
-                        body,
-                      }),
-                    );
-                    setConfirmation('Đã lưu điểm và gửi nhận xét cho học viên.');
-                  }
-                },
-                (caught) => {
-                  const code = errorCode(caught);
-                  const urlError = serverFields(caught, {
-                    answer_url:
-                      'Nhập liên kết HTTPS hợp lệ và bỏ thông tin đăng nhập trong địa chỉ.',
-                  }).answer_url;
-                  if (urlError) {
-                    setAnswerUrlError(urlError);
-                    focusField('answer-', { url: urlError });
-                    return '';
-                  }
-                  if (code === 'DEADLINE_PASSED' || code === 'REVISION_DEADLINE_PASSED')
-                    setDeadlinePassed(true);
-                  if (code === 'VERSION_CONFLICT' || code === 'SUBMISSION_ALREADY_REVIEWED') {
-                    refreshSubmission();
-                  }
-                  return errorMessage(caught);
-                },
-              );
-            }}
-          >
-            {student ? (
-              <>
-                <Field id="answer" label="Nội dung bài làm">
-                  <textarea
-                    id="answer"
-                    rows={7}
-                    required
-                    maxLength={20000}
-                    value={answer}
-                    onChange={(event) => setAnswer(event.target.value)}
-                  />
-                </Field>
-                <Field
-                  id="answer-url"
-                  label="Liên kết bài làm (không bắt buộc)"
-                  help={answerUrlHelp}
-                  error={answerUrlError}
-                >
-                  <input
-                    id="answer-url"
-                    type="url"
-                    maxLength={2000}
-                    placeholder="https://…"
-                    value={answerUrl}
-                    aria-invalid={Boolean(answerUrlError)}
-                    onChange={(event) => {
-                      setAnswerUrl(event.target.value);
-                      if (answerUrlError) setAnswerUrlError('');
-                    }}
-                  />
-                </Field>
-              </>
-            ) : (
-              <>
-                <Field id="score" label="Điểm (0–100)">
-                  <input
-                    id="score"
-                    type="number"
-                    min={0}
-                    max={100}
-                    step="any"
-                    required
-                    value={score}
-                    onChange={(event) => setScore(event.target.value)}
-                  />
-                </Field>
-                <Field id="feedback" label="Nhận xét">
-                  <textarea
-                    id="feedback"
-                    rows={4}
-                    required
-                    maxLength={5000}
-                    value={feedback}
-                    onChange={(event) => setFeedback(event.target.value)}
-                  />
-                </Field>
-              </>
-            )}
-            <div className="form-actions">
-              <button
-                className="button primary"
-                disabled={
-                  action.busy || (student ? !answer.trim() : !feedback.trim() || score === '')
-                }
-              >
-                {action.busy
-                  ? 'Đang gửi…'
-                  : student
-                    ? submission
-                      ? revisionRequested
-                        ? 'Nộp bản sửa'
-                        : 'Cập nhật bài nộp'
-                      : 'Nộp bài'
-                    : 'Gửi nhận xét'}
-              </button>
+              <p className="text-xs text-muted-foreground">
+                Hạn sửa {fullDay(submission?.revision_due_at ?? '')} ·{' '}
+                {timeLabel(submission?.revision_due_at ?? '')}
+              </p>
             </div>
-          </form>
-        )}
-        {!student && reviewed && canReview && submission && (
-          <RevisionControls
-            submission={submission}
-            assignmentId={assignment.id}
-            changed={(row) => {
-              setSubmission({
-                ...submission,
-                revision_request_id: row.status === 'cancelled' ? null : row.id,
-                revision_instructions: row.status === 'cancelled' ? null : row.instructions,
-                revision_due_at: row.status === 'cancelled' ? null : row.due_at,
-              });
-              setDeadlinePassed(false);
-            }}
-            refresh={refreshSubmission}
-          />
-        )}
-      </section>
+          )}
+          {student && !editable && (
+            <div className="flex flex-col gap-3">
+              {submission && !reviewed && !revisionRequested ? (
+                <p className="text-sm text-muted-foreground">
+                  {pastDue
+                    ? 'Đã hết hạn chỉnh sửa. Bài làm của bạn đã được nộp và đang chờ giáo viên chấm.'
+                    : 'Bài làm đang chờ giáo viên chấm.'}
+                </p>
+              ) : (
+                pastDue &&
+                !reviewed &&
+                !revisionRequested && (
+                  <p className="text-sm text-muted-foreground">Bài tập đã quá hạn nộp.</p>
+                )
+              )}
+              {submission ? (
+                <p className="prose whitespace-pre-wrap text-sm leading-relaxed text-foreground">
+                  {submission.answer_text}
+                </p>
+              ) : (
+                <Empty>Bạn chưa nộp bài tập này.</Empty>
+              )}
+              {answer.trim() !== (submission?.answer_text ?? '') && answer.trim() && (
+                <div className="flex flex-col gap-1.5 rounded-lg border border-border bg-muted/40 p-4 text-sm">
+                  <h3 className="font-semibold text-foreground">Nội dung chưa gửi</h3>
+                  <p className="prose whitespace-pre-wrap text-foreground">{answer}</p>
+                  <p className="text-xs text-muted-foreground">
+                    Phần này chưa được lưu vào bài nộp.
+                  </p>
+                </div>
+              )}
+            </div>
+          )}
+          {(student || role === 'admin') && reviewed && (
+            <div className="flex flex-col gap-2 review-box rounded-lg border border-border bg-muted/40 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-sm font-semibold text-foreground">
+                  {revisionRequested ? 'Điểm và nhận xét trước khi sửa' : 'Điểm và nhận xét'}
+                </h3>
+                <strong className="text-lg font-bold tabular-nums text-foreground">
+                  {submission?.score}/100
+                </strong>
+              </div>
+              <p className="prose whitespace-pre-wrap text-sm text-foreground">
+                {submission?.feedback}
+              </p>
+            </div>
+          )}
+          {!student && !submission && <Empty>Học viên chưa nộp bài.</Empty>}
+          {!student && submission && (
+            <p className="prose whitespace-pre-wrap text-sm leading-relaxed text-foreground">
+              {submission.answer_text}
+            </p>
+          )}
+          {answerLink && (
+            <p data-testid="submission-answer-url-display">
+              <a
+                className="inline-flex min-h-11 items-center gap-1 text-sm font-medium text-primary underline underline-offset-4 hover:text-primary/80"
+                href={answerLink.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-describedby={newTabHintId}
+              >
+                <span>Mở liên kết bài làm</span>
+                <IconExternalLink size={15} aria-hidden="true" />
+              </a>
+              <span id={newTabHintId} className="sr-only">
+                Mở trong tab mới
+              </span>
+            </p>
+          )}
+          {(editable || (!student && submission && canReview)) && (
+            <form
+              className="flex flex-col gap-4 border-t border-border pt-4"
+              onSubmit={(event) => {
+                event.preventDefault();
+                const trimmedUrl = answerUrl.trim();
+                setAnswerUrlError('');
+                void action.run(
+                  async () => {
+                    if (student) {
+                      const body: Input<'/api/v1/assignments/{id}/submission', 'put'> = {
+                        answer_text: answer.trim(),
+                        answer_url: trimmedUrl || null,
+                        version: submission?.version ?? 0,
+                      };
+                      const savedSub = await action.send<Submission>(
+                        '/assignments/' + assignment.id + '/submission',
+                        {
+                          method: 'PUT',
+                          body,
+                        },
+                      );
+                      setSubmission(savedSub);
+                      setAnswerUrl((current) =>
+                        current.trim() === trimmedUrl ? (savedSub.answer_url ?? '') : current,
+                      );
+                      setConfirmation(
+                        'Đã nộp bài. Bạn sẽ thấy điểm và nhận xét tại đây sau khi giáo viên chấm.',
+                      );
+                    } else if (submission) {
+                      const body: Input<'/api/v1/submissions/{id}/reviews'> = {
+                        score: Number(score),
+                        feedback: feedback.trim(),
+                        version: submission.version,
+                      };
+                      setSubmission(
+                        await action.send<Submission>(
+                          '/submissions/' + submission.id + '/reviews',
+                          {
+                            method: 'POST',
+                            body,
+                          },
+                        ),
+                      );
+                      setConfirmation('Đã lưu điểm và gửi nhận xét cho học viên.');
+                    }
+                  },
+                  (caught) => {
+                    const code = errorCode(caught);
+                    const urlError = serverFields(caught, {
+                      answer_url:
+                        'Nhập liên kết HTTPS hợp lệ và bỏ thông tin đăng nhập trong địa chỉ.',
+                    }).answer_url;
+                    if (urlError) {
+                      setAnswerUrlError(urlError);
+                      focusField('answer-', { url: urlError });
+                      return '';
+                    }
+                    if (code === 'DEADLINE_PASSED' || code === 'REVISION_DEADLINE_PASSED')
+                      setDeadlinePassed(true);
+                    if (code === 'VERSION_CONFLICT' || code === 'SUBMISSION_ALREADY_REVIEWED') {
+                      refreshSubmission();
+                    }
+                    return errorMessage(caught);
+                  },
+                );
+              }}
+            >
+              {student ? (
+                <>
+                  <Field id="answer" label="Nội dung bài làm">
+                    <Textarea
+                      id="answer"
+                      rows={7}
+                      required
+                      maxLength={20000}
+                      value={answer}
+                      onChange={(event) => setAnswer(event.target.value)}
+                    />
+                  </Field>
+                  <Field
+                    id="answer-url"
+                    label="Liên kết bài làm (không bắt buộc)"
+                    help={answerUrlHelp}
+                    error={answerUrlError}
+                  >
+                    <TextInput
+                      id="answer-url"
+                      type="url"
+                      maxLength={2000}
+                      placeholder="https://…"
+                      value={answerUrl}
+                      aria-invalid={Boolean(answerUrlError)}
+                      onChange={(event) => {
+                        setAnswerUrl(event.target.value);
+                        if (answerUrlError) setAnswerUrlError('');
+                      }}
+                    />
+                  </Field>
+                </>
+              ) : (
+                <>
+                  <div className="max-w-xs">
+                    <Field id="score" label="Điểm (0–100)">
+                      <TextInput
+                        id="score"
+                        type="number"
+                        min={0}
+                        max={100}
+                        step="any"
+                        required
+                        value={score}
+                        onChange={(event) => setScore(event.target.value)}
+                      />
+                    </Field>
+                  </div>
+                  <Field id="feedback" label="Nhận xét">
+                    <Textarea
+                      id="feedback"
+                      rows={4}
+                      required
+                      maxLength={5000}
+                      value={feedback}
+                      onChange={(event) => setFeedback(event.target.value)}
+                    />
+                  </Field>
+                </>
+              )}
+              <div className="pt-1">
+                <Button
+                  type="submit"
+                  disabled={
+                    action.busy || (student ? !answer.trim() : !feedback.trim() || score === '')
+                  }
+                >
+                  {action.busy
+                    ? 'Đang gửi…'
+                    : student
+                      ? submission
+                        ? revisionRequested
+                          ? 'Nộp bản sửa'
+                          : 'Cập nhật bài nộp'
+                        : 'Nộp bài'
+                      : 'Gửi nhận xét'}
+                </Button>
+              </div>
+            </form>
+          )}
+          {!student && reviewed && canReview && submission && (
+            <RevisionControls
+              submission={submission}
+              assignmentId={assignment.id}
+              changed={(row) => {
+                setSubmission({
+                  ...submission,
+                  revision_request_id: row.status === 'cancelled' ? null : row.id,
+                  revision_instructions: row.status === 'cancelled' ? null : row.instructions,
+                  revision_due_at: row.status === 'cancelled' ? null : row.due_at,
+                });
+                setDeadlinePassed(false);
+              }}
+              refresh={refreshSubmission}
+            />
+          )}
+        </CardContent>
+      </Card>
       {!student && submission && canReview && (
-        <div className="section-gap">
+        <div>
           {supportsAiWritingReview ? (
             <AiWritingReviewPanel
               assignmentId={assignment.id}
@@ -449,7 +484,7 @@ function SubmissionForm({
           revision={submission?.version ?? 0}
         />
       )}
-    </>
+    </div>
   );
 }
 
@@ -472,42 +507,112 @@ export function AssignmentDetail({
     };
   });
   return (
-    <>
-      <TextLink direction="back" to={back}>
-        {role === 'teacher' ? 'Về hồ sơ học viên' : 'Về bài tập'}
-      </TextLink>
+    <div className="flex flex-col gap-5">
+      <div>
+        <TextLink direction="back" to={back}>
+          {role === 'teacher' ? 'Về hồ sơ học viên' : 'Về bài tập'}
+        </TextLink>
+      </div>
       {result.state !== 'ready' ? (
         <LoadState {...(result.state === 'error' && { message: result.message, retry: reload })} />
       ) : (
-        <>
-          <Heading
-            title={result.data.assignment.title}
-            description={
-              'Hạn nộp ' +
-              fullDay(result.data.assignment.due_at) +
-              ' · ' +
-              timeLabel(result.data.assignment.due_at)
-            }
-          />
-          <section className="panel instructions">
-            <div className="panel-heading">
-              <h2>Yêu cầu bài tập</h2>
-              {result.data.assignment.focus_skill && (
-                <span className="pill">
-                  Kỹ năng: {skillNames[result.data.assignment.focus_skill]}
-                </span>
-              )}
-            </div>
-            <p className="prose">{result.data.assignment.instructions}</p>
-          </section>
+        <div className="flex flex-col gap-5">
+          {role === 'student' ? (
+            <>
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0 flex-1">
+                  <Heading
+                    title={result.data.assignment.title}
+                    description={
+                      'Hạn nộp ' +
+                      fullDay(result.data.assignment.due_at) +
+                      ' · ' +
+                      timeLabel(result.data.assignment.due_at)
+                    }
+                  />
+                </div>
+                {result.data.assignment.focus_skill && (
+                  <Button variant="outline" asChild>
+                    <Link
+                      to={
+                        '/student/tu-luyen?ho-so=' +
+                        encodeURIComponent(result.data.assignment.enrollment_id) +
+                        '&ky-nang=' +
+                        encodeURIComponent(result.data.assignment.focus_skill)
+                      }
+                    >
+                      <IconMessageChatbot data-icon="inline-start" aria-hidden="true" />
+                      <span>Luyện {skillNames[result.data.assignment.focus_skill]} với AI</span>
+                    </Link>
+                  </Button>
+                )}
+              </div>
+
+              <Card className="rounded-3xl border-border/80 bg-card shadow-xs">
+                <CardContent className="flex flex-col gap-3 p-5 sm:p-6">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h2 className="text-base font-semibold tracking-tight text-foreground">
+                      Yêu cầu bài tập
+                    </h2>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {result.data.assignment.focus_skill && (
+                        <Badge
+                          variant="outline"
+                          className={
+                            LEARNER_SKILL_META[result.data.assignment.focus_skill].chipClass
+                          }
+                          icon={renderSkillIcon(result.data.assignment.focus_skill, 13)}
+                        >
+                          <span>Kỹ năng: {skillNames[result.data.assignment.focus_skill]}</span>
+                        </Badge>
+                      )}
+                      <AssignmentState assignment={result.data.assignment} />
+                    </div>
+                  </div>
+                  <p className="prose whitespace-pre-wrap text-sm leading-relaxed text-foreground">
+                    {result.data.assignment.instructions}
+                  </p>
+                </CardContent>
+              </Card>
+            </>
+          ) : (
+            <>
+              <Heading
+                title={result.data.assignment.title}
+                description={
+                  'Hạn nộp ' +
+                  fullDay(result.data.assignment.due_at) +
+                  ' · ' +
+                  timeLabel(result.data.assignment.due_at)
+                }
+              />
+              <Card>
+                <CardContent className="flex flex-col gap-3 p-5 sm:p-6">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h2 className="text-base font-semibold tracking-tight text-foreground">
+                      Yêu cầu bài tập
+                    </h2>
+                    {result.data.assignment.focus_skill && (
+                      <Badge variant="outline" className="pill">
+                        Kỹ năng: {skillNames[result.data.assignment.focus_skill]}
+                      </Badge>
+                    )}
+                  </div>
+                  <p className="prose whitespace-pre-wrap text-sm leading-relaxed text-foreground">
+                    {result.data.assignment.instructions}
+                  </p>
+                </CardContent>
+              </Card>
+            </>
+          )}
           <SubmissionForm
             key={id}
             role={role}
             assignment={result.data.assignment}
             initial={result.data.submission}
           />
-        </>
+        </div>
       )}
-    </>
+    </div>
   );
 }

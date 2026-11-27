@@ -6,6 +6,9 @@ import { fullDay, timeLabel } from './dates';
 import { getLessonNote } from './lesson-notes';
 import { focusField, serverFields, uncertainWrite } from './setup-forms';
 import { Field, LoadState, Modal, Notice, lessonStatus } from './ui';
+import { Button } from '@/components/ui/button';
+import { NativeSelect } from '@/components/ui/native-select';
+import { Textarea } from '@/components/ui/textarea';
 type Body = Input<'/api/v1/lessons/{id}/completions'>;
 type Completed = Output<'/api/v1/lessons/{id}/completions', 'post'>;
 type GoalLinks = Output<'/api/v1/lessons/{id}/learning-goals'>;
@@ -190,7 +193,7 @@ function CompletionFields({
         }}
       >
         <Field id="completion-attendance" label="Tình trạng tham gia">
-          <select
+          <NativeSelect
             id="completion-attendance"
             value={attendance}
             disabled={action.busy || Boolean(pending)}
@@ -198,10 +201,10 @@ function CompletionFields({
           >
             <option value="attended">Đã học</option>
             <option value="no_show">Vắng mặt</option>
-          </select>
+          </NativeSelect>
         </Field>
         <Field id="completion-summary" label="Tổng kết buổi học" error={summaryError}>
-          <textarea
+          <Textarea
             id="completion-summary"
             rows={5}
             maxLength={5000}
@@ -265,9 +268,9 @@ function CompletionFields({
                   {timeLabel(latest.starts_at)}
                 </p>
                 {latest.status === 'scheduled' && (
-                  <button
+                  <Button
                     type="button"
-                    className="button secondary"
+                    variant="outline"
                     onClick={() => {
                       setVersion(latest.version);
                       setConflict(false);
@@ -275,28 +278,28 @@ function CompletionFields({
                     }}
                   >
                     Dùng thông tin buổi học mới
-                  </button>
+                  </Button>
                 )}
               </>
             ) : (
-              <button
+              <Button
                 type="button"
-                className="button secondary"
+                variant="outline"
                 disabled={action.busy}
                 onClick={() => void action.run(readLatest)}
               >
                 Tải thông tin mới
-              </button>
+              </Button>
             )}
           </div>
         )}
-        <div className="form-actions">
-          <button type="button" className="button secondary" disabled={action.busy} onClick={close}>
+        <div className="form-actions flex flex-wrap gap-2">
+          <Button type="button" variant="outline" disabled={action.busy} onClick={close}>
             Hủy
-          </button>
-          <button className="button primary" disabled={action.busy || conflict}>
+          </Button>
+          <Button type="submit" disabled={action.busy || conflict}>
             {action.busy ? 'Đang xác nhận…' : pending ? 'Thử lại xác nhận' : 'Xác nhận buổi học'}
-          </button>
+          </Button>
         </div>
       </form>
     </>

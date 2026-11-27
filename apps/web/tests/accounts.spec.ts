@@ -622,17 +622,18 @@ for (const width of [1440, 1024, 768, 390, 320])
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await signIn(page, fixture.admin);
     await page.goto('/admin/tai-khoan');
-    await expect(page.locator('.nav-dock a')).toHaveCount(6);
-    for (const link of await page.locator('.nav-dock a').all()) {
-      await expect(link).toBeInViewport();
-      const size = await link.boundingBox();
-      expect(size && size.width >= 44 && size.height >= 44).toBe(true);
-      if (width <= 480) {
-        const label = await link.locator('span').boundingBox();
-        expect(
-          size && label && label.y > size.y && label.y + label.height < size.y + size.height,
-        ).toBe(true);
+    if (width >= 768) {
+      const navLinks = page.locator('nav[aria-label="Điều hướng chính"] a');
+      await expect(navLinks).toHaveCount(13);
+      for (const link of await navLinks.all()) {
+        const size = await link.boundingBox();
+        expect(size && size.width >= 44 && size.height >= 44).toBe(true);
       }
+    } else {
+      const trigger = page.locator('button[data-slot="sidebar-trigger"]');
+      await expect(trigger).toBeVisible();
+      const size = await trigger.boundingBox();
+      expect(size && size.width >= 44 && size.height >= 44).toBe(true);
     }
     await expect
       .poll(() =>
@@ -711,7 +712,7 @@ test('admin creates a multi-role account and reloads its safe details', async ({
     expect((await user.request.get('/api/v1/enrollments')).status()).toBe(403);
     await changePassword(user, required('DEMO_PASSWORD'), crypto.randomUUID());
     await expect(user).toHaveURL(/\/student$/);
-    await user.locator('.account summary').click();
+    await user.locator('.account-trigger').click();
     await user.getByRole('button', { name: 'Chuyển sang giáo viên', exact: true }).click();
     await expect(user).toHaveURL(/\/teacher$/);
     expect((await user.request.get('/api/v1/auth/me')).status()).toBe(200);

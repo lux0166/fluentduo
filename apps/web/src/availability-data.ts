@@ -1,10 +1,90 @@
-import { request } from './api';
+import { registerSessionCacheClearer, request } from './api';
 import type { Output } from './api';
 import { DAY_MS, HOUR_MS, fullDay, timeLabel, vietnamDateTime } from './dates';
 export type Availability = Output<'/api/v1/teacher-availabilities/{id}'>;
 type ScheduleLimits = Output<'/api/v1/scheduling/limits'>;
-export function loadScheduleLimits(signal: AbortSignal) {
-  return request<ScheduleLimits>('/scheduling/limits', { signal });
+
+const LIMITS_CACHE_TTL_MS = 60_000;
+let cachedLimits: { value: ScheduleLimits; expiresAt: number } | undefined;
+let limitsInFlight:
+  | {
+      promise: Promise<ScheduleLimits>;
+      controller: AbortController;
+      callers: number;
+      generation: number;
+    }
+  | undefined;
+let limitsCacheGeneration = 0;
+
+export function invalidateScheduleLimitsCache() {
+  limitsCacheGeneration += 1;
+  cachedLimits = undefined;
+  if (limitsInFlight) {
+    limitsInFlight.controller.abort();
+    limitsInFlight = undefined;
+  }
+}
+
+registerSessionCacheClearer(invalidateScheduleLimitsCache);
+
+export async function loadScheduleLimits(signal: AbortSignal): Promise<ScheduleLimits> {
+  if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
+  if (cachedLimits && cachedLimits.expiresAt > Date.now()) {
+    return cachedLimits.value;
+  }
+  let entry = limitsInFlight;
+  if (!entry) {
+    const generation = limitsCacheGeneration;
+    const controller = new AbortController();
+    const created = {
+      controller,
+      callers: 0,
+      generation,
+      promise: Promise.resolve(undefined as unknown as ScheduleLimits),
+    };
+    created.promise = request<ScheduleLimits>('/scheduling/limits', { signal: controller.signal })
+      .then((value) => {
+        if (limitsCacheGeneration === generation) {
+          cachedLimits = { value, expiresAt: Date.now() + LIMITS_CACHE_TTL_MS };
+        }
+        return value;
+      })
+      .finally(() => {
+        if (limitsInFlight === created) limitsInFlight = undefined;
+      });
+    entry = created;
+    limitsInFlight = entry;
+  }
+  entry.callers += 1;
+  const activeEntry = entry;
+  return new Promise<ScheduleLimits>((resolve, reject) => {
+    let settled = false;
+    const onAbort = () => {
+      if (settled) return;
+      settled = true;
+      activeEntry.callers = Math.max(0, activeEntry.callers - 1);
+      if (activeEntry.callers === 0) {
+        activeEntry.controller.abort();
+        if (limitsInFlight === activeEntry) limitsInFlight = undefined;
+      }
+      reject(new DOMException('Aborted', 'AbortError'));
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    activeEntry.promise.then(
+      (value) => {
+        if (settled) return;
+        settled = true;
+        signal.removeEventListener('abort', onAbort);
+        resolve(value);
+      },
+      (error) => {
+        if (settled) return;
+        settled = true;
+        signal.removeEventListener('abort', onAbort);
+        reject(error);
+      },
+    );
+  });
 }
 export const availabilityFields = {
   starts_at: 'Chọn ngày và giờ bắt đầu hợp lệ.',

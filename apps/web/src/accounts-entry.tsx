@@ -1,6 +1,8 @@
 import { useLoad } from './api';
 import type { AccountsProps } from './accounts-data';
 import { Empty, LoadState } from './ui';
+import { Button } from '@/components/ui/button';
+
 export function AccountsEntry(props: AccountsProps) {
   const { result } = useLoad('accounts-module', () => import('./accounts'));
   if (result.state === 'loading') return <LoadState />;
@@ -8,9 +10,9 @@ export function AccountsEntry(props: AccountsProps) {
     return (
       <Empty
         action={
-          <button className="button secondary" onClick={() => location.reload()}>
+          <Button type="button" variant="outline" onClick={() => location.reload()}>
             Tải lại trang
-          </button>
+          </Button>
         }
       >
         Chưa tải được trang tài khoản. Hãy tải lại trang để thử lại.

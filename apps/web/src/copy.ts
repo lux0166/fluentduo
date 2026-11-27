@@ -165,6 +165,10 @@ const errors: Record<string, string> = {
   AUDIO_DURATION_EXCEEDED: 'Thời lượng bản thu âm vượt quá giới hạn cho phép (tối đa 180 giây).',
   PAYLOAD_TOO_LARGE: 'Dung lượng tệp âm thanh vượt quá giới hạn tối đa cho phép (5MB).',
   UNSUPPORTED_MEDIA_TYPE: 'Yêu cầu tải lên tệp âm thanh cần định dạng multipart/form-data.',
+  KANBAN_MOVE_RESTRICTED:
+    'Chưa thể chuyển thẻ này sang cột đã chọn theo trạng thái lộ trình hoặc bài tập.',
+  KANBAN_ORIGIN_IMMUTABLE: 'Chỉ có thể sửa nội dung hoặc xóa thẻ do bạn tự thêm.',
+  KANBAN_LIMIT_REACHED: 'Bạn đã đạt giới hạn tối đa số thẻ hoặc việc nhỏ cho phép.',
 };
 
 export function errorCode(error: unknown) {

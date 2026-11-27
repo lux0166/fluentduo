@@ -12,6 +12,9 @@ import {
   Notice,
   useFormFocusVisibility,
 } from './ui';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
+import { Textarea } from '@/components/ui/textarea';
 import './lesson-workbench.css';
 
 export type LessonAgenda = Output<'/api/v1/lessons/{id}/agenda'>;
@@ -83,55 +86,64 @@ export function LessonAgendaPanel({ lesson, revision }: { lesson: Lesson; revisi
       : null;
 
   return (
-    <section className="panel section-gap" aria-labelledby={titleId}>
-      <div className="panel-heading">
-        <div>
-          <h2 id={titleId}>Chuẩn bị trước buổi học</h2>
-          <p className="muted">
-            {editMode === 'teaching'
-              ? 'Giáo viên đặt trọng tâm và khởi động trước khi kết thúc buổi học.'
-              : editMode === 'student'
-                ? 'Học viên có thể gửi câu hỏi trước giờ bắt đầu buổi học.'
-                : 'Trọng tâm, bài khởi động và câu hỏi trước buổi học.'}
-          </p>
+    <Card className="section-gap" aria-labelledby={titleId}>
+      <CardContent className="flex flex-col gap-4 p-5 sm:p-6">
+        <div className="panel-heading flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 id={titleId} className="text-base font-semibold tracking-tight text-foreground">
+              Chuẩn bị trước buổi học
+            </h2>
+            <p className="text-sm text-muted-foreground">
+              {editMode === 'teaching'
+                ? 'Giáo viên đặt trọng tâm và khởi động trước khi kết thúc buổi học.'
+                : editMode === 'student'
+                  ? 'Học viên có thể gửi câu hỏi trước giờ bắt đầu buổi học.'
+                  : 'Trọng tâm, bài khởi động và câu hỏi trước buổi học.'}
+            </p>
+          </div>
+          {editMode && agenda && !editing && (
+            <Button
+              type="button"
+              variant="outline"
+              id="lesson-agenda-edit"
+              onClick={() => {
+                setMessage('');
+                setEditing({ agenda, mode: editMode });
+              }}
+            >
+              {editMode === 'teaching'
+                ? 'Chuẩn bị nội dung buổi học'
+                : 'Gửi câu hỏi trước buổi học'}
+            </Button>
+          )}
         </div>
-        {editMode && agenda && !editing && (
-          <button
-            id="lesson-agenda-edit"
-            className="button secondary"
-            onClick={() => {
-              setMessage('');
-              setEditing({ agenda, mode: editMode });
+        {message && <Notice>{message}</Notice>}
+        {editing ? (
+          <AgendaForm
+            lessonId={lesson.id}
+            initial={editing.agenda}
+            mode={editing.mode}
+            close={() => {
+              returnFocus.current = true;
+              setEditing(undefined);
+              reload();
             }}
-          >
-            {editMode === 'teaching' ? 'Chuẩn bị nội dung buổi học' : 'Gửi câu hỏi trước buổi học'}
-          </button>
+            saved={(confirmation) => {
+              returnFocus.current = true;
+              setMessage(confirmation);
+              setEditing(undefined);
+              reload();
+            }}
+          />
+        ) : result.state !== 'ready' ? (
+          <LoadState
+            {...(result.state === 'error' && { message: result.message, retry: reload })}
+          />
+        ) : (
+          <AgendaContent agenda={result.data} />
         )}
-      </div>
-      {message && <Notice>{message}</Notice>}
-      {editing ? (
-        <AgendaForm
-          lessonId={lesson.id}
-          initial={editing.agenda}
-          mode={editing.mode}
-          close={() => {
-            returnFocus.current = true;
-            setEditing(undefined);
-            reload();
-          }}
-          saved={(confirmation) => {
-            returnFocus.current = true;
-            setMessage(confirmation);
-            setEditing(undefined);
-            reload();
-          }}
-        />
-      ) : result.state !== 'ready' ? (
-        <LoadState {...(result.state === 'error' && { message: result.message, retry: reload })} />
-      ) : (
-        <AgendaContent agenda={result.data} />
-      )}
-    </section>
+      </CardContent>
+    </Card>
   );
 }
 
@@ -256,7 +268,7 @@ function AgendaForm({
             help="Tối đa 2.000 ký tự."
             error={errors.focus_prompt}
           >
-            <textarea
+            <Textarea
               id="lesson-agenda-focus_prompt"
               ref={firstInput}
               rows={3}
@@ -277,7 +289,7 @@ function AgendaForm({
             help="Không bắt buộc. Tối đa 2.000 ký tự."
             error={errors.warmup_tasks}
           >
-            <textarea
+            <Textarea
               id="lesson-agenda-warmup_tasks"
               rows={3}
               maxLength={2000}
@@ -299,7 +311,7 @@ function AgendaForm({
           help="Có thể cập nhật trước giờ bắt đầu buổi học. Tối đa 2.000 ký tự."
           error={errors.student_questions}
         >
-          <textarea
+          <Textarea
             id="lesson-agenda-student_questions"
             ref={firstInput}
             rows={4}
@@ -320,12 +332,12 @@ function AgendaForm({
       {conflict && (
         <div className="lesson-comparison" role="alert">
           <p>Nội dung chuẩn bị đã thay đổi. Kiểm tra bản mới trước khi lưu.</p>
-          {latest && (
-            <>
+          {latest ? (
+            <div className="flex flex-wrap gap-2">
               <AgendaContent agenda={latest} />
-              <button
+              <Button
                 type="button"
-                className="button secondary"
+                variant="outline"
                 onClick={() => {
                   setVersion(latest.version);
                   setConflict(false);
@@ -334,10 +346,10 @@ function AgendaForm({
                 }}
               >
                 Giữ nội dung đang nhập
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
-                className="button secondary"
+                variant="outline"
                 onClick={() => {
                   setFocusPrompt(latest.focus_prompt);
                   setWarmupTasks(latest.warmup_tasks);
@@ -350,8 +362,23 @@ function AgendaForm({
                 }}
               >
                 Nạp nội dung mới
-              </button>
-            </>
+              </Button>
+            </div>
+          ) : (
+            <div className="mt-2">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={action.busy}
+                onClick={() =>
+                  void action.run(async () => {
+                    await readLatest();
+                  })
+                }
+              >
+                Tải lại nội dung mới nhất
+              </Button>
+            </div>
           )}
         </div>
       )}
@@ -363,32 +390,32 @@ function AgendaForm({
               : 'Chưa xác nhận được kết quả lưu. Hãy kiểm tra lại.'}
           </p>
           {match ? (
-            <button
+            <Button
               type="button"
-              className="button secondary"
+              variant="outline"
               onClick={() => saved('Đã tìm thấy nội dung chuẩn bị trên hệ thống.')}
             >
               Xem nội dung đã lưu
-            </button>
+            </Button>
           ) : (
-            <button
+            <Button
               type="button"
-              className="button secondary"
+              variant="outline"
               disabled={action.busy}
               onClick={() => void action.run(() => reconcile(pending))}
             >
               Kiểm tra kết quả
-            </button>
+            </Button>
           )}
         </div>
       )}
-      <div className="form-actions">
-        <button type="button" className="button secondary" disabled={action.busy} onClick={close}>
+      <div className="form-actions flex flex-wrap gap-2">
+        <Button type="button" variant="outline" disabled={action.busy} onClick={close}>
           Hủy
-        </button>
-        <button className="button primary" disabled={action.busy || Boolean(pending) || conflict}>
+        </Button>
+        <Button type="submit" disabled={action.busy || Boolean(pending) || conflict}>
           {action.busy ? 'Đang lưu…' : mode === 'teaching' ? 'Lưu chuẩn bị' : 'Lưu câu hỏi'}
-        </button>
+        </Button>
       </div>
     </form>
   );

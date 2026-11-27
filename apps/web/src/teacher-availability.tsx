@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
+import { IconClock, IconEdit, IconPlus, IconTrash } from '@tabler/icons-react';
 import { collectPages, request, useAction, useLoad } from './api';
 import { AvailabilityForm } from './availability-form';
 import { availabilityTimeLabel } from './availability-data';
@@ -7,6 +8,10 @@ import type { Availability } from './availability-data';
 import { errorCode, errorMessage } from './copy';
 import { dateKey, midnight, shiftDay, weekStart } from './dates';
 import { uncertainWrite } from './setup-forms';
+import { Badge } from './components/ui/badge';
+import { Button } from './components/ui/button';
+import { Card, CardAction, CardContent, CardHeader, CardTitle } from './components/ui/card';
+import { InfoTip } from './components/ui/info-tip';
 import {
   Empty,
   Heading,
@@ -17,7 +22,6 @@ import {
   TextLink,
   WeekControls,
 } from './ui';
-import './scheduling.css';
 
 export function TeacherAvailability({
   teacherId,
@@ -71,99 +75,125 @@ export function TeacherAvailability({
       returnFocus.current = undefined;
     }
   }, [editing, removing, result.state]);
+
   return (
     <>
       <Heading
         title="Giờ rảnh"
-        description={
-          teacherName
-            ? 'Quản lý giờ nhận lịch của ' + teacherName + '. Thời gian theo giờ Việt Nam.'
-            : 'Mở thời gian có thể nhận buổi học. Tất cả thời gian theo giờ Việt Nam.'
-        }
+        description={teacherName ? teacherName + ' · Giờ Việt Nam' : undefined}
         aside={
-          <button
+          <Button
             id="availability-add"
-            className="button primary"
+            type="button"
             onClick={() => {
               action.clearError();
               setMessage('');
               setEditing({});
             }}
           >
+            <IconPlus data-icon="inline-start" stroke={2} aria-hidden="true" />
             Thêm giờ rảnh
-          </button>
+          </Button>
         }
       />
       {message && <Notice>{message}</Notice>}
       {action.error && !removing && <Notice error>{action.error}</Notice>}
-      <section className="panel" aria-labelledby="availability-week-title">
-        <div className="panel-heading">
-          <h2 id="availability-week-title">Khung giờ trong tuần</h2>
-          <WeekControls
-            start={start}
-            change={(next) => {
-              action.clearError();
-              setStart(next);
-              setMessage('');
-            }}
-          />
-        </div>
-        <p className="muted availability-list-help">
-          Khung giờ đã có buổi học vẫn được hiển thị ở đây.
-        </p>
-        {result.state !== 'ready' ? (
-          <LoadState
-            {...(result.state === 'error' && { message: result.message, retry: reload })}
-          />
-        ) : !result.data.length ? (
-          <Empty>Chưa có khung giờ rảnh trong tuần này.</Empty>
-        ) : (
-          result.data.map((row) => (
-            <article
-              className="availability-row"
-              key={row.id}
-              aria-label={'Giờ rảnh ' + availabilityTimeLabel(row.starts_at)}
-            >
-              <dl>
-                <div>
-                  <dt>Bắt đầu</dt>
-                  <dd>{availabilityTimeLabel(row.starts_at)}</dd>
-                </div>
-                <div>
-                  <dt>Kết thúc</dt>
-                  <dd>{availabilityTimeLabel(row.ends_at)}</dd>
-                </div>
-              </dl>
-              <div className="availability-actions">
-                <button
-                  id={'availability-edit-' + row.id}
-                  className="button secondary"
-                  onClick={() => {
-                    action.clearError();
-                    setMessage('');
-                    setEditing({ row });
-                  }}
+      <Card aria-labelledby="availability-week-title">
+        <CardHeader className="items-center">
+          <div className="flex items-center gap-1.5">
+            <CardTitle id="availability-week-title">Khung giờ trong tuần</CardTitle>
+            <Badge variant="outline">UTC+7</Badge>
+            <InfoTip label="Lưu ý về khung giờ rảnh">
+              Khung giờ đã có buổi học vẫn được hiển thị ở đây. Tất cả thời gian theo giờ Việt Nam.
+            </InfoTip>
+          </div>
+          <CardAction>
+            <WeekControls
+              start={start}
+              change={(next) => {
+                action.clearError();
+                setStart(next);
+                setMessage('');
+              }}
+            />
+          </CardAction>
+        </CardHeader>
+        <CardContent>
+          {result.state !== 'ready' ? (
+            <LoadState
+              {...(result.state === 'error' && { message: result.message, retry: reload })}
+            />
+          ) : !result.data.length ? (
+            <Empty>Chưa có khung giờ rảnh trong tuần này.</Empty>
+          ) : (
+            <div className="divide-y divide-border">
+              {result.data.map((row) => (
+                <article
+                  className="flex flex-wrap items-center justify-between gap-3 py-3.5 first:pt-0 last:pb-0"
+                  key={row.id}
+                  aria-label={'Giờ rảnh ' + availabilityTimeLabel(row.starts_at)}
                 >
-                  Sửa giờ rảnh
-                </button>
-                <button
-                  id={'availability-delete-' + row.id}
-                  className="button secondary"
-                  onClick={() => {
-                    action.clearError();
-                    setMessage('');
-                    setUnknownDelete(false);
-                    setRemoving(row);
-                  }}
-                >
-                  Xóa giờ rảnh
-                </button>
-              </div>
-            </article>
-          ))
-        )}
-      </section>
-      <div className="section-gap">
+                  <div className="flex items-center gap-3">
+                    <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-muted text-foreground">
+                      <IconClock size={18} stroke={1.75} aria-hidden="true" />
+                    </span>
+                    <dl className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm tabular-nums">
+                      <div>
+                        <dt className="text-[0.6875rem] font-medium text-muted-foreground">
+                          Bắt đầu
+                        </dt>
+                        <dd className="font-semibold text-foreground">
+                          {availabilityTimeLabel(row.starts_at)}
+                        </dd>
+                      </div>
+                      <div className="border-l border-border pl-4">
+                        <dt className="text-[0.6875rem] font-medium text-muted-foreground">
+                          Kết thúc
+                        </dt>
+                        <dd className="font-semibold text-foreground">
+                          {availabilityTimeLabel(row.ends_at)}
+                        </dd>
+                      </div>
+                    </dl>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      id={'availability-edit-' + row.id}
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        action.clearError();
+                        setMessage('');
+                        setEditing({ row });
+                      }}
+                    >
+                      <IconEdit data-icon="inline-start" stroke={1.75} aria-hidden="true" />
+                      Sửa giờ rảnh
+                    </Button>
+                    <Button
+                      id={'availability-delete-' + row.id}
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        action.clearError();
+                        setMessage('');
+                        setUnknownDelete(false);
+                        setRemoving(row);
+                      }}
+                    >
+                      <IconTrash data-icon="inline-start" stroke={1.75} aria-hidden="true" />
+                      Xóa giờ rảnh
+                    </Button>
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
+        </CardContent>
+      </Card>
+      <div className="mt-4">
         <TextLink to={scheduleHref}>Xem lịch dạy đã đặt</TextLink>
       </div>
       {editing && (
@@ -189,11 +219,11 @@ export function TeacherAvailability({
       )}
       {removing && (
         <Modal title="Xóa giờ rảnh" close={closeRemoval} busy={action.busy}>
-          <p>Xóa khung giờ rảnh này? Học viên sẽ không thể đặt thêm buổi trong khoảng này.</p>
-          <p className="muted">
-            {availabilityTimeLabel(removing.starts_at)}
-            <br />
-            đến {availabilityTimeLabel(removing.ends_at)}
+          <p className="text-sm text-foreground">
+            Xóa khung giờ rảnh này? Học viên sẽ không thể đặt thêm buổi trong khoảng này.
+          </p>
+          <p className="rounded-lg border border-border bg-muted/50 px-3 py-2 text-xs font-medium text-foreground tabular-nums">
+            {availabilityTimeLabel(removing.starts_at)} → {availabilityTimeLabel(removing.ends_at)}
           </p>
           {action.error && <Notice error>{action.error}</Notice>}
           {unknownDelete && (
@@ -201,17 +231,18 @@ export function TeacherAvailability({
               Chưa xác nhận được kết quả xóa. Hãy tải lại danh sách để kiểm tra khung giờ.
             </p>
           )}
-          <div className="form-actions">
-            <button className="button secondary" disabled={action.busy} onClick={closeRemoval}>
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button type="button" variant="outline" disabled={action.busy} onClick={closeRemoval}>
               {unknownDelete ? 'Đóng' : 'Giữ khung giờ'}
-            </button>
+            </Button>
             {unknownDelete ? (
-              <button className="button secondary" disabled={action.busy} onClick={closeRemoval}>
+              <Button type="button" variant="outline" disabled={action.busy} onClick={closeRemoval}>
                 Tải lại danh sách
-              </button>
+              </Button>
             ) : (
-              <button
-                className="button destructive"
+              <Button
+                type="button"
+                variant="destructive"
                 disabled={action.busy}
                 onClick={() =>
                   void action.run(
@@ -242,7 +273,7 @@ export function TeacherAvailability({
                 }
               >
                 {action.busy ? 'Đang xóa…' : 'Xóa giờ rảnh'}
-              </button>
+              </Button>
             )}
           </div>
         </Modal>

@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import type { Actor } from '../../../shared/authorization/actor';
 import { Database } from '../../../shared/database/database';
 import { Pagination } from '../../../shared/database/pagination';
@@ -23,6 +23,7 @@ import { RubricsRepository } from '../infrastructure/rubrics.repository';
 import { StageProgressRepository } from '../infrastructure/stage-progress.repository';
 import { buildAdaptedItems } from '../domain/adaptive-plan-policy';
 import type { TargetScoreScale } from '../domain/adaptive-plan-policy';
+import { KanbanService } from './kanban.service';
 
 @Injectable()
 export class PlansService {
@@ -37,6 +38,9 @@ export class PlansService {
     private readonly assessments: AssessmentsRepository = new AssessmentsRepository(),
     @Inject(RubricsRepository)
     private readonly rubrics: RubricsRepository = new RubricsRepository(),
+    @Optional()
+    @Inject(KanbanService)
+    private readonly kanban?: KanbanService,
   ) {}
   private async activeScale(sql: SqlClient, enrollmentId: string): Promise<TargetScoreScale> {
     const version =
@@ -223,6 +227,7 @@ export class PlansService {
           body: 'Giáo viên vừa công bố lộ trình học tập mới cho bạn.',
           now: this.clock.now(),
         });
+        await this.kanban?.syncEnrollmentRoadmap(tx, current.enrollment_id);
         return { status: 200, body: await this.projection(tx, id) };
       },
       async (tx) => {

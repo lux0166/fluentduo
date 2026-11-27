@@ -1,0 +1,334 @@
+@import 'tailwindcss';
+
+/* Default :root tokens align with FluentDuo public/auth (--fd-*) so untouched Landing,
+   Registration and Auth pages preserve their original Navy-Coral look when using shared Field/Notice primitives. */
+:root {
+  --background: var(--fd-color-canvas, #f4f7fc);
+  --foreground: var(--fd-color-ink, #0d1c4d);
+  --card: var(--fd-color-surface, #ffffff);
+  --card-foreground: var(--fd-color-ink, #0d1c4d);
+  --popover: var(--fd-color-surface, #ffffff);
+  --popover-foreground: var(--fd-color-ink, #0d1c4d);
+  --primary: var(--brand-navy, #0d1c4d);
+  --primary-foreground: var(--fd-color-on-ink, #ffffff);
+  --secondary: var(--fd-color-surface-subtle, #eef3fa);
+  --secondary-foreground: var(--fd-color-ink, #0d1c4d);
+  --muted: var(--fd-color-surface-subtle, #eef3fa);
+  --muted-foreground: var(--fd-color-muted, #42506d);
+  --accent: var(--fd-color-surface-subtle, #eef3fa);
+  --accent-foreground: var(--fd-color-ink, #0d1c4d);
+  --destructive: var(--fd-color-danger, #b42318);
+  --destructive-foreground: #ffffff;
+  --border: var(--fd-color-line, #d7e0ef);
+  --input: var(--fd-color-control-line, #7080a0);
+  --ring: var(--fd-color-focus, #0d1c4d);
+  --radius: 0.75rem;
+
+  --sidebar: #ffffff;
+  --sidebar-foreground: #0f172a;
+  --sidebar-primary: #0f172a;
+  --sidebar-primary-foreground: #f8fafc;
+  --sidebar-accent: #f1f5f9;
+  --sidebar-accent-foreground: #0f172a;
+  --sidebar-border: #e2e8f0;
+  --sidebar-ring: #0f172a;
+
+  --status-success-bg: var(--fd-color-success-soft, #e8f5ee);
+  --status-success-fg: var(--fd-color-success, #165e3d);
+  --status-success-border: var(--fd-color-success-line, #b7dfc9);
+  --status-warning-bg: var(--fd-color-warning-soft, #fef6e4);
+  --status-warning-fg: var(--fd-color-warning, #7c4700);
+  --status-warning-border: #f5d89a;
+  --status-danger-bg: var(--fd-color-danger-soft, #fef1f0);
+  --status-danger-fg: var(--fd-color-danger-text, #9e1c1c);
+  --status-danger-border: var(--fd-color-danger-line, #f6c4c0);
+  --status-info-bg: var(--fd-color-sky, #edf3ff);
+  --status-info-fg: var(--fd-color-ink, #0d1c4d);
+  --status-info-border: var(--fd-color-line, #d7e0ef);
+
+  /* Safe :root fallbacks for @theme inline learner tokens so portaled overlays never resolve unset vars. */
+  --learner-accent-soft: #eef2f8;
+  --learner-accent-border: #cbd5e1;
+  --learner-highlight: #ffc933;
+  --learner-highlight-border: #eab308;
+  --learner-highlight-foreground: #1c1917;
+  --learner-highlight-muted: #451a03;
+  --learner-highlight-accent: #92400e;
+  --learner-teal: #0f766e;
+  --learner-teal-soft: #e6f7f5;
+  --learner-coral: #c93b21;
+  --learner-coral-soft: #fff1ee;
+  --learner-dot-inactive: #e8edf5;
+  --learner-dot-muted: #b0bccf;
+  --learner-dot-gold: #f59e0b;
+  --learner-dot-teal: #14b8a6;
+  --learner-dot-coral: #f04b2d;
+}
+
+@theme inline {
+  --font-sans: 'Be Vietnam Pro', system-ui, sans-serif;
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-status-success-bg: var(--status-success-bg);
+  --color-status-success-fg: var(--status-success-fg);
+  --color-status-success-border: var(--status-success-border);
+  --color-status-warning-bg: var(--status-warning-bg);
+  --color-status-warning-fg: var(--status-warning-fg);
+  --color-status-warning-border: var(--status-warning-border);
+  --color-status-danger-bg: var(--status-danger-bg);
+  --color-status-danger-fg: var(--status-danger-fg);
+  --color-status-danger-border: var(--status-danger-border);
+  --color-status-info-bg: var(--status-info-bg);
+  --color-status-info-fg: var(--status-info-fg);
+  --color-status-info-border: var(--status-info-border);
+  --color-learner-accent-soft: var(--learner-accent-soft);
+  --color-learner-accent-border: var(--learner-accent-border);
+  --color-learner-highlight: var(--learner-highlight);
+  --color-learner-highlight-border: var(--learner-highlight-border);
+  --color-learner-highlight-foreground: var(--learner-highlight-foreground);
+  --color-learner-highlight-muted: var(--learner-highlight-muted);
+  --color-learner-highlight-accent: var(--learner-highlight-accent);
+  --color-learner-teal: var(--learner-teal);
+  --color-learner-teal-soft: var(--learner-teal-soft);
+  --color-learner-coral: var(--learner-coral);
+  --color-learner-coral-soft: var(--learner-coral-soft);
+  --color-learner-dot-inactive: var(--learner-dot-inactive);
+  --color-learner-dot-muted: var(--learner-dot-muted);
+  --color-learner-dot-gold: var(--learner-dot-gold);
+  --color-learner-dot-teal: var(--learner-dot-teal);
+  --color-learner-dot-coral: var(--learner-dot-coral);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+
+/* Authenticated workspace (Learner, Teacher, Admin) & portaled workspace overlays apply
+   the Modern Slate shadcn/ui WCAG 2.0 AA palette and bridge legacy --fd-* tokens cleanly. */
+[data-workspace-shell] {
+  --background: #f8fafc;
+  --foreground: #0f172a;
+  --card: #ffffff;
+  --card-foreground: #0f172a;
+  --popover: #ffffff;
+  --popover-foreground: #0f172a;
+  --primary: #0f172a;
+  --primary-foreground: #f8fafc;
+  --secondary: #f1f5f9;
+  --secondary-foreground: #0f172a;
+  --muted: #f1f5f9;
+  --muted-foreground: #475569;
+  --accent: #f1f5f9;
+  --accent-foreground: #0f172a;
+  --destructive: #b91c1c;
+  --destructive-foreground: #ffffff;
+  --border: #e2e8f0;
+  --input: #64748b;
+  --ring: #0f172a;
+
+  --status-success-bg: #ecfdf5;
+  --status-success-fg: #14532d;
+  --status-success-border: #bbf7d0;
+  --status-warning-bg: #fffbeb;
+  --status-warning-fg: #78350f;
+  --status-warning-border: #fde68a;
+  --status-danger-bg: #fef2f2;
+  --status-danger-fg: #991b1b;
+  --status-danger-border: #fecaca;
+  --status-info-bg: #eff6ff;
+  --status-info-fg: #1e3a8a;
+  --status-info-border: #bfdbfe;
+
+  --brand-navy: #0f172a;
+  --brand-coral: #0f172a;
+  --fd-color-ink: var(--foreground);
+  --fd-color-ink-raised: #1e293b;
+  --fd-color-on-ink: var(--primary-foreground);
+  --fd-color-on-ink-muted: #cbd5e1;
+  --fd-color-accent: #0f172a;
+  --fd-color-accent-text: #1e293b;
+  --fd-color-accent-soft: #f1f5f9;
+  --fd-color-muted: var(--muted-foreground);
+  --fd-color-muted-on-paper: var(--muted-foreground);
+  --fd-color-surface: var(--card);
+  --fd-color-surface-subtle: var(--muted);
+  --fd-color-canvas: var(--background);
+  --fd-color-paper: var(--card);
+  --fd-color-sky: var(--status-info-bg);
+  --fd-color-line: var(--border);
+  --fd-color-line-on-paper: var(--border);
+  --fd-color-control-line: var(--input);
+  --fd-color-focus: var(--ring);
+  --fd-color-success: var(--status-success-fg);
+  --fd-color-success-soft: var(--status-success-bg);
+  --fd-color-success-line: var(--status-success-border);
+  --fd-color-warning: var(--status-warning-fg);
+  --fd-color-warning-soft: var(--status-warning-bg);
+  --fd-color-danger: var(--destructive);
+  --fd-color-danger-hover: #991b1b;
+  --fd-color-danger-text: var(--status-danger-fg);
+  --fd-color-danger-soft: var(--status-danger-bg);
+  --fd-color-danger-line: var(--status-danger-border);
+  --fd-color-scrim: rgb(15 23 42 / 0.45);
+  --fd-radius-control: 0.5rem;
+  --fd-radius-panel: 0.75rem;
+  --fd-radius-large: 0.875rem;
+  --fd-shadow-panel: 0 1px 2px rgb(15 23 42 / 0.04);
+  --fd-shadow-floating: 0 4px 16px -4px rgb(15 23 42 / 0.1), 0 1px 2px rgb(15 23 42 / 0.06);
+  --fd-shadow-control: 0 1px 2px rgb(15 23 42 / 0.05);
+  --fd-shadow-primary: 0 1px 2px rgb(15 23 42 / 0.12);
+  --fd-shadow-dialog: 0 20px 50px -12px rgb(15 23 42 / 0.25);
+
+  color: var(--foreground);
+  caret-color: var(--foreground);
+}
+
+[data-workspace-shell='teacher'],
+[data-workspace-shell='admin'] {
+  background-color: var(--background);
+}
+
+[data-workspace-shell='learner'] {
+  --background: #fafaf9;
+  --foreground: #1c1917;
+  --card: #ffffff;
+  --card-foreground: #1c1917;
+  --popover: #ffffff;
+  --popover-foreground: #1c1917;
+  --primary: #0f766e;
+  --primary-foreground: #ffffff;
+  --secondary: #f5f5f4;
+  --secondary-foreground: #1c1917;
+  --muted: #f5f5f4;
+  --muted-foreground: #57534e;
+  --accent: #f5f5f4;
+  --accent-foreground: #1c1917;
+  --border: #e7e5e4;
+  --input: #e7e5e4;
+  --ring: #0f766e;
+  --status-info-bg: #f5f5f4;
+  --status-info-fg: #292524;
+  --status-info-border: #e7e5e4;
+  --fd-color-ink: #1c1917;
+  --fd-color-on-ink: #fafaf9;
+  --fd-color-accent: #c2410c;
+  --fd-color-accent-text: #9a3412;
+  --fd-color-accent-soft: #fff7ed;
+  --fd-color-muted: #57534e;
+  --fd-color-muted-on-paper: #57534e;
+  --fd-color-surface: #ffffff;
+  --fd-color-surface-subtle: #f5f5f4;
+  --fd-color-canvas: #fafaf9;
+  --fd-color-paper: #ffffff;
+  --fd-color-sky: #f5f5f4;
+  --fd-color-line: #e7e5e4;
+  --fd-color-line-on-paper: #e7e5e4;
+  --fd-color-control-line: #e7e5e4;
+  --fd-color-focus: #0f766e;
+  --learner-accent-soft: #f0fdfa;
+  --learner-accent-border: #d6d3d1;
+  --learner-highlight: #ffc933;
+  --learner-highlight-border: #eab308;
+  --learner-highlight-foreground: #1c1917;
+  --learner-highlight-muted: #451a03;
+  --learner-highlight-accent: #92400e;
+  --learner-teal: #0f766e;
+  --learner-teal-soft: #ecfdf5;
+  --learner-coral: #c2410c;
+  --learner-coral-soft: #fff7ed;
+  --learner-dot-inactive: #e7e5e4;
+  --learner-dot-muted: #a8a29e;
+  --learner-dot-gold: #f59e0b;
+  --learner-dot-teal: #14b8a6;
+  --learner-dot-coral: #c2410c;
+  --brand-navy: #0f766e;
+  --brand-coral: #c2410c;
+  --fd-color-ink-raised: #292524;
+  --fd-color-on-ink-muted: #d6d3d1;
+  --fd-color-scrim: rgb(28 25 23 / 0.45);
+  --fd-shadow-panel: 0 6px 20px -6px rgb(28 25 23 / 0.08), 0 2px 6px -1px rgb(28 25 23 / 0.04);
+  --fd-shadow-floating: 0 4px 16px -4px rgb(28 25 23 / 0.1), 0 1px 2px rgb(28 25 23 / 0.06);
+  --fd-shadow-control: 0 1px 2px rgb(28 25 23 / 0.05);
+  --fd-shadow-primary: 0 1px 2px rgb(15 118 110 / 0.18);
+  --fd-shadow-dialog: 0 20px 50px -12px rgb(28 25 23 / 0.25);
+  background-color: #fafaf9;
+  background-image: none;
+}
+
+[data-workspace-shell] ::selection {
+  background-color: #cbd5e1;
+  color: #0f172a;
+}
+
+[data-workspace-shell='learner'] ::selection {
+  background-color: #ffedd5;
+  color: #1c1917;
+}
+
+@media (forced-colors: active) {
+  [data-workspace-shell] :focus-visible {
+    outline: 2px solid CanvasText;
+    outline-offset: 2px;
+  }
+
+  .learner-aurora-backdrop {
+    display: none;
+  }
+}
+
+@media (prefers-contrast: more) {
+  [data-workspace-shell] {
+    --border: #64748b;
+    --input: #0f172a;
+    --muted-foreground: #1e293b;
+    --fd-color-line: #64748b;
+    --fd-color-line-on-paper: #64748b;
+    --fd-color-control-line: #0f172a;
+    --fd-color-muted: #1e293b;
+    --fd-color-muted-on-paper: #1e293b;
+  }
+
+  [data-workspace-shell='learner'] {
+    --border: #78716c;
+    --input: #1c1917;
+    --muted-foreground: #292524;
+    --fd-color-line: #78716c;
+    --fd-color-line-on-paper: #78716c;
+    --fd-color-control-line: #1c1917;
+    --fd-color-muted: #292524;
+    --fd-color-muted-on-paper: #292524;
+    --learner-highlight-border: #78716c;
+    --learner-accent-border: #44403c;
+    background-color: #fafaf9;
+    background-image: none;
+  }
+
+  .learner-aurora-backdrop {
+    display: none;
+  }
+}

@@ -1,8 +1,15 @@
 import { useState } from 'react';
-import { IconCheck, IconEyeOff, IconRefresh, IconShieldCheck } from '@tabler/icons-react';
+import {
+  IconCheck,
+  IconCircleCheck,
+  IconClock,
+  IconEyeOff,
+  IconRefresh,
+  IconShieldCheck,
+} from '@tabler/icons-react';
 import { collectPages, request, useAction, useLoad } from './api';
 import type { Enrollment } from './api';
-import { errorMessage } from './copy';
+import { errorCode, errorMessage } from './copy';
 import { fullDay, timeLabel } from './dates';
 import { Empty, Field, LoadState, Modal, Notice } from './ui';
 import { WEBHOOK_EXCEPTION_LABELS, billingErrorMessage, formatVnd } from './billing-types';
@@ -13,7 +20,13 @@ import type {
   WebhookEvent,
   WebhookEventStatus,
 } from './billing-types';
-import './billing.css';
+import { cn } from '@/lib/utils';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
+import { InfoTip } from '@/components/ui/info-tip';
+import { NativeSelect } from '@/components/ui/native-select';
+import { Textarea } from '@/components/ui/textarea';
 
 const WEBHOOK_STATUS_LABELS: Record<WebhookEventStatus, string> = {
   received: 'Đang tiếp nhận',
@@ -45,6 +58,7 @@ export function WebhookInboxPanel({
   const [chosenOrderId, setChosenOrderId] = useState<string>();
   const [reason, setReason] = useState('');
   const [notice, setNotice] = useState('');
+  const [panelError, setPanelError] = useState('');
   const action = useAction();
 
   const { result, reload } = useLoad(
@@ -66,7 +80,10 @@ export function WebhookInboxPanel({
           ),
         ),
         enrollment
-          ? request<CreditLotsResponse>(`/enrollments/${enrollment.id}/credit-lots`, { signal })
+          ? request<CreditLotsResponse>(
+              `/enrollments/${encodeURIComponent(enrollment.id)}/credit-lots`,
+              { signal },
+            )
           : Promise.resolve(null),
       ]);
       return { events, orders, lotsResponse };
@@ -84,7 +101,9 @@ export function WebhookInboxPanel({
   const missingLinkedOrderId = linkedOrderId && !matchingOrder ? linkedOrderId : undefined;
   const linkedOrder = useLoad(missingLinkedOrderId ?? '', (signal) =>
     missingLinkedOrderId
-      ? request<PaymentOrder>('/payment-orders/' + missingLinkedOrderId, { signal })
+      ? request<PaymentOrder>('/payment-orders/' + encodeURIComponent(missingLinkedOrderId), {
+          signal,
+        })
       : Promise.resolve(null),
   );
   const loadedOrder = linkedOrder.result.state === 'ready' ? linkedOrder.result.data : null;
@@ -99,6 +118,7 @@ export function WebhookInboxPanel({
 
   function openReconcileModal(event: WebhookEvent) {
     action.clearError();
+    setPanelError('');
     setReason('');
     setChosenOrderId(undefined);
     setReconcileTarget(event);
@@ -111,7 +131,7 @@ export function WebhookInboxPanel({
     void action.run(
       async () => {
         await action.send(
-          `/billing/webhook-events/${target.id}/resolutions`,
+          `/billing/webhook-events/${encodeURIComponent(target.id)}/resolutions`,
           {
             method: 'POST',
             body: {
@@ -134,7 +154,17 @@ export function WebhookInboxPanel({
         reload();
         onChanged?.();
       },
-      (caught) => billingErrorMessage(caught, errorMessage),
+      (caught) => {
+        const code = errorCode(caught);
+        const msg = billingErrorMessage(caught, errorMessage);
+        if (code === 'VERSION_CONFLICT' || code === 'INVALID_STATE') {
+          setReconcileTarget(undefined);
+          setIgnoreTarget(undefined);
+          setPanelError(msg + ' Hộp thư đã được tải lại với phiên bản mới nhất.');
+          reload();
+        }
+        return msg;
+      },
     );
   }
 
@@ -143,301 +173,360 @@ export function WebhookInboxPanel({
     if (!verifyTarget) return;
     void action.run(
       async () => {
-        await action.send(`/payment-records/${verifyTarget.payment_id}/lot-verifications`, {
-          method: 'POST',
-          body: { version: verifyTarget.payment_version, reason: reason.trim() },
-        });
+        await action.send(
+          `/payment-records/${encodeURIComponent(verifyTarget.payment_id)}/lot-verifications`,
+          {
+            method: 'POST',
+            body: { version: verifyTarget.payment_version, reason: reason.trim() },
+          },
+        );
         setVerifyTarget(undefined);
         setReason('');
         setNotice('Đã xác minh nguồn thu cho lô buổi học cũ.');
         reload();
         onChanged?.();
       },
-      (caught) => billingErrorMessage(caught, errorMessage),
+      (caught) => {
+        const code = errorCode(caught);
+        const msg = billingErrorMessage(caught, errorMessage);
+        if (code === 'VERSION_CONFLICT' || code === 'INVALID_STATE') {
+          setVerifyTarget(undefined);
+          setPanelError(msg + ' Dữ liệu đã được tải lại với phiên bản mới nhất.');
+          reload();
+        }
+        return msg;
+      },
     );
   }
 
   return (
-    <section className="panel billing-stack" aria-label="Hộp thư đối soát chuyển khoản">
-      <div className="panel-heading">
-        <div>
-          <h2>Hộp thư đối soát chuyển khoản</h2>
-          <p>Theo dõi giao dịch ngân hàng tự động và xử lý các ngoại lệ cần đối soát.</p>
+    <Card aria-label="Hộp thư đối soát chuyển khoản">
+      <CardContent className="flex flex-col gap-4 p-5 sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-1.5">
+            <h2 className="text-base font-semibold tracking-tight text-foreground">
+              Hộp thư đối soát chuyển khoản
+            </h2>
+            <InfoTip label="Thông tin hộp thư đối soát">
+              Theo dõi giao dịch ngân hàng tự động và xử lý các ngoại lệ cần đối soát.
+            </InfoTip>
+          </div>
+          <Button type="button" variant="outline" size="sm" onClick={reload}>
+            <IconRefresh data-icon="inline-start" aria-hidden="true" />
+            <span>Làm mới</span>
+          </Button>
         </div>
-        <button type="button" className="button secondary" onClick={reload}>
-          <IconRefresh size={18} aria-hidden="true" />
-          <span>Làm mới</span>
-        </button>
-      </div>
 
-      {notice && <Notice>{notice}</Notice>}
+        {notice && <Notice>{notice}</Notice>}
+        {panelError && <Notice error>{panelError}</Notice>}
 
-      <div className="billing-tabs" role="group" aria-label="Lọc trạng thái webhook">
-        {FILTER_TABS.map((tab) => (
-          <button
-            key={tab.value}
-            type="button"
-            className="billing-tab"
-            aria-pressed={filter === tab.value}
-            onClick={() => setFilter(tab.value)}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>
-
-      {legacyLots.length > 0 && (
-        <div className="refund-quote-box">
-          <strong>Giao dịch cũ cần xác minh nguồn thu ({legacyLots.length})</strong>
-          {legacyLots.map((lot) => (
-            <div className="list-row" key={lot.id}>
-              <div className="row-copy">
-                <strong>
-                  {lot.payment_reference} · {formatVnd(lot.amount_vnd)} ({lot.total_units} buổi)
-                </strong>
-                <span>Trạng thái lô: Dữ liệu cũ chưa đối soát</span>
-              </div>
-              <button
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Lọc trạng thái webhook">
+          {FILTER_TABS.map((tab) => {
+            const active = filter === tab.value;
+            return (
+              <Button
+                key={tab.value}
                 type="button"
-                className="button secondary"
-                onClick={() => {
-                  action.clearError();
-                  setReason('');
-                  setVerifyTarget(lot);
-                }}
+                size="sm"
+                variant={active ? 'default' : 'outline'}
+                aria-pressed={active}
+                onClick={() => setFilter(tab.value)}
               >
-                <IconShieldCheck size={18} aria-hidden="true" />
-                <span>Xác minh nguồn thu</span>
-              </button>
-            </div>
-          ))}
+                {tab.label}
+              </Button>
+            );
+          })}
         </div>
-      )}
 
-      {result.state !== 'ready' ? (
-        <LoadState {...(result.state === 'error' && { message: result.message, retry: reload })} />
-      ) : result.data.events.length === 0 ? (
-        <Empty>Không có sự kiện chuyển khoản nào trong mục này.</Empty>
-      ) : (
-        <div>
-          {result.data.events.map((item) => (
-            <div className="list-row" key={item.id}>
-              <div className="row-copy">
-                <strong>
-                  {item.provider_tx_id} · {formatVnd(item.amount_vnd)} · STK {item.account_number}
-                </strong>
-                <span>
-                  Nội dung: {item.transfer_content || '(trống)'} · {fullDay(item.occurred_at)}{' '}
-                  {timeLabel(item.occurred_at)}
-                </span>
-                {item.exception_code && (
-                  <span>
-                    Lý do ngoại lệ:{' '}
-                    {WEBHOOK_EXCEPTION_LABELS[item.exception_code] ?? item.exception_code}
-                  </span>
-                )}
-                {item.reconciliation_note && <span>Ghi chú: {item.reconciliation_note}</span>}
-              </div>
-              <span
-                className={
-                  'pill ' +
-                  (item.status === 'matched' || item.status === 'reconciled'
-                    ? 'positive'
-                    : item.status === 'needs_review'
-                      ? 'pending'
-                      : '')
-                }
-              >
-                {WEBHOOK_STATUS_LABELS[item.status]}
-              </span>
-              {item.status === 'needs_review' && (
-                <div className="billing-actions">
-                  <button
+        {legacyLots.length > 0 && (
+          <div className="flex flex-col gap-2 rounded-lg border border-border bg-muted/40 p-4">
+            <strong className="block text-sm font-semibold text-foreground">
+              Giao dịch cũ cần xác minh nguồn thu ({legacyLots.length})
+            </strong>
+            <div className="divide-y divide-border">
+              {legacyLots.map((lot) => (
+                <div
+                  className="flex flex-wrap items-center justify-between gap-3 py-2.5 first:pt-1 last:pb-0"
+                  key={lot.id}
+                >
+                  <div className="flex flex-col gap-0.5 min-w-0 flex-1">
+                    <strong className="block text-sm font-semibold tabular-nums text-foreground">
+                      {lot.payment_reference} · {formatVnd(lot.amount_vnd)} ({lot.total_units} buổi)
+                    </strong>
+                    <span className="block text-xs text-muted-foreground">
+                      Trạng thái lô: Dữ liệu cũ chưa đối soát
+                    </span>
+                  </div>
+                  <Button
                     type="button"
-                    className="button primary"
-                    onClick={() => openReconcileModal(item)}
-                  >
-                    <IconCheck size={17} aria-hidden="true" />
-                    <span>Đối soát với lệnh</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="button secondary"
+                    variant="outline"
+                    size="sm"
                     onClick={() => {
                       action.clearError();
                       setReason('');
-                      setIgnoreTarget(item);
+                      setVerifyTarget(lot);
                     }}
                   >
-                    <IconEyeOff size={17} aria-hidden="true" />
-                    <span>Bỏ qua</span>
-                  </button>
+                    <IconShieldCheck data-icon="inline-start" aria-hidden="true" />
+                    <span>Xác minh nguồn thu</span>
+                  </Button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {result.state !== 'ready' ? (
+          <LoadState
+            {...(result.state === 'error' && { message: result.message, retry: reload })}
+          />
+        ) : result.data.events.length === 0 ? (
+          <Empty>Không có sự kiện chuyển khoản nào trong mục này.</Empty>
+        ) : (
+          <div className="divide-y divide-border border-t border-border">
+            {result.data.events.map((item) => {
+              const positive = item.status === 'matched' || item.status === 'reconciled';
+              const pending = item.status === 'needs_review';
+              return (
+                <div
+                  className="list-row flex flex-wrap items-start justify-between gap-3 border-t-0 py-3.5"
+                  key={item.id}
+                >
+                  <div className="flex flex-col gap-1 min-w-0 flex-1">
+                    <strong className="block text-sm font-semibold tabular-nums text-foreground">
+                      {item.provider_tx_id} · {formatVnd(item.amount_vnd)} · STK{' '}
+                      {item.account_number}
+                    </strong>
+                    <span className="block text-xs text-muted-foreground">
+                      Nội dung: {item.transfer_content || '(trống)'} · {fullDay(item.occurred_at)}{' '}
+                      {timeLabel(item.occurred_at)}
+                    </span>
+                    {item.exception_code && (
+                      <span className="block text-xs font-medium text-status-warning-fg">
+                        Lý do ngoại lệ:{' '}
+                        {WEBHOOK_EXCEPTION_LABELS[item.exception_code] ?? item.exception_code}
+                      </span>
+                    )}
+                    {item.reconciliation_note && (
+                      <span className="block text-xs text-muted-foreground">
+                        Ghi chú: {item.reconciliation_note}
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge
+                      variant={positive ? 'success' : pending ? 'warning' : 'secondary'}
+                      className={cn(
+                        'pill',
+                        positive && 'positive',
+                        !positive && pending && 'pending',
+                      )}
+                    >
+                      {positive ? (
+                        <IconCircleCheck size={14} aria-hidden="true" />
+                      ) : pending ? (
+                        <IconClock size={14} aria-hidden="true" />
+                      ) : null}
+                      <span>{WEBHOOK_STATUS_LABELS[item.status]}</span>
+                    </Badge>
+                    {item.status === 'needs_review' && (
+                      <>
+                        <Button type="button" size="sm" onClick={() => openReconcileModal(item)}>
+                          <IconCheck data-icon="inline-start" aria-hidden="true" />
+                          <span>Đối soát với lệnh</span>
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            action.clearError();
+                            setReason('');
+                            setIgnoreTarget(item);
+                          }}
+                        >
+                          <IconEyeOff data-icon="inline-start" aria-hidden="true" />
+                          <span>Bỏ qua</span>
+                        </Button>
+                      </>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {reconcileTarget && result.state === 'ready' && (
+          <Modal
+            title="Đối soát giao dịch với lệnh thanh toán"
+            close={() => setReconcileTarget(undefined)}
+            busy={action.busy}
+            initialFocusId="reconcile-order-select"
+          >
+            <p className="text-sm text-muted-foreground">
+              Giao dịch{' '}
+              <strong className="text-foreground">{reconcileTarget.provider_tx_id}</strong> số tiền{' '}
+              <strong className="tabular-nums text-foreground">
+                {formatVnd(reconcileTarget.amount_vnd)}
+              </strong>
+              .
+            </p>
+            <form
+              className="flex flex-col gap-4 mt-4"
+              onSubmit={(event) => handleResolve('reconcile', event)}
+            >
+              <Field id="reconcile-order-select" label="Lệnh thanh toán mục tiêu">
+                <NativeSelect
+                  id="reconcile-order-select"
+                  value={selectedOrderId}
+                  required
+                  onChange={(event) => setChosenOrderId(event.target.value)}
+                >
+                  <option value="">Chọn lệnh thanh toán…</option>
+                  {reconcileOrders
+                    .filter((order) => order.status === 'pending' || order.status === 'expired')
+                    .map((order) => (
+                      <option key={order.id} value={order.id}>
+                        {order.order_code} · {formatVnd(order.amount_vnd)} ({order.credit_units}{' '}
+                        buổi)
+                        {order.amount_vnd === reconcileTarget.amount_vnd ? ' — Khớp số tiền' : ''}
+                      </option>
+                    ))}
+                </NativeSelect>
+              </Field>
+              {missingLinkedOrderId && linkedOrder.result.state === 'loading' && (
+                <Notice>Đang tìm lệnh thanh toán liên kết…</Notice>
+              )}
+              {missingLinkedOrderId && linkedOrder.result.state === 'error' && (
+                <div className="flex flex-col gap-2">
+                  <Notice error>{linkedOrder.result.message}</Notice>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="self-start"
+                    onClick={linkedOrder.reload}
+                  >
+                    Thử tìm lệnh liên kết
+                  </Button>
                 </div>
               )}
-            </div>
-          ))}
-        </div>
-      )}
-
-      {reconcileTarget && result.state === 'ready' && (
-        <Modal
-          title="Đối soát giao dịch với lệnh thanh toán"
-          close={() => setReconcileTarget(undefined)}
-          busy={action.busy}
-          initialFocusId="reconcile-order-select"
-        >
-          <p>
-            Giao dịch <strong>{reconcileTarget.provider_tx_id}</strong> số tiền{' '}
-            <strong>{formatVnd(reconcileTarget.amount_vnd)}</strong>.
-          </p>
-          <form onSubmit={(event) => handleResolve('reconcile', event)}>
-            <Field id="reconcile-order-select" label="Lệnh thanh toán mục tiêu">
-              <select
-                id="reconcile-order-select"
-                value={selectedOrderId}
-                required
-                onChange={(event) => setChosenOrderId(event.target.value)}
-              >
-                <option value="">Chọn lệnh thanh toán…</option>
-                {reconcileOrders
-                  .filter((order) => order.status === 'pending' || order.status === 'expired')
-                  .map((order) => (
-                    <option key={order.id} value={order.id}>
-                      {order.order_code} · {formatVnd(order.amount_vnd)} ({order.credit_units} buổi)
-                      {order.amount_vnd === reconcileTarget.amount_vnd ? ' — Khớp số tiền' : ''}
-                    </option>
-                  ))}
-              </select>
-            </Field>
-            {missingLinkedOrderId && linkedOrder.result.state === 'loading' && (
-              <Notice>Đang tìm lệnh thanh toán liên kết…</Notice>
-            )}
-            {missingLinkedOrderId && linkedOrder.result.state === 'error' && (
-              <div className="form-actions">
-                <Notice error>{linkedOrder.result.message}</Notice>
-                <button type="button" className="button secondary" onClick={linkedOrder.reload}>
-                  Thử tìm lệnh liên kết
-                </button>
+              <Field id="reconcile-reason" label="Ghi chú đối soát">
+                <Textarea
+                  id="reconcile-reason"
+                  value={reason}
+                  maxLength={1000}
+                  required
+                  onChange={(event) => setReason(event.target.value)}
+                />
+              </Field>
+              {action.error && <Notice error>{action.error}</Notice>}
+              <div className="flex flex-wrap justify-end gap-2 pt-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={action.busy}
+                  onClick={() => setReconcileTarget(undefined)}
+                >
+                  Quay lại
+                </Button>
+                <Button type="submit" disabled={action.busy || !selectedOrderId || !reason.trim()}>
+                  {action.busy ? 'Đang đối soát…' : 'Xác nhận đối soát'}
+                </Button>
               </div>
-            )}
-            <Field id="reconcile-reason" label="Ghi chú đối soát">
-              <textarea
-                id="reconcile-reason"
-                value={reason}
-                maxLength={1000}
-                required
-                onChange={(event) => setReason(event.target.value)}
-              />
-            </Field>
-            {action.error && <Notice error>{action.error}</Notice>}
-            <div className="form-actions">
-              <button
-                type="button"
-                className="button secondary"
-                disabled={action.busy}
-                onClick={() => setReconcileTarget(undefined)}
-              >
-                Quay lại
-              </button>
-              <button
-                type="submit"
-                className="button primary"
-                disabled={action.busy || !selectedOrderId || !reason.trim()}
-              >
-                {action.busy ? 'Đang đối soát…' : 'Xác nhận đối soát'}
-              </button>
-            </div>
-          </form>
-        </Modal>
-      )}
+            </form>
+          </Modal>
+        )}
 
-      {ignoreTarget && (
-        <Modal
-          title="Bỏ qua giao dịch webhook"
-          close={() => setIgnoreTarget(undefined)}
-          busy={action.busy}
-          initialFocusId="ignore-reason"
-        >
-          <p>
-            Giao dịch <strong>{ignoreTarget.provider_tx_id}</strong> (
-            {formatVnd(ignoreTarget.amount_vnd)}) sẽ được chuyển sang trạng thái bỏ qua và không
-            cộng buổi học.
-          </p>
-          <form onSubmit={(event) => handleResolve('ignore', event)}>
-            <Field id="ignore-reason" label="Lý do bỏ qua">
-              <textarea
-                id="ignore-reason"
-                value={reason}
-                maxLength={1000}
-                required
-                onChange={(event) => setReason(event.target.value)}
-              />
-            </Field>
-            {action.error && <Notice error>{action.error}</Notice>}
-            <div className="form-actions">
-              <button
-                type="button"
-                className="button secondary"
-                disabled={action.busy}
-                onClick={() => setIgnoreTarget(undefined)}
-              >
-                Quay lại
-              </button>
-              <button
-                type="submit"
-                className="button destructive"
-                disabled={action.busy || !reason.trim()}
-              >
-                {action.busy ? 'Đang xử lý…' : 'Xác nhận bỏ qua'}
-              </button>
-            </div>
-          </form>
-        </Modal>
-      )}
+        {ignoreTarget && (
+          <Modal
+            title="Bỏ qua giao dịch webhook"
+            close={() => setIgnoreTarget(undefined)}
+            busy={action.busy}
+            initialFocusId="ignore-reason"
+          >
+            <p className="text-sm text-muted-foreground">
+              Giao dịch <strong className="text-foreground">{ignoreTarget.provider_tx_id}</strong> (
+              {formatVnd(ignoreTarget.amount_vnd)}) sẽ được chuyển sang trạng thái bỏ qua và không
+              cộng buổi học.
+            </p>
+            <form
+              className="flex flex-col gap-4 mt-4"
+              onSubmit={(event) => handleResolve('ignore', event)}
+            >
+              <Field id="ignore-reason" label="Lý do bỏ qua">
+                <Textarea
+                  id="ignore-reason"
+                  value={reason}
+                  maxLength={1000}
+                  required
+                  onChange={(event) => setReason(event.target.value)}
+                />
+              </Field>
+              {action.error && <Notice error>{action.error}</Notice>}
+              <div className="flex flex-wrap justify-end gap-2 pt-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={action.busy}
+                  onClick={() => setIgnoreTarget(undefined)}
+                >
+                  Quay lại
+                </Button>
+                <Button
+                  type="submit"
+                  variant="destructive"
+                  disabled={action.busy || !reason.trim()}
+                >
+                  {action.busy ? 'Đang xử lý…' : 'Xác nhận bỏ qua'}
+                </Button>
+              </div>
+            </form>
+          </Modal>
+        )}
 
-      {verifyTarget && (
-        <Modal
-          title="Xác minh nguồn thu lô cũ"
-          close={() => setVerifyTarget(undefined)}
-          busy={action.busy}
-          initialFocusId="verify-lot-reason"
-        >
-          <p>
-            Xác nhận giao dịch <strong>{verifyTarget.payment_reference}</strong> (
-            {formatVnd(verifyTarget.amount_vnd)}, {verifyTarget.total_units} buổi) đủ điều kiện tính
-            hoàn tiền theo thứ tự FIFO.
-          </p>
-          <form onSubmit={handleVerifyLegacy}>
-            <Field id="verify-lot-reason" label="Ghi chú xác minh">
-              <textarea
-                id="verify-lot-reason"
-                value={reason}
-                maxLength={1000}
-                required
-                onChange={(event) => setReason(event.target.value)}
-              />
-            </Field>
-            {action.error && <Notice error>{action.error}</Notice>}
-            <div className="form-actions">
-              <button
-                type="button"
-                className="button secondary"
-                disabled={action.busy}
-                onClick={() => setVerifyTarget(undefined)}
-              >
-                Quay lại
-              </button>
-              <button
-                type="submit"
-                className="button primary"
-                disabled={action.busy || !reason.trim()}
-              >
-                {action.busy ? 'Đang xác minh…' : 'Xác minh lô buổi học'}
-              </button>
-            </div>
-          </form>
-        </Modal>
-      )}
-    </section>
+        {verifyTarget && (
+          <Modal
+            title="Xác minh nguồn thu lô cũ"
+            close={() => setVerifyTarget(undefined)}
+            busy={action.busy}
+            initialFocusId="verify-lot-reason"
+          >
+            <p className="text-sm text-muted-foreground">
+              Xác nhận giao dịch{' '}
+              <strong className="text-foreground">{verifyTarget.payment_reference}</strong> (
+              {formatVnd(verifyTarget.amount_vnd)}, {verifyTarget.total_units} buổi) đủ điều kiện
+              tính hoàn tiền theo thứ tự FIFO.
+            </p>
+            <form className="flex flex-col gap-4 mt-4" onSubmit={handleVerifyLegacy}>
+              <Field id="verify-lot-reason" label="Ghi chú xác minh">
+                <Textarea
+                  id="verify-lot-reason"
+                  value={reason}
+                  maxLength={1000}
+                  required
+                  onChange={(event) => setReason(event.target.value)}
+                />
+              </Field>
+              {action.error && <Notice error>{action.error}</Notice>}
+              <div className="flex flex-wrap justify-end gap-2 pt-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={action.busy}
+                  onClick={() => setVerifyTarget(undefined)}
+                >
+                  Quay lại
+                </Button>
+                <Button type="submit" disabled={action.busy || !reason.trim()}>
+                  {action.busy ? 'Đang xác minh…' : 'Xác minh lô buổi học'}
+                </Button>
+              </div>
+            </form>
+          </Modal>
+        )}
+      </CardContent>
+    </Card>
   );
 }

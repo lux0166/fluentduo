@@ -4,8 +4,15 @@ import type { Input, Plan } from './api';
 import { skillNames } from './assessment-data';
 import { errorCode } from './copy';
 import {
+  FALLBACK_RUBRICS,
+  formatNumberVi,
+  formatScoreWithUnit,
+  type RubricMetadata,
+} from './rubric-catalog';
+import {
   acceleratedPreview,
   adaptationModeNames,
+  maxTargetBoostForRubric,
   paceDelayPreview,
   parseIntInRange,
   parseShiftDays,
@@ -20,23 +27,31 @@ import {
 import type { AdaptationMode, RemedialStepDraft, StageReport } from './stage-data';
 import { focusField, serverFields, uncertainWrite } from './setup-forms';
 import { Field, Modal, Notice } from './ui';
+import { Button } from '@/components/ui/button';
+import { Input as TextInput } from '@/components/ui/input';
+import { NativeSelect } from '@/components/ui/native-select';
+import { Textarea } from '@/components/ui/textarea';
 
 type Body = Input<'/api/v1/learning-plans/{id}/adaptations'>;
 const emptyStep = (): RemedialStepDraft => ({ objective: '', target_score: '', target_date: '' });
 
 export function PlanAdaptation({
   plan,
+  rubric,
   initial,
   initialMode = 'pace_delay',
   close,
   created,
 }: {
   plan: Plan;
+  rubric?: RubricMetadata | undefined;
   initial: StageReport;
   initialMode?: AdaptationMode;
   close: () => void;
   created: (row: Plan, message: string) => void;
 }) {
+  const activeRubric = rubric ?? (FALLBACK_RUBRICS['internal-v1'] as RubricMetadata);
+  const maxBoost = maxTargetBoostForRubric(activeRubric);
   const [mode, setMode] = useState<AdaptationMode>(initialMode);
   const [days, setDays] = useState('7');
   const [anchorMissingFrom, setAnchorMissingFrom] = useState('');
@@ -79,11 +94,11 @@ export function PlanAdaptation({
       const boostVal =
         cleanBoost === ''
           ? 0
-          : /^\d+(?:\.\d{1,2})?$/.test(cleanBoost) && Number(cleanBoost) <= 20
+          : /^\d+(?:\.\d{1,2})?$/.test(cleanBoost) && Number(cleanBoost) <= maxBoost
             ? Number(cleanBoost)
             : null;
       if (adv !== null && boostVal !== null)
-        fastPreview = acceleratedPreview(report, plan.items, adv, boostVal);
+        fastPreview = acceleratedPreview(report, plan.items, adv, boostVal, activeRubric);
     }
   } catch {
     rangeProblem = 'Ngày dự kiến sau điều chỉnh vượt phạm vi cho phép. Hãy giảm số ngày.';
@@ -116,11 +131,17 @@ export function PlanAdaptation({
       return result;
     }
     if (mode === 'skill_gap') {
-      const result = validateSkillGapAdaptation(splitItemId, steps, laterShiftDays, reason);
+      const result = validateSkillGapAdaptation(
+        splitItemId,
+        steps,
+        laterShiftDays,
+        reason,
+        activeRubric,
+      );
       if (rangeProblem) result.errors.shift_days = rangeProblem;
       return result;
     }
-    const result = validateAcceleratedAdaptation(advanceDays, scoreBoost, reason);
+    const result = validateAcceleratedAdaptation(advanceDays, scoreBoost, reason, activeRubric);
     if (rangeProblem) result.errors.advance_days = rangeProblem;
     return result;
   }
@@ -215,7 +236,7 @@ export function PlanAdaptation({
                         split_item_id: 'Chọn mục tiêu cần tách nhỏ.',
                         remedial_steps: 'Kiểm tra nội dung 2 đến 3 bước bù lỗ hổng.',
                         advance_days: 'Nhập số ngày đẩy sớm từ 1 đến 180.',
-                        target_score_boost: 'Mức tăng điểm phải từ 0 đến 20.',
+                        target_score_boost: `Mức tăng điểm phải từ 0 đến ${formatNumberVi(maxBoost)} ${activeRubric.unit_label}.`,
                         reason: 'Nhập lý do từ 1 đến 2.000 ký tự.',
                       });
               setErrors(fields);
@@ -226,7 +247,7 @@ export function PlanAdaptation({
         }}
       >
         <Field id="adaptation-mode" label="Chế độ điều chỉnh">
-          <select
+          <NativeSelect
             id="adaptation-mode"
             value={mode}
             disabled={action.busy || Boolean(pending)}
@@ -241,7 +262,7 @@ export function PlanAdaptation({
             <option value="pace_delay">{adaptationModeNames.pace_delay}</option>
             <option value="skill_gap">{adaptationModeNames.skill_gap}</option>
             <option value="accelerated">{adaptationModeNames.accelerated}</option>
-          </select>
+          </NativeSelect>
         </Field>
 
         {mode === 'pace_delay' && (
@@ -251,7 +272,7 @@ export function PlanAdaptation({
             error={errors.shift_days}
             help="Từ 1 đến 365 ngày. Mục tiêu chưa có ngày dự kiến được giữ nguyên trừ khi bạn đặt mốc bên dưới."
           >
-            <input
+            <TextInput
               id="adaptation-shift_days"
               type="number"
               inputMode="numeric"
@@ -277,7 +298,7 @@ export function PlanAdaptation({
               label="Mục tiêu cần tách nhỏ"
               error={errors.split_item_id}
             >
-              <select
+              <NativeSelect
                 id="adaptation-split_item_id"
                 value={splitItemId}
                 disabled={action.busy || Boolean(pending)}
@@ -292,7 +313,7 @@ export function PlanAdaptation({
                     </option>
                   );
                 })}
-              </select>
+              </NativeSelect>
             </Field>
 
             <div className="remedial-steps-group" role="group" aria-label="Các bước bù lỗ hổng">
@@ -305,7 +326,7 @@ export function PlanAdaptation({
                     label={`Nội dung bước bù ${idx + 1}`}
                     error={errors[`step_${idx}_objective`]}
                   >
-                    <input
+                    <TextInput
                       id={`adaptation-step_${idx}_objective`}
                       type="text"
                       maxLength={2000}
@@ -326,7 +347,7 @@ export function PlanAdaptation({
                       label="Điểm mục tiêu (tuỳ chọn)"
                       error={errors[`step_${idx}_target_score`]}
                     >
-                      <input
+                      <TextInput
                         id={`adaptation-step_${idx}_target_score`}
                         type="text"
                         inputMode="decimal"
@@ -346,7 +367,7 @@ export function PlanAdaptation({
                       label="Ngày dự kiến (tuỳ chọn)"
                       error={errors[`step_${idx}_target_date`]}
                     >
-                      <input
+                      <TextInput
                         id={`adaptation-step_${idx}_target_date`}
                         type="date"
                         value={step.target_date}
@@ -362,26 +383,26 @@ export function PlanAdaptation({
                     </Field>
                   </div>
                   {steps.length > 2 && (
-                    <button
+                    <Button
                       type="button"
-                      className="button secondary"
+                      variant="outline"
                       disabled={action.busy || Boolean(pending)}
                       onClick={() => setSteps((prev) => prev.filter((_, i) => i !== idx))}
                     >
                       Xoá bước bù {idx + 1}
-                    </button>
+                    </Button>
                   )}
                 </fieldset>
               ))}
               {steps.length < 3 && (
-                <button
+                <Button
                   type="button"
-                  className="button secondary"
+                  variant="outline"
                   disabled={action.busy || Boolean(pending)}
                   onClick={() => setSteps((prev) => [...prev, emptyStep()])}
                 >
                   Thêm bước bù (tối đa 3)
-                </button>
+                </Button>
               )}
             </div>
 
@@ -390,7 +411,7 @@ export function PlanAdaptation({
               label="Dời các mục tiêu phía sau (ngày, 0–180)"
               error={errors.shift_days}
             >
-              <input
+              <TextInput
                 id="adaptation-shift_days"
                 type="number"
                 inputMode="numeric"
@@ -413,7 +434,7 @@ export function PlanAdaptation({
               error={errors.advance_days}
               help="Từ 1 đến 180 ngày. Ngày sau khi đẩy sớm sẽ không sớm hơn ngày hiện tại (giờ Việt Nam)."
             >
-              <input
+              <TextInput
                 id="adaptation-advance_days"
                 type="number"
                 inputMode="numeric"
@@ -427,11 +448,11 @@ export function PlanAdaptation({
             </Field>
             <Field
               id="adaptation-target_score_boost"
-              label="Tăng điểm mục tiêu (0–20, tuỳ chọn)"
+              label={`Tăng điểm mục tiêu (0–${formatNumberVi(maxBoost)}, tuỳ chọn)`}
               error={errors.target_score_boost}
-              help="Cộng thêm cho các mục tiêu đã đặt điểm (giới hạn tối đa 100)."
+              help={`Cộng thêm cho các mục tiêu đã đặt điểm (giới hạn tối đa ${formatScoreWithUnit(activeRubric.scale_max, activeRubric)}).`}
             >
-              <input
+              <TextInput
                 id="adaptation-target_score_boost"
                 type="text"
                 inputMode="decimal"
@@ -449,7 +470,7 @@ export function PlanAdaptation({
           error={errors.reason}
           help="Bắt buộc. Tối đa 2.000 ký tự."
         >
-          <textarea
+          <Textarea
             id="adaptation-reason"
             rows={3}
             maxLength={2000}
@@ -486,9 +507,9 @@ export function PlanAdaptation({
               </p>
             )}
             {latest && (
-              <button
+              <Button
                 type="button"
-                className="button secondary"
+                variant="outline"
                 onClick={() =>
                   created(
                     latest,
@@ -499,7 +520,7 @@ export function PlanAdaptation({
                 }
               >
                 Mở phiên bản mới nhất
-              </button>
+              </Button>
             )}
           </div>
         )}
@@ -583,7 +604,10 @@ export function PlanAdaptation({
                     {item.target_score !== null && item.next_score !== null && (
                       <>
                         {' '}
-                        · Điểm mục tiêu: {item.target_score} → {item.next_score}
+                        · Điểm mục tiêu: {formatScoreWithUnit(
+                          item.target_score,
+                          activeRubric,
+                        )} → {formatScoreWithUnit(item.next_score, activeRubric)}
                       </>
                     )}
                   </p>
@@ -599,12 +623,12 @@ export function PlanAdaptation({
           Trong bản mới, các mục tiêu có trạng thái Chưa bắt đầu. Chỉ tạo bản nháp. Học viên vẫn xem
           lộ trình đang áp dụng cho đến khi bạn công bố phiên bản mới.
         </p>
-        <div className="form-actions">
-          <button type="button" className="button secondary" disabled={action.busy} onClick={close}>
+        <div className="form-actions flex flex-wrap gap-2">
+          <Button type="button" variant="outline" disabled={action.busy} onClick={close}>
             Hủy
-          </button>
-          <button
-            className="button primary"
+          </Button>
+          <Button
+            type="submit"
             disabled={action.busy || versionIssue || empty || Boolean(rangeProblem)}
           >
             {action.busy
@@ -614,7 +638,7 @@ export function PlanAdaptation({
                 : mode === 'pace_delay'
                   ? 'Tạo bản nháp gia hạn'
                   : 'Tạo bản nháp điều chỉnh'}
-          </button>
+          </Button>
         </div>
 
         {mode === 'pace_delay' && (
@@ -624,7 +648,7 @@ export function PlanAdaptation({
             error={errors.anchor_missing_dates_from}
             help="Nếu nhập, các mục tiêu chưa có ngày sẽ được gán cách nhau mỗi 7 ngày từ ngày này."
           >
-            <input
+            <TextInput
               id="adaptation-anchor_missing_dates_from"
               type="date"
               value={anchorMissingFrom}
@@ -635,9 +659,10 @@ export function PlanAdaptation({
         )}
 
         {!pending && (
-          <button
+          <Button
             type="button"
-            className="button secondary"
+            variant="outline"
+            className="justify-self-start"
             disabled={action.busy}
             onClick={() =>
               void action.run(async () => {
@@ -649,7 +674,7 @@ export function PlanAdaptation({
             }
           >
             Tải lại phần gia hạn
-          </button>
+          </Button>
         )}
       </form>
     </Modal>

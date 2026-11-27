@@ -473,11 +473,10 @@ test('lesson details, notes, meeting and completion forms reflow and keep keyboa
       expect(box.width).toBeLessThan(width);
       expect(box.y).toBeGreaterThanOrEqual(0);
       expect(box.y + box.height).toBeLessThanOrEqual(height);
-      const header = await page.locator('.shell-header').boundingBox(),
-        dock = await page.locator('.nav-dock').boundingBox();
-      if (!header || !dock) throw new Error('Missing navigation bounds');
+      const header = await page.locator('.shell-header').boundingBox();
+      if (!header) throw new Error('Missing navigation bounds');
       expect(box.y).toBeGreaterThanOrEqual(header.y + header.height);
-      expect(box.y + box.height).toBeLessThanOrEqual(dock.y > height / 2 ? dock.y : height);
+      expect(box.y + box.height).toBeLessThanOrEqual(height);
       if (width === 320) await page.screenshot({ path: resolve(output, 'note-editor-320.png') });
       await page.getByRole('button', { name: 'Hủy', exact: true }).click();
       await expect(page.getByRole('button', { name: 'Viết nhận xét', exact: true })).toBeFocused();

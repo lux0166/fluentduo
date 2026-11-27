@@ -522,8 +522,8 @@ test('the shared header and notification states fit five widths with keyboard fo
         ).toBeFocused();
         await actor.keyboard.press('Enter');
         await expect(actor.getByRole('button', { name: 'Đăng xuất', exact: true })).toBeVisible();
-        await actor.keyboard.press('Enter');
-        await actor.locator('.account').evaluate((element) => element.removeAttribute('open'));
+        await actor.keyboard.press('Escape');
+        await expect(actor.getByRole('button', { name: 'Đăng xuất', exact: true })).toHaveCount(0);
         const mark = actor.getByRole('button', { name: 'Đánh dấu đã đọc', exact: true }).last();
         await mark.focus();
         expect(

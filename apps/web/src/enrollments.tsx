@@ -1,30 +1,115 @@
 import { useSearchParams } from 'react-router';
 import { useState } from 'react';
 import type { ReactNode } from 'react';
+import { IconSearch } from '@tabler/icons-react';
 import {
   ApiError,
   collectPages,
   listPath,
   mapConcurrent,
   readStudentProfile,
+  registerSessionCacheClearer,
   request,
   useLoad,
 } from './api';
 import type { Enrollment, Output } from './api';
 import { useCursorHistory } from './cursor-history';
+import { Button } from './components/ui/button';
+import { Input } from './components/ui/input';
+import { NativeSelect } from './components/ui/native-select';
 import { Empty, Field, Heading, LoadState } from './ui';
+import { enrollmentStatusLabels } from './status-badges';
 
 export type Teacher = Output<'/api/v1/teachers'>['items'][number];
 type EnrollmentPage = Output<'/api/v1/enrollments'>;
 
-const enrollmentStatusLabels: Record<Enrollment['status'], string> = {
-  active: 'Đang học',
-  paused: 'Tạm dừng',
-  closed: 'Đã kết thúc',
-};
+const TEACHERS_CACHE_TTL_MS = 60_000;
+let cachedTeachers: { value: Teacher[]; expiresAt: number } | undefined;
+let teachersInFlight:
+  | {
+      promise: Promise<Teacher[]>;
+      controller: AbortController;
+      callers: number;
+      generation: number;
+    }
+  | undefined;
+let teachersCacheGeneration = 0;
 
-export function loadTeachers(signal: AbortSignal) {
-  return collectPages<Teacher>('/teachers', {}, signal);
+export function invalidateTeachersCache() {
+  teachersCacheGeneration += 1;
+  cachedTeachers = undefined;
+  if (teachersInFlight) {
+    teachersInFlight.controller.abort();
+    teachersInFlight = undefined;
+  }
+}
+
+registerSessionCacheClearer(invalidateTeachersCache);
+
+export async function loadTeachers(
+  signal: AbortSignal,
+  options?: { force?: boolean },
+): Promise<Teacher[]> {
+  if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
+  if (!options?.force && cachedTeachers && cachedTeachers.expiresAt > Date.now()) {
+    return cachedTeachers.value;
+  }
+  if (options?.force) {
+    invalidateTeachersCache();
+  }
+  let entry = teachersInFlight;
+  if (!entry) {
+    const generation = teachersCacheGeneration;
+    const controller = new AbortController();
+    const created = {
+      controller,
+      callers: 0,
+      generation,
+      promise: Promise.resolve<Teacher[]>([]),
+    };
+    created.promise = collectPages<Teacher>('/teachers', {}, controller.signal)
+      .then((value) => {
+        if (teachersCacheGeneration === generation) {
+          cachedTeachers = { value, expiresAt: Date.now() + TEACHERS_CACHE_TTL_MS };
+        }
+        return value;
+      })
+      .finally(() => {
+        if (teachersInFlight === created) teachersInFlight = undefined;
+      });
+    entry = created;
+    teachersInFlight = entry;
+  }
+  entry.callers += 1;
+  const activeEntry = entry;
+  return new Promise<Teacher[]>((resolve, reject) => {
+    let settled = false;
+    const onAbort = () => {
+      if (settled) return;
+      settled = true;
+      activeEntry.callers = Math.max(0, activeEntry.callers - 1);
+      if (activeEntry.callers === 0) {
+        activeEntry.controller.abort();
+        if (teachersInFlight === activeEntry) teachersInFlight = undefined;
+      }
+      reject(new DOMException('Aborted', 'AbortError'));
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    activeEntry.promise.then(
+      (value) => {
+        if (settled) return;
+        settled = true;
+        signal.removeEventListener('abort', onAbort);
+        resolve(value);
+      },
+      (error) => {
+        if (settled) return;
+        settled = true;
+        signal.removeEventListener('abort', onAbort);
+        reject(error);
+      },
+    );
+  });
 }
 
 export function EnrollmentArea({
@@ -34,7 +119,7 @@ export function EnrollmentArea({
   children,
 }: {
   scope: string;
-  heading?: { title: string; description: string };
+  heading?: { title: string; description?: string | undefined; hint?: string | undefined };
   resetParamsOnEnrollmentChange?: string[] | undefined;
   children: (enrollment: Enrollment, updated: (row: Enrollment) => void) => ReactNode;
 }) {
@@ -135,92 +220,114 @@ export function EnrollmentArea({
 
   const load = selected ? detail : list;
   const loadingDefault = !selected && findDefault && active.result.state === 'loading';
+
   return (
     <>
-      {!current && heading && <Heading title={heading.title} description={heading.description} />}
-      {admin && (
-        <form
-          className="enrollment-switch"
-          key={query}
-          onSubmit={(event) => {
-            event.preventDefault();
-            const fields = new FormData(event.currentTarget);
-            browse(String(fields.get('query') ?? '').trim(), '');
-          }}
-        >
-          <Field id="enrollment-query" label="Tìm theo tên học viên hoặc mã hồ sơ">
-            <input
-              id="enrollment-query"
-              name="query"
-              type="search"
-              maxLength={120}
-              defaultValue={query}
-            />
-          </Field>
-          <button className="button secondary" type="submit">
-            Tìm hồ sơ
-          </button>
-        </form>
+      {!current && heading && (
+        <Heading
+          title={heading.title}
+          {...(heading.description !== undefined && { description: heading.description })}
+          {...(heading.hint !== undefined && { hint: heading.hint })}
+        />
       )}
-      {items.length > 0 && (items.length > 1 || !current || admin) && (
-        <div className="enrollment-switch">
-          <Field id="enrollment" label="Hồ sơ học">
-            <select
-              id="enrollment"
-              value={current?.id ?? ''}
-              onChange={(event) => {
-                const next = new URLSearchParams(params);
-                next.set('ho-so', event.target.value);
-                for (const key of resetParamsOnEnrollmentChange) next.delete(key);
-                setParams(next);
+      {(admin || (items.length > 0 && (items.length > 1 || !current))) && (
+        <div className="mb-5 flex flex-wrap items-end gap-3 rounded-xl border border-border bg-card p-3.5">
+          {admin && (
+            <form
+              className="flex min-w-0 flex-1 flex-wrap items-end gap-2"
+              key={query}
+              onSubmit={(event) => {
+                event.preventDefault();
+                const fields = new FormData(event.currentTarget);
+                browse(String(fields.get('query') ?? '').trim(), '');
               }}
             >
-              {!current && (
-                <option value="" disabled>
-                  Chọn hồ sơ học
-                </option>
-              )}
-              {items.map((item) => {
-                const statusSuffix =
-                  item.status !== 'active' ? ' (' + enrollmentStatusLabels[item.status] + ')' : '';
-                return (
-                  <option key={item.id} value={item.id}>
-                    {admin
-                      ? [item.student_display_name, item.course_title_snapshot, item.id]
-                          .filter(Boolean)
-                          .join(' · ')
-                      : teacher
-                        ? [
-                            teacherStudentNames?.get(item.student_id) ?? item.student_display_name,
-                            item.course_title_snapshot,
-                          ]
-                            .filter(Boolean)
-                            .join(' · ') + statusSuffix
-                        : item.course_title_snapshot}
-                  </option>
-                );
-              })}
-            </select>
-          </Field>
+              <div className="min-w-[200px] flex-1">
+                <Field id="enrollment-query" label="Tìm theo tên học viên hoặc mã hồ sơ">
+                  <Input
+                    id="enrollment-query"
+                    name="query"
+                    type="search"
+                    maxLength={120}
+                    defaultValue={query}
+                    placeholder="Tên học viên hoặc mã…"
+                  />
+                </Field>
+              </div>
+              <Button variant="outline" type="submit">
+                <IconSearch data-icon="inline-start" stroke={1.75} aria-hidden="true" />
+                Tìm hồ sơ
+              </Button>
+            </form>
+          )}
+          {items.length > 0 && (items.length > 1 || !current || admin) && (
+            <div className="min-w-[240px] flex-1">
+              <Field id="enrollment" label="Hồ sơ học">
+                <NativeSelect
+                  id="enrollment"
+                  value={current?.id ?? ''}
+                  onChange={(event) => {
+                    const next = new URLSearchParams(params);
+                    next.set('ho-so', event.target.value);
+                    for (const key of resetParamsOnEnrollmentChange) next.delete(key);
+                    setParams(next);
+                  }}
+                >
+                  {!current && (
+                    <option value="" disabled>
+                      Chọn hồ sơ học
+                    </option>
+                  )}
+                  {items.map((item) => {
+                    const statusSuffix =
+                      item.status !== 'active'
+                        ? ' (' + enrollmentStatusLabels[item.status] + ')'
+                        : '';
+                    return (
+                      <option key={item.id} value={item.id}>
+                        {admin
+                          ? [item.student_display_name, item.course_title_snapshot, item.id]
+                              .filter(Boolean)
+                              .join(' · ')
+                          : teacher
+                            ? [
+                                teacherStudentNames?.get(item.student_id) ??
+                                  item.student_display_name,
+                                item.course_title_snapshot,
+                              ]
+                                .filter(Boolean)
+                                .join(' · ') + statusSuffix
+                            : item.course_title_snapshot + statusSuffix}
+                      </option>
+                    );
+                  })}
+                </NativeSelect>
+              </Field>
+            </div>
+          )}
         </div>
       )}
       {admin && query && page?.items.length === 0 && (
-        <Empty>Không có hồ sơ phù hợp với tìm kiếm.</Empty>
+        <div className="mb-4">
+          <Empty>Không có hồ sơ phù hợp với tìm kiếm.</Empty>
+        </div>
       )}
       {admin && (cursor || page?.next_cursor) && (
-        <div className="form-actions">
+        <div className="mb-4 flex flex-wrap items-center justify-end gap-2">
           {cursor && (
-            <button
-              className="button secondary"
+            <Button
+              variant="outline"
+              size="sm"
               type="button"
               onClick={() => browse(query, popCursor())}
             >
               {previous.length ? 'Trang trước' : 'Về trang đầu'}
-            </button>
+            </Button>
           )}
           {page?.next_cursor && (
-            <button
-              className="button secondary"
+            <Button
+              variant="outline"
+              size="sm"
               type="button"
               onClick={() => {
                 const nextCursor = page.next_cursor ?? '';
@@ -229,7 +336,7 @@ export function EnrollmentArea({
               }}
             >
               Trang sau
-            </button>
+            </Button>
           )}
         </div>
       )}

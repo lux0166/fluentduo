@@ -7,17 +7,23 @@ export type AccountsProps = {
   revoked: (reason: 'blocked' | 'password') => void;
 };
 export const accountStates = { active: 'Đang hoạt động', blocked: 'Đã khóa' } as const;
+const MAX_ACCOUNT_SCAN_PAGES = 20;
+
 async function findAccount(predicate: (row: Account) => boolean, signal: AbortSignal) {
   let cursor: string | undefined;
-  do {
+  const seenCursors = new Set<string>();
+  for (let pageIndex = 0; pageIndex < MAX_ACCOUNT_SCAN_PAGES; pageIndex += 1) {
     const page: Output<'/api/v1/users'> = await request(
       listPath('/users', { limit: '100', ...(cursor && { cursor }) }),
       { signal },
     );
     const row = page.items.find(predicate);
     if (row) return row;
-    cursor = page.next_cursor ?? undefined;
-  } while (cursor);
+    const nextCursor = page.next_cursor ?? undefined;
+    if (!nextCursor || seenCursors.has(nextCursor)) break;
+    seenCursors.add(nextCursor);
+    cursor = nextCursor;
+  }
   return undefined;
 }
 export async function readAccount(id: string, signal: AbortSignal) {

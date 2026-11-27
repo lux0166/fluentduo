@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { id, instant, pageInput, text } from '../../bootstrap/input';
 import { SKILLS } from '../learning/learning.public';
+import { knowledgeGraphAiSnapshotSchema } from './knowledge-graph.dto';
 
 export const AI_TASK_KINDS = [
   'assignment_suggestion',
@@ -354,6 +355,7 @@ export const sanitizedAiContextSchema = z
       .nullable(),
     focus_skill: skillSchema.nullable(),
     teacher_guidance: z.string().nullable(),
+    knowledge_graph_snapshot: knowledgeGraphAiSnapshotSchema.nullable().optional(),
     source_snapshot: z
       .object({
         mentor_id: id,

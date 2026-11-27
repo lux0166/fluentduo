@@ -2,6 +2,7 @@ import { useLoad } from './api';
 import type { Role, User } from './api';
 import type { AccountsProps } from './accounts-data';
 import { Empty, LoadState } from './ui';
+import { Button } from '@/components/ui/button';
 
 type Props = { role: Role; user: User } & Pick<AccountsProps, 'ownUpdated' | 'revoked'>;
 
@@ -29,9 +30,9 @@ export function WorkspaceArea(props: Props) {
     return (
       <Empty
         action={
-          <button className="button secondary" onClick={() => location.reload()}>
+          <Button type="button" variant="outline" onClick={() => location.reload()}>
             Tải lại trang
-          </button>
+          </Button>
         }
       >
         Chưa tải được nội dung. Hãy tải lại trang để tiếp tục.

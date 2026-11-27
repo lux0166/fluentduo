@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import type { Actor } from '../../../shared/authorization/actor';
 import { requireRole } from '../../../shared/authorization/actor';
 import { Database } from '../../../shared/database/database';
@@ -15,6 +15,7 @@ import type { Assignment } from '../infrastructure/assignments.repository';
 import { SubmissionCyclesRepository } from '../infrastructure/submission-cycles.repository';
 import { assertSubmissionEditable } from '../domain/learning-policy';
 import type { AssignmentInput, SubmissionInput, ReviewInput } from '../presentation/learning-input';
+import { KanbanService } from './kanban.service';
 
 @Injectable()
 export class AssignmentsService {
@@ -24,6 +25,9 @@ export class AssignmentsService {
     @Inject(AssignmentsRepository) private readonly repo: AssignmentsRepository,
     @Inject(Pagination) private readonly pagination: Pagination,
     @Inject(SubmissionCyclesRepository) private readonly cycles: SubmissionCyclesRepository,
+    @Optional()
+    @Inject(KanbanService)
+    private readonly kanban?: KanbanService,
   ) {}
   private async authorizeRead(sql: SqlClient, actor: Actor, assignment: Assignment) {
     if (assignment.teacher_id === actor.id && actor.roles.includes('teacher')) {
@@ -102,6 +106,7 @@ export class AssignmentsService {
         body: 'Giáo viên vừa giao một bài tập mới cho bạn. Hãy kiểm tra mục Bài tập.',
         now,
       });
+      await this.kanban?.syncEnrollmentAssignment(tx, input.enrollment_id, id);
       return required(await this.repo.find(tx, id, false, this.clock.now()));
     });
   }

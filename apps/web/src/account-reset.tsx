@@ -7,6 +7,9 @@ import { AccountSummary } from './account-summary';
 import { errorCode, errorMessage } from './copy';
 import { focusField, serverFields, uncertainWrite, validPassword } from './setup-forms';
 import { Field, Modal, Notice, PasswordInput, useFormFocusVisibility } from './ui';
+import { Button } from '@/components/ui/button';
+import { Textarea } from '@/components/ui/textarea';
+
 const messages = {
   temporary_password: 'Nhập mật khẩu tạm từ 12 đến 128 ký tự.',
   reason: 'Nhập lý do từ 1 đến 500 ký tự.',
@@ -53,11 +56,11 @@ export function AccountReset({
       busy={action.busy}
       initialFocusId="account-reset-temporary_password"
     >
-      <p className="muted">
+      <p className="text-sm text-muted-foreground">
         {row.display_name} · {row.email}
       </p>
       <form
-        className="account-form record-modal-form"
+        className="flex flex-col gap-4 account-form record-modal-form mt-4"
         ref={form}
         noValidate
         {...visibility}
@@ -103,13 +106,13 @@ export function AccountReset({
           );
         }}
       >
-        <div className="record-consequence">
+        <div className="flex flex-col gap-2 rounded-lg border border-border bg-muted/40 p-3.5 text-sm text-muted-foreground">
           <p>
             Các phiên đăng nhập hiện có sẽ kết thúc. Người dùng cần đăng nhập bằng mật khẩu tạm và
             đổi mật khẩu để tiếp tục. Đặt lại mật khẩu không mở khóa tài khoản.
           </p>
           {self && (
-            <p>
+            <p className="font-medium text-destructive">
               Đây là tài khoản bạn đang dùng. Sau khi lưu, bạn sẽ cần đăng nhập lại và đổi mật khẩu.
             </p>
           )}
@@ -137,7 +140,7 @@ export function AccountReset({
           help="Bắt buộc. Tối đa 500 ký tự."
           error={errors.reason}
         >
-          <textarea
+          <Textarea
             id="account-reset-reason"
             rows={3}
             maxLength={500}
@@ -152,22 +155,27 @@ export function AccountReset({
         </Field>
         {action.error && <Notice error>{action.error}</Notice>}
         {mode !== 'ready' && (
-          <section className="record-comparison" aria-label="Kiểm tra yêu cầu đặt lại mật khẩu">
-            <p role="status">
+          <section
+            className="flex flex-col gap-3 record-comparison rounded-lg border border-border bg-muted/50 p-4 text-sm"
+            aria-label="Kiểm tra yêu cầu đặt lại mật khẩu"
+          >
+            <p role="status" className="font-medium text-foreground">
               {mode === 'conflict'
                 ? 'Thông tin tài khoản vừa thay đổi. Yêu cầu vừa gửi chưa đặt lại mật khẩu. Kiểm tra tài khoản trước khi thử lại.'
                 : 'Chưa xác nhận được mật khẩu đã đặt lại hay chưa. Kiểm tra tài khoản trước khi thực hiện lại.'}
             </p>
-            <p>
+            <p className="text-xs text-muted-foreground">
               Mật khẩu tạm đã được xóa khỏi form. Thông tin tài khoản không xác nhận được mật khẩu
               vừa nhập.
             </p>
             {latest && (
-              <>
+              <div className="flex flex-col gap-3">
                 <AccountSummary row={latest} />
-                <button
-                  className="button secondary"
+                <Button
+                  variant="outline"
+                  size="sm"
                   type="button"
+                  className="self-start"
                   disabled={action.busy || latest.version < baseline.version}
                   onClick={() => {
                     setBaseline(latest);
@@ -181,17 +189,19 @@ export function AccountReset({
                   }}
                 >
                   Tiếp tục đặt lại mật khẩu
-                </button>
-                <p>
+                </Button>
+                <p className="text-xs text-muted-foreground">
                   Lần đặt lại tiếp theo sẽ thay mật khẩu và kết thúc các phiên đăng nhập hiện có.
                   Nhập lại mật khẩu tạm trước khi xác nhận.
                 </p>
-              </>
+              </div>
             )}
-            <button
-              data-check
-              className="button secondary"
+            <Button
+              data-check=""
+              variant="outline"
+              size="sm"
               type="button"
+              className="self-start"
               disabled={action.busy}
               onClick={() =>
                 void action.run(async () => {
@@ -201,16 +211,16 @@ export function AccountReset({
               }
             >
               {action.busy ? 'Đang kiểm tra…' : 'Kiểm tra thông tin tài khoản'}
-            </button>
+            </Button>
           </section>
         )}
-        <div className="form-actions">
-          <button className="button secondary" type="button" disabled={action.busy} onClick={close}>
+        <div className="flex flex-wrap justify-end gap-2 pt-2">
+          <Button variant="outline" type="button" disabled={action.busy} onClick={close}>
             Quay lại thông tin
-          </button>
-          <button className="button primary" disabled={locked}>
+          </Button>
+          <Button type="submit" disabled={locked}>
             {action.busy ? 'Đang đặt lại…' : 'Đặt lại mật khẩu'}
-          </button>
+          </Button>
         </div>
       </form>
     </Modal>

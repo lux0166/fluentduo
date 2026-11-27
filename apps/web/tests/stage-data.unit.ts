@@ -184,4 +184,47 @@ test('multi-mode previews handle missing-date anchoring, skill-gap expansion, an
   );
   assert.ok(validateAcceleratedAdaptation('14', '5', 'Đẩy nhanh tiến độ').data);
   assert.ok(validateAcceleratedAdaptation('181', '25', ' ').errors.advance_days);
+
+  const ielts = { scale_min: 0, scale_max: 9, step: 0.5, unit_label: 'band' };
+  const ieltsFast = acceleratedPreview(
+    multi,
+    [
+      {
+        id: 'item',
+        sequence_no: 1,
+        skill: 'speaking',
+        objective: 'IELTS Part 3',
+        source_item_id: null,
+        target_score: 8.5,
+        target_date: '2024-03-05',
+      },
+      {
+        id: 'item-2',
+        sequence_no: 2,
+        skill: 'writing',
+        objective: 'IELTS Task 2',
+        source_item_id: null,
+        target_score: 6.5,
+        target_date: '2024-03-10',
+      },
+    ],
+    7,
+    1,
+    ielts,
+  );
+  assert.equal(ieltsFast[0]?.next_score, 9);
+  assert.equal(ieltsFast[1]?.next_score, 7.5);
+  assert.ok(
+    validateSkillGapAdaptation(
+      'item',
+      [
+        { objective: 'A', target_score: '6.5', target_date: '' },
+        { objective: 'B', target_score: '7.25', target_date: '' },
+      ],
+      '0',
+      'Chia nhỏ',
+      ielts,
+    ).errors.step_1_target_score,
+  );
+  assert.ok(validateAcceleratedAdaptation('7', '10', 'Đẩy nhanh', ielts).errors.target_score_boost);
 });

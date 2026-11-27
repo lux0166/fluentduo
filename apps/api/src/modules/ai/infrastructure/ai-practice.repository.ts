@@ -14,11 +14,14 @@ import type {
   PracticeMode,
   PracticeSessionStatus,
   PracticeSubmissionPayload,
+  ReviewCardRating,
+  ReviewCardSort,
   ReviewCardSourceType,
   ReviewCardStatus,
   ReviewCardSummaryView,
 } from '../ai-practice.dto';
 import { scrubSensitiveText } from '../domain/context-sanitizer';
+import type { FsrsState } from '../domain/fsrs-policy';
 import {
   buildObjectiveAttemptErrorsForReviewCards,
   deterministicAttemptErrorSourceId,
@@ -132,6 +135,12 @@ export interface ReviewCardRow {
   repetitions: number;
   lapses: number;
   status: ReviewCardStatus;
+  fsrs_state: FsrsState;
+  fsrs_stability: number;
+  fsrs_difficulty: number;
+  fsrs_elapsed_days: number;
+  fsrs_scheduled_days: number;
+  fsrs_step: number;
   created_at: string;
   updated_at: string;
 }
@@ -143,7 +152,7 @@ const SESSION_COLUMNS = `s.id,s.enrollment_id,s.student_id,s.skill,s.mode,s.rubr
 
 const ATTEMPT_COLUMNS = `a.id,a.session_id,a.attempt_number,a.submission_payload,a.transcript_text,a.ai_feedback_payload,a.rubric_version,a.criteria_evaluated,a.criteria_omitted,a.overall_band_estimate::float8 AS overall_band_estimate,a.grading_mode,a.status,a.provider_name,a.model_name,a.error_code,a.retry_count,${TS('a.created_at', 'created_at')},${TS('a.completed_at', 'completed_at')}`;
 
-const REVIEW_CARD_COLUMNS = `c.id,c.enrollment_id,c.student_id,c.source_type,c.source_id,c.skill,c.category,c.prompt_front,c.answer_back,c.example_sentence,c.leitner_box,${TS('c.due_at', 'due_at')},${TS('c.last_reviewed_at', 'last_reviewed_at')},c.repetitions,c.lapses,c.status,${TS('c.created_at', 'created_at')},${TS('c.updated_at', 'updated_at')}`;
+const REVIEW_CARD_COLUMNS = `c.id,c.enrollment_id,c.student_id,c.source_type,c.source_id,c.skill,c.category,c.prompt_front,c.answer_back,c.example_sentence,c.leitner_box,${TS('c.due_at', 'due_at')},${TS('c.last_reviewed_at', 'last_reviewed_at')},c.repetitions,c.lapses,c.status,c.fsrs_state,c.fsrs_stability::float8 AS fsrs_stability,c.fsrs_difficulty::float8 AS fsrs_difficulty,c.fsrs_elapsed_days,c.fsrs_scheduled_days,c.fsrs_step,${TS('c.created_at', 'created_at')},${TS('c.updated_at', 'updated_at')}`;
 
 @Injectable()
 export class AiPracticeRepository {
@@ -539,10 +548,20 @@ export class AiPracticeRepository {
       skill?: Skill | undefined;
       due_only?: boolean | undefined;
       as_of_iso: string;
+      sort: ReviewCardSort;
     },
     limit: number,
-    before: { id: string; created_at: string } | null,
+    afterCursor: { id: string; created_at: string } | null,
   ): Promise<ReviewCardRow[]> {
+    const cursorClause =
+      filter.sort === 'due_asc'
+        ? 'AND ($7::timestamptz IS NULL OR (c.due_at,c.id)>($7::timestamptz,$8::uuid))'
+        : 'AND ($7::timestamptz IS NULL OR (c.created_at,c.id)<($7::timestamptz,$8::uuid))';
+    const orderClause =
+      filter.sort === 'due_asc'
+        ? 'ORDER BY c.due_at ASC,c.id ASC'
+        : 'ORDER BY c.created_at DESC,c.id DESC';
+
     return (
       await sql.query<ReviewCardRow>(
         `SELECT ${REVIEW_CARD_COLUMNS}
@@ -551,8 +570,8 @@ export class AiPracticeRepository {
            AND ($3::text IS NULL OR c.status=$3)
            AND ($4::text IS NULL OR c.skill=$4)
            AND (NOT $5::boolean OR (c.status='active' AND c.due_at<=$6::timestamptz))
-           AND ($7::timestamptz IS NULL OR (c.created_at,c.id)<($7::timestamptz,$8::uuid))
-         ORDER BY c.created_at DESC,c.id DESC
+           ${cursorClause}
+         ${orderClause}
          LIMIT $9`,
         [
           filter.enrollment_id,
@@ -561,8 +580,8 @@ export class AiPracticeRepository {
           filter.skill ?? null,
           Boolean(filter.due_only),
           filter.as_of_iso,
-          before?.created_at ?? null,
-          before?.id ?? null,
+          afterCursor?.created_at ?? null,
+          afterCursor?.id ?? null,
           limit,
         ],
       )
@@ -586,6 +605,10 @@ export class AiPracticeRepository {
         box_3: number;
         box_4: number;
         box_5: number;
+        new_count: number;
+        learning_count: number;
+        review_count: number;
+        relearning_count: number;
       }>(
         `SELECT
            COUNT(*) FILTER (WHERE status='active' AND due_at<=$3::timestamptz)::int AS due_count,
@@ -596,7 +619,11 @@ export class AiPracticeRepository {
            COUNT(*) FILTER (WHERE status='active' AND leitner_box=2)::int AS box_2,
            COUNT(*) FILTER (WHERE status='active' AND leitner_box=3)::int AS box_3,
            COUNT(*) FILTER (WHERE status='active' AND leitner_box=4)::int AS box_4,
-           COUNT(*) FILTER (WHERE status IN ('active','mastered') AND leitner_box=5)::int AS box_5
+           COUNT(*) FILTER (WHERE status IN ('active','mastered') AND leitner_box=5)::int AS box_5,
+           COUNT(*) FILTER (WHERE status!='archived' AND fsrs_state='new')::int AS new_count,
+           COUNT(*) FILTER (WHERE status!='archived' AND fsrs_state='learning')::int AS learning_count,
+           COUNT(*) FILTER (WHERE status!='archived' AND fsrs_state='review')::int AS review_count,
+           COUNT(*) FILTER (WHERE status!='archived' AND fsrs_state='relearning')::int AS relearning_count
          FROM ai_practice_review_cards
          WHERE enrollment_id=$1 AND student_id=$2`,
         [enrollmentId, studentId, asOfIso],
@@ -614,6 +641,12 @@ export class AiPracticeRepository {
         box_3: row?.box_3 ?? 0,
         box_4: row?.box_4 ?? 0,
         box_5: row?.box_5 ?? 0,
+      },
+      fsrs_counts: {
+        new_count: row?.new_count ?? 0,
+        learning_count: row?.learning_count ?? 0,
+        review_count: row?.review_count ?? 0,
+        relearning_count: row?.relearning_count ?? 0,
       },
     };
   }
@@ -638,17 +671,38 @@ export class AiPracticeRepository {
     sql: SqlClient,
     cardId: string,
     data: {
+      enrollment_id: string;
+      student_id: string;
+      rating: ReviewCardRating;
       leitner_box: number;
       due_at: Date;
       last_reviewed_at: Date;
       repetitions: number;
       lapses: number;
       status: ReviewCardStatus;
+      fsrs_state: FsrsState;
+      fsrs_stability: number;
+      fsrs_difficulty: number;
+      fsrs_elapsed_days: number;
+      fsrs_scheduled_days: number;
+      fsrs_step: number;
+      log: {
+        state_before: FsrsState;
+        state_after: FsrsState;
+        stability_before: number;
+        stability_after: number;
+        difficulty_before: number;
+        difficulty_after: number;
+        elapsed_days: number;
+        scheduled_days: number;
+      };
     },
   ): Promise<ReviewCardRow> {
     await sql.query(
       `UPDATE ai_practice_review_cards
-       SET leitner_box=$2,due_at=$3,last_reviewed_at=$4,repetitions=$5,lapses=$6,status=$7,updated_at=$4
+       SET leitner_box=$2,due_at=$3,last_reviewed_at=$4,repetitions=$5,lapses=$6,status=$7,
+           fsrs_state=$8,fsrs_stability=$9,fsrs_difficulty=$10,fsrs_elapsed_days=$11,
+           fsrs_scheduled_days=$12,fsrs_step=$13,updated_at=$4
        WHERE id=$1`,
       [
         cardId,
@@ -658,8 +712,39 @@ export class AiPracticeRepository {
         data.repetitions,
         data.lapses,
         data.status,
+        data.fsrs_state,
+        data.fsrs_stability,
+        data.fsrs_difficulty,
+        data.fsrs_elapsed_days,
+        data.fsrs_scheduled_days,
+        data.fsrs_step,
       ],
     );
+
+    await sql.query(
+      `INSERT INTO ai_practice_review_logs (
+         id,card_id,enrollment_id,student_id,rating,
+         state_before,state_after,stability_before,stability_after,
+         difficulty_before,difficulty_after,elapsed_days,scheduled_days,reviewed_at
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+      [
+        randomUUID(),
+        cardId,
+        data.enrollment_id,
+        data.student_id,
+        data.rating,
+        data.log.state_before,
+        data.log.state_after,
+        data.log.stability_before,
+        data.log.stability_after,
+        data.log.difficulty_before,
+        data.log.difficulty_after,
+        data.log.elapsed_days,
+        data.log.scheduled_days,
+        data.last_reviewed_at,
+      ],
+    );
+
     const updated = await this.findReviewCardById(sql, cardId);
     if (!updated) throw new Error('Updated ai_practice_review_card missing');
     return updated;

@@ -7,9 +7,13 @@ import { AssessmentResult } from './competency-profile';
 import { copy, errorCode, errorMessage } from './copy';
 import { PlanContent } from './learning';
 import { PlanEditor } from './plan-editor';
+import { resolveRubricMetadata } from './rubric-catalog';
 import { StageProgress } from './stage-progress';
 import { AiPlanSuggestionPanel } from './ai-assistant';
 import { Empty, Field, keepFocusedControlVisible, LoadState, Modal, Notice } from './ui';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
+import { NativeSelect } from '@/components/ui/native-select';
 
 export function TeacherPlans({
   enrollment,
@@ -58,6 +62,14 @@ export function TeacherPlans({
     user.id === enrollment.mentor_id &&
     user.id !== enrollment.student_id &&
     enrollment.status !== 'closed';
+  const activeRubric =
+    result.state === 'ready' && result.data.assessment
+      ? resolveRubricMetadata(
+          result.data.assessment.rubric_version,
+          undefined,
+          result.data.assessment.rubric,
+        )
+      : undefined;
   const selected = params.get('lo-trinh');
   const latest = result.state === 'ready' ? result.data.plans[0] : undefined;
   const current =
@@ -86,38 +98,49 @@ export function TeacherPlans({
     reload();
   }
   return (
-    <section aria-labelledby="plan-section-title">
-      <div className="section-heading">
-        <h2 id="plan-section-title" tabIndex={-1}>
-          Lộ trình
-        </h2>
-      </div>
+    <section className="flex flex-col gap-4" aria-labelledby="plan-section-title">
+      <h2
+        id="plan-section-title"
+        tabIndex={-1}
+        className="text-lg font-semibold tracking-tight text-foreground"
+      >
+        Lộ trình
+      </h2>
       {message && <Notice>{message}</Notice>}
       {action.error && !publishing && <Notice error>{action.error}</Notice>}
       {result.state !== 'ready' ? (
         <LoadState {...(result.state === 'error' && { message: result.message, retry: reload })} />
       ) : editing ? (
-        <>
-          <aside className="panel plan-reference" aria-label="Thông tin để soạn lộ trình">
-            <h3>Mục tiêu học viên</h3>
-            <p className="prose">
-              {profile.target_description || 'Hồ sơ chưa có mục tiêu học tập.'}
-            </p>
-            {result.data.assessment ? (
-              <details>
-                <summary>
-                  {result.data.assessment.status === 'draft'
-                    ? 'Xem bản nháp đánh giá'
-                    : 'Xem kết quả đánh giá đã công bố'}
-                </summary>
-                <AssessmentResult assessment={result.data.assessment} />
-              </details>
-            ) : (
-              <p className="muted">Chưa có kết quả đánh giá cho hồ sơ này.</p>
-            )}
+        <div className="flex flex-col gap-4">
+          <aside aria-label="Thông tin để soạn lộ trình">
+            <Card>
+              <CardContent className="flex flex-col gap-3 p-5">
+                <h3 className="text-sm font-semibold text-foreground">Mục tiêu học viên</h3>
+                <p className="prose text-sm text-foreground">
+                  {profile.target_description || 'Hồ sơ chưa có mục tiêu học tập.'}
+                </p>
+                {result.data.assessment ? (
+                  <details className="rounded-lg border border-border bg-muted/30 p-3 text-sm">
+                    <summary className="flex min-h-11 cursor-pointer items-center font-medium text-foreground">
+                      {result.data.assessment.status === 'draft'
+                        ? 'Xem bản nháp đánh giá'
+                        : 'Xem kết quả đánh giá đã công bố'}
+                    </summary>
+                    <div className="mt-3 border-t border-border pt-3">
+                      <AssessmentResult assessment={result.data.assessment} embedded />
+                    </div>
+                  </details>
+                ) : (
+                  <p className="text-xs text-muted-foreground">
+                    Chưa có kết quả đánh giá cho hồ sơ này.
+                  </p>
+                )}
+              </CardContent>
+            </Card>
           </aside>
           <PlanEditor
             enrollmentId={enrollment.id}
+            rubric={activeRubric}
             {...editing}
             close={finish}
             saved={(row, confirmation) => {
@@ -126,75 +149,82 @@ export function TeacherPlans({
               finish();
             }}
           />
-        </>
+        </div>
       ) : (
-        <>
-          <div className="plan-toolbar">
+        <div className="flex flex-col gap-4">
+          <div className="flex flex-wrap items-end justify-between gap-3">
             {result.data.plans.length > 0 && (
-              <Field id="plan-revision" label="Phiên bản lộ trình">
-                <select
-                  id="plan-revision"
-                  value={current?.id ?? ''}
-                  onChange={(event) => choose(event.target.value)}
-                >
-                  {!current && (
-                    <option value="" disabled>
-                      Chọn phiên bản
-                    </option>
-                  )}
-                  {result.data.plans.map((row) => (
-                    <option key={row.id} value={row.id}>
-                      Phiên bản {row.revision} ·{' '}
-                      {row.status === 'draft'
-                        ? 'Bản nháp'
-                        : row.status === 'published'
-                          ? 'Đang áp dụng'
-                          : 'Phiên bản trước'}
-                    </option>
-                  ))}
-                </select>
-              </Field>
-            )}
-            {writable &&
-              (!latest ? (
-                <button className="button primary" onClick={() => start(null, false)}>
-                  Tạo lộ trình
-                </button>
-              ) : current?.status === 'draft' ? (
-                <>
-                  <button className="button secondary" onClick={() => start(current, true)}>
-                    Sửa bản nháp
-                  </button>
-                  <button
-                    className="button primary"
-                    onClick={() => {
-                      action.clearError();
-                      setPublishing(current);
-                    }}
+              <div className="w-full max-w-sm">
+                <Field id="plan-revision" label="Phiên bản lộ trình">
+                  <NativeSelect
+                    id="plan-revision"
+                    value={current?.id ?? ''}
+                    onChange={(event) => choose(event.target.value)}
                   >
-                    Công bố lộ trình
-                  </button>
-                </>
-              ) : latest.status === 'draft' ? (
-                <button className="button secondary" onClick={() => choose(latest.id)}>
-                  Mở bản nháp mới nhất
-                </button>
-              ) : (
-                <button
-                  className="button secondary"
-                  onClick={() => start(current ?? latest, false)}
-                >
-                  Tạo phiên bản mới
-                </button>
-              ))}
+                    {!current && (
+                      <option value="" disabled>
+                        Chọn phiên bản
+                      </option>
+                    )}
+                    {result.data.plans.map((row) => (
+                      <option key={row.id} value={row.id}>
+                        Phiên bản {row.revision} ·{' '}
+                        {row.status === 'draft'
+                          ? 'Bản nháp'
+                          : row.status === 'published'
+                            ? 'Đang áp dụng'
+                            : 'Phiên bản trước'}
+                      </option>
+                    ))}
+                  </NativeSelect>
+                </Field>
+              </div>
+            )}
+            {writable && (
+              <div className="flex flex-wrap gap-2">
+                {!latest ? (
+                  <Button type="button" onClick={() => start(null, false)}>
+                    Tạo lộ trình
+                  </Button>
+                ) : current?.status === 'draft' ? (
+                  <>
+                    <Button type="button" variant="outline" onClick={() => start(current, true)}>
+                      Sửa bản nháp
+                    </Button>
+                    <Button
+                      type="button"
+                      onClick={() => {
+                        action.clearError();
+                        setPublishing(current);
+                      }}
+                    >
+                      Công bố lộ trình
+                    </Button>
+                  </>
+                ) : latest.status === 'draft' ? (
+                  <Button type="button" variant="outline" onClick={() => choose(latest.id)}>
+                    Mở bản nháp mới nhất
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => start(current ?? latest, false)}
+                  >
+                    Tạo phiên bản mới
+                  </Button>
+                )}
+              </div>
+            )}
           </div>
           {current ? (
             current.status === 'draft' ? (
-              <PlanContent plan={current} />
+              <PlanContent plan={current} rubric={activeRubric} />
             ) : (
               <StageProgress
                 key={current.id}
                 plan={current}
+                rubric={activeRubric}
                 editable={writable}
                 onPlanChanged={() => {
                   returnFocus.current = true;
@@ -216,42 +246,45 @@ export function TeacherPlans({
                 : 'Chưa có lộ trình cho hồ sơ này.'}
             </Empty>
           )}
-        </>
+        </div>
       )}
       {!editing && writable && (
-        <div className="section-gap">
-          <AiPlanSuggestionPanel
-            enrollmentId={enrollment.id}
-            planId={current?.status === 'published' ? current.id : undefined}
-            onDraftCreated={(row, msg) => {
-              choose(row.id);
-              setMessage(msg ?? 'Đã tạo bản nháp lộ trình từ gợi ý AI.');
-              returnFocus.current = true;
-              reload();
-            }}
-          />
-        </div>
+        <AiPlanSuggestionPanel
+          enrollmentId={enrollment.id}
+          planId={current?.status === 'published' ? current.id : undefined}
+          onDraftCreated={(row, msg) => {
+            choose(row.id);
+            setMessage(msg ?? 'Đã tạo bản nháp lộ trình từ gợi ý AI.');
+            returnFocus.current = true;
+            reload();
+          }}
+        />
       )}
       {publishing && (
         <Modal title="Công bố lộ trình" close={() => setPublishing(undefined)} busy={action.busy}>
-          <p>
+          <p className="text-sm text-muted-foreground">
             Học viên sẽ thấy mục tiêu và nội dung của phiên bản này. Bản đang áp dụng sẽ được chuyển
             vào lịch sử.
           </p>
-          <p className="muted">
+          <p className="mt-2 rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs font-medium text-foreground">
             {publishing.goal} · Phiên bản {publishing.revision}
           </p>
-          {action.error && <Notice error>{action.error}</Notice>}
-          <div className="form-actions">
-            <button
-              className="button secondary"
+          {action.error && (
+            <div className="mt-3">
+              <Notice error>{action.error}</Notice>
+            </div>
+          )}
+          <div className="mt-5 flex flex-wrap justify-end gap-2">
+            <Button
+              type="button"
+              variant="outline"
               disabled={action.busy}
               onClick={() => setPublishing(undefined)}
             >
               Giữ bản nháp
-            </button>
-            <button
-              className="button primary"
+            </Button>
+            <Button
+              type="button"
               disabled={action.busy}
               onClick={() =>
                 void action.run(
@@ -277,7 +310,7 @@ export function TeacherPlans({
               }
             >
               {action.busy ? 'Đang công bố…' : 'Công bố lộ trình'}
-            </button>
+            </Button>
           </div>
         </Modal>
       )}

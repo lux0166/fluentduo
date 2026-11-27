@@ -1,6 +1,8 @@
+import { lazy, Suspense } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { readStudentProfile, useLoad } from './api';
-import type { Enrollment } from './api';
+import { IconCircleCheck, IconClock, IconUser } from '@tabler/icons-react';
+import { collectPages, readStudentProfile, request, useLoad } from './api';
+import type { Enrollment, Output, Plan } from './api';
 import { assessmentSkills, latestAssessment, loadAssessments, skillNames } from './assessment-data';
 import type { Assessment } from './assessment-data';
 import { calendarDate, fullDay, timeLabel } from './dates';
@@ -11,20 +13,43 @@ import {
   resolveRubricMetadata,
   taskDisplayLabel,
 } from './rubric-catalog';
+import { cn } from './lib/utils';
+import { Badge } from './components/ui/badge';
+import { Button } from './components/ui/button';
+import { Card, CardAction, CardContent, CardHeader, CardTitle } from './components/ui/card';
+import { NativeSelect } from './components/ui/native-select';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from './components/ui/table';
 import { Empty, Field, Heading, LoadState, Notice } from './ui';
-import './assessments.css';
-import './rubrics.css';
 import { LearningLinks } from './learning-links';
 import { ReassessmentCheckpoints } from './reassessment';
 
 const scoreFormat = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 });
 
+const LearnerCompetencyView = lazy(() =>
+  import('./learner-competency').then((m) => ({ default: m.LearnerCompetencyView })),
+);
+const LearnerKnowledgeGraph = lazy(() =>
+  import('./components/knowledge-graph/learner-knowledge-graph').then((m) => ({
+    default: m.LearnerKnowledgeGraph,
+  })),
+);
+type KnowledgeGraphData = Output<'/api/v1/enrollments/{id}/knowledge-graph'>;
+
 export function AssessmentResult({
   assessment,
   replaced = false,
+  embedded = false,
 }: {
   assessment: Assessment;
   replaced?: boolean;
+  embedded?: boolean;
 }) {
   const rubric = resolveRubricMetadata(assessment.rubric_version, undefined, assessment.rubric);
   const criterionScores = assessment.criterion_scores ?? [];
@@ -40,123 +65,205 @@ export function AssessmentResult({
     assessment.cefr_level !== undefined && assessment.cefr_level !== null
       ? assessment.cefr_level
       : (computedOverall?.cefr_level ?? null);
-  return (
-    <section className="panel assessment-result" aria-label="Kết quả đánh giá">
-      <div className="panel-heading">
-        <div>
-          <p className="eyebrow">
-            {assessment.supersedes_id ? 'Bản điều chỉnh' : 'Đánh giá năng lực'}
-          </p>
-          <h2>Ngày đánh giá {fullDay(assessment.assessed_at)}</h2>
-        </div>
-        <span className={'pill ' + (assessment.status === 'draft' ? 'pending' : 'positive')}>
-          {assessment.status === 'draft'
-            ? 'Bản nháp'
-            : replaced
-              ? 'Đã được điều chỉnh'
-              : 'Đã công bố'}
-        </span>
-      </div>
-      <p className="muted assessment-scale">{formatScaleSubtitle(rubric)}</p>
+
+  const statusActions = (
+    <>
+      {assessment.supersedes_id && <Badge variant="outline">Bản điều chỉnh</Badge>}
+      <Badge
+        variant={assessment.status === 'draft' ? 'warning' : 'success'}
+        className={cn('pill', assessment.status === 'draft' ? 'pending' : 'positive')}
+        icon={
+          assessment.status === 'draft' ? (
+            <IconClock size={13} stroke={2} aria-hidden="true" />
+          ) : (
+            <IconCircleCheck size={13} stroke={2} aria-hidden="true" />
+          )
+        }
+      >
+        {assessment.status === 'draft'
+          ? 'Bản nháp'
+          : replaced
+            ? 'Đã được điều chỉnh'
+            : 'Đã công bố'}
+      </Badge>
+    </>
+  );
+
+  const body = (
+    <>
       {rubric.review_status === 'pending_specialist_review' && (
         <Notice>
           Bộ tiêu chí này đang chờ chuyên gia thẩm định nội dung trước khi áp dụng chính thức.
         </Notice>
       )}
-      {assessment.published_at && (
-        <p className="muted assessment-date">
-          Công bố {fullDay(assessment.published_at)} lúc {timeLabel(assessment.published_at)}
-        </p>
-      )}
+
       {overallScore !== null && cefrLevel && (
         <div
-          className="assessment-overall-summary"
+          className="assessment-overall-summary flex flex-wrap items-center gap-3 rounded-xl border border-border bg-muted/50 px-4 py-3"
           data-testid="assessment-overall-summary"
-          style={{
-            display: 'flex',
-            flexWrap: 'wrap',
-            alignItems: 'center',
-            gap: '0.75rem',
-            margin: '0.75rem 0',
-          }}
         >
-          <strong>
+          <strong className="text-base font-semibold text-foreground tabular-nums">
             {rubric.unit_label === 'band'
               ? `Overall Band ${scoreFormat.format(overallScore)}/${scoreFormat.format(rubric.scale_max)}`
               : `Tổng trung bình 4 kỹ năng: ${scoreFormat.format(overallScore)}/${scoreFormat.format(rubric.scale_max)}`}
           </strong>
-          <span className="pill positive">CEFR {cefrLevel}</span>
+          <Badge variant="success" className="pill positive">
+            CEFR {cefrLevel}
+          </Badge>
         </div>
       )}
-      <dl className="assessment-scores">
+
+      <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {assessmentSkills.map((skill) => {
           const value = assessment.scores.find((score) => score.skill === skill);
           return (
-            <div className="assessment-skill" key={skill}>
-              <dt>{skillNames[skill]}</dt>
-              <dd className="assessment-point">
+            <div
+              className="flex flex-col gap-1 rounded-xl border border-border bg-muted/30 p-4"
+              key={skill}
+            >
+              <dt className="text-xs font-semibold text-muted-foreground">{skillNames[skill]}</dt>
+              <dd className="assessment-point text-2xl font-bold tracking-tight text-foreground tabular-nums">
                 {value ? (
                   rubric.unit_label === 'band' ? (
                     <>
                       Band {scoreFormat.format(value.score)}
-                      <span>/{scoreFormat.format(rubric.scale_max)}</span>
+                      <span className="text-sm font-medium text-muted-foreground">
+                        /{scoreFormat.format(rubric.scale_max)}
+                      </span>
                     </>
                   ) : (
                     <>
                       {scoreFormat.format(value.score)}
-                      <span>/{scoreFormat.format(rubric.scale_max)}</span>
+                      <span className="text-sm font-medium text-muted-foreground">
+                        /{scoreFormat.format(rubric.scale_max)}
+                      </span>
                     </>
                   )
                 ) : (
-                  <span>Chưa đánh giá</span>
+                  <span className="text-sm font-medium text-muted-foreground">Chưa đánh giá</span>
                 )}
               </dd>
               {value?.rationale && (
-                <dd className="prose assessment-rationale">{value.rationale}</dd>
+                <dd className="mt-1 whitespace-pre-wrap text-xs leading-relaxed text-muted-foreground">
+                  {value.rationale}
+                </dd>
               )}
             </div>
           );
         })}
       </dl>
+
       {criterionSkills.length > 0 && (
-        <section className="rubric-breakdown" aria-label="Chi tiết tiêu chí chấm điểm">
-          <h3>Chi tiết theo tiêu chí</h3>
+        <section className="flex flex-col gap-3" aria-label="Chi tiết tiêu chí chấm điểm">
+          <h3 className="text-sm font-semibold text-foreground">Chi tiết theo tiêu chí</h3>
           {criterionSkills.map((skill) => {
             const items = criterionScores.filter((item) => item.skill === skill);
             const taskCode = items[0]?.task_code;
             return (
-              <div className="rubric-breakdown-skill" key={skill}>
-                <div className="rubric-breakdown-head">
-                  <strong>{skillNames[skill]}</strong>
-                  {taskCode && <span className="muted">{taskDisplayLabel(taskCode)}</span>}
+              <div className="overflow-hidden rounded-xl border border-border" key={skill}>
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/50 px-4 py-2.5">
+                  <strong className="text-sm font-semibold text-foreground">
+                    {skillNames[skill]}
+                  </strong>
+                  {taskCode && (
+                    <span className="text-xs text-muted-foreground">
+                      {taskDisplayLabel(taskCode)}
+                    </span>
+                  )}
                 </div>
-                <ul className="rubric-breakdown-list">
-                  {items.map((item) => (
-                    <li className="rubric-breakdown-item" key={item.criterion_id}>
-                      <div>
-                        <strong>{item.title}</strong>
-                        {item.rationale && <p className="prose">{item.rationale}</p>}
-                      </div>
-                      <span className="pill">{formatCriterionScore(item.score, rubric)}</span>
-                    </li>
-                  ))}
-                </ul>
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Tiêu chí</TableHead>
+                      <TableHead className="text-right">Điểm</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {items.map((item) => (
+                      <TableRow key={item.criterion_id}>
+                        <TableCell>
+                          <div className="font-medium text-foreground">{item.title}</div>
+                          {item.rationale && (
+                            <p className="mt-0.5 whitespace-pre-wrap text-xs text-muted-foreground">
+                              {item.rationale}
+                            </p>
+                          )}
+                        </TableCell>
+                        <TableCell className="text-right tabular-nums">
+                          <Badge variant="secondary" className="pill">
+                            {formatCriterionScore(item.score, rubric)}
+                          </Badge>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
               </div>
             );
           })}
         </section>
       )}
-      <div className="assessment-comment">
-        <h3>Nhận xét chung</h3>
-        <p className="prose">{assessment.comment || 'Chưa có nhận xét chung.'}</p>
+
+      <div className="border-t border-border pt-4">
+        <h3 className="text-sm font-semibold text-foreground">Nhận xét chung</h3>
+        <p className="mt-1 whitespace-pre-wrap text-sm leading-relaxed text-foreground">
+          {assessment.comment || 'Chưa có nhận xét chung.'}
+        </p>
       </div>
+
       {assessment.correction_reason && (
-        <div className="assessment-comment">
-          <h3>Lý do điều chỉnh</h3>
-          <p className="prose">{assessment.correction_reason}</p>
+        <div className="border-t border-border pt-4">
+          <h3 className="text-sm font-semibold text-foreground">Lý do điều chỉnh</h3>
+          <p className="mt-1 whitespace-pre-wrap text-sm leading-relaxed text-foreground">
+            {assessment.correction_reason}
+          </p>
         </div>
       )}
-    </section>
+    </>
+  );
+
+  if (embedded) {
+    return (
+      <div className="flex flex-col gap-4 assessment-result" aria-label="Kết quả đánh giá">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div className="min-w-0">
+            <h3 className="text-base font-semibold tracking-tight text-foreground">
+              Ngày đánh giá {fullDay(assessment.assessed_at)}
+            </h3>
+            <p className="mt-1 text-xs text-muted-foreground">
+              {formatScaleSubtitle(rubric)}
+              {assessment.published_at &&
+                ' · Công bố ' +
+                  fullDay(assessment.published_at) +
+                  ' lúc ' +
+                  timeLabel(assessment.published_at)}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">{statusActions}</div>
+        </div>
+        <div className="flex flex-col gap-5">{body}</div>
+      </div>
+    );
+  }
+
+  return (
+    <Card className="assessment-result" aria-label="Kết quả đánh giá">
+      <CardHeader className="items-start">
+        <div className="min-w-0">
+          <CardTitle className="text-lg">Ngày đánh giá {fullDay(assessment.assessed_at)}</CardTitle>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {formatScaleSubtitle(rubric)}
+            {assessment.published_at &&
+              ' · Công bố ' +
+                fullDay(assessment.published_at) +
+                ' lúc ' +
+                timeLabel(assessment.published_at)}
+          </p>
+        </div>
+        <CardAction>{statusActions}</CardAction>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-5">{body}</CardContent>
+    </Card>
   );
 }
 
@@ -171,7 +278,7 @@ export function AssessmentPicker({
 }) {
   return (
     <Field id="assessment-choice" label="Lần đánh giá">
-      <select
+      <NativeSelect
         id="assessment-choice"
         value={selected}
         onChange={(event) => choose(event.target.value)}
@@ -195,19 +302,34 @@ export function AssessmentPicker({
             </option>
           );
         })}
-      </select>
+      </NativeSelect>
     </Field>
   );
 }
 
 export function CompetencyProfile({ enrollment }: { enrollment: Enrollment }) {
   const [params, setParams] = useSearchParams();
+  const graphState = useLoad(`${enrollment.id}:knowledge-graph`, (signal) =>
+    request<KnowledgeGraphData>(`/enrollments/${enrollment.id}/knowledge-graph`, { signal }),
+  );
   const { result, reload } = useLoad(enrollment.id, async (signal) => {
-    const [rows, profile] = await Promise.all([
+    const [rows, profile, plans] = await Promise.all([
       loadAssessments(enrollment.id, signal),
       readStudentProfile(enrollment.student_id, signal),
+      collectPages<Plan>(
+        '/enrollments/' + enrollment.id + '/learning-plans',
+        { status: 'published' },
+        signal,
+      ).catch(() => []),
     ]);
-    return { rows: rows.filter((row) => row.status === 'published'), profile };
+    const publishedRows = rows.filter((row) => row.status === 'published');
+    const latestPublished = latestAssessment(publishedRows);
+    return {
+      rows: publishedRows,
+      profile,
+      activePlan: plans[0],
+      planRubricVersion: latestPublished?.rubric_version ?? 'internal-v1',
+    };
   });
   const selected = params.get('danh-gia');
   const current =
@@ -216,15 +338,25 @@ export function CompetencyProfile({ enrollment }: { enrollment: Enrollment }) {
         ? result.data.rows.find((row) => row.id === selected)
         : latestAssessment(result.data.rows)
       : undefined;
+
+  function chooseAssessment(id: string) {
+    const next = new URLSearchParams(params);
+    next.set('ho-so', enrollment.id);
+    next.set('danh-gia', id);
+    setParams(next);
+  }
+
   return (
     <>
       <Heading
         title="Hồ sơ năng lực"
-        description="Xem điểm và nhận xét giáo viên đã công bố."
         aside={
-          <Link className="button secondary" to="/student/ho-so">
-            Thông tin và mục tiêu học
-          </Link>
+          <Button variant="outline" asChild>
+            <Link to="/student/ho-so">
+              <IconUser data-icon="inline-start" stroke={1.75} aria-hidden="true" />
+              Thông tin và mục tiêu học
+            </Link>
+          </Button>
         }
       />
       <LearningLinks role="student" enrollment={enrollment} />
@@ -235,39 +367,57 @@ export function CompetencyProfile({ enrollment }: { enrollment: Enrollment }) {
           <p>Bạn chưa có kết quả đánh giá được công bố.</p>
           <p>Kết quả sẽ xuất hiện tại đây sau khi giáo viên công bố.</p>
         </Empty>
+      ) : current ? (
+        <Suspense fallback={<LoadState />}>
+          <LearnerCompetencyView
+            enrollment={enrollment}
+            studentName={result.data.profile.display_name}
+            assessments={result.data.rows}
+            current={current}
+            activePlan={result.data.activePlan}
+            planRubricVersion={result.data.planRubricVersion}
+            onSelectAssessment={chooseAssessment}
+          />
+        </Suspense>
       ) : (
-        <>
-          <section className="panel assessment-context">
-            <div>
-              <p className="eyebrow">{result.data.profile.display_name}</p>
-              <h2>{enrollment.course_title_snapshot}</h2>
-            </div>
-            <AssessmentPicker
-              rows={result.data.rows}
-              selected={current?.id ?? ''}
-              choose={(id) => {
-                const next = new URLSearchParams(params);
-                next.set('ho-so', enrollment.id);
-                next.set('danh-gia', id);
-                setParams(next);
-              }}
-            />
-          </section>
-          {current ? (
-            <AssessmentResult
-              assessment={current}
-              replaced={result.data.rows.some((row) => row.supersedes_id === current.id)}
-            />
-          ) : (
-            <Empty>
-              Đánh giá này không có trong các kết quả bạn được xem. Chọn một lần đánh giá ở phía
-              trên.
-            </Empty>
-          )}
-        </>
+        <div className="flex flex-col gap-4">
+          <Card>
+            <CardContent className="grid gap-4 pt-5 sm:grid-cols-[minmax(0,1fr)_minmax(240px,360px)] sm:items-end">
+              <div className="min-w-0">
+                <h2 className="text-base font-semibold text-foreground">
+                  {enrollment.course_title_snapshot}
+                </h2>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  {result.data.profile.display_name}
+                </p>
+              </div>
+              <AssessmentPicker rows={result.data.rows} selected="" choose={chooseAssessment} />
+            </CardContent>
+          </Card>
+          <Empty>
+            Đánh giá này không có trong các kết quả bạn được xem. Chọn một lần đánh giá ở phía trên.
+          </Empty>
+        </div>
       )}
+      {graphState.result.state === 'ready' &&
+        typeof graphState.result.data === 'object' &&
+        graphState.result.data !== null &&
+        'summary' in graphState.result.data &&
+        Array.isArray(graphState.result.data.nodes) && (
+          <div className="mt-5">
+            <Suspense fallback={<LoadState />}>
+              <LearnerKnowledgeGraph
+                data={graphState.result.data}
+                enrollmentId={enrollment.id}
+                role="student"
+              />
+            </Suspense>
+          </div>
+        )}
       {result.state === 'ready' && (
-        <ReassessmentCheckpoints enrollmentId={enrollment.id} role="student" />
+        <div className="mt-5">
+          <ReassessmentCheckpoints enrollmentId={enrollment.id} role="student" />
+        </div>
       )}
     </>
   );

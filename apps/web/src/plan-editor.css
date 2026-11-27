@@ -1,83 +1,85 @@
-.plan-reference {
-  margin-bottom: var(--fd-space-6);
-}
-.plan-reference > p {
-  margin-top: var(--fd-space-2);
-}
-.plan-reference details {
-  margin-top: var(--fd-space-4);
-}
-.plan-reference summary,
-.plan-conflict summary {
-  display: flex;
-  align-items: center;
-  min-height: var(--fd-target-min);
-  font-weight: 600;
-}
-.plan-toolbar {
-  display: flex;
-  align-items: end;
-  flex-wrap: wrap;
-  gap: var(--fd-space-3);
-  margin-block: var(--fd-space-6);
-}
-.plan-toolbar .field {
-  flex: 1;
-  min-width: min(100%, 260px);
-}
-.plan-toolbar .button {
-  flex: none;
-}
-.plan-editor {
-  box-shadow: var(--fd-shadow-panel);
-}
-.plan-editor > p {
-  margin-block: var(--fd-space-3) var(--fd-space-6);
-}
-.plan-entry {
-  min-width: 0;
-  margin: 0;
-  padding: var(--fd-space-6);
-  display: grid;
-  gap: var(--fd-space-4);
-  border: 1px solid var(--fd-color-line);
-  border-radius: var(--fd-radius-control);
-}
-.plan-entry legend {
-  font-weight: 600;
-  padding-inline: var(--fd-space-2);
-}
-.plan-entry-actions {
-  display: flex;
-  gap: var(--fd-space-2);
-  justify-content: end;
-}
-.plan-target-fields {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--fd-space-4);
-}
-.plan-entry input[type='date'] {
-  min-width: 0;
-}
-.plan-add-item {
-  justify-self: start;
-}
-.plan-conflict {
-  display: grid;
-  gap: var(--fd-space-4);
-}
-@media (max-width: 600px) {
-  .plan-target-fields {
-    grid-template-columns: minmax(0, 1fr);
+@layer components {
+  .plan-reference {
+    margin-bottom: var(--fd-space-6);
+  }
+  .plan-reference > p {
+    margin-top: var(--fd-space-2);
+  }
+  .plan-reference details {
+    margin-top: var(--fd-space-4);
+  }
+  .plan-reference summary,
+  .plan-conflict summary {
+    display: flex;
+    align-items: center;
+    min-height: var(--fd-target-min);
+    font-weight: 600;
+  }
+  .plan-toolbar {
+    display: flex;
+    align-items: end;
+    flex-wrap: wrap;
+    gap: var(--fd-space-3);
+    margin-block: var(--fd-space-6);
+  }
+  .plan-toolbar .field {
+    flex: 1;
+    min-width: min(100%, 260px);
+  }
+  .plan-toolbar [data-slot='button'] {
+    flex: none;
+  }
+  .plan-editor {
+    box-shadow: var(--fd-shadow-panel);
+  }
+  .plan-editor > p {
+    margin-block: var(--fd-space-3) var(--fd-space-6);
   }
   .plan-entry {
-    padding: var(--fd-space-4);
+    min-width: 0;
+    margin: 0;
+    padding: var(--fd-space-6);
+    display: grid;
+    gap: var(--fd-space-4);
+    border: 1px solid var(--fd-color-line);
+    border-radius: var(--fd-radius-control);
   }
-  .plan-toolbar > .button {
-    width: 100%;
+  .plan-entry legend {
+    font-weight: 600;
+    padding-inline: var(--fd-space-2);
   }
-  .plan-editor .form-actions > .button {
-    width: 100%;
+  .plan-entry-actions {
+    display: flex;
+    gap: var(--fd-space-2);
+    justify-content: end;
+  }
+  .plan-target-fields {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--fd-space-4);
+  }
+  .plan-entry input[type='date'] {
+    min-width: 0;
+  }
+  .plan-add-item {
+    justify-self: start;
+  }
+  .plan-conflict {
+    display: grid;
+    gap: var(--fd-space-4);
+  }
+  @media (max-width: 600px) {
+    .plan-target-fields {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .plan-entry {
+      padding: var(--fd-space-4);
+    }
+    .plan-toolbar > [data-slot='button'] {
+      width: 100%;
+    }
+    .plan-editor .form-actions > [data-slot='button'] {
+      width: 100%;
+    }
   }
 }

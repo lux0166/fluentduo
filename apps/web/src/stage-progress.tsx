@@ -6,11 +6,14 @@ import { PlanContent } from './learning';
 import { GoalEvidence } from './goal-evidence';
 import { PlanAdaptation } from './plan-adaptation';
 import { attainmentRequirementLabel } from './rubric-catalog';
-import type { StageItemWithRequirement } from './rubric-catalog';
+import type { RubricMetadata, StageItemWithRequirement } from './rubric-catalog';
 import { focusField, serverFields, uncertainWrite } from './setup-forms';
 import { stageNames } from './stage-data';
 import type { AdaptationMode, StageItem, StageReport } from './stage-data';
 import { Field, keepFocusedControlVisible, LoadState, Modal, Notice } from './ui';
+import { Button } from '@/components/ui/button';
+import { NativeSelect } from '@/components/ui/native-select';
+import { Textarea } from '@/components/ui/textarea';
 import './stage-progress.css';
 
 export function loadStageReport(planId: string, signal?: AbortSignal) {
@@ -20,6 +23,7 @@ export function loadStageReport(planId: string, signal?: AbortSignal) {
 }
 export function StageProgress({
   plan,
+  rubric,
   editable = false,
   onPlanChanged,
   allowAdapt = false,
@@ -27,6 +31,7 @@ export function StageProgress({
   practiceHref,
 }: {
   plan: Plan;
+  rubric?: RubricMetadata | undefined;
   editable?: boolean;
   onPlanChanged?: (() => void) | undefined;
   allowAdapt?: boolean;
@@ -57,6 +62,7 @@ export function StageProgress({
       {message && <Notice>{message}</Notice>}
       <PlanContent
         plan={plan}
+        rubric={rubric}
         viewEvidence={setEvidenceItem}
         progress={result.state === 'ready' ? result.data : undefined}
         practiceHref={practiceHref}
@@ -76,22 +82,24 @@ export function StageProgress({
           />
         </div>
       ) : (
-        <div className="stage-actions">
-          <button
+        <div className="stage-actions flex flex-wrap gap-2">
+          <Button
+            type="button"
+            variant="outline"
             id={'stage-reload-' + plan.id}
-            className="button secondary"
             onClick={() => {
               returnFocus.current = 'stage-reload-' + plan.id;
               reload();
             }}
           >
             Tải lại tiến độ
-          </button>
+          </Button>
           {allowAdapt && onDraftCreated && (
             <>
-              <button
+              <Button
+                type="button"
+                variant="outline"
                 id={'plan-adapt-' + plan.id}
-                className="button secondary"
                 disabled={
                   result.data.summary.total > 0 &&
                   result.data.summary.completed === result.data.summary.total
@@ -105,10 +113,11 @@ export function StageProgress({
                 }}
               >
                 Gia hạn phần chưa hoàn thành
-              </button>
-              <button
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
                 id={'plan-adapt-multi-' + plan.id}
-                className="button secondary"
                 disabled={
                   result.data.summary.total > 0 &&
                   result.data.summary.completed === result.data.summary.total
@@ -122,7 +131,7 @@ export function StageProgress({
                 }}
               >
                 Điều chỉnh đa chế độ
-              </button>
+              </Button>
             </>
           )}
           {allowAdapt &&
@@ -167,6 +176,7 @@ export function StageProgress({
       {adaptState && result.state === 'ready' && onDraftCreated && (
         <PlanAdaptation
           plan={plan}
+          rubric={rubric}
           initial={result.data}
           initialMode={adaptState.mode}
           close={() => {
@@ -253,7 +263,9 @@ function StageForm({
         </Notice>
       )}
       <details className="stage-evidence" open>
-        <summary>Bằng chứng học tập</summary>
+        <summary className="inline-flex min-h-11 cursor-pointer items-center rounded-md font-medium text-foreground focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">
+          Bằng chứng học tập
+        </summary>
         <GoalEvidence itemId={initial.item_id} />
       </details>
       <p className="muted">Học viên xem được trạng thái và lý do ngay sau khi lưu.</p>
@@ -311,7 +323,7 @@ function StageForm({
         }}
       >
         <Field id="stage-status" label="Trạng thái" error={errors.status}>
-          <select
+          <NativeSelect
             id="stage-status"
             value={status}
             disabled={action.busy || Boolean(pending)}
@@ -324,10 +336,10 @@ function StageForm({
                 {title}
               </option>
             ))}
-          </select>
+          </NativeSelect>
         </Field>
         <Field id="stage-reason" label="Lý do cập nhật" error={errors.reason}>
-          <textarea
+          <Textarea
             id="stage-reason"
             rows={4}
             maxLength={2000}
@@ -353,12 +365,12 @@ function StageForm({
               trước khi lưu.
             </p>
             {latest ? (
-              <>
-                <p>Trạng thái mới: {stageNames[latest.status]}</p>
-                <p className="prose">{latest.reason}</p>
-                <button
+              <div className="flex flex-wrap gap-2">
+                <p className="w-full">Trạng thái mới: {stageNames[latest.status]}</p>
+                <p className="prose w-full">{latest.reason}</p>
+                <Button
                   type="button"
-                  className="button secondary"
+                  variant="outline"
                   onClick={() => {
                     setVersion(latest.version);
                     setConflict(false);
@@ -369,10 +381,10 @@ function StageForm({
                   }}
                 >
                   Giữ nội dung đang nhập
-                </button>
-                <button
+                </Button>
+                <Button
                   type="button"
-                  className="button secondary"
+                  variant="outline"
                   onClick={() => {
                     setVersion(latest.version);
                     setStatus(latest.status);
@@ -384,12 +396,12 @@ function StageForm({
                   }}
                 >
                   Nạp trạng thái mới
-                </button>
-              </>
+                </Button>
+              </div>
             ) : (
-              <button
+              <Button
                 type="button"
-                className="button secondary"
+                variant="outline"
                 disabled={action.busy}
                 onClick={() =>
                   void action.run(async () => {
@@ -398,7 +410,7 @@ function StageForm({
                 }
               >
                 Tải trạng thái mới
-              </button>
+              </Button>
             )}
           </div>
         )}
@@ -410,42 +422,39 @@ function StageForm({
                 : 'Chưa xác nhận được kết quả lưu. Nội dung đang nhập vẫn được giữ. Hãy kiểm tra lại kết quả.'}
             </p>
             {match ? (
-              <button
+              <Button
                 type="button"
-                className="button secondary"
+                variant="outline"
                 onClick={() =>
                   saved('Đã tìm thấy trạng thái và lý do trùng nội dung trên hệ thống.')
                 }
               >
                 Xem trạng thái đã lưu
-              </button>
+              </Button>
             ) : (
-              <button
+              <Button
                 type="button"
-                className="button secondary"
+                variant="outline"
                 disabled={action.busy}
                 onClick={() => void action.run(() => reconcile(pending))}
               >
                 Kiểm tra kết quả
-              </button>
+              </Button>
             )}
           </div>
         )}
-        <div className="form-actions">
-          <button
+        <div className="form-actions flex flex-wrap gap-2">
+          <Button
             type="button"
-            className="button secondary"
+            variant="outline"
             disabled={action.busy}
             onClick={() => close(obsolete)}
           >
             Hủy
-          </button>
-          <button
-            className="button primary"
-            disabled={action.busy || Boolean(pending) || conflict || obsolete}
-          >
+          </Button>
+          <Button type="submit" disabled={action.busy || Boolean(pending) || conflict || obsolete}>
             {action.busy ? 'Đang lưu…' : 'Lưu trạng thái'}
-          </button>
+          </Button>
         </div>
       </form>
     </Modal>

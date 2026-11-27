@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import type { Actor } from '../../../shared/authorization/actor';
 import { Database } from '../../../shared/database/database';
 import { Pagination } from '../../../shared/database/pagination';
@@ -23,6 +23,7 @@ import {
   prepareAssessmentScores,
   toRubricMetadata,
 } from '../domain/rubrics';
+import { KanbanService } from './kanban.service';
 
 @Injectable()
 export class AssessmentsService {
@@ -34,6 +35,9 @@ export class AssessmentsService {
     @Inject(Pagination) private readonly pagination: Pagination,
     @Inject(RubricsRepository)
     private readonly rubrics: RubricsRepository = new RubricsRepository(),
+    @Optional()
+    @Inject(KanbanService)
+    private readonly kanban?: KanbanService,
   ) {}
   private async projection(sql: SqlClient, id: string) {
     const row = required(await this.repo.find(sql, id));
@@ -206,6 +210,7 @@ export class AssessmentsService {
             now: this.clock.now(),
           });
         }
+        await this.kanban?.syncEnrollmentRoadmap(tx, current.enrollment_id);
         return { status: 200, body: await this.projection(tx, id) };
       },
       async (tx) => {

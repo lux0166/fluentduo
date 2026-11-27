@@ -1,11 +1,17 @@
-import { useEffect, useId, useState } from 'react';
-import { IconAlertTriangle, IconSparkles } from '@tabler/icons-react';
+import { useEffect, useEffectEvent, useId, useState } from 'react';
+import { IconAlertTriangle, IconMessageChatbot } from '@tabler/icons-react';
 import { ApiError, request, useAction, useLoad } from './api';
 import type { Assignment, Plan, Submission } from './api';
 import { useAiConsent } from './ai-consent';
 import { errorCode, errorMessage } from './copy';
 import { dateKey, fullDay, timeLabel, vietnamDateTime } from './dates';
+import { resolveRubricMetadata } from './rubric-catalog';
 import { Field, LoadState, Modal, Notice } from './ui';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
+import { Input as TextInput } from '@/components/ui/input';
+import { NativeSelect } from '@/components/ui/native-select';
+import { Textarea } from '@/components/ui/textarea';
 import './ai-assistant.css';
 
 type Skill = 'listening' | 'speaking' | 'reading' | 'writing';
@@ -265,9 +271,10 @@ function AiModeHeader({
 
   return (
     <div className="ai-panel-header">
-      <div>
-        <h3>
-          <IconSparkles size={18} aria-hidden="true" /> {title}
+      <div className="flex flex-col gap-0.5">
+        <h3 className="flex items-center gap-1.5 text-base font-semibold tracking-tight text-foreground">
+          <IconMessageChatbot size={18} className="shrink-0" aria-hidden="true" />
+          <span>{title}</span>
         </h3>
         <p className="muted">
           Giáo viên luôn xem xét, chỉnh sửa và quyết định cuối cùng.
@@ -302,9 +309,9 @@ function TeacherConsentStatus({ consent }: { consent: ReturnType<typeof useAiCon
   return result.data.allowed ? null : (
     <div className="ai-privacy-note">
       <p>Quyền đồng thuận AI đang tắt trên hồ sơ này. Bạn vẫn có thể tiếp tục xử lý thủ công.</p>
-      <button type="button" className="button secondary" onClick={reload}>
+      <Button type="button" variant="outline" onClick={reload}>
         Kiểm tra lại quyền đồng thuận
-      </button>
+      </Button>
     </div>
   );
 }
@@ -325,6 +332,12 @@ function RejectReasonModal({
   const [reason, setReason] = useState('');
   const [fieldError, setFieldError] = useState('');
   const fieldId = useId();
+  useEffect(() => {
+    if (!open) {
+      setReason('');
+      setFieldError('');
+    }
+  }, [open]);
   if (!open) return null;
   return (
     <Modal title="Từ chối gợi ý AI" close={onClose} busy={busy} initialFocusId={fieldId}>
@@ -346,7 +359,7 @@ function RejectReasonModal({
           help="Ghi nhận để lưu lịch sử quyết định (bắt buộc, tối đa 2.000 ký tự)."
           error={fieldError}
         >
-          <textarea
+          <Textarea
             id={fieldId}
             rows={3}
             maxLength={2000}
@@ -360,13 +373,13 @@ function RejectReasonModal({
           />
         </Field>
         {error && <Notice error>{error}</Notice>}
-        <div className="form-actions">
-          <button type="button" className="button secondary" disabled={busy} onClick={onClose}>
+        <div className="form-actions flex flex-wrap gap-2">
+          <Button type="button" variant="outline" disabled={busy} onClick={onClose}>
             Quay lại
-          </button>
-          <button className="button destructive" disabled={busy}>
+          </Button>
+          <Button type="submit" variant="destructive" disabled={busy}>
             {busy ? 'Đang lưu…' : 'Xác nhận từ chối'}
-          </button>
+          </Button>
         </div>
       </form>
     </Modal>
@@ -386,22 +399,67 @@ function pickActiveJob(scopedPolledJob: AiJob | null, latestFromLoad: AiJob | nu
 }
 
 function useActiveAiJobPoller(activeJob: AiJob | null, onUpdate: (job: AiJob) => void) {
+  const [pollError, setPollError] = useState('');
+  const [pollNonce, setPollNonce] = useState(0);
+  const emitUpdate = useEffectEvent(onUpdate);
+  const jobId = activeJob?.id ?? '';
+  const jobStatus = activeJob?.status ?? '';
+  const jobVersion = activeJob?.version ?? 0;
+  const shouldPoll = Boolean(jobId) && (jobStatus === 'queued' || jobStatus === 'running');
+
   useEffect(() => {
-    if (!activeJob || (activeJob.status !== 'queued' && activeJob.status !== 'running')) return;
+    if (!shouldPoll) {
+      setPollError('');
+      return;
+    }
     const controller = new AbortController();
-    const timer = window.setTimeout(() => {
-      void request<AiJob>(`/ai-jobs/${activeJob.id}`, { signal: controller.signal }).then(
-        (fresh) => {
-          if (!controller.signal.aborted) onUpdate(fresh);
-        },
-        () => undefined,
-      );
-    }, 350);
+    let timer: number | undefined;
+    let failures = 0;
+
+    function schedule(delayMs: number) {
+      timer = window.setTimeout(() => {
+        void request<AiJob>(`/ai-jobs/${encodeURIComponent(jobId)}`, {
+          signal: controller.signal,
+        }).then(
+          (fresh) => {
+            if (controller.signal.aborted) return;
+            failures = 0;
+            setPollError('');
+            emitUpdate(fresh);
+            if (
+              (fresh.status === 'queued' || fresh.status === 'running') &&
+              fresh.version === jobVersion
+            ) {
+              schedule(450);
+            }
+          },
+          (caught) => {
+            if (controller.signal.aborted) return;
+            failures += 1;
+            if (failures <= 3) {
+              schedule(500 * failures);
+            } else {
+              setPollError('Không thể kiểm tra tiến độ gợi ý AI. ' + errorMessage(caught));
+            }
+          },
+        );
+      }, delayMs);
+    }
+
+    schedule(350);
     return () => {
       controller.abort();
-      window.clearTimeout(timer);
+      if (timer !== undefined) window.clearTimeout(timer);
     };
-  }, [activeJob, onUpdate]);
+  }, [shouldPoll, jobId, jobStatus, jobVersion, pollNonce]);
+
+  return {
+    pollError,
+    retryPoll: () => {
+      setPollError('');
+      setPollNonce((n) => n + 1);
+    },
+  };
 }
 
 export interface AiWritingReviewPanelProps {
@@ -452,7 +510,7 @@ export function AiWritingReviewPanel({
       : null;
   const activeJob = pickActiveJob(scopedPolledJob, latestFromLoad);
 
-  useActiveAiJobPoller(activeJob, (fresh) => {
+  const { pollError, retryPoll } = useActiveAiJobPoller(activeJob, (fresh) => {
     setPolledJob(fresh);
   });
 
@@ -522,7 +580,7 @@ export function AiWritingReviewPanel({
               : { decision: 'accepted' as const, reason };
 
         const res = await action.send<AiDecisionResponse>(
-          `/ai-jobs/${activeJob.id}/decisions`,
+          `/ai-jobs/${encodeURIComponent(activeJob.id)}/decisions`,
           { method: 'POST', body },
           true,
         );
@@ -549,315 +607,323 @@ export function AiWritingReviewPanel({
   }
 
   return (
-    <section className="panel ai-assistant-panel" aria-label="Trợ lý AI gợi ý chấm bài viết">
-      {result.state !== 'ready' ? (
-        <LoadState {...(result.state === 'error' && { message: result.message, retry: reload })} />
-      ) : (
-        <>
-          <AiModeHeader
-            title="Trợ lý AI gợi ý chấm bài viết"
-            mode={result.data.execution_mode}
-            enabled={result.data.ai_enabled}
-            usedToday={result.data.used_today}
-            dailyLimit={result.data.daily_limit}
+    <Card aria-label="Trợ lý AI gợi ý chấm bài viết">
+      <CardContent className="flex flex-col gap-4 ai-assistant-panel p-5 sm:p-6">
+        {result.state !== 'ready' ? (
+          <LoadState
+            {...(result.state === 'error' && { message: result.message, retry: reload })}
           />
-          <AiPrivacyBanner mode={result.data.execution_mode} enabled={result.data.ai_enabled} />
-          {result.data.ai_enabled && <TeacherConsentStatus consent={consent} />}
+        ) : (
+          <>
+            <AiModeHeader
+              title="Trợ lý AI gợi ý chấm bài viết"
+              mode={result.data.execution_mode}
+              enabled={result.data.ai_enabled}
+              usedToday={result.data.used_today}
+              dailyLimit={result.data.daily_limit}
+            />
+            <AiPrivacyBanner mode={result.data.execution_mode} enabled={result.data.ai_enabled} />
+            {result.data.ai_enabled && <TeacherConsentStatus consent={consent} />}
 
-          {confirmation && <Notice>{confirmation}</Notice>}
-          {action.error && <Notice error>{action.error}</Notice>}
+            {confirmation && <Notice>{confirmation}</Notice>}
+            {action.error && <Notice error>{action.error}</Notice>}
+            {pollError && <LoadState message={pollError} retry={retryPoll} />}
 
-          {(staleAlert || activeJob?.status === 'stale') && (
-            <div className="ai-stale-banner" role="alert">
-              <strong>
-                <IconAlertTriangle size={17} aria-hidden="true" /> Gợi ý AI đã cũ (Stale)
-              </strong>
-              <span>
-                {activeJob?.error_message ||
-                  'Bài nộp hoặc thông tin giáo viên hướng dẫn đã thay đổi. Hãy tạo gợi ý mới để tránh chấm nhầm phiên bản cũ.'}
-              </span>
-            </div>
-          )}
+            {(staleAlert || activeJob?.status === 'stale') && (
+              <div className="ai-stale-banner" role="alert">
+                <strong className="inline-flex items-center gap-1.5">
+                  <IconAlertTriangle size={17} className="shrink-0" aria-hidden="true" />
+                  <span>Gợi ý AI đã cũ (Stale)</span>
+                </strong>
+                <span>
+                  {activeJob?.error_message ||
+                    'Bài nộp hoặc thông tin giáo viên hướng dẫn đã thay đổi. Hãy tạo gợi ý mới để tránh chấm nhầm phiên bản cũ.'}
+                </span>
+              </div>
+            )}
 
-          {activeJob?.status === 'failed' && (
-            <Notice error>
-              {activeJob.error_code && AI_ERRORS[activeJob.error_code]
-                ? AI_ERRORS[activeJob.error_code]
-                : activeJob.error_message ||
-                  'Gợi ý AI thất bại. Giáo viên vẫn chấm thủ công bình thường.'}
-            </Notice>
-          )}
+            {activeJob?.status === 'failed' && (
+              <Notice error>
+                {activeJob.error_code && AI_ERRORS[activeJob.error_code]
+                  ? AI_ERRORS[activeJob.error_code]
+                  : activeJob.error_message ||
+                    'Gợi ý AI thất bại. Giáo viên vẫn chấm thủ công bình thường.'}
+              </Notice>
+            )}
 
-          {result.data.ai_enabled && result.data.execution_mode !== 'disabled' && canReview && (
-            <>
-              {reviewed ? (
-                <p className="muted">
-                  Bài nộp hiện tại đã có điểm ({submission.score}/100). Chỉ tạo gợi ý AI mới khi học
-                  viên nộp bản sửa chưa chấm.
-                </p>
-              ) : (
-                <div className="form-grid">
-                  <Field id="ai-writing-rubric" label="Thang chấm điểm">
-                    <select
-                      id="ai-writing-rubric"
-                      value={rubricVersion}
-                      disabled={action.busy}
-                      onChange={(event) => {
-                        const next = event.target.value as 'general-comm-v1' | 'ielts-academic-v1';
-                        setRubricVersion(next);
-                        if (next === 'general-comm-v1') {
-                          setWritingTaskType('general_writing');
-                        } else {
-                          setWritingTaskType(
-                            looksLikeChartTask(assignmentInstructions)
-                              ? 'ielts_writing_task1'
-                              : 'ielts_writing_task2',
+            {result.data.ai_enabled && result.data.execution_mode !== 'disabled' && canReview && (
+              <>
+                {reviewed ? (
+                  <p className="muted">
+                    Bài nộp hiện tại đã có điểm ({submission.score}/100). Chỉ tạo gợi ý AI mới khi
+                    học viên nộp bản sửa chưa chấm.
+                  </p>
+                ) : (
+                  <div className="form-grid">
+                    <Field id="ai-writing-rubric" label="Thang chấm điểm">
+                      <NativeSelect
+                        id="ai-writing-rubric"
+                        value={rubricVersion}
+                        disabled={action.busy}
+                        onChange={(event) => {
+                          const next = event.target.value as
+                            'general-comm-v1' | 'ielts-academic-v1';
+                          setRubricVersion(next);
+                          if (next === 'general-comm-v1') {
+                            setWritingTaskType('general_writing');
+                          } else {
+                            setWritingTaskType(
+                              looksLikeChartTask(assignmentInstructions)
+                                ? 'ielts_writing_task1'
+                                : 'ielts_writing_task2',
+                            );
+                          }
+                        }}
+                      >
+                        <option value="general-comm-v1">
+                          General Communication v1 (0–100 điểm)
+                        </option>
+                        <option value="ielts-academic-v1">IELTS Academic v1 (Band 0–9)</option>
+                      </NativeSelect>
+                    </Field>
+                    <Field id="ai-writing-task-type" label="Dạng bài viết">
+                      <NativeSelect
+                        id="ai-writing-task-type"
+                        value={writingTaskType}
+                        disabled={action.busy}
+                        onChange={(event) => {
+                          const next = event.target.value as WritingTaskType;
+                          setWritingTaskType(next);
+                          setRubricVersion(
+                            next === 'general_writing' ? 'general-comm-v1' : 'ielts-academic-v1',
                           );
-                        }
-                      }}
-                    >
-                      <option value="general-comm-v1">General Communication v1 (0–100 điểm)</option>
-                      <option value="ielts-academic-v1">IELTS Academic v1 (Band 0–9)</option>
-                    </select>
-                  </Field>
-                  <Field id="ai-writing-task-type" label="Dạng bài viết">
-                    <select
-                      id="ai-writing-task-type"
-                      value={writingTaskType}
-                      disabled={action.busy}
-                      onChange={(event) => {
-                        const next = event.target.value as WritingTaskType;
-                        setWritingTaskType(next);
-                        setRubricVersion(
-                          next === 'general_writing' ? 'general-comm-v1' : 'ielts-academic-v1',
-                        );
-                      }}
-                    >
-                      <option value="general_writing">Bài viết giao tiếp tổng quát</option>
-                      <option value="ielts_writing_task1">
-                        IELTS Writing Task 1 (Biểu đồ/Bảng/Sơ đồ)
-                      </option>
-                      <option value="ielts_writing_task2">IELTS Writing Task 2 (Bài luận)</option>
-                    </select>
-                  </Field>
-                </div>
-              )}
+                        }}
+                      >
+                        <option value="general_writing">Bài viết giao tiếp tổng quát</option>
+                        <option value="ielts_writing_task1">
+                          IELTS Writing Task 1 (Biểu đồ/Bảng/Sơ đồ)
+                        </option>
+                        <option value="ielts_writing_task2">IELTS Writing Task 2 (Bài luận)</option>
+                      </NativeSelect>
+                    </Field>
+                  </div>
+                )}
 
-              {!reviewed && needsChart && (
-                <Field
-                  id="ai-chart-context"
-                  label="Mô tả biểu đồ / bảng số liệu (chart context)"
-                  help="Bắt buộc với IELTS Writing Task 1 hoặc bài phân tích biểu đồ để AI đối chiếu số liệu thật."
-                >
-                  <textarea
-                    id="ai-chart-context"
-                    rows={3}
-                    maxLength={4000}
-                    placeholder="Ví dụ: Biểu đồ cột so sánh tỷ lệ sử dụng năng lượng tái tạo giai đoạn 2010–2020..."
-                    value={chartContext}
-                    disabled={action.busy}
-                    onChange={(event) => setChartContext(event.target.value)}
-                  />
-                </Field>
-              )}
-
-              {!reviewed && (
-                <>
+                {!reviewed && needsChart && (
                   <Field
-                    id="ai-writing-guidance"
-                    label="Lưu ý cho AI (không bắt buộc)"
-                    help="Ví dụ: Chú trọng kiểm tra cấu trúc câu phức và từ nối đoạn văn."
+                    id="ai-chart-context"
+                    label="Mô tả biểu đồ / bảng số liệu (chart context)"
+                    help="Bắt buộc với IELTS Writing Task 1 hoặc bài phân tích biểu đồ để AI đối chiếu số liệu thật."
                   >
-                    <input
-                      id="ai-writing-guidance"
-                      maxLength={1000}
-                      value={guidance}
+                    <Textarea
+                      id="ai-chart-context"
+                      rows={3}
+                      maxLength={4000}
+                      placeholder="Ví dụ: Biểu đồ cột so sánh tỷ lệ sử dụng năng lượng tái tạo giai đoạn 2010–2020..."
+                      value={chartContext}
                       disabled={action.busy}
-                      onChange={(event) => setGuidance(event.target.value)}
+                      onChange={(event) => setChartContext(event.target.value)}
                     />
                   </Field>
-                  <div className="form-actions">
-                    <button
-                      type="button"
-                      className="button secondary"
-                      disabled={
-                        action.busy ||
-                        consent.result.state !== 'ready' ||
-                        !consent.result.data.allowed ||
-                        activeJob?.status === 'queued' ||
-                        activeJob?.status === 'running'
-                      }
-                      onClick={generateReview}
-                    >
-                      {activeJob?.status === 'queued' || activeJob?.status === 'running'
-                        ? 'AI đang phân tích…'
-                        : activeJob
-                          ? 'Tạo gợi ý chấm bài mới'
-                          : 'Tạo gợi ý chấm bài AI'}
-                    </button>
-                  </div>
-                </>
-              )}
-            </>
-          )}
+                )}
 
-          {output && (
-            <>
-              <div className="ai-score-summary">
-                <div className="ai-score-highlight">
-                  {output.band_score !== null ? (
-                    <>
-                      <strong>Band {output.band_score}/9</strong>
-                      <span className="pill pending">
-                        Quy đổi tạm tính: {output.assignment_score_percent}/100
-                      </span>
-                    </>
-                  ) : (
-                    <strong>Điểm đề xuất: {output.suggested_score}/100</strong>
-                  )}
-                </div>
-                <span className="muted">{output.scale_note}</span>
-              </div>
-
-              <ul className="ai-criteria-list" aria-label="Chi tiết tiêu chí đánh giá AI">
-                {output.criterion_scores.map((criterion) => (
-                  <li key={criterion.criterion_code} className="ai-criterion-card">
-                    <div className="ai-criterion-top">
-                      <strong>{criterion.title}</strong>
-                      <span className="pill positive">
-                        {criterion.score} {output.unit_label}
-                      </span>
-                    </div>
-                    <p>{criterion.rationale}</p>
-                    <blockquote className="ai-quote">
-                      <span className="ai-quote-label">Trích dẫn nguyên văn từ bài làm</span>“
-                      {criterion.evidence_quote}”
-                    </blockquote>
-                  </li>
-                ))}
-              </ul>
-
-              <div className="ai-points-grid">
-                <div className="ai-points-card">
-                  <strong>Điểm mạnh</strong>
-                  <ul>
-                    {output.strengths.map((item, idx) => (
-                      <li key={idx}>{item}</li>
-                    ))}
-                  </ul>
-                </div>
-                <div className="ai-points-card">
-                  <strong>Cần cải thiện</strong>
-                  <ul>
-                    {output.improvements.map((item, idx) => (
-                      <li key={idx}>{item}</li>
-                    ))}
-                  </ul>
-                </div>
-              </div>
-
-              {activeJob?.decision ? (
-                <div className="ai-decision-meta">
-                  <span className="pill positive">
-                    {DECISION_LABELS[activeJob.decision.decision]}
-                  </span>
-                  <span>
-                    Quyết định lúc {fullDay(activeJob.decision.created_at)} ·{' '}
-                    {timeLabel(activeJob.decision.created_at)}
-                    {activeJob.decision.reason ? ` · Lý do: ${activeJob.decision.reason}` : ''}
-                  </span>
-                </div>
-              ) : (
-                !reviewed &&
-                canReview &&
-                activeJob?.status === 'succeeded' && (
+                {!reviewed && (
                   <>
-                    <div className="form-grid">
-                      <Field id="ai-edit-score" label="Điểm cuối trước khi duyệt (0–100)">
-                        <input
-                          id="ai-edit-score"
-                          type="number"
-                          min={0}
-                          max={100}
-                          step="any"
-                          value={editedScore}
-                          disabled={action.busy}
-                          onChange={(event) => setEditedScore(event.target.value)}
-                        />
-                      </Field>
-                    </div>
-                    <Field id="ai-edit-feedback" label="Nhận xét trước khi duyệt">
-                      <textarea
-                        id="ai-edit-feedback"
-                        rows={4}
-                        maxLength={5000}
-                        value={editedFeedback}
+                    <Field
+                      id="ai-writing-guidance"
+                      label="Lưu ý cho AI (không bắt buộc)"
+                      help="Ví dụ: Chú trọng kiểm tra cấu trúc câu phức và từ nối đoạn văn."
+                    >
+                      <TextInput
+                        id="ai-writing-guidance"
+                        maxLength={1000}
+                        value={guidance}
                         disabled={action.busy}
-                        onChange={(event) => setEditedFeedback(event.target.value)}
+                        onChange={(event) => setGuidance(event.target.value)}
                       />
                     </Field>
                     <div className="form-actions">
-                      {onApplyDraftToForm && (
-                        <button
-                          type="button"
-                          className="button secondary"
-                          disabled={action.busy || !editedFeedback.trim() || editedScore === ''}
-                          onClick={() => {
-                            onApplyDraftToForm({
-                              score: Number(editedScore),
-                              feedback: editedFeedback.trim(),
-                            });
-                            setConfirmation(
-                              'Đã đưa bản nháp AI vào biểu mẫu chấm bài để chỉnh tiếp.',
-                            );
-                          }}
-                        >
-                          Đưa vào biểu mẫu chấm bài
-                        </button>
-                      )}
-                      <button
+                      <Button
                         type="button"
-                        className="button secondary"
-                        disabled={action.busy}
-                        onClick={() => {
-                          action.clearError();
-                          setRejecting(true);
-                        }}
-                      >
-                        Từ chối gợi ý
-                      </button>
-                      <button
-                        type="button"
-                        className="button primary"
+                        variant="outline"
                         disabled={
                           action.busy ||
-                          !editedFeedback.trim() ||
-                          editedScore === '' ||
-                          !Number.isFinite(Number(editedScore)) ||
-                          Number(editedScore) < 0 ||
-                          Number(editedScore) > 100
+                          consent.result.state !== 'ready' ||
+                          !consent.result.data.allowed ||
+                          activeJob?.status === 'queued' ||
+                          activeJob?.status === 'running'
                         }
-                        onClick={() => submitDecision('accepted')}
+                        onClick={generateReview}
                       >
-                        {action.busy ? 'Đang lưu…' : 'Phê duyệt & Lưu điểm'}
-                      </button>
+                        {activeJob?.status === 'queued' || activeJob?.status === 'running'
+                          ? 'AI đang phân tích…'
+                          : activeJob
+                            ? 'Tạo gợi ý chấm bài mới'
+                            : 'Tạo gợi ý chấm bài AI'}
+                      </Button>
                     </div>
                   </>
-                )
-              )}
-            </>
-          )}
-        </>
-      )}
+                )}
+              </>
+            )}
 
-      <RejectReasonModal
-        open={rejecting}
-        busy={action.busy}
-        error={action.error}
-        onClose={() => setRejecting(false)}
-        onConfirm={(reason) => submitDecision('rejected', reason)}
-      />
-    </section>
+            {output && (
+              <>
+                <div className="ai-score-summary">
+                  <div className="ai-score-highlight">
+                    {output.band_score !== null ? (
+                      <>
+                        <strong>Band {output.band_score}/9</strong>
+                        <span className="pill pending">
+                          Quy đổi tạm tính: {output.assignment_score_percent}/100
+                        </span>
+                      </>
+                    ) : (
+                      <strong>Điểm đề xuất: {output.suggested_score}/100</strong>
+                    )}
+                  </div>
+                  <span className="muted">{output.scale_note}</span>
+                </div>
+
+                <ul className="ai-criteria-list" aria-label="Chi tiết tiêu chí đánh giá AI">
+                  {output.criterion_scores.map((criterion) => (
+                    <li key={criterion.criterion_code} className="ai-criterion-card">
+                      <div className="ai-criterion-top">
+                        <strong>{criterion.title}</strong>
+                        <span className="pill positive">
+                          {criterion.score} {output.unit_label}
+                        </span>
+                      </div>
+                      <p>{criterion.rationale}</p>
+                      <blockquote className="ai-quote">
+                        <span className="ai-quote-label">Trích dẫn nguyên văn từ bài làm</span>“
+                        {criterion.evidence_quote}”
+                      </blockquote>
+                    </li>
+                  ))}
+                </ul>
+
+                <div className="ai-points-grid">
+                  <div className="ai-points-card">
+                    <strong>Điểm mạnh</strong>
+                    <ul>
+                      {output.strengths.map((item, idx) => (
+                        <li key={idx}>{item}</li>
+                      ))}
+                    </ul>
+                  </div>
+                  <div className="ai-points-card">
+                    <strong>Cần cải thiện</strong>
+                    <ul>
+                      {output.improvements.map((item, idx) => (
+                        <li key={idx}>{item}</li>
+                      ))}
+                    </ul>
+                  </div>
+                </div>
+
+                {activeJob?.decision ? (
+                  <div className="ai-decision-meta">
+                    <span className="pill positive">
+                      {DECISION_LABELS[activeJob.decision.decision]}
+                    </span>
+                    <span>
+                      Quyết định lúc {fullDay(activeJob.decision.created_at)} ·{' '}
+                      {timeLabel(activeJob.decision.created_at)}
+                      {activeJob.decision.reason ? ` · Lý do: ${activeJob.decision.reason}` : ''}
+                    </span>
+                  </div>
+                ) : (
+                  !reviewed &&
+                  canReview &&
+                  activeJob?.status === 'succeeded' && (
+                    <>
+                      <div className="form-grid">
+                        <Field id="ai-edit-score" label="Điểm cuối trước khi duyệt (0–100)">
+                          <TextInput
+                            id="ai-edit-score"
+                            type="number"
+                            min={0}
+                            max={100}
+                            step="any"
+                            value={editedScore}
+                            disabled={action.busy}
+                            onChange={(event) => setEditedScore(event.target.value)}
+                          />
+                        </Field>
+                      </div>
+                      <Field id="ai-edit-feedback" label="Nhận xét trước khi duyệt">
+                        <Textarea
+                          id="ai-edit-feedback"
+                          rows={4}
+                          maxLength={5000}
+                          value={editedFeedback}
+                          disabled={action.busy}
+                          onChange={(event) => setEditedFeedback(event.target.value)}
+                        />
+                      </Field>
+                      <div className="form-actions flex flex-wrap gap-2">
+                        {onApplyDraftToForm && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            disabled={action.busy || !editedFeedback.trim() || editedScore === ''}
+                            onClick={() => {
+                              onApplyDraftToForm({
+                                score: Number(editedScore),
+                                feedback: editedFeedback.trim(),
+                              });
+                              setConfirmation(
+                                'Đã đưa bản nháp AI vào biểu mẫu chấm bài để chỉnh tiếp.',
+                              );
+                            }}
+                          >
+                            Đưa vào biểu mẫu chấm bài
+                          </Button>
+                        )}
+                        <Button
+                          type="button"
+                          variant="outline"
+                          disabled={action.busy}
+                          onClick={() => {
+                            action.clearError();
+                            setRejecting(true);
+                          }}
+                        >
+                          Từ chối gợi ý
+                        </Button>
+                        <Button
+                          type="button"
+                          disabled={
+                            action.busy ||
+                            !editedFeedback.trim() ||
+                            editedScore === '' ||
+                            !Number.isFinite(Number(editedScore)) ||
+                            Number(editedScore) < 0 ||
+                            Number(editedScore) > 100
+                          }
+                          onClick={() => submitDecision('accepted')}
+                        >
+                          {action.busy ? 'Đang lưu…' : 'Phê duyệt & Lưu điểm'}
+                        </Button>
+                      </div>
+                    </>
+                  )
+                )}
+              </>
+            )}
+          </>
+        )}
+
+        <RejectReasonModal
+          open={rejecting}
+          busy={action.busy}
+          error={action.error}
+          onClose={() => setRejecting(false)}
+          onConfirm={(reason) => submitDecision('rejected', reason)}
+        />
+      </CardContent>
+    </Card>
   );
 }
 
@@ -894,7 +960,7 @@ export function AiAssignmentSuggestionPanel({
   const scopedPolledJob = polledJob && polledJob.enrollment_id === enrollmentId ? polledJob : null;
   const activeJob = pickActiveJob(scopedPolledJob, latestFromLoad);
 
-  useActiveAiJobPoller(activeJob, (fresh) => {
+  const { pollError, retryPoll } = useActiveAiJobPoller(activeJob, (fresh) => {
     setPolledJob(fresh);
   });
 
@@ -940,7 +1006,7 @@ export function AiAssignmentSuggestionPanel({
       async () => {
         if (decision === 'rejected') {
           const res = await action.send<AiDecisionResponse>(
-            `/ai-jobs/${activeJob.id}/decisions`,
+            `/ai-jobs/${encodeURIComponent(activeJob.id)}/decisions`,
             { method: 'POST', body: { decision: 'rejected', reason } },
             true,
           );
@@ -982,7 +1048,7 @@ export function AiAssignmentSuggestionPanel({
             };
 
         const res = await action.send<AiDecisionResponse>(
-          `/ai-jobs/${activeJob.id}/decisions`,
+          `/ai-jobs/${encodeURIComponent(activeJob.id)}/decisions`,
           { method: 'POST', body },
           true,
         );
@@ -1004,213 +1070,220 @@ export function AiAssignmentSuggestionPanel({
   }
 
   return (
-    <section className="panel ai-assistant-panel" aria-label="Trợ lý AI gợi ý bài tập">
-      {result.state !== 'ready' ? (
-        <LoadState {...(result.state === 'error' && { message: result.message, retry: reload })} />
-      ) : (
-        <>
-          <AiModeHeader
-            title="Trợ lý AI gợi ý bài tập"
-            mode={result.data.execution_mode}
-            enabled={result.data.ai_enabled}
-            usedToday={result.data.used_today}
-            dailyLimit={result.data.daily_limit}
+    <Card aria-label="Trợ lý AI gợi ý bài tập">
+      <CardContent className="flex flex-col gap-4 ai-assistant-panel p-5 sm:p-6">
+        {result.state !== 'ready' ? (
+          <LoadState
+            {...(result.state === 'error' && { message: result.message, retry: reload })}
           />
-          <AiPrivacyBanner mode={result.data.execution_mode} enabled={result.data.ai_enabled} />
-          {result.data.ai_enabled && <TeacherConsentStatus consent={consent} />}
+        ) : (
+          <>
+            <AiModeHeader
+              title="Trợ lý AI gợi ý bài tập"
+              mode={result.data.execution_mode}
+              enabled={result.data.ai_enabled}
+              usedToday={result.data.used_today}
+              dailyLimit={result.data.daily_limit}
+            />
+            <AiPrivacyBanner mode={result.data.execution_mode} enabled={result.data.ai_enabled} />
+            {result.data.ai_enabled && <TeacherConsentStatus consent={consent} />}
 
-          {confirmation && <Notice>{confirmation}</Notice>}
-          {action.error && <Notice error>{action.error}</Notice>}
+            {confirmation && <Notice>{confirmation}</Notice>}
+            {action.error && <Notice error>{action.error}</Notice>}
+            {pollError && <LoadState message={pollError} retry={retryPoll} />}
 
-          {(staleAlert || activeJob?.status === 'stale') && (
-            <div className="ai-stale-banner" role="alert">
-              <strong>
-                <IconAlertTriangle size={17} aria-hidden="true" /> Gợi ý AI đã cũ (Stale)
-              </strong>
-              <span>
-                Lộ trình hoặc thông tin hồ sơ đã thay đổi sau khi tạo gợi ý. Hãy tạo gợi ý bài tập
-                mới.
-              </span>
-            </div>
-          )}
+            {(staleAlert || activeJob?.status === 'stale') && (
+              <div className="ai-stale-banner" role="alert">
+                <strong className="inline-flex items-center gap-1.5">
+                  <IconAlertTriangle size={17} className="shrink-0" aria-hidden="true" />
+                  <span>Gợi ý AI đã cũ (Stale)</span>
+                </strong>
+                <span>
+                  Lộ trình hoặc thông tin hồ sơ đã thay đổi sau khi tạo gợi ý. Hãy tạo gợi ý bài tập
+                  mới.
+                </span>
+              </div>
+            )}
 
-          {activeJob?.status === 'failed' && (
-            <Notice error>
-              {activeJob.error_code && AI_ERRORS[activeJob.error_code]
-                ? AI_ERRORS[activeJob.error_code]
-                : activeJob.error_message ||
-                  'Không tạo được gợi ý AI. Bạn vẫn có thể giao bài thủ công.'}
-            </Notice>
-          )}
+            {activeJob?.status === 'failed' && (
+              <Notice error>
+                {activeJob.error_code && AI_ERRORS[activeJob.error_code]
+                  ? AI_ERRORS[activeJob.error_code]
+                  : activeJob.error_message ||
+                    'Không tạo được gợi ý AI. Bạn vẫn có thể giao bài thủ công.'}
+              </Notice>
+            )}
 
-          {result.data.ai_enabled && result.data.execution_mode !== 'disabled' && (
-            <>
-              <div className="form-grid">
-                <Field id="ai-assign-skill" label="Kỹ năng trọng tâm">
-                  <select
-                    id="ai-assign-skill"
-                    value={focusSkill}
-                    disabled={action.busy}
-                    onChange={(event) => setFocusSkill(event.target.value as 'all' | Skill)}
+            {result.data.ai_enabled && result.data.execution_mode !== 'disabled' && (
+              <>
+                <div className="form-grid">
+                  <Field id="ai-assign-skill" label="Kỹ năng trọng tâm">
+                    <NativeSelect
+                      id="ai-assign-skill"
+                      value={focusSkill}
+                      disabled={action.busy}
+                      onChange={(event) => setFocusSkill(event.target.value as 'all' | Skill)}
+                    >
+                      <option value="all">Tự động theo mục tiêu lộ trình</option>
+                      <option value="listening">Nghe (Listening)</option>
+                      <option value="speaking">Nói (Speaking)</option>
+                      <option value="reading">Đọc (Reading)</option>
+                      <option value="writing">Viết (Writing)</option>
+                    </NativeSelect>
+                  </Field>
+                  <Field id="ai-assign-guidance" label="Định hướng giáo viên (không bắt buộc)">
+                    <TextInput
+                      id="ai-assign-guidance"
+                      maxLength={1000}
+                      placeholder="Ví dụ: Tập trung vào bài viết nêu quan điểm kèm ví dụ"
+                      value={guidance}
+                      disabled={action.busy}
+                      onChange={(event) => setGuidance(event.target.value)}
+                    />
+                  </Field>
+                </div>
+                <div className="form-actions">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={
+                      action.busy ||
+                      consent.result.state !== 'ready' ||
+                      !consent.result.data.allowed ||
+                      activeJob?.status === 'queued' ||
+                      activeJob?.status === 'running'
+                    }
+                    onClick={generateSuggestion}
                   >
-                    <option value="all">Tự động theo mục tiêu lộ trình</option>
-                    <option value="listening">Nghe (Listening)</option>
-                    <option value="speaking">Nói (Speaking)</option>
-                    <option value="reading">Đọc (Reading)</option>
-                    <option value="writing">Viết (Writing)</option>
-                  </select>
-                </Field>
-                <Field id="ai-assign-guidance" label="Định hướng giáo viên (không bắt buộc)">
-                  <input
-                    id="ai-assign-guidance"
-                    maxLength={1000}
-                    placeholder="Ví dụ: Tập trung vào bài viết nêu quan điểm kèm ví dụ"
-                    value={guidance}
-                    disabled={action.busy}
-                    onChange={(event) => setGuidance(event.target.value)}
+                    {activeJob?.status === 'queued' || activeJob?.status === 'running'
+                      ? 'Đang tạo gợi ý…'
+                      : 'Gợi ý bài tập bằng AI'}
+                  </Button>
+                </div>
+              </>
+            )}
+
+            {output && (
+              <>
+                <div className="ai-privacy-note">
+                  <strong>Lý do gợi ý ({SKILL_LABELS[output.skill]}):</strong> {output.rationale}
+                </div>
+
+                <Field id="ai-assign-title" label="Tên bài tập (có thể sửa trước khi giao)">
+                  <TextInput
+                    id="ai-assign-title"
+                    maxLength={250}
+                    value={editedTitle}
+                    disabled={action.busy || Boolean(activeJob?.decision)}
+                    onChange={(event) => setEditedTitle(event.target.value)}
                   />
                 </Field>
-              </div>
-              <div className="form-actions">
-                <button
-                  type="button"
-                  className="button secondary"
-                  disabled={
-                    action.busy ||
-                    consent.result.state !== 'ready' ||
-                    !consent.result.data.allowed ||
-                    activeJob?.status === 'queued' ||
-                    activeJob?.status === 'running'
-                  }
-                  onClick={generateSuggestion}
-                >
-                  {activeJob?.status === 'queued' || activeJob?.status === 'running'
-                    ? 'Đang tạo gợi ý…'
-                    : 'Gợi ý bài tập bằng AI'}
-                </button>
-              </div>
-            </>
-          )}
+                <Field id="ai-assign-instructions" label="Yêu cầu bài tập">
+                  <Textarea
+                    id="ai-assign-instructions"
+                    rows={4}
+                    maxLength={10000}
+                    value={editedInstructions}
+                    disabled={action.busy || Boolean(activeJob?.decision)}
+                    onChange={(event) => setEditedInstructions(event.target.value)}
+                  />
+                </Field>
+                <Field id="ai-assign-due" label="Hạn nộp (giờ Việt Nam)">
+                  <TextInput
+                    id="ai-assign-due"
+                    type="datetime-local"
+                    value={editedDue}
+                    disabled={action.busy || Boolean(activeJob?.decision)}
+                    onChange={(event) => setEditedDue(event.target.value)}
+                  />
+                </Field>
 
-          {output && (
-            <>
-              <div className="ai-privacy-note">
-                <strong>Lý do gợi ý ({SKILL_LABELS[output.skill]}):</strong> {output.rationale}
-              </div>
+                {planItems.length > 0 && (
+                  <fieldset className="ai-goal-checklist">
+                    <legend>Mục tiêu lộ trình liên kết</legend>
+                    {planItems.map((item) => {
+                      const checked = selectedGoals.includes(item.item_id);
+                      return (
+                        <label key={item.item_id} className="ai-goal-check">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            disabled={action.busy || Boolean(activeJob?.decision)}
+                            onChange={(event) => {
+                              if (event.target.checked) {
+                                setSelectedGoals((prev) =>
+                                  prev.includes(item.item_id) ? prev : [...prev, item.item_id],
+                                );
+                              } else {
+                                setSelectedGoals((prev) =>
+                                  prev.filter((id) => id !== item.item_id),
+                                );
+                              }
+                            }}
+                          />
+                          <span>
+                            <strong>[{SKILL_LABELS[item.skill]}]</strong> {item.objective}
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </fieldset>
+                )}
 
-              <Field id="ai-assign-title" label="Tên bài tập (có thể sửa trước khi giao)">
-                <input
-                  id="ai-assign-title"
-                  maxLength={250}
-                  value={editedTitle}
-                  disabled={action.busy || Boolean(activeJob?.decision)}
-                  onChange={(event) => setEditedTitle(event.target.value)}
-                />
-              </Field>
-              <Field id="ai-assign-instructions" label="Yêu cầu bài tập">
-                <textarea
-                  id="ai-assign-instructions"
-                  rows={4}
-                  maxLength={10000}
-                  value={editedInstructions}
-                  disabled={action.busy || Boolean(activeJob?.decision)}
-                  onChange={(event) => setEditedInstructions(event.target.value)}
-                />
-              </Field>
-              <Field id="ai-assign-due" label="Hạn nộp (giờ Việt Nam)">
-                <input
-                  id="ai-assign-due"
-                  type="datetime-local"
-                  value={editedDue}
-                  disabled={action.busy || Boolean(activeJob?.decision)}
-                  onChange={(event) => setEditedDue(event.target.value)}
-                />
-              </Field>
-
-              {planItems.length > 0 && (
-                <fieldset className="ai-goal-checklist">
-                  <legend>Mục tiêu lộ trình liên kết</legend>
-                  {planItems.map((item) => {
-                    const checked = selectedGoals.includes(item.item_id);
-                    return (
-                      <label key={item.item_id} className="ai-goal-check">
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          disabled={action.busy || Boolean(activeJob?.decision)}
-                          onChange={(event) => {
-                            if (event.target.checked) {
-                              setSelectedGoals((prev) =>
-                                prev.includes(item.item_id) ? prev : [...prev, item.item_id],
-                              );
-                            } else {
-                              setSelectedGoals((prev) => prev.filter((id) => id !== item.item_id));
-                            }
-                          }}
-                        />
-                        <span>
-                          <strong>[{SKILL_LABELS[item.skill]}]</strong> {item.objective}
-                        </span>
-                      </label>
-                    );
-                  })}
-                </fieldset>
-              )}
-
-              {activeJob?.decision ? (
-                <div className="ai-decision-meta">
-                  <span className="pill positive">
-                    {DECISION_LABELS[activeJob.decision.decision]}
-                  </span>
-                  <span>
-                    Quyết định lúc {fullDay(activeJob.decision.created_at)} ·{' '}
-                    {timeLabel(activeJob.decision.created_at)}
-                    {activeJob.decision.reason ? ` · Lý do: ${activeJob.decision.reason}` : ''}
-                  </span>
-                </div>
-              ) : (
-                activeJob?.status === 'succeeded' && (
-                  <div className="form-actions">
-                    <button
-                      type="button"
-                      className="button secondary"
-                      disabled={action.busy}
-                      onClick={() => {
-                        action.clearError();
-                        setRejecting(true);
-                      }}
-                    >
-                      Từ chối gợi ý
-                    </button>
-                    <button
-                      type="button"
-                      className="button primary"
-                      disabled={
-                        action.busy ||
-                        !editedTitle.trim() ||
-                        !editedInstructions.trim() ||
-                        !editedDue
-                      }
-                      onClick={() => submitDecision('accepted')}
-                    >
-                      {action.busy ? 'Đang giao…' : 'Phê duyệt & Giao bài tập'}
-                    </button>
+                {activeJob?.decision ? (
+                  <div className="ai-decision-meta">
+                    <span className="pill positive">
+                      {DECISION_LABELS[activeJob.decision.decision]}
+                    </span>
+                    <span>
+                      Quyết định lúc {fullDay(activeJob.decision.created_at)} ·{' '}
+                      {timeLabel(activeJob.decision.created_at)}
+                      {activeJob.decision.reason ? ` · Lý do: ${activeJob.decision.reason}` : ''}
+                    </span>
                   </div>
-                )
-              )}
-            </>
-          )}
-        </>
-      )}
+                ) : (
+                  activeJob?.status === 'succeeded' && (
+                    <div className="form-actions flex flex-wrap gap-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={action.busy}
+                        onClick={() => {
+                          action.clearError();
+                          setRejecting(true);
+                        }}
+                      >
+                        Từ chối gợi ý
+                      </Button>
+                      <Button
+                        type="button"
+                        disabled={
+                          action.busy ||
+                          !editedTitle.trim() ||
+                          !editedInstructions.trim() ||
+                          !editedDue
+                        }
+                        onClick={() => submitDecision('accepted')}
+                      >
+                        {action.busy ? 'Đang giao…' : 'Phê duyệt & Giao bài tập'}
+                      </Button>
+                    </div>
+                  )
+                )}
+              </>
+            )}
+          </>
+        )}
 
-      <RejectReasonModal
-        open={rejecting}
-        busy={action.busy}
-        error={action.error}
-        onClose={() => setRejecting(false)}
-        onConfirm={(reason) => submitDecision('rejected', reason)}
-      />
-    </section>
+        <RejectReasonModal
+          open={rejecting}
+          busy={action.busy}
+          error={action.error}
+          onClose={() => setRejecting(false)}
+          onConfirm={(reason) => submitDecision('rejected', reason)}
+        />
+      </CardContent>
+    </Card>
   );
 }
 
@@ -1251,7 +1324,7 @@ export function AiPlanSuggestionPanel({
       : null;
   const activeJob = pickActiveJob(scopedPolledJob, latestFromLoad);
 
-  useActiveAiJobPoller(activeJob, (fresh) => {
+  const { pollError, retryPoll } = useActiveAiJobPoller(activeJob, (fresh) => {
     setPolledJob(fresh);
   });
 
@@ -1299,7 +1372,7 @@ export function AiPlanSuggestionPanel({
       async () => {
         if (decision === 'rejected') {
           const res = await action.send<AiDecisionResponse>(
-            `/ai-jobs/${activeJob.id}/decisions`,
+            `/ai-jobs/${encodeURIComponent(activeJob.id)}/decisions`,
             { method: 'POST', body: { decision: 'rejected', reason } },
             true,
           );
@@ -1333,7 +1406,7 @@ export function AiPlanSuggestionPanel({
           : { decision: 'accepted' as const, reason };
 
         const res = await action.send<AiDecisionResponse>(
-          `/ai-jobs/${activeJob.id}/decisions`,
+          `/ai-jobs/${encodeURIComponent(activeJob.id)}/decisions`,
           { method: 'POST', body },
           true,
         );
@@ -1357,216 +1430,229 @@ export function AiPlanSuggestionPanel({
   }
 
   return (
-    <section className="panel ai-assistant-panel" aria-label="Trợ lý AI gợi ý điều chỉnh lộ trình">
-      {result.state !== 'ready' ? (
-        <LoadState {...(result.state === 'error' && { message: result.message, retry: reload })} />
-      ) : (
-        <>
-          <AiModeHeader
-            title="Trợ lý AI gợi ý điều chỉnh lộ trình"
-            mode={result.data.execution_mode}
-            enabled={result.data.ai_enabled}
-            usedToday={result.data.used_today}
-            dailyLimit={result.data.daily_limit}
+    <Card aria-label="Trợ lý AI gợi ý điều chỉnh lộ trình">
+      <CardContent className="flex flex-col gap-4 ai-assistant-panel p-5 sm:p-6">
+        {result.state !== 'ready' ? (
+          <LoadState
+            {...(result.state === 'error' && { message: result.message, retry: reload })}
           />
-          <AiPrivacyBanner mode={result.data.execution_mode} enabled={result.data.ai_enabled} />
-          {result.data.ai_enabled && <TeacherConsentStatus consent={consent} />}
+        ) : (
+          <>
+            <AiModeHeader
+              title="Trợ lý AI gợi ý điều chỉnh lộ trình"
+              mode={result.data.execution_mode}
+              enabled={result.data.ai_enabled}
+              usedToday={result.data.used_today}
+              dailyLimit={result.data.daily_limit}
+            />
+            <AiPrivacyBanner mode={result.data.execution_mode} enabled={result.data.ai_enabled} />
+            {result.data.ai_enabled && <TeacherConsentStatus consent={consent} />}
 
-          {confirmation && <Notice>{confirmation}</Notice>}
-          {action.error && <Notice error>{action.error}</Notice>}
+            {confirmation && <Notice>{confirmation}</Notice>}
+            {action.error && <Notice error>{action.error}</Notice>}
+            {pollError && <LoadState message={pollError} retry={retryPoll} />}
 
-          {(staleAlert || activeJob?.status === 'stale') && (
-            <div className="ai-stale-banner" role="alert">
-              <strong>
-                <IconAlertTriangle size={17} aria-hidden="true" /> Gợi ý AI đã cũ (Stale)
-              </strong>
-              <span>
-                Lộ trình đang áp dụng đã thay đổi sau khi AI phân tích. Hãy tạo gợi ý mới để giữ
-                liên kết mục tiêu chính xác.
-              </span>
-            </div>
-          )}
-
-          {activeJob?.status === 'failed' && (
-            <Notice error>
-              {activeJob.error_code && AI_ERRORS[activeJob.error_code]
-                ? AI_ERRORS[activeJob.error_code]
-                : activeJob.error_message || 'Không tạo được gợi ý điều chỉnh lộ trình.'}
-            </Notice>
-          )}
-
-          {result.data.ai_enabled && result.data.execution_mode !== 'disabled' && (
-            <>
-              <Field id="ai-plan-guidance" label="Định hướng điều chỉnh (không bắt buộc)">
-                <input
-                  id="ai-plan-guidance"
-                  maxLength={1000}
-                  placeholder="Ví dụ: Giảm tải mục tiêu nói và bổ sung thời gian luyện viết"
-                  value={guidance}
-                  disabled={action.busy}
-                  onChange={(event) => setGuidance(event.target.value)}
-                />
-              </Field>
-              <div className="form-actions">
-                <button
-                  type="button"
-                  className="button secondary"
-                  disabled={
-                    action.busy ||
-                    consent.result.state !== 'ready' ||
-                    !consent.result.data.allowed ||
-                    activeJob?.status === 'queued' ||
-                    activeJob?.status === 'running'
-                  }
-                  onClick={generatePlanSuggestion}
-                >
-                  {activeJob?.status === 'queued' || activeJob?.status === 'running'
-                    ? 'Đang phân tích lộ trình…'
-                    : 'Gợi ý điều chỉnh lộ trình AI'}
-                </button>
+            {(staleAlert || activeJob?.status === 'stale') && (
+              <div className="ai-stale-banner" role="alert">
+                <strong className="inline-flex items-center gap-1.5">
+                  <IconAlertTriangle size={17} className="shrink-0" aria-hidden="true" />
+                  <span>Gợi ý AI đã cũ (Stale)</span>
+                </strong>
+                <span>
+                  Lộ trình đang áp dụng đã thay đổi sau khi AI phân tích. Hãy tạo gợi ý mới để giữ
+                  liên kết mục tiêu chính xác.
+                </span>
               </div>
-            </>
-          )}
+            )}
 
-          {output && (
-            <>
-              <div className="ai-privacy-note">
-                <strong>An toàn công bố:</strong> Phê duyệt gợi ý này chỉ tạo{' '}
-                <strong>bản nháp (draft)</strong> lộ trình mới — KHÔNG tự động công bố cho học viên.
-                <br />
-                <span>{output.summary_rationale}</span>
-              </div>
+            {activeJob?.status === 'failed' && (
+              <Notice error>
+                {activeJob.error_code && AI_ERRORS[activeJob.error_code]
+                  ? AI_ERRORS[activeJob.error_code]
+                  : activeJob.error_message || 'Không tạo được gợi ý điều chỉnh lộ trình.'}
+              </Notice>
+            )}
 
-              <Field id="ai-plan-goal" label="Mục tiêu tổng thể lộ trình (có thể chỉnh sửa)">
-                <textarea
-                  id="ai-plan-goal"
-                  rows={2}
-                  maxLength={5000}
-                  value={editedGoal}
-                  disabled={action.busy || Boolean(activeJob?.decision)}
-                  onChange={(event) => setEditedGoal(event.target.value)}
-                />
-              </Field>
-
-              <div className="ai-criteria-list">
-                {editedItems.map((item, idx) => (
-                  <div key={idx} className="ai-plan-item-card">
-                    <div className="ai-plan-item-header">
-                      <strong>
-                        Chặng {idx + 1} · {SKILL_LABELS[item.skill]}
-                      </strong>
-                      <span className="pill">
-                        {item.source_item_id ? 'Kế thừa mục tiêu trước' : 'Mục tiêu mới'}
-                      </span>
-                    </div>
-                    <p className="muted">{item.change_reason}</p>
-                    <Field id={`ai-plan-item-obj-${idx}`} label="Mục tiêu chặng">
-                      <input
-                        id={`ai-plan-item-obj-${idx}`}
-                        maxLength={2000}
-                        value={item.objective}
-                        disabled={action.busy || Boolean(activeJob?.decision)}
-                        onChange={(event) => updateItem(idx, { objective: event.target.value })}
-                      />
-                    </Field>
-                    <div className="form-grid">
-                      <Field id={`ai-plan-item-score-${idx}`} label="Điểm mục tiêu">
-                        <input
-                          id={`ai-plan-item-score-${idx}`}
-                          type="number"
-                          min={0}
-                          max={100}
-                          step="any"
-                          value={item.target_score ?? ''}
-                          disabled={action.busy || Boolean(activeJob?.decision)}
-                          onChange={(event) =>
-                            updateItem(idx, {
-                              target_score:
-                                event.target.value === '' ? null : Number(event.target.value),
-                            })
-                          }
-                        />
-                      </Field>
-                      <Field id={`ai-plan-item-date-${idx}`} label="Ngày dự kiến">
-                        <input
-                          id={`ai-plan-item-date-${idx}`}
-                          type="date"
-                          value={item.target_date ?? ''}
-                          disabled={action.busy || Boolean(activeJob?.decision)}
-                          onChange={(event) =>
-                            updateItem(idx, {
-                              target_date: event.target.value || null,
-                            })
-                          }
-                        />
-                      </Field>
-                    </div>
-                    {item.goal_requirement && (
-                      <p className="muted">
-                        Ngưỡng hoàn thành: tối thiểu {item.goal_requirement.min_evidence_count} bằng
-                        chứng (
-                        {item.goal_requirement.required_attainment === 'independent'
-                          ? 'Độc lập'
-                          : 'Có hỗ trợ'}
-                        ).
-                      </p>
-                    )}
-                  </div>
-                ))}
-              </div>
-
-              {activeJob?.decision ? (
-                <div className="ai-decision-meta">
-                  <span className="pill positive">
-                    {DECISION_LABELS[activeJob.decision.decision]}
-                  </span>
-                  <span>
-                    Quyết định lúc {fullDay(activeJob.decision.created_at)} ·{' '}
-                    {timeLabel(activeJob.decision.created_at)}
-                    {activeJob.decision.reason ? ` · Lý do: ${activeJob.decision.reason}` : ''}
-                  </span>
+            {result.data.ai_enabled && result.data.execution_mode !== 'disabled' && (
+              <>
+                <Field id="ai-plan-guidance" label="Định hướng điều chỉnh (không bắt buộc)">
+                  <TextInput
+                    id="ai-plan-guidance"
+                    maxLength={1000}
+                    placeholder="Ví dụ: Giảm tải mục tiêu nói và bổ sung thời gian luyện viết"
+                    value={guidance}
+                    disabled={action.busy}
+                    onChange={(event) => setGuidance(event.target.value)}
+                  />
+                </Field>
+                <div className="form-actions">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={
+                      action.busy ||
+                      consent.result.state !== 'ready' ||
+                      !consent.result.data.allowed ||
+                      activeJob?.status === 'queued' ||
+                      activeJob?.status === 'running'
+                    }
+                    onClick={generatePlanSuggestion}
+                  >
+                    {activeJob?.status === 'queued' || activeJob?.status === 'running'
+                      ? 'Đang phân tích lộ trình…'
+                      : 'Gợi ý điều chỉnh lộ trình AI'}
+                  </Button>
                 </div>
-              ) : (
-                activeJob?.status === 'succeeded' && (
-                  <div className="form-actions">
-                    <button
-                      type="button"
-                      className="button secondary"
-                      disabled={action.busy}
-                      onClick={() => {
-                        action.clearError();
-                        setRejecting(true);
-                      }}
-                    >
-                      Từ chối gợi ý
-                    </button>
-                    <button
-                      type="button"
-                      className="button primary"
-                      disabled={
-                        action.busy ||
-                        !editedGoal.trim() ||
-                        editedItems.some((item) => !item.objective.trim())
-                      }
-                      onClick={() => submitDecision('accepted')}
-                    >
-                      {action.busy ? 'Đang tạo bản nháp…' : 'Tạo bản nháp từ gợi ý AI'}
-                    </button>
-                  </div>
-                )
-              )}
-            </>
-          )}
-        </>
-      )}
+              </>
+            )}
 
-      <RejectReasonModal
-        open={rejecting}
-        busy={action.busy}
-        error={action.error}
-        onClose={() => setRejecting(false)}
-        onConfirm={(reason) => submitDecision('rejected', reason)}
-      />
-    </section>
+            {output && (
+              <>
+                <div className="ai-privacy-note">
+                  <strong>An toàn công bố:</strong> Phê duyệt gợi ý này chỉ tạo{' '}
+                  <strong>bản nháp (draft)</strong> lộ trình mới — KHÔNG tự động công bố cho học
+                  viên.
+                  <br />
+                  <span>{output.summary_rationale}</span>
+                </div>
+
+                <Field id="ai-plan-goal" label="Mục tiêu tổng thể lộ trình (có thể chỉnh sửa)">
+                  <Textarea
+                    id="ai-plan-goal"
+                    rows={2}
+                    maxLength={5000}
+                    value={editedGoal}
+                    disabled={action.busy || Boolean(activeJob?.decision)}
+                    onChange={(event) => setEditedGoal(event.target.value)}
+                  />
+                </Field>
+
+                <div className="ai-criteria-list">
+                  {editedItems.map((item, idx) => (
+                    <div key={idx} className="ai-plan-item-card">
+                      <div className="ai-plan-item-header">
+                        <strong>
+                          Chặng {idx + 1} · {SKILL_LABELS[item.skill]}
+                        </strong>
+                        <span className="pill">
+                          {item.source_item_id ? 'Kế thừa mục tiêu trước' : 'Mục tiêu mới'}
+                        </span>
+                      </div>
+                      <p className="muted">{item.change_reason}</p>
+                      <Field id={`ai-plan-item-obj-${idx}`} label="Mục tiêu chặng">
+                        <TextInput
+                          id={`ai-plan-item-obj-${idx}`}
+                          maxLength={2000}
+                          value={item.objective}
+                          disabled={action.busy || Boolean(activeJob?.decision)}
+                          onChange={(event) => updateItem(idx, { objective: event.target.value })}
+                        />
+                      </Field>
+                      <div className="form-grid">
+                        {(() => {
+                          const itemRubric = resolveRubricMetadata(
+                            activeJob?.input_payload.rubric_version ?? 'internal-v1',
+                          );
+                          return (
+                            <Field id={`ai-plan-item-score-${idx}`} label="Điểm mục tiêu">
+                              <TextInput
+                                id={`ai-plan-item-score-${idx}`}
+                                type="number"
+                                min={itemRubric.scale_min}
+                                max={itemRubric.scale_max}
+                                step={itemRubric.step}
+                                value={item.target_score ?? ''}
+                                disabled={action.busy || Boolean(activeJob?.decision)}
+                                onChange={(event) =>
+                                  updateItem(idx, {
+                                    target_score:
+                                      event.target.value === '' ? null : Number(event.target.value),
+                                  })
+                                }
+                              />
+                            </Field>
+                          );
+                        })()}
+                        <Field id={`ai-plan-item-date-${idx}`} label="Ngày dự kiến">
+                          <TextInput
+                            id={`ai-plan-item-date-${idx}`}
+                            type="date"
+                            value={item.target_date ?? ''}
+                            disabled={action.busy || Boolean(activeJob?.decision)}
+                            onChange={(event) =>
+                              updateItem(idx, {
+                                target_date: event.target.value || null,
+                              })
+                            }
+                          />
+                        </Field>
+                      </div>
+                      {item.goal_requirement && (
+                        <p className="muted">
+                          Ngưỡng hoàn thành: tối thiểu {item.goal_requirement.min_evidence_count}{' '}
+                          bằng chứng (
+                          {item.goal_requirement.required_attainment === 'independent'
+                            ? 'Độc lập'
+                            : 'Có hỗ trợ'}
+                          ).
+                        </p>
+                      )}
+                    </div>
+                  ))}
+                </div>
+
+                {activeJob?.decision ? (
+                  <div className="ai-decision-meta">
+                    <span className="pill positive">
+                      {DECISION_LABELS[activeJob.decision.decision]}
+                    </span>
+                    <span>
+                      Quyết định lúc {fullDay(activeJob.decision.created_at)} ·{' '}
+                      {timeLabel(activeJob.decision.created_at)}
+                      {activeJob.decision.reason ? ` · Lý do: ${activeJob.decision.reason}` : ''}
+                    </span>
+                  </div>
+                ) : (
+                  activeJob?.status === 'succeeded' && (
+                    <div className="form-actions flex flex-wrap gap-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={action.busy}
+                        onClick={() => {
+                          action.clearError();
+                          setRejecting(true);
+                        }}
+                      >
+                        Từ chối gợi ý
+                      </Button>
+                      <Button
+                        type="button"
+                        disabled={
+                          action.busy ||
+                          !editedGoal.trim() ||
+                          editedItems.some((item) => !item.objective.trim())
+                        }
+                        onClick={() => submitDecision('accepted')}
+                      >
+                        {action.busy ? 'Đang tạo bản nháp…' : 'Tạo bản nháp từ gợi ý AI'}
+                      </Button>
+                    </div>
+                  )
+                )}
+              </>
+            )}
+          </>
+        )}
+
+        <RejectReasonModal
+          open={rejecting}
+          busy={action.busy}
+          error={action.error}
+          onClose={() => setRejecting(false)}
+          onConfirm={(reason) => submitDecision('rejected', reason)}
+        />
+      </CardContent>
+    </Card>
   );
 }

@@ -1,95 +1,97 @@
-.learning-links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--fd-space-2);
-  margin-bottom: var(--fd-space-6);
-}
-.student-plan-selection {
-  margin-bottom: var(--fd-space-6);
-}
-.learning-measurements .text-link {
-  min-height: var(--fd-target-min);
-}
-.learning-links a {
-  display: inline-flex;
-  align-items: center;
-  min-height: var(--fd-target-min);
-  padding: var(--fd-space-2) var(--fd-space-4);
-  border: 1px solid var(--fd-color-line);
-  border-radius: var(--fd-radius-pill);
-  color: var(--fd-color-ink);
-  background: var(--fd-color-surface);
-  text-decoration: none;
-  font-size: var(--fd-text-sm);
-}
-.learning-links a[aria-current='page'] {
-  background: var(--fd-color-ink);
-  color: var(--fd-color-surface);
-}
-.learning-measurements,
-.learning-skills,
-.learning-totals {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--fd-space-6);
-  margin: var(--fd-space-6) 0;
-}
-.learning-measurements {
-  padding-bottom: var(--fd-space-6);
-  border-bottom: 1px solid var(--fd-color-line);
-}
-.learning-measurements h3,
-.learning-skill h3 {
-  font-size: var(--fd-text-body);
-}
-.learning-measurements p,
-.learning-explanation {
-  color: var(--fd-color-muted);
-}
-.learning-skill {
-  min-width: 0;
-  padding: var(--fd-space-6);
-  background: var(--fd-color-canvas);
-  border-radius: var(--fd-radius-control);
-}
-.learning-skill dl {
-  display: flex;
-  gap: var(--fd-space-6);
-  margin: var(--fd-space-4) 0;
-  flex-wrap: wrap;
-}
-.learning-skill dt,
-.learning-totals dt {
-  color: var(--fd-color-muted);
-  font-size: var(--fd-text-sm);
-}
-.learning-skill dd,
-.learning-totals dd {
-  margin: 0;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-.learning-delta {
-  font-size: var(--fd-text-sm);
-  margin: 0;
-}
-.learning-totals {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-}
-.learning-totals dd {
-  font-size: var(--fd-text-lead);
-}
-@media (max-width: 768px) {
-  .learning-totals {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+@layer components {
+  .learning-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--fd-space-2);
+    margin-bottom: var(--fd-space-6);
   }
-}
-@media (max-width: 480px) {
+  .student-plan-selection {
+    margin-bottom: var(--fd-space-6);
+  }
+  .learning-measurements .text-link {
+    min-height: var(--fd-target-min);
+  }
+  .learning-links a {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--fd-target-min);
+    padding: var(--fd-space-2) var(--fd-space-4);
+    border: 1px solid var(--fd-color-line);
+    border-radius: var(--fd-radius-pill);
+    color: var(--fd-color-ink);
+    background: var(--fd-color-surface);
+    text-decoration: none;
+    font-size: var(--fd-text-sm);
+  }
+  .learning-links a[aria-current='page'] {
+    background: var(--fd-color-ink);
+    color: var(--fd-color-surface);
+  }
   .learning-measurements,
-  .learning-skills {
-    grid-template-columns: minmax(0, 1fr);
+  .learning-skills,
+  .learning-totals {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--fd-space-6);
+    margin: var(--fd-space-6) 0;
+  }
+  .learning-measurements {
+    padding-bottom: var(--fd-space-6);
+    border-bottom: 1px solid var(--fd-color-line);
+  }
+  .learning-measurements h3,
+  .learning-skill h3 {
+    font-size: var(--fd-text-body);
+  }
+  .learning-measurements p,
+  .learning-explanation {
+    color: var(--fd-color-muted);
   }
   .learning-skill {
-    padding: var(--fd-space-4);
+    min-width: 0;
+    padding: var(--fd-space-6);
+    background: var(--fd-color-canvas);
+    border-radius: var(--fd-radius-control);
+  }
+  .learning-skill dl {
+    display: flex;
+    gap: var(--fd-space-6);
+    margin: var(--fd-space-4) 0;
+    flex-wrap: wrap;
+  }
+  .learning-skill dt,
+  .learning-totals dt {
+    color: var(--fd-color-muted);
+    font-size: var(--fd-text-sm);
+  }
+  .learning-skill dd,
+  .learning-totals dd {
+    margin: 0;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+  .learning-delta {
+    font-size: var(--fd-text-sm);
+    margin: 0;
+  }
+  .learning-totals {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .learning-totals dd {
+    font-size: var(--fd-text-lead);
+  }
+  @media (max-width: 768px) {
+    .learning-totals {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+  @media (max-width: 480px) {
+    .learning-measurements,
+    .learning-skills {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .learning-skill {
+      padding: var(--fd-space-4);
+    }
   }
 }

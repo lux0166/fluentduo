@@ -83,21 +83,44 @@ for (const width of [1440, 1280, 1024, 850, 768, 390, 360, 320])
             ),
           )
           .toBe(true);
-        for (const link of await actor.locator('.nav-dock a').all()) {
-          const box = await link.boundingBox();
+        if (role === 'student') {
+          for (const link of await actor.locator('.nav-dock a').all()) {
+            const box = await link.boundingBox();
+            expect(box && box.height >= 44 && box.width >= 44).toBe(true);
+            await expect(link).toBeInViewport();
+            expect(await textContrast(link)).toBeGreaterThanOrEqual(4.5);
+          }
+        } else if (width >= 768) {
+          for (const link of await actor
+            .locator('aside[data-slot="sidebar"] nav[aria-label="Điều hướng chính"] a')
+            .all()) {
+            const box = await link.boundingBox();
+            expect(box && box.height >= 44 && box.width >= 44).toBe(true);
+            expect(await textContrast(link)).toBeGreaterThanOrEqual(4.5);
+          }
+        } else {
+          const trigger = actor.locator('button[data-slot="sidebar-trigger"]');
+          const triggerBox = await trigger.boundingBox();
+          expect(triggerBox && triggerBox.height >= 44 && triggerBox.width >= 44).toBe(true);
+          await trigger.click();
+          const firstLink = actor
+            .getByRole('dialog')
+            .locator('nav[aria-label="Điều hướng chính"] a')
+            .first();
+          const box = await firstLink.boundingBox();
           expect(box && box.height >= 44 && box.width >= 44).toBe(true);
-          await expect(link).toBeInViewport();
-          expect(await textContrast(link)).toBeGreaterThanOrEqual(4.5);
+          expect(await textContrast(firstLink)).toBeGreaterThanOrEqual(4.5);
+          await actor.keyboard.press('Escape');
         }
         const bellBox = await actor.locator('.notification-link').boundingBox();
-        const accountBox = await actor.locator('.account summary').boundingBox();
+        const accountBox = await actor.locator('.account-trigger').boundingBox();
         expect(bellBox && accountBox).toBeTruthy();
         if (bellBox && accountBox) {
           expect(Math.abs(bellBox.y - accountBox.y)).toBeLessThan(12);
           expect(accountBox.x + accountBox.width).toBeLessThanOrEqual(width + 1);
         }
         await actor.screenshot({ path: resolve(folder, role + '-' + width + '.png') });
-        await actor.locator('.account summary').click();
+        await actor.locator('.account-trigger').click();
         await expect(
           actor.getByRole('button', { name: 'Đăng xuất', exact: true }),
         ).toBeInViewport();
