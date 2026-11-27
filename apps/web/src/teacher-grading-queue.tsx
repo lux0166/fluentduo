@@ -200,8 +200,12 @@ export function TeacherGradingQueue({ user }: { user: User }) {
     request<FeedbackSnippetList>('/teacher/feedback-snippets', { signal }),
   );
 
-  const [queue, setQueue] = useState<GradingQueueItem[]>([]);
-  const [totalPending, setTotalPending] = useState(0);
+  const [queueState, setQueueState] = useState<{
+    items: GradingQueueItem[];
+    totalPending: number;
+    needsNextBatch: boolean;
+  }>({ items: [], totalPending: 0, needsNextBatch: false });
+  const [aiBusy, setAiBusy] = useState(false);
   const [contextExpanded, setContextExpanded] = useState(false);
   const [syncedLoadData, setSyncedLoadData] = useState<GradingQueueOutput | null>(null);
   const [score, setScore] = useState('');
@@ -221,14 +225,20 @@ export function TeacherGradingQueue({ user }: { user: User }) {
   const reviewAction = useAction();
   const clearReviewErrorRef = useRef(reviewAction.clearError);
   clearReviewErrorRef.current = reviewAction.clearError;
+  const reloadQueueRef = useRef(queueLoad.reload);
+  reloadQueueRef.current = queueLoad.reload;
   const snippetDeleteAction = useAction();
   const feedbackRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
     if (queueLoad.result.state === 'ready' && queueLoad.result.data !== syncedLoadData) {
       setSyncedLoadData(queueLoad.result.data);
-      setQueue(queueLoad.result.data.items);
-      setTotalPending(queueLoad.result.data.total_pending);
+      setQueueState({
+        items: queueLoad.result.data.items,
+        totalPending: queueLoad.result.data.total_pending,
+        needsNextBatch: false,
+      });
+      setAiBusy(false);
       setScore('');
       setFeedback('');
       setConflictNotice('');
@@ -236,8 +246,20 @@ export function TeacherGradingQueue({ user }: { user: User }) {
     }
   }, [queueLoad.result, syncedLoadData]);
 
+  useEffect(() => {
+    if (!queueState.needsNextBatch) return;
+    setQueueState((prev) => ({ ...prev, needsNextBatch: false }));
+    reloadQueueRef.current();
+  }, [queueState.needsNextBatch]);
+
+  const queue = queueState.items;
+  const totalPending = queueState.totalPending;
   const currentItem = queue[0] ?? null;
+  const currentSubmissionIdRef = useRef<string | null>(null);
+  currentSubmissionIdRef.current = currentItem?.submission_id ?? null;
   const currentSkill = currentItem?.focus_skill ?? null;
+  const gradingBusy = reviewAction.busy || aiBusy;
+  const canInsertSnippet = Boolean(currentItem && currentItem.can_review && !gradingBusy);
 
   const customSnippets = useMemo(() => {
     const items = snippetsLoad.result.state === 'ready' ? snippetsLoad.result.data.items : [];
@@ -258,32 +280,51 @@ export function TeacherGradingQueue({ user }: { user: User }) {
     Boolean(currentItem) && (!currentItem?.focus_skill || currentItem.focus_skill === 'writing');
 
   function advanceAfterReview(gradedSubmissionId: string, studentName: string) {
-    const remainingInBatch = queue.filter((item) => item.submission_id !== gradedSubmissionId);
-    const nextTotalPending = Math.max(0, totalPending - 1);
-    setQueue(remainingInBatch);
-    setTotalPending(nextTotalPending);
-    setScore('');
-    setFeedback('');
-    setConflictNotice('');
-    reviewAction.clearError();
-    setNotice(`Đã lưu điểm cho ${studentName}.`);
-    if (remainingInBatch.length === 0 && nextTotalPending > 0) {
-      queueLoad.reload();
+    const wasSelected = currentSubmissionIdRef.current === gradedSubmissionId;
+    setQueueState((prev) => {
+      const removed = prev.items.some((item) => item.submission_id === gradedSubmissionId);
+      const nextItems = removed
+        ? prev.items.filter((item) => item.submission_id !== gradedSubmissionId)
+        : prev.items;
+      const nextTotalPending = removed ? Math.max(0, prev.totalPending - 1) : prev.totalPending;
+      return {
+        items: nextItems,
+        totalPending: nextTotalPending,
+        needsNextBatch: prev.needsNextBatch || (nextItems.length === 0 && nextTotalPending > 0),
+      };
+    });
+    if (wasSelected) {
+      setScore('');
+      setFeedback('');
+      setConflictNotice('');
+      clearReviewErrorRef.current();
     }
+    setNotice(`Đã lưu điểm cho ${studentName}.`);
   }
 
   function insertSnippet(snippetBody: string) {
+    if (!canInsertSnippet) return;
     setFeedback((prev) => appendSnippetText(prev, snippetBody));
     feedbackRef.current?.focus();
   }
 
   function skipCurrentItem() {
-    if (queue.length <= 1) return;
-    setQueue((prev) => (prev.length <= 1 ? prev : [...prev.slice(1), prev[0]!]));
+    if (gradingBusy) return;
+    let rotated = false;
+    setQueueState((prev) => {
+      if (prev.items.length <= 1) return prev;
+      rotated = true;
+      return {
+        ...prev,
+        items: [...prev.items.slice(1), prev.items[0]!],
+      };
+    });
+    if (!rotated) return;
+    setAiBusy(false);
     setScore('');
     setFeedback('');
     setConflictNotice('');
-    reviewAction.clearError();
+    clearReviewErrorRef.current();
     setNotice('');
   }
 
@@ -298,6 +339,123 @@ export function TeacherGradingQueue({ user }: { user: User }) {
       snippetsLoad.reload();
     });
   }
+
+  const snippetPanel = (
+    <section className="panel" aria-label="Mẫu nhận xét nhanh">
+      <div className="panel-heading">
+        <div>
+          <h2>Mẫu nhận xét nhanh</h2>
+          <p className="muted">
+            {currentItem
+              ? 'Nhấn vào mẫu để chèn nhanh nhận xét tiếng Anh vào khung chấm.'
+              : 'Quản lý mẫu nhận xét cá nhân. Chèn mẫu sẽ bật khi có bài nộp đang mở.'}
+          </p>
+        </div>
+        <button
+          type="button"
+          className="button secondary"
+          onClick={() => setSnippetModal({ open: true, editing: null })}
+        >
+          <IconPlus size={16} aria-hidden="true" />
+          <span>Tạo mẫu mới</span>
+        </button>
+      </div>
+
+      <div className="snippet-filter-row" role="group" aria-label="Lọc mẫu nhận xét">
+        <button
+          type="button"
+          className={'teacher-tab-btn' + (snippetFilter === 'all' ? ' is-active' : '')}
+          aria-pressed={snippetFilter === 'all'}
+          onClick={() => setSnippetFilter('all')}
+        >
+          Tất cả
+        </button>
+        {currentSkill && (
+          <button
+            type="button"
+            className={'teacher-tab-btn' + (snippetFilter === 'match' ? ' is-active' : '')}
+            aria-pressed={snippetFilter === 'match'}
+            onClick={() => setSnippetFilter('match')}
+          >
+            Theo kỹ năng {skillNames[currentSkill]}
+          </button>
+        )}
+      </div>
+
+      {snippetNotice && <Notice>{snippetNotice}</Notice>}
+      {snippetDeleteAction.error && <Notice error>{snippetDeleteAction.error}</Notice>}
+
+      {snippetsLoad.result.state === 'error' ? (
+        <LoadState message={snippetsLoad.result.message} retry={snippetsLoad.reload} />
+      ) : (
+        customSnippets.length > 0 && (
+          <div className="snippet-group">
+            <h3>Mẫu cá nhân ({customSnippets.length})</h3>
+            <div className="snippet-list">
+              {customSnippets.map((snippet) => (
+                <div key={snippet.id} className="snippet-item-card">
+                  <button
+                    type="button"
+                    className="snippet-apply-btn"
+                    disabled={!canInsertSnippet}
+                    onClick={() => insertSnippet(snippet.body)}
+                  >
+                    <strong>{snippet.title}</strong>
+                    <span>
+                      {snippet.skill ? skillNames[snippet.skill] : 'Chung'}
+                      {snippet.category ? ` · ${snippet.category}` : ''}
+                    </span>
+                  </button>
+                  <div className="snippet-item-actions">
+                    <button
+                      type="button"
+                      className="icon-button"
+                      aria-label={`Sửa mẫu ${snippet.title}`}
+                      title="Chỉnh sửa mẫu"
+                      onClick={() => setSnippetModal({ open: true, editing: snippet })}
+                    >
+                      <IconEdit size={16} aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      className="icon-button"
+                      aria-label={`Xóa mẫu ${snippet.title}`}
+                      title="Xóa mẫu"
+                      disabled={snippetDeleteAction.busy}
+                      onClick={() => handleDeleteSnippet(snippet)}
+                    >
+                      <IconTrash size={16} aria-hidden="true" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )
+      )}
+
+      <div className="snippet-group">
+        <h3>Mẫu gợi ý có sẵn</h3>
+        <div className="snippet-chip-grid">
+          {builtInSnippets.map((snippet) => (
+            <button
+              key={snippet.id}
+              type="button"
+              className="snippet-chip-btn"
+              title={snippet.body}
+              disabled={!canInsertSnippet}
+              onClick={() => insertSnippet(snippet.body)}
+            >
+              <strong>{snippet.title}</strong>
+              <span>
+                {snippet.skill ? skillNames[snippet.skill] : 'Chung'} · {snippet.category}
+              </span>
+            </button>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
 
   return (
     <div className="teacher-grading-queue-page">
@@ -326,334 +484,232 @@ export function TeacherGradingQueue({ user }: { user: User }) {
             retry: queueLoad.reload,
           })}
         />
-      ) : !currentItem ? (
-        <section className="panel">
-          <Empty
-            action={
-              <Link className="button primary" to={backHref}>
-                Về hộp thư bài tập
-              </Link>
-            }
-          >
-            Đã chấm xong tất cả bài nộp trong hàng đợi hiện tại.
-          </Empty>
-        </section>
       ) : (
         <div className="grading-queue-grid">
           <div className="grading-queue-left">
-            <section className="panel" aria-label="Nội dung bài nộp">
-              <div className="panel-heading grading-queue-student-head">
-                <div className="grading-queue-student-meta">
-                  <span
-                    className={'teacher-avatar tone-' + avatarTone(currentItem.student_id)}
-                    aria-hidden="true"
-                  >
-                    {studentInitials(currentItem.student_name)}
-                  </span>
-                  <div className="row-copy">
-                    <strong>{currentItem.student_name}</strong>
-                    <span>
-                      {currentItem.course_title} · Nộp lúc {fullDay(currentItem.submitted_at)}{' '}
-                      {timeLabel(currentItem.submitted_at)}
-                    </span>
-                  </div>
-                </div>
-                <div className="grading-queue-badges">
-                  {currentItem.focus_skill && (
-                    <span className="pill info">{skillNames[currentItem.focus_skill]}</span>
-                  )}
-                  {currentItem.attempt_no > 1 && (
-                    <span className="pill pending">Lần nộp {currentItem.attempt_no}</span>
-                  )}
-                  <span className="pill">Còn {totalPending} bài chờ chấm</span>
-                </div>
-              </div>
-
-              <div className="grading-queue-assignment-copy">
-                <h2>{currentItem.title}</h2>
-                <p className="muted">Hạn nộp: {fullDay(currentItem.due_at)}</p>
-                <div className="grading-queue-block">
-                  <h3>Yêu cầu bài tập</h3>
-                  <p className="prose">{currentItem.instructions}</p>
-                </div>
-                <div className="grading-queue-block">
-                  <h3>Bài làm của học viên</h3>
-                  <p className="prose">{currentItem.answer_text}</p>
-                  {safeUrl && (
-                    <p>
-                      <a
-                        className="text-link"
-                        href={safeUrl.href}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                      >
-                        Mở liên kết bài làm <IconExternalLink size={15} aria-hidden="true" />
-                      </a>
-                    </p>
-                  )}
-                </div>
-              </div>
-            </section>
-
-            <details
-              className="panel teaching-context-details section-gap"
-              onToggle={(event) => {
-                if (event.currentTarget.open) setContextExpanded(true);
-              }}
-            >
-              <summary>Ngữ cảnh học tập của học viên</summary>
-              {contextExpanded && (
-                <TeachingContext
-                  enrollmentId={currentItem.enrollment_id}
-                  revision={currentItem.submission_version}
-                  sections={['goal', 'plan', 'recent_lessons']}
-                  title="Ngữ cảnh học tập"
-                />
-              )}
-            </details>
-
-            {supportsAiWritingReview && (
-              <div className="section-gap">
-                <AiWritingReviewPanel
-                  key={currentItem.submission_id + ':' + currentItem.submission_version}
-                  assignmentId={currentItem.assignment_id}
-                  enrollmentId={currentItem.enrollment_id}
-                  submission={toSyntheticSubmission(currentItem)}
-                  assignmentInstructions={currentItem.instructions}
-                  canReview={currentItem.can_review}
-                  onApplyDraftToForm={({ score: draftScore, feedback: draftFeedback }) => {
-                    setScore(String(draftScore));
-                    setFeedback(draftFeedback);
-                    feedbackRef.current?.focus();
-                  }}
-                  onApproved={() =>
-                    advanceAfterReview(currentItem.submission_id, currentItem.student_name)
+            {!currentItem ? (
+              <section className="panel">
+                <Empty
+                  action={
+                    <Link className="button primary" to={backHref}>
+                      Về hộp thư bài tập
+                    </Link>
                   }
-                />
-              </div>
+                >
+                  Đã chấm xong tất cả bài nộp trong hàng đợi hiện tại.
+                </Empty>
+              </section>
+            ) : (
+              <>
+                <section className="panel" aria-label="Nội dung bài nộp">
+                  <div className="panel-heading grading-queue-student-head">
+                    <div className="grading-queue-student-meta">
+                      <span
+                        className={'teacher-avatar tone-' + avatarTone(currentItem.student_id)}
+                        aria-hidden="true"
+                      >
+                        {studentInitials(currentItem.student_name)}
+                      </span>
+                      <div className="row-copy">
+                        <strong>{currentItem.student_name}</strong>
+                        <span>
+                          {currentItem.course_title} · Nộp lúc {fullDay(currentItem.submitted_at)}{' '}
+                          {timeLabel(currentItem.submitted_at)}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="grading-queue-badges">
+                      {currentItem.focus_skill && (
+                        <span className="pill info">{skillNames[currentItem.focus_skill]}</span>
+                      )}
+                      {currentItem.attempt_no > 1 && (
+                        <span className="pill pending">Lần nộp {currentItem.attempt_no}</span>
+                      )}
+                      <span className="pill">Còn {totalPending} bài chờ chấm</span>
+                    </div>
+                  </div>
+
+                  <div className="grading-queue-assignment-copy">
+                    <h2>{currentItem.title}</h2>
+                    <p className="muted">Hạn nộp: {fullDay(currentItem.due_at)}</p>
+                    <div className="grading-queue-block">
+                      <h3>Yêu cầu bài tập</h3>
+                      <p className="prose">{currentItem.instructions}</p>
+                    </div>
+                    <div className="grading-queue-block">
+                      <h3>Bài làm của học viên</h3>
+                      <p className="prose">{currentItem.answer_text}</p>
+                      {safeUrl && (
+                        <p>
+                          <a
+                            className="text-link"
+                            href={safeUrl.href}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                          >
+                            Mở liên kết bài làm <IconExternalLink size={15} aria-hidden="true" />
+                          </a>
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                </section>
+
+                <details
+                  className="panel teaching-context-details section-gap"
+                  onToggle={(event) => {
+                    if (event.currentTarget.open) setContextExpanded(true);
+                  }}
+                >
+                  <summary>Ngữ cảnh học tập của học viên</summary>
+                  {contextExpanded && (
+                    <TeachingContext
+                      enrollmentId={currentItem.enrollment_id}
+                      revision={currentItem.submission_version}
+                      sections={['goal', 'plan', 'recent_lessons']}
+                      title="Ngữ cảnh học tập"
+                    />
+                  )}
+                </details>
+
+                {supportsAiWritingReview && (
+                  <div className="section-gap">
+                    <AiWritingReviewPanel
+                      key={currentItem.submission_id + ':' + currentItem.submission_version}
+                      assignmentId={currentItem.assignment_id}
+                      enrollmentId={currentItem.enrollment_id}
+                      submission={toSyntheticSubmission(currentItem)}
+                      assignmentInstructions={currentItem.instructions}
+                      canReview={currentItem.can_review && !reviewAction.busy}
+                      onApplyDraftToForm={({ score: draftScore, feedback: draftFeedback }) => {
+                        if (gradingBusy) return;
+                        setScore(String(draftScore));
+                        setFeedback(draftFeedback);
+                        feedbackRef.current?.focus();
+                      }}
+                      onBusyChange={setAiBusy}
+                      onApproved={() =>
+                        advanceAfterReview(currentItem.submission_id, currentItem.student_name)
+                      }
+                    />
+                  </div>
+                )}
+              </>
             )}
           </div>
 
           <div className="grading-queue-right grading-queue-pane-sticky">
-            <section className="panel" aria-label="Mẫu nhận xét nhanh">
-              <div className="panel-heading">
-                <div>
-                  <h2>Mẫu nhận xét nhanh</h2>
-                  <p className="muted">
-                    Nhấn vào mẫu để chèn nhanh nhận xét tiếng Anh vào khung chấm.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  className="button secondary"
-                  onClick={() => setSnippetModal({ open: true, editing: null })}
-                >
-                  <IconPlus size={16} aria-hidden="true" />
-                  <span>Tạo mẫu mới</span>
-                </button>
-              </div>
+            {snippetPanel}
 
-              <div className="snippet-filter-row" role="group" aria-label="Lọc mẫu nhận xét">
-                <button
-                  type="button"
-                  className={'teacher-tab-btn' + (snippetFilter === 'all' ? ' is-active' : '')}
-                  aria-pressed={snippetFilter === 'all'}
-                  onClick={() => setSnippetFilter('all')}
-                >
-                  Tất cả
-                </button>
-                {currentSkill && (
-                  <button
-                    type="button"
-                    className={'teacher-tab-btn' + (snippetFilter === 'match' ? ' is-active' : '')}
-                    aria-pressed={snippetFilter === 'match'}
-                    onClick={() => setSnippetFilter('match')}
-                  >
-                    Theo kỹ năng {skillNames[currentSkill]}
-                  </button>
-                )}
-              </div>
-
-              {snippetNotice && <Notice>{snippetNotice}</Notice>}
-              {snippetDeleteAction.error && <Notice error>{snippetDeleteAction.error}</Notice>}
-
-              {snippetsLoad.result.state === 'error' ? (
-                <LoadState message={snippetsLoad.result.message} retry={snippetsLoad.reload} />
-              ) : (
-                customSnippets.length > 0 && (
-                  <div className="snippet-group">
-                    <h3>Mẫu cá nhân ({customSnippets.length})</h3>
-                    <div className="snippet-list">
-                      {customSnippets.map((snippet) => (
-                        <div key={snippet.id} className="snippet-item-card">
-                          <button
-                            type="button"
-                            className="snippet-apply-btn"
-                            onClick={() => insertSnippet(snippet.body)}
-                          >
-                            <strong>{snippet.title}</strong>
-                            <span>
-                              {snippet.skill ? skillNames[snippet.skill] : 'Chung'}
-                              {snippet.category ? ` · ${snippet.category}` : ''}
-                            </span>
-                          </button>
-                          <div className="snippet-item-actions">
-                            <button
-                              type="button"
-                              className="icon-button"
-                              aria-label={`Sửa mẫu ${snippet.title}`}
-                              title="Chỉnh sửa mẫu"
-                              onClick={() => setSnippetModal({ open: true, editing: snippet })}
-                            >
-                              <IconEdit size={16} aria-hidden="true" />
-                            </button>
-                            <button
-                              type="button"
-                              className="icon-button"
-                              aria-label={`Xóa mẫu ${snippet.title}`}
-                              title="Xóa mẫu"
-                              disabled={snippetDeleteAction.busy}
-                              onClick={() => handleDeleteSnippet(snippet)}
-                            >
-                              <IconTrash size={16} aria-hidden="true" />
-                            </button>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )
-              )}
-
-              <div className="snippet-group">
-                <h3>Mẫu gợi ý có sẵn</h3>
-                <div className="snippet-chip-grid">
-                  {builtInSnippets.map((snippet) => (
+            {currentItem && (
+              <section className="panel section-gap" aria-label="Chấm điểm & nhận xét">
+                <h2>Chấm điểm &amp; nhận xét</h2>
+                {conflictNotice && (
+                  <div className="grading-queue-conflict">
+                    <Notice error>{conflictNotice}</Notice>
                     <button
-                      key={snippet.id}
                       type="button"
-                      className="snippet-chip-btn"
-                      title={snippet.body}
-                      onClick={() => insertSnippet(snippet.body)}
+                      className="button secondary"
+                      onClick={() => {
+                        setSyncedLoadData(null);
+                        queueLoad.reload();
+                      }}
                     >
-                      <strong>{snippet.title}</strong>
-                      <span>
-                        {snippet.skill ? skillNames[snippet.skill] : 'Chung'} · {snippet.category}
-                      </span>
+                      <IconRefresh size={16} aria-hidden="true" />
+                      <span>Tải lại hàng đợi</span>
                     </button>
-                  ))}
-                </div>
-              </div>
-            </section>
-
-            <section className="panel section-gap" aria-label="Chấm điểm & nhận xét">
-              <h2>Chấm điểm &amp; nhận xét</h2>
-              {conflictNotice && (
-                <div className="grading-queue-conflict">
-                  <Notice error>{conflictNotice}</Notice>
-                  <button
-                    type="button"
-                    className="button secondary"
-                    onClick={() => {
-                      setSyncedLoadData(null);
-                      queueLoad.reload();
-                    }}
-                  >
-                    <IconRefresh size={16} aria-hidden="true" />
-                    <span>Tải lại hàng đợi</span>
-                  </button>
-                </div>
-              )}
-              {reviewAction.error && !conflictNotice && <Notice error>{reviewAction.error}</Notice>}
-
-              <form
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  if (!currentItem.can_review) return;
-                  setConflictNotice('');
-                  setNotice('');
-                  void reviewAction.run(
-                    async () => {
-                      const body: Input<'/api/v1/submissions/{id}/reviews'> = {
-                        score: Number(score),
-                        feedback: feedback.trim(),
-                        version: currentItem.submission_version,
-                      };
-                      await reviewAction.send<Submission>(
-                        '/submissions/' + currentItem.submission_id + '/reviews',
-                        { method: 'POST', body },
-                      );
-                      advanceAfterReview(currentItem.submission_id, currentItem.student_name);
-                    },
-                    (caught) => {
-                      const code = errorCode(caught);
-                      if (code === 'VERSION_CONFLICT' || code === 'SUBMISSION_ALREADY_REVIEWED') {
-                        const msg =
-                          code === 'SUBMISSION_ALREADY_REVIEWED'
-                            ? 'Bài nộp này vừa được chấm trước đó. Hãy tải lại hàng đợi để tiếp tục.'
-                            : errorMessage(caught);
-                        setConflictNotice(msg);
-                        return msg;
-                      }
-                      return errorMessage(caught);
-                    },
-                  );
-                }}
-              >
-                <Field id="queue-score" label="Điểm (0–100)">
-                  <input
-                    id="queue-score"
-                    type="number"
-                    min={0}
-                    max={100}
-                    step="any"
-                    required
-                    disabled={!currentItem.can_review || reviewAction.busy}
-                    value={score}
-                    onChange={(event) => setScore(event.target.value)}
-                  />
-                </Field>
-                <Field id="queue-feedback" label="Nhận xét">
-                  <textarea
-                    ref={feedbackRef}
-                    id="queue-feedback"
-                    rows={6}
-                    required
-                    maxLength={5000}
-                    disabled={!currentItem.can_review || reviewAction.busy}
-                    value={feedback}
-                    onChange={(event) => setFeedback(event.target.value)}
-                  />
-                </Field>
-                {!currentItem.can_review && (
-                  <Notice error>Bạn không còn quyền chấm bài cho hồ sơ này.</Notice>
+                  </div>
                 )}
-                <div className="form-actions grading-queue-form-actions">
-                  <button
-                    type="button"
-                    className="button secondary"
-                    disabled={reviewAction.busy || queue.length <= 1}
-                    onClick={skipCurrentItem}
-                  >
-                    <IconPlayerSkipForward size={16} aria-hidden="true" />
-                    <span>Bỏ qua tạm thời</span>
-                  </button>
-                  <button
-                    type="submit"
-                    className="button primary"
-                    disabled={
-                      reviewAction.busy ||
-                      !currentItem.can_review ||
-                      score === '' ||
-                      !feedback.trim()
-                    }
-                  >
-                    <IconCheck size={16} aria-hidden="true" />
-                    <span>{reviewAction.busy ? 'Đang lưu…' : 'Lưu & bài tiếp theo'}</span>
-                  </button>
-                </div>
-              </form>
-            </section>
+                {reviewAction.error && !conflictNotice && (
+                  <Notice error>{reviewAction.error}</Notice>
+                )}
+
+                <form
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    if (!currentItem.can_review || gradingBusy) return;
+                    setConflictNotice('');
+                    setNotice('');
+                    void reviewAction.run(
+                      async () => {
+                        const body: Input<'/api/v1/submissions/{id}/reviews'> = {
+                          score: Number(score),
+                          feedback: feedback.trim(),
+                          version: currentItem.submission_version,
+                        };
+                        await reviewAction.send<Submission>(
+                          '/submissions/' + currentItem.submission_id + '/reviews',
+                          { method: 'POST', body },
+                        );
+                        advanceAfterReview(currentItem.submission_id, currentItem.student_name);
+                      },
+                      (caught) => {
+                        const code = errorCode(caught);
+                        if (code === 'VERSION_CONFLICT' || code === 'SUBMISSION_ALREADY_REVIEWED') {
+                          const msg =
+                            code === 'SUBMISSION_ALREADY_REVIEWED'
+                              ? 'Bài nộp này vừa được chấm trước đó. Hãy tải lại hàng đợi để tiếp tục.'
+                              : errorMessage(caught);
+                          setConflictNotice(msg);
+                          return msg;
+                        }
+                        return errorMessage(caught);
+                      },
+                    );
+                  }}
+                >
+                  <Field id="queue-score" label="Điểm (0–100)">
+                    <input
+                      id="queue-score"
+                      type="number"
+                      min={0}
+                      max={100}
+                      step="any"
+                      required
+                      disabled={!currentItem.can_review || gradingBusy}
+                      value={score}
+                      onChange={(event) => setScore(event.target.value)}
+                    />
+                  </Field>
+                  <Field id="queue-feedback" label="Nhận xét">
+                    <textarea
+                      ref={feedbackRef}
+                      id="queue-feedback"
+                      rows={6}
+                      required
+                      maxLength={5000}
+                      disabled={!currentItem.can_review || gradingBusy}
+                      value={feedback}
+                      onChange={(event) => setFeedback(event.target.value)}
+                    />
+                  </Field>
+                  {!currentItem.can_review && (
+                    <Notice error>Bạn không còn quyền chấm bài cho hồ sơ này.</Notice>
+                  )}
+                  <div className="form-actions grading-queue-form-actions">
+                    <button
+                      type="button"
+                      className="button secondary"
+                      disabled={gradingBusy || queue.length <= 1}
+                      onClick={skipCurrentItem}
+                    >
+                      <IconPlayerSkipForward size={16} aria-hidden="true" />
+                      <span>Bỏ qua tạm thời</span>
+                    </button>
+                    <button
+                      type="submit"
+                      className="button primary"
+                      disabled={
+                        gradingBusy || !currentItem.can_review || score === '' || !feedback.trim()
+                      }
+                    >
+                      <IconCheck size={16} aria-hidden="true" />
+                      <span>{reviewAction.busy ? 'Đang lưu…' : 'Lưu & bài tiếp theo'}</span>
+                    </button>
+                  </div>
+                </form>
+              </section>
+            )}
           </div>
         </div>
       )}

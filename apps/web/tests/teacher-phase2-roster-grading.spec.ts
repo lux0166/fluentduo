@@ -525,6 +525,25 @@ test('phase 2 teacher roster radar, zero N+1 profile calls, FIFO grading queue, 
     page.getByRole('link', { name: 'Về hộp thư bài tập', exact: true }).first(),
   ).toBeVisible();
 
+  // CodeRabbit #1: Snippet management remains available when queue is empty, while insert buttons are disabled
+  await expect(
+    page.getByRole('heading', { name: 'Mẫu nhận xét nhanh', exact: true }),
+  ).toBeVisible();
+  await expect(customSnippetBtn).toBeDisabled();
+  await expect(page.locator('.snippet-chip-btn').first()).toBeDisabled();
+  await page.getByRole('button', { name: 'Tạo mẫu mới', exact: true }).click();
+  await page.getByLabel('Tiêu đề mẫu', { exact: true }).fill('Empty Queue Snippet');
+  await page
+    .getByLabel('Nội dung nhận xét (tiếng Anh)', { exact: true })
+    .fill('Saved even with empty queue.');
+  await page.getByRole('button', { name: 'Lưu mẫu nhận xét', exact: true }).click();
+  await expect(page.getByText(/Đã tạo mẫu nhận xét "Empty Queue Snippet"/)).toBeVisible();
+  const emptyQueueSnippetBtn = page.locator('.snippet-apply-btn', {
+    hasText: 'Empty Queue Snippet',
+  });
+  await expect(emptyQueueSnippetBtn).toBeVisible();
+  await expect(emptyQueueSnippetBtn).toBeDisabled();
+
   // 7. Layout check across [1440, 1024, 320] on /teacher/hoc-vien and Dark Mode + no >=700 weight + no IconSparkles
   for (const width of [1440, 1024, 320]) {
     await page.setViewportSize({ width, height: 844 });
@@ -733,4 +752,295 @@ test('grading queue reloads next batch when local batch empties while total_pend
   await expect(page.getByText('Batch 2 Speaking', { exact: true })).toBeVisible();
   await expect(page.getByText('Còn 1 bài chờ chấm', { exact: true })).toBeVisible();
   await expect(page.getByText(/Đã chấm xong tất cả bài nộp/)).toHaveCount(0);
+});
+
+test('grading queue locks manual controls and snippet insertion while AI approval is in flight and advances cleanly', async ({
+  page,
+}) => {
+  const teacherId = '00000000-0000-4000-8000-000000000610';
+  const studentAId = '00000000-0000-4000-8000-000000000621';
+  const studentBId = '00000000-0000-4000-8000-000000000622';
+  const enrollmentAId = '00000000-0000-4000-8000-000000000631';
+  const enrollmentBId = '00000000-0000-4000-8000-000000000632';
+  const assignment1Id = '00000000-0000-4000-8000-000000000661';
+  const assignment2Id = '00000000-0000-4000-8000-000000000662';
+  const submission1Id = '00000000-0000-4000-8000-000000000671';
+  const submission2Id = '00000000-0000-4000-8000-000000000672';
+  const aiJobId = '00000000-0000-4000-8000-000000000681';
+
+  const teacher: User = {
+    id: teacherId,
+    display_name: 'Trần Lan',
+    email: 'teacher-ai-lock@example.invalid',
+    status: 'active',
+    roles: ['teacher'],
+    must_change_password: false,
+    version: 1,
+    created_at: '2026-11-01T00:00:00Z',
+  };
+
+  const itemA: GradingQueueOutput['items'][number] = {
+    assignment_id: assignment1Id,
+    submission_id: submission1Id,
+    submission_version: 1,
+    attempt_no: 1,
+    enrollment_id: enrollmentAId,
+    student_id: studentAId,
+    student_name: 'Nguyễn Minh Hà',
+    course_title: 'IELTS Writing',
+    title: 'Essay A (AI Assisted)',
+    instructions: 'Write a clear opinion essay.',
+    focus_skill: 'writing',
+    submitted_at: '2026-11-25T03:00:00Z',
+    due_at: '2026-11-27T12:00:00Z',
+    action_due_at: '2026-11-27T12:00:00Z',
+    answer_text: 'Remote work improves employee autonomy and reduces daily commute time.',
+    answer_url: null,
+    can_review: true,
+  };
+
+  const itemB: GradingQueueOutput['items'][number] = {
+    assignment_id: assignment2Id,
+    submission_id: submission2Id,
+    submission_version: 1,
+    attempt_no: 1,
+    enrollment_id: enrollmentBId,
+    student_id: studentBId,
+    student_name: 'Phạm Quốc Bảo',
+    course_title: 'IELTS Speaking',
+    title: 'Speaking B Next',
+    instructions: 'Talk about a recent trip.',
+    focus_skill: 'speaking',
+    submitted_at: '2026-11-25T04:00:00Z',
+    due_at: '2026-11-28T12:00:00Z',
+    action_due_at: '2026-11-28T12:00:00Z',
+    answer_text: 'I went to Hoi An last month.',
+    answer_url: null,
+    can_review: true,
+  };
+
+  let releaseDecision!: () => void;
+  const decisionGate = new Promise<void>((resolve) => {
+    releaseDecision = resolve;
+  });
+
+  await page.route('**/api/v1/**', async (route) => {
+    const req = route.request();
+    const url = new URL(req.url());
+    const path = url.pathname;
+
+    if (path === '/api/v1/auth/me') return route.fulfill({ json: teacher });
+    if (path === '/api/v1/auth/csrf')
+      return route.fulfill({ json: { csrf_token: 'csrf-ai-lock' } });
+    if (path === '/api/v1/notifications') {
+      return route.fulfill({ json: { items: [], next_cursor: null, unread_count: 0 } });
+    }
+    if (path === '/api/v1/teacher/feedback-snippets') {
+      return route.fulfill({ json: { items: [] } });
+    }
+    if (path === '/api/v1/teacher/grading-queue') {
+      return route.fulfill({ json: { total_pending: 2, items: [itemA, itemB] } });
+    }
+    if (path.endsWith('/ai-consent')) {
+      return route.fulfill({
+        json: {
+          enrollment_id: enrollmentAId,
+          allowed: true,
+          explicitly_set: true,
+          can_update: false,
+          version: 1,
+          default_policy: 'required',
+          ai_enabled: true,
+          updated_at: '2026-11-25T00:00:00Z',
+        },
+      });
+    }
+    if (path === '/api/v1/ai-jobs') {
+      return route.fulfill({
+        json: {
+          items: [
+            {
+              id: aiJobId,
+              enrollment_id: enrollmentAId,
+              requested_by: teacherId,
+              task_kind: 'writing_review',
+              context_hash: 'hash-1',
+              status: 'succeeded',
+              provider: 'fixture',
+              model: 'fixture-v1',
+              input_payload: {
+                schema_version: 1,
+                task_kind: 'writing_review',
+                enrollment_id: enrollmentAId,
+                scope_label: 'IELTS Writing',
+                rubric_version: 'general-comm-v1',
+                plan_snapshot: null,
+                assignment: {
+                  id: assignment1Id,
+                  title: itemA.title,
+                  instructions: itemA.instructions,
+                  writing_task_type: 'general_writing',
+                  chart_context: null,
+                },
+                submission: {
+                  id: submission1Id,
+                  version: 1,
+                  attempt_no: 1,
+                  answer_text: itemA.answer_text,
+                  answer_truncated: false,
+                  original_char_count: itemA.answer_text.length,
+                  mentor_id: teacherId,
+                },
+              },
+              output_payload: {
+                task_kind: 'writing_review',
+                rubric_version: 'general-comm-v1',
+                writing_task_type: 'general_writing',
+                scale_min: 0,
+                scale_max: 100,
+                step: 1,
+                unit_label: 'điểm',
+                band_score: null,
+                assignment_score_percent: 84,
+                suggested_score: 84,
+                scale_note: 'General Communication scale',
+                criterion_scores: [
+                  {
+                    criterion_code: 'TR',
+                    title: 'Task Response',
+                    score: 84,
+                    rationale: 'Clear stance.',
+                    evidence_quote: 'Remote work improves employee autonomy',
+                  },
+                ],
+                strengths: ['Clear thesis'],
+                improvements: ['Add supporting statistics'],
+                suggested_feedback: 'Good structure and clear topic sentence.',
+                usage: { input_tokens: 10, output_tokens: 10, latency_ms: 5 },
+              },
+              error_code: null,
+              error_message: null,
+              attempt_count: 1,
+              started_at: '2026-11-26T08:00:00Z',
+              finished_at: '2026-11-26T08:00:01Z',
+              version: 1,
+              created_at: '2026-11-26T08:00:00Z',
+              updated_at: '2026-11-26T08:00:01Z',
+              decision: null,
+            },
+          ],
+          next_cursor: null,
+          ai_enabled: true,
+          execution_mode: 'fixture',
+          provider: 'fixture',
+          model: 'fixture-v1',
+          daily_limit: 20,
+          used_today: 1,
+        },
+      });
+    }
+    if (path === `/api/v1/ai-jobs/${aiJobId}/decisions` && req.method() === 'POST') {
+      await decisionGate;
+      return route.fulfill({
+        status: 201,
+        json: {
+          job: {
+            id: aiJobId,
+            enrollment_id: enrollmentAId,
+            requested_by: teacherId,
+            task_kind: 'writing_review',
+            context_hash: 'hash-1',
+            status: 'succeeded',
+            provider: 'fixture',
+            model: 'fixture-v1',
+            input_payload: {
+              schema_version: 1,
+              task_kind: 'writing_review',
+              enrollment_id: enrollmentAId,
+              scope_label: 'IELTS Writing',
+              rubric_version: 'general-comm-v1',
+              plan_snapshot: null,
+              assignment: null,
+              submission: null,
+            },
+            output_payload: null,
+            error_code: null,
+            error_message: null,
+            attempt_count: 1,
+            started_at: '2026-11-26T08:00:00Z',
+            finished_at: '2026-11-26T08:00:01Z',
+            version: 2,
+            created_at: '2026-11-26T08:00:00Z',
+            updated_at: '2026-11-26T08:05:00Z',
+            decision: {
+              id: '00000000-0000-4000-8000-000000000699',
+              job_id: aiJobId,
+              decided_by: teacherId,
+              decision: 'accepted',
+              target_entity_type: 'submission',
+              target_entity_id: submission1Id,
+              reason: '',
+              created_at: '2026-11-26T08:05:00Z',
+            },
+          },
+          decision: {
+            id: '00000000-0000-4000-8000-000000000699',
+            job_id: aiJobId,
+            decided_by: teacherId,
+            decision: 'accepted',
+            target_entity_type: 'submission',
+            target_entity_id: submission1Id,
+            reason: '',
+            created_at: '2026-11-26T08:05:00Z',
+          },
+          target_entity_type: 'submission',
+          target_entity_id: submission1Id,
+          created_assignment: null,
+          created_plan: null,
+          reviewed_submission: {
+            id: submission1Id,
+            assignment_id: assignment1Id,
+            student_id: studentAId,
+            answer_text: itemA.answer_text,
+            answer_url: null,
+            submitted_at: itemA.submitted_at,
+            attempt_no: 1,
+            revision_request_id: null,
+            revision_instructions: null,
+            revision_due_at: null,
+            reviewer_id: teacherId,
+            score: 84,
+            feedback: 'Good structure and clear topic sentence.',
+            reviewed_at: '2026-11-26T08:05:00Z',
+            version: 2,
+          },
+        },
+      });
+    }
+    return route.fulfill({ json: { items: [], next_cursor: null } });
+  });
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/teacher/bai-tap/cham-lien-tiep');
+
+  await expect(page.getByText('Essay A (AI Assisted)', { exact: true })).toBeVisible();
+  const approveBtn = page.getByRole('button', { name: 'Phê duyệt & Lưu điểm', exact: true });
+  await expect(approveBtn).toBeVisible();
+
+  await approveBtn.click();
+
+  await expect(page.getByRole('button', { name: 'Bỏ qua tạm thời', exact: true })).toBeDisabled();
+  await expect(
+    page.getByRole('button', { name: 'Lưu & bài tiếp theo', exact: true }),
+  ).toBeDisabled();
+  await expect(page.getByLabel('Điểm (0–100)', { exact: true })).toBeDisabled();
+  await expect(page.getByLabel('Nhận xét', { exact: true })).toBeDisabled();
+  await expect(page.locator('.snippet-chip-btn').first()).toBeDisabled();
+
+  releaseDecision();
+
+  await expect(page.getByText('Speaking B Next', { exact: true })).toBeVisible();
+  await expect(page.getByText('Bài 1 / 1', { exact: true })).toBeVisible();
+  await expect(page.getByText('Còn 1 bài chờ chấm', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('Nhận xét', { exact: true })).toHaveValue('');
 });

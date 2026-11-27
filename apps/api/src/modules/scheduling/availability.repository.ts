@@ -183,10 +183,11 @@ export class AvailabilityRepository {
     dayStartUtc: Date,
     dayEndUtc: Date,
   ): Promise<Array<Availability & { has_lessons: boolean }>> {
-    return (
-      await tx.query<Availability & { has_lessons: boolean }>(
-        `SELECT a.id, a.teacher_id, a.starts_at, a.ends_at, a.version,
-                EXISTS(SELECT 1 FROM lessons l WHERE l.availability_id=a.id) AS has_lessons
+    // Acquire availability row locks first, then check lessons in a separate statement
+    // so concurrent bookings committed while waiting for the lock use a fresh snapshot.
+    const locked = (
+      await tx.query<Availability>(
+        `SELECT a.id, a.teacher_id, a.starts_at, a.ends_at, a.version
          FROM teacher_availabilities a
          WHERE a.teacher_id=$1 AND a.starts_at < $3 AND a.ends_at > $2
          ORDER BY a.id
@@ -194,6 +195,18 @@ export class AvailabilityRepository {
         [teacherId, dayStartUtc, dayEndUtc],
       )
     ).rows;
+    if (!locked.length) return [];
+
+    const bookedRows = (
+      await tx.query<{ availability_id: string }>(
+        `SELECT DISTINCT availability_id
+         FROM lessons
+         WHERE availability_id = ANY($1::uuid[])`,
+        [locked.map((row) => row.id)],
+      )
+    ).rows;
+    const bookedIds = new Set(bookedRows.map((row) => row.availability_id));
+    return locked.map((row) => ({ ...row, has_lessons: bookedIds.has(row.id) }));
   }
   async deleteMany(tx: SqlClient, ids: readonly string[]): Promise<void> {
     if (!ids.length) return;

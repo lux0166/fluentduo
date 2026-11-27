@@ -2940,12 +2940,18 @@ html.teacher-theme-transitioning * {
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .teacher-workspace .snippet-apply-btn:hover,
+  .teacher-workspace .snippet-apply-btn:not(:disabled):hover,
   .teacher-workspace .snippet-item-actions .icon-button:hover,
-  .teacher-workspace .snippet-chip-btn:hover {
+  .teacher-workspace .snippet-chip-btn:not(:disabled):hover {
     background: var(--tw-hover);
     border-color: var(--tw-border-strong);
   }
+}
+
+.teacher-workspace .snippet-apply-btn:disabled,
+.teacher-workspace .snippet-chip-btn:disabled {
+  opacity: 0.62;
+  cursor: not-allowed;
 }
 
 .teacher-workspace .grading-queue-conflict {

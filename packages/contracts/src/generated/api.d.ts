@@ -2269,7 +2269,9 @@ export interface operations {
             header: {
                 "X-CSRF-Token": string;
             };
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -2322,7 +2324,9 @@ export interface operations {
             header: {
                 "X-CSRF-Token": string;
             };
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -2466,7 +2470,9 @@ export interface operations {
             header: {
                 "X-CSRF-Token": string;
             };
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -2767,7 +2773,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody?: never;
@@ -2807,7 +2815,9 @@ export interface operations {
             header: {
                 "X-CSRF-Token": string;
             };
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -3104,7 +3114,9 @@ export interface operations {
                 "Idempotency-Key": string;
                 "X-CSRF-Token": string;
             };
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -3167,7 +3179,9 @@ export interface operations {
                 "Idempotency-Key": string;
                 "X-CSRF-Token": string;
             };
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -3230,7 +3244,9 @@ export interface operations {
                 cursor?: string;
             };
             header?: never;
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody?: never;
@@ -3466,7 +3482,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody?: never;
@@ -3528,7 +3546,9 @@ export interface operations {
                 "Idempotency-Key": string;
                 "X-CSRF-Token": string;
             };
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -3596,7 +3616,9 @@ export interface operations {
             header: {
                 "x-webhook-signature": string;
             };
-            path?: never;
+            path: {
+                provider: "vietqr_sepay" | "vietqr_sandbox";
+            };
             cookie?: never;
         };
         requestBody: {
@@ -3719,7 +3741,9 @@ export interface operations {
                 "Idempotency-Key": string;
                 "X-CSRF-Token": string;
             };
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -3788,7 +3812,9 @@ export interface operations {
             header: {
                 "X-CSRF-Token": string;
             };
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -3846,7 +3872,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody?: never;
@@ -3912,7 +3940,9 @@ export interface operations {
                 units?: number;
             };
             header?: never;
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody?: never;
@@ -4118,7 +4148,9 @@ export interface operations {
                 "Idempotency-Key": string;
                 "X-CSRF-Token": string;
             };
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -4197,7 +4229,9 @@ export interface operations {
                 "Idempotency-Key": string;
                 "X-CSRF-Token": string;
             };
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -4275,7 +4309,9 @@ export interface operations {
             header: {
                 "X-CSRF-Token": string;
             };
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -4354,7 +4390,9 @@ export interface operations {
                 "Idempotency-Key": string;
                 "X-CSRF-Token": string;
             };
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -4433,7 +4471,9 @@ export interface operations {
                 "Idempotency-Key": string;
                 "X-CSRF-Token": string;
             };
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -4642,7 +4682,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody?: never;
@@ -4683,7 +4725,9 @@ export interface operations {
             header: {
                 "X-CSRF-Token": string;
             };
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -4718,7 +4762,9 @@ export interface operations {
             header: {
                 "X-CSRF-Token": string;
             };
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -5368,7 +5414,9 @@ export interface operations {
                 "Idempotency-Key": string;
                 "X-CSRF-Token": string;
             };
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -5453,7 +5501,9 @@ export interface operations {
                 "Idempotency-Key": string;
                 "X-CSRF-Token": string;
             };
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -5537,7 +5587,9 @@ export interface operations {
             header: {
                 "X-CSRF-Token": string;
             };
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -5661,7 +5713,9 @@ export interface operations {
                 "Idempotency-Key": string;
                 "X-CSRF-Token": string;
             };
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -5927,7 +5981,9 @@ export interface operations {
                 cursor?: string;
             };
             header?: never;
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody?: never;
@@ -6017,7 +6073,9 @@ export interface operations {
                 cursor?: string;
             };
             header?: never;
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody?: never;
@@ -6066,7 +6124,9 @@ export interface operations {
                 cursor?: string;
             };
             header?: never;
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody?: never;
@@ -6125,7 +6185,9 @@ export interface operations {
                 "Idempotency-Key": string;
                 "X-CSRF-Token": string;
             };
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -6190,7 +6252,9 @@ export interface operations {
                 "Idempotency-Key": string;
                 "X-CSRF-Token": string;
             };
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -6252,7 +6316,9 @@ export interface operations {
                 cursor?: string;
             };
             header?: never;
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody?: never;
@@ -6395,7 +6461,9 @@ export interface operations {
                 "Idempotency-Key": string;
                 "X-CSRF-Token": string;
             };
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -6677,7 +6745,9 @@ export interface operations {
                 "Idempotency-Key": string;
                 "X-CSRF-Token": string;
             };
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -6816,7 +6886,9 @@ export interface operations {
                 "Idempotency-Key": string;
                 "X-CSRF-Token": string;
             };
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -6951,7 +7023,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody?: never;
@@ -7067,7 +7141,9 @@ export interface operations {
             header: {
                 "X-CSRF-Token": string;
             };
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -7188,7 +7264,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody?: never;
@@ -7304,7 +7382,9 @@ export interface operations {
             header: {
                 "X-CSRF-Token": string;
             };
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -7428,7 +7508,9 @@ export interface operations {
                 cursor?: string;
             };
             header?: never;
-            path?: never;
+            path: {
+                itemId: string;
+            };
             cookie?: never;
         };
         requestBody?: never;
@@ -7510,7 +7592,9 @@ export interface operations {
                 "Idempotency-Key": string;
                 "X-CSRF-Token": string;
             };
-            path?: never;
+            path: {
+                itemId: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -7577,7 +7661,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody?: never;
@@ -7619,7 +7705,9 @@ export interface operations {
             header: {
                 "X-CSRF-Token": string;
             };
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -7668,7 +7756,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody?: never;
@@ -7727,7 +7817,9 @@ export interface operations {
             header: {
                 "X-CSRF-Token": string;
             };
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -8019,7 +8111,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody?: never;
@@ -8107,7 +8201,9 @@ export interface operations {
             header: {
                 "X-CSRF-Token": string;
             };
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -8219,7 +8315,9 @@ export interface operations {
                 "Idempotency-Key": string;
                 "X-CSRF-Token": string;
             };
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -8313,7 +8411,9 @@ export interface operations {
             header: {
                 "X-CSRF-Token": string;
             };
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -8426,7 +8526,9 @@ export interface operations {
                 status?: string;
             };
             header?: never;
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody?: never;
@@ -8494,7 +8596,9 @@ export interface operations {
             header: {
                 "X-CSRF-Token": string;
             };
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -8590,7 +8694,9 @@ export interface operations {
             header: {
                 "X-CSRF-Token": string;
             };
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -8685,7 +8791,9 @@ export interface operations {
                 "Idempotency-Key": string;
                 "X-CSRF-Token": string;
             };
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -8757,7 +8865,9 @@ export interface operations {
                 "Idempotency-Key": string;
                 "X-CSRF-Token": string;
             };
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -8981,7 +9091,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody?: never;
@@ -9032,7 +9144,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody?: never;
@@ -9088,7 +9202,9 @@ export interface operations {
             header: {
                 "X-CSRF-Token": string;
             };
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -9189,7 +9305,9 @@ export interface operations {
             header: {
                 "X-CSRF-Token": string;
             };
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -9253,7 +9371,9 @@ export interface operations {
                 rubric_version?: string;
             };
             header?: never;
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody?: never;
@@ -9344,7 +9464,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody?: never;
@@ -9418,7 +9540,10 @@ export interface operations {
             header: {
                 "X-CSRF-Token": string;
             };
-            path?: never;
+            path: {
+                id: string;
+                itemId: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -9467,7 +9592,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody?: never;
@@ -9506,7 +9633,9 @@ export interface operations {
             header: {
                 "X-CSRF-Token": string;
             };
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -9609,7 +9738,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody?: never;
@@ -10212,7 +10343,9 @@ export interface operations {
             header: {
                 "X-CSRF-Token": string;
             };
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -10248,7 +10381,9 @@ export interface operations {
             header: {
                 "X-CSRF-Token": string;
             };
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -11357,7 +11492,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody?: never;
@@ -11637,7 +11774,9 @@ export interface operations {
                 "Idempotency-Key": string;
                 "X-CSRF-Token": string;
             };
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -12099,7 +12238,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody?: never;
@@ -12143,7 +12284,9 @@ export interface operations {
                 "Idempotency-Key": string;
                 "X-CSRF-Token": string;
             };
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -13123,7 +13266,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody?: never;
@@ -13460,7 +13605,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody?: never;
@@ -13503,7 +13650,9 @@ export interface operations {
                 "Idempotency-Key": string;
                 "X-CSRF-Token": string;
             };
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -14026,7 +14175,9 @@ export interface operations {
                 "Idempotency-Key": string;
                 "X-CSRF-Token": string;
             };
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -14542,7 +14693,9 @@ export interface operations {
                 "Idempotency-Key": string;
                 "X-CSRF-Token": string;
             };
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody?: never;
@@ -15170,7 +15323,9 @@ export interface operations {
                 "Idempotency-Key": string;
                 "X-CSRF-Token": string;
             };
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -15464,7 +15619,9 @@ export interface operations {
             header: {
                 "X-CSRF-Token": string;
             };
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody?: never;
@@ -15585,7 +15742,9 @@ export interface operations {
                 to?: string;
             };
             header?: never;
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody?: never;
@@ -15785,7 +15944,9 @@ export interface operations {
             header: {
                 "X-CSRF-Token": string;
             };
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody: {

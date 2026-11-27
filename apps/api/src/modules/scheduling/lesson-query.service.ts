@@ -23,6 +23,8 @@ import {
   RESCHEDULE_NOTICE_MS,
 } from './scheduling.policy';
 
+export const MAX_ICS_EXPORT_LESSONS = 2500;
+
 @Injectable()
 export class LessonQueryService {
   constructor(
@@ -168,10 +170,13 @@ export class LessonQueryService {
              AND l.ends_at > $2
              AND l.starts_at < $3
            ORDER BY l.starts_at ASC, l.id ASC
-           LIMIT 500`,
-          [actor.id, start, end],
+           LIMIT $4`,
+          [actor.id, start, end, MAX_ICS_EXPORT_LESSONS + 1],
         )
       ).rows;
+      if (rows.length > MAX_ICS_EXPORT_LESSONS) {
+        throw new AppError(422, 'INVALID_TIME_RANGE');
+      }
       return {
         filename: `fluentduo-schedule-${start.toISOString().slice(0, 10)}.ics`,
         body: formatTeacherScheduleIcs(rows, this.clock.now()),

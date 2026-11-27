@@ -533,3 +533,80 @@ test('GET /teacher/teaching-summary enforces Vietnam UTC+7 month boundaries and 
   assert.equal(defaultDecRes.status, 200);
   assert.equal(summarySchema.parse(defaultDecRes.body).month, '2026-12');
 });
+
+test('GET /teacher/schedule.ics exports more than 500 lessons in a bounded 90-day range without truncation', async () => {
+  ctx.clock.instant = new Date('2026-08-01T00:00:00Z');
+  const admin = await ctx.actor('admin');
+  const a = await ctx.client(admin);
+  const teacher = await createActorWithRawClient('teacher', 'Teacher Bulk ICS');
+  const student = await createActorWithRawClient('student', 'Student Bulk ICS');
+
+  const courseRes = await a.request('POST', '/api/v1/courses', {
+    code: randomUUID(),
+    title: 'Bulk ICS Export Course',
+    package_units: 600,
+    price_vnd: 6000000,
+    onboarding_policy: 'flexible',
+  });
+  assert.equal(courseRes.status, 201);
+  const enrRes = await a.request(
+    'POST',
+    '/api/v1/enrollments',
+    {
+      student_id: student.id,
+      mentor_id: teacher.id,
+      course_id: valueId(courseRes.body),
+    },
+    { 'Idempotency-Key': randomUUID() },
+  );
+  assert.equal(enrRes.status, 201);
+  const enrollmentId = valueId(enrRes.body);
+  const payRes = await a.request(
+    'POST',
+    '/api/v1/payment-records',
+    {
+      enrollment_id: enrollmentId,
+      amount_vnd: 6000000,
+      credit_units: 600,
+      method: 'bank_transfer',
+      reference: randomUUID(),
+    },
+    { 'Idempotency-Key': randomUUID() },
+  );
+  assert.equal(payRes.status, 201);
+  const confRes = await a.request(
+    'POST',
+    `/api/v1/payment-records/${valueId(payRes.body)}/confirmations`,
+    { version: valueVersion(payRes.body), reason: 'Confirmed' },
+    { 'Idempotency-Key': randomUUID() },
+  );
+  assert.equal(confRes.status, 200);
+
+  // Seed 505 non-overlapping 1-hour lessons spaced every 2 hours across 43 days (< 90-day range)
+  const seededCount = 505;
+  await ctx.fixtures.query(
+    `INSERT INTO teacher_availabilities(id, teacher_id, starts_at, ends_at)
+     SELECT gen_random_uuid(),
+            $1,
+            ('2026-08-02T00:00:00Z'::timestamptz + (i * interval '2 hours')),
+            ('2026-08-02T01:00:00Z'::timestamptz + (i * interval '2 hours'))
+     FROM generate_series(0, $2 - 1) AS i`,
+    [teacher.id, seededCount],
+  );
+  await ctx.fixtures.query(
+    `INSERT INTO lessons(id, enrollment_id, availability_id, starts_at, status, lesson_kind)
+     SELECT gen_random_uuid(), $1, a.id, a.starts_at, 'scheduled', 'regular'
+     FROM teacher_availabilities a
+     WHERE a.teacher_id = $2
+     ORDER BY a.starts_at ASC`,
+    [enrollmentId, teacher.id],
+  );
+
+  const res = await teacher.requestRaw(
+    'GET',
+    '/api/v1/teacher/schedule.ics?from=2026-08-01T00:00:00Z&to=2026-10-20T00:00:00Z',
+  );
+  assert.equal(res.status, 200, res.text);
+  const veventCount = res.text.match(/BEGIN:VEVENT\r\n/g)?.length ?? 0;
+  assert.equal(veventCount, seededCount);
+});

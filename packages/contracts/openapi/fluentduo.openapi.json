@@ -972,6 +972,15 @@
         "operationId": "UserController_patch",
         "parameters": [
           {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
             "in": "header",
             "name": "X-CSRF-Token",
             "required": true,
@@ -1130,6 +1139,15 @@
       "post": {
         "operationId": "UserController_reset",
         "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
           {
             "in": "header",
             "name": "X-CSRF-Token",
@@ -1551,6 +1569,15 @@
       "patch": {
         "operationId": "AcademicsController_patchCourse",
         "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
           {
             "in": "header",
             "name": "X-CSRF-Token",
@@ -2496,7 +2523,17 @@
     "/api/v1/students/{id}": {
       "get": {
         "operationId": "AcademicsController_student",
-        "parameters": [],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "",
@@ -2591,6 +2628,15 @@
       "patch": {
         "operationId": "AcademicsController_patchStudent",
         "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
           {
             "in": "header",
             "name": "X-CSRF-Token",
@@ -3480,6 +3526,15 @@
         "operationId": "BillingController_confirm",
         "parameters": [
           {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
             "name": "Idempotency-Key",
             "in": "header",
             "required": true,
@@ -3686,6 +3741,15 @@
         "operationId": "BillingController_void",
         "parameters": [
           {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
             "name": "Idempotency-Key",
             "in": "header",
             "required": true,
@@ -3891,6 +3955,15 @@
       "get": {
         "operationId": "BillingController_ledger",
         "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
           {
             "name": "limit",
             "required": false,
@@ -4679,7 +4752,17 @@
     "/api/v1/payment-orders/{id}": {
       "get": {
         "operationId": "PaymentOrdersController_detail",
-        "parameters": [],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "",
@@ -4851,6 +4934,15 @@
       "post": {
         "operationId": "PaymentOrdersController_cancel",
         "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
           {
             "name": "Idempotency-Key",
             "in": "header",
@@ -5069,6 +5161,18 @@
       "post": {
         "operationId": "WebhookReconciliationController_receive",
         "parameters": [
+          {
+            "in": "path",
+            "name": "provider",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "vietqr_sepay",
+                "vietqr_sandbox"
+              ]
+            }
+          },
           {
             "name": "x-webhook-signature",
             "in": "header",
@@ -5450,6 +5554,15 @@
         "operationId": "WebhookReconciliationController_resolve",
         "parameters": [
           {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
             "name": "Idempotency-Key",
             "in": "header",
             "required": true,
@@ -5674,6 +5787,15 @@
         "operationId": "WebhookReconciliationController_verifyLot",
         "parameters": [
           {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
             "in": "header",
             "name": "X-CSRF-Token",
             "required": true,
@@ -5860,7 +5982,17 @@
     "/api/v1/enrollments/{id}/credit-lots": {
       "get": {
         "operationId": "RefundsController_creditLots",
-        "parameters": [],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "",
@@ -6081,6 +6213,15 @@
       "get": {
         "operationId": "RefundsController_quote",
         "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
           {
             "name": "units",
             "required": false,
@@ -6806,6 +6947,15 @@
         "operationId": "RefundsController_cancel",
         "parameters": [
           {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
             "name": "Idempotency-Key",
             "in": "header",
             "required": true,
@@ -7084,6 +7234,15 @@
       "post": {
         "operationId": "RefundsController_approve",
         "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
           {
             "name": "Idempotency-Key",
             "in": "header",
@@ -7364,6 +7523,15 @@
         "operationId": "RefundsController_uncertainTransfer",
         "parameters": [
           {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
             "in": "header",
             "name": "X-CSRF-Token",
             "required": true,
@@ -7633,6 +7801,15 @@
       "post": {
         "operationId": "RefundsController_reject",
         "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
           {
             "name": "Idempotency-Key",
             "in": "header",
@@ -7912,6 +8089,15 @@
       "post": {
         "operationId": "RefundsController_settle",
         "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
           {
             "name": "Idempotency-Key",
             "in": "header",
@@ -8561,7 +8747,17 @@
     "/api/v1/teacher-availabilities/{id}": {
       "get": {
         "operationId": "SchedulingController_availabilityDetail",
-        "parameters": [],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "",
@@ -8651,6 +8847,15 @@
       "patch": {
         "operationId": "SchedulingController_patch",
         "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
           {
             "in": "header",
             "name": "X-CSRF-Token",
@@ -8784,6 +8989,15 @@
       "delete": {
         "operationId": "SchedulingController_remove",
         "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
           {
             "in": "header",
             "name": "X-CSRF-Token",
@@ -9780,7 +9994,8 @@
                       "type": "string",
                       "enum": [
                         "regular",
-                        "diagnostic"
+                        "diagnostic",
+                        null
                       ]
                     },
                     "single_block": {
@@ -9999,7 +10214,8 @@
                       "type": "string",
                       "enum": [
                         "refundable",
-                        "late"
+                        "late",
+                        null
                       ]
                     },
                     "cancellation_reason": {
@@ -10290,7 +10506,8 @@
                             "type": "string",
                             "enum": [
                               "refundable",
-                              "late"
+                              "late",
+                              null
                             ]
                           },
                           "cancellation_reason": {
@@ -10585,7 +10802,8 @@
                       "type": "string",
                       "enum": [
                         "refundable",
-                        "late"
+                        "late",
+                        null
                       ]
                     },
                     "cancellation_reason": {
@@ -10648,7 +10866,8 @@
                           "type": "string",
                           "enum": [
                             "release",
-                            "consume"
+                            "consume",
+                            null
                           ]
                         },
                         "can_reschedule": {
@@ -10782,6 +11001,15 @@
         "operationId": "SchedulingController_cancel",
         "parameters": [
           {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
             "name": "Idempotency-Key",
             "in": "header",
             "required": true,
@@ -10901,7 +11129,8 @@
                       "type": "string",
                       "enum": [
                         "refundable",
-                        "late"
+                        "late",
+                        null
                       ]
                     },
                     "cancellation_reason": {
@@ -11056,6 +11285,15 @@
         "operationId": "SchedulingController_complete",
         "parameters": [
           {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
             "name": "Idempotency-Key",
             "in": "header",
             "required": true,
@@ -11179,7 +11417,8 @@
                       "type": "string",
                       "enum": [
                         "refundable",
-                        "late"
+                        "late",
+                        null
                       ]
                     },
                     "cancellation_reason": {
@@ -11334,6 +11573,15 @@
         "operationId": "SchedulingController_meeting",
         "parameters": [
           {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
             "in": "header",
             "name": "X-CSRF-Token",
             "required": true,
@@ -11440,7 +11688,8 @@
                       "type": "string",
                       "enum": [
                         "refundable",
-                        "late"
+                        "late",
+                        null
                       ]
                     },
                     "cancellation_reason": {
@@ -11692,6 +11941,15 @@
         "operationId": "SchedulingController_reschedule",
         "parameters": [
           {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
             "name": "Idempotency-Key",
             "in": "header",
             "required": true,
@@ -11819,7 +12077,8 @@
                       "type": "string",
                       "enum": [
                         "refundable",
-                        "late"
+                        "late",
+                        null
                       ]
                     },
                     "cancellation_reason": {
@@ -12396,7 +12655,8 @@
                             "type": "string",
                             "enum": [
                               "refundable",
-                              "late"
+                              "late",
+                              null
                             ]
                           },
                           "cancellation_reason": {
@@ -12564,6 +12824,15 @@
       "get": {
         "operationId": "LearningCyclesController_attempts",
         "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
           {
             "name": "limit",
             "required": false,
@@ -12870,6 +13139,15 @@
         "operationId": "LearningCyclesController_reviews",
         "parameters": [
           {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
             "name": "limit",
             "required": false,
             "in": "query",
@@ -13016,6 +13294,15 @@
       "get": {
         "operationId": "LearningCyclesController_revisions",
         "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
           {
             "name": "limit",
             "required": false,
@@ -13197,6 +13484,15 @@
       "post": {
         "operationId": "LearningCyclesController_request",
         "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
           {
             "name": "Idempotency-Key",
             "in": "header",
@@ -13396,6 +13692,15 @@
         "operationId": "LearningCyclesController_cancelRevision",
         "parameters": [
           {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
             "name": "Idempotency-Key",
             "in": "header",
             "required": true,
@@ -13581,6 +13886,15 @@
       "get": {
         "operationId": "LearningCyclesController_listCheckpoints",
         "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
           {
             "name": "limit",
             "required": false,
@@ -14165,6 +14479,15 @@
       "post": {
         "operationId": "LearningCyclesController_createCheckpoint",
         "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
           {
             "name": "Idempotency-Key",
             "in": "header",
@@ -15330,6 +15653,15 @@
         "operationId": "LearningCyclesController_complete",
         "parameters": [
           {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
             "name": "Idempotency-Key",
             "in": "header",
             "required": true,
@@ -15886,6 +16218,15 @@
         "operationId": "LearningCyclesController_cancelCheckpoint",
         "parameters": [
           {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
             "name": "Idempotency-Key",
             "in": "header",
             "required": true,
@@ -16440,7 +16781,17 @@
     "/api/v1/lessons/{id}/learning-goals": {
       "get": {
         "operationId": "GoalEvidenceController_lessonGoals",
-        "parameters": [],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "",
@@ -16875,6 +17226,15 @@
       "put": {
         "operationId": "GoalEvidenceController_putLesson",
         "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
           {
             "in": "header",
             "name": "X-CSRF-Token",
@@ -17352,7 +17712,17 @@
     "/api/v1/assignments/{id}/learning-goals": {
       "get": {
         "operationId": "GoalEvidenceController_assignmentGoals",
-        "parameters": [],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "",
@@ -17787,6 +18157,15 @@
       "put": {
         "operationId": "GoalEvidenceController_putAssignment",
         "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
           {
             "in": "header",
             "name": "X-CSRF-Token",
@@ -18266,6 +18645,15 @@
         "operationId": "GoalEvidenceController_evidence",
         "parameters": [
           {
+            "in": "path",
+            "name": "itemId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
             "name": "limit",
             "required": false,
             "in": "query",
@@ -18563,6 +18951,15 @@
         "operationId": "GoalEvidenceController_record",
         "parameters": [
           {
+            "in": "path",
+            "name": "itemId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
             "name": "Idempotency-Key",
             "in": "header",
             "required": true,
@@ -18788,7 +19185,17 @@
     "/api/v1/lessons/{id}/agenda": {
       "get": {
         "operationId": "AgendaController_get",
-        "parameters": [],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "",
@@ -18887,6 +19294,15 @@
       "put": {
         "operationId": "AgendaController_put",
         "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
           {
             "in": "header",
             "name": "X-CSRF-Token",
@@ -19030,7 +19446,17 @@
     "/api/v1/lessons/{id}/notes": {
       "get": {
         "operationId": "NotesController_get",
-        "parameters": [],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "",
@@ -19208,6 +19634,15 @@
       "put": {
         "operationId": "NotesController_put",
         "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
           {
             "in": "header",
             "name": "X-CSRF-Token",
@@ -19770,7 +20205,8 @@
                               "B1",
                               "B2",
                               "C1",
-                              "C2"
+                              "C2",
+                              null
                             ]
                           }
                         },
@@ -20201,7 +20637,8 @@
                         "B1",
                         "B2",
                         "C1",
-                        "C2"
+                        "C2",
+                        null
                       ]
                     }
                   },
@@ -20270,7 +20707,17 @@
     "/api/v1/assessments/{id}": {
       "get": {
         "operationId": "AssessmentsController_get",
-        "parameters": [],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "",
@@ -20506,7 +20953,8 @@
                         "B1",
                         "B2",
                         "C1",
-                        "C2"
+                        "C2",
+                        null
                       ]
                     }
                   },
@@ -20574,6 +21022,15 @@
       "patch": {
         "operationId": "AssessmentsController_edit",
         "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
           {
             "in": "header",
             "name": "X-CSRF-Token",
@@ -20911,7 +21368,8 @@
                         "B1",
                         "B2",
                         "C1",
-                        "C2"
+                        "C2",
+                        null
                       ]
                     }
                   },
@@ -20981,6 +21439,15 @@
       "post": {
         "operationId": "AssessmentsController_publish",
         "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
           {
             "name": "Idempotency-Key",
             "in": "header",
@@ -21257,7 +21724,8 @@
                         "B1",
                         "B2",
                         "C1",
-                        "C2"
+                        "C2",
+                        null
                       ]
                     }
                   },
@@ -21327,6 +21795,15 @@
       "post": {
         "operationId": "AssessmentsController_correct",
         "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
           {
             "in": "header",
             "name": "X-CSRF-Token",
@@ -21664,7 +22141,8 @@
                         "B1",
                         "B2",
                         "C1",
-                        "C2"
+                        "C2",
+                        null
                       ]
                     }
                   },
@@ -21734,6 +22212,15 @@
       "get": {
         "operationId": "PlansController_list",
         "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
           {
             "name": "limit",
             "required": false,
@@ -21980,6 +22467,15 @@
       "post": {
         "operationId": "PlansController_create",
         "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
           {
             "in": "header",
             "name": "X-CSRF-Token",
@@ -22301,6 +22797,15 @@
         "operationId": "PlansController_edit",
         "parameters": [
           {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
             "in": "header",
             "name": "X-CSRF-Token",
             "required": true,
@@ -22614,6 +23119,15 @@
         "operationId": "PlansController_publish",
         "parameters": [
           {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
             "name": "Idempotency-Key",
             "in": "header",
             "required": true,
@@ -22855,6 +23369,15 @@
       "post": {
         "operationId": "PlansController_adapt",
         "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
           {
             "name": "Idempotency-Key",
             "in": "header",
@@ -23214,7 +23737,8 @@
                       "listening",
                       "speaking",
                       "reading",
-                      "writing"
+                      "writing",
+                      null
                     ]
                   },
                   "title": {
@@ -23295,7 +23819,8 @@
                         "listening",
                         "speaking",
                         "reading",
-                        "writing"
+                        "writing",
+                        null
                       ]
                     },
                     "title": {
@@ -23521,7 +24046,8 @@
                               "listening",
                               "speaking",
                               "reading",
-                              "writing"
+                              "writing",
+                              null
                             ]
                           },
                           "title": {
@@ -23621,7 +24147,17 @@
     "/api/v1/assignments/{id}": {
       "get": {
         "operationId": "AssignmentsController_get",
-        "parameters": [],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "",
@@ -23673,7 +24209,8 @@
                         "listening",
                         "speaking",
                         "reading",
-                        "writing"
+                        "writing",
+                        null
                       ]
                     },
                     "title": {
@@ -23761,7 +24298,17 @@
     "/api/v1/assignments/{id}/submission": {
       "get": {
         "operationId": "AssignmentsController_submission",
-        "parameters": [],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "",
@@ -23912,6 +24459,15 @@
       "put": {
         "operationId": "AssignmentsController_submit",
         "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
           {
             "in": "header",
             "name": "X-CSRF-Token",
@@ -24216,6 +24772,15 @@
         "operationId": "AssignmentsController_review",
         "parameters": [
           {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
             "in": "header",
             "name": "X-CSRF-Token",
             "required": true,
@@ -24412,6 +24977,15 @@
       "get": {
         "operationId": "ProgressController_get",
         "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
           {
             "name": "rubric_version",
             "required": false,
@@ -24780,7 +25354,17 @@
     "/api/v1/learning-plans/{id}/stage-progress": {
       "get": {
         "operationId": "StageProgressController_get",
-        "parameters": [],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "",
@@ -24970,7 +25554,8 @@
                       "enum": [
                         "pace_delay",
                         "skill_gap",
-                        "accelerated"
+                        "accelerated",
+                        null
                       ]
                     }
                   },
@@ -25034,6 +25619,24 @@
       "put": {
         "operationId": "StageProgressController_put",
         "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "in": "path",
+            "name": "itemId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
           {
             "in": "header",
             "name": "X-CSRF-Token",
@@ -25182,6 +25785,15 @@
         "operationId": "QualityController_submit",
         "parameters": [
           {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
             "in": "header",
             "name": "X-CSRF-Token",
             "required": true,
@@ -25310,7 +25922,17 @@
       },
       "get": {
         "operationId": "QualityController_feedback",
-        "parameters": [],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "",
@@ -25609,7 +26231,17 @@
     "/api/v1/enrollments/{id}/teaching-context": {
       "get": {
         "operationId": "TeachingContextController_get",
-        "parameters": [],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "",
@@ -25974,7 +26606,8 @@
                               "enum": [
                                 "pace_delay",
                                 "skill_gap",
-                                "accelerated"
+                                "accelerated",
+                                null
                               ]
                             }
                           },
@@ -26228,7 +26861,8 @@
                             "B1",
                             "B2",
                             "C1",
-                            "C2"
+                            "C2",
+                            null
                           ]
                         }
                       },
@@ -27246,7 +27880,8 @@
                                   "listening",
                                   "speaking",
                                   "reading",
-                                  "writing"
+                                  "writing",
+                                  null
                                 ]
                               },
                               "submitted_at": {
@@ -27617,7 +28252,8 @@
                               "listening",
                               "speaking",
                               "reading",
-                              "writing"
+                              "writing",
+                              null
                             ]
                           },
                           "category": {
@@ -27744,7 +28380,8 @@
                       "listening",
                       "speaking",
                       "reading",
-                      "writing"
+                      "writing",
+                      null
                     ]
                   },
                   "category": {
@@ -27793,7 +28430,8 @@
                         "listening",
                         "speaking",
                         "reading",
-                        "writing"
+                        "writing",
+                        null
                       ]
                     },
                     "category": {
@@ -27881,6 +28519,15 @@
         "operationId": "TeacherSnippetsController_patch",
         "parameters": [
           {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
             "in": "header",
             "name": "X-CSRF-Token",
             "required": true,
@@ -27915,7 +28562,8 @@
                       "listening",
                       "speaking",
                       "reading",
-                      "writing"
+                      "writing",
+                      null
                     ]
                   },
                   "category": {
@@ -27968,7 +28616,8 @@
                         "listening",
                         "speaking",
                         "reading",
-                        "writing"
+                        "writing",
+                        null
                       ]
                     },
                     "category": {
@@ -28053,6 +28702,15 @@
         "description": "Delete an owned feedback snippet with optimistic version check.",
         "operationId": "TeacherSnippetsController_remove",
         "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
           {
             "in": "header",
             "name": "X-CSRF-Token",
@@ -28665,7 +29323,8 @@
                               "listening",
                               "speaking",
                               "reading",
-                              "writing"
+                              "writing",
+                              null
                             ]
                           },
                           "submitted_at": {
@@ -29278,7 +29937,8 @@
                               "enum": [
                                 "general_writing",
                                 "ielts_writing_task1",
-                                "ielts_writing_task2"
+                                "ielts_writing_task2",
+                                null
                               ]
                             },
                             "chart_context": {
@@ -29351,7 +30011,8 @@
                             "listening",
                             "speaking",
                             "reading",
-                            "writing"
+                            "writing",
+                            null
                           ]
                         },
                         "teacher_guidance": {
@@ -29385,7 +30046,8 @@
                               "enum": [
                                 "draft",
                                 "published",
-                                "retired"
+                                "retired",
+                                null
                               ]
                             },
                             "submission_id": {
@@ -29630,7 +30292,8 @@
                               "enum": [
                                 "general_writing",
                                 "ielts_writing_task1",
-                                "ielts_writing_task2"
+                                "ielts_writing_task2",
+                                null
                               ]
                             },
                             "suggested_due_days": {
@@ -30415,7 +31078,8 @@
                               "enum": [
                                 "general_writing",
                                 "ielts_writing_task1",
-                                "ielts_writing_task2"
+                                "ielts_writing_task2",
+                                null
                               ]
                             },
                             "chart_context": {
@@ -30488,7 +31152,8 @@
                             "listening",
                             "speaking",
                             "reading",
-                            "writing"
+                            "writing",
+                            null
                           ]
                         },
                         "teacher_guidance": {
@@ -30522,7 +31187,8 @@
                               "enum": [
                                 "draft",
                                 "published",
-                                "retired"
+                                "retired",
+                                null
                               ]
                             },
                             "submission_id": {
@@ -30767,7 +31433,8 @@
                               "enum": [
                                 "general_writing",
                                 "ielts_writing_task1",
-                                "ielts_writing_task2"
+                                "ielts_writing_task2",
+                                null
                               ]
                             },
                             "suggested_due_days": {
@@ -31684,7 +32351,8 @@
                                     "enum": [
                                       "general_writing",
                                       "ielts_writing_task1",
-                                      "ielts_writing_task2"
+                                      "ielts_writing_task2",
+                                      null
                                     ]
                                   },
                                   "chart_context": {
@@ -31757,7 +32425,8 @@
                                   "listening",
                                   "speaking",
                                   "reading",
-                                  "writing"
+                                  "writing",
+                                  null
                                 ]
                               },
                               "teacher_guidance": {
@@ -31791,7 +32460,8 @@
                                     "enum": [
                                       "draft",
                                       "published",
-                                      "retired"
+                                      "retired",
+                                      null
                                     ]
                                   },
                                   "submission_id": {
@@ -32036,7 +32706,8 @@
                                     "enum": [
                                       "general_writing",
                                       "ielts_writing_task1",
-                                      "ielts_writing_task2"
+                                      "ielts_writing_task2",
+                                      null
                                     ]
                                   },
                                   "suggested_due_days": {
@@ -32581,7 +33252,17 @@
     "/api/v1/ai-jobs/{id}": {
       "get": {
         "operationId": "AiController_get",
-        "parameters": [],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "",
@@ -32918,7 +33599,8 @@
                               "enum": [
                                 "general_writing",
                                 "ielts_writing_task1",
-                                "ielts_writing_task2"
+                                "ielts_writing_task2",
+                                null
                               ]
                             },
                             "chart_context": {
@@ -32991,7 +33673,8 @@
                             "listening",
                             "speaking",
                             "reading",
-                            "writing"
+                            "writing",
+                            null
                           ]
                         },
                         "teacher_guidance": {
@@ -33025,7 +33708,8 @@
                               "enum": [
                                 "draft",
                                 "published",
-                                "retired"
+                                "retired",
+                                null
                               ]
                             },
                             "submission_id": {
@@ -33270,7 +33954,8 @@
                               "enum": [
                                 "general_writing",
                                 "ielts_writing_task1",
-                                "ielts_writing_task2"
+                                "ielts_writing_task2",
+                                null
                               ]
                             },
                             "suggested_due_days": {
@@ -33765,6 +34450,15 @@
       "post": {
         "operationId": "AiController_decide",
         "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
           {
             "name": "Idempotency-Key",
             "in": "header",
@@ -34310,7 +35004,8 @@
                                   "enum": [
                                     "general_writing",
                                     "ielts_writing_task1",
-                                    "ielts_writing_task2"
+                                    "ielts_writing_task2",
+                                    null
                                   ]
                                 },
                                 "chart_context": {
@@ -34383,7 +35078,8 @@
                                 "listening",
                                 "speaking",
                                 "reading",
-                                "writing"
+                                "writing",
+                                null
                               ]
                             },
                             "teacher_guidance": {
@@ -34417,7 +35113,8 @@
                                   "enum": [
                                     "draft",
                                     "published",
-                                    "retired"
+                                    "retired",
+                                    null
                                   ]
                                 },
                                 "submission_id": {
@@ -34662,7 +35359,8 @@
                                   "enum": [
                                     "general_writing",
                                     "ielts_writing_task1",
-                                    "ielts_writing_task2"
+                                    "ielts_writing_task2",
+                                    null
                                   ]
                                 },
                                 "suggested_due_days": {
@@ -35349,7 +36047,8 @@
                             "listening",
                             "speaking",
                             "reading",
-                            "writing"
+                            "writing",
+                            null
                           ]
                         },
                         "title": {
@@ -35702,7 +36401,17 @@
     "/api/v1/enrollments/{id}/ai-consent": {
       "get": {
         "operationId": "AiConsentController_get",
-        "parameters": [],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "",
@@ -35804,6 +36513,15 @@
       "put": {
         "operationId": "AiConsentController_update",
         "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
           {
             "name": "Idempotency-Key",
             "in": "header",
@@ -36229,7 +36947,8 @@
                             "enum": [
                               "general_writing",
                               "ielts_writing_task1",
-                              "ielts_writing_task2"
+                              "ielts_writing_task2",
+                              null
                             ]
                           },
                           "speaking_part_kind": {
@@ -36239,7 +36958,8 @@
                               "part1_interview",
                               "part2_cue_card",
                               "part3_discussion",
-                              "roleplay_scenario"
+                              "roleplay_scenario",
+                              null
                             ]
                           },
                           "runnable": {
@@ -37864,7 +38584,8 @@
                                             "A",
                                             "B",
                                             "C",
-                                            "D"
+                                            "D",
+                                            null
                                           ]
                                         }
                                       },
@@ -38210,7 +38931,8 @@
                                             "A",
                                             "B",
                                             "C",
-                                            "D"
+                                            "D",
+                                            null
                                           ]
                                         }
                                       },
@@ -39545,7 +40267,8 @@
                                                   "A",
                                                   "B",
                                                   "C",
-                                                  "D"
+                                                  "D",
+                                                  null
                                                 ]
                                               }
                                             },
@@ -39891,7 +40614,8 @@
                                                   "A",
                                                   "B",
                                                   "C",
-                                                  "D"
+                                                  "D",
+                                                  null
                                                 ]
                                               }
                                             },
@@ -40298,7 +41022,17 @@
     "/api/v1/ai-practice/sessions/{id}": {
       "get": {
         "operationId": "AiPracticeController_getSession",
-        "parameters": [],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "",
@@ -41174,7 +41908,8 @@
                                             "A",
                                             "B",
                                             "C",
-                                            "D"
+                                            "D",
+                                            null
                                           ]
                                         }
                                       },
@@ -41520,7 +42255,8 @@
                                             "A",
                                             "B",
                                             "C",
-                                            "D"
+                                            "D",
+                                            null
                                           ]
                                         }
                                       },
@@ -41915,7 +42651,17 @@
     "/api/v1/ai-practice/sessions/{id}/audio": {
       "get": {
         "operationId": "AiPracticeController_getSessionAudio",
-        "parameters": [],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "",
@@ -42024,6 +42770,15 @@
       "post": {
         "operationId": "AiPracticeController_submitAttempt",
         "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
           {
             "name": "Idempotency-Key",
             "in": "header",
@@ -42986,7 +43741,8 @@
                                                 "A",
                                                 "B",
                                                 "C",
-                                                "D"
+                                                "D",
+                                                null
                                               ]
                                             }
                                           },
@@ -43332,7 +44088,8 @@
                                                 "A",
                                                 "B",
                                                 "C",
-                                                "D"
+                                                "D",
+                                                null
                                               ]
                                             }
                                           },
@@ -43889,7 +44646,8 @@
                                           "A",
                                           "B",
                                           "C",
-                                          "D"
+                                          "D",
+                                          null
                                         ]
                                       }
                                     },
@@ -44235,7 +44993,8 @@
                                           "A",
                                           "B",
                                           "C",
-                                          "D"
+                                          "D",
+                                          null
                                         ]
                                       }
                                     },
@@ -44608,6 +45367,15 @@
       "post": {
         "operationId": "AiPracticeController_submitAudioAttempt",
         "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
           {
             "name": "Idempotency-Key",
             "in": "header",
@@ -45529,7 +46297,8 @@
                                                 "A",
                                                 "B",
                                                 "C",
-                                                "D"
+                                                "D",
+                                                null
                                               ]
                                             }
                                           },
@@ -45875,7 +46644,8 @@
                                                 "A",
                                                 "B",
                                                 "C",
-                                                "D"
+                                                "D",
+                                                null
                                               ]
                                             }
                                           },
@@ -46432,7 +47202,8 @@
                                           "A",
                                           "B",
                                           "C",
-                                          "D"
+                                          "D",
+                                          null
                                         ]
                                       }
                                     },
@@ -46778,7 +47549,8 @@
                                           "A",
                                           "B",
                                           "C",
-                                          "D"
+                                          "D",
+                                          null
                                         ]
                                       }
                                     },
@@ -47151,6 +47923,15 @@
       "post": {
         "operationId": "AiPracticeController_completeSession",
         "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
           {
             "name": "Idempotency-Key",
             "in": "header",
@@ -48046,7 +48827,8 @@
                                             "A",
                                             "B",
                                             "C",
-                                            "D"
+                                            "D",
+                                            null
                                           ]
                                         }
                                       },
@@ -48392,7 +49174,8 @@
                                             "A",
                                             "B",
                                             "C",
-                                            "D"
+                                            "D",
+                                            null
                                           ]
                                         }
                                       },
@@ -49918,6 +50701,15 @@
         "operationId": "AiPracticeController_reviewCard",
         "parameters": [
           {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
             "name": "Idempotency-Key",
             "in": "header",
             "required": true,
@@ -50934,6 +51726,15 @@
         "operationId": "NotificationsController_read",
         "parameters": [
           {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
             "in": "header",
             "name": "X-CSRF-Token",
             "required": true,
@@ -51290,6 +52091,15 @@
       "get": {
         "operationId": "LearningHistoryController_list",
         "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
           {
             "name": "limit",
             "required": false,
@@ -52040,6 +52850,15 @@
       "post": {
         "operationId": "AdmissionsController_decide",
         "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
           {
             "in": "header",
             "name": "X-CSRF-Token",

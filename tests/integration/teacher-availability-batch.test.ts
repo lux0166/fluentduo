@@ -489,3 +489,121 @@ test('POST /teacher-availabilities/block-day deletes only empty within-day windo
   assert.equal(auditRows.rowCount, 1);
   assert.equal(auditRows.rows[0]?.entity_type, 'availability');
 });
+
+test('POST /teacher-availabilities/block-day skips a window booked while waiting on its availability FOR UPDATE lock', async () => {
+  ctx.clock.instant = new Date('2026-10-24T08:00:00Z');
+  const admin = await ctx.actor('admin');
+  const teacher = await ctx.actor('teacher');
+  const student = await ctx.actor('student');
+  const a = await ctx.client(admin);
+  const t = await ctx.client(teacher);
+
+  const courseRes = await a.request('POST', '/api/v1/courses', {
+    code: randomUUID(),
+    title: 'Concurrent Block Day Race Course',
+    package_units: 6,
+    price_vnd: 600000,
+    onboarding_policy: 'flexible',
+  });
+  assert.equal(courseRes.status, 201);
+  const enrRes = await a.request(
+    'POST',
+    '/api/v1/enrollments',
+    {
+      student_id: student.id,
+      mentor_id: teacher.id,
+      course_id: valueId(courseRes.body),
+    },
+    { 'Idempotency-Key': randomUUID() },
+  );
+  assert.equal(enrRes.status, 201);
+  const enrollmentId = valueId(enrRes.body);
+  const payRes = await a.request(
+    'POST',
+    '/api/v1/payment-records',
+    {
+      enrollment_id: enrollmentId,
+      amount_vnd: 600000,
+      credit_units: 6,
+      method: 'cash',
+      reference: randomUUID(),
+    },
+    { 'Idempotency-Key': randomUUID() },
+  );
+  assert.equal(payRes.status, 201);
+  const confirmRes = await a.request(
+    'POST',
+    `/api/v1/payment-records/${valueId(payRes.body)}/confirmations`,
+    { version: valueVersion(payRes.body), reason: 'Confirmed' },
+    { 'Idempotency-Key': randomUUID() },
+  );
+  assert.equal(confirmRes.status, 200);
+
+  // Target VN day: 2026-10-27
+  const emptyAvRes = await t.request('POST', '/api/v1/teacher-availabilities', {
+    teacher_id: teacher.id,
+    starts_at: '2026-10-27T02:00:00Z',
+    ends_at: '2026-10-27T04:00:00Z',
+  });
+  assert.equal(emptyAvRes.status, 201);
+  const emptyAvId = valueId(emptyAvRes.body);
+
+  const racedAvRes = await t.request('POST', '/api/v1/teacher-availabilities', {
+    teacher_id: teacher.id,
+    starts_at: '2026-10-27T06:00:00Z',
+    ends_at: '2026-10-27T08:00:00Z',
+  });
+  assert.equal(racedAvRes.status, 201);
+  const racedAvId = valueId(racedAvRes.body);
+
+  const concurrentLessonId = randomUUID();
+  const conn = await ctx.fixtures.connect();
+  let committed = false;
+  try {
+    await conn.query('BEGIN');
+    // Hold FOR UPDATE on racedAvId so block-day blocks on the availability lock first
+    await conn.query('SELECT id FROM teacher_availabilities WHERE id=$1 FOR UPDATE', [racedAvId]);
+
+    const blockPromise = t.request(
+      'POST',
+      '/api/v1/teacher-availabilities/block-day',
+      { date: '2026-10-27' },
+      { 'Idempotency-Key': randomUUID() },
+    );
+
+    await new Promise((resolve) => setTimeout(resolve, 120));
+
+    await conn.query(
+      `INSERT INTO lessons(id, enrollment_id, availability_id, starts_at, lesson_kind)
+       VALUES($1, $2, $3, $4, 'regular')`,
+      [concurrentLessonId, enrollmentId, racedAvId, '2026-10-27T06:00:00Z'],
+    );
+    await conn.query('COMMIT');
+    committed = true;
+
+    const blockRes = await blockPromise;
+    assert.equal(blockRes.status, 200, JSON.stringify(blockRes.body));
+    const blocked = blockDayOutputSchema.parse(blockRes.body);
+    assert.deepEqual(blocked.deleted_ids, [emptyAvId]);
+    assert.deepEqual(
+      blocked.skipped_with_lessons.map((x) => x.id),
+      [racedAvId],
+    );
+    assert.equal(blocked.booked_lessons.length, 1);
+    assert.equal(blocked.booked_lessons[0]?.id, concurrentLessonId);
+  } finally {
+    if (!committed) {
+      await conn.query('ROLLBACK').catch(() => undefined);
+    }
+    conn.release();
+  }
+
+  const remaining = await ctx.fixtures.query<{ id: string }>(
+    'SELECT id FROM teacher_availabilities WHERE teacher_id=$1 ORDER BY starts_at',
+    [teacher.id],
+  );
+  assert.deepEqual(
+    remaining.rows.map((r) => r.id),
+    [racedAvId],
+  );
+});
