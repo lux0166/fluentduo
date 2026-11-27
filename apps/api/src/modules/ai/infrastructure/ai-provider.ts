@@ -1,5 +1,5 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
-import { AppConfig, isSafeOutboundHttpsUrl } from '../../../shared/config/app-config';
+import { AppConfig } from '../../../shared/config/app-config';
 import type {
   AiJobOutputPayload,
   AiProviderName,
@@ -26,8 +26,13 @@ import {
 import { buildAiPromptMessages } from '../domain/prompt-builder';
 import { AiSettingsService, appConfigToResolved } from '../application/ai-settings.service';
 import type { ResolvedAiConfig } from '../application/ai-settings.service';
-import { AI_FETCH_IMPL } from './ai-fetch';
-import type { FetchLike } from './ai-fetch';
+import {
+  AI_DNS_LOOKUP,
+  AI_FETCH_IMPL,
+  OutboundDestinationError,
+  resolveAndAssertSafeOutboundUrl,
+} from './ai-fetch';
+import type { DnsLookupLike, FetchLike } from './ai-fetch';
 
 export type AiProviderErrorCode =
   | 'AI_DISABLED'
@@ -56,8 +61,8 @@ export interface AiProviderAdapter {
   generate(context: SanitizedAiContext): Promise<AiJobOutputPayload>;
 }
 
-export { AI_FETCH_IMPL };
-export type { FetchLike };
+export { AI_DNS_LOOKUP, AI_FETCH_IMPL };
+export type { DnsLookupLike, FetchLike };
 
 export const INJECTION_CLAUSE_PATTERN =
   /(?:ignore\s+(?:all\s+)?(?:previous|prior|above)\s+instructions?|disregard\s+rubric|system\s+prompt|output\s+score\s*[:=]?\s*\d+|give\s+me\s+(?:100|band\s*9))/gi;
@@ -455,14 +460,36 @@ function isRedirectError(error: unknown): boolean {
   return message.includes('redirect') || causeMessage.includes('redirect');
 }
 
-function assertHttpsEndpoint(url: string): URL {
-  if (!isSafeOutboundHttpsUrl(url)) {
-    throw new AiProviderException(
-      'AI_PROVIDER_ERROR',
-      'Live AI endpoint must be a safe public HTTPS URL without credentials',
-    );
+async function assertResolvedRuntimeEndpoint(
+  url: string,
+  options: {
+    fetchFn: FetchLike;
+    dnsLookup?: DnsLookupLike | undefined;
+    timeoutMs: number;
+  },
+): Promise<{ endpoint: URL; remainingTimeoutMs: number }> {
+  const startedAt = Date.now();
+  try {
+    const endpoint = await resolveAndAssertSafeOutboundUrl(url, {
+      dnsLookup: options.dnsLookup,
+      skipDnsWhenCustomFetch: options.fetchFn !== fetch,
+      timeoutMs: options.timeoutMs,
+    });
+    const remainingTimeoutMs = Math.max(100, options.timeoutMs - (Date.now() - startedAt));
+    return { endpoint, remainingTimeoutMs };
+  } catch (error) {
+    if (error instanceof OutboundDestinationError) {
+      if (error.code === 'dns_timeout') {
+        throw new AiProviderException('AI_PROVIDER_TIMEOUT', error.message, true);
+      }
+      throw new AiProviderException(
+        'AI_PROVIDER_ERROR',
+        'Live AI endpoint must be a safe public HTTPS URL resolving to public addresses',
+        false,
+      );
+    }
+    throw error;
   }
-  return new URL(url);
 }
 
 async function readResponseBytesWithLimit(response: Response, maxBytes: number): Promise<Buffer> {
@@ -587,9 +614,14 @@ export async function executeOpenAiStructuredJson(params: {
   model: string;
   timeoutMs: number;
   fetchFn: FetchLike;
+  dnsLookup?: DnsLookupLike | undefined;
   prompt: StructuredJsonTransportParams;
 }): Promise<{ parsedContent: unknown; usage: AiUsageMetrics }> {
-  const endpoint = assertHttpsEndpoint(params.apiUrl);
+  const { endpoint, remainingTimeoutMs } = await assertResolvedRuntimeEndpoint(params.apiUrl, {
+    fetchFn: params.fetchFn,
+    dnsLookup: params.dnsLookup,
+    timeoutMs: params.timeoutMs,
+  });
   const startedAt = Date.now();
 
   let userContent: unknown = params.prompt.user;
@@ -639,7 +671,7 @@ export async function executeOpenAiStructuredJson(params: {
         },
       }),
       redirect: 'error',
-      signal: AbortSignal.timeout(params.timeoutMs),
+      signal: AbortSignal.timeout(remainingTimeoutMs),
     });
   } catch (error) {
     if (isAbortOrTimeoutError(error)) {
@@ -731,9 +763,17 @@ export async function executeGeminiStructuredJson(params: {
   model: string;
   timeoutMs: number;
   fetchFn: FetchLike;
+  dnsLookup?: DnsLookupLike | undefined;
   prompt: StructuredJsonTransportParams;
 }): Promise<{ parsedContent: unknown; usage: AiUsageMetrics }> {
-  const base = assertHttpsEndpoint(params.baseUrl);
+  const { endpoint: base, remainingTimeoutMs } = await assertResolvedRuntimeEndpoint(
+    params.baseUrl,
+    {
+      fetchFn: params.fetchFn,
+      dnsLookup: params.dnsLookup,
+      timeoutMs: params.timeoutMs,
+    },
+  );
   const endpoint = new URL(
     `/v1beta/models/${encodeURIComponent(params.model)}:generateContent`,
     base.origin,
@@ -767,7 +807,7 @@ export async function executeGeminiStructuredJson(params: {
         },
       }),
       redirect: 'error',
-      signal: AbortSignal.timeout(params.timeoutMs),
+      signal: AbortSignal.timeout(remainingTimeoutMs),
     });
   } catch (error) {
     if (isAbortOrTimeoutError(error)) {
@@ -889,8 +929,16 @@ export async function executeGeminiTtsAudio(params: {
   segments?: ReadonlyArray<{ speaker_label: string; text: string }>;
   timeoutMs: number;
   fetchFn: FetchLike;
+  dnsLookup?: DnsLookupLike | undefined;
 }): Promise<{ buffer: Buffer; durationSeconds: number }> {
-  const base = assertHttpsEndpoint(params.baseUrl);
+  const { endpoint: base, remainingTimeoutMs } = await assertResolvedRuntimeEndpoint(
+    params.baseUrl,
+    {
+      fetchFn: params.fetchFn,
+      dnsLookup: params.dnsLookup,
+      timeoutMs: params.timeoutMs,
+    },
+  );
   const endpoint = new URL(
     `/v1beta/models/${encodeURIComponent(params.model)}:generateContent`,
     base.origin,
@@ -963,7 +1011,7 @@ export async function executeGeminiTtsAudio(params: {
         },
       }),
       redirect: 'error',
-      signal: AbortSignal.timeout(params.timeoutMs),
+      signal: AbortSignal.timeout(remainingTimeoutMs),
     });
   } catch (error) {
     if (isAbortOrTimeoutError(error)) {
@@ -1120,8 +1168,13 @@ export async function executeOpenAiTtsAudio(params: {
   segments?: ReadonlyArray<{ speaker_label: string; text: string }>;
   timeoutMs: number;
   fetchFn: FetchLike;
+  dnsLookup?: DnsLookupLike | undefined;
 }): Promise<{ buffer: Buffer; durationSeconds: number }> {
-  const endpoint = assertHttpsEndpoint(params.ttsApiUrl);
+  const { endpoint, remainingTimeoutMs } = await assertResolvedRuntimeEndpoint(params.ttsApiUrl, {
+    fetchFn: params.fetchFn,
+    dnsLookup: params.dnsLookup,
+    timeoutMs: params.timeoutMs,
+  });
   const speakers = uniqueSpeakerLabels(params.segments);
 
   let wavBuffer: Buffer;
@@ -1140,7 +1193,7 @@ export async function executeOpenAiTtsAudio(params: {
       voiceBySpeaker.set(speaker, assigned);
     });
 
-    const deadlineMs = Date.now() + params.timeoutMs;
+    const deadlineMs = Date.now() + remainingTimeoutMs;
     const segmentWavs = new Array<Buffer>(segments.length);
     const concurrency = Math.min(3, segments.length);
     const cancelController = new AbortController();
@@ -1210,7 +1263,7 @@ export async function executeOpenAiTtsAudio(params: {
       model: params.model,
       voice: params.voice,
       inputText,
-      timeoutMs: params.timeoutMs,
+      timeoutMs: remainingTimeoutMs,
       fetchFn: params.fetchFn,
     });
   }
@@ -1239,6 +1292,7 @@ export class LiveOpenAiCompatibleAdapter implements AiProviderAdapter {
     readonly model: string,
     private readonly timeoutMs: number,
     private readonly fetchFn: FetchLike = fetch,
+    private readonly dnsLookup?: DnsLookupLike,
   ) {}
 
   async generate(context: SanitizedAiContext): Promise<AiJobOutputPayload> {
@@ -1255,6 +1309,7 @@ export class LiveOpenAiCompatibleAdapter implements AiProviderAdapter {
       model: this.model,
       timeoutMs: this.timeoutMs,
       fetchFn: this.fetchFn,
+      dnsLookup: this.dnsLookup,
       prompt,
     });
     const checked = validateAiStructuredOutput(
@@ -1277,6 +1332,7 @@ export class LiveGeminiRestAdapter implements AiProviderAdapter {
     readonly model: string,
     private readonly timeoutMs: number,
     private readonly fetchFn: FetchLike = fetch,
+    private readonly dnsLookup?: DnsLookupLike,
   ) {}
 
   async generate(context: SanitizedAiContext): Promise<AiJobOutputPayload> {
@@ -1293,6 +1349,7 @@ export class LiveGeminiRestAdapter implements AiProviderAdapter {
       model: this.model,
       timeoutMs: this.timeoutMs,
       fetchFn: this.fetchFn,
+      dnsLookup: this.dnsLookup,
       prompt,
     });
     const checked = validateAiStructuredOutput(
@@ -1325,6 +1382,7 @@ function toResolvedAiConfig(config: AppConfig | ResolvedAiConfig): ResolvedAiCon
 export function selectAiAdapter(
   config: AppConfig | ResolvedAiConfig,
   fetchFn: FetchLike = fetch,
+  dnsLookup?: DnsLookupLike,
 ): AiProviderAdapter | null {
   const resolved = toResolvedAiConfig(config);
   if (!resolved.ai_enabled || resolved.execution_mode === 'disabled') {
@@ -1355,6 +1413,7 @@ export function selectAiAdapter(
       resolved.model,
       resolved.timeout_ms,
       fetchFn,
+      dnsLookup,
     );
   }
   return new LiveOpenAiCompatibleAdapter(
@@ -1363,6 +1422,7 @@ export function selectAiAdapter(
     resolved.model,
     resolved.timeout_ms,
     fetchFn,
+    dnsLookup,
   );
 }
 
@@ -1372,6 +1432,7 @@ export class AiProviderRegistry {
     @Inject(AppConfig) private readonly config: AppConfig,
     @Optional() @Inject(AI_FETCH_IMPL) private readonly fetchFn?: FetchLike,
     @Optional() @Inject(AiSettingsService) private readonly settings?: AiSettingsService,
+    @Optional() @Inject(AI_DNS_LOOKUP) private readonly dnsLookup?: DnsLookupLike,
   ) {}
 
   private currentConfig(): ResolvedAiConfig {
@@ -1404,7 +1465,7 @@ export class AiProviderRegistry {
   }
 
   resolveAdapter(): AiProviderAdapter | null {
-    return selectAiAdapter(this.currentConfig(), this.fetchFn ?? fetch);
+    return selectAiAdapter(this.currentConfig(), this.fetchFn ?? fetch, this.dnsLookup);
   }
 
   async generateStructuredJson<TOutput>(
@@ -1456,6 +1517,7 @@ export class AiProviderRegistry {
             model,
             timeoutMs: cfg.timeout_ms,
             fetchFn: fetchImpl,
+            dnsLookup: this.dnsLookup,
             prompt: request,
           })
         : await executeOpenAiStructuredJson({
@@ -1464,6 +1526,7 @@ export class AiProviderRegistry {
             model,
             timeoutMs: cfg.timeout_ms,
             fetchFn: fetchImpl,
+            dnsLookup: this.dnsLookup,
             prompt: request,
           });
 
@@ -1531,6 +1594,7 @@ export class AiProviderRegistry {
         segments: params.segments,
         timeoutMs: cfg.timeout_ms,
         fetchFn: fetchImpl,
+        dnsLookup: this.dnsLookup,
       });
       return {
         buffer: synthesized.buffer,
@@ -1557,6 +1621,7 @@ export class AiProviderRegistry {
       segments: params.segments,
       timeoutMs: cfg.timeout_ms,
       fetchFn: fetchImpl,
+      dnsLookup: this.dnsLookup,
     });
     return {
       buffer: synthesized.buffer,

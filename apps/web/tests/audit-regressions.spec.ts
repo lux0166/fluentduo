@@ -967,6 +967,7 @@ test('admin reconciliation inbox stays usable when payment-orders returns 503 an
   await cancelDialog.getByRole('button', { name: 'Xác nhận hủy lệnh' }).click();
   await expect(qrCard).toContainText('Đã hủy');
   await expect(qrCard.getByRole('button', { name: 'Hủy lệnh chuyển khoản' })).toHaveCount(0);
+  await expect(qrCard.locator('svg')).toHaveCount(0);
   releaseSecondPoll = true;
   releasePoll();
 });
@@ -1065,4 +1066,178 @@ test('admin account roles dialog updates non-admin workspace roles when /admin/r
     roles: ['teacher'],
     reason: 'Chuyển vai trò sang giáo viên',
   });
+});
+
+test('academic_admin views enrollment balance without requesting credit-ledger', async ({
+  page,
+}) => {
+  const academicAdmin = {
+    ...student,
+    id: id(97),
+    email: 'academic@example.invalid',
+    display_name: 'Học vụ',
+    roles: ['admin'],
+    admin_roles: [{ id: id(98), slug: 'academic_admin', name: 'Học vụ' }],
+    permissions: ['academics.view', 'academics.manage'],
+  };
+  const academicEnrollment = {
+    ...enrollment,
+    credits_available: 6,
+    mentor_id: id(99),
+    mentor_display_name: 'Cô Hà',
+    agreed_price_vnd: 2500000,
+    package_units_snapshot: 10,
+    onboarding_policy_snapshot: 'flexible',
+    onboarding_status: 'not_applicable',
+  };
+  let creditLedgerCalls = 0;
+
+  await page.route('**/api/v1/**', async (route) => {
+    const url = new URL(route.request().url());
+    const path = url.pathname.replace('/api/v1', '');
+    if (path === '/auth/me') return route.fulfill({ json: academicAdmin });
+    if (path === '/auth/csrf') return route.fulfill({ json: { csrf_token: 'fixture' } });
+    if (path === '/notifications') return route.fulfill({ json: { ...empty, unread_count: 0 } });
+    if (path === '/enrollments')
+      return route.fulfill({ json: { items: [academicEnrollment], next_cursor: null } });
+    if (path === `/enrollments/${academicEnrollment.id}`)
+      return route.fulfill({ json: academicEnrollment });
+    if (path === `/enrollments/${academicEnrollment.id}/credit-ledger`) {
+      creditLedgerCalls += 1;
+      return route.fulfill({ status: 404, json: { code: 'NOT_FOUND' } });
+    }
+    if (path === `/enrollments/${academicEnrollment.id}/ai-consent`) {
+      return route.fulfill({ json: { allowed: true, can_update: false, version: 1 } });
+    }
+    if (path === `/students/${student.id}`) {
+      return route.fulfill({
+        json: {
+          user_id: student.id,
+          display_name: 'Minh',
+          contact: '0901234567',
+          target_description: 'IELTS 7.0',
+          weekly_study_goal_days: 4,
+          version: 1,
+        },
+      });
+    }
+    if (path === '/courses') return route.fulfill({ json: empty });
+    if (path === '/users') return route.fulfill({ json: empty });
+    return route.fulfill({ status: 404, json: { code: 'NOT_FOUND' } });
+  });
+
+  await page.goto('/admin/ho-so?ho-so=' + academicEnrollment.id);
+  const creditsRegion = page.getByRole('region', { name: 'Số buổi học' });
+  await expect(creditsRegion).toBeVisible();
+  await expect(creditsRegion.locator('.balance-main')).toContainText('6');
+  await expect(creditsRegion.getByRole('link', { name: 'Xem thanh toán' })).toHaveCount(0);
+  await expect(creditsRegion.getByRole('link', { name: 'Lịch học' })).toBeVisible();
+  expect(creditLedgerCalls).toBe(0);
+});
+
+test('admin command palette searches users and admissions by display_name and email', async ({
+  page,
+}) => {
+  const fullAdmin = {
+    ...student,
+    id: id(100),
+    email: 'super@example.invalid',
+    display_name: 'Quản trị',
+    roles: ['admin'],
+    admin_roles: [{ id: id(101), slug: 'super_admin', name: 'Quản trị tối cao' }],
+    permissions: ['dashboard.view', 'users.view', 'academics.view', 'admissions.view'],
+  };
+
+  await page.route('**/api/v1/**', async (route) => {
+    const url = new URL(route.request().url());
+    const path = url.pathname.replace('/api/v1', '');
+    if (path === '/auth/me') return route.fulfill({ json: fullAdmin });
+    if (path === '/auth/csrf') return route.fulfill({ json: { csrf_token: 'fixture' } });
+    if (path === '/notifications') return route.fulfill({ json: { ...empty, unread_count: 0 } });
+    if (path === '/admin/dashboard') {
+      return route.fulfill({
+        json: {
+          period: { from: '2026-11-20', to: '2026-11-26', timezone: 'Asia/Ho_Chi_Minh' },
+          previous_period: { from: '2026-11-13', to: '2026-11-19', timezone: 'Asia/Ho_Chi_Minh' },
+          counts: {
+            active_students: 1,
+            active_teachers: 1,
+            active_enrollments: 1,
+            active_courses: 1,
+          },
+          revenue: { collected_vnd: 0, refunded_vnd: 0, net_vnd: 0, previous_net_vnd: 0 },
+          lessons_summary: { completed: 0, cancelled: 0, upcoming: 0 },
+          series: [],
+          action_queues: {
+            pending_admissions: [],
+            needs_review_webhooks: [],
+            pending_refunds: [],
+            unverified_legacy_lots: [],
+            low_credit_enrollments: [],
+          },
+        },
+      });
+    }
+    if (path === '/users') {
+      return route.fulfill({
+        json: {
+          items: [
+            {
+              id: id(102),
+              display_name: 'Nguyễn Văn An',
+              email: 'vanan@example.invalid',
+              roles: ['student'],
+              admin_roles: [],
+              permissions: [],
+              status: 'active',
+              must_change_password: false,
+              version: 1,
+              created_at: timestamp,
+            },
+          ],
+          next_cursor: null,
+        },
+      });
+    }
+    if (path === '/courses') return route.fulfill({ json: empty });
+    if (path === '/admissions') {
+      return route.fulfill({
+        json: {
+          items: [
+            {
+              id: id(103),
+              kind: 'student',
+              display_name: 'Trần Bảo An',
+              email: 'baoan@example.invalid',
+              motivation: 'Communication',
+              availability: 'Evening',
+              specialties: null,
+              experience_years: null,
+              profile_url: null,
+              status: 'pending',
+              review_note: null,
+              user_id: null,
+              version: 1,
+              created_at: timestamp,
+              reviewed_at: null,
+            },
+          ],
+          next_cursor: null,
+        },
+      });
+    }
+    return route.fulfill({ status: 404, json: { code: 'NOT_FOUND' } });
+  });
+
+  await page.goto('/admin');
+  await page.getByRole('button', { name: 'Tìm kiếm nhanh' }).click();
+  const palette = page.getByRole('dialog', { name: 'Tìm kiếm nhanh quản trị' });
+  await palette.getByPlaceholder('Tìm màn hình, email, khóa học, ứng viên...').fill('an');
+
+  await expect(palette.getByText('Nguyễn Văn An', { exact: true })).toBeVisible();
+  await expect(palette.getByText('Trần Bảo An', { exact: true })).toBeVisible();
+  await expect(palette.getByText('baoan@example.invalid', { exact: true })).toBeVisible();
+
+  await palette.getByText('Trần Bảo An', { exact: true }).click();
+  await expect(page).toHaveURL('/admin/dang-ky?q=baoan%40example.invalid');
 });

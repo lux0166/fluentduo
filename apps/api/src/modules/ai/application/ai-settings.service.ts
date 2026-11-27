@@ -1,15 +1,10 @@
-import { lookup as dnsLookupDefault } from 'node:dns/promises';
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import type { OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import type { Actor } from '../../../shared/authorization/actor';
 import { requirePermission } from '../../../shared/authorization/actor';
 import { MemoryThrottleStore, ThrottleStore } from '../../../shared/authorization/throttle-store';
 import { Clock } from '../../../shared/clock/clock';
-import {
-  AppConfig,
-  isPrivateOrLocalHostname,
-  isSafeOutboundHttpsUrl,
-} from '../../../shared/config/app-config';
+import { AppConfig, isSafeOutboundHttpsUrl } from '../../../shared/config/app-config';
 import { Database } from '../../../shared/database/database';
 import { AppError, checkVersion } from '../../../shared/errors/app-error';
 import { Idempotency } from '../../../shared/idempotency/idempotency';
@@ -32,7 +27,12 @@ import {
   encryptSecret,
   maskApiKey,
 } from '../domain/secret-box';
-import { AI_DNS_LOOKUP, AI_FETCH_IMPL } from '../infrastructure/ai-fetch';
+import {
+  AI_DNS_LOOKUP,
+  AI_FETCH_IMPL,
+  OutboundDestinationError,
+  resolveAndAssertSafeOutboundUrl,
+} from '../infrastructure/ai-fetch';
 import type { DnsLookupLike, FetchLike } from '../infrastructure/ai-fetch';
 import { AiSettingsRepository } from '../infrastructure/ai-settings.repository';
 import type { AiRuntimeSettingsRow } from '../infrastructure/ai-settings.repository';
@@ -109,6 +109,25 @@ function normalizeEndpointForComparison(provider: AiProviderName, rawUrl: string
   const candidate = rawUrl ?? defaultEndpointForProvider(provider);
   if (!candidate) return '';
   return new URL(candidate).href;
+}
+
+function normalizeTtsEndpointForComparison(
+  provider: AiProviderName,
+  apiUrl: string | null,
+  ttsApiUrl: string | null,
+): string {
+  if (ttsApiUrl) {
+    return new URL(ttsApiUrl).href;
+  }
+  if (provider === 'openai_compatible') {
+    return apiUrl
+      ? new URL('/v1/audio/speech', new URL(apiUrl).origin).href
+      : 'https://api.openai.com/v1/audio/speech';
+  }
+  if (provider === 'gemini_rest') {
+    return normalizeEndpointForComparison('gemini_rest', apiUrl);
+  }
+  return '';
 }
 
 function isAbortOrTimeoutError(error: unknown): boolean {
@@ -363,21 +382,40 @@ export class AiSettingsService implements OnModuleInit, OnModuleDestroy {
         const currentVersion = existing ? existing.version : 0;
         checkVersion(currentVersion, input.version);
 
-        const previousProvider = existing?.provider ?? this.config.env.AI_PROVIDER;
+        const previousEffective = this.resolveFromRow(existing);
+        const nextEffectiveApiUrl = input.api_url ?? this.config.env.AI_API_URL ?? null;
+        const nextEffectiveTtsApiUrl = input.tts_api_url ?? this.config.env.AI_TTS_API_URL ?? null;
         const endpointChanged =
-          input.provider !== previousProvider ||
-          normalizeEndpointForComparison(input.provider, input.api_url) !==
-            normalizeEndpointForComparison(previousProvider, existing?.api_url ?? null);
-        if (
-          existing?.api_key_ciphertext &&
-          endpointChanged &&
+          input.provider !== previousEffective.provider ||
+          normalizeEndpointForComparison(input.provider, nextEffectiveApiUrl) !==
+            normalizeEndpointForComparison(previousEffective.provider, previousEffective.api_url) ||
+          normalizeTtsEndpointForComparison(
+            input.provider,
+            nextEffectiveApiUrl,
+            nextEffectiveTtsApiUrl,
+          ) !==
+            normalizeTtsEndpointForComparison(
+              previousEffective.provider,
+              previousEffective.api_url,
+              previousEffective.tts_api_url,
+            );
+        const reusesDbKey =
+          Boolean(existing?.api_key_ciphertext) &&
           input.api_key === undefined &&
-          input.clear_api_key !== true
+          input.clear_api_key !== true;
+        const reusesEnvKey =
+          Boolean(this.config.env.AI_API_KEY) &&
+          input.api_key === undefined &&
+          (!existing?.api_key_ciphertext || input.clear_api_key === true);
+        if (
+          input.provider !== 'deterministic_fixture' &&
+          endpointChanged &&
+          (reusesDbKey || reusesEnvKey)
         ) {
           throw new AppError(
             400,
             'API_KEY_REQUIRED_FOR_URL_CHANGE',
-            'An explicit api_key or clear_api_key=true is required when changing provider or api_url',
+            'An explicit api_key or clear_api_key=true (when no env key is set) is required when changing provider, api_url, or tts_api_url',
           );
         }
 
@@ -634,19 +672,23 @@ export class AiSettingsService implements OnModuleInit, OnModuleDestroy {
       return result;
     }
 
-    await this.assertSafeResolvedOutboundUrl(targetUrl);
-
     const fetchImpl = this.fetchFn ?? fetch;
     const startedAt = Date.now();
     let testResult: TestAiSettingsView;
 
     try {
+      const resolvedUrl = await resolveAndAssertSafeOutboundUrl(targetUrl, {
+        dnsLookup: this.dnsLookup,
+        skipDnsWhenCustomFetch: this.fetchFn !== undefined,
+        timeoutMs,
+      });
+      const remainingTimeoutMs = Math.max(100, timeoutMs - (Date.now() - startedAt));
+
       let response: Response;
       if (provider === 'gemini_rest') {
-        const base = new URL(targetUrl);
         const endpoint = new URL(
           `/v1beta/models/${encodeURIComponent(model)}:generateContent`,
-          base.origin,
+          resolvedUrl.origin,
         );
         response = await fetchImpl(endpoint.href, {
           method: 'POST',
@@ -662,11 +704,10 @@ export class AiSettingsService implements OnModuleInit, OnModuleDestroy {
             },
           }),
           redirect: 'error',
-          signal: AbortSignal.timeout(timeoutMs),
+          signal: AbortSignal.timeout(remainingTimeoutMs),
         });
       } else {
-        const endpoint = new URL(targetUrl);
-        response = await fetchImpl(endpoint.href, {
+        response = await fetchImpl(resolvedUrl.href, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -679,7 +720,7 @@ export class AiSettingsService implements OnModuleInit, OnModuleDestroy {
             messages: [{ role: 'user', content: 'Reply with OK.' }],
           }),
           redirect: 'error',
-          signal: AbortSignal.timeout(timeoutMs),
+          signal: AbortSignal.timeout(remainingTimeoutMs),
         });
       }
 
@@ -706,8 +747,14 @@ export class AiSettingsService implements OnModuleInit, OnModuleDestroy {
         };
       }
     } catch (error) {
+      if (error instanceof OutboundDestinationError && error.code === 'invalid_endpoint') {
+        throw new AppError(400, 'INVALID_AI_ENDPOINT', error.message);
+      }
       const latencyMs = Math.max(0, Date.now() - startedAt);
-      if (isAbortOrTimeoutError(error)) {
+      if (
+        (error instanceof OutboundDestinationError && error.code === 'dns_timeout') ||
+        isAbortOrTimeoutError(error)
+      ) {
         testResult = {
           ok: false,
           provider,
@@ -739,49 +786,5 @@ export class AiSettingsService implements OnModuleInit, OnModuleDestroy {
 
     await this.recordTestAudit(actor, testResult);
     return testResult;
-  }
-
-  private async assertSafeResolvedOutboundUrl(rawUrl: string): Promise<void> {
-    let parsed: URL;
-    try {
-      parsed = new URL(rawUrl);
-    } catch {
-      throw new AppError(400, 'INVALID_AI_ENDPOINT', 'AI API URL must be valid');
-    }
-    const hostname = parsed.hostname.replace(/^\[(.*)\]$/, '$1');
-    if (!hostname || isPrivateOrLocalHostname(hostname)) {
-      throw new AppError(
-        400,
-        'INVALID_AI_ENDPOINT',
-        'AI API URL resolves to a restricted private or local address',
-      );
-    }
-    if (this.fetchFn !== undefined && this.dnsLookup === undefined) {
-      return;
-    }
-    if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(hostname) || hostname.includes(':')) {
-      return;
-    }
-    const lookupFn = this.dnsLookup ?? dnsLookupDefault;
-    let addresses: ReadonlyArray<{ address: string; family: number }>;
-    try {
-      const resolved = await lookupFn(hostname, { all: true });
-      addresses = Array.isArray(resolved)
-        ? resolved
-        : [resolved as { address: string; family: number }];
-    } catch {
-      throw new AppError(
-        400,
-        'INVALID_AI_ENDPOINT',
-        'AI API URL hostname could not be resolved safely',
-      );
-    }
-    if (!addresses.length || addresses.some((entry) => isPrivateOrLocalHostname(entry.address))) {
-      throw new AppError(
-        400,
-        'INVALID_AI_ENDPOINT',
-        'AI API URL resolves to a restricted private or local address',
-      );
-    }
   }
 }

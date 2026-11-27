@@ -163,6 +163,7 @@ export function AdminReconciliationCard({
             : 'Đã đánh dấu bỏ qua giao dịch webhook.',
         );
         reload();
+        ordersLoad.reload();
         onChanged?.();
       },
       (caught) => billingErrorMessage(caught, errorMessage),
@@ -182,6 +183,7 @@ export function AdminReconciliationCard({
         setReason('');
         setNotice('Đã xác minh nguồn thu cho lô buổi học cũ.');
         reload();
+        ordersLoad.reload();
         onChanged?.();
       },
       (caught) => billingErrorMessage(caught, errorMessage),

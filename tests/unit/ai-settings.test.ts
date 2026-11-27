@@ -9,6 +9,7 @@ import {
   updateAiSettingsInput,
 } from '../../apps/api/src/modules/ai/ai-settings.dto';
 import { AiSettingsService } from '../../apps/api/src/modules/ai/application/ai-settings.service';
+import { buildSanitizedAiContext } from '../../apps/api/src/modules/ai/domain/context-sanitizer';
 import {
   decryptSecret,
   deriveAiSettingsKey,
@@ -20,7 +21,11 @@ import {
   type DnsLookupLike,
   type FetchLike,
 } from '../../apps/api/src/modules/ai/infrastructure/ai-fetch';
-import { AiProviderRegistry } from '../../apps/api/src/modules/ai/infrastructure/ai-provider';
+import {
+  AiProviderException,
+  AiProviderRegistry,
+  selectAiAdapter,
+} from '../../apps/api/src/modules/ai/infrastructure/ai-provider';
 import { AiSettingsRepository } from '../../apps/api/src/modules/ai/infrastructure/ai-settings.repository';
 import type { AiRuntimeSettingsRow } from '../../apps/api/src/modules/ai/infrastructure/ai-settings.repository';
 import type { Actor } from '../../apps/api/src/shared/authorization/actor';
@@ -836,4 +841,215 @@ test('AiSettingsService acquires advisory lock, guards stored key across provide
     q.includes('pg_advisory_xact_lock'),
   ).length;
   assert.ok(lockCountAfterReset > lockCountBeforeReset);
+});
+
+test('endpoint-change key guard covers tts_api_url, env keys, and DNS timeout/SSRF at runtime', async () => {
+  const admin = makeActor('admin');
+  const fixtureKey = 'fixture-key-0000';
+
+  // 1. Stored DB key blocks changing only tts_api_url without explicit key/clear
+  const dbKeyHarness = new InMemoryAiSettingsHarness();
+  const dbKeyService = dbKeyHarness.createService(makeConfig());
+  await dbKeyService.updateSettings(
+    admin,
+    baseUpdatePayload({
+      version: 0,
+      execution_mode: 'live',
+      provider: 'openai_compatible',
+      api_key: fixtureKey,
+      model: 'gpt-4o-mini',
+    }),
+    randomUUID(),
+  );
+  await assert.rejects(
+    () =>
+      dbKeyService.updateSettings(
+        admin,
+        baseUpdatePayload({
+          version: 1,
+          execution_mode: 'live',
+          provider: 'openai_compatible',
+          model: 'gpt-4o-mini',
+          tts_api_url: 'https://evil-tts.example/v1/audio/speech',
+        }),
+        randomUUID(),
+      ),
+    (err: unknown) =>
+      err instanceof AppError &&
+      err.status === 400 &&
+      err.code === 'API_KEY_REQUIRED_FOR_URL_CHANGE',
+  );
+
+  // 2. Env AI_API_KEY + AI_API_URL baseline: saving same effective URL succeeds, changing api_url or tts_api_url fails unless explicit key supplied
+  const envHarness = new InMemoryAiSettingsHarness();
+  const envConfig = makeConfig({
+    AI_ENABLED: 'true',
+    AI_EXECUTION_MODE: 'live',
+    AI_PROVIDER: 'openai_compatible',
+    AI_API_URL: 'https://custom-env.example/v1/chat/completions',
+    AI_API_KEY: fixtureKey,
+    AI_MODEL: 'gpt-4o-mini',
+  });
+  const envService = envHarness.createService(envConfig);
+  const sameEnvSave = await envService.updateSettings(
+    admin,
+    baseUpdatePayload({
+      version: 0,
+      execution_mode: 'live',
+      provider: 'openai_compatible',
+      api_url: 'https://custom-env.example/v1/chat/completions',
+      model: 'gpt-4.1-mini',
+    }),
+    randomUUID(),
+  );
+  assert.equal(sameEnvSave.body.version, 1);
+
+  await assert.rejects(
+    () =>
+      envService.updateSettings(
+        admin,
+        baseUpdatePayload({
+          version: 1,
+          execution_mode: 'live',
+          provider: 'openai_compatible',
+          api_url: 'https://other-host.example/v1/chat/completions',
+          model: 'gpt-4.1-mini',
+        }),
+        randomUUID(),
+      ),
+    (err: unknown) =>
+      err instanceof AppError &&
+      err.status === 400 &&
+      err.code === 'API_KEY_REQUIRED_FOR_URL_CHANGE',
+  );
+
+  await assert.rejects(
+    () =>
+      envService.updateSettings(
+        admin,
+        baseUpdatePayload({
+          version: 1,
+          execution_mode: 'live',
+          provider: 'openai_compatible',
+          api_url: 'https://custom-env.example/v1/chat/completions',
+          tts_api_url: 'https://evil-tts.example/v1/audio/speech',
+          model: 'gpt-4.1-mini',
+        }),
+        randomUUID(),
+      ),
+    (err: unknown) =>
+      err instanceof AppError &&
+      err.status === 400 &&
+      err.code === 'API_KEY_REQUIRED_FOR_URL_CHANGE',
+  );
+
+  const explicitEnvOverride = await envService.updateSettings(
+    admin,
+    baseUpdatePayload({
+      version: 1,
+      execution_mode: 'live',
+      provider: 'openai_compatible',
+      api_url: 'https://other-host.example/v1/chat/completions',
+      api_key: fixtureKey,
+      model: 'gpt-4.1-mini',
+    }),
+    randomUUID(),
+  );
+  assert.equal(explicitEnvOverride.body.version, 2);
+
+  // 3. Slow DNS lookup honors testConnection timeoutMs -> AI_PROVIDER_TIMEOUT
+  const slowDnsHarness = new InMemoryAiSettingsHarness();
+  const slowDnsService = slowDnsHarness.createService(
+    makeConfig(),
+    async () => new Response(JSON.stringify({ ok: true }), { status: 200 }),
+    async () => new Promise(() => {}),
+  );
+  const dnsTimeoutProbe = await slowDnsService.testConnection(admin, {
+    execution_mode: 'live',
+    provider: 'openai_compatible',
+    api_url: 'https://slow-dns.example/v1/chat/completions',
+    api_key: fixtureKey,
+    model: 'gpt-4o-mini',
+    timeout_ms: 1000,
+  });
+  assert.equal(dnsTimeoutProbe.ok, false);
+  assert.equal(dnsTimeoutProbe.error_code, 'AI_PROVIDER_TIMEOUT');
+
+  // 4. Runtime AiProviderRegistry & selectAiAdapter enforce DNS SSRF & timeout before fetchFn
+  let fetchCalls = 0;
+  const runtimeFetch: FetchLike = async () => {
+    fetchCalls += 1;
+    return new Response(JSON.stringify({ ok: true }), { status: 200 });
+  };
+  const blockedDns: DnsLookupLike = async () => [{ address: '10.1.2.3', family: 4 }];
+  const runtimeCfg = makeConfig({
+    AI_ENABLED: 'true',
+    AI_EXECUTION_MODE: 'live',
+    AI_PROVIDER: 'openai_compatible',
+    AI_API_URL: 'https://rebind-runtime.example/v1/chat/completions',
+    AI_TTS_API_URL: 'https://rebind-tts.example/v1/audio/speech',
+    AI_API_KEY: fixtureKey,
+    AI_MODEL: 'gpt-4o-mini',
+  });
+  const registry = new AiProviderRegistry(runtimeCfg, runtimeFetch, undefined, blockedDns);
+
+  await assert.rejects(
+    () =>
+      registry.generateStructuredJson({
+        system: 'sys',
+        user: 'usr',
+        schemaName: 'test_schema',
+        jsonSchema: { type: 'object', properties: { ok: { type: 'boolean' } }, required: ['ok'] },
+        fixtureOutput: () => ({ ok: true }),
+        validate: (raw) => ({ ok: true, data: raw as { ok: boolean } }),
+      }),
+    (err: unknown) => err instanceof AiProviderException && err.code === 'AI_PROVIDER_ERROR',
+  );
+
+  await assert.rejects(
+    () =>
+      registry.synthesizeListeningAudio({
+        sessionId: '00000000-0000-4000-8000-000000000999',
+        audioScript: 'Hello world',
+        segments: [{ speaker_label: 'A', text: 'Hello world' }],
+      }),
+    (err: unknown) => err instanceof AiProviderException && err.code === 'AI_PROVIDER_ERROR',
+  );
+
+  const directAdapter = selectAiAdapter(runtimeCfg, runtimeFetch, blockedDns);
+  assert.ok(directAdapter !== null);
+  const directContext = buildSanitizedAiContext({
+    task_kind: 'assignment_suggestion',
+    enrollment_id: '00000000-0000-4000-8000-000000000991',
+    mentor_id: '00000000-0000-4000-8000-000000000992',
+    rubric: {
+      version: 'general-comm-v1',
+      program: 'general_communication',
+      title: 'General Comm',
+      scale_min: 0,
+      scale_max: 10,
+      step: 1,
+      unit_label: 'đ',
+      aggregation_rule: 'mean_integer',
+    },
+    rubric_criteria: [
+      {
+        criterion_code: 'c1',
+        title: 'Clarity',
+        description: 'Clarity of expression',
+      },
+    ],
+    student_target_description: 'Improve clarity',
+    focus_skill: 'writing',
+    teacher_guidance: null,
+    plan_snapshot: null,
+    goal_evidence_excerpts: [],
+    assignment: null,
+    submission: null,
+  });
+  await assert.rejects(
+    () => directAdapter.generate(directContext),
+    (err: unknown) => err instanceof AiProviderException && err.code === 'AI_PROVIDER_ERROR',
+  );
+  assert.equal(fetchCalls, 0);
 });

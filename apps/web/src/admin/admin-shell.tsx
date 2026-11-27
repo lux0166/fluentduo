@@ -21,7 +21,7 @@ import {
   IconUserPlus,
   IconUsersGroup,
 } from '@tabler/icons-react';
-import { request, type User } from '../api';
+import { request, type Output, type User } from '../api';
 import { cn } from '@/lib/utils';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { Button } from '@/components/ui/button';
@@ -66,25 +66,9 @@ import {
 import { AdminShellProvider, useAdminShell } from './admin-context';
 import { applyAdminThemeToDocument, useAdminTheme } from './admin-theme';
 
-type UserSearchItem = {
-  id: string;
-  email: string;
-  full_name: string;
-  role: string;
-};
-
-type CourseSearchItem = {
-  id: string;
-  code: string;
-  title: string;
-};
-
-type AdmissionSearchItem = {
-  id: string;
-  full_name: string;
-  phone_number?: string;
-  status: string;
-};
+type UserSearchItem = Output<'/api/v1/users'>['items'][number];
+type CourseSearchItem = Output<'/api/v1/courses'>['items'][number];
+type AdmissionSearchItem = Output<'/api/v1/admissions'>['items'][number];
 
 const NAV_ICONS: Record<string, ComponentType<{ className?: string }>> = {
   dashboard: IconLayoutDashboard,
@@ -310,12 +294,12 @@ function AdminCommandPalette() {
               {users.map((user) => (
                 <CommandItem
                   key={user.id}
-                  value={`user ${user.full_name} ${user.email}`}
+                  value={`user ${user.display_name} ${user.email}`}
                   onSelect={() => goTo(`/admin/tai-khoan?q=${encodeURIComponent(user.email)}`)}
                 >
                   <IconUserCog className="size-4" />
                   <div className="flex min-w-0 flex-1 items-center justify-between gap-2">
-                    <span className="truncate font-medium">{user.full_name}</span>
+                    <span className="truncate font-medium">{user.display_name}</span>
                     <span className="truncate text-xs text-muted-foreground">{user.email}</span>
                   </div>
                 </CommandItem>
@@ -354,19 +338,19 @@ function AdminCommandPalette() {
               {admissions.map((admission) => (
                 <CommandItem
                   key={admission.id}
-                  value={`admission ${admission.full_name} ${admission.phone_number ?? ''}`}
+                  value={`admission ${admission.display_name} ${admission.email}`}
                   onSelect={() =>
-                    goTo(`/admin/dang-ky?q=${encodeURIComponent(admission.full_name)}`)
+                    goTo(
+                      `/admin/dang-ky?q=${encodeURIComponent(admission.email || admission.display_name)}`,
+                    )
                   }
                 >
                   <IconUserPlus className="size-4" />
                   <div className="flex min-w-0 flex-1 items-center justify-between gap-2">
-                    <span className="truncate font-medium">{admission.full_name}</span>
-                    {admission.phone_number && (
-                      <span className="text-xs text-muted-foreground tabular-nums">
-                        {admission.phone_number}
-                      </span>
-                    )}
+                    <span className="truncate font-medium">{admission.display_name}</span>
+                    <span className="truncate text-xs text-muted-foreground">
+                      {admission.email}
+                    </span>
                   </div>
                 </CommandItem>
               ))}

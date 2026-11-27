@@ -191,13 +191,41 @@ function normalizeEndpointForComparison(provider: AiProvider, rawUrl: string | n
   }
 }
 
+function normalizeTtsEndpointForComparison(
+  provider: AiProvider,
+  apiUrl: string | null,
+  ttsApiUrl: string | null,
+): string {
+  const trimmedTts = ttsApiUrl?.trim();
+  if (trimmedTts) {
+    try {
+      return new URL(trimmedTts).href;
+    } catch {
+      return trimmedTts;
+    }
+  }
+  if (provider === 'openai_compatible') {
+    const trimmedApi = apiUrl?.trim();
+    if (!trimmedApi) return 'https://api.openai.com/v1/audio/speech';
+    try {
+      return new URL('/v1/audio/speech', new URL(trimmedApi).origin).href;
+    } catch {
+      return trimmedApi;
+    }
+  }
+  if (provider === 'gemini_rest') {
+    return normalizeEndpointForComparison('gemini_rest', apiUrl);
+  }
+  return '';
+}
+
 function resolveAiActionError(error: unknown): string {
   const code = errorCode(error);
   if (code === 'RATE_LIMITED') {
     return 'Bạn đã kiểm tra kết nối quá nhiều lần. Vui lòng đợi 1 phút rồi thử lại.';
   }
   if (code === 'API_KEY_REQUIRED_FOR_URL_CHANGE') {
-    return 'Khi đổi nhà cung cấp hoặc Endpoint API tùy chỉnh, vui lòng nhập khóa API mới hoặc chọn xóa khóa API đang lưu.';
+    return 'Khi đổi nhà cung cấp, Endpoint API hoặc Endpoint TTS, vui lòng nhập khóa API mới (hoặc chọn xóa khóa đang lưu nếu không dùng khóa .env).';
   }
   return errorMessage(error);
 }
@@ -308,18 +336,31 @@ export function AdminAiSettingsPage() {
     if (keyError) errors.api_key = keyError;
 
     const currentProvider = settings?.provider;
-    const endpointChangedWithDbKey =
+    const effectiveApiUrl = current.api_url.trim() ? current.api_url.trim() : null;
+    const effectiveTtsUrl = current.tts_api_url.trim() ? current.tts_api_url.trim() : null;
+    const endpointChanged =
       settings !== null &&
-      settings.api_key_source === 'database' &&
       currentProvider !== undefined &&
       (current.provider !== currentProvider ||
-        normalizeEndpointForComparison(current.provider, current.api_url) !==
-          normalizeEndpointForComparison(currentProvider, settings.api_url)) &&
+        normalizeEndpointForComparison(current.provider, effectiveApiUrl) !==
+          normalizeEndpointForComparison(currentProvider, settings.api_url) ||
+        normalizeTtsEndpointForComparison(current.provider, effectiveApiUrl, effectiveTtsUrl) !==
+          normalizeTtsEndpointForComparison(
+            currentProvider,
+            settings.api_url,
+            settings.tts_api_url,
+          ));
+    const hasRetainedSecretKey =
+      settings !== null &&
+      current.provider !== 'deterministic_fixture' &&
       !apiKeyInput.trim() &&
-      !clearApiKey;
-    if (!errors.api_key && endpointChangedWithDbKey) {
+      ((settings.api_key_source === 'database' && !clearApiKey) ||
+        settings.api_key_source === 'env');
+    if (!errors.api_key && endpointChanged && hasRetainedSecretKey) {
       errors.api_key =
-        'Khi đổi nhà cung cấp hoặc Endpoint API, nhập khóa API mới hoặc chọn xóa khóa cũ.';
+        settings.api_key_source === 'database' && !clearApiKey
+          ? 'Khi đổi nhà cung cấp, Endpoint API hoặc Endpoint TTS, nhập khóa API mới hoặc chọn xóa khóa cũ.'
+          : 'Hệ thống đang dùng khóa API từ .env. Khi đổi nhà cung cấp, Endpoint API hoặc Endpoint TTS, vui lòng nhập khóa API mới.';
     }
 
     const apiUrlError = validateOptionalHttpsUrl(current.api_url, 'Endpoint API');

@@ -1043,6 +1043,9 @@ function AdminEnrollmentWorkspace({
   const adminUser = useAdminUser();
   const canManageAcademics =
     adminUser === undefined || hasAdminPermission(adminUser, 'academics.manage');
+  const canViewBilling =
+    adminUser === undefined ||
+    hasAnyAdminPermission(adminUser, ['billing.view', 'billing.manage', 'billing.refunds.approve']);
   const [operation, setOperation] = useState<Operation>();
   const [manageMessage, setManageMessage] = useState('');
   const [savedProfile, setSavedProfile] = useState<StudentProfileRecord>();
@@ -1073,12 +1076,14 @@ function AdminEnrollmentWorkspace({
   );
 
   const creditsLoad = useLoad(
-    `admin-file-credits:${enrollment.id}:${enrollment.version}`,
+    canViewBilling ? `admin-file-credits:${enrollment.id}:${enrollment.version}` : '',
     (signal) =>
-      request<Output<'/api/v1/enrollments/{id}/credit-ledger'>>(
-        `/enrollments/${enrollment.id}/credit-ledger?limit=1`,
-        { signal },
-      ),
+      canViewBilling
+        ? request<Output<'/api/v1/enrollments/{id}/credit-ledger'>>(
+            `/enrollments/${enrollment.id}/credit-ledger?limit=1`,
+            { signal },
+          )
+        : Promise.resolve(null),
   );
 
   const studentRecord = studentLoad.result.state === 'ready' ? studentLoad.result.data : undefined;
@@ -1311,7 +1316,22 @@ function AdminEnrollmentWorkspace({
             </CardHeader>
 
             <CardContent className="flex flex-col gap-4 px-5">
-              {creditsLoad.result.state !== 'ready' ? (
+              {!canViewBilling ? (
+                <div className="flex flex-col gap-3">
+                  <div className="balance-main flex items-baseline justify-between gap-3 rounded-lg border bg-muted/40 px-4 py-3">
+                    <span className="text-sm font-medium text-muted-foreground">
+                      {copy.available}
+                    </span>
+                    <span className="text-3xl font-semibold tracking-tight text-foreground tabular-nums">
+                      {enrollment.credits_available ?? '—'}
+                    </span>
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    Chi tiết sổ cái, lịch sử giao dịch và hoàn tiền chỉ hiển thị với tài khoản có
+                    quyền Tài chính.
+                  </p>
+                </div>
+              ) : creditsLoad.result.state !== 'ready' ? (
                 <LoadState
                   {...(creditsLoad.result.state === 'error' && {
                     message: creditsLoad.result.message,
@@ -1319,71 +1339,77 @@ function AdminEnrollmentWorkspace({
                   })}
                 />
               ) : (
-                <dl className="flex flex-col gap-3">
-                  <div className="balance-main flex items-baseline justify-between gap-3 rounded-lg border bg-muted/40 px-4 py-3">
-                    <dt className="text-sm font-medium text-muted-foreground">{copy.available}</dt>
-                    <dd className="text-3xl font-semibold tracking-tight text-foreground tabular-nums">
-                      {creditsLoad.result.data.detailed_totals
-                        ? creditsLoad.result.data.detailed_totals.available
-                        : creditsLoad.result.data.totals.available}
-                    </dd>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-3 text-sm">
-                    <div className="flex flex-col gap-0.5 rounded-lg border p-3">
-                      <dt className="text-xs text-muted-foreground">{copy.reserved}</dt>
-                      <dd className="text-base font-semibold tabular-nums">
+                creditsLoad.result.data && (
+                  <dl className="flex flex-col gap-3">
+                    <div className="balance-main flex items-baseline justify-between gap-3 rounded-lg border bg-muted/40 px-4 py-3">
+                      <dt className="text-sm font-medium text-muted-foreground">
+                        {copy.available}
+                      </dt>
+                      <dd className="text-3xl font-semibold tracking-tight text-foreground tabular-nums">
                         {creditsLoad.result.data.detailed_totals
-                          ? creditsLoad.result.data.detailed_totals.lesson_reserved
-                          : creditsLoad.result.data.totals.reserved}
+                          ? creditsLoad.result.data.detailed_totals.available
+                          : creditsLoad.result.data.totals.available}
                       </dd>
                     </div>
-                    <div className="flex flex-col gap-0.5 rounded-lg border p-3">
-                      <dt className="text-xs text-muted-foreground">{copy.consumed}</dt>
-                      <dd className="text-base font-semibold tabular-nums">
-                        {creditsLoad.result.data.detailed_totals
-                          ? creditsLoad.result.data.detailed_totals.consumed
-                          : creditsLoad.result.data.totals.consumed}
-                      </dd>
-                    </div>
-                    {creditsLoad.result.data.detailed_totals &&
-                      creditsLoad.result.data.detailed_totals.refund_held > 0 && (
-                        <div className="flex flex-col gap-0.5 rounded-lg border p-3">
-                          <dt className="text-xs text-muted-foreground">Chờ hoàn tiền</dt>
-                          <dd className="text-base font-semibold tabular-nums">
-                            {creditsLoad.result.data.detailed_totals.refund_held}
-                          </dd>
-                        </div>
-                      )}
-                    {creditsLoad.result.data.detailed_totals &&
-                      creditsLoad.result.data.detailed_totals.refunded > 0 && (
-                        <div className="flex flex-col gap-0.5 rounded-lg border p-3">
-                          <dt className="text-xs text-muted-foreground">Đã hoàn tiền</dt>
-                          <dd className="text-base font-semibold tabular-nums">
-                            {creditsLoad.result.data.detailed_totals.refunded}
-                          </dd>
-                        </div>
-                      )}
-                  </div>
 
-                  {enrollment.agreed_price_vnd !== undefined && (
-                    <div className="flex items-center justify-between gap-3 rounded-lg border px-3.5 py-2.5 text-sm">
-                      <dt className="text-muted-foreground">Học phí thỏa thuận</dt>
-                      <dd className="font-semibold tabular-nums">
-                        {formatVnd(enrollment.agreed_price_vnd)}
-                      </dd>
+                    <div className="grid grid-cols-2 gap-3 text-sm">
+                      <div className="flex flex-col gap-0.5 rounded-lg border p-3">
+                        <dt className="text-xs text-muted-foreground">{copy.reserved}</dt>
+                        <dd className="text-base font-semibold tabular-nums">
+                          {creditsLoad.result.data.detailed_totals
+                            ? creditsLoad.result.data.detailed_totals.lesson_reserved
+                            : creditsLoad.result.data.totals.reserved}
+                        </dd>
+                      </div>
+                      <div className="flex flex-col gap-0.5 rounded-lg border p-3">
+                        <dt className="text-xs text-muted-foreground">{copy.consumed}</dt>
+                        <dd className="text-base font-semibold tabular-nums">
+                          {creditsLoad.result.data.detailed_totals
+                            ? creditsLoad.result.data.detailed_totals.consumed
+                            : creditsLoad.result.data.totals.consumed}
+                        </dd>
+                      </div>
+                      {creditsLoad.result.data.detailed_totals &&
+                        creditsLoad.result.data.detailed_totals.refund_held > 0 && (
+                          <div className="flex flex-col gap-0.5 rounded-lg border p-3">
+                            <dt className="text-xs text-muted-foreground">Chờ hoàn tiền</dt>
+                            <dd className="text-base font-semibold tabular-nums">
+                              {creditsLoad.result.data.detailed_totals.refund_held}
+                            </dd>
+                          </div>
+                        )}
+                      {creditsLoad.result.data.detailed_totals &&
+                        creditsLoad.result.data.detailed_totals.refunded > 0 && (
+                          <div className="flex flex-col gap-0.5 rounded-lg border p-3">
+                            <dt className="text-xs text-muted-foreground">Đã hoàn tiền</dt>
+                            <dd className="text-base font-semibold tabular-nums">
+                              {creditsLoad.result.data.detailed_totals.refunded}
+                            </dd>
+                          </div>
+                        )}
                     </div>
-                  )}
-                </dl>
+
+                    {enrollment.agreed_price_vnd !== undefined && (
+                      <div className="flex items-center justify-between gap-3 rounded-lg border px-3.5 py-2.5 text-sm">
+                        <dt className="text-muted-foreground">Học phí thỏa thuận</dt>
+                        <dd className="font-semibold tabular-nums">
+                          {formatVnd(enrollment.agreed_price_vnd)}
+                        </dd>
+                      </div>
+                    )}
+                  </dl>
+                )
               )}
 
               <div className="flex flex-wrap gap-2">
-                <Button asChild size="sm">
-                  <Link to={`/admin/thanh-toan?ho-so=${enrollment.id}`}>
-                    <IconCreditCard data-icon="inline-start" />
-                    Xem thanh toán
-                  </Link>
-                </Button>
+                {canViewBilling && (
+                  <Button asChild size="sm">
+                    <Link to={`/admin/thanh-toan?ho-so=${enrollment.id}`}>
+                      <IconCreditCard data-icon="inline-start" />
+                      Xem thanh toán
+                    </Link>
+                  </Button>
+                )}
                 <Button asChild variant="outline" size="sm">
                   <Link to={`/admin/lich-hoc?ho-so=${enrollment.id}`}>
                     <IconCalendar data-icon="inline-start" />
