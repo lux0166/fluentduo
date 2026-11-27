@@ -80,6 +80,7 @@ export const expectedPublicTables = [
   'student_profiles',
   'submissions',
   'teacher_availabilities',
+  'teacher_feedback_snippets',
   'teacher_profiles',
   'throttle_hits',
   'user_admin_roles',

@@ -118,12 +118,17 @@ export class BookingService {
           mentorId: enrollment.mentor_id,
           teacherId: availability.teacher_id,
         });
+        const defaultMeetingUrl = await this.lessons.teacherDefaultMeetingUrl(
+          tx,
+          availability.teacher_id,
+        );
         const lesson = await this.lessons.create(
           tx,
           enrollment.id,
           availability.id,
           start,
           lessonKind,
+          defaultMeetingUrl,
         );
         const credits = await reserveCredit(tx, actor, enrollment.id, lesson.id);
         await scheduleLessonReminders(tx, lesson, now);

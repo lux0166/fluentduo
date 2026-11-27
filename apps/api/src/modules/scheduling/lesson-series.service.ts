@@ -230,6 +230,7 @@ export class LessonSeriesService {
           ).rows[0],
         );
 
+        const defaultMeetingUrl = await this.lessons.teacherDefaultMeetingUrl(tx, input.teacher_id);
         const lessonIds: string[] = [];
         for (const item of sortedItems) {
           const created = await this.lessons.create(
@@ -238,6 +239,7 @@ export class LessonSeriesService {
             item.availability_id,
             new Date(item.starts_at),
             'regular',
+            defaultMeetingUrl,
           );
           await reserveCredit(tx, actor, enrollment.id, created.id);
           await tx.query(

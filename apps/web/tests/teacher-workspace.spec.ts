@@ -66,7 +66,8 @@ test('teacher workspace fixes timeline, sidebar a11y, popover, touch targets, CS
 
   let currentMeetingUrl: string | null = null;
   let currentLessonVersion = 1;
-  let enrollmentsRequests = 0;
+  let rosterRequests = 0;
+  let studentProfileRequests = 0;
   let lessonsRequests = 0;
   let checkpointRoleParam: string | null = null;
   const patchedMeetingUrls: string[] = [];
@@ -89,12 +90,82 @@ test('teacher workspace fixes timeline, sidebar a11y, popover, touch targets, CS
       await route.fulfill({ json: { items: [], next_cursor: null, unread_count: 3 } });
       return;
     }
+    if (path === '/api/v1/teacher/roster') {
+      rosterRequests += 1;
+      await route.fulfill({
+        json: {
+          as_of: '2026-11-26T09:00:00Z',
+          counts: {
+            total: 2,
+            active: 2,
+            at_risk: 0,
+            low_credits: 0,
+            unbooked_over_7d: 0,
+            overdue_assignments: 0,
+            due_reassessments: 0,
+            awaiting_onboarding: 0,
+            closed: 0,
+          },
+          items: [
+            {
+              enrollment_id: enrollmentAId,
+              student_id: studentAId,
+              student_name: 'Nguyễn Minh Hà',
+              mentor_id: teacherId,
+              course_id: '00000000-0000-4000-8000-000000000051',
+              course_title: 'IELTS Speaking',
+              package_units: 12,
+              onboarding_policy: 'flexible',
+              onboarding_status: 'not_applicable',
+              status: 'active',
+              version: 1,
+              available_lesson_units: 10,
+              booked_lesson_units: 1,
+              completed_lessons_count: 1,
+              last_completed_lesson_at: null,
+              next_scheduled_lesson_at: lessonStart,
+              days_since_last_lesson: null,
+              overdue_assignments_count: 0,
+              pending_grading_count: 0,
+              reassessment_due: false,
+              risk_flags: [],
+              created_at: '2026-01-01T00:00:00Z',
+            },
+            {
+              enrollment_id: enrollmentBId,
+              student_id: studentBId,
+              student_name: 'Phạm Quốc Bảo',
+              mentor_id: teacherId,
+              course_id: '00000000-0000-4000-8000-000000000052',
+              course_title: 'Giao tiếp công sở',
+              package_units: 12,
+              onboarding_policy: 'flexible',
+              onboarding_status: 'not_applicable',
+              status: 'active',
+              version: 1,
+              available_lesson_units: 10,
+              booked_lesson_units: 0,
+              completed_lessons_count: 2,
+              last_completed_lesson_at: null,
+              next_scheduled_lesson_at: null,
+              days_since_last_lesson: null,
+              overdue_assignments_count: 0,
+              pending_grading_count: 0,
+              reassessment_due: false,
+              risk_flags: [],
+              created_at: '2026-01-01T00:00:00Z',
+            },
+          ],
+        },
+      });
+      return;
+    }
     if (path === '/api/v1/enrollments') {
-      enrollmentsRequests += 1;
       await route.fulfill({ json: { items: enrollments, next_cursor: null } });
       return;
     }
     if (path === `/api/v1/students/${studentAId}`) {
+      studentProfileRequests += 1;
       await route.fulfill({
         json: {
           user_id: studentAId,
@@ -111,6 +182,7 @@ test('teacher workspace fixes timeline, sidebar a11y, popover, touch targets, CS
       return;
     }
     if (path === `/api/v1/students/${studentBId}`) {
+      studentProfileRequests += 1;
       await route.fulfill({
         json: {
           user_id: studentBId,
@@ -469,10 +541,11 @@ test('teacher workspace fixes timeline, sidebar a11y, popover, touch targets, CS
   await expect(searchDialog.getByText('Phạm Quốc Bảo', { exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
 
-  // Finding 6: navigating weeks does NOT re-paginate /enrollments
+  // Finding 6: navigating weeks does NOT re-paginate /teacher/roster or call /students/*
   await page.getByRole('button', { name: 'Tuần sau', exact: true }).click();
   await page.getByRole('button', { name: 'Hôm nay', exact: true }).click();
-  expect(enrollmentsRequests).toBe(1);
+  expect(rosterRequests).toBe(1);
+  expect(studentProfileRequests).toBe(0);
 
   // Finding 5: at 1024px (inside 801-1180px), .account-meta stays visible
   await page.setViewportSize({ width: 1024, height: 900 });
@@ -684,6 +757,48 @@ test('dense multi-lane schedules, bottom-row popover flip, and teacher subpages 
     const path = url.pathname;
     if (path === '/api/v1/auth/me') return route.fulfill({ json: teacher });
     if (path === '/api/v1/auth/csrf') return route.fulfill({ json: { csrf_token: 'tok' } });
+    if (path === '/api/v1/teacher/roster') {
+      return route.fulfill({
+        json: {
+          as_of: '2026-11-26T09:00:00Z',
+          counts: {
+            total: 2,
+            active: 2,
+            at_risk: 0,
+            low_credits: 0,
+            unbooked_over_7d: 0,
+            overdue_assignments: 0,
+            due_reassessments: 0,
+            awaiting_onboarding: 0,
+            closed: 0,
+          },
+          items: enrollments.map((item) => ({
+            enrollment_id: item.id,
+            student_id: item.student_id,
+            student_name: item.student_display_name ?? 'Học viên',
+            mentor_id: item.mentor_id,
+            course_id: item.course_id,
+            course_title: item.course_title_snapshot,
+            package_units: item.package_units_snapshot,
+            onboarding_policy: item.onboarding_policy_snapshot,
+            onboarding_status: item.onboarding_status,
+            status: item.status,
+            version: item.version,
+            available_lesson_units: 10,
+            booked_lesson_units: 0,
+            completed_lessons_count: 0,
+            last_completed_lesson_at: null,
+            next_scheduled_lesson_at: null,
+            days_since_last_lesson: null,
+            overdue_assignments_count: 0,
+            pending_grading_count: 0,
+            reassessment_due: false,
+            risk_flags: [],
+            created_at: item.created_at,
+          })),
+        },
+      });
+    }
     if (path === '/api/v1/enrollments')
       return route.fulfill({ json: { items: enrollments, next_cursor: null } });
     if (path === `/api/v1/enrollments/${enrollmentAId}`)
@@ -946,6 +1061,48 @@ test('phase 1 & phase 2 teacher workspace screens, filters, popover actions, and
     if (path === '/api/v1/auth/csrf') return route.fulfill({ json: { csrf_token: 'tok' } });
     if (path === '/api/v1/notifications')
       return route.fulfill({ json: { items: [], next_cursor: null, unread_count: 1 } });
+    if (path === '/api/v1/teacher/roster') {
+      return route.fulfill({
+        json: {
+          as_of: '2026-11-26T09:00:00Z',
+          counts: {
+            total: 2,
+            active: 1,
+            at_risk: 0,
+            low_credits: 0,
+            unbooked_over_7d: 0,
+            overdue_assignments: 0,
+            due_reassessments: 0,
+            awaiting_onboarding: 1,
+            closed: 1,
+          },
+          items: enrollments.map((item) => ({
+            enrollment_id: item.id,
+            student_id: item.student_id,
+            student_name: item.student_display_name ?? 'Học viên',
+            mentor_id: item.mentor_id,
+            course_id: item.course_id,
+            course_title: item.course_title_snapshot,
+            package_units: item.package_units_snapshot,
+            onboarding_policy: item.onboarding_policy_snapshot,
+            onboarding_status: item.onboarding_status,
+            status: item.status,
+            version: item.version,
+            available_lesson_units: 10,
+            booked_lesson_units: 0,
+            completed_lessons_count: 0,
+            last_completed_lesson_at: null,
+            next_scheduled_lesson_at: null,
+            days_since_last_lesson: null,
+            overdue_assignments_count: 0,
+            pending_grading_count: 0,
+            reassessment_due: false,
+            risk_flags: [],
+            created_at: item.created_at,
+          })),
+        },
+      });
+    }
     if (path === '/api/v1/enrollments')
       return route.fulfill({ json: { items: enrollments, next_cursor: null } });
     if (path === `/api/v1/enrollments/${enrollmentAId}`)
@@ -1383,6 +1540,48 @@ test('inline reschedule/cancel modals, closed enrollment locks, lesson-linked as
     if (path === '/api/v1/auth/csrf') return route.fulfill({ json: { csrf_token: 'tok' } });
     if (path === '/api/v1/notifications')
       return route.fulfill({ json: { items: [], next_cursor: null, unread_count: 0 } });
+    if (path === '/api/v1/teacher/roster') {
+      return route.fulfill({
+        json: {
+          as_of: '2026-11-26T09:00:00Z',
+          counts: {
+            total: 2,
+            active: 1,
+            at_risk: 0,
+            low_credits: 0,
+            unbooked_over_7d: 0,
+            overdue_assignments: 0,
+            due_reassessments: 0,
+            awaiting_onboarding: 1,
+            closed: 1,
+          },
+          items: enrollments.map((item) => ({
+            enrollment_id: item.id,
+            student_id: item.student_id,
+            student_name: item.student_display_name ?? 'Học viên',
+            mentor_id: item.mentor_id,
+            course_id: item.course_id,
+            course_title: item.course_title_snapshot,
+            package_units: item.package_units_snapshot,
+            onboarding_policy: item.onboarding_policy_snapshot,
+            onboarding_status: item.onboarding_status,
+            status: item.status,
+            version: item.version,
+            available_lesson_units: 10,
+            booked_lesson_units: 0,
+            completed_lessons_count: 0,
+            last_completed_lesson_at: null,
+            next_scheduled_lesson_at: null,
+            days_since_last_lesson: null,
+            overdue_assignments_count: 0,
+            pending_grading_count: 0,
+            reassessment_due: false,
+            risk_flags: [],
+            created_at: item.created_at,
+          })),
+        },
+      });
+    }
     if (path === '/api/v1/enrollments')
       return route.fulfill({ json: { items: enrollments, next_cursor: null } });
     if (path === `/api/v1/enrollments/${enrollmentAId}`)
@@ -1803,8 +2002,53 @@ test('PR #21 regressions: decoupled availability retry, non-mentored course filt
       await route.fulfill({ json: { items: [], next_cursor: null, unread_count: 0 } });
       return;
     }
-    if (path === '/api/v1/enrollments') {
+    if (path === '/api/v1/teacher/roster') {
       enrollmentsFetchCount += 1;
+      await route.fulfill({
+        json: {
+          as_of: '2026-11-26T09:00:00Z',
+          counts: {
+            total: 1,
+            active: 1,
+            at_risk: 0,
+            low_credits: 0,
+            unbooked_over_7d: 0,
+            overdue_assignments: 0,
+            due_reassessments: 0,
+            awaiting_onboarding: onboardingStatus === 'ready' ? 0 : 1,
+            closed: 0,
+          },
+          items: [
+            {
+              enrollment_id: enrollmentMentoredId,
+              student_id: studentMentoredId,
+              student_name: 'Nguyễn Minh Hà',
+              mentor_id: teacherId,
+              course_id: '00000000-0000-4000-8000-000000000271',
+              course_title: 'IELTS Speaking',
+              package_units: 12,
+              onboarding_policy: 'diagnostic_required',
+              onboarding_status: onboardingStatus,
+              status: 'active',
+              version: 1,
+              available_lesson_units: 10,
+              booked_lesson_units: 1,
+              completed_lessons_count: 0,
+              last_completed_lesson_at: null,
+              next_scheduled_lesson_at: null,
+              days_since_last_lesson: null,
+              overdue_assignments_count: 0,
+              pending_grading_count: 0,
+              reassessment_due: false,
+              risk_flags: [],
+              created_at: '2026-01-01T00:00:00Z',
+            },
+          ],
+        },
+      });
+      return;
+    }
+    if (path === '/api/v1/enrollments') {
       await route.fulfill({
         json: {
           items: [

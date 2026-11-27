@@ -116,8 +116,8 @@ test('ADMIN_PERMISSIONS and ADMIN_PERMISSION_CATALOG define all 18 permissions a
   assert.equal(SYSTEM_ROLE_IDS.super_admin, SUPER_ADMIN_ROLE_ID);
 });
 
-test('migration 0032_admin_rbac.sql and expectedPublicTables include RBAC schema, triggers, backfill and grants', () => {
-  const sql = readFileSync(resolve('database/migrations/0032_admin_rbac.sql'), 'utf8');
+test('migration 0035_admin_rbac.sql and expectedPublicTables include RBAC schema, triggers, backfill and grants', () => {
+  const sql = readFileSync(resolve('database/migrations/0035_admin_rbac.sql'), 'utf8');
   assert.match(sql, /CREATE TABLE admin_roles/);
   assert.match(sql, /CREATE TABLE admin_role_permissions/);
   assert.match(sql, /CREATE TABLE user_admin_roles/);

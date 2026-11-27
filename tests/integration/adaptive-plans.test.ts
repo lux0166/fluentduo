@@ -183,6 +183,7 @@ test('pace_delay preserves backward compatibility and supports anchor_missing_da
 test('skill_gap suggests from needs_practice evidence, splits target into remedial lineage steps, and tracks prior_completed_count', async () => {
   const endMs = Math.floor(Date.now() / 3_600_000) * 3_600_000;
   const startMs = endMs - 3_600_000;
+  const afterCompletionMs = Date.now() + 60_000;
   const f = await seedFixture(new Date(startMs - 3 * 3_600_000).toISOString());
   const startIso = new Date(startMs).toISOString();
   const endIso = new Date(endMs).toISOString();
@@ -276,7 +277,7 @@ test('skill_gap suggests from needs_practice evidence, splits target into remedi
     ).status,
     200,
   );
-  ctx.clock.instant = new Date(Date.now() + 60_000);
+  ctx.clock.instant = new Date(afterCompletionMs);
   const m2 = await ctx.client(f.mentor);
   assert.equal(
     (

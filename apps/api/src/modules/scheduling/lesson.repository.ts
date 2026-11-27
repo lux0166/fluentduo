@@ -19,17 +19,28 @@ export class LessonRepository {
   find(tx: SqlClient, id: string): Promise<Lesson> {
     return this.projection(tx, id);
   }
+  async teacherDefaultMeetingUrl(tx: SqlClient, teacherId: string): Promise<string | null> {
+    return (
+      (
+        await tx.query<{ default_meeting_url: string | null }>(
+          'SELECT default_meeting_url FROM teacher_profiles WHERE user_id=$1',
+          [teacherId],
+        )
+      ).rows[0]?.default_meeting_url ?? null
+    );
+  }
   async create(
     tx: SqlClient,
     enrollmentId: string,
     availabilityId: string,
     start: Date,
     lessonKind: LessonKind = 'regular',
+    meetingUrl: string | null = null,
   ): Promise<Lesson> {
     const id = randomUUID();
     await tx.query(
-      'INSERT INTO lessons(id,enrollment_id,availability_id,starts_at,lesson_kind) VALUES($1,$2,$3,$4,$5)',
-      [id, enrollmentId, availabilityId, start, lessonKind],
+      'INSERT INTO lessons(id,enrollment_id,availability_id,starts_at,lesson_kind,meeting_url) VALUES($1,$2,$3,$4,$5,$6)',
+      [id, enrollmentId, availabilityId, start, lessonKind, meetingUrl],
     );
     return this.projection(tx, id);
   }

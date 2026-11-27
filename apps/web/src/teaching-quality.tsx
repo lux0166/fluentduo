@@ -10,6 +10,7 @@ import {
   qualityMonthRange,
 } from './history-data';
 import { focusField } from './setup-forms';
+import { TeacherMonthlySummary } from './teacher-monthly-summary';
 import {
   Empty,
   Field,
@@ -80,6 +81,18 @@ export function TeachingQuality({ user, role }: { user: User; role?: 'admin' | '
             : 'Xem kết quả buổi học và phản hồi theo tháng dương lịch UTC đã chốt (sau khi kết thúc tháng hơn 30 ngày).'
         }
       />
+      {!admin && (
+        <>
+          <TeacherMonthlySummary />
+          <div
+            className="quality-section-boundary"
+            role="separator"
+            aria-label="Chất lượng giảng dạy đã chốt"
+          >
+            <span>Chất lượng giảng dạy (tháng UTC đã chốt &gt; 30 ngày · từ 3 học viên)</span>
+          </div>
+        </>
+      )}
       <section className="panel" aria-label="Bộ lọc báo cáo">
         {teachers.result.state !== 'ready' ? (
           <LoadState

@@ -19,11 +19,14 @@ import { Idempotency } from '../../../shared/idempotency/idempotency';
 import { appendAudit } from '../../audit/audit.public';
 import type { RubricCriterion, RubricMetadata } from '../../learning/learning.public';
 import { summarizeStages } from '../../learning/domain/stage-progress';
+import { deliverNotification } from '../../notifications/notifications.public';
+import { lessonFor } from '../../scheduling/scheduling.public';
 import type { WritingTaskType } from '../ai.dto';
 import type {
   CreatePracticeAttemptInput,
   CreatePracticeSessionInput,
   CreateReviewCardInput,
+  LessonVocabListView,
   ListeningAudioSynthesisView,
   ListPracticeSessionsQuery,
   ListReviewCardsQuery,
@@ -34,6 +37,8 @@ import type {
   PracticeSessionListView,
   PracticeSessionView,
   PracticeSkill,
+  PushLessonVocabBatchInput,
+  PushLessonVocabBatchView,
   ReviewCardDecisionInput,
   ReviewCardDecisionView,
   ReviewCardListView,
@@ -41,6 +46,7 @@ import type {
   ReviewCardView,
   SpeakingPartKind,
   StudySummaryView,
+  TeacherVocabCardView,
 } from '../ai-practice.dto';
 import { listeningPromptStoredSchema } from '../ai-practice.dto';
 import { scrubSensitiveText } from '../domain/context-sanitizer';
@@ -74,6 +80,7 @@ import type {
   PracticeAttemptRow,
   PracticeSessionRow,
   ReviewCardRow,
+  TeacherVocabCardRow,
 } from '../infrastructure/ai-practice.repository';
 import { AiPracticeWorkerService } from './ai-practice-worker.service';
 import { AiSettingsService, appConfigToResolved } from './ai-settings.service';
@@ -136,6 +143,28 @@ function mapReviewCardRow(row: ReviewCardRow, nowMs: number): ReviewCardView {
     version: row.version,
     created_at: row.created_at,
     updated_at: row.updated_at,
+  };
+}
+
+function mapTeacherVocabCardRow(row: TeacherVocabCardRow): TeacherVocabCardView {
+  return {
+    id: row.id,
+    enrollment_id: row.enrollment_id,
+    student_id: row.student_id,
+    source_type: row.source_type,
+    source_lesson_id: row.source_lesson_id,
+    created_by: row.created_by,
+    skill: row.skill,
+    category: row.category,
+    prompt_front: row.prompt_front,
+    answer_back: row.answer_back,
+    example_sentence: row.example_sentence,
+    learning_plan_item_id: row.learning_plan_item_id,
+    leitner_box: row.leitner_box,
+    due_at: row.due_at,
+    status: row.status,
+    version: row.version,
+    created_at: row.created_at,
   };
 }
 
@@ -1857,6 +1886,196 @@ export class AiPracticeService {
     return {
       status: result.status,
       body: result.body as ReviewCardDecisionView,
+    };
+  }
+
+  private async assertActiveTeacher(sql: SqlClient, userId: string): Promise<void> {
+    const active = await sql.query(
+      `SELECT u.id
+       FROM users u
+       JOIN user_roles r ON r.user_id = u.id
+       WHERE u.id = $1
+         AND u.status = 'active'
+         AND NOT u.must_change_password
+         AND r.role = 'teacher'`,
+      [userId],
+    );
+    if (!active.rows.length) {
+      throw new AppError(403, 'FORBIDDEN');
+    }
+  }
+
+  async listLessonVocabCards(actor: Actor, lessonId: string): Promise<LessonVocabListView> {
+    requireRole(actor, 'admin', 'teacher', 'student');
+    return this.db.transaction(async (tx) => {
+      await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+      const lesson = await lessonFor(tx, actor, lessonId, 'read', false);
+      const rows = await this.repo.listLessonVocabCards(tx, lesson.id, lesson.enrollment_id);
+      return {
+        items: rows.map(mapTeacherVocabCardRow),
+      };
+    });
+  }
+
+  async pushLessonVocabCards(
+    actor: Actor,
+    lessonId: string,
+    input: PushLessonVocabBatchInput,
+    idempotencyKey: unknown,
+  ): Promise<{ status: number; body: PushLessonVocabBatchView }> {
+    requireRole(actor, 'teacher');
+
+    const result = await this.idem.execute(
+      actor,
+      `POST /lessons/${lessonId}/vocab-cards`,
+      idempotencyKey,
+      input,
+      async (tx) => {
+        await this.assertActiveTeacher(tx, actor.id);
+        const lessonRef = await lessonFor(tx, actor, lessonId, 'teach', false);
+
+        // Lock enrollments -> lessons in canonical parent-to-child order.
+        const enrollment = required(
+          await this.repo.findEnrollment(tx, lessonRef.enrollment_id, 'update'),
+        );
+        if (enrollment.student_id === actor.id) {
+          throw new AppError(404, 'NOT_FOUND');
+        }
+        if (enrollment.status !== 'active') {
+          throw new AppError(409, 'INVALID_STATE');
+        }
+
+        const lesson = await lessonFor(tx, actor, lessonId, 'teach', true);
+        if (lesson.status === 'cancelled') {
+          throw new AppError(409, 'INVALID_STATE');
+        }
+
+        let lessonCount = await this.repo.countTeacherPushedLessonCards(tx, lesson.id);
+        if (lessonCount >= 20) {
+          throw new AppError(409, 'LESSON_VOCAB_LIMIT_REACHED');
+        }
+        let enrollmentCount = await this.repo.countTeacherPushedEnrollmentCards(tx, enrollment.id);
+        if (enrollmentCount >= 200) {
+          throw new AppError(409, 'TEACHER_VOCAB_LIMIT_REACHED');
+        }
+
+        const verifiedGoalIds = new Set<string>();
+        const preparedCards: Array<{
+          prompt_front: string;
+          answer_back: string;
+          example_sentence: string | null;
+          skill: PushLessonVocabBatchInput['cards'][number]['skill'];
+          category: PushLessonVocabBatchInput['cards'][number]['category'];
+          learning_plan_item_id: string | null;
+        }> = [];
+
+        for (const card of input.cards) {
+          const learningPlanItemId = card.learning_plan_item_id ?? null;
+          if (learningPlanItemId !== null && !verifiedGoalIds.has(learningPlanItemId)) {
+            const foundGoal = await this.repo.findGoalItemInEnrollment(
+              tx,
+              enrollment.id,
+              learningPlanItemId,
+            );
+            if (!foundGoal) {
+              throw new AppError(404, 'NOT_FOUND');
+            }
+            if (foundGoal.plan_status !== 'published') {
+              throw new AppError(422, 'GOAL_NOT_CURRENT');
+            }
+            verifiedGoalIds.add(learningPlanItemId);
+          }
+
+          const promptFront = scrubSensitiveText(card.prompt_front).trim().slice(0, 500).trimEnd();
+          const answerBack = scrubSensitiveText(card.answer_back).trim().slice(0, 1000).trimEnd();
+          const exampleSentence = card.example_sentence
+            ? scrubSensitiveText(card.example_sentence).trim().slice(0, 500).trimEnd() || null
+            : null;
+          if (!promptFront || !answerBack) {
+            throw new AppError(422, 'VALIDATION_FAILED');
+          }
+
+          preparedCards.push({
+            prompt_front: promptFront,
+            answer_back: answerBack,
+            example_sentence: exampleSentence,
+            skill: card.skill,
+            category: card.category,
+            learning_plan_item_id: learningPlanItemId,
+          });
+        }
+
+        const now = this.clock.now();
+        const created: TeacherVocabCardView[] = [];
+        let skippedDuplicateCount = 0;
+
+        for (let index = 0; index < preparedCards.length; index += 1) {
+          const card = preparedCards[index];
+          if (!card) continue;
+          const inserted = await this.repo.insertTeacherVocabCardWithSavepoint(tx, index, {
+            id: randomUUID(),
+            enrollment_id: enrollment.id,
+            student_id: lesson.student_id,
+            source_lesson_id: lesson.id,
+            created_by: actor.id,
+            skill: card.skill,
+            category: card.category,
+            prompt_front: card.prompt_front,
+            answer_back: card.answer_back,
+            example_sentence: card.example_sentence,
+            learning_plan_item_id: card.learning_plan_item_id,
+            now,
+          });
+          if (!inserted) {
+            skippedDuplicateCount += 1;
+            continue;
+          }
+          if (lessonCount >= 20) {
+            throw new AppError(409, 'LESSON_VOCAB_LIMIT_REACHED');
+          }
+          if (enrollmentCount >= 200) {
+            throw new AppError(409, 'TEACHER_VOCAB_LIMIT_REACHED');
+          }
+          lessonCount += 1;
+          enrollmentCount += 1;
+          created.push(mapTeacherVocabCardRow(inserted));
+        }
+
+        const firstCreated = created[0];
+        if (firstCreated) {
+          await deliverNotification(tx, {
+            userId: lesson.student_id,
+            lessonId: lesson.id,
+            dedupeKey: `lesson:${lesson.id}:vocab:${String(idempotencyKey)}`,
+            title: 'Từ vựng mới từ buổi học',
+            body: `Giáo viên vừa gửi ${created.length} thẻ từ vựng mới vào Sổ Active Recall của bạn.`,
+            now,
+          });
+          await appendAudit(tx, actor, 'lesson.vocab_pushed', 'lesson', lesson.id, {
+            mode: 'teacher_pushed',
+            focus_skill: firstCreated.skill,
+          });
+        }
+
+        return {
+          status: 201,
+          body: {
+            created_count: created.length,
+            skipped_duplicate_count: skippedDuplicateCount,
+            items: created,
+          },
+        };
+      },
+      async (tx) => {
+        requireRole(actor, 'teacher');
+        await this.assertActiveTeacher(tx, actor.id);
+        await lessonFor(tx, actor, lessonId, 'teach', false);
+      },
+    );
+
+    return {
+      status: result.status,
+      body: result.body as PushLessonVocabBatchView,
     };
   }
 

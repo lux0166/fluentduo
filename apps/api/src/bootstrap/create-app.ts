@@ -46,6 +46,21 @@ export async function createApplication(
   await app.init();
   return app;
 }
+function normalizeNullableEnums(node: unknown): void {
+  if (Array.isArray(node)) {
+    for (const item of node) normalizeNullableEnums(item);
+    return;
+  }
+  if (!node || typeof node !== 'object') return;
+  const record = node as Record<string, unknown>;
+  if (record.nullable === true && Array.isArray(record.enum) && !record.enum.includes(null)) {
+    record.enum.push(null);
+  }
+  for (const value of Object.values(record)) {
+    normalizeNullableEnums(value);
+  }
+}
+
 export function openApiDocument(app: NestExpressApplication) {
   const config = new DocumentBuilder()
     .setTitle('FluentDuo API')
@@ -63,12 +78,33 @@ export function openApiDocument(app: NestExpressApplication) {
     content: { 'application/problem+json': { schema: { $ref: '#/components/schemas/Problem' } } },
   };
   for (const [path, item] of Object.entries(doc.paths)) {
+    const pathParamNames = [...path.matchAll(/\{([^}]+)\}/g)]
+      .map((match) => match[1])
+      .filter((name): name is string => Boolean(name));
+    const pathLevelParams = item?.parameters ?? [];
     for (const method of ['get', 'post', 'patch', 'put', 'delete'] as const) {
       const operation = item?.[method];
       if (!operation) continue;
       for (const code of ['400', '401', '403', '404', '409', '413', '422', '429', '500', '503'])
         operation.responses[code] ??= { $ref: '#/components/responses/Problem' };
       const params = [...(operation.parameters ?? [])];
+      const declaredPathNames = new Set(
+        [...pathLevelParams, ...params]
+          .filter((parameter) => 'in' in parameter && parameter.in === 'path')
+          .map((parameter) => ('name' in parameter ? parameter.name : '')),
+      );
+      const missingPathParams = pathParamNames
+        .filter((name) => !declaredPathNames.has(name))
+        .map((name) => ({
+          in: 'path' as const,
+          name,
+          required: true,
+          schema:
+            name === 'provider'
+              ? { type: 'string', enum: ['vietqr_sepay', 'vietqr_sandbox'] }
+              : { type: 'string', format: 'uuid' },
+        }));
+      params.unshift(...missingPathParams);
       for (const parameter of params)
         if ('in' in parameter && parameter.in === 'path') {
           parameter.required = true;
@@ -93,5 +129,6 @@ export function openApiDocument(app: NestExpressApplication) {
       operation.parameters = params;
     }
   }
+  normalizeNullableEnums(doc);
   return doc;
 }

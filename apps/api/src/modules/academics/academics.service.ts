@@ -8,9 +8,11 @@ import {
   requirePermission,
   requireRole,
 } from '../../shared/authorization/actor';
+import { AppConfig } from '../../shared/config/app-config';
 import { Database } from '../../shared/database/database';
 import { AppError, checkVersion } from '../../shared/errors/app-error';
 import { Idempotency } from '../../shared/idempotency/idempotency';
+import { validateMeetingUrl } from '../../shared/validation/meeting-url';
 import { appendAudit } from '../audit/audit.public';
 import { enrollmentFor } from './academics.public';
 import type { Enrollment } from './academics.public';
@@ -23,6 +25,7 @@ import type {
   enrollmentPatch,
   enrollmentQuery,
   studentPatch,
+  teacherProfilePatch,
 } from './academics.dto';
 
 const ENROLLMENT_READ_PERMISSIONS = [
@@ -69,6 +72,7 @@ export class AcademicsService {
     @Inject(Database) private readonly db: Database,
     @Inject(AcademicsRepository) private readonly repo: AcademicsRepository,
     @Inject(Idempotency) private readonly idem?: Idempotency,
+    @Inject(AppConfig) private readonly config?: AppConfig,
   ) {}
   async createCourse(actor: Actor, input: z.input<typeof courseInput>) {
     requirePermission(actor, 'academics.manage');
@@ -170,6 +174,41 @@ export class AcademicsService {
   }
   patchStudent(actor: Actor, id: string, input: z.infer<typeof studentPatch>) {
     return this.db.transaction((tx) => this.repo.patchStudent(tx, actor, id, input));
+  }
+  teacherProfile(actor: Actor) {
+    requireRole(actor, 'teacher');
+    return this.repo.teacherProfile(this.db, actor.id);
+  }
+  patchTeacherProfile(actor: Actor, input: z.infer<typeof teacherProfilePatch>) {
+    requireRole(actor, 'teacher');
+    if (!this.config) throw new Error('AppConfig provider is required');
+    const meetingHosts = this.config.env.MEETING_HOSTS;
+    return this.db.transaction(async (tx) => {
+      const row = await this.repo.teacherProfile(tx, actor.id, true);
+      checkVersion(row.version, input.version);
+      const defaultMeetingUrl =
+        input.default_meeting_url !== null
+          ? validateMeetingUrl(input.default_meeting_url, meetingHosts)
+          : null;
+      const updated = await this.repo.updateTeacherDefaultMeetingUrl(
+        tx,
+        actor.id,
+        defaultMeetingUrl,
+      );
+      await appendAudit(
+        tx,
+        actor,
+        'teacher_profile.meeting_url_updated',
+        'teacher_profile',
+        actor.id,
+        {
+          previous_version: row.version,
+          version: updated.version,
+          has_url: updated.default_meeting_url !== null,
+        },
+      );
+      return updated;
+    });
   }
   teachers(input: { limit: number; cursor?: string | undefined }) {
     return this.repo.teachers(input);

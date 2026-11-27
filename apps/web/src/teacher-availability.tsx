@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { collectPages, request, useAction, useLoad } from './api';
 import type { Lesson } from './api';
+import { AvailabilityBatchModal } from './availability-batch-modal';
 import { AvailabilityForm } from './availability-form';
 import { availabilityTimeLabel } from './availability-data';
 import type { Availability } from './availability-data';
@@ -24,10 +25,12 @@ export function TeacherAvailability({
   teacherId,
   teacherName,
   scheduleHref = '/teacher',
+  lessonDetailBase = '/teacher/buoi-hoc',
 }: {
   teacherId: string;
   teacherName?: string;
   scheduleHref?: string;
+  lessonDetailBase?: string;
 }) {
   const [params, setParams] = useSearchParams();
   const week = params.get('tuan');
@@ -38,6 +41,7 @@ export function TeacherAvailability({
     new Date(week + 'T00:00:00Z').toISOString().slice(0, 10) === week;
   const start = validWeek ? weekStart(week) : weekStart();
   const [editing, setEditing] = useState<{ row?: Availability }>();
+  const [batchOpen, setBatchOpen] = useState(false);
   function setStart(value: string) {
     const next = new URLSearchParams(params);
     next.set('tuan', value);
@@ -76,7 +80,7 @@ export function TeacherAvailability({
     };
   });
   useEffect(() => {
-    if (!editing && !removing && result.state !== 'loading' && returnFocus.current) {
+    if (!editing && !removing && !batchOpen && result.state !== 'loading' && returnFocus.current) {
       const target =
         document.getElementById(returnFocus.current) ?? document.getElementById('availability-add');
       if (target) {
@@ -85,7 +89,7 @@ export function TeacherAvailability({
       }
       returnFocus.current = undefined;
     }
-  }, [editing, removing, result.state]);
+  }, [editing, removing, batchOpen, result.state]);
   return (
     <>
       <Heading
@@ -96,17 +100,31 @@ export function TeacherAvailability({
             : 'Mở thời gian có thể nhận buổi học. Tất cả thời gian theo giờ Việt Nam.'
         }
         aside={
-          <button
-            id="availability-add"
-            className="button primary"
-            onClick={() => {
-              action.clearError();
-              setMessage('');
-              setEditing({});
-            }}
-          >
-            Thêm giờ rảnh
-          </button>
+          <div className="availability-heading-actions">
+            <button
+              id="availability-batch"
+              type="button"
+              className="button secondary"
+              onClick={() => {
+                action.clearError();
+                setMessage('');
+                setBatchOpen(true);
+              }}
+            >
+              Lặp lại / Sao chép
+            </button>
+            <button
+              id="availability-add"
+              className="button primary"
+              onClick={() => {
+                action.clearError();
+                setMessage('');
+                setEditing({});
+              }}
+            >
+              Thêm giờ rảnh
+            </button>
+          </div>
         }
       />
       {message && <Notice>{message}</Notice>}
@@ -271,6 +289,26 @@ export function TeacherAvailability({
             )}
           </div>
         </Modal>
+      )}
+      {batchOpen && (
+        <AvailabilityBatchModal
+          teacherId={teacherId}
+          focusDay={start}
+          weekStartKey={start}
+          currentWeekAvailabilities={result.state === 'ready' ? result.data.rows : undefined}
+          lessonDetailBase={lessonDetailBase}
+          close={() => {
+            returnFocus.current = 'availability-batch';
+            setBatchOpen(false);
+          }}
+          onCompleted={(confirmation) => {
+            action.clearError();
+            returnFocus.current = 'availability-batch';
+            setBatchOpen(false);
+            setMessage(confirmation);
+            reload();
+          }}
+        />
       )}
     </>
   );

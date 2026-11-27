@@ -4,7 +4,16 @@ import { IconArrowRight, IconSearch } from '@tabler/icons-react';
 import type { Enrollment, User } from './api';
 import { avatarTone, resolveStudentName, studentInitials } from './teacher-schedule-data';
 import { useTeacherWorkspace } from './teacher-shell';
+import type { TeacherRosterItem } from './teacher-shell';
 import { Empty, Field, Heading, LoadState } from './ui';
+
+type RiskFilter =
+  | 'all'
+  | 'at_risk'
+  | 'low_credits'
+  | 'unbooked_over_7d'
+  | 'overdue_assignments'
+  | 'reassessment_due';
 
 const ENROLLMENT_STATUS_LABELS: Record<Enrollment['status'], string> = {
   active: 'Đang học',
@@ -19,68 +28,138 @@ const ONBOARDING_BADGES: Record<Enrollment['onboarding_status'], string | null> 
   ready: 'Sẵn sàng học',
 };
 
+const RADAR_FILTERS: ReadonlyArray<{ value: RiskFilter; label: string }> = [
+  { value: 'all', label: 'Tất cả' },
+  { value: 'at_risk', label: 'Cần chú ý' },
+  { value: 'low_credits', label: 'Sắp hết buổi (≤2)' },
+  { value: 'unbooked_over_7d', label: 'Chưa đặt >7 ngày' },
+  { value: 'overdue_assignments', label: 'Bài quá hạn' },
+  { value: 'reassessment_due', label: 'Đến hạn đánh giá lại' },
+];
+
+function fallbackRosterItem(
+  row: Enrollment,
+  studentNames: ReadonlyMap<string, string>,
+): TeacherRosterItem {
+  return {
+    enrollment_id: row.id,
+    student_id: row.student_id,
+    student_name: resolveStudentName(row.student_id, studentNames, row.student_display_name),
+    mentor_id: row.mentor_id,
+    course_id: row.course_id,
+    course_title: row.course_title_snapshot,
+    package_units: row.package_units_snapshot,
+    onboarding_policy: row.onboarding_policy_snapshot,
+    onboarding_status: row.onboarding_status,
+    status: row.status,
+    version: row.version,
+    available_lesson_units: row.package_units_snapshot,
+    booked_lesson_units: 0,
+    completed_lessons_count: 0,
+    last_completed_lesson_at: null,
+    next_scheduled_lesson_at: null,
+    days_since_last_lesson: null,
+    overdue_assignments_count: 0,
+    pending_grading_count: 0,
+    reassessment_due: false,
+    risk_flags: [],
+    created_at: row.created_at,
+  };
+}
+
+function riskDotLevel(item: TeacherRosterItem): 'high' | 'watch' | null {
+  if (item.risk_flags.length === 0) return null;
+  if (
+    item.risk_flags.length >= 2 ||
+    item.risk_flags.includes('low_credits') ||
+    item.risk_flags.includes('overdue_assignments')
+  ) {
+    return 'high';
+  }
+  return 'watch';
+}
+
 export function TeacherRoster({ user }: { user: User }) {
   const workspace = useTeacherWorkspace();
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | Enrollment['status']>('all');
   const [onboardingFilter, setOnboardingFilter] = useState<'all' | 'pending' | 'ready'>('all');
+  const [riskFilter, setRiskFilter] = useState<RiskFilter>('all');
 
-  const enrollments = useMemo(
-    () =>
-      workspace.enrollments.filter(
-        (row) => row.mentor_id === user.id && row.student_id !== user.id,
-      ),
-    [workspace.enrollments, user.id],
-  );
+  const rosterItems = useMemo<TeacherRosterItem[]>(() => {
+    const source = workspace.roster
+      ? workspace.roster.items
+      : workspace.enrollments.map((row) => fallbackRosterItem(row, workspace.studentNames));
+    return source.filter((item) => item.mentor_id === user.id && item.student_id !== user.id);
+  }, [workspace.roster, workspace.enrollments, workspace.studentNames, user.id]);
 
-  const summary = useMemo(() => {
+  const counts = useMemo(() => {
+    if (workspace.roster) return workspace.roster.counts;
     let active = 0;
     let awaitingOnboarding = 0;
     let closed = 0;
-    for (const row of enrollments) {
-      if (row.status === 'active') {
+    for (const item of rosterItems) {
+      if (item.status === 'active') {
         active += 1;
         if (
-          row.onboarding_status === 'awaiting_diagnostic' ||
-          row.onboarding_status === 'awaiting_plan'
+          item.onboarding_status === 'awaiting_diagnostic' ||
+          item.onboarding_status === 'awaiting_plan'
         ) {
           awaitingOnboarding += 1;
         }
-      } else if (row.status === 'closed') {
+      } else if (item.status === 'closed') {
         closed += 1;
       }
     }
-    return { total: enrollments.length, active, awaitingOnboarding, closed };
-  }, [enrollments]);
+    return {
+      total: rosterItems.length,
+      active,
+      at_risk: 0,
+      low_credits: 0,
+      unbooked_over_7d: 0,
+      overdue_assignments: 0,
+      due_reassessments: 0,
+      awaiting_onboarding: awaitingOnboarding,
+      closed,
+    };
+  }, [workspace.roster, rosterItems]);
 
   const filtered = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
-    return enrollments.filter((row) => {
-      if (statusFilter !== 'all' && row.status !== statusFilter) return false;
+    return rosterItems.filter((item) => {
+      if (statusFilter !== 'all' && item.status !== statusFilter) return false;
       if (onboardingFilter === 'pending') {
         if (
-          row.onboarding_status !== 'awaiting_diagnostic' &&
-          row.onboarding_status !== 'awaiting_plan'
+          item.onboarding_status !== 'awaiting_diagnostic' &&
+          item.onboarding_status !== 'awaiting_plan'
         ) {
           return false;
         }
       } else if (onboardingFilter === 'ready') {
-        if (row.onboarding_status !== 'ready' && row.onboarding_status !== 'not_applicable') {
+        if (item.onboarding_status !== 'ready' && item.onboarding_status !== 'not_applicable') {
           return false;
         }
       }
+      if (riskFilter === 'at_risk' && item.risk_flags.length === 0) return false;
+      if (
+        riskFilter !== 'all' &&
+        riskFilter !== 'at_risk' &&
+        !item.risk_flags.includes(riskFilter)
+      ) {
+        return false;
+      }
       if (q) {
         const studentName = resolveStudentName(
-          row.student_id,
+          item.student_id,
           workspace.studentNames,
-          row.student_display_name,
+          item.student_name,
         ).toLowerCase();
-        const courseTitle = row.course_title_snapshot.toLowerCase();
+        const courseTitle = item.course_title.toLowerCase();
         if (!studentName.includes(q) && !courseTitle.includes(q)) return false;
       }
       return true;
     });
-  }, [enrollments, searchTerm, statusFilter, onboardingFilter, workspace.studentNames]);
+  }, [rosterItems, searchTerm, statusFilter, onboardingFilter, riskFilter, workspace.studentNames]);
 
   return (
     <div className="teacher-roster-page">
@@ -101,32 +180,46 @@ export function TeacherRoster({ user }: { user: User }) {
           message="Không tải được danh sách học viên."
           retry={workspace.reloadEnrollments}
         />
-      ) : enrollments.length === 0 ? (
+      ) : rosterItems.length === 0 ? (
         <Empty>Bạn chưa được phân công học viên. Liên hệ quản trị để kiểm tra danh sách.</Empty>
       ) : (
         <>
           <section className="teacher-kpi-grid" aria-label="Thống kê học viên">
             <div className="teacher-kpi-card">
               <span>Tổng hồ sơ phụ trách</span>
-              <strong>{summary.total}</strong>
+              <strong>{counts.total}</strong>
             </div>
-            <div className="teacher-kpi-card">
-              <span>Đang học</span>
-              <strong>{summary.active}</strong>
+            <div className={'teacher-kpi-card' + (counts.at_risk > 0 ? ' is-warn' : '')}>
+              <span>Cần chú ý</span>
+              <strong>{counts.at_risk}</strong>
             </div>
             <div
-              className={'teacher-kpi-card' + (summary.awaitingOnboarding > 0 ? ' is-warn' : '')}
+              className={'teacher-kpi-card' + (counts.awaiting_onboarding > 0 ? ' is-warn' : '')}
             >
               <span>Chờ lộ trình đầu vào</span>
-              <strong>{summary.awaitingOnboarding}</strong>
+              <strong>{counts.awaiting_onboarding}</strong>
             </div>
             <div className="teacher-kpi-card">
               <span>Đã kết thúc</span>
-              <strong>{summary.closed}</strong>
+              <strong>{counts.closed}</strong>
             </div>
           </section>
 
           <section className="panel section-gap" aria-label="Bộ lọc học viên">
+            <div className="teacher-tab-strip" role="group" aria-label="Bộ lọc tín hiệu cần chú ý">
+              {RADAR_FILTERS.map((filter) => (
+                <button
+                  key={filter.value}
+                  type="button"
+                  aria-pressed={riskFilter === filter.value}
+                  className={'teacher-tab-btn' + (riskFilter === filter.value ? ' is-active' : '')}
+                  onClick={() => setRiskFilter(filter.value)}
+                >
+                  {filter.label}
+                </button>
+              ))}
+            </div>
+
             <div className="teacher-filter-bar">
               <Field id="roster-search" label="Tìm học viên hoặc khóa học">
                 <div className="teacher-search-field">
@@ -186,6 +279,7 @@ export function TeacherRoster({ user }: { user: User }) {
                       setSearchTerm('');
                       setStatusFilter('all');
                       setOnboardingFilter('all');
+                      setRiskFilter('all');
                     }}
                   >
                     Xóa bộ lọc
@@ -199,21 +293,32 @@ export function TeacherRoster({ user }: { user: User }) {
                 const name = resolveStudentName(
                   item.student_id,
                   workspace.studentNames,
-                  item.student_display_name,
+                  item.student_name,
                 );
                 const onboardingBadge = ONBOARDING_BADGES[item.onboarding_status];
                 const isPendingOnboarding =
                   item.onboarding_status === 'awaiting_diagnostic' ||
                   item.onboarding_status === 'awaiting_plan';
+                const dotLevel = riskDotLevel(item);
+                const remainingUnits = item.available_lesson_units + item.booked_lesson_units;
                 return (
-                  <article className="list-row teacher-roster-row" key={item.id}>
-                    <span className={'teacher-avatar tone-' + avatarTone(item.student_id)}>
-                      {studentInitials(name)}
+                  <article className="list-row teacher-roster-row" key={item.enrollment_id}>
+                    <span className="teacher-roster-avatar-wrap">
+                      <span className={'teacher-avatar tone-' + avatarTone(item.student_id)}>
+                        {studentInitials(name)}
+                      </span>
+                      {dotLevel && (
+                        <span
+                          className="teacher-risk-dot"
+                          data-risk-level={dotLevel}
+                          aria-hidden="true"
+                        />
+                      )}
                     </span>
                     <div className="row-copy">
                       <strong>{name}</strong>
                       <span>
-                        {item.course_title_snapshot} · Gói {item.package_units_snapshot} buổi
+                        {item.course_title} · Gói {item.package_units} buổi
                       </span>
                       <div className="teacher-roster-badges">
                         <span className={'pill ' + (item.status === 'active' ? 'positive' : '')}>
@@ -224,19 +329,54 @@ export function TeacherRoster({ user }: { user: User }) {
                             {onboardingBadge}
                           </span>
                         )}
+                        {item.status === 'active' && (
+                          <span
+                            className={
+                              'pill ' + (item.risk_flags.includes('low_credits') ? 'pending' : '')
+                            }
+                          >
+                            Còn {remainingUnits} buổi
+                          </span>
+                        )}
+                        {item.risk_flags.includes('unbooked_over_7d') && (
+                          <span className="pill pending">
+                            {item.days_since_last_lesson === null
+                              ? 'Chưa có buổi sắp tới >7 ngày'
+                              : `${item.days_since_last_lesson} ngày chưa đặt lịch`}
+                          </span>
+                        )}
+                        {item.risk_flags.includes('overdue_assignments') && (
+                          <span className="pill danger">
+                            {item.overdue_assignments_count} bài quá hạn
+                          </span>
+                        )}
+                        {item.risk_flags.includes('reassessment_due') && (
+                          <span className="pill pending">Đến hạn đánh giá lại</span>
+                        )}
+                        {item.pending_grading_count > 0 && (
+                          <span className="pill info">
+                            {item.pending_grading_count} bài chờ chấm
+                          </span>
+                        )}
                       </div>
                     </div>
                     <div className="teacher-roster-actions">
-                      <Link className="button secondary" to={'/teacher/danh-gia?ho-so=' + item.id}>
+                      <Link
+                        className="button secondary"
+                        to={'/teacher/danh-gia?ho-so=' + item.enrollment_id}
+                      >
                         Đánh giá
                       </Link>
                       <Link
                         className="button secondary"
-                        to={'/teacher/hoc-vien/tien-bo?ho-so=' + item.id}
+                        to={'/teacher/hoc-vien/tien-bo?ho-so=' + item.enrollment_id}
                       >
                         Tiến bộ
                       </Link>
-                      <Link className="button primary" to={'/teacher/hoc-vien?ho-so=' + item.id}>
+                      <Link
+                        className="button primary"
+                        to={'/teacher/hoc-vien?ho-so=' + item.enrollment_id}
+                      >
                         Mở hồ sơ <IconArrowRight size={15} aria-hidden="true" />
                       </Link>
                     </div>

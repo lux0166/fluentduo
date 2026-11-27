@@ -138,6 +138,48 @@ export async function requestFormData<T>(
   return response.status === 204 ? (undefined as T) : ((await response.json()) as T);
 }
 
+export async function downloadTextFile(
+  path: string,
+  accept: string,
+  fallbackFilename: string,
+  timeoutMs = REQUEST_TIMEOUT_MS,
+): Promise<string> {
+  const signal = timeoutSignal(timeoutMs);
+  const response = await fetch('/api/v1' + path, {
+    headers: { Accept: accept },
+    credentials: 'same-origin',
+    signal,
+  });
+  if (!response.ok) {
+    const problem: Partial<Problem> | null = await response.json().catch(() => null);
+    const code =
+      problem?.code ?? (response.status >= 500 ? 'SERVICE_UNAVAILABLE' : 'REQUEST_FAILED');
+    if (code === 'CSRF_FAILED') clearSessionToken();
+    if (code === 'UNAUTHENTICATED' && path !== '/auth/me' && !signal.aborted) {
+      clearSessionToken();
+      window.dispatchEvent(new Event('fluentduo:expired'));
+    }
+    throw new ApiError(code, response.status, problem?.errors ?? []);
+  }
+  const disposition = response.headers.get('content-disposition') ?? '';
+  const match = /filename="([^"]+)"/i.exec(disposition);
+  const filename = match?.[1]?.trim() || fallbackFilename;
+  const text = await response.text();
+  const url = URL.createObjectURL(new Blob([text], { type: accept }));
+  try {
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    link.style.display = 'none';
+    document.body?.append(link);
+    link.click();
+    link.remove();
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+  return filename;
+}
+
 function sessionToken() {
   if (csrf) return Promise.resolve(csrf);
   if (pendingToken) return pendingToken;

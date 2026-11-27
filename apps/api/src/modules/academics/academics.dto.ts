@@ -76,3 +76,12 @@ export const studentPatch = z
       v.target_description !== undefined ||
       v.weekly_study_goal_days !== undefined,
   );
+export const teacherProfilePatch = z
+  .object({
+    default_meeting_url: z
+      .union([z.url().max(2048), z.literal('')])
+      .transform((value) => (value === '' ? null : value))
+      .nullable(),
+    version,
+  })
+  .strict();

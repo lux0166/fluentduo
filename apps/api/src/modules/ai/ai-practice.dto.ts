@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { id, instant, pageInput, version } from '../../bootstrap/input';
+import { id, instant, pageInput, text, version } from '../../bootstrap/input';
 import { ONBOARDING_STATUSES } from '../academics/onboarding.policy';
 import { ERROR_CATEGORIES, SKILLS } from '../learning/learning.public';
 import {
@@ -94,6 +94,7 @@ export const REVIEW_CARD_SOURCE_TYPES = [
   'lesson_takeaway',
   'ai_practice_error',
   'learner_saved',
+  'teacher_pushed',
 ] as const;
 export type ReviewCardSourceType = (typeof REVIEW_CARD_SOURCE_TYPES)[number];
 
@@ -1004,3 +1005,61 @@ export const studySummaryOutput = z
   })
   .strict();
 export type StudySummaryView = z.infer<typeof studySummaryOutput>;
+
+export const pushLessonVocabCardInput = z
+  .object({
+    prompt_front: text(500),
+    answer_back: text(1000),
+    example_sentence: z.string().trim().max(500).nullable().optional(),
+    skill: z.enum(ALL_PRACTICE_SKILLS),
+    category: z.enum(PRACTICE_ERROR_CATEGORIES),
+    learning_plan_item_id: id.nullable().optional(),
+  })
+  .strict();
+export type PushLessonVocabCardInput = z.infer<typeof pushLessonVocabCardInput>;
+
+export const pushLessonVocabBatchInput = z
+  .object({
+    cards: z.array(pushLessonVocabCardInput).min(1).max(10),
+  })
+  .strict();
+export type PushLessonVocabBatchInput = z.infer<typeof pushLessonVocabBatchInput>;
+
+export const teacherVocabCardOutput = z
+  .object({
+    id,
+    enrollment_id: id,
+    student_id: id,
+    source_type: z.literal('teacher_pushed'),
+    source_lesson_id: id,
+    created_by: id,
+    skill: z.enum(ALL_PRACTICE_SKILLS),
+    category: z.enum(PRACTICE_ERROR_CATEGORIES),
+    prompt_front: z.string(),
+    answer_back: z.string(),
+    example_sentence: z.string().nullable(),
+    learning_plan_item_id: id.nullable(),
+    leitner_box: z.number().int().min(1).max(5),
+    due_at: instant,
+    status: z.enum(REVIEW_CARD_STATUSES),
+    version,
+    created_at: instant,
+  })
+  .strict();
+export type TeacherVocabCardView = z.infer<typeof teacherVocabCardOutput>;
+
+export const lessonVocabListOutput = z
+  .object({
+    items: z.array(teacherVocabCardOutput),
+  })
+  .strict();
+export type LessonVocabListView = z.infer<typeof lessonVocabListOutput>;
+
+export const pushLessonVocabBatchOutput = z
+  .object({
+    created_count: z.number().int().nonnegative(),
+    skipped_duplicate_count: z.number().int().nonnegative(),
+    items: z.array(teacherVocabCardOutput),
+  })
+  .strict();
+export type PushLessonVocabBatchView = z.infer<typeof pushLessonVocabBatchOutput>;

@@ -12,12 +12,14 @@ import { AiConsentController } from './presentation/ai-consent.controller';
 import { AiPracticeController } from './presentation/ai-practice.controller';
 import { AiSettingsController } from './presentation/ai-settings.controller';
 import { AiController } from './presentation/ai.controller';
+import { LessonVocabController } from './presentation/lesson-vocab.controller';
 
 export const AI_CONTROLLERS = [
   AiController,
   AiConsentController,
   AiPracticeController,
   AiSettingsController,
+  LessonVocabController,
 ];
 export const AI_PROVIDERS = [
   AiRepository,

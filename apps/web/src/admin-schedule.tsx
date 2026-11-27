@@ -501,7 +501,6 @@ export function AdminAvailability() {
           </Link>
         </Button>
       </div>
-
       {result.state !== 'ready' ? (
         <LoadState {...(result.state === 'error' && { message: result.message, retry: reload })} />
       ) : !teacher ? (
@@ -553,6 +552,7 @@ export function AdminAvailability() {
             teacherId={teacher.id}
             teacherName={teacher.display_name}
             scheduleHref="/admin/lich-hoc"
+            lessonDetailBase="/admin/buoi-hoc"
           />
         </>
       )}
