@@ -125,6 +125,13 @@ export function AdminRefundsCard({
       );
     },
   );
+  const readyQuote =
+    quoteLoad.result.state === 'ready' &&
+    quoteLoad.result.data !== null &&
+    quoteLoad.result.data.requested_units === activeQuoteUnits
+      ? quoteLoad.result.data
+      : null;
+  const quoteReady = readyQuote !== null;
 
   function refreshAll() {
     baseLoad.reload();
@@ -134,6 +141,7 @@ export function AdminRefundsCard({
 
   function handleCreateRefund(event: FormEvent) {
     event.preventDefault();
+    if (!quoteReady) return;
     setNotice('');
     void createAction.run(
       async () => {
@@ -553,15 +561,32 @@ export function AdminRefundsCard({
                 <FieldDescription>Tối đa có thể hoàn: {maxRefundable} buổi.</FieldDescription>
               </Field>
 
-              {quoteLoad.result.state === 'ready' && quoteLoad.result.data && (
+              {quoteLoad.result.state === 'loading' && (
+                <Alert>
+                  <AlertDescription>Đang tính số tiền hoàn dự kiến…</AlertDescription>
+                </Alert>
+              )}
+
+              {quoteLoad.result.state === 'error' && (
+                <div className="flex flex-col gap-2">
+                  <Alert variant="destructive">
+                    <AlertDescription>{quoteLoad.result.message}</AlertDescription>
+                  </Alert>
+                  <Button type="button" variant="outline" size="sm" onClick={quoteLoad.reload}>
+                    Thử tải lại báo giá
+                  </Button>
+                </div>
+              )}
+
+              {readyQuote && (
                 <div
                   className="flex flex-col gap-1 rounded-lg border border-border bg-muted/40 p-3 text-xs"
                   aria-live="polite"
                 >
                   <span className="font-medium text-foreground tabular-nums">
-                    Số tiền hoàn dự kiến: {formatVnd(quoteLoad.result.data.amount_vnd)}
+                    Số tiền hoàn dự kiến: {formatVnd(readyQuote.amount_vnd)}
                   </span>
-                  {quoteLoad.result.data.allocations.map((alloc) => (
+                  {readyQuote.allocations.map((alloc) => (
                     <span key={alloc.lot_id} className="text-muted-foreground tabular-nums">
                       Lô {alloc.lot_id.slice(0, 8)}…: {alloc.units} buổi →{' '}
                       {formatVnd(alloc.amount_vnd)}
@@ -600,6 +625,7 @@ export function AdminRefundsCard({
                   type="submit"
                   disabled={
                     createAction.busy ||
+                    !quoteReady ||
                     Boolean(readyData?.lotsData.legacy_blocked) ||
                     !requestReason.trim()
                   }

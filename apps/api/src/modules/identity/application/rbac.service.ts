@@ -143,6 +143,21 @@ export class RbacService {
       ) {
         throw new AppError(403, 'PRIVILEGE_ESCALATION');
       }
+      if (input.permissions !== undefined) {
+        const assignment = await this.roles.listUserPermissionsExcludingRole(tx, actor.id, roleId);
+        if (assignment.hasRole) {
+          const resultingPermissions = new Set<AdminPermission>([
+            ...assignment.otherPermissions,
+            ...input.permissions,
+          ]);
+          const actorLosesSelfPermission = actor.permissions.some(
+            (permission) => !resultingPermissions.has(permission),
+          );
+          if (actorLosesSelfPermission) {
+            throw new AppError(409, 'SELF_PERMISSION_DEMOTION');
+          }
+        }
+      }
       const row = await this.roles.update(tx, {
         id: roleId,
         name: input.name ?? existing.name,

@@ -230,7 +230,7 @@ export class WebhookReconciliationService {
   }
 
   async listEvents(actor: Actor, input: z.infer<typeof webhookEventQuery>) {
-    requireAnyPermission(actor, 'billing.view', 'billing.manage');
+    requireAnyPermission(actor, 'billing.view', 'billing.manage', 'billing.refunds.approve');
     return this.db.transaction(async (tx) => {
       await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
       const scope = `webhook_events:${actor.id}:${input.status ?? ''}`;

@@ -1513,6 +1513,8 @@ test('admin enrollments directory filters low credits and opens profile', async 
     created_at: time,
   };
   let seenStatus: string | null = null;
+  let seenLowCredits: string | null = null;
+  const seenCursors: Array<string | null> = [];
 
   await page.route('**/api/v1/**', (route) => {
     const url = new URL(route.request().url());
@@ -1522,8 +1524,12 @@ test('admin enrollments directory filters low credits and opens profile', async 
     if (path === '/notifications') return route.fulfill({ json: { ...empty, unread_count: 0 } });
     if (path === '/enrollments') {
       seenStatus = url.searchParams.get('status');
+      seenLowCredits = url.searchParams.get('low_credits');
+      seenCursors.push(url.searchParams.get('cursor'));
       const items = [firstEnrollment, secondEnrollment].filter(
-        (item) => !seenStatus || item.status === seenStatus,
+        (item) =>
+          (!seenStatus || item.status === seenStatus) &&
+          (seenLowCredits !== 'true' || (item.credits_available ?? 0) <= 2),
       );
       return route.fulfill({ json: { items, next_cursor: null } });
     }
@@ -1537,6 +1543,8 @@ test('admin enrollments directory filters low credits and opens profile', async 
   await expect(directory.getByText('Hùng', { exact: true })).toBeVisible();
 
   await directory.getByRole('button', { name: 'Sắp hết buổi' }).click();
+  await expect.poll(() => seenLowCredits).toBe('true');
+  expect(seenCursors.at(-1)).toBeNull();
   await expect(directory.getByText('Hùng', { exact: true })).toBeVisible();
   await expect(directory.getByText('Minh', { exact: true })).toHaveCount(0);
 

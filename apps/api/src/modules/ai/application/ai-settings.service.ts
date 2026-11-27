@@ -1,10 +1,15 @@
+import { lookup as dnsLookupDefault } from 'node:dns/promises';
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import type { OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import type { Actor } from '../../../shared/authorization/actor';
 import { requirePermission } from '../../../shared/authorization/actor';
 import { MemoryThrottleStore, ThrottleStore } from '../../../shared/authorization/throttle-store';
 import { Clock } from '../../../shared/clock/clock';
-import { AppConfig, isSafeOutboundHttpsUrl } from '../../../shared/config/app-config';
+import {
+  AppConfig,
+  isPrivateOrLocalHostname,
+  isSafeOutboundHttpsUrl,
+} from '../../../shared/config/app-config';
 import { Database } from '../../../shared/database/database';
 import { AppError, checkVersion } from '../../../shared/errors/app-error';
 import { Idempotency } from '../../../shared/idempotency/idempotency';
@@ -27,12 +32,13 @@ import {
   encryptSecret,
   maskApiKey,
 } from '../domain/secret-box';
-import { AI_FETCH_IMPL } from '../infrastructure/ai-fetch';
-import type { FetchLike } from '../infrastructure/ai-fetch';
+import { AI_DNS_LOOKUP, AI_FETCH_IMPL } from '../infrastructure/ai-fetch';
+import type { DnsLookupLike, FetchLike } from '../infrastructure/ai-fetch';
 import { AiSettingsRepository } from '../infrastructure/ai-settings.repository';
 import type { AiRuntimeSettingsRow } from '../infrastructure/ai-settings.repository';
 
 const CACHE_TTL_MS = 5_000;
+const AI_SETTINGS_LOCK = 741902399;
 const TEST_RATE_LIMIT = 10;
 const TEST_RATE_WINDOW_MS = 60_000;
 const TEST_MAX_TIMEOUT_MS = 8_000;
@@ -101,6 +107,7 @@ function defaultEndpointForProvider(provider: AiProviderName): string {
 
 function normalizeEndpointForComparison(provider: AiProviderName, rawUrl: string | null): string {
   const candidate = rawUrl ?? defaultEndpointForProvider(provider);
+  if (!candidate) return '';
   return new URL(candidate).href;
 }
 
@@ -157,6 +164,7 @@ export class AiSettingsService implements OnModuleInit, OnModuleDestroy {
     @Inject(ThrottleStore)
     private readonly throttleStore: ThrottleStore = new MemoryThrottleStore(),
     @Optional() @Inject(AI_FETCH_IMPL) private readonly fetchFn?: FetchLike,
+    @Optional() @Inject(AI_DNS_LOOKUP) private readonly dnsLookup?: DnsLookupLike,
   ) {}
 
   onModuleInit(): void {
@@ -350,9 +358,28 @@ export class AiSettingsService implements OnModuleInit, OnModuleDestroy {
           );
         }
 
+        await tx.query('SELECT pg_advisory_xact_lock($1)', [AI_SETTINGS_LOCK]);
         const existing = await this.repo.findRow(tx, 'update');
         const currentVersion = existing ? existing.version : 0;
         checkVersion(currentVersion, input.version);
+
+        const previousProvider = existing?.provider ?? this.config.env.AI_PROVIDER;
+        const endpointChanged =
+          input.provider !== previousProvider ||
+          normalizeEndpointForComparison(input.provider, input.api_url) !==
+            normalizeEndpointForComparison(previousProvider, existing?.api_url ?? null);
+        if (
+          existing?.api_key_ciphertext &&
+          endpointChanged &&
+          input.api_key === undefined &&
+          input.clear_api_key !== true
+        ) {
+          throw new AppError(
+            400,
+            'API_KEY_REQUIRED_FOR_URL_CHANGE',
+            'An explicit api_key or clear_api_key=true is required when changing provider or api_url',
+          );
+        }
 
         let nextCiphertext = existing?.api_key_ciphertext ?? null;
         let nextHint = existing?.api_key_hint ?? null;
@@ -466,6 +493,7 @@ export class AiSettingsService implements OnModuleInit, OnModuleDestroy {
       idempotencyKey,
       input,
       async (tx) => {
+        await tx.query('SELECT pg_advisory_xact_lock($1)', [AI_SETTINGS_LOCK]);
         const existing = await this.repo.findRow(tx, 'update');
         const currentVersion = existing ? existing.version : 0;
         checkVersion(currentVersion, input.version);
@@ -558,33 +586,37 @@ export class AiSettingsService implements OnModuleInit, OnModuleDestroy {
       return result;
     }
 
-    if (input.api_url !== undefined) {
-      if (input.api_url !== null && !isSafeOutboundHttpsUrl(input.api_url)) {
-        throw new AppError(
-          400,
-          'INVALID_AI_ENDPOINT',
-          'AI API URL must be a safe public HTTPS URL without credentials',
-        );
-      }
-      const baselineNormalized = normalizeEndpointForComparison(provider, effective.api_url);
-      const requestedNormalized = normalizeEndpointForComparison(provider, input.api_url);
-      if (requestedNormalized !== baselineNormalized && !input.api_key) {
-        throw new AppError(
-          400,
-          'API_KEY_REQUIRED_FOR_URL_CHANGE',
-          'An explicit api_key is required when testing a different api_url',
-        );
-      }
+    if (
+      input.api_url !== undefined &&
+      input.api_url !== null &&
+      !isSafeOutboundHttpsUrl(input.api_url)
+    ) {
+      throw new AppError(
+        400,
+        'INVALID_AI_ENDPOINT',
+        'AI API URL must be a safe public HTTPS URL without credentials',
+      );
     }
 
-    const targetUrl =
-      (input.api_url !== undefined ? input.api_url : effective.api_url) ??
-      defaultEndpointForProvider(provider);
+    const nextApiUrl = input.api_url !== undefined ? input.api_url : effective.api_url;
+    const targetUrl = nextApiUrl ?? defaultEndpointForProvider(provider);
     if (!isSafeOutboundHttpsUrl(targetUrl)) {
       throw new AppError(
         400,
         'INVALID_AI_ENDPOINT',
         'AI API URL must be a safe public HTTPS URL without credentials',
+      );
+    }
+
+    const endpointChanged =
+      provider !== effective.provider ||
+      normalizeEndpointForComparison(provider, nextApiUrl) !==
+        normalizeEndpointForComparison(effective.provider, effective.api_url);
+    if (effective.api_key && endpointChanged && !input.api_key) {
+      throw new AppError(
+        400,
+        'API_KEY_REQUIRED_FOR_URL_CHANGE',
+        'An explicit api_key is required when testing a different provider or api_url',
       );
     }
 
@@ -601,6 +633,8 @@ export class AiSettingsService implements OnModuleInit, OnModuleDestroy {
       await this.recordTestAudit(actor, result);
       return result;
     }
+
+    await this.assertSafeResolvedOutboundUrl(targetUrl);
 
     const fetchImpl = this.fetchFn ?? fetch;
     const startedAt = Date.now();
@@ -705,5 +739,49 @@ export class AiSettingsService implements OnModuleInit, OnModuleDestroy {
 
     await this.recordTestAudit(actor, testResult);
     return testResult;
+  }
+
+  private async assertSafeResolvedOutboundUrl(rawUrl: string): Promise<void> {
+    let parsed: URL;
+    try {
+      parsed = new URL(rawUrl);
+    } catch {
+      throw new AppError(400, 'INVALID_AI_ENDPOINT', 'AI API URL must be valid');
+    }
+    const hostname = parsed.hostname.replace(/^\[(.*)\]$/, '$1');
+    if (!hostname || isPrivateOrLocalHostname(hostname)) {
+      throw new AppError(
+        400,
+        'INVALID_AI_ENDPOINT',
+        'AI API URL resolves to a restricted private or local address',
+      );
+    }
+    if (this.fetchFn !== undefined && this.dnsLookup === undefined) {
+      return;
+    }
+    if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(hostname) || hostname.includes(':')) {
+      return;
+    }
+    const lookupFn = this.dnsLookup ?? dnsLookupDefault;
+    let addresses: ReadonlyArray<{ address: string; family: number }>;
+    try {
+      const resolved = await lookupFn(hostname, { all: true });
+      addresses = Array.isArray(resolved)
+        ? resolved
+        : [resolved as { address: string; family: number }];
+    } catch {
+      throw new AppError(
+        400,
+        'INVALID_AI_ENDPOINT',
+        'AI API URL hostname could not be resolved safely',
+      );
+    }
+    if (!addresses.length || addresses.some((entry) => isPrivateOrLocalHostname(entry.address))) {
+      throw new AppError(
+        400,
+        'INVALID_AI_ENDPOINT',
+        'AI API URL resolves to a restricted private or local address',
+      );
+    }
   }
 }

@@ -324,7 +324,7 @@ export function PaymentOrdersPanel({
     if (!cancelTarget || !canCancelTarget) return;
     void cancelAction.run(
       async () => {
-        await cancelAction.send(
+        const cancelled = await cancelAction.send<PaymentOrder>(
           `/payment-orders/${cancelTarget.id}/cancellations`,
           {
             method: 'POST',
@@ -332,6 +332,17 @@ export function PaymentOrdersPanel({
           },
           true,
         );
+        const resolvedCancelled: PaymentOrder =
+          cancelled && cancelled.id
+            ? cancelled
+            : {
+                ...cancelTarget,
+                status: 'cancelled',
+                can_cancel: false,
+                version: cancelTarget.version + 1,
+              };
+        setPolledOrders((previous) => ({ ...previous, [resolvedCancelled.id]: resolvedCancelled }));
+        setSelectedId(resolvedCancelled.id);
         setCancelTarget(undefined);
         setCancelReason('');
         setNotice('Đã hủy lệnh thanh toán.');

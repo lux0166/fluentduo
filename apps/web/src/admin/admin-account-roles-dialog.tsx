@@ -57,6 +57,7 @@ export function AdminAccountRolesDialog({
   const [adminRoles, setAdminRoles] = useState<AdminRole[]>([]);
   const [rolesLoading, setRolesLoading] = useState(false);
   const [rolesLoadError, setRolesLoadError] = useState('');
+  const [rolesReloadTick, setRolesReloadTick] = useState(0);
 
   const [saving, setSaving] = useState(false);
   const [submitError, setSubmitError] = useState('');
@@ -94,7 +95,7 @@ export function AdminAccountRolesDialog({
         }
       });
     return () => controller.abort();
-  }, [open]);
+  }, [open, rolesReloadTick]);
 
   const hasAdminRole = selectedRoles.includes('admin');
   const actorExceedsTarget =
@@ -257,7 +258,18 @@ export function AdminAccountRolesDialog({
                   ) : rolesLoadError ? (
                     <Alert variant="destructive">
                       <IconAlertTriangle />
-                      <AlertDescription>{rolesLoadError}</AlertDescription>
+                      <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
+                        <span>{rolesLoadError}</span>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="xs"
+                          disabled={saving}
+                          onClick={() => setRolesReloadTick((tick) => tick + 1)}
+                        >
+                          Thử lại
+                        </Button>
+                      </AlertDescription>
                     </Alert>
                   ) : (
                     <div className="flex flex-col gap-2">
@@ -350,7 +362,10 @@ export function AdminAccountRolesDialog({
             <Button type="button" variant="outline" disabled={saving} onClick={onClose}>
               Hủy
             </Button>
-            <Button type="submit" disabled={saving || rolesLoading || Boolean(rolesLoadError)}>
+            <Button
+              type="submit"
+              disabled={saving || (hasAdminRole && (rolesLoading || Boolean(rolesLoadError)))}
+            >
               <IconCheck data-icon="inline-start" />
               <span>{saving ? 'Đang lưu...' : 'Lưu phân quyền'}</span>
             </Button>

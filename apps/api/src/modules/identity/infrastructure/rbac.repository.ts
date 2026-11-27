@@ -135,4 +135,31 @@ export class RbacRepository {
       permissions: permissionsResult.rows.map((row) => row.permission),
     };
   }
+
+  /** Lists distinct permissions granted to `userId` through roles OTHER than `excludedRoleId`. */
+  async listUserPermissionsExcludingRole(
+    sql: SqlClient,
+    userId: string,
+    excludedRoleId: string,
+  ): Promise<{ hasRole: boolean; otherPermissions: AdminPermission[] }> {
+    const assigned = await sql.query<{ role_id: string }>(
+      'SELECT role_id FROM user_admin_roles WHERE user_id = $1 AND role_id = $2 LIMIT 1',
+      [userId, excludedRoleId],
+    );
+    if (assigned.rowCount !== 1) {
+      return { hasRole: false, otherPermissions: [] };
+    }
+    const others = await sql.query<{ permission: AdminPermission }>(
+      `SELECT DISTINCT arp.permission
+       FROM user_admin_roles uar
+       JOIN admin_role_permissions arp ON arp.role_id = uar.role_id
+       WHERE uar.user_id = $1 AND uar.role_id <> $2
+       ORDER BY arp.permission`,
+      [userId, excludedRoleId],
+    );
+    return {
+      hasRole: true,
+      otherPermissions: others.rows.map((row) => row.permission),
+    };
+  }
 }

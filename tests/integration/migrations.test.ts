@@ -5,7 +5,7 @@ import { resolve } from 'node:path';
 import { test } from 'node:test';
 import { Client } from 'pg';
 import { migrate } from '../../database/migration-runner';
-import { expectedMigrationCount } from '../helpers/schema';
+import { expectedMigrationCount, expectedMigrationFiles } from '../helpers/schema';
 
 test('concurrent migration runners apply once; failed migration rolls back and applied checksum is immutable', async () => {
   const adminUrl = process.env.RESTORE_ADMIN_DATABASE_URL ?? process.env.TEST_ADMIN_DATABASE_URL;
@@ -132,10 +132,10 @@ test('migration 0029 reconciles duplicate active admission_requests before addin
       await db.end();
     }
 
-    assert.deepEqual(await migrate(target.href), [
-      '0029_admission_pending_uniqueness.sql',
-      '0030_learner_study_loop_and_vocab.sql',
-    ]);
+    assert.deepEqual(
+      await migrate(target.href),
+      expectedMigrationFiles.filter((file) => file >= '0029_'),
+    );
 
     const check = new Client({ connectionString: target.href });
     await check.connect();
@@ -309,7 +309,10 @@ test('migration 0030 backfills lesson goal links, enforces weekly_study_goal_day
       await preDb.end();
     }
 
-    assert.deepEqual(await migrate(target.href), ['0030_learner_study_loop_and_vocab.sql']);
+    assert.deepEqual(
+      await migrate(target.href),
+      expectedMigrationFiles.filter((file) => file >= '0030_'),
+    );
 
     const db = new Client({ connectionString: target.href });
     await db.connect();

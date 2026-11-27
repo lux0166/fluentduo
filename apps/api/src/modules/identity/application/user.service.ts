@@ -3,6 +3,7 @@ import { Inject, Injectable, Optional } from '@nestjs/common';
 import type { Actor, Role } from '../../../shared/authorization/actor';
 import {
   isAdminWithAnyPermission,
+  isAdminWithPermission,
   isPermissionSubset,
   requireAnyPermission,
   requirePermission,
@@ -332,8 +333,15 @@ export class UserService {
       'scheduling.view',
       'scheduling.manage',
     );
+    const canListTeachers = canListRoster || isAdminWithPermission(actor, 'quality.view');
     if (!canListUsers) {
-      if (!canListRoster || (query.role !== 'teacher' && query.role !== 'student')) {
+      const allowedByScopedRole =
+        query.role === 'teacher'
+          ? canListTeachers
+          : query.role === 'student'
+            ? canListRoster
+            : false;
+      if (!allowedByScopedRole) {
         throw new AppError(403, 'FORBIDDEN');
       }
     }

@@ -5,6 +5,7 @@ import { resolve } from 'node:path';
 import { test } from 'node:test';
 import { parse } from '../../apps/api/src/bootstrap/input';
 import { userOutput } from '../../apps/api/src/bootstrap/output-schemas';
+import { enrollmentQuery } from '../../apps/api/src/modules/academics/academics.dto';
 import { enrollmentFor } from '../../apps/api/src/modules/academics/academics.public';
 import { AcademicsService } from '../../apps/api/src/modules/academics/academics.service';
 import { DashboardService } from '../../apps/api/src/modules/admin/dashboard.service';
@@ -16,7 +17,11 @@ import { AiSettingsRepository } from '../../apps/api/src/modules/ai/infrastructu
 import { AuditService } from '../../apps/api/src/modules/audit/audit.service';
 import { LearningHistoryService } from '../../apps/api/src/modules/audit/learning-history.service';
 import { BillingService } from '../../apps/api/src/modules/billing/billing.service';
-import { PaymentOrdersService } from '../../apps/api/src/modules/billing/payment-orders.service';
+import {
+  PaymentOrdersService,
+  canCancelPaymentOrder,
+  toPaymentOrderDto,
+} from '../../apps/api/src/modules/billing/payment-orders.service';
 import { RefundsService } from '../../apps/api/src/modules/billing/refunds.service';
 import { WebhookReconciliationService } from '../../apps/api/src/modules/billing/webhook-reconciliation.service';
 import { RbacService } from '../../apps/api/src/modules/identity/application/rbac.service';
@@ -296,7 +301,10 @@ test('identity & RBAC input schemas enforce strict validation and keep patchUser
   );
 });
 
-function createRbacHarness(initialRoles: AdminRoleRow[]) {
+function createRbacHarness(
+  initialRoles: AdminRoleRow[],
+  assignments: Record<string, string[]> = {},
+) {
   const roles = new Map<string, AdminRoleRow>(initialRoles.map((role) => [role.id, role]));
   const audits: Array<{ action: string; entityId: string | null; metadata: unknown }> = [];
   const fakeTx = {
@@ -317,6 +325,22 @@ function createRbacHarness(initialRoles: AdminRoleRow[]) {
   const fakeRepo = {
     listRoles: async () => [...roles.values()],
     lock: async (_tx: unknown, roleId: string) => roles.get(roleId),
+    listUserPermissionsExcludingRole: async (
+      _tx: unknown,
+      userId: string,
+      excludedRoleId: string,
+    ) => {
+      const assignedIds = assignments[userId] ?? [];
+      const hasRole = assignedIds.includes(excludedRoleId);
+      const otherPermissions = [
+        ...new Set(
+          assignedIds
+            .filter((roleId) => roleId !== excludedRoleId)
+            .flatMap((roleId) => roles.get(roleId)?.permissions ?? []),
+        ),
+      ];
+      return { hasRole, otherPermissions };
+    },
     create: async (
       _tx: unknown,
       input: {
@@ -1819,4 +1843,206 @@ test('AiSettingsService, AiService, AdmissionsService, AuditService, LearningHis
     },
     appError(404, 'NOT_FOUND'),
   );
+});
+
+test('PR #23 fixes: quality.view teacher list, self-permission demotion guard, billing.refunds.approve visibility, can_cancel gating, and low_credits filter schema', async () => {
+  const qualityReviewer = makeActor(
+    '00000000-0000-4000-8000-000000000701',
+    ['admin'],
+    ['quality.view'],
+  );
+  let seenUserListRole: string | undefined;
+  const teacherRow: SafeUser = {
+    id: '00000000-0000-4000-8000-000000000702',
+    email: 'teacher-q@example.invalid',
+    display_name: 'Teacher Quality',
+    roles: ['teacher'],
+    admin_roles: [],
+    permissions: [],
+    status: 'active',
+    must_change_password: false,
+    version: 1,
+    created_at: '2026-11-26T00:00:00.000Z',
+  };
+  const userService = new UserService(
+    { query: async () => ({ rows: [], rowCount: 0 }) } as never,
+    {
+      list: async (role?: Role) => {
+        seenUserListRole = role;
+        return [teacherRow];
+      },
+    } as never,
+    {} as never,
+    {} as never,
+    new FixedClock(),
+    makePagination(),
+  );
+
+  const teacherList = await userService.list(qualityReviewer, { role: 'teacher', limit: 20 });
+  assert.equal(teacherList.items.length, 1);
+  assert.equal(seenUserListRole, 'teacher');
+
+  for (const query of [
+    { role: 'student' as const, limit: 20 },
+    { role: 'admin' as const, limit: 20 },
+    { limit: 20 },
+  ]) {
+    await assert.rejects(
+      () => userService.list(qualityReviewer, query),
+      appError(403, 'FORBIDDEN'),
+    );
+  }
+
+  // RbacService.updateRole prevents self-permission demotion when actor edits their own assigned role
+  const selfActorId = '00000000-0000-4000-8000-000000000710';
+  const roleAId = '00000000-0000-4000-8000-000000000711';
+  const roleBId = '00000000-0000-4000-8000-000000000712';
+  const { service: rbacService } = createRbacHarness(
+    [
+      {
+        id: roleAId,
+        slug: 'rbac_ops',
+        name: 'RBAC Ops',
+        description: '',
+        is_system: false,
+        permissions: ['rbac.manage', 'users.view', 'scheduling.view'],
+        assigned_user_count: 1,
+        version: 1,
+        created_at: '2026-11-26T00:00:00.000Z',
+        updated_at: '2026-11-26T00:00:00.000Z',
+      },
+      {
+        id: roleBId,
+        slug: 'sched_viewer',
+        name: 'Schedule Viewer',
+        description: '',
+        is_system: false,
+        permissions: ['scheduling.view'],
+        assigned_user_count: 1,
+        version: 1,
+        created_at: '2026-11-26T00:00:00.000Z',
+        updated_at: '2026-11-26T00:00:00.000Z',
+      },
+    ],
+    { [selfActorId]: [roleAId, roleBId] },
+  );
+  const selfRbacActor = makeActor(
+    selfActorId,
+    ['admin'],
+    ['rbac.manage', 'users.view', 'scheduling.view'],
+  );
+
+  // Removing users.view (not covered by roleB) -> 409 SELF_PERMISSION_DEMOTION
+  await assert.rejects(
+    () =>
+      rbacService.updateRole(selfRbacActor, roleAId, {
+        version: 1,
+        permissions: ['rbac.manage'],
+      }),
+    appError(409, 'SELF_PERMISSION_DEMOTION'),
+  );
+
+  // Removing scheduling.view (still held via roleB) succeeds
+  const updatedRoleA = await rbacService.updateRole(selfRbacActor, roleAId, {
+    version: 1,
+    permissions: ['rbac.manage', 'users.view'],
+  });
+  assert.deepEqual(updatedRoleA.permissions, ['rbac.manage', 'users.view']);
+
+  // canCancelPaymentOrder & toPaymentOrderDto gate can_cancel strictly
+  const ownStudentId = '00000000-0000-4000-8000-000000000720';
+  const billingManager = makeActor(
+    '00000000-0000-4000-8000-000000000721',
+    ['admin'],
+    ['billing.manage'],
+  );
+  const refundApprover = makeActor(
+    '00000000-0000-4000-8000-000000000722',
+    ['admin'],
+    ['billing.refunds.approve'],
+  );
+  const ownerStudent = makeActor(ownStudentId, ['student']);
+  const otherStudent = makeActor('00000000-0000-4000-8000-000000000723', ['student']);
+
+  assert.equal(canCancelPaymentOrder(billingManager, ownStudentId), true);
+  assert.equal(canCancelPaymentOrder(ownerStudent, ownStudentId), true);
+  assert.equal(canCancelPaymentOrder(refundApprover, ownStudentId), false);
+  assert.equal(canCancelPaymentOrder(otherStudent, ownStudentId), false);
+
+  const baseOrderRow = {
+    id: '00000000-0000-4000-8000-000000000724',
+    enrollment_id: '00000000-0000-4000-8000-000000000725',
+    created_by: ownStudentId,
+    provider: 'vietqr_sandbox' as const,
+    order_code: 'FDORDER01',
+    bank_bin: '970436',
+    account_number: '123456789',
+    account_name: 'FLUENTDUO',
+    amount_vnd: 500000,
+    credit_units: 2,
+    status: 'pending' as const,
+    payment_id: null,
+    expires_at: '2026-11-28T00:00:00.000Z',
+    paid_at: null,
+    cancelled_at: null,
+    version: 1,
+    created_at: '2026-11-26T00:00:00.000Z',
+  };
+  assert.equal(
+    toPaymentOrderDto(baseOrderRow, canCancelPaymentOrder(refundApprover, ownStudentId)).can_cancel,
+    false,
+  );
+  assert.equal(
+    toPaymentOrderDto(baseOrderRow, canCancelPaymentOrder(billingManager, ownStudentId)).can_cancel,
+    true,
+  );
+  assert.equal(toPaymentOrderDto({ ...baseOrderRow, status: 'paid' }, true).can_cancel, false);
+
+  // PaymentOrdersService.quote allows billing.refunds.approve-only admins to read quotes
+  const orderEnrollmentId = '00000000-0000-4000-8000-000000000726';
+  const orderSql = {
+    query: async (sql: string) => {
+      if (sql.includes('FROM enrollments')) {
+        return {
+          rows: [
+            {
+              id: orderEnrollmentId,
+              student_id: ownStudentId,
+              mentor_id: '00000000-0000-4000-8000-000000000727',
+              package_units_snapshot: 10,
+              agreed_price_vnd: 2500000,
+              status: 'active',
+            },
+          ],
+          rowCount: 1,
+        };
+      }
+      return { rows: [], rowCount: 0 };
+    },
+  };
+  const ordersService = new PaymentOrdersService(
+    {
+      query: orderSql.query,
+      transaction: async <T>(work: (tx: typeof orderSql) => Promise<T>) => work(orderSql),
+    } as never,
+    makePagination(),
+    {} as never,
+    new FixedClock(),
+    {
+      env: {
+        VIETQR_PROVIDER: 'sandbox',
+        VIETQR_BANK_BIN: '970436',
+        VIETQR_ACCOUNT_NUMBER: '123456',
+        VIETQR_ACCOUNT_NAME: 'FLUENTDUO',
+      },
+    } as never,
+    {} as never,
+  );
+  const quote = await ordersService.quote(refundApprover, orderEnrollmentId, 2);
+  assert.equal(quote.available, true);
+  assert.equal(quote.credit_units, 2);
+
+  // enrollmentQuery parses low_credits boolean query parameter
+  const parsedLow = parse(enrollmentQuery, { low_credits: 'true' });
+  assert.equal(parsedLow.low_credits, true);
 });

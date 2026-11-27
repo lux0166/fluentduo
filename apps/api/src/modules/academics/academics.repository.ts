@@ -172,7 +172,7 @@ export class AcademicsRepository {
   }
   async enrollments(actor: Actor, input: z.infer<typeof enrollmentQuery>) {
     const scope =
-      `enrollments:${actor.id}:${actor.roles.join(',')}:${input.student_id ?? ''}:${input.status ?? ''}` +
+      `enrollments:${actor.id}:${actor.roles.join(',')}:${input.student_id ?? ''}:${input.status ?? ''}:low=${input.low_credits === true ? '1' : '0'}` +
       (input.q ? ':' + input.q : '');
     const c = this.pages.read(input.cursor, scope);
     const rows = (
@@ -193,6 +193,7 @@ export class AcademicsRepository {
            AND ($5::uuid IS NULL OR e.student_id=$5) AND ($6::text IS NULL OR e.status=$6)
            AND ($7::timestamptz IS NULL OR (e.created_at,e.id)<($7::timestamptz,$8::uuid))
            AND ($10::text IS NULL OR strpos(lower(u.display_name),lower($10))>0 OR strpos(e.id::text,lower($10))>0)
+           AND (NOT $11::boolean OR COALESCE((SELECT SUM(ce.available_delta)::int FROM credit_entries ce WHERE ce.enrollment_id=e.id),0) <= 2)
          ORDER BY e.created_at DESC,e.id DESC LIMIT $9`,
         [
           isAdminWithAnyPermission(
@@ -201,6 +202,7 @@ export class AcademicsRepository {
             'academics.manage',
             'billing.view',
             'billing.manage',
+            'billing.refunds.approve',
             'scheduling.view',
             'scheduling.manage',
           ),
@@ -213,6 +215,7 @@ export class AcademicsRepository {
           c?.id ?? null,
           input.limit + 1,
           input.q ?? null,
+          input.low_credits === true,
         ],
       )
     ).rows;
@@ -254,6 +257,7 @@ export class AcademicsRepository {
       'academics.manage',
       'billing.view',
       'billing.manage',
+      'billing.refunds.approve',
       'scheduling.view',
       'scheduling.manage',
     );

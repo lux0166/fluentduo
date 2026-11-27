@@ -423,7 +423,12 @@ export class RefundsRepository {
       limit: number;
     },
   ): Promise<RefundRequestRow[]> {
-    const admin = isAdminWithAnyPermission(actor, 'billing.view', 'billing.manage');
+    const admin = isAdminWithAnyPermission(
+      actor,
+      'billing.view',
+      'billing.manage',
+      'billing.refunds.approve',
+    );
     return (
       await sql.query<RefundRequestRow>(
         `SELECT ${REFUND_COLUMNS}, CASE WHEN $1 THEN s.display_name ELSE NULL END AS student_display_name

@@ -28,10 +28,17 @@ import type { PaymentOrderRow } from './payment-orders.repository';
 
 export type PaymentOrderDto = z.infer<typeof paymentOrderOutput>;
 
-export function toPaymentOrderDto(row: PaymentOrderRow): PaymentOrderDto {
+export function canCancelPaymentOrder(actor: Actor, enrollmentStudentId: string): boolean {
+  return (
+    isAdminWithPermission(actor, 'billing.manage') ||
+    (actor.roles.includes('student') && actor.id === enrollmentStudentId)
+  );
+}
+
+export function toPaymentOrderDto(row: PaymentOrderRow, canCancel = true): PaymentOrderDto {
   return {
     ...row,
-    can_cancel: row.status === 'pending',
+    can_cancel: row.status === 'pending' && canCancel,
     qr_payload: buildVietQrPayload({
       bankBin: row.bank_bin,
       accountNumber: row.account_number,
@@ -55,7 +62,12 @@ export class PaymentOrdersService {
 
   async quote(actor: Actor, enrollmentId: string, units?: number) {
     if (
-      !isAdminWithAnyPermission(actor, 'billing.view', 'billing.manage') &&
+      !isAdminWithAnyPermission(
+        actor,
+        'billing.view',
+        'billing.manage',
+        'billing.refunds.approve',
+      ) &&
       !actor.roles.includes('student')
     ) {
       throw new AppError(403, 'FORBIDDEN');
@@ -145,7 +157,12 @@ export class PaymentOrdersService {
 
   async list(actor: Actor, input: z.infer<typeof paymentOrderQuery>) {
     if (
-      !isAdminWithAnyPermission(actor, 'billing.view', 'billing.manage') &&
+      !isAdminWithAnyPermission(
+        actor,
+        'billing.view',
+        'billing.manage',
+        'billing.refunds.approve',
+      ) &&
       !actor.roles.includes('student')
     ) {
       throw new AppError(403, 'FORBIDDEN');
@@ -165,13 +182,24 @@ export class PaymentOrdersService {
         limit: input.limit,
         now: this.clock.now(),
       });
-      return this.pages.page(rows.map(toPaymentOrderDto), input.limit, scope);
+      return this.pages.page(
+        rows.map(({ enrollment_student_id, ...row }) =>
+          toPaymentOrderDto(row, canCancelPaymentOrder(actor, enrollment_student_id)),
+        ),
+        input.limit,
+        scope,
+      );
     });
   }
 
   async get(actor: Actor, orderId: string): Promise<PaymentOrderDto> {
     if (
-      !isAdminWithAnyPermission(actor, 'billing.view', 'billing.manage') &&
+      !isAdminWithAnyPermission(
+        actor,
+        'billing.view',
+        'billing.manage',
+        'billing.refunds.approve',
+      ) &&
       !actor.roles.includes('student')
     ) {
       throw new AppError(403, 'FORBIDDEN');
@@ -179,8 +207,8 @@ export class PaymentOrdersService {
     return this.db.transaction(async (tx) => {
       await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
       const row = required(await this.repo.findById(tx, orderId, this.clock.now(), false));
-      await enrollmentFor(tx, actor, row.enrollment_id, 'billing');
-      return toPaymentOrderDto(row);
+      const enrollment = await enrollmentFor(tx, actor, row.enrollment_id, 'billing');
+      return toPaymentOrderDto(row, canCancelPaymentOrder(actor, enrollment.student_id));
     });
   }
 

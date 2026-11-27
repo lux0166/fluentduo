@@ -30,6 +30,7 @@ const ENROLLMENT_READ_PERMISSIONS = [
   'academics.manage',
   'billing.view',
   'billing.manage',
+  'billing.refunds.approve',
   'scheduling.view',
   'scheduling.manage',
 ] as const;

@@ -95,10 +95,16 @@ export async function enrollmentFor(
     'academics.manage',
     'billing.view',
     'billing.manage',
+    'billing.refunds.approve',
     'scheduling.view',
     'scheduling.manage',
   );
-  const canAdminBilling = isAdminWithAnyPermission(actor, 'billing.view', 'billing.manage');
+  const canAdminBilling = isAdminWithAnyPermission(
+    actor,
+    'billing.view',
+    'billing.manage',
+    'billing.refunds.approve',
+  );
   const canAdminBook = isAdminWithPermission(actor, 'scheduling.manage');
   const allowed =
     permission === 'mentor'

@@ -96,7 +96,12 @@ export class RefundsService {
 
   async creditLots(actor: Actor, enrollmentId: string): Promise<CreditLotsDto> {
     if (
-      !isAdminWithAnyPermission(actor, 'billing.view', 'billing.manage') &&
+      !isAdminWithAnyPermission(
+        actor,
+        'billing.view',
+        'billing.manage',
+        'billing.refunds.approve',
+      ) &&
       !actor.roles.includes('student')
     ) {
       throw new AppError(403, 'FORBIDDEN');
@@ -117,7 +122,12 @@ export class RefundsService {
 
   async quote(actor: Actor, enrollmentId: string, units?: number): Promise<RefundQuoteDto> {
     if (
-      !isAdminWithAnyPermission(actor, 'billing.view', 'billing.manage') &&
+      !isAdminWithAnyPermission(
+        actor,
+        'billing.view',
+        'billing.manage',
+        'billing.refunds.approve',
+      ) &&
       !actor.roles.includes('student')
     ) {
       throw new AppError(403, 'FORBIDDEN');
@@ -241,7 +251,12 @@ export class RefundsService {
 
   async list(actor: Actor, input: z.infer<typeof refundQuery>) {
     if (
-      !isAdminWithAnyPermission(actor, 'billing.view', 'billing.manage') &&
+      !isAdminWithAnyPermission(
+        actor,
+        'billing.view',
+        'billing.manage',
+        'billing.refunds.approve',
+      ) &&
       !actor.roles.includes('student')
     ) {
       throw new AppError(403, 'FORBIDDEN');

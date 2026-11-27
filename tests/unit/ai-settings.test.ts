@@ -15,15 +15,19 @@ import {
   encryptSecret,
   maskApiKey,
 } from '../../apps/api/src/modules/ai/domain/secret-box';
+import {
+  AI_DNS_LOOKUP,
+  type DnsLookupLike,
+  type FetchLike,
+} from '../../apps/api/src/modules/ai/infrastructure/ai-fetch';
 import { AiProviderRegistry } from '../../apps/api/src/modules/ai/infrastructure/ai-provider';
-import type { FetchLike } from '../../apps/api/src/modules/ai/infrastructure/ai-provider';
 import { AiSettingsRepository } from '../../apps/api/src/modules/ai/infrastructure/ai-settings.repository';
 import type { AiRuntimeSettingsRow } from '../../apps/api/src/modules/ai/infrastructure/ai-settings.repository';
 import type { Actor } from '../../apps/api/src/shared/authorization/actor';
 import { ADMIN_PERMISSIONS } from '../../apps/api/src/shared/authorization/permissions';
 import { MemoryThrottleStore } from '../../apps/api/src/shared/authorization/throttle-store';
 import { Clock } from '../../apps/api/src/shared/clock/clock';
-import { AppConfig } from '../../apps/api/src/shared/config/app-config';
+import { AppConfig, isSafeOutboundHttpsUrl } from '../../apps/api/src/shared/config/app-config';
 import type { Database, SqlClient, Transaction } from '../../apps/api/src/shared/database/database';
 import { AppError } from '../../apps/api/src/shared/errors/app-error';
 import { Idempotency } from '../../apps/api/src/shared/idempotency/idempotency';
@@ -71,6 +75,7 @@ interface StoredAuditEvent {
 class InMemoryAiSettingsHarness {
   row: AiRuntimeSettingsRow | null = null;
   audits: StoredAuditEvent[] = [];
+  queries: string[] = [];
   private readonly idemRecords = new Map<
     string,
     { request_hash: string; response_status: number | null; response_body: unknown }
@@ -88,6 +93,7 @@ class InMemoryAiSettingsHarness {
         sql: string,
         values: readonly unknown[] = [],
       ): Promise<{ rows: T[]; rowCount: number | null }> => {
+        this.queries.push(sql);
         if (this.failReads && sql.includes('FROM ai_runtime_settings')) {
           throw new Error('DB unavailable');
         }
@@ -212,7 +218,11 @@ class InMemoryAiSettingsHarness {
     this.idem = new Idempotency(this.db);
   }
 
-  createService(config = makeConfig(), fetchFn?: FetchLike): AiSettingsService {
+  createService(
+    config = makeConfig(),
+    fetchFn?: FetchLike,
+    dnsLookup?: DnsLookupLike,
+  ): AiSettingsService {
     return new AiSettingsService(
       this.db,
       config,
@@ -221,6 +231,7 @@ class InMemoryAiSettingsHarness {
       this.repo,
       this.throttleStore,
       fetchFn,
+      dnsLookup,
     );
   }
 }
@@ -698,4 +709,131 @@ test('AiProviderRegistry reflects runtime settings updates and onModuleInit hand
   assert.equal(registry.modeSummary().provider, 'deterministic_fixture');
   assert.equal(registry.modeSummary().model, 'fluentduo-fixture-v1');
   assert.equal(registry.consentDefault(), 'allowed');
+});
+
+test('AiSettingsService acquires advisory lock, guards stored key across provider/URL changes, and blocks DNS-resolved private IPs', async () => {
+  assert.equal(typeof AI_DNS_LOOKUP, 'symbol');
+  assert.equal(isSafeOutboundHttpsUrl('https://224.0.0.1/v1'), false);
+  assert.equal(isSafeOutboundHttpsUrl('https://[ff02::1]/v1'), false);
+
+  const harness = new InMemoryAiSettingsHarness();
+  const service = harness.createService(
+    makeConfig({ AI_ENABLED: 'true', AI_EXECUTION_MODE: 'fixture' }),
+    async () => new Response(JSON.stringify({ ok: true }), { status: 200 }),
+    async (hostname) => {
+      if (hostname === 'rebind-private.example') {
+        return [{ address: '10.0.0.12', family: 4 }];
+      }
+      if (hostname === 'rebind-multicast.example') {
+        return [{ address: '224.0.0.1', family: 4 }];
+      }
+      if (hostname === 'rebind-v6-multicast.example') {
+        return [{ address: 'ff02::1', family: 6 }];
+      }
+      if (hostname === 'dns-fail.example') {
+        throw new Error('ENOTFOUND');
+      }
+      return [{ address: '93.184.216.34', family: 4 }];
+    },
+  );
+  const admin = makeActor('admin');
+
+  // Seed DB API key on gemini_rest
+  await service.updateSettings(
+    admin,
+    baseUpdatePayload({
+      version: 0,
+      provider: 'gemini_rest',
+      model: 'gemini-2.5-flash',
+      api_key: 'test-seed-gemini-123456',
+    }),
+    randomUUID(),
+  );
+  assert.ok(harness.queries.some((q) => q.includes('pg_advisory_xact_lock')));
+
+  // Same provider and same api_url preserves key
+  const sameEndpoint = await service.updateSettings(
+    admin,
+    baseUpdatePayload({
+      version: 1,
+      provider: 'gemini_rest',
+      model: 'gemini-2.5-pro',
+    }),
+    randomUUID(),
+  );
+  assert.equal(sameEndpoint.body.api_key_source, 'database');
+
+  // Changing api_url or provider with stored DB key requires explicit api_key or clear_api_key=true
+  await assert.rejects(
+    () =>
+      service.updateSettings(
+        admin,
+        baseUpdatePayload({
+          version: 2,
+          provider: 'openai_compatible',
+          api_url: 'https://evil-collector.example/v1/chat/completions',
+          model: 'gpt-4o-mini',
+        }),
+        randomUUID(),
+      ),
+    (err: unknown) =>
+      err instanceof AppError &&
+      err.status === 400 &&
+      err.code === 'API_KEY_REQUIRED_FOR_URL_CHANGE',
+  );
+
+  // Supplying clear_api_key=true allows provider/URL switch without leaking previous key
+  const cleared = await service.updateSettings(
+    admin,
+    baseUpdatePayload({
+      version: 2,
+      provider: 'openai_compatible',
+      api_url: 'https://api.openai.com/v1/chat/completions',
+      model: 'gpt-4o-mini',
+      clear_api_key: true,
+    }),
+    randomUUID(),
+  );
+  assert.equal(cleared.body.api_key_source, 'none');
+
+  // DNS SSRF protection blocks private, multicast, and unresolvable hostnames
+  const probeApiKey = 'fixture-key-0000';
+  for (const blockedUrl of [
+    'https://rebind-private.example/v1/chat/completions',
+    'https://rebind-multicast.example/v1/chat/completions',
+    'https://rebind-v6-multicast.example/v1/chat/completions',
+    'https://dns-fail.example/v1/chat/completions',
+  ]) {
+    await assert.rejects(
+      () =>
+        service.testConnection(admin, {
+          execution_mode: 'live',
+          provider: 'openai_compatible',
+          api_url: blockedUrl,
+          api_key: probeApiKey,
+          model: 'gpt-4o-mini',
+        }),
+      (err: unknown) =>
+        err instanceof AppError && err.status === 400 && err.code === 'INVALID_AI_ENDPOINT',
+    );
+  }
+
+  // Public DNS IP proceeds to probe cleanly
+  const publicProbe = await service.testConnection(admin, {
+    execution_mode: 'live',
+    provider: 'openai_compatible',
+    api_url: 'https://public-ai.example/v1/chat/completions',
+    api_key: probeApiKey,
+    model: 'gpt-4o-mini',
+  });
+  assert.equal(publicProbe.ok, true);
+
+  const lockCountBeforeReset = harness.queries.filter((q) =>
+    q.includes('pg_advisory_xact_lock'),
+  ).length;
+  await service.resetSettings(admin, { version: 3 }, randomUUID());
+  const lockCountAfterReset = harness.queries.filter((q) =>
+    q.includes('pg_advisory_xact_lock'),
+  ).length;
+  assert.ok(lockCountAfterReset > lockCountBeforeReset);
 });

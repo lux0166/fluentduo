@@ -642,13 +642,28 @@ function StudentProfileEditBody({
 
   function choose(load: boolean) {
     if (!edit.latest || !edit.canChoose) return;
-    setBaseline(edit.latest);
+    const latest = edit.latest;
+    setBaseline(latest);
     if (load) {
       setValues({
-        contact: edit.latest.contact ?? '',
-        target_description: edit.latest.target_description,
-        weekly_study_goal_days: edit.latest.weekly_study_goal_days ?? 4,
+        contact: latest.contact ?? '',
+        target_description: latest.target_description,
+        weekly_study_goal_days: latest.weekly_study_goal_days ?? 4,
       });
+    } else {
+      const baseContact = baseline.contact ?? '';
+      const baseGoalDays = baseline.weekly_study_goal_days ?? 4;
+      setValues((prev) => ({
+        contact: prev.contact === baseContact ? (latest.contact ?? '') : prev.contact,
+        target_description:
+          prev.target_description === baseline.target_description
+            ? latest.target_description
+            : prev.target_description,
+        weekly_study_goal_days:
+          prev.weekly_study_goal_days === baseGoalDays
+            ? (latest.weekly_study_goal_days ?? 4)
+            : prev.weekly_study_goal_days,
+      }));
     }
     setErrors({});
     edit.resolve();
@@ -1457,6 +1472,7 @@ function AdminEnrollmentDirectory() {
   const path = listPath('/enrollments', {
     q: query || undefined,
     status: status || undefined,
+    low_credits: lowCreditsOnly ? 'true' : undefined,
     limit: '20',
     cursor,
   });
@@ -1467,9 +1483,7 @@ function AdminEnrollmentDirectory() {
 
   const page = result.state === 'ready' ? result.data : undefined;
   const items = page?.items ?? [];
-  const visibleItems = lowCreditsOnly
-    ? items.filter((item) => item.credits_available != null && item.credits_available <= 2)
-    : items;
+  const visibleItems = items;
   const nextCursor = page?.next_cursor ?? null;
   const hasFilters = Boolean(query || status || lowCreditsOnly);
 
@@ -1559,7 +1573,10 @@ function AdminEnrollmentDirectory() {
               variant={lowCreditsOnly ? 'default' : 'outline'}
               size="sm"
               aria-pressed={lowCreditsOnly}
-              onClick={() => setLowCreditsOnly((prev) => !prev)}
+              onClick={() => {
+                setLowCreditsOnly((prev) => !prev);
+                setCursor(undefined);
+              }}
             >
               <IconAlertTriangle data-icon="inline-start" />
               Sắp hết buổi

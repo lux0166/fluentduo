@@ -719,7 +719,11 @@ test('admin can reconcile a linked payment order outside the inbox list', async 
     '/admin/lich-su?ho-so=' + enrollment.id + '&loai=lesson&noi-dung=' + lessonId,
   );
   await lessonLink.click();
+  await expect(page.getByRole('heading', { name: 'Nhật ký thay đổi' })).toHaveCount(1);
   await expect(page.getByRole('heading', { name: 'Nhật ký thay đổi' })).toBeVisible();
+  await page.goto('/admin/tien-bo?ho-so=' + enrollment.id);
+  await expect(page.getByRole('heading', { name: 'Tiến bộ học tập' })).toHaveCount(1);
+  await expect(page.getByRole('heading', { name: 'Tiến bộ học tập' })).toBeVisible();
 });
 
 test('practice filters reset cursors while preserving the open session', async ({ page }) => {
@@ -775,4 +779,290 @@ test('practice filters reset cursors while preserving the open session', async (
   await expect.poll(() => new URLSearchParams(deckQueries.at(-1)).get('status')).toBe('mastered');
   expect(new URLSearchParams(deckQueries.at(-1)).get('skill')).toBe('reading');
   await expect(deck.getByText('Không có thẻ khớp với bộ lọc.')).toBeVisible();
+});
+
+test('admin reconciliation inbox stays usable when payment-orders returns 503 and VietQR hides pending QR immediately on cancel', async ({
+  page,
+}) => {
+  const eventId = id(91);
+  const orderId = id(92);
+  let ignored = false;
+  let cancelled = false;
+  let releasePoll: () => void = () => {};
+  const pollGate = new Promise<void>((resolve) => {
+    releasePoll = resolve;
+  });
+  let releaseSecondPoll = false;
+
+  await page.route('**/api/v1/**', async (route) => {
+    const req = route.request();
+    const url = new URL(req.url());
+    const path = url.pathname;
+    if (path.endsWith('/auth/me')) return route.fulfill({ json: { ...student, roles: ['admin'] } });
+    if (path.endsWith('/auth/csrf')) return route.fulfill({ json: { csrf_token: 'test' } });
+    if (path.endsWith('/notifications'))
+      return route.fulfill({ json: { ...empty, unread_count: 0 } });
+    if (path.endsWith('/enrollments'))
+      return route.fulfill({ json: { ...empty, items: [enrollment] } });
+    if (path.endsWith('/enrollments/' + enrollment.id)) return route.fulfill({ json: enrollment });
+    if (path.endsWith('/students/' + student.id)) return route.fulfill({ json: student });
+    if (path.endsWith('/credit-ledger'))
+      return route.fulfill({
+        json: { ...empty, totals: { available: 2, reserved: 0, consumed: 0 } },
+      });
+    if (path.endsWith('/credit-lots'))
+      return route.fulfill({
+        json: {
+          enrollment_id: enrollment.id,
+          legacy_blocked: false,
+          blocking_payment_ids: [],
+          balance: { available: 2, lesson_reserved: 0, refund_held: 0, consumed: 0, refunded: 0 },
+          lots: [],
+        },
+      });
+    if (path.endsWith('/payment-orders/' + enrollment.id)) return route.fulfill({ status: 404 });
+    if (path.endsWith('/payment-order-quote')) {
+      return route.fulfill({
+        json: {
+          available: true,
+          credit_units: 2,
+          min_credit_units: 1,
+          max_credit_units: 10,
+          amount_vnd: 500000,
+          can_choose_credit_units: true,
+        },
+      });
+    }
+    if (path.endsWith('/refund-quote')) {
+      return route.fulfill({
+        json: {
+          enrollment_id: enrollment.id,
+          requested_units: 1,
+          max_refundable_units: 0,
+          amount_vnd: 0,
+          legacy_blocked: false,
+          blocking_payment_ids: [],
+          balance: { available: 2, lesson_reserved: 0, refund_held: 0, consumed: 0, refunded: 0 },
+          allocations: [],
+        },
+      });
+    }
+    if (path.endsWith('/billing/webhook-events')) {
+      return route.fulfill({
+        json: {
+          ...empty,
+          items: ignored
+            ? []
+            : [
+                {
+                  id: eventId,
+                  provider: 'sepay',
+                  account_number: '123456',
+                  provider_tx_id: 'TX-503-OK',
+                  amount_vnd: 500000,
+                  transfer_content: 'FDPENDING01',
+                  occurred_at: timestamp,
+                  status: 'needs_review',
+                  verification_mode: 'sandbox_fixture',
+                  exception_code: null,
+                  order_id: null,
+                  payment_id: null,
+                  reconciled_by: null,
+                  reconciled_at: null,
+                  reconciliation_note: null,
+                  version: 1,
+                  received_at: timestamp,
+                },
+              ],
+        },
+      });
+    }
+    if (path.endsWith(`/billing/webhook-events/${eventId}/resolutions`)) {
+      ignored = true;
+      return route.fulfill({ status: 201, json: {} });
+    }
+    if (path.endsWith('/payment-orders') && url.searchParams.has('status')) {
+      return route.fulfill({ status: 503, json: { code: 'SERVICE_UNAVAILABLE' } });
+    }
+    if (
+      path.endsWith('/payment-orders') &&
+      url.searchParams.get('enrollment_id') === enrollment.id
+    ) {
+      if (cancelled && !releaseSecondPoll) {
+        await pollGate;
+      }
+      const orderPayload = {
+        id: orderId,
+        enrollment_id: enrollment.id,
+        created_by: student.id,
+        provider: 'vietqr_sandbox',
+        order_code: 'FDPENDING01',
+        bank_bin: '970436',
+        account_number: '123456',
+        account_name: 'FLUENTDUO',
+        amount_vnd: 500000,
+        credit_units: 2,
+        status: cancelled ? 'cancelled' : 'pending',
+        can_cancel: !cancelled,
+        qr_payload: '000201010212',
+        transfer_content: 'FDPENDING01',
+        payment_id: null,
+        expires_at: '2026-11-29T00:00:00Z',
+        paid_at: null,
+        cancelled_at: cancelled ? timestamp : null,
+        version: cancelled ? 2 : 1,
+        created_at: timestamp,
+      };
+      return route.fulfill({ json: { ...empty, items: [orderPayload] } });
+    }
+    if (path.endsWith(`/payment-orders/${orderId}/cancellations`)) {
+      cancelled = true;
+      return route.fulfill({
+        status: 201,
+        json: {
+          id: orderId,
+          enrollment_id: enrollment.id,
+          created_by: student.id,
+          provider: 'vietqr_sandbox',
+          order_code: 'FDPENDING01',
+          bank_bin: '970436',
+          account_number: '123456',
+          account_name: 'FLUENTDUO',
+          amount_vnd: 500000,
+          credit_units: 2,
+          status: 'cancelled',
+          can_cancel: false,
+          qr_payload: '000201010212',
+          transfer_content: 'FDPENDING01',
+          payment_id: null,
+          expires_at: '2026-11-29T00:00:00Z',
+          paid_at: null,
+          cancelled_at: timestamp,
+          version: 2,
+          created_at: timestamp,
+        },
+      });
+    }
+    if (path.endsWith('/payment-records') || path.endsWith('/refund-requests'))
+      return route.fulfill({ json: empty });
+    return route.fulfill({ status: 404, json: { code: 'NOT_FOUND' } });
+  });
+
+  await page.goto('/admin/thanh-toan?ho-so=' + enrollment.id);
+
+  // Webhook event still renders and can be ignored despite /payment-orders?status=pending|expired returning 503
+  await expect(page.getByText(/TX-503-OK/)).toBeVisible();
+  await page.getByRole('button', { name: 'Bỏ qua' }).click();
+  const ignoreDialog = page.getByRole('dialog');
+  await ignoreDialog.getByLabel('Lý do bỏ qua').fill('Chuyển khoản nhầm');
+  await ignoreDialog.getByRole('button', { name: 'Xác nhận bỏ qua' }).click();
+  await expect(page.getByText('Chưa có giao dịch cần xử lý')).toBeVisible();
+
+  // VietQR card hides QR and cancel button immediately when cancellation finishes, even before reload resolves
+  const qrCard = page.getByTestId('vietqr-card');
+  await expect(qrCard).toContainText('Chờ chuyển khoản');
+  await qrCard.getByRole('button', { name: 'Hủy lệnh chuyển khoản' }).click();
+  const cancelDialog = page.getByRole('dialog');
+  await cancelDialog.getByLabel('Lý do hủy lệnh').fill('Khách đổi gói học');
+  await cancelDialog.getByRole('button', { name: 'Xác nhận hủy lệnh' }).click();
+  await expect(qrCard).toContainText('Đã hủy');
+  await expect(qrCard.getByRole('button', { name: 'Hủy lệnh chuyển khoản' })).toHaveCount(0);
+  releaseSecondPoll = true;
+  releasePoll();
+});
+
+test('admin account roles dialog updates non-admin workspace roles when /admin/roles returns 503 and recovers on retry', async ({
+  page,
+}) => {
+  const actorUser = {
+    ...student,
+    id: id(93),
+    email: 'admin@example.invalid',
+    display_name: 'Admin',
+    roles: ['admin'],
+    admin_roles: [{ id: id(94), slug: 'super_admin', name: 'Quản trị tối cao' }],
+    permissions: ['users.view', 'users.manage', 'rbac.view', 'rbac.manage'],
+  };
+  let staffUser = {
+    ...student,
+    id: id(95),
+    email: 'lan@example.invalid',
+    display_name: 'Cô Lan',
+    roles: ['student'],
+    admin_roles: [],
+    permissions: [],
+    version: 1,
+    created_at: timestamp,
+  };
+  const financeRole = {
+    id: id(96),
+    slug: 'finance_admin',
+    name: 'Tài chính',
+    description: 'Quản lý thu chi',
+    is_system: true,
+    permissions: ['users.view'],
+    assigned_user_count: 1,
+    version: 1,
+    created_at: timestamp,
+    updated_at: timestamp,
+  };
+  let rolesFails = true;
+  let putRolesBody: unknown = null;
+
+  await page.route('**/api/v1/**', async (route) => {
+    const req = route.request();
+    const method = req.method();
+    const url = new URL(req.url());
+    const path = url.pathname.replace('/api/v1', '');
+    if (path === '/auth/me') return route.fulfill({ json: actorUser });
+    if (path === '/auth/csrf') return route.fulfill({ json: { csrf_token: 'fixture' } });
+    if (path === '/notifications') return route.fulfill({ json: { ...empty, unread_count: 0 } });
+    if (path === '/users' && method === 'GET') {
+      return route.fulfill({ json: { items: [actorUser, staffUser], next_cursor: null } });
+    }
+    if (path === '/admin/roles' && method === 'GET') {
+      if (rolesFails) {
+        return route.fulfill({ status: 503, json: { code: 'SERVICE_UNAVAILABLE' } });
+      }
+      return route.fulfill({ json: { items: [financeRole] } });
+    }
+    if (path === `/users/${staffUser.id}/roles` && method === 'PUT') {
+      putRolesBody = req.postDataJSON();
+      staffUser = { ...staffUser, roles: ['teacher'], version: 2 };
+      return route.fulfill({ json: staffUser });
+    }
+    return route.fulfill({ status: 404, json: { code: 'NOT_FOUND' } });
+  });
+
+  await page.goto('/admin/tai-khoan');
+  const staffRow = page.getByRole('article', { name: 'Tài khoản lan@example.invalid' });
+  await expect(staffRow).toBeVisible();
+  await staffRow.getByRole('button', { name: 'Phân quyền', exact: true }).click();
+
+  const dialog = page.getByRole('dialog', { name: 'Phân vai trò tài khoản' });
+  await expect(dialog).toBeVisible();
+  const submitButton = dialog.getByRole('button', { name: 'Lưu phân quyền' });
+  await expect(submitButton).toBeEnabled();
+
+  await dialog.getByLabel('Quản trị').check();
+  await expect(dialog.getByRole('button', { name: 'Thử lại' })).toBeVisible();
+  await expect(submitButton).toBeDisabled();
+
+  rolesFails = false;
+  await dialog.getByRole('button', { name: 'Thử lại' }).click();
+  await expect(dialog.getByLabel('Tài chính')).toBeVisible();
+  await expect(submitButton).toBeEnabled();
+
+  await dialog.getByLabel('Quản trị').uncheck();
+  await dialog.getByLabel('Học viên').uncheck();
+  await dialog.getByLabel('Giáo viên').check();
+  await dialog.getByLabel('Lý do thay đổi').fill('Chuyển vai trò sang giáo viên');
+  await submitButton.click();
+
+  await expect(dialog).toHaveCount(0);
+  expect(putRolesBody).toEqual({
+    version: 1,
+    roles: ['teacher'],
+    reason: 'Chuyển vai trò sang giáo viên',
+  });
 });

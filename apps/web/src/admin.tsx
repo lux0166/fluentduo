@@ -157,12 +157,6 @@ export function AdminArea(props: AccountsProps) {
           >
             {(enrollment) => (
               <div className="flex flex-col gap-5">
-                <div className="flex flex-col gap-1">
-                  <h1 className="text-2xl font-semibold tracking-tight">Nhật ký thay đổi</h1>
-                  <p className="text-sm text-muted-foreground">
-                    Lịch sử lộ trình, đánh giá và bài tập.
-                  </p>
-                </div>
                 <AdminAcademicSubnav enrollmentId={enrollment.id} />
                 <LearningHistory enrollment={enrollment} role="admin" />
               </div>
@@ -183,12 +177,6 @@ export function AdminArea(props: AccountsProps) {
           >
             {(enrollment) => (
               <div className="flex flex-col gap-5">
-                <div className="flex flex-col gap-1">
-                  <h1 className="text-2xl font-semibold tracking-tight">Tiến bộ học tập</h1>
-                  <p className="text-sm text-muted-foreground">
-                    Kết quả đánh giá và thay đổi theo giai đoạn.
-                  </p>
-                </div>
                 <AdminAcademicSubnav enrollmentId={enrollment.id} />
                 <LearningProgress enrollment={enrollment} role="admin" />
               </div>

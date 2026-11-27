@@ -181,10 +181,10 @@ export class PaymentOrdersRepository {
       limit: number;
       now: Date;
     },
-  ): Promise<PaymentOrderRow[]> {
+  ): Promise<Array<PaymentOrderRow & { enrollment_student_id: string }>> {
     return (
-      await sql.query<PaymentOrderRow>(
-        `SELECT ${selectColumns('$7')}
+      await sql.query<PaymentOrderRow & { enrollment_student_id: string }>(
+        `SELECT ${selectColumns('$7')}, e.student_id AS enrollment_student_id
          FROM payment_orders o
          JOIN enrollments e ON e.id = o.enrollment_id
          WHERE ($1 OR e.student_id = $2)
@@ -194,7 +194,12 @@ export class PaymentOrdersRepository {
          ORDER BY o.created_at DESC, o.id DESC
          LIMIT $8`,
         [
-          isAdminWithAnyPermission(actor, 'billing.view', 'billing.manage'),
+          isAdminWithAnyPermission(
+            actor,
+            'billing.view',
+            'billing.manage',
+            'billing.refunds.approve',
+          ),
           actor.id,
           filters.enrollment_id ?? null,
           filters.status ?? null,

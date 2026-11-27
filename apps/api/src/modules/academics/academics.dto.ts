@@ -38,6 +38,10 @@ export const enrollmentQuery = pageInput
     status: z.enum(['active', 'paused', 'closed']).optional(),
     q: text(120).optional(),
     role: z.enum(['admin', 'teacher', 'student']).optional(),
+    low_credits: z
+      .enum(['true', 'false'])
+      .transform((value) => value === 'true')
+      .optional(),
   })
   .strict();
 export const enrollmentPatch = z

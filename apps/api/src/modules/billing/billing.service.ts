@@ -61,7 +61,12 @@ export class BillingService {
     );
   }
   async list(actor: Actor, input: z.infer<typeof paymentQuery>) {
-    const canAdminRead = isAdminWithAnyPermission(actor, 'billing.view', 'billing.manage');
+    const canAdminRead = isAdminWithAnyPermission(
+      actor,
+      'billing.view',
+      'billing.manage',
+      'billing.refunds.approve',
+    );
     if (!canAdminRead && !actor.roles.includes('student')) throw new AppError(403, 'FORBIDDEN');
     if (input.enrollment_id) await enrollmentFor(this.db, actor, input.enrollment_id, 'billing');
     const scope =

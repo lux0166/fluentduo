@@ -79,35 +79,37 @@ export function AdminReconciliationCard({
   const { result, reload } = useLoad(
     `webhook-inbox:${filter}:${enrollment?.id ?? 'all'}`,
     async (signal) => {
-      const [events, orders, lotsResponse] = await Promise.all([
+      const [events, lotsResponse] = await Promise.all([
         collectPages<WebhookEvent>(
           '/billing/webhook-events',
           filter === 'all' ? {} : { status: filter },
           signal,
         ),
-        Promise.all(
-          ['pending', 'expired'].map((status) =>
-            collectPages<PaymentOrder>('/payment-orders', { status }, signal),
-          ),
-        ).then((pages) =>
-          [...new Map(pages.flat().map((order) => [order.id, order])).values()].sort(
-            (a, b) => b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id),
-          ),
-        ),
         enrollment
           ? request<CreditLotsResponse>(`/enrollments/${enrollment.id}/credit-lots`, { signal })
           : Promise.resolve(null),
       ]);
-      return { events, orders, lotsResponse };
+      return { events, lotsResponse };
     },
   );
+
+  const ordersLoad = useLoad(`reconcile-orders:${enrollment?.id ?? 'all'}`, async (signal) => {
+    const pages = await Promise.all(
+      ['pending', 'expired'].map((status) =>
+        collectPages<PaymentOrder>('/payment-orders', { status }, signal),
+      ),
+    );
+    return [...new Map(pages.flat().map((order) => [order.id, order])).values()].sort(
+      (a, b) => b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id),
+    );
+  });
 
   const legacyLots =
     result.state === 'ready' && result.data.lotsResponse
       ? result.data.lotsResponse.lots.filter((lot) => lot.lot_source === 'legacy_unreconciled')
       : [];
 
-  const listedOrders = result.state === 'ready' ? result.data.orders : [];
+  const listedOrders = ordersLoad.result.state === 'ready' ? ordersLoad.result.data : [];
   const linkedOrderId = reconcileTarget?.order_id;
   const matchingOrder = listedOrders.find((order) => order.id === linkedOrderId);
   const missingLinkedOrderId = linkedOrderId && !matchingOrder ? linkedOrderId : undefined;
@@ -202,7 +204,10 @@ export function AdminReconciliationCard({
             type="button"
             variant="outline"
             size="icon-sm"
-            onClick={reload}
+            onClick={() => {
+              reload();
+              ordersLoad.reload();
+            }}
             aria-label="Làm mới hộp thư đối soát"
           >
             <IconRefresh />
@@ -380,24 +385,41 @@ export function AdminReconciliationCard({
               <FieldGroup className="gap-4">
                 <Field>
                   <FieldLabel htmlFor="reconcile-order-select">Lệnh thanh toán mục tiêu</FieldLabel>
-                  <select
-                    id="reconcile-order-select"
-                    value={selectedOrderId}
-                    required
-                    onChange={(event) => setChosenOrderId(event.target.value)}
-                    className={SELECT_CLASS}
-                  >
-                    <option value="">Chọn lệnh thanh toán…</option>
-                    {reconcileOrders
-                      .filter((order) => order.status === 'pending' || order.status === 'expired')
-                      .map((order) => (
-                        <option key={order.id} value={order.id}>
-                          {order.order_code} · {formatVnd(order.amount_vnd)} ({order.credit_units}{' '}
-                          buổi)
-                          {order.amount_vnd === reconcileTarget.amount_vnd ? ' — Khớp số tiền' : ''}
-                        </option>
-                      ))}
-                  </select>
+                  {ordersLoad.result.state === 'loading' ? (
+                    <Alert>
+                      <AlertDescription>Đang tải danh sách lệnh thanh toán…</AlertDescription>
+                    </Alert>
+                  ) : ordersLoad.result.state === 'error' ? (
+                    <div className="flex flex-col gap-2">
+                      <Alert variant="destructive">
+                        <AlertDescription>{ordersLoad.result.message}</AlertDescription>
+                      </Alert>
+                      <Button type="button" variant="outline" size="sm" onClick={ordersLoad.reload}>
+                        Thử tải lại danh sách lệnh
+                      </Button>
+                    </div>
+                  ) : (
+                    <select
+                      id="reconcile-order-select"
+                      value={selectedOrderId}
+                      required
+                      onChange={(event) => setChosenOrderId(event.target.value)}
+                      className={SELECT_CLASS}
+                    >
+                      <option value="">Chọn lệnh thanh toán…</option>
+                      {reconcileOrders
+                        .filter((order) => order.status === 'pending' || order.status === 'expired')
+                        .map((order) => (
+                          <option key={order.id} value={order.id}>
+                            {order.order_code} · {formatVnd(order.amount_vnd)} ({order.credit_units}{' '}
+                            buổi)
+                            {order.amount_vnd === reconcileTarget.amount_vnd
+                              ? ' — Khớp số tiền'
+                              : ''}
+                          </option>
+                        ))}
+                    </select>
+                  )}
                 </Field>
 
                 {missingLinkedOrderId && linkedOrder.result.state === 'loading' && (

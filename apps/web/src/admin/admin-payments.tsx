@@ -751,7 +751,7 @@ export function AdminPaymentsPage() {
   const adminUser = useAdminUser();
   const canManageBilling =
     adminUser === undefined || hasAdminPermission(adminUser, 'billing.manage');
-  const [recordOpen, setRecordOpen] = useState(false);
+  const [recordEnrollmentId, setRecordEnrollmentId] = useState<string | null>(null);
   const [resolvedStudentNames, setResolvedStudentNames] = useState<Record<string, string>>({});
 
   const selected = params.get('ho-so');
@@ -851,7 +851,7 @@ export function AdminPaymentsPage() {
               <Button
                 type="button"
                 size="sm"
-                onClick={() => setRecordOpen(true)}
+                onClick={() => setRecordEnrollmentId(current.id)}
                 disabled={!headerStudentName}
               >
                 <IconPlus data-icon="inline-start" />
@@ -958,8 +958,11 @@ export function AdminPaymentsPage() {
         <AdminPaymentsHub
           key={current.id}
           enrollment={current}
-          recordOpen={recordOpen}
-          onRecordOpenChange={setRecordOpen}
+          recordOpen={
+            recordEnrollmentId === current.id &&
+            Boolean(current.can_record_payment ?? current.status !== 'closed')
+          }
+          onRecordOpenChange={(nextOpen) => setRecordEnrollmentId(nextOpen ? current.id : null)}
           onStudentNameResolved={(name) =>
             setResolvedStudentNames((prev) =>
               prev[current.student_id] === name ? prev : { ...prev, [current.student_id]: name },

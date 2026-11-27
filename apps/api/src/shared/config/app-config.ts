@@ -37,6 +37,7 @@ export function isPrivateOrLocalHostname(hostname: string): boolean {
       a === 0 ||
       a === 10 ||
       a === 127 ||
+      a >= 224 ||
       (a === 169 && b === 254) ||
       (a === 172 && b >= 16 && b <= 31) ||
       (a === 192 && b === 168) ||
@@ -45,7 +46,10 @@ export function isPrivateOrLocalHostname(hostname: string): boolean {
       return true;
     }
   }
-  if (/^(?:f[cd][0-9a-f]{2}|fe[89ab][0-9a-f]):/i.test(host) || host.startsWith('::ffff:')) {
+  if (
+    /^(?:f[cd][0-9a-f]{2}|fe[89ab][0-9a-f]|ff[0-9a-f]{2}):/i.test(host) ||
+    host.startsWith('::ffff:')
+  ) {
     const mapped = host.startsWith('::ffff:') ? host.slice(7) : '';
     if (!mapped) return true;
     const mappedV4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(mapped);

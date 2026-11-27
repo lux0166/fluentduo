@@ -2807,6 +2807,7 @@ export interface operations {
                 status?: "active" | "paused" | "closed";
                 q?: string;
                 role?: "admin" | "teacher" | "student";
+                low_credits?: "true" | "false";
             };
             header?: never;
             path?: never;

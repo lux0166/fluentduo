@@ -175,9 +175,29 @@ function formatMbHint(rawBytes: string): string {
   return (parsed / 1_048_576).toFixed(1).replace('.', ',');
 }
 
+function defaultProviderEndpoint(provider: AiProvider): string {
+  if (provider === 'gemini_rest') return 'https://generativelanguage.googleapis.com';
+  if (provider === 'openai_compatible') return 'https://api.openai.com/v1/chat/completions';
+  return '';
+}
+
+function normalizeEndpointForComparison(provider: AiProvider, rawUrl: string | null): string {
+  const candidate = (rawUrl?.trim() || defaultProviderEndpoint(provider)).trim();
+  if (!candidate) return '';
+  try {
+    return new URL(candidate).href;
+  } catch {
+    return candidate;
+  }
+}
+
 function resolveAiActionError(error: unknown): string {
-  if (errorCode(error) === 'RATE_LIMITED') {
+  const code = errorCode(error);
+  if (code === 'RATE_LIMITED') {
     return 'Bạn đã kiểm tra kết nối quá nhiều lần. Vui lòng đợi 1 phút rồi thử lại.';
+  }
+  if (code === 'API_KEY_REQUIRED_FOR_URL_CHANGE') {
+    return 'Khi đổi nhà cung cấp hoặc Endpoint API tùy chỉnh, vui lòng nhập khóa API mới hoặc chọn xóa khóa API đang lưu.';
   }
   return errorMessage(error);
 }
@@ -286,6 +306,21 @@ export function AdminAiSettingsPage() {
 
     const keyError = validateApiKey(apiKeyInput);
     if (keyError) errors.api_key = keyError;
+
+    const currentProvider = settings?.provider;
+    const endpointChangedWithDbKey =
+      settings !== null &&
+      settings.api_key_source === 'database' &&
+      currentProvider !== undefined &&
+      (current.provider !== currentProvider ||
+        normalizeEndpointForComparison(current.provider, current.api_url) !==
+          normalizeEndpointForComparison(currentProvider, settings.api_url)) &&
+      !apiKeyInput.trim() &&
+      !clearApiKey;
+    if (!errors.api_key && endpointChangedWithDbKey) {
+      errors.api_key =
+        'Khi đổi nhà cung cấp hoặc Endpoint API, nhập khóa API mới hoặc chọn xóa khóa cũ.';
+    }
 
     const apiUrlError = validateOptionalHttpsUrl(current.api_url, 'Endpoint API');
     if (apiUrlError) errors.api_url = apiUrlError;
@@ -573,663 +608,683 @@ export function AdminAiSettingsPage() {
             onSubmit={handleSave}
             className="grid min-w-0 gap-5 lg:grid-cols-12 lg:items-start"
           >
-            <div className="flex min-w-0 flex-col gap-5 lg:col-span-7">
-              <Card className="gap-0 overflow-hidden py-0">
-                <CardHeader className="flex flex-row items-center justify-between gap-3 border-b px-4 py-4">
-                  <div className="flex min-w-0 flex-col gap-1">
-                    <CardTitle className="text-base font-semibold">Kết nối &amp; Mô hình</CardTitle>
-                    <CardDescription>
-                      Chọn chế độ chạy, nhà cung cấp và khóa xác thực.
-                    </CardDescription>
-                  </div>
-                  <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
-                    <IconCpu className="size-4" />
-                  </span>
-                </CardHeader>
-
-                <CardContent className="p-4">
-                  <FieldGroup className="gap-4">
-                    <label
-                      htmlFor="ai-enabled"
-                      className="flex min-w-0 cursor-pointer items-center justify-between gap-3 rounded-lg border border-border bg-muted/30 px-3.5 py-2.5 transition-colors hover:bg-muted/50"
-                    >
-                      <div className="flex min-w-0 flex-col gap-0.5">
-                        <span className="text-sm font-medium text-foreground">Bật trợ lý AI</span>
-                        <span className="text-xs text-muted-foreground">
-                          Cho phép gợi ý giáo viên và tự luyện AI theo hạn mức.
-                        </span>
-                      </div>
-                      <Checkbox
-                        id="ai-enabled"
-                        checked={form.ai_enabled}
-                        onCheckedChange={(checked) =>
-                          setForm((prev) =>
-                            prev ? { ...prev, ai_enabled: checked === true } : prev,
-                          )
-                        }
-                      />
-                    </label>
-
-                    <div className="grid min-w-0 gap-4 sm:grid-cols-2">
-                      <Field data-invalid={Boolean(fieldErrors.execution_mode)}>
-                        <FieldLabel htmlFor="ai-execution-mode">Chế độ thực thi</FieldLabel>
-                        <AdminSelect
-                          id="ai-execution-mode"
-                          value={form.execution_mode}
-                          aria-invalid={Boolean(fieldErrors.execution_mode)}
-                          onChange={(event) => {
-                            const nextMode = event.target.value as ExecutionMode;
-                            setForm((prev) =>
-                              prev ? { ...prev, execution_mode: nextMode } : prev,
-                            );
-                            setFieldErrors((prev) => ({
-                              ...prev,
-                              execution_mode: undefined,
-                              provider: undefined,
-                            }));
-                          }}
-                        >
-                          {(Object.keys(EXECUTION_MODE_LABELS) as ExecutionMode[]).map((mode) => (
-                            <option key={mode} value={mode}>
-                              {EXECUTION_MODE_LABELS[mode]}
-                            </option>
-                          ))}
-                        </AdminSelect>
-                        {fieldErrors.execution_mode && (
-                          <FieldError>{fieldErrors.execution_mode}</FieldError>
-                        )}
-                      </Field>
-
-                      <Field data-invalid={Boolean(fieldErrors.provider)}>
-                        <FieldLabel htmlFor="ai-provider">Nhà cung cấp</FieldLabel>
-                        <AdminSelect
-                          id="ai-provider"
-                          value={form.provider}
-                          aria-invalid={Boolean(fieldErrors.provider)}
-                          onChange={(event) =>
-                            handleProviderChange(event.target.value as AiProvider)
-                          }
-                        >
-                          {(Object.keys(PROVIDER_LABELS) as AiProvider[]).map((provider) => (
-                            <option key={provider} value={provider}>
-                              {PROVIDER_LABELS[provider]}
-                            </option>
-                          ))}
-                        </AdminSelect>
-                        {fieldErrors.provider && <FieldError>{fieldErrors.provider}</FieldError>}
-                      </Field>
+            <fieldset disabled={saving || resetting} className="contents">
+              <div className="flex min-w-0 flex-col gap-5 lg:col-span-7">
+                <Card className="gap-0 overflow-hidden py-0">
+                  <CardHeader className="flex flex-row items-center justify-between gap-3 border-b px-4 py-4">
+                    <div className="flex min-w-0 flex-col gap-1">
+                      <CardTitle className="text-base font-semibold">
+                        Kết nối &amp; Mô hình
+                      </CardTitle>
+                      <CardDescription>
+                        Chọn chế độ chạy, nhà cung cấp và khóa xác thực.
+                      </CardDescription>
                     </div>
+                    <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
+                      <IconCpu className="size-4" />
+                    </span>
+                  </CardHeader>
 
-                    {showProviderOverrideNote && (
-                      <p className="text-xs text-muted-foreground">
-                        Lưu ý: Endpoint hoặc mô hình TTS tùy chỉnh hiện tại có thể thuộc nhà cung
-                        cấp trước đó. Kiểm tra lại trong Cài đặt nâng cao.
-                      </p>
-                    )}
+                  <CardContent className="p-4">
+                    <FieldGroup className="gap-4">
+                      <label
+                        htmlFor="ai-enabled"
+                        className="flex min-w-0 cursor-pointer items-center justify-between gap-3 rounded-lg border border-border bg-muted/30 px-3.5 py-2.5 transition-colors hover:bg-muted/50"
+                      >
+                        <div className="flex min-w-0 flex-col gap-0.5">
+                          <span className="text-sm font-medium text-foreground">Bật trợ lý AI</span>
+                          <span className="text-xs text-muted-foreground">
+                            Cho phép gợi ý giáo viên và tự luyện AI theo hạn mức.
+                          </span>
+                        </div>
+                        <Checkbox
+                          id="ai-enabled"
+                          checked={form.ai_enabled}
+                          onCheckedChange={(checked) =>
+                            setForm((prev) =>
+                              prev ? { ...prev, ai_enabled: checked === true } : prev,
+                            )
+                          }
+                        />
+                      </label>
 
-                    <Field data-invalid={Boolean(fieldErrors.model)}>
-                      <FieldLabel htmlFor="ai-model">Mô hình chính</FieldLabel>
-                      <TextInput
-                        id="ai-model"
-                        value={form.model}
-                        aria-invalid={Boolean(fieldErrors.model)}
-                        placeholder="Ví dụ: gemini-2.5-flash"
-                        onChange={(event) => {
-                          setForm((prev) => (prev ? { ...prev, model: event.target.value } : prev));
-                          setFieldErrors((prev) => ({ ...prev, model: undefined }));
-                        }}
-                      />
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        {presetModels.map((preset) => (
-                          <Button
-                            key={preset}
-                            type="button"
-                            size="xs"
-                            variant={form.model.trim() === preset ? 'default' : 'outline'}
-                            onClick={() => {
-                              setForm((prev) => (prev ? { ...prev, model: preset } : prev));
-                              setFieldErrors((prev) => ({ ...prev, model: undefined }));
+                      <div className="grid min-w-0 gap-4 sm:grid-cols-2">
+                        <Field data-invalid={Boolean(fieldErrors.execution_mode)}>
+                          <FieldLabel htmlFor="ai-execution-mode">Chế độ thực thi</FieldLabel>
+                          <AdminSelect
+                            id="ai-execution-mode"
+                            value={form.execution_mode}
+                            aria-invalid={Boolean(fieldErrors.execution_mode)}
+                            onChange={(event) => {
+                              const nextMode = event.target.value as ExecutionMode;
+                              setForm((prev) =>
+                                prev ? { ...prev, execution_mode: nextMode } : prev,
+                              );
+                              setFieldErrors((prev) => ({
+                                ...prev,
+                                execution_mode: undefined,
+                                provider: undefined,
+                              }));
                             }}
                           >
-                            {preset}
-                          </Button>
-                        ))}
+                            {(Object.keys(EXECUTION_MODE_LABELS) as ExecutionMode[]).map((mode) => (
+                              <option key={mode} value={mode}>
+                                {EXECUTION_MODE_LABELS[mode]}
+                              </option>
+                            ))}
+                          </AdminSelect>
+                          {fieldErrors.execution_mode && (
+                            <FieldError>{fieldErrors.execution_mode}</FieldError>
+                          )}
+                        </Field>
+
+                        <Field data-invalid={Boolean(fieldErrors.provider)}>
+                          <FieldLabel htmlFor="ai-provider">Nhà cung cấp</FieldLabel>
+                          <AdminSelect
+                            id="ai-provider"
+                            value={form.provider}
+                            aria-invalid={Boolean(fieldErrors.provider)}
+                            onChange={(event) =>
+                              handleProviderChange(event.target.value as AiProvider)
+                            }
+                          >
+                            {(Object.keys(PROVIDER_LABELS) as AiProvider[]).map((provider) => (
+                              <option key={provider} value={provider}>
+                                {PROVIDER_LABELS[provider]}
+                              </option>
+                            ))}
+                          </AdminSelect>
+                          {fieldErrors.provider && <FieldError>{fieldErrors.provider}</FieldError>}
+                        </Field>
                       </div>
-                      {fieldErrors.model && <FieldError>{fieldErrors.model}</FieldError>}
-                    </Field>
 
-                    <Separator />
+                      {showProviderOverrideNote && (
+                        <p className="text-xs text-muted-foreground">
+                          Lưu ý: Endpoint hoặc mô hình TTS tùy chỉnh hiện tại có thể thuộc nhà cung
+                          cấp trước đó. Kiểm tra lại trong Cài đặt nâng cao.
+                        </p>
+                      )}
 
-                    <Field data-invalid={Boolean(fieldErrors.api_key)}>
-                      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-                        <FieldLabel htmlFor="ai-api-key">Khóa API (API Key)</FieldLabel>
-                        {settings.api_key_unreadable ? (
-                          <Badge variant="warning">Cần nhập lại khóa</Badge>
-                        ) : clearApiKey ? (
-                          <Badge variant="warning">Sẽ xóa khóa khi lưu</Badge>
-                        ) : settings.api_key_source === 'database' ? (
-                          <Badge variant="success">
-                            Đã lưu · {settings.api_key_hint ?? '••••'}
-                          </Badge>
-                        ) : settings.api_key_source === 'env' ? (
-                          <Badge variant="info">
-                            Dùng từ .env{settings.api_key_hint ? ` · ${settings.api_key_hint}` : ''}
-                          </Badge>
-                        ) : (
-                          <Badge variant="secondary">Chưa có</Badge>
-                        )}
-                      </div>
-
-                      <div className="flex min-w-0 items-center gap-2">
+                      <Field data-invalid={Boolean(fieldErrors.model)}>
+                        <FieldLabel htmlFor="ai-model">Mô hình chính</FieldLabel>
                         <TextInput
-                          id="ai-api-key"
-                          type={showKey ? 'text' : 'password'}
-                          autoComplete="new-password"
-                          value={apiKeyInput}
-                          aria-invalid={Boolean(fieldErrors.api_key)}
-                          placeholder="Để trống để giữ nguyên khóa hiện tại"
+                          id="ai-model"
+                          value={form.model}
+                          aria-invalid={Boolean(fieldErrors.model)}
+                          placeholder="Ví dụ: gemini-2.5-flash"
                           onChange={(event) => {
-                            const nextVal = event.target.value;
-                            setApiKeyInput(nextVal);
-                            if (nextVal.trim()) setClearApiKey(false);
-                            setFieldErrors((prev) => ({ ...prev, api_key: undefined }));
+                            setForm((prev) =>
+                              prev ? { ...prev, model: event.target.value } : prev,
+                            );
+                            setFieldErrors((prev) => ({ ...prev, model: undefined }));
                           }}
                         />
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="icon"
-                          aria-label={showKey ? 'Ẩn khóa API' : 'Hiện khóa API'}
-                          onClick={() => setShowKey((prev) => !prev)}
-                        >
-                          {showKey ? <IconEyeOff /> : <IconEye />}
-                        </Button>
-                      </div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {presetModels.map((preset) => (
+                            <Button
+                              key={preset}
+                              type="button"
+                              size="xs"
+                              variant={form.model.trim() === preset ? 'default' : 'outline'}
+                              onClick={() => {
+                                setForm((prev) => (prev ? { ...prev, model: preset } : prev));
+                                setFieldErrors((prev) => ({ ...prev, model: undefined }));
+                              }}
+                            >
+                              {preset}
+                            </Button>
+                          ))}
+                        </div>
+                        {fieldErrors.model && <FieldError>{fieldErrors.model}</FieldError>}
+                      </Field>
 
-                      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-                        <FieldDescription className="text-xs">
-                          Khóa được mã hóa trên máy chủ và không hiển thị lại sau khi lưu.
-                        </FieldDescription>
+                      <Separator />
 
-                        {settings.api_key_source === 'database' && (
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="xs"
-                            onClick={() => {
-                              setClearApiKey((prev) => {
-                                const next = !prev;
-                                if (next) setApiKeyInput('');
-                                return next;
-                              });
+                      <Field data-invalid={Boolean(fieldErrors.api_key)}>
+                        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+                          <FieldLabel htmlFor="ai-api-key">Khóa API (API Key)</FieldLabel>
+                          {settings.api_key_unreadable ? (
+                            <Badge variant="warning">Cần nhập lại khóa</Badge>
+                          ) : clearApiKey ? (
+                            <Badge variant="warning">Sẽ xóa khóa khi lưu</Badge>
+                          ) : settings.api_key_source === 'database' ? (
+                            <Badge variant="success">
+                              Đã lưu · {settings.api_key_hint ?? '••••'}
+                            </Badge>
+                          ) : settings.api_key_source === 'env' ? (
+                            <Badge variant="info">
+                              Dùng từ .env
+                              {settings.api_key_hint ? ` · ${settings.api_key_hint}` : ''}
+                            </Badge>
+                          ) : (
+                            <Badge variant="secondary">Chưa có</Badge>
+                          )}
+                        </div>
+
+                        <div className="flex min-w-0 items-center gap-2">
+                          <TextInput
+                            id="ai-api-key"
+                            type={showKey ? 'text' : 'password'}
+                            autoComplete="new-password"
+                            value={apiKeyInput}
+                            aria-invalid={Boolean(fieldErrors.api_key)}
+                            placeholder="Để trống để giữ nguyên khóa hiện tại"
+                            onChange={(event) => {
+                              const nextVal = event.target.value;
+                              setApiKeyInput(nextVal);
+                              if (nextVal.trim()) setClearApiKey(false);
                               setFieldErrors((prev) => ({ ...prev, api_key: undefined }));
                             }}
+                          />
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="icon"
+                            aria-label={showKey ? 'Ẩn khóa API' : 'Hiện khóa API'}
+                            onClick={() => setShowKey((prev) => !prev)}
                           >
-                            <IconTrash data-icon="inline-start" />
-                            <span>{clearApiKey ? 'Hoàn tác xóa khóa' : 'Xóa khóa tùy chỉnh'}</span>
+                            {showKey ? <IconEyeOff /> : <IconEye />}
                           </Button>
-                        )}
-                      </div>
-                      {fieldErrors.api_key && <FieldError>{fieldErrors.api_key}</FieldError>}
-                    </Field>
-                  </FieldGroup>
-                </CardContent>
-              </Card>
+                        </div>
 
-              <Collapsible open={advancedOpen} onOpenChange={setAdvancedOpen}>
-                <Card className="gap-0 overflow-hidden py-0">
-                  <CollapsibleTrigger asChild>
-                    <button
-                      type="button"
-                      className="flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left transition-colors hover:bg-muted/40 focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
-                    >
-                      <div className="flex min-w-0 flex-col gap-0.5">
-                        <span className="text-base font-semibold text-foreground">
-                          Cài đặt nâng cao
-                        </span>
-                        <span className="text-xs text-muted-foreground">
-                          Endpoint HTTPS, thời gian chờ, hạn mức ngày và cấu hình âm thanh.
-                        </span>
-                      </div>
-                      <IconChevronDown
-                        className={cn(
-                          'size-4 shrink-0 text-muted-foreground transition-transform',
-                          advancedOpen && 'rotate-180',
-                        )}
-                      />
-                    </button>
-                  </CollapsibleTrigger>
+                        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+                          <FieldDescription className="text-xs">
+                            Khóa được mã hóa trên máy chủ và không hiển thị lại sau khi lưu.
+                          </FieldDescription>
 
-                  <CollapsibleContent>
-                    <Separator />
-                    <CardContent className="p-4">
-                      <FieldGroup className="gap-4">
-                        <div className="grid min-w-0 gap-4 sm:grid-cols-2">
-                          <Field data-invalid={Boolean(fieldErrors.api_url)}>
-                            <FieldLabel htmlFor="ai-api-url">Endpoint API tùy chỉnh</FieldLabel>
+                          {settings.api_key_source === 'database' && (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="xs"
+                              onClick={() => {
+                                setClearApiKey((prev) => {
+                                  const next = !prev;
+                                  if (next) setApiKeyInput('');
+                                  return next;
+                                });
+                                setFieldErrors((prev) => ({ ...prev, api_key: undefined }));
+                              }}
+                            >
+                              <IconTrash data-icon="inline-start" />
+                              <span>
+                                {clearApiKey ? 'Hoàn tác xóa khóa' : 'Xóa khóa tùy chỉnh'}
+                              </span>
+                            </Button>
+                          )}
+                        </div>
+                        {fieldErrors.api_key && <FieldError>{fieldErrors.api_key}</FieldError>}
+                      </Field>
+                    </FieldGroup>
+                  </CardContent>
+                </Card>
+
+                <Collapsible open={advancedOpen} onOpenChange={setAdvancedOpen}>
+                  <Card className="gap-0 overflow-hidden py-0">
+                    <CollapsibleTrigger asChild>
+                      <button
+                        type="button"
+                        className="flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left transition-colors hover:bg-muted/40 focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+                      >
+                        <div className="flex min-w-0 flex-col gap-0.5">
+                          <span className="text-base font-semibold text-foreground">
+                            Cài đặt nâng cao
+                          </span>
+                          <span className="text-xs text-muted-foreground">
+                            Endpoint HTTPS, thời gian chờ, hạn mức ngày và cấu hình âm thanh.
+                          </span>
+                        </div>
+                        <IconChevronDown
+                          className={cn(
+                            'size-4 shrink-0 text-muted-foreground transition-transform',
+                            advancedOpen && 'rotate-180',
+                          )}
+                        />
+                      </button>
+                    </CollapsibleTrigger>
+
+                    <CollapsibleContent>
+                      <Separator />
+                      <CardContent className="p-4">
+                        <FieldGroup className="gap-4">
+                          <div className="grid min-w-0 gap-4 sm:grid-cols-2">
+                            <Field data-invalid={Boolean(fieldErrors.api_url)}>
+                              <FieldLabel htmlFor="ai-api-url">Endpoint API tùy chỉnh</FieldLabel>
+                              <TextInput
+                                id="ai-api-url"
+                                type="url"
+                                value={form.api_url}
+                                aria-invalid={Boolean(fieldErrors.api_url)}
+                                placeholder="https://..."
+                                onChange={(event) => {
+                                  setForm((prev) =>
+                                    prev ? { ...prev, api_url: event.target.value } : prev,
+                                  );
+                                  setFieldErrors((prev) => ({ ...prev, api_url: undefined }));
+                                }}
+                              />
+                              <FieldDescription className="text-xs">
+                                Chỉ chấp nhận URL HTTPS công khai; để trống dùng mặc định.
+                              </FieldDescription>
+                              {fieldErrors.api_url && (
+                                <FieldError>{fieldErrors.api_url}</FieldError>
+                              )}
+                            </Field>
+
+                            <Field data-invalid={Boolean(fieldErrors.timeout_ms)}>
+                              <FieldLabel htmlFor="ai-timeout-ms">Thời gian chờ (ms)</FieldLabel>
+                              <TextInput
+                                id="ai-timeout-ms"
+                                type="number"
+                                min={1000}
+                                max={60000}
+                                step={500}
+                                value={form.timeout_ms}
+                                aria-invalid={Boolean(fieldErrors.timeout_ms)}
+                                onChange={(event) => {
+                                  setForm((prev) =>
+                                    prev ? { ...prev, timeout_ms: event.target.value } : prev,
+                                  );
+                                  setFieldErrors((prev) => ({ ...prev, timeout_ms: undefined }));
+                                }}
+                              />
+                              <FieldDescription className="text-xs">
+                                Từ 1.000 đến 60.000 ms.
+                              </FieldDescription>
+                              {fieldErrors.timeout_ms && (
+                                <FieldError>{fieldErrors.timeout_ms}</FieldError>
+                              )}
+                            </Field>
+                          </div>
+
+                          <Separator />
+
+                          <div className="grid min-w-0 gap-4 sm:grid-cols-2">
+                            <Field data-invalid={Boolean(fieldErrors.daily_user_limit)}>
+                              <FieldLabel htmlFor="ai-daily-user-limit">
+                                Hạn mức giáo viên / ngày
+                              </FieldLabel>
+                              <TextInput
+                                id="ai-daily-user-limit"
+                                type="number"
+                                min={1}
+                                max={1000}
+                                value={form.daily_user_limit}
+                                aria-invalid={Boolean(fieldErrors.daily_user_limit)}
+                                onChange={(event) => {
+                                  setForm((prev) =>
+                                    prev ? { ...prev, daily_user_limit: event.target.value } : prev,
+                                  );
+                                  setFieldErrors((prev) => ({
+                                    ...prev,
+                                    daily_user_limit: undefined,
+                                  }));
+                                }}
+                              />
+                              {fieldErrors.daily_user_limit && (
+                                <FieldError>{fieldErrors.daily_user_limit}</FieldError>
+                              )}
+                            </Field>
+
+                            <Field data-invalid={Boolean(fieldErrors.learner_daily_limit)}>
+                              <FieldLabel htmlFor="ai-learner-daily-limit">
+                                Hạn mức học viên / ngày
+                              </FieldLabel>
+                              <TextInput
+                                id="ai-learner-daily-limit"
+                                type="number"
+                                min={1}
+                                max={500}
+                                value={form.learner_daily_limit}
+                                aria-invalid={Boolean(fieldErrors.learner_daily_limit)}
+                                onChange={(event) => {
+                                  setForm((prev) =>
+                                    prev
+                                      ? { ...prev, learner_daily_limit: event.target.value }
+                                      : prev,
+                                  );
+                                  setFieldErrors((prev) => ({
+                                    ...prev,
+                                    learner_daily_limit: undefined,
+                                  }));
+                                }}
+                              />
+                              {fieldErrors.learner_daily_limit && (
+                                <FieldError>{fieldErrors.learner_daily_limit}</FieldError>
+                              )}
+                            </Field>
+
+                            <Field data-invalid={Boolean(fieldErrors.max_input_chars)}>
+                              <FieldLabel htmlFor="ai-max-input-chars">
+                                Số ký tự đầu vào tối đa
+                              </FieldLabel>
+                              <TextInput
+                                id="ai-max-input-chars"
+                                type="number"
+                                min={500}
+                                max={50000}
+                                value={form.max_input_chars}
+                                aria-invalid={Boolean(fieldErrors.max_input_chars)}
+                                onChange={(event) => {
+                                  setForm((prev) =>
+                                    prev ? { ...prev, max_input_chars: event.target.value } : prev,
+                                  );
+                                  setFieldErrors((prev) => ({
+                                    ...prev,
+                                    max_input_chars: undefined,
+                                  }));
+                                }}
+                              />
+                              {fieldErrors.max_input_chars && (
+                                <FieldError>{fieldErrors.max_input_chars}</FieldError>
+                              )}
+                            </Field>
+
+                            <Field>
+                              <FieldLabel htmlFor="ai-consent-default">
+                                Đồng thuận AI mặc định
+                              </FieldLabel>
+                              <AdminSelect
+                                id="ai-consent-default"
+                                value={form.consent_default}
+                                onChange={(event) =>
+                                  setForm((prev) =>
+                                    prev
+                                      ? {
+                                          ...prev,
+                                          consent_default: event.target.value as ConsentDefault,
+                                        }
+                                      : prev,
+                                  )
+                                }
+                              >
+                                {(Object.keys(CONSENT_DEFAULT_LABELS) as ConsentDefault[]).map(
+                                  (value) => (
+                                    <option key={value} value={value}>
+                                      {CONSENT_DEFAULT_LABELS[value]}
+                                    </option>
+                                  ),
+                                )}
+                              </AdminSelect>
+                            </Field>
+                          </div>
+
+                          <Separator />
+
+                          <div className="grid min-w-0 gap-4 sm:grid-cols-2">
+                            <Field>
+                              <FieldLabel htmlFor="ai-audio-mode">Chế độ âm thanh</FieldLabel>
+                              <AdminSelect
+                                id="ai-audio-mode"
+                                value={form.audio_mode}
+                                onChange={(event) =>
+                                  setForm((prev) =>
+                                    prev
+                                      ? { ...prev, audio_mode: event.target.value as AudioMode }
+                                      : prev,
+                                  )
+                                }
+                              >
+                                {(Object.keys(AUDIO_MODE_LABELS) as AudioMode[]).map((mode) => (
+                                  <option key={mode} value={mode}>
+                                    {AUDIO_MODE_LABELS[mode]}
+                                  </option>
+                                ))}
+                              </AdminSelect>
+                            </Field>
+
+                            <Field data-invalid={Boolean(fieldErrors.max_audio_bytes)}>
+                              <FieldLabel htmlFor="ai-max-audio-bytes">
+                                Dung lượng âm thanh tối đa (bytes)
+                              </FieldLabel>
+                              <TextInput
+                                id="ai-max-audio-bytes"
+                                type="number"
+                                min={102400}
+                                max={20971520}
+                                step={1024}
+                                value={form.max_audio_bytes}
+                                aria-invalid={Boolean(fieldErrors.max_audio_bytes)}
+                                onChange={(event) => {
+                                  setForm((prev) =>
+                                    prev ? { ...prev, max_audio_bytes: event.target.value } : prev,
+                                  );
+                                  setFieldErrors((prev) => ({
+                                    ...prev,
+                                    max_audio_bytes: undefined,
+                                  }));
+                                }}
+                              />
+                              <FieldDescription className="text-xs tabular-nums">
+                                102.400 – 20.971.520 bytes (≈ {formatMbHint(form.max_audio_bytes)}{' '}
+                                MB)
+                              </FieldDescription>
+                              {fieldErrors.max_audio_bytes && (
+                                <FieldError>{fieldErrors.max_audio_bytes}</FieldError>
+                              )}
+                            </Field>
+
+                            <Field data-invalid={Boolean(fieldErrors.tts_model)}>
+                              <FieldLabel htmlFor="ai-tts-model">Mô hình TTS</FieldLabel>
+                              <TextInput
+                                id="ai-tts-model"
+                                value={form.tts_model}
+                                aria-invalid={Boolean(fieldErrors.tts_model)}
+                                placeholder="Tùy chọn (ví dụ: gpt-4o-mini-tts)"
+                                onChange={(event) => {
+                                  setForm((prev) =>
+                                    prev ? { ...prev, tts_model: event.target.value } : prev,
+                                  );
+                                  setFieldErrors((prev) => ({ ...prev, tts_model: undefined }));
+                                }}
+                              />
+                              {fieldErrors.tts_model && (
+                                <FieldError>{fieldErrors.tts_model}</FieldError>
+                              )}
+                            </Field>
+
+                            <Field data-invalid={Boolean(fieldErrors.tts_voice)}>
+                              <FieldLabel htmlFor="ai-tts-voice">Giọng đọc TTS</FieldLabel>
+                              <TextInput
+                                id="ai-tts-voice"
+                                value={form.tts_voice}
+                                aria-invalid={Boolean(fieldErrors.tts_voice)}
+                                placeholder="Tùy chọn (ví dụ: alloy)"
+                                onChange={(event) => {
+                                  setForm((prev) =>
+                                    prev ? { ...prev, tts_voice: event.target.value } : prev,
+                                  );
+                                  setFieldErrors((prev) => ({ ...prev, tts_voice: undefined }));
+                                }}
+                              />
+                              {fieldErrors.tts_voice && (
+                                <FieldError>{fieldErrors.tts_voice}</FieldError>
+                              )}
+                            </Field>
+                          </div>
+
+                          <Field data-invalid={Boolean(fieldErrors.tts_api_url)}>
+                            <FieldLabel htmlFor="ai-tts-api-url">Endpoint TTS tùy chỉnh</FieldLabel>
                             <TextInput
-                              id="ai-api-url"
+                              id="ai-tts-api-url"
                               type="url"
-                              value={form.api_url}
-                              aria-invalid={Boolean(fieldErrors.api_url)}
+                              value={form.tts_api_url}
+                              aria-invalid={Boolean(fieldErrors.tts_api_url)}
                               placeholder="https://..."
                               onChange={(event) => {
                                 setForm((prev) =>
-                                  prev ? { ...prev, api_url: event.target.value } : prev,
+                                  prev ? { ...prev, tts_api_url: event.target.value } : prev,
                                 );
-                                setFieldErrors((prev) => ({ ...prev, api_url: undefined }));
+                                setFieldErrors((prev) => ({ ...prev, tts_api_url: undefined }));
                               }}
                             />
-                            <FieldDescription className="text-xs">
-                              Chỉ chấp nhận URL HTTPS công khai; để trống dùng mặc định.
-                            </FieldDescription>
-                            {fieldErrors.api_url && <FieldError>{fieldErrors.api_url}</FieldError>}
-                          </Field>
-
-                          <Field data-invalid={Boolean(fieldErrors.timeout_ms)}>
-                            <FieldLabel htmlFor="ai-timeout-ms">Thời gian chờ (ms)</FieldLabel>
-                            <TextInput
-                              id="ai-timeout-ms"
-                              type="number"
-                              min={1000}
-                              max={60000}
-                              step={500}
-                              value={form.timeout_ms}
-                              aria-invalid={Boolean(fieldErrors.timeout_ms)}
-                              onChange={(event) => {
-                                setForm((prev) =>
-                                  prev ? { ...prev, timeout_ms: event.target.value } : prev,
-                                );
-                                setFieldErrors((prev) => ({ ...prev, timeout_ms: undefined }));
-                              }}
-                            />
-                            <FieldDescription className="text-xs">
-                              Từ 1.000 đến 60.000 ms.
-                            </FieldDescription>
-                            {fieldErrors.timeout_ms && (
-                              <FieldError>{fieldErrors.timeout_ms}</FieldError>
+                            {fieldErrors.tts_api_url && (
+                              <FieldError>{fieldErrors.tts_api_url}</FieldError>
                             )}
                           </Field>
-                        </div>
+                        </FieldGroup>
+                      </CardContent>
+                    </CollapsibleContent>
+                  </Card>
+                </Collapsible>
+              </div>
 
-                        <Separator />
-
-                        <div className="grid min-w-0 gap-4 sm:grid-cols-2">
-                          <Field data-invalid={Boolean(fieldErrors.daily_user_limit)}>
-                            <FieldLabel htmlFor="ai-daily-user-limit">
-                              Hạn mức giáo viên / ngày
-                            </FieldLabel>
-                            <TextInput
-                              id="ai-daily-user-limit"
-                              type="number"
-                              min={1}
-                              max={1000}
-                              value={form.daily_user_limit}
-                              aria-invalid={Boolean(fieldErrors.daily_user_limit)}
-                              onChange={(event) => {
-                                setForm((prev) =>
-                                  prev ? { ...prev, daily_user_limit: event.target.value } : prev,
-                                );
-                                setFieldErrors((prev) => ({
-                                  ...prev,
-                                  daily_user_limit: undefined,
-                                }));
-                              }}
-                            />
-                            {fieldErrors.daily_user_limit && (
-                              <FieldError>{fieldErrors.daily_user_limit}</FieldError>
-                            )}
-                          </Field>
-
-                          <Field data-invalid={Boolean(fieldErrors.learner_daily_limit)}>
-                            <FieldLabel htmlFor="ai-learner-daily-limit">
-                              Hạn mức học viên / ngày
-                            </FieldLabel>
-                            <TextInput
-                              id="ai-learner-daily-limit"
-                              type="number"
-                              min={1}
-                              max={500}
-                              value={form.learner_daily_limit}
-                              aria-invalid={Boolean(fieldErrors.learner_daily_limit)}
-                              onChange={(event) => {
-                                setForm((prev) =>
-                                  prev
-                                    ? { ...prev, learner_daily_limit: event.target.value }
-                                    : prev,
-                                );
-                                setFieldErrors((prev) => ({
-                                  ...prev,
-                                  learner_daily_limit: undefined,
-                                }));
-                              }}
-                            />
-                            {fieldErrors.learner_daily_limit && (
-                              <FieldError>{fieldErrors.learner_daily_limit}</FieldError>
-                            )}
-                          </Field>
-
-                          <Field data-invalid={Boolean(fieldErrors.max_input_chars)}>
-                            <FieldLabel htmlFor="ai-max-input-chars">
-                              Số ký tự đầu vào tối đa
-                            </FieldLabel>
-                            <TextInput
-                              id="ai-max-input-chars"
-                              type="number"
-                              min={500}
-                              max={50000}
-                              value={form.max_input_chars}
-                              aria-invalid={Boolean(fieldErrors.max_input_chars)}
-                              onChange={(event) => {
-                                setForm((prev) =>
-                                  prev ? { ...prev, max_input_chars: event.target.value } : prev,
-                                );
-                                setFieldErrors((prev) => ({ ...prev, max_input_chars: undefined }));
-                              }}
-                            />
-                            {fieldErrors.max_input_chars && (
-                              <FieldError>{fieldErrors.max_input_chars}</FieldError>
-                            )}
-                          </Field>
-
-                          <Field>
-                            <FieldLabel htmlFor="ai-consent-default">
-                              Đồng thuận AI mặc định
-                            </FieldLabel>
-                            <AdminSelect
-                              id="ai-consent-default"
-                              value={form.consent_default}
-                              onChange={(event) =>
-                                setForm((prev) =>
-                                  prev
-                                    ? {
-                                        ...prev,
-                                        consent_default: event.target.value as ConsentDefault,
-                                      }
-                                    : prev,
-                                )
-                              }
-                            >
-                              {(Object.keys(CONSENT_DEFAULT_LABELS) as ConsentDefault[]).map(
-                                (value) => (
-                                  <option key={value} value={value}>
-                                    {CONSENT_DEFAULT_LABELS[value]}
-                                  </option>
-                                ),
-                              )}
-                            </AdminSelect>
-                          </Field>
-                        </div>
-
-                        <Separator />
-
-                        <div className="grid min-w-0 gap-4 sm:grid-cols-2">
-                          <Field>
-                            <FieldLabel htmlFor="ai-audio-mode">Chế độ âm thanh</FieldLabel>
-                            <AdminSelect
-                              id="ai-audio-mode"
-                              value={form.audio_mode}
-                              onChange={(event) =>
-                                setForm((prev) =>
-                                  prev
-                                    ? { ...prev, audio_mode: event.target.value as AudioMode }
-                                    : prev,
-                                )
-                              }
-                            >
-                              {(Object.keys(AUDIO_MODE_LABELS) as AudioMode[]).map((mode) => (
-                                <option key={mode} value={mode}>
-                                  {AUDIO_MODE_LABELS[mode]}
-                                </option>
-                              ))}
-                            </AdminSelect>
-                          </Field>
-
-                          <Field data-invalid={Boolean(fieldErrors.max_audio_bytes)}>
-                            <FieldLabel htmlFor="ai-max-audio-bytes">
-                              Dung lượng âm thanh tối đa (bytes)
-                            </FieldLabel>
-                            <TextInput
-                              id="ai-max-audio-bytes"
-                              type="number"
-                              min={102400}
-                              max={20971520}
-                              step={1024}
-                              value={form.max_audio_bytes}
-                              aria-invalid={Boolean(fieldErrors.max_audio_bytes)}
-                              onChange={(event) => {
-                                setForm((prev) =>
-                                  prev ? { ...prev, max_audio_bytes: event.target.value } : prev,
-                                );
-                                setFieldErrors((prev) => ({
-                                  ...prev,
-                                  max_audio_bytes: undefined,
-                                }));
-                              }}
-                            />
-                            <FieldDescription className="text-xs tabular-nums">
-                              102.400 – 20.971.520 bytes (≈ {formatMbHint(form.max_audio_bytes)} MB)
-                            </FieldDescription>
-                            {fieldErrors.max_audio_bytes && (
-                              <FieldError>{fieldErrors.max_audio_bytes}</FieldError>
-                            )}
-                          </Field>
-
-                          <Field data-invalid={Boolean(fieldErrors.tts_model)}>
-                            <FieldLabel htmlFor="ai-tts-model">Mô hình TTS</FieldLabel>
-                            <TextInput
-                              id="ai-tts-model"
-                              value={form.tts_model}
-                              aria-invalid={Boolean(fieldErrors.tts_model)}
-                              placeholder="Tùy chọn (ví dụ: gpt-4o-mini-tts)"
-                              onChange={(event) => {
-                                setForm((prev) =>
-                                  prev ? { ...prev, tts_model: event.target.value } : prev,
-                                );
-                                setFieldErrors((prev) => ({ ...prev, tts_model: undefined }));
-                              }}
-                            />
-                            {fieldErrors.tts_model && (
-                              <FieldError>{fieldErrors.tts_model}</FieldError>
-                            )}
-                          </Field>
-
-                          <Field data-invalid={Boolean(fieldErrors.tts_voice)}>
-                            <FieldLabel htmlFor="ai-tts-voice">Giọng đọc TTS</FieldLabel>
-                            <TextInput
-                              id="ai-tts-voice"
-                              value={form.tts_voice}
-                              aria-invalid={Boolean(fieldErrors.tts_voice)}
-                              placeholder="Tùy chọn (ví dụ: alloy)"
-                              onChange={(event) => {
-                                setForm((prev) =>
-                                  prev ? { ...prev, tts_voice: event.target.value } : prev,
-                                );
-                                setFieldErrors((prev) => ({ ...prev, tts_voice: undefined }));
-                              }}
-                            />
-                            {fieldErrors.tts_voice && (
-                              <FieldError>{fieldErrors.tts_voice}</FieldError>
-                            )}
-                          </Field>
-                        </div>
-
-                        <Field data-invalid={Boolean(fieldErrors.tts_api_url)}>
-                          <FieldLabel htmlFor="ai-tts-api-url">Endpoint TTS tùy chỉnh</FieldLabel>
-                          <TextInput
-                            id="ai-tts-api-url"
-                            type="url"
-                            value={form.tts_api_url}
-                            aria-invalid={Boolean(fieldErrors.tts_api_url)}
-                            placeholder="https://..."
-                            onChange={(event) => {
-                              setForm((prev) =>
-                                prev ? { ...prev, tts_api_url: event.target.value } : prev,
-                              );
-                              setFieldErrors((prev) => ({ ...prev, tts_api_url: undefined }));
-                            }}
-                          />
-                          {fieldErrors.tts_api_url && (
-                            <FieldError>{fieldErrors.tts_api_url}</FieldError>
-                          )}
-                        </Field>
-                      </FieldGroup>
-                    </CardContent>
-                  </CollapsibleContent>
-                </Card>
-              </Collapsible>
-            </div>
-
-            <div className="flex min-w-0 flex-col gap-5 lg:col-span-5">
-              <Card className="gap-0 overflow-hidden py-0">
-                <CardHeader className="flex flex-row items-center justify-between gap-3 border-b px-4 py-4">
-                  <div className="flex min-w-0 flex-col gap-1">
-                    <CardTitle className="text-base font-semibold">Trạng thái hiện hành</CardTitle>
-                    <CardDescription>Thông số đang áp dụng trên hệ thống.</CardDescription>
-                  </div>
-                  <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
-                    <IconShieldCheck className="size-4" />
-                  </span>
-                </CardHeader>
-
-                <CardContent className="px-4 py-1">
-                  <dl className="divide-y divide-border text-sm">
-                    <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 py-2.5">
-                      <dt className="text-xs font-medium text-muted-foreground">Nguồn cấu hình</dt>
-                      <dd className="min-w-0">
-                        <Badge variant={settings.has_overrides ? 'info' : 'secondary'}>
-                          {settings.has_overrides ? 'Tùy chỉnh trong DB' : 'Mặc định .env'}
-                        </Badge>
-                      </dd>
+              <div className="flex min-w-0 flex-col gap-5 lg:col-span-5">
+                <Card className="gap-0 overflow-hidden py-0">
+                  <CardHeader className="flex flex-row items-center justify-between gap-3 border-b px-4 py-4">
+                    <div className="flex min-w-0 flex-col gap-1">
+                      <CardTitle className="text-base font-semibold">
+                        Trạng thái hiện hành
+                      </CardTitle>
+                      <CardDescription>Thông số đang áp dụng trên hệ thống.</CardDescription>
                     </div>
-                    <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 py-2.5">
-                      <dt className="text-xs font-medium text-muted-foreground">Chế độ</dt>
-                      <dd className="min-w-0 text-right font-medium text-foreground">
-                        {EXECUTION_MODE_LABELS[settings.execution_mode]}
-                      </dd>
-                    </div>
-                    <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 py-2.5">
-                      <dt className="text-xs font-medium text-muted-foreground">Nhà cung cấp</dt>
-                      <dd className="min-w-0 text-right font-medium break-words text-foreground">
-                        {PROVIDER_LABELS[settings.provider]}
-                      </dd>
-                    </div>
-                    <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 py-2.5">
-                      <dt className="text-xs font-medium text-muted-foreground">Mô hình</dt>
-                      <dd className="min-w-0 text-right font-mono text-xs break-all text-foreground">
-                        {settings.model}
-                      </dd>
-                    </div>
-                    <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 py-2.5">
-                      <dt className="text-xs font-medium text-muted-foreground">Khóa API</dt>
-                      <dd className="min-w-0 text-right">
-                        {settings.api_key_unreadable ? (
-                          <Badge variant="warning">Cần nhập lại khóa</Badge>
-                        ) : settings.api_key_source === 'database' ? (
-                          <Badge variant="success">
-                            Đã lưu · {settings.api_key_hint ?? '••••'}
-                          </Badge>
-                        ) : settings.api_key_source === 'env' ? (
-                          <Badge variant="info">
-                            Từ .env{settings.api_key_hint ? ` · ${settings.api_key_hint}` : ''}
-                          </Badge>
-                        ) : (
-                          <Badge variant="secondary">Chưa có</Badge>
-                        )}
-                      </dd>
-                    </div>
-                    <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 py-2.5">
-                      <dt className="text-xs font-medium text-muted-foreground">
-                        Cập nhật lần cuối
-                      </dt>
-                      <dd className="min-w-0 text-right text-xs text-muted-foreground tabular-nums">
-                        {formatUpdatedTimestamp(settings.updated_at)}
-                        {settings.updated_by_name ? ` · ${settings.updated_by_name}` : ''}
-                      </dd>
-                    </div>
-                  </dl>
-                </CardContent>
-              </Card>
-
-              <Card className="gap-0 overflow-hidden py-0">
-                <CardHeader className="flex flex-row items-center justify-between gap-3 border-b px-4 py-4">
-                  <div className="flex min-w-0 flex-col gap-1">
-                    <CardTitle className="text-base font-semibold">
-                      Kiểm tra kết nối &amp; Khôi phục
-                    </CardTitle>
-                    <CardDescription>
-                      Thử phản hồi từ mô hình hoặc đưa về mặc định .env.
-                    </CardDescription>
-                  </div>
-                  <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
-                    <IconPlugConnected className="size-4" />
-                  </span>
-                </CardHeader>
-
-                <CardContent className="flex min-w-0 flex-col gap-4 p-4">
-                  {probeError && (
-                    <Alert variant="destructive">
-                      <IconAlertTriangle />
-                      <AlertTitle>Kiểm tra kết nối thất bại</AlertTitle>
-                      <AlertDescription>{probeError}</AlertDescription>
-                    </Alert>
-                  )}
-
-                  {probeResult ? (
-                    <div
-                      aria-live="polite"
-                      className="flex min-w-0 flex-col gap-2 rounded-lg border border-border bg-muted/30 p-3"
-                    >
-                      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-                        <Badge variant={probeResult.ok ? 'success' : 'danger'}>
-                          {probeResult.ok ? 'OK' : 'Lỗi'}
-                        </Badge>
-                        <span className="font-mono text-xs text-muted-foreground tabular-nums">
-                          {probeResult.latency_ms} ms
-                        </span>
-                      </div>
-                      <p className="text-sm text-foreground">{probeResult.message}</p>
-                      <div className="flex min-w-0 flex-wrap items-center gap-2 font-mono text-xs text-muted-foreground">
-                        <span className="break-all">{probeResult.provider}</span>
-                        <span>·</span>
-                        <span className="break-all">{probeResult.model}</span>
-                        {probeResult.error_code && (
-                          <>
-                            <span>·</span>
-                            <span className="text-destructive">{probeResult.error_code}</span>
-                          </>
-                        )}
-                      </div>
-                    </div>
-                  ) : (
-                    <p className="text-xs text-muted-foreground">
-                      Nhấn &ldquo;Kiểm tra kết nối&rdquo; để thử gọi trực tiếp tới mô hình đã chọn.
-                    </p>
-                  )}
-
-                  <Separator />
-
-                  <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-                    <span className="text-xs text-muted-foreground">
-                      Xóa tùy chỉnh DB để dùng lại giá trị .env ban đầu.
+                    <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
+                      <IconShieldCheck className="size-4" />
                     </span>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      disabled={saving || resetting}
-                      onClick={() => {
-                        setResetError('');
-                        setResetDialogOpen(true);
-                      }}
-                    >
-                      <IconRotate data-icon="inline-start" />
-                      <span>Khôi phục mặc định (.env)</span>
-                    </Button>
-                  </div>
-                </CardContent>
-              </Card>
-            </div>
+                  </CardHeader>
+
+                  <CardContent className="px-4 py-1">
+                    <dl className="divide-y divide-border text-sm">
+                      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 py-2.5">
+                        <dt className="text-xs font-medium text-muted-foreground">
+                          Nguồn cấu hình
+                        </dt>
+                        <dd className="min-w-0">
+                          <Badge variant={settings.has_overrides ? 'info' : 'secondary'}>
+                            {settings.has_overrides ? 'Tùy chỉnh trong DB' : 'Mặc định .env'}
+                          </Badge>
+                        </dd>
+                      </div>
+                      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 py-2.5">
+                        <dt className="text-xs font-medium text-muted-foreground">Chế độ</dt>
+                        <dd className="min-w-0 text-right font-medium text-foreground">
+                          {EXECUTION_MODE_LABELS[settings.execution_mode]}
+                        </dd>
+                      </div>
+                      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 py-2.5">
+                        <dt className="text-xs font-medium text-muted-foreground">Nhà cung cấp</dt>
+                        <dd className="min-w-0 text-right font-medium break-words text-foreground">
+                          {PROVIDER_LABELS[settings.provider]}
+                        </dd>
+                      </div>
+                      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 py-2.5">
+                        <dt className="text-xs font-medium text-muted-foreground">Mô hình</dt>
+                        <dd className="min-w-0 text-right font-mono text-xs break-all text-foreground">
+                          {settings.model}
+                        </dd>
+                      </div>
+                      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 py-2.5">
+                        <dt className="text-xs font-medium text-muted-foreground">Khóa API</dt>
+                        <dd className="min-w-0 text-right">
+                          {settings.api_key_unreadable ? (
+                            <Badge variant="warning">Cần nhập lại khóa</Badge>
+                          ) : settings.api_key_source === 'database' ? (
+                            <Badge variant="success">
+                              Đã lưu · {settings.api_key_hint ?? '••••'}
+                            </Badge>
+                          ) : settings.api_key_source === 'env' ? (
+                            <Badge variant="info">
+                              Từ .env{settings.api_key_hint ? ` · ${settings.api_key_hint}` : ''}
+                            </Badge>
+                          ) : (
+                            <Badge variant="secondary">Chưa có</Badge>
+                          )}
+                        </dd>
+                      </div>
+                      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 py-2.5">
+                        <dt className="text-xs font-medium text-muted-foreground">
+                          Cập nhật lần cuối
+                        </dt>
+                        <dd className="min-w-0 text-right text-xs text-muted-foreground tabular-nums">
+                          {formatUpdatedTimestamp(settings.updated_at)}
+                          {settings.updated_by_name ? ` · ${settings.updated_by_name}` : ''}
+                        </dd>
+                      </div>
+                    </dl>
+                  </CardContent>
+                </Card>
+
+                <Card className="gap-0 overflow-hidden py-0">
+                  <CardHeader className="flex flex-row items-center justify-between gap-3 border-b px-4 py-4">
+                    <div className="flex min-w-0 flex-col gap-1">
+                      <CardTitle className="text-base font-semibold">
+                        Kiểm tra kết nối &amp; Khôi phục
+                      </CardTitle>
+                      <CardDescription>
+                        Thử phản hồi từ mô hình hoặc đưa về mặc định .env.
+                      </CardDescription>
+                    </div>
+                    <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
+                      <IconPlugConnected className="size-4" />
+                    </span>
+                  </CardHeader>
+
+                  <CardContent className="flex min-w-0 flex-col gap-4 p-4">
+                    {probeError && (
+                      <Alert variant="destructive">
+                        <IconAlertTriangle />
+                        <AlertTitle>Kiểm tra kết nối thất bại</AlertTitle>
+                        <AlertDescription>{probeError}</AlertDescription>
+                      </Alert>
+                    )}
+
+                    {probeResult ? (
+                      <div
+                        aria-live="polite"
+                        className="flex min-w-0 flex-col gap-2 rounded-lg border border-border bg-muted/30 p-3"
+                      >
+                        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+                          <Badge variant={probeResult.ok ? 'success' : 'danger'}>
+                            {probeResult.ok ? 'OK' : 'Lỗi'}
+                          </Badge>
+                          <span className="font-mono text-xs text-muted-foreground tabular-nums">
+                            {probeResult.latency_ms} ms
+                          </span>
+                        </div>
+                        <p className="text-sm text-foreground">{probeResult.message}</p>
+                        <div className="flex min-w-0 flex-wrap items-center gap-2 font-mono text-xs text-muted-foreground">
+                          <span className="break-all">{probeResult.provider}</span>
+                          <span>·</span>
+                          <span className="break-all">{probeResult.model}</span>
+                          {probeResult.error_code && (
+                            <>
+                              <span>·</span>
+                              <span className="text-destructive">{probeResult.error_code}</span>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    ) : (
+                      <p className="text-xs text-muted-foreground">
+                        Nhấn &ldquo;Kiểm tra kết nối&rdquo; để thử gọi trực tiếp tới mô hình đã
+                        chọn.
+                      </p>
+                    )}
+
+                    <Separator />
+
+                    <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs text-muted-foreground">
+                        Xóa tùy chỉnh DB để dùng lại giá trị .env ban đầu.
+                      </span>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={saving || resetting}
+                        onClick={() => {
+                          setResetError('');
+                          setResetDialogOpen(true);
+                        }}
+                      >
+                        <IconRotate data-icon="inline-start" />
+                        <span>Khôi phục mặc định (.env)</span>
+                      </Button>
+                    </div>
+                  </CardContent>
+                </Card>
+              </div>
+            </fieldset>
           </form>
 
           <Dialog open={resetDialogOpen} onOpenChange={setResetDialogOpen}>

@@ -3,5 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "types": "src/generated/api.d.ts",
-  "exports": { ".": { "types": "./src/generated/api.d.ts" } }
+  "exports": {
+    ".": {
+      "types": "./src/generated/api.d.ts"
+    }
+  }
 }
