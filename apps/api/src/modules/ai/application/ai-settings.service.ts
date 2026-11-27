@@ -31,7 +31,7 @@ import {
   AI_DNS_LOOKUP,
   AI_FETCH_IMPL,
   OutboundDestinationError,
-  resolveAndAssertSafeOutboundUrl,
+  safeOutboundFetch,
 } from '../infrastructure/ai-fetch';
 import type { DnsLookupLike, FetchLike } from '../infrastructure/ai-fetch';
 import { AiSettingsRepository } from '../infrastructure/ai-settings.repository';
@@ -128,6 +128,19 @@ function normalizeTtsEndpointForComparison(
     return normalizeEndpointForComparison('gemini_rest', apiUrl);
   }
   return '';
+}
+
+function destinationsDiffer(
+  left: { provider: AiProviderName; api_url: string | null; tts_api_url: string | null },
+  right: { provider: AiProviderName; api_url: string | null; tts_api_url: string | null },
+): boolean {
+  return (
+    left.provider !== right.provider ||
+    normalizeEndpointForComparison(left.provider, left.api_url) !==
+      normalizeEndpointForComparison(right.provider, right.api_url) ||
+    normalizeTtsEndpointForComparison(left.provider, left.api_url, left.tts_api_url) !==
+      normalizeTtsEndpointForComparison(right.provider, right.api_url, right.tts_api_url)
+  );
 }
 
 function isAbortOrTimeoutError(error: unknown): boolean {
@@ -383,22 +396,12 @@ export class AiSettingsService implements OnModuleInit, OnModuleDestroy {
         checkVersion(currentVersion, input.version);
 
         const previousEffective = this.resolveFromRow(existing);
-        const nextEffectiveApiUrl = input.api_url ?? this.config.env.AI_API_URL ?? null;
-        const nextEffectiveTtsApiUrl = input.tts_api_url ?? this.config.env.AI_TTS_API_URL ?? null;
-        const endpointChanged =
-          input.provider !== previousEffective.provider ||
-          normalizeEndpointForComparison(input.provider, nextEffectiveApiUrl) !==
-            normalizeEndpointForComparison(previousEffective.provider, previousEffective.api_url) ||
-          normalizeTtsEndpointForComparison(
-            input.provider,
-            nextEffectiveApiUrl,
-            nextEffectiveTtsApiUrl,
-          ) !==
-            normalizeTtsEndpointForComparison(
-              previousEffective.provider,
-              previousEffective.api_url,
-              previousEffective.tts_api_url,
-            );
+        const envDefaults = appConfigToResolved(this.config);
+        const nextDest = {
+          provider: input.provider,
+          api_url: input.api_url ?? envDefaults.api_url,
+          tts_api_url: input.tts_api_url ?? envDefaults.tts_api_url,
+        };
         const reusesDbKey =
           Boolean(existing?.api_key_ciphertext) &&
           input.api_key === undefined &&
@@ -409,8 +412,8 @@ export class AiSettingsService implements OnModuleInit, OnModuleDestroy {
           (!existing?.api_key_ciphertext || input.clear_api_key === true);
         if (
           input.provider !== 'deterministic_fixture' &&
-          endpointChanged &&
-          (reusesDbKey || reusesEnvKey)
+          ((reusesDbKey && destinationsDiffer(previousEffective, nextDest)) ||
+            (reusesEnvKey && destinationsDiffer(envDefaults, nextDest)))
         ) {
           throw new AppError(
             400,
@@ -677,51 +680,50 @@ export class AiSettingsService implements OnModuleInit, OnModuleDestroy {
     let testResult: TestAiSettingsView;
 
     try {
-      const resolvedUrl = await resolveAndAssertSafeOutboundUrl(targetUrl, {
-        dnsLookup: this.dnsLookup,
-        skipDnsWhenCustomFetch: this.fetchFn !== undefined,
-        timeoutMs,
-      });
-      const remainingTimeoutMs = Math.max(100, timeoutMs - (Date.now() - startedAt));
-
       let response: Response;
       if (provider === 'gemini_rest') {
+        const base = new URL(targetUrl);
         const endpoint = new URL(
           `/v1beta/models/${encodeURIComponent(model)}:generateContent`,
-          resolvedUrl.origin,
+          base.origin,
         );
-        response = await fetchImpl(endpoint.href, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'x-goog-api-key': apiKey,
-          },
-          body: JSON.stringify({
-            contents: [{ role: 'user', parts: [{ text: 'Reply with OK.' }] }],
-            generationConfig: {
-              maxOutputTokens: 8,
-              temperature: 0,
+        response = await safeOutboundFetch(
+          endpoint.href,
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'x-goog-api-key': apiKey,
             },
-          }),
-          redirect: 'error',
-          signal: AbortSignal.timeout(remainingTimeoutMs),
-        });
-      } else {
-        response = await fetchImpl(resolvedUrl.href, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${apiKey}`,
+            body: JSON.stringify({
+              contents: [{ role: 'user', parts: [{ text: 'Reply with OK.' }] }],
+              generationConfig: {
+                maxOutputTokens: 8,
+                temperature: 0,
+              },
+            }),
           },
-          body: JSON.stringify({
-            model,
-            max_tokens: 8,
-            temperature: 0,
-            messages: [{ role: 'user', content: 'Reply with OK.' }],
-          }),
-          redirect: 'error',
-          signal: AbortSignal.timeout(remainingTimeoutMs),
-        });
+          { fetchFn: fetchImpl, dnsLookup: this.dnsLookup, timeoutMs },
+        );
+      } else {
+        const endpoint = new URL(targetUrl);
+        response = await safeOutboundFetch(
+          endpoint.href,
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${apiKey}`,
+            },
+            body: JSON.stringify({
+              model,
+              max_tokens: 8,
+              temperature: 0,
+              messages: [{ role: 'user', content: 'Reply with OK.' }],
+            }),
+          },
+          { fetchFn: fetchImpl, dnsLookup: this.dnsLookup, timeoutMs },
+        );
       }
 
       const latencyMs = Math.max(0, Date.now() - startedAt);
@@ -747,7 +749,10 @@ export class AiSettingsService implements OnModuleInit, OnModuleDestroy {
         };
       }
     } catch (error) {
-      if (error instanceof OutboundDestinationError && error.code === 'invalid_endpoint') {
+      if (
+        error instanceof OutboundDestinationError &&
+        (error.code === 'invalid_endpoint' || error.code === 'dns_lookup_failed')
+      ) {
         throw new AppError(400, 'INVALID_AI_ENDPOINT', error.message);
       }
       const latencyMs = Math.max(0, Date.now() - startedAt);

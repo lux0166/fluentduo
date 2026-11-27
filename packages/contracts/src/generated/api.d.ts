@@ -3027,7 +3027,7 @@ export interface operations {
                         course_id: string;
                         course_title_snapshot: string;
                         package_units_snapshot: number;
-                        agreed_price_vnd: number;
+                        agreed_price_vnd?: number;
                         /** @enum {string} */
                         onboarding_policy_snapshot: "flexible" | "diagnostic_required";
                         /** @enum {string} */
@@ -3037,6 +3037,10 @@ export interface operations {
                         version: number;
                         /** Format: date-time */
                         created_at: string;
+                        student_display_name?: string;
+                        mentor_display_name?: string;
+                        credits_available?: number;
+                        can_record_payment?: boolean;
                     };
                 };
             };

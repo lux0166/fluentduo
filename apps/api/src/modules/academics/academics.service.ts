@@ -131,8 +131,15 @@ export class AcademicsService {
     const row = await enrollmentFor(this.db, actor, id);
     if (!isAdminWithAnyPermission(actor, ...ENROLLMENT_READ_PERMISSIONS))
       return enrollmentRead(actor, row);
-    const student = await this.repo.student(this.db, actor, row.student_id);
-    return enrollmentRead(actor, { ...row, student_display_name: student.display_name });
+    const [student, credits_available] = await Promise.all([
+      this.repo.student(this.db, actor, row.student_id),
+      this.repo.creditsAvailable(this.db, row.id),
+    ]);
+    return enrollmentRead(actor, {
+      ...row,
+      student_display_name: student.display_name,
+      credits_available,
+    });
   }
   patchEnrollment(actor: Actor, id: string, input: z.infer<typeof enrollmentPatch>) {
     requirePermission(actor, 'academics.manage');
@@ -149,7 +156,13 @@ export class AcademicsService {
       await appendAudit(tx, actor, 'enrollment.updated', 'enrollment', id, {
         reason: input.reason,
       });
-      return updated;
+      const student = await this.repo.student(tx, actor, updated.student_id);
+      const credits_available = await this.repo.creditsAvailable(tx, updated.id);
+      return enrollmentRead(actor, {
+        ...updated,
+        student_display_name: student.display_name,
+        credits_available,
+      });
     });
   }
   student(actor: Actor, id: string) {

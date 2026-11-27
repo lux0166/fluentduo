@@ -30,7 +30,7 @@ import {
   AI_DNS_LOOKUP,
   AI_FETCH_IMPL,
   OutboundDestinationError,
-  resolveAndAssertSafeOutboundUrl,
+  safeOutboundFetch,
 } from './ai-fetch';
 import type { DnsLookupLike, FetchLike } from './ai-fetch';
 
@@ -460,27 +460,25 @@ function isRedirectError(error: unknown): boolean {
   return message.includes('redirect') || causeMessage.includes('redirect');
 }
 
-async function assertResolvedRuntimeEndpoint(
+async function performSafeRuntimeFetch(
   url: string,
+  init: RequestInit,
   options: {
     fetchFn: FetchLike;
     dnsLookup?: DnsLookupLike | undefined;
     timeoutMs: number;
+    signal?: AbortSignal | undefined;
   },
-): Promise<{ endpoint: URL; remainingTimeoutMs: number }> {
-  const startedAt = Date.now();
+): Promise<Response> {
   try {
-    const endpoint = await resolveAndAssertSafeOutboundUrl(url, {
-      dnsLookup: options.dnsLookup,
-      skipDnsWhenCustomFetch: options.fetchFn !== fetch,
-      timeoutMs: options.timeoutMs,
-    });
-    const remainingTimeoutMs = Math.max(100, options.timeoutMs - (Date.now() - startedAt));
-    return { endpoint, remainingTimeoutMs };
+    return await safeOutboundFetch(url, init, options);
   } catch (error) {
     if (error instanceof OutboundDestinationError) {
       if (error.code === 'dns_timeout') {
         throw new AiProviderException('AI_PROVIDER_TIMEOUT', error.message, true);
+      }
+      if (error.code === 'dns_lookup_failed') {
+        throw new AiProviderException('AI_PROVIDER_ERROR', error.message, true);
       }
       throw new AiProviderException(
         'AI_PROVIDER_ERROR',
@@ -617,11 +615,6 @@ export async function executeOpenAiStructuredJson(params: {
   dnsLookup?: DnsLookupLike | undefined;
   prompt: StructuredJsonTransportParams;
 }): Promise<{ parsedContent: unknown; usage: AiUsageMetrics }> {
-  const { endpoint, remainingTimeoutMs } = await assertResolvedRuntimeEndpoint(params.apiUrl, {
-    fetchFn: params.fetchFn,
-    dnsLookup: params.dnsLookup,
-    timeoutMs: params.timeoutMs,
-  });
   const startedAt = Date.now();
 
   let userContent: unknown = params.prompt.user;
@@ -648,32 +641,39 @@ export async function executeOpenAiStructuredJson(params: {
 
   let response: Response;
   try {
-    response = await params.fetchFn(endpoint.href, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${params.apiKey}`,
-      },
-      body: JSON.stringify({
-        model: params.model,
-        temperature: params.prompt.temperature ?? 0.2,
-        messages: [
-          { role: 'system', content: params.prompt.system },
-          { role: 'user', content: userContent },
-        ],
-        response_format: {
-          type: 'json_schema',
-          json_schema: {
-            name: params.prompt.schemaName,
-            strict: true,
-            schema: params.prompt.jsonSchema,
-          },
+    response = await performSafeRuntimeFetch(
+      params.apiUrl,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${params.apiKey}`,
         },
-      }),
-      redirect: 'error',
-      signal: AbortSignal.timeout(remainingTimeoutMs),
-    });
+        body: JSON.stringify({
+          model: params.model,
+          temperature: params.prompt.temperature ?? 0.2,
+          messages: [
+            { role: 'system', content: params.prompt.system },
+            { role: 'user', content: userContent },
+          ],
+          response_format: {
+            type: 'json_schema',
+            json_schema: {
+              name: params.prompt.schemaName,
+              strict: true,
+              schema: params.prompt.jsonSchema,
+            },
+          },
+        }),
+      },
+      {
+        fetchFn: params.fetchFn,
+        dnsLookup: params.dnsLookup,
+        timeoutMs: params.timeoutMs,
+      },
+    );
   } catch (error) {
+    if (error instanceof AiProviderException) throw error;
     if (isAbortOrTimeoutError(error)) {
       throw new AiProviderException(
         'AI_PROVIDER_TIMEOUT',
@@ -766,17 +766,19 @@ export async function executeGeminiStructuredJson(params: {
   dnsLookup?: DnsLookupLike | undefined;
   prompt: StructuredJsonTransportParams;
 }): Promise<{ parsedContent: unknown; usage: AiUsageMetrics }> {
-  const { endpoint: base, remainingTimeoutMs } = await assertResolvedRuntimeEndpoint(
-    params.baseUrl,
-    {
-      fetchFn: params.fetchFn,
-      dnsLookup: params.dnsLookup,
-      timeoutMs: params.timeoutMs,
-    },
-  );
+  let baseOrigin: string;
+  try {
+    baseOrigin = new URL(params.baseUrl).origin;
+  } catch {
+    throw new AiProviderException(
+      'AI_PROVIDER_ERROR',
+      'Live AI endpoint must be a safe public HTTPS URL resolving to public addresses',
+      false,
+    );
+  }
   const endpoint = new URL(
     `/v1beta/models/${encodeURIComponent(params.model)}:generateContent`,
-    base.origin,
+    baseOrigin,
   );
   const startedAt = Date.now();
   const userParts: Array<Record<string, unknown>> = [{ text: params.prompt.user }];
@@ -791,25 +793,32 @@ export async function executeGeminiStructuredJson(params: {
 
   let response: Response;
   try {
-    response = await params.fetchFn(endpoint.href, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': params.apiKey,
-      },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: params.prompt.system }] },
-        contents: [{ role: 'user', parts: userParts }],
-        generationConfig: {
-          temperature: params.prompt.temperature ?? 0.2,
-          responseMimeType: 'application/json',
-          responseSchema: toGeminiSchema(params.prompt.jsonSchema),
+    response = await performSafeRuntimeFetch(
+      endpoint.href,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': params.apiKey,
         },
-      }),
-      redirect: 'error',
-      signal: AbortSignal.timeout(remainingTimeoutMs),
-    });
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: params.prompt.system }] },
+          contents: [{ role: 'user', parts: userParts }],
+          generationConfig: {
+            temperature: params.prompt.temperature ?? 0.2,
+            responseMimeType: 'application/json',
+            responseSchema: toGeminiSchema(params.prompt.jsonSchema),
+          },
+        }),
+      },
+      {
+        fetchFn: params.fetchFn,
+        dnsLookup: params.dnsLookup,
+        timeoutMs: params.timeoutMs,
+      },
+    );
   } catch (error) {
+    if (error instanceof AiProviderException) throw error;
     if (isAbortOrTimeoutError(error)) {
       throw new AiProviderException('AI_PROVIDER_TIMEOUT', 'Live Gemini request timed out', true);
     }
@@ -931,17 +940,19 @@ export async function executeGeminiTtsAudio(params: {
   fetchFn: FetchLike;
   dnsLookup?: DnsLookupLike | undefined;
 }): Promise<{ buffer: Buffer; durationSeconds: number }> {
-  const { endpoint: base, remainingTimeoutMs } = await assertResolvedRuntimeEndpoint(
-    params.baseUrl,
-    {
-      fetchFn: params.fetchFn,
-      dnsLookup: params.dnsLookup,
-      timeoutMs: params.timeoutMs,
-    },
-  );
+  let baseOrigin: string;
+  try {
+    baseOrigin = new URL(params.baseUrl).origin;
+  } catch {
+    throw new AiProviderException(
+      'AI_PROVIDER_ERROR',
+      'Live AI endpoint must be a safe public HTTPS URL resolving to public addresses',
+      false,
+    );
+  }
   const endpoint = new URL(
     `/v1beta/models/${encodeURIComponent(params.model)}:generateContent`,
-    base.origin,
+    baseOrigin,
   );
 
   const speakers = uniqueSpeakerLabels(params.segments);
@@ -992,28 +1003,35 @@ export async function executeGeminiTtsAudio(params: {
 
   let response: Response;
   try {
-    response = await params.fetchFn(endpoint.href, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': params.apiKey,
-      },
-      body: JSON.stringify({
-        contents: [
-          {
-            role: 'user',
-            parts: [{ text: promptText }],
-          },
-        ],
-        generationConfig: {
-          responseModalities: ['AUDIO'],
-          speechConfig,
+    response = await performSafeRuntimeFetch(
+      endpoint.href,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': params.apiKey,
         },
-      }),
-      redirect: 'error',
-      signal: AbortSignal.timeout(remainingTimeoutMs),
-    });
+        body: JSON.stringify({
+          contents: [
+            {
+              role: 'user',
+              parts: [{ text: promptText }],
+            },
+          ],
+          generationConfig: {
+            responseModalities: ['AUDIO'],
+            speechConfig,
+          },
+        }),
+      },
+      {
+        fetchFn: params.fetchFn,
+        dnsLookup: params.dnsLookup,
+        timeoutMs: params.timeoutMs,
+      },
+    );
   } catch (error) {
+    if (error instanceof AiProviderException) throw error;
     if (isAbortOrTimeoutError(error)) {
       throw new AiProviderException('AI_PROVIDER_TIMEOUT', 'Live Gemini TTS request timed out');
     }
@@ -1104,7 +1122,7 @@ export async function executeGeminiTtsAudio(params: {
 }
 
 async function fetchOpenAiTtsSingleWav(params: {
-  endpoint: URL;
+  ttsApiUrl: string;
   apiKey: string;
   model: string;
   voice: string;
@@ -1112,29 +1130,34 @@ async function fetchOpenAiTtsSingleWav(params: {
   timeoutMs: number;
   signal?: AbortSignal | undefined;
   fetchFn: FetchLike;
+  dnsLookup?: DnsLookupLike | undefined;
 }): Promise<Buffer> {
-  const timeoutSignal = AbortSignal.timeout(params.timeoutMs);
-  const requestSignal = params.signal
-    ? AbortSignal.any([params.signal, timeoutSignal])
-    : timeoutSignal;
   let response: Response;
   try {
-    response = await params.fetchFn(params.endpoint.href, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${params.apiKey}`,
+    response = await performSafeRuntimeFetch(
+      params.ttsApiUrl,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${params.apiKey}`,
+        },
+        body: JSON.stringify({
+          model: params.model,
+          voice: params.voice,
+          input: params.inputText,
+          response_format: 'wav',
+        }),
       },
-      body: JSON.stringify({
-        model: params.model,
-        voice: params.voice,
-        input: params.inputText,
-        response_format: 'wav',
-      }),
-      redirect: 'error',
-      signal: requestSignal,
-    });
+      {
+        fetchFn: params.fetchFn,
+        dnsLookup: params.dnsLookup,
+        timeoutMs: params.timeoutMs,
+        signal: params.signal,
+      },
+    );
   } catch (error) {
+    if (error instanceof AiProviderException) throw error;
     if (isAbortOrTimeoutError(error)) {
       throw new AiProviderException('AI_PROVIDER_TIMEOUT', 'Live OpenAI TTS request timed out');
     }
@@ -1170,11 +1193,6 @@ export async function executeOpenAiTtsAudio(params: {
   fetchFn: FetchLike;
   dnsLookup?: DnsLookupLike | undefined;
 }): Promise<{ buffer: Buffer; durationSeconds: number }> {
-  const { endpoint, remainingTimeoutMs } = await assertResolvedRuntimeEndpoint(params.ttsApiUrl, {
-    fetchFn: params.fetchFn,
-    dnsLookup: params.dnsLookup,
-    timeoutMs: params.timeoutMs,
-  });
   const speakers = uniqueSpeakerLabels(params.segments);
 
   let wavBuffer: Buffer;
@@ -1193,7 +1211,7 @@ export async function executeOpenAiTtsAudio(params: {
       voiceBySpeaker.set(speaker, assigned);
     });
 
-    const deadlineMs = Date.now() + remainingTimeoutMs;
+    const deadlineMs = Date.now() + params.timeoutMs;
     const segmentWavs = new Array<Buffer>(segments.length);
     const concurrency = Math.min(3, segments.length);
     const cancelController = new AbortController();
@@ -1221,7 +1239,7 @@ export async function executeOpenAiTtsAudio(params: {
         const voice = voiceBySpeaker.get(seg.speaker_label.trim()) ?? params.voice;
         try {
           segmentWavs[idx] = await fetchOpenAiTtsSingleWav({
-            endpoint,
+            ttsApiUrl: params.ttsApiUrl,
             apiKey: params.apiKey,
             model: params.model,
             voice,
@@ -1229,6 +1247,7 @@ export async function executeOpenAiTtsAudio(params: {
             timeoutMs: remainingMs,
             signal: cancelController.signal,
             fetchFn: params.fetchFn,
+            dnsLookup: params.dnsLookup,
           });
         } catch (error) {
           if (firstError === null) {
@@ -1258,13 +1277,14 @@ export async function executeOpenAiTtsAudio(params: {
         ? params.segments.map((seg) => seg.text).join('\n')
         : params.scriptText;
     wavBuffer = await fetchOpenAiTtsSingleWav({
-      endpoint,
+      ttsApiUrl: params.ttsApiUrl,
       apiKey: params.apiKey,
       model: params.model,
       voice: params.voice,
       inputText,
-      timeoutMs: remainingTimeoutMs,
+      timeoutMs: params.timeoutMs,
       fetchFn: params.fetchFn,
+      dnsLookup: params.dnsLookup,
     });
   }
 

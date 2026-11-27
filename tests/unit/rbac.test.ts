@@ -2045,4 +2045,70 @@ test('PR #23 fixes: quality.view teacher list, self-permission demotion guard, b
   // enrollmentQuery parses low_credits boolean query parameter
   const parsedLow = parse(enrollmentQuery, { low_credits: 'true' });
   assert.equal(parsedLow.low_credits, true);
+
+  // AcademicsService.enrollment and patchEnrollment return credits_available for academics-only admin
+  const academicEnrollmentId = '00000000-0000-4000-8000-000000000730';
+  const academicStudentId = '00000000-0000-4000-8000-000000000731';
+  const academicMentorId = '00000000-0000-4000-8000-000000000732';
+  const academicEnrollmentRow = {
+    id: academicEnrollmentId,
+    student_id: academicStudentId,
+    mentor_id: academicMentorId,
+    course_id: '00000000-0000-4000-8000-000000000733',
+    course_title_snapshot: 'IELTS Core',
+    package_units_snapshot: 10,
+    agreed_price_vnd: 2500000,
+    onboarding_policy_snapshot: 'flexible' as const,
+    onboarding_status: 'not_applicable' as const,
+    status: 'active' as const,
+    version: 1,
+    created_at: new Date('2026-11-26T00:00:00Z'),
+  };
+  const acadSql = {
+    query: async (sql: string) => {
+      if (sql.includes('FROM enrollments')) {
+        return { rows: [academicEnrollmentRow], rowCount: 1 };
+      }
+      return { rows: [], rowCount: 0 };
+    },
+  };
+  const acadService = new AcademicsService(
+    {
+      query: acadSql.query,
+      transaction: async <T>(work: (tx: typeof acadSql) => Promise<T>) => work(acadSql),
+    } as never,
+    {
+      student: async () => ({
+        user_id: academicStudentId,
+        display_name: 'Học viên A',
+        contact: null,
+        target_description: 'Goal',
+        timezone: 'Asia/Ho_Chi_Minh',
+        weekly_study_goal_days: 4,
+        version: 1,
+      }),
+      creditsAvailable: async () => 6,
+      hasOutstandingLessons: async () => false,
+      updateEnrollment: async () => ({
+        ...academicEnrollmentRow,
+        status: 'paused' as const,
+        version: 2,
+      }),
+    } as never,
+  );
+  const academicsManager = makeActor(
+    '00000000-0000-4000-8000-000000000734',
+    ['admin'],
+    ['academics.view', 'academics.manage'],
+  );
+  const detailView = await acadService.enrollment(academicsManager, academicEnrollmentId);
+  assert.equal(detailView.credits_available, 6);
+  assert.equal(detailView.student_display_name, 'Học viên A');
+  const patchedView = await acadService.patchEnrollment(academicsManager, academicEnrollmentId, {
+    status: 'paused',
+    version: 1,
+    reason: 'Temporary pause',
+  });
+  assert.equal(patchedView.credits_available, 6);
+  assert.equal(patchedView.status, 'paused');
 });

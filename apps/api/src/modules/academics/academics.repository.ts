@@ -131,6 +131,15 @@ export class AcademicsRepository {
       ).rows[0],
     );
   }
+  async creditsAvailable(sql: SqlClient, enrollmentId: string): Promise<number> {
+    const row = (
+      await sql.query<{ credits_available: number }>(
+        'SELECT COALESCE(SUM(available_delta),0)::int AS credits_available FROM credit_entries WHERE enrollment_id=$1',
+        [enrollmentId],
+      )
+    ).rows[0];
+    return row?.credits_available ?? 0;
+  }
   async createEnrollment(
     tx: SqlClient,
     actor: Actor,

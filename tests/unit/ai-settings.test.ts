@@ -18,6 +18,8 @@ import {
 } from '../../apps/api/src/modules/ai/domain/secret-box';
 import {
   AI_DNS_LOOKUP,
+  OutboundDestinationError,
+  resolveAndAssertSafeOutboundUrl,
   type DnsLookupLike,
   type FetchLike,
 } from '../../apps/api/src/modules/ai/infrastructure/ai-fetch';
@@ -1049,7 +1051,136 @@ test('endpoint-change key guard covers tts_api_url, env keys, and DNS timeout/SS
   });
   await assert.rejects(
     () => directAdapter.generate(directContext),
-    (err: unknown) => err instanceof AiProviderException && err.code === 'AI_PROVIDER_ERROR',
+    (err: unknown) =>
+      err instanceof AiProviderException &&
+      err.code === 'AI_PROVIDER_ERROR' &&
+      err.retryable === false,
   );
   assert.equal(fetchCalls, 0);
+});
+
+test('clearing DB key checks env destination fallback, transient DNS failures stay retryable, and URL check pins public IP', async () => {
+  const admin = makeActor('admin');
+  const fixtureKey = 'fixture-key-0000';
+  const dbSecret = 'fixture-db-secret-1111';
+
+  // Clearing DB key while .env has AI_API_KEY must fail if retaining a non-env destination, and pass if restoring env endpoints
+  const harness = new InMemoryAiSettingsHarness();
+  const service = harness.createService(
+    makeConfig({
+      AI_ENABLED: 'true',
+      AI_EXECUTION_MODE: 'live',
+      AI_PROVIDER: 'gemini_rest',
+      AI_API_URL: 'https://env-gemini.example',
+      AI_API_KEY: fixtureKey,
+      AI_MODEL: 'gemini-2.5-flash',
+    }),
+  );
+  await service.updateSettings(
+    admin,
+    baseUpdatePayload({
+      version: 0,
+      execution_mode: 'live',
+      provider: 'openai_compatible',
+      api_url: 'https://override-b.example/v1/chat/completions',
+      api_key: dbSecret,
+      model: 'gpt-4o-mini',
+    }),
+    randomUUID(),
+  );
+
+  // Keeping endpoint B while clearing DB key D would fall back to env key E -> rejected 400
+  await assert.rejects(
+    () =>
+      service.updateSettings(
+        admin,
+        baseUpdatePayload({
+          version: 1,
+          execution_mode: 'live',
+          provider: 'openai_compatible',
+          api_url: 'https://override-b.example/v1/chat/completions',
+          clear_api_key: true,
+          model: 'gpt-4o-mini',
+        }),
+        randomUUID(),
+      ),
+    (err: unknown) =>
+      err instanceof AppError &&
+      err.status === 400 &&
+      err.code === 'API_KEY_REQUIRED_FOR_URL_CHANGE',
+  );
+
+  // Restoring .env destination A while clearing DB key D succeeds cleanly
+  const restored = await service.updateSettings(
+    admin,
+    baseUpdatePayload({
+      version: 1,
+      execution_mode: 'live',
+      provider: 'gemini_rest',
+      api_url: 'https://env-gemini.example',
+      clear_api_key: true,
+      model: 'gemini-2.5-flash',
+    }),
+    randomUUID(),
+  );
+  assert.equal(restored.body.api_key_source, 'env');
+
+  // Transient DNS lookup failure stays retryable=true at runtime
+  let calls = 0;
+  const transientDns: DnsLookupLike = async () => {
+    const err = new Error('temporary failure in name resolution') as NodeJS.ErrnoException;
+    err.code = 'EAI_AGAIN';
+    throw err;
+  };
+  const transientRegistry = new AiProviderRegistry(
+    makeConfig({
+      AI_ENABLED: 'true',
+      AI_EXECUTION_MODE: 'live',
+      AI_PROVIDER: 'openai_compatible',
+      AI_API_URL: 'https://transient-dns.example/v1/chat/completions',
+      AI_API_KEY: fixtureKey,
+      AI_MODEL: 'gpt-4o-mini',
+    }),
+    async () => {
+      calls += 1;
+      return new Response('{}', { status: 200 });
+    },
+    undefined,
+    transientDns,
+  );
+  await assert.rejects(
+    () =>
+      transientRegistry.generateStructuredJson({
+        system: 'sys',
+        user: 'usr',
+        schemaName: 'test_schema',
+        jsonSchema: { type: 'object', properties: { ok: { type: 'boolean' } }, required: ['ok'] },
+        fixtureOutput: () => ({ ok: true }),
+        validate: (raw) => ({ ok: true, data: raw as { ok: boolean } }),
+      }),
+    (err: unknown) =>
+      err instanceof AiProviderException &&
+      err.code === 'AI_PROVIDER_ERROR' &&
+      err.retryable === true,
+  );
+  assert.equal(calls, 0);
+
+  // Direct resolveAndAssertSafeOutboundUrl pins validated public address & distinguishes error codes
+  const resolved = await resolveAndAssertSafeOutboundUrl('https://public-ai.example/v1', {
+    dnsLookup: async () => [{ address: '93.184.216.34', family: 4 }],
+  });
+  assert.deepEqual(resolved.pinnedAddress, { address: '93.184.216.34', family: 4 });
+
+  await assert.rejects(
+    () =>
+      resolveAndAssertSafeOutboundUrl('https://transient.example/v1', { dnsLookup: transientDns }),
+    (err: unknown) => err instanceof OutboundDestinationError && err.code === 'dns_lookup_failed',
+  );
+  await assert.rejects(
+    () =>
+      resolveAndAssertSafeOutboundUrl('https://private.example/v1', {
+        dnsLookup: async () => [{ address: '127.0.0.1', family: 4 }],
+      }),
+    (err: unknown) => err instanceof OutboundDestinationError && err.code === 'invalid_endpoint',
+  );
 });
