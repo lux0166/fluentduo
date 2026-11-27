@@ -461,8 +461,9 @@ export async function safeOutboundFetch(
 
     req.on('error', finishError);
     if (body !== undefined) {
-      req.write(body);
+      req.end(body);
+    } else {
+      req.end();
     }
-    req.end();
   });
 }

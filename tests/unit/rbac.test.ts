@@ -127,6 +127,10 @@ test('migration 0038_admin_rbac.sql and expectedPublicTables include RBAC schema
   for (const roleId of Object.values(SYSTEM_ROLE_IDS)) {
     assert.ok(sql.includes(`'${roleId}'`), `Missing system role ${roleId} in migration`);
   }
+  assert.match(
+    sql,
+    /LOCK TABLE user_roles IN SHARE ROW EXCLUSIVE MODE;\s+INSERT INTO user_admin_roles/,
+  );
   assert.match(sql, /AFTER INSERT OR DELETE ON user_roles/);
   assert.match(sql, /GRANT DELETE ON user_roles TO app_writer;/);
   assert.match(

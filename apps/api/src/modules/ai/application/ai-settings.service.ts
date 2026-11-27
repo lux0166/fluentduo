@@ -182,6 +182,7 @@ function rowHasOverrides(row: AiRuntimeSettingsRow | null): boolean {
 export class AiSettingsService implements OnModuleInit, OnModuleDestroy {
   private cachedConfig: ResolvedAiConfig | null = null;
   private cacheExpiresAt = 0;
+  private cacheGeneration = 0;
   private inflightRefresh: Promise<ResolvedAiConfig> | null = null;
   private warmTimer: ReturnType<typeof setTimeout> | undefined;
   private shuttingDown = false;
@@ -229,12 +230,16 @@ export class AiSettingsService implements OnModuleInit, OnModuleDestroy {
       return this.inflightRefresh;
     }
 
+    const generation = ++this.cacheGeneration;
     const task = (async (): Promise<ResolvedAiConfig> => {
       const row = await this.repo.findRow(this.db);
       const resolved = this.resolveFromRow(row);
-      this.cachedConfig = resolved;
-      this.cacheExpiresAt = Date.now() + CACHE_TTL_MS;
-      return resolved;
+      if (this.cacheGeneration === generation) {
+        this.cachedConfig = resolved;
+        this.cacheExpiresAt = Date.now() + CACHE_TTL_MS;
+        return resolved;
+      }
+      return this.cachedConfig ?? resolved;
     })();
 
     this.inflightRefresh = task;
@@ -266,9 +271,9 @@ export class AiSettingsService implements OnModuleInit, OnModuleDestroy {
     }
 
     const envKey = this.config.env.AI_API_KEY ?? null;
-    let apiKey: string | null = envKey;
-    let apiKeySource: AiApiKeySource = envKey ? 'env' : 'none';
-    let apiKeyHint: string | null = envKey ? maskApiKey(envKey) : null;
+    let apiKey: string | null = envDestinationsMatch ? envKey : null;
+    let apiKeySource: AiApiKeySource = apiKey ? 'env' : 'none';
+    let apiKeyHint: string | null = apiKey ? maskApiKey(apiKey) : null;
     let apiKeyUnreadable = false;
 
     if (row.api_key_ciphertext) {
@@ -371,6 +376,7 @@ export class AiSettingsService implements OnModuleInit, OnModuleDestroy {
   }
 
   private cacheResolved(resolved: ResolvedAiConfig): void {
+    this.cacheGeneration += 1;
     this.cachedConfig = resolved;
     this.cacheExpiresAt = Date.now() + CACHE_TTL_MS;
   }
@@ -457,7 +463,8 @@ export class AiSettingsService implements OnModuleInit, OnModuleDestroy {
           keyAction = 'updated';
         }
 
-        let hasEffectiveKey = Boolean(this.config.env.AI_API_KEY);
+        let hasEffectiveKey =
+          Boolean(this.config.env.AI_API_KEY) && !destinationsDiffer(envDefaults, nextDest);
         if (input.api_key !== undefined) {
           hasEffectiveKey = true;
         } else if (nextCiphertext) {

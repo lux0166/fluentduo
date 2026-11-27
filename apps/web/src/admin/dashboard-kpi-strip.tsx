@@ -56,7 +56,8 @@ export function DashboardKpiStrip({ data }: { data: DashboardData }) {
     data.pending_refunds.count +
     data.admissions.pending +
     data.admissions.needs_information +
-    data.overdue_lessons.count;
+    data.overdue_lessons.count +
+    data.low_credits.count;
 
   const lessonsTotal = data.lessons_summary
     ? data.lessons_summary.completed +
@@ -170,7 +171,7 @@ export function DashboardKpiStrip({ data }: { data: DashboardData }) {
           <div className="text-xs text-muted-foreground tabular-nums">
             {data.pending_payments.count} thu · {data.pending_refunds.count} hoàn ·{' '}
             {data.admissions.pending + data.admissions.needs_information} đăng ký ·{' '}
-            {data.bank_exceptions} đối soát
+            {data.bank_exceptions} đối soát · {data.low_credits.count} gia hạn
           </div>
         </CardContent>
       </Card>

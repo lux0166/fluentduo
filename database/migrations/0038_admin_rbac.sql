@@ -140,6 +140,8 @@ INSERT INTO admin_role_permissions (role_id, permission) VALUES
     ('00000000-0000-4000-a000-000000000005', 'audit.view')
 ON CONFLICT DO NOTHING;
 
+LOCK TABLE user_roles IN SHARE ROW EXCLUSIVE MODE;
+
 INSERT INTO user_admin_roles (user_id, role_id)
 SELECT ur.user_id, '00000000-0000-4000-a000-000000000001'
 FROM user_roles ur

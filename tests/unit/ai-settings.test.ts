@@ -1207,7 +1207,7 @@ function createMockHttpsRequest(
     const req = new EventEmitter() as ClientRequest & {
       destroyed: boolean;
       write: (chunk: unknown) => boolean;
-      end: () => ClientRequest;
+      end: (chunk?: unknown) => ClientRequest;
       destroy: () => ClientRequest;
     };
     req.destroyed = false;
@@ -1706,4 +1706,165 @@ test('Gemini TTS uses saved tts_api_url when present and falls back to api_url',
     segments: [{ speaker_label: 'Host', text: 'Fallback test.' }],
   });
   assert.ok(capturedUrls[1]?.startsWith('https://primary-gemini.example/v1beta/models/'));
+});
+
+test('CodeRabbit fixes: stale refresh never overwrites update, env key scoped on empty ciphertext, and pinned POST passes body to req.end', async () => {
+  const admin = makeActor('admin');
+
+  // 1. Slow getEffective(true) reading version 1 must NOT overwrite version 2 cached by updateSettings
+  const raceHarness = new InMemoryAiSettingsHarness();
+  raceHarness.row = {
+    id: 1,
+    ai_enabled: true,
+    execution_mode: 'fixture',
+    provider: 'deterministic_fixture',
+    api_url: null,
+    api_key_ciphertext: null,
+    api_key_hint: null,
+    model: 'model-v1',
+    daily_user_limit: null,
+    learner_daily_limit: null,
+    max_input_chars: null,
+    max_audio_bytes: null,
+    audio_mode: null,
+    consent_default: null,
+    tts_model: null,
+    tts_voice: null,
+    tts_api_url: null,
+    timeout_ms: null,
+    version: 1,
+    updated_by: admin.id,
+    updated_at: '2026-11-27T06:00:00.000Z',
+    updated_by_name: 'Admin User',
+  };
+  let releaseSlowRead!: () => void;
+  const slowReadGate = new Promise<void>((resolve) => {
+    releaseSlowRead = resolve;
+  });
+  let interceptFirstRead = true;
+  const origFindRow = raceHarness.repo.findRow.bind(raceHarness.repo);
+  raceHarness.repo.findRow = async (sql, lockMode) => {
+    const row = await origFindRow(sql, lockMode);
+    if (!lockMode && interceptFirstRead) {
+      interceptFirstRead = false;
+      const snapshot = row ? { ...row } : null;
+      await slowReadGate;
+      return snapshot;
+    }
+    return row;
+  };
+  const raceService = raceHarness.createService(makeConfig());
+  const staleRefreshPromise = raceService.getEffective(true);
+  await new Promise((r) => setTimeout(r, 10));
+
+  await raceService.updateSettings(
+    admin,
+    baseUpdatePayload({
+      version: 1,
+      model: 'model-v2',
+    }),
+    randomUUID(),
+  );
+  assert.equal(raceService.getEffectiveSync().model, 'model-v2');
+
+  releaseSlowRead();
+  const afterStale = await staleRefreshPromise;
+  assert.equal(afterStale.model, 'model-v2');
+  assert.equal(raceService.getEffectiveSync().model, 'model-v2');
+
+  // Subsequent normal refresh after a reset still publishes when no newer write intervened
+  await raceService.resetSettings(admin, { version: 2 }, randomUUID());
+  const refreshed = await raceService.getEffective(true);
+  assert.equal(refreshed.version, 3);
+  assert.equal(refreshed.has_overrides, false);
+
+  // 2. Empty api_key_ciphertext + mismatched explicit api_url must NOT expose env AI_API_KEY
+  const keyHarness = new InMemoryAiSettingsHarness();
+  keyHarness.row = {
+    id: 1,
+    ai_enabled: true,
+    execution_mode: 'live',
+    provider: 'openai_compatible',
+    api_url: 'https://retired-endpoint.example/v1/chat/completions',
+    api_key_ciphertext: null,
+    api_key_hint: null,
+    model: 'gpt-4o-mini',
+    daily_user_limit: null,
+    learner_daily_limit: null,
+    max_input_chars: null,
+    max_audio_bytes: null,
+    audio_mode: null,
+    consent_default: null,
+    tts_model: null,
+    tts_voice: null,
+    tts_api_url: null,
+    timeout_ms: null,
+    version: 2,
+    updated_by: admin.id,
+    updated_at: '2026-11-27T06:00:00.000Z',
+    updated_by_name: 'Admin User',
+  };
+  const keyConfig = makeConfig({
+    AI_ENABLED: 'true',
+    AI_EXECUTION_MODE: 'live',
+    AI_PROVIDER: 'openai_compatible',
+    AI_API_URL: 'https://new-official.example/v1/chat/completions',
+    AI_API_KEY: 'test-env-secret-should-not-leak',
+    AI_MODEL: 'gpt-4o-mini',
+  });
+  const keyService = keyHarness.createService(keyConfig);
+  const mismatched = await keyService.getEffective(true);
+  assert.equal(mismatched.api_key, null);
+  assert.equal(mismatched.api_key_source, 'none');
+
+  keyHarness.row.api_url = 'https://new-official.example/v1/chat/completions';
+  const matched = await keyService.getEffective(true);
+  assert.equal(matched.api_key, 'test-env-secret-should-not-leak');
+  assert.equal(matched.api_key_source, 'env');
+
+  // 3. safeOutboundFetch passes body directly to req.end(body) without calling req.write(body)
+  let writeCalled = false;
+  let endPayload: unknown;
+  const mockHttps = ((
+    _options: https.RequestOptions,
+    callback?: (res: IncomingMessage) => void,
+  ) => {
+    const req = new EventEmitter() as ClientRequest & {
+      destroyed: boolean;
+      write: (chunk: unknown) => boolean;
+      end: (chunk?: unknown) => ClientRequest;
+      destroy: () => ClientRequest;
+    };
+    req.destroyed = false;
+    req.write = () => {
+      writeCalled = true;
+      return true;
+    };
+    req.destroy = () => {
+      req.destroyed = true;
+      return req;
+    };
+    req.end = (chunk?: unknown) => {
+      endPayload = chunk;
+      queueMicrotask(() => {
+        callback?.(createMockIncomingMessage({ statusCode: 200, chunks: [Buffer.from('{}')] }));
+      });
+      return req;
+    };
+    return req;
+  }) as unknown as typeof https.request;
+
+  const jsonBody = JSON.stringify({ ping: true });
+  const fetchRes = await safeOutboundFetch(
+    'https://api.openai.com/v1/chat/completions',
+    { method: 'POST', body: jsonBody, headers: { 'content-type': 'application/json' } },
+    {
+      dnsLookup: async () => [{ address: '93.184.216.34', family: 4 }],
+      httpsRequest: mockHttps,
+      timeoutMs: 2_000,
+    },
+  );
+  assert.equal(fetchRes.status, 200);
+  assert.equal(writeCalled, false);
+  assert.equal(endPayload, jsonBody);
 });
