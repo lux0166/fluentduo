@@ -215,10 +215,18 @@ export function AdminEnrollmentSection({
       (active.result.state === 'loading' ? undefined : page?.items[0]))
     : (firstActive ?? page?.items[0]);
 
+  const fallbackSelected = selected
+    ? ((updates?.scope === scope ? updates.rows[selected] : undefined) ??
+      page?.items.find((item) => item.id === selected) ??
+      (defaultEnrollment?.id === selected ? defaultEnrollment : undefined))
+    : undefined;
+
   const row = selected
     ? detail.result.state === 'ready'
       ? detail.result.data
-      : undefined
+      : detail.result.state === 'loading'
+        ? fallbackSelected
+        : undefined
     : defaultEnrollment;
   const current = row ? withLatest(row) : undefined;
   const items = page?.items.map(withLatest) ?? [];

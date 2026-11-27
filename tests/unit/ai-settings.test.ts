@@ -1867,4 +1867,42 @@ test('CodeRabbit fixes: stale refresh never overwrites update, env key scoped on
   assert.equal(fetchRes.status, 200);
   assert.equal(writeCalled, false);
   assert.equal(endPayload, jsonBody);
+
+  // 4. resolveConsentDefault reads live DB transaction row directly without stale cache lag
+  const consentHarness = new InMemoryAiSettingsHarness();
+  consentHarness.row = {
+    id: 1,
+    ai_enabled: true,
+    execution_mode: 'fixture',
+    provider: 'deterministic_fixture',
+    api_url: null,
+    api_key_ciphertext: null,
+    api_key_hint: null,
+    model: 'fixture-v1',
+    daily_user_limit: null,
+    learner_daily_limit: null,
+    max_input_chars: null,
+    max_audio_bytes: null,
+    audio_mode: null,
+    consent_default: 'allowed',
+    tts_model: null,
+    tts_voice: null,
+    tts_api_url: null,
+    timeout_ms: null,
+    version: 1,
+    updated_by: admin.id,
+    updated_at: '2026-11-27T06:00:00.000Z',
+    updated_by_name: 'Admin User',
+  };
+  const consentService = consentHarness.createService(
+    makeConfig({ AI_CONSENT_DEFAULT: 'required' }),
+  );
+  // Warm in-memory cache with 'allowed'
+  assert.equal((await consentService.getEffective(true)).consent_default, 'allowed');
+  // Flip DB row directly to 'required' without waiting 5s TTL; resolveConsentDefault reads live row
+  consentHarness.row.consent_default = 'required';
+  assert.equal(await consentService.resolveConsentDefault(consentHarness.db), 'required');
+  // When row has null consent_default, falls back to AI_CONSENT_DEFAULT env default
+  consentHarness.row.consent_default = null;
+  assert.equal(await consentService.resolveConsentDefault(consentHarness.db), 'required');
 });

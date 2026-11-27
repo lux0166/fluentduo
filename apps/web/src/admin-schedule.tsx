@@ -442,6 +442,7 @@ export function AdminScheduleBooking() {
   return (
     <AdminEnrollmentSection
       scope="admin:booking"
+      resetParamsOnEnrollmentChange={['giao-vien']}
       heading={{
         title: 'Đặt lịch cho học viên',
         description: 'Chọn hồ sơ học để đặt một buổi hoặc lịch lặp.',

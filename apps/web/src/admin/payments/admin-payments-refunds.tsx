@@ -96,16 +96,21 @@ export function AdminRefundsCard({
   const modalAction = useAction();
 
   const baseLoad = useLoad(`refunds:${enrollment.id}`, async (signal) => {
-    const [lotsData, refunds, defaultQuote] = await Promise.all([
+    const [lotsData, refunds] = await Promise.all([
       request<CreditLotsResponse>(`/enrollments/${enrollment.id}/credit-lots`, { signal }),
       collectPages<RefundRequest>('/refund-requests', { enrollment_id: enrollment.id }, signal),
-      request<RefundQuote>(`/enrollments/${enrollment.id}/refund-quote`, { signal }),
     ]);
-    return { lotsData, refunds, defaultQuote };
+    return { lotsData, refunds };
   });
 
+  const defaultQuoteLoad = useLoad(`refund-default-quote:${enrollment.id}`, (signal) =>
+    request<RefundQuote>(`/enrollments/${enrollment.id}/refund-quote`, { signal }),
+  );
+
   const maxRefundable =
-    baseLoad.result.state === 'ready' ? baseLoad.result.data.defaultQuote.max_refundable_units : 0;
+    defaultQuoteLoad.result.state === 'ready'
+      ? defaultQuoteLoad.result.data.max_refundable_units
+      : 0;
   const trimmedUnits = quoteUnitsInput.trim();
   const parsedUnits = /^\d+$/.test(trimmedUnits) ? Number.parseInt(trimmedUnits, 10) : null;
   const validUnits =
@@ -134,6 +139,7 @@ export function AdminRefundsCard({
 
   function refreshAll() {
     baseLoad.reload();
+    defaultQuoteLoad.reload();
     if (createOpen && validUnits !== null) quoteLoad.reload();
     onChanged?.();
   }
@@ -271,7 +277,12 @@ export function AdminRefundsCard({
                 type="button"
                 variant="outline"
                 size="sm"
-                disabled={!readyData || maxRefundable < 1 || readyData.lotsData.legacy_blocked}
+                disabled={
+                  !readyData ||
+                  defaultQuoteLoad.result.state !== 'ready' ||
+                  maxRefundable < 1 ||
+                  readyData.lotsData.legacy_blocked
+                }
                 onClick={() => {
                   createAction.clearError();
                   setPanelError('');
@@ -296,6 +307,19 @@ export function AdminRefundsCard({
         </CardHeader>
 
         <CardContent className="flex flex-col gap-4 px-4">
+          {readyData && defaultQuoteLoad.result.state === 'error' && (
+            <Alert variant="destructive">
+              <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  Không thể tải hạn mức hoàn tiền dự kiến ({defaultQuoteLoad.result.message}). Các
+                  lô buổi học và yêu cầu hiện có vẫn khả dụng bên dưới.
+                </span>
+                <Button type="button" variant="outline" size="sm" onClick={defaultQuoteLoad.reload}>
+                  Thử lại
+                </Button>
+              </AlertDescription>
+            </Alert>
+          )}
           {notice && (
             <Alert role="status">
               <AlertDescription>{notice}</AlertDescription>

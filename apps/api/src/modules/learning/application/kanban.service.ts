@@ -353,7 +353,7 @@ export class KanbanService {
     }
     const initial = await this.db.transaction(async (tx) => {
       await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
-      const authEnrollment = await enrollmentFor(tx, actor, enrollmentId, 'read', false);
+      const authEnrollment = await enrollmentFor(tx, actor, enrollmentId, 'academics_read', false);
       const isStudentOwner =
         actor.roles.includes('student') && authEnrollment.student_id === actor.id;
       if (isStudentOwner) {
@@ -483,7 +483,13 @@ export class KanbanService {
       },
       async (tx) => {
         requireRole(actor, 'student');
-        const authEnrollment = await enrollmentFor(tx, actor, enrollmentId, 'read', false);
+        const authEnrollment = await enrollmentFor(
+          tx,
+          actor,
+          enrollmentId,
+          'academics_read',
+          false,
+        );
         if (authEnrollment.student_id !== actor.id) {
           throw new AppError(404, 'NOT_FOUND');
         }

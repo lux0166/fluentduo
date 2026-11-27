@@ -43,21 +43,21 @@ export function RequireAdminPermission({
   return hasAnyAdminPermission(user, anyOf) ? <>{children}</> : <AdminForbiddenPage user={user} />;
 }
 
+const ENROLLMENT_READ_PERMISSIONS: readonly AdminPermission[] = [
+  'academics.view',
+  'academics.manage',
+  'billing.view',
+  'billing.manage',
+  'billing.refunds.approve',
+  'scheduling.view',
+  'scheduling.manage',
+];
+
 function AdminIndex({ actor }: { actor: User }) {
   const { search } = useLocation();
   if (new URLSearchParams(search).has('ho-so')) {
     return (
-      <RequireAdminPermission
-        user={actor}
-        anyOf={[
-          'academics.view',
-          'academics.manage',
-          'billing.view',
-          'billing.manage',
-          'scheduling.view',
-          'scheduling.manage',
-        ]}
-      >
+      <RequireAdminPermission user={actor} anyOf={ENROLLMENT_READ_PERMISSIONS}>
         <AdminEnrollmentsPage />
       </RequireAdminPermission>
     );
@@ -190,10 +190,7 @@ export function AdminArea(props: AccountsProps) {
       />
       <Route path="khoa-hoc" element={guard(['academics.view', 'academics.manage'], <Courses />)} />
       <Route path="ho-so-moi" element={guard(['academics.manage'], <EnrollmentSetup />)} />
-      <Route
-        path="ho-so"
-        element={guard(['academics.view', 'academics.manage'], <AdminEnrollmentsPage />)}
-      />
+      <Route path="ho-so" element={guard(ENROLLMENT_READ_PERMISSIONS, <AdminEnrollmentsPage />)} />
       <Route index element={<AdminIndex actor={props.actor} />} />
       <Route
         path="thanh-toan/doi-soat"

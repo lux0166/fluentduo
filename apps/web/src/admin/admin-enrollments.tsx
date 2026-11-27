@@ -1039,6 +1039,14 @@ function AdminEnrollmentWorkspace({
   const canViewBilling =
     adminUser === undefined ||
     hasAnyAdminPermission(adminUser, ['billing.view', 'billing.manage', 'billing.refunds.approve']);
+  const canViewAiConsent =
+    adminUser === undefined ||
+    hasAnyAdminPermission(adminUser, [
+      'ai.view',
+      'ai.manage',
+      'academics.view',
+      'academics.manage',
+    ]);
   const [operation, setOperation] = useState<Operation>();
   const [manageMessage, setManageMessage] = useState('');
   const [savedProfile, setSavedProfile] = useState<StudentProfileRecord>();
@@ -1413,7 +1421,7 @@ function AdminEnrollmentWorkspace({
             </CardContent>
           </Card>
 
-          <AdminAiConsentCard key={enrollment.id} enrollment={enrollment} />
+          {canViewAiConsent && <AdminAiConsentCard key={enrollment.id} enrollment={enrollment} />}
         </div>
       </div>
     </div>

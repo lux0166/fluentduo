@@ -1153,6 +1153,29 @@ test('enrollmentFor and AcademicsService enforce cross-domain reads and prevent 
   await enrollmentFor(sql as never, dualStudentBillingView, otherEnrollmentId, 'read');
   await enrollmentFor(sql as never, dualStudentBillingView, otherEnrollmentId, 'billing');
   await assert.rejects(
+    () => enrollmentFor(sql as never, dualStudentBillingView, otherEnrollmentId, 'academics_read'),
+    appError(404, 'NOT_FOUND'),
+  );
+  const dualStudentSchedulingView = makeActor(
+    ownStudentId,
+    ['admin', 'student'],
+    ['scheduling.view'],
+  );
+  await assert.rejects(
+    () =>
+      enrollmentFor(sql as never, dualStudentSchedulingView, otherEnrollmentId, 'academics_read'),
+    appError(404, 'NOT_FOUND'),
+  );
+  await enrollmentFor(sql as never, dualStudentBillingView, ownEnrollmentId, 'academics_read');
+  const adminAcademicsView = makeActor(
+    '00000000-0000-4000-8000-000000000399',
+    ['admin'],
+    ['academics.view'],
+  );
+  await enrollmentFor(sql as never, adminAcademicsView, otherEnrollmentId, 'academics_read');
+  const mentorActor = makeActor(mentorId, ['teacher']);
+  await enrollmentFor(sql as never, mentorActor, otherEnrollmentId, 'academics_read');
+  await assert.rejects(
     () => enrollmentFor(sql as never, dualStudentBillingView, otherEnrollmentId, 'book'),
     appError(404, 'NOT_FOUND'),
   );

@@ -654,7 +654,6 @@ export class AiService {
 
   async decideJob(actor: Actor, jobId: string, input: DecideAiJobInput, idempotencyKey: unknown) {
     requireRole(actor, 'teacher');
-    const effective = await this.effectiveConfig();
 
     try {
       return await this.idem.execute(
@@ -702,12 +701,15 @@ export class AiService {
             throw new AppError(409, 'AI_JOB_NOT_READY');
           }
 
+          const consentDefault = this.settings
+            ? await this.settings.resolveConsentDefault(tx)
+            : this.config.env.AI_CONSENT_DEFAULT;
           const freshness = await verifySourceFreshness(
             tx,
             this.repo,
             job.input_payload,
             'update',
-            effective.consent_default,
+            consentDefault,
           );
           if (!freshness.fresh) {
             throw new AppError(409, freshness.code ?? 'STALE_AI_SOURCE');

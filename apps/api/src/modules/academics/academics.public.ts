@@ -71,7 +71,7 @@ export async function enrollmentFor(
   sql: SqlClient,
   actor: Actor,
   enrollmentId: string,
-  permission: 'read' | 'mentor' | 'billing' | 'book' = 'read',
+  permission: 'read' | 'academics_read' | 'mentor' | 'billing' | 'book' = 'read',
   lock = false,
 ): Promise<Enrollment> {
   const enrollment = lock
@@ -99,6 +99,11 @@ export async function enrollmentFor(
     'scheduling.view',
     'scheduling.manage',
   );
+  const canAdminAcademicsRead = isAdminWithAnyPermission(
+    actor,
+    'academics.view',
+    'academics.manage',
+  );
   const canAdminBilling = isAdminWithAnyPermission(
     actor,
     'billing.view',
@@ -111,9 +116,11 @@ export async function enrollmentFor(
       ? mentor
       : permission === 'read'
         ? canAdminRead || student || mentor
-        : permission === 'billing'
-          ? canAdminBilling || student
-          : canAdminBook || student;
+        : permission === 'academics_read'
+          ? canAdminAcademicsRead || student || mentor
+          : permission === 'billing'
+            ? canAdminBilling || student
+            : canAdminBook || student;
   if (!allowed) throw new AppError(404, 'NOT_FOUND');
   return enrollment;
 }

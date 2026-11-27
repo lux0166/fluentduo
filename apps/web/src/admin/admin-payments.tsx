@@ -257,7 +257,9 @@ export function AdminPaymentsHub({
         `/enrollments/${enrollment.id}/credit-ledger?limit=1`,
         { signal },
       ),
-      readStudentProfile(enrollment.student_id, signal),
+      enrollment.student_display_name
+        ? Promise.resolve(null)
+        : readStudentProfile(enrollment.student_id, signal).catch(() => null),
     ]);
     return {
       payments,
@@ -267,7 +269,8 @@ export function AdminPaymentsHub({
     };
   });
 
-  const resolvedStudentName = result.state === 'ready' ? result.data.student.display_name : '';
+  const resolvedStudentName =
+    result.state === 'ready' ? (result.data.student?.display_name ?? '') : '';
   const studentName = enrollment.student_display_name ?? resolvedStudentName;
 
   useEffect(() => {

@@ -6,6 +6,7 @@ import { MemoryThrottleStore, ThrottleStore } from '../../../shared/authorizatio
 import { Clock } from '../../../shared/clock/clock';
 import { AppConfig, isSafeOutboundHttpsUrl } from '../../../shared/config/app-config';
 import { Database } from '../../../shared/database/database';
+import type { SqlClient } from '../../../shared/database/database';
 import { AppError, checkVersion } from '../../../shared/errors/app-error';
 import { Idempotency } from '../../../shared/idempotency/idempotency';
 import { appendAudit } from '../../audit/audit.public';
@@ -220,6 +221,11 @@ export class AiSettingsService implements OnModuleInit, OnModuleDestroy {
 
   getEffectiveSync(): ResolvedAiConfig {
     return this.cachedConfig ?? appConfigToResolved(this.config);
+  }
+
+  async resolveConsentDefault(sql: SqlClient): Promise<AiConsentDefault> {
+    const row = await this.repo.findRow(sql);
+    return row?.consent_default ?? this.config.env.AI_CONSENT_DEFAULT;
   }
 
   async getEffective(forceRefresh = false): Promise<ResolvedAiConfig> {

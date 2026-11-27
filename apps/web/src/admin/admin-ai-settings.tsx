@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   IconAlertTriangle,
   IconCheck,
@@ -261,6 +261,44 @@ export function AdminAiSettingsPage() {
   const [resetError, setResetError] = useState('');
 
   const saveIdempotencyRef = useRef<{ fingerprint: string; key: string } | null>(null);
+  const probeGenRef = useRef(0);
+  const probeAbortRef = useRef<AbortController | null>(null);
+  const lastProbeFingerprintRef = useRef('');
+
+  const invalidateProbe = useCallback(() => {
+    probeGenRef.current += 1;
+    probeAbortRef.current?.abort();
+    probeAbortRef.current = null;
+    setProbing(false);
+    setProbeResult(null);
+    setProbeError('');
+  }, []);
+
+  const probeFingerprint = form
+    ? JSON.stringify([
+        form.execution_mode,
+        form.provider,
+        form.api_url.trim(),
+        form.model.trim(),
+        form.timeout_ms.trim(),
+        apiKeyInput.trim(),
+        clearApiKey,
+      ])
+    : '';
+
+  useEffect(() => {
+    if (lastProbeFingerprintRef.current !== probeFingerprint) {
+      lastProbeFingerprintRef.current = probeFingerprint;
+      invalidateProbe();
+    }
+  }, [probeFingerprint, invalidateProbe]);
+
+  useEffect(
+    () => () => {
+      probeAbortRef.current?.abort();
+    },
+    [],
+  );
 
   useEffect(() => {
     if (!loadedData) return;
@@ -273,8 +311,9 @@ export function AdminAiSettingsPage() {
       setFieldErrors({});
       setSaveError('');
       setVersionConflict(false);
+      invalidateProbe();
     }
-  }, [loadedData]);
+  }, [loadedData, invalidateProbe]);
 
   function applyServerSettings(next: AiSettings) {
     setOverrideSettings(next);
@@ -284,6 +323,7 @@ export function AdminAiSettingsPage() {
     setFieldErrors({});
     setSaveError('');
     setVersionConflict(false);
+    invalidateProbe();
   }
 
   function handleReloadLatest() {
@@ -291,6 +331,7 @@ export function AdminAiSettingsPage() {
     setOverrideSettings(null);
     setVersionConflict(false);
     setSaveError('');
+    invalidateProbe();
     reload();
   }
 
@@ -527,19 +568,33 @@ export function AdminAiSettingsPage() {
       ...(trimmedKey ? { api_key: trimmedKey } : {}),
     };
 
+    const gen = ++probeGenRef.current;
+    probeAbortRef.current?.abort();
+    const controller = new AbortController();
+    probeAbortRef.current = controller;
+
     setProbing(true);
+    setProbeResult(null);
     try {
       const probe = await request<TestAiSettingsResult>('/admin/ai-settings/test', {
         method: 'POST',
         body,
         timeoutMs: 15_000,
+        signal: controller.signal,
       });
+      if (probeGenRef.current !== gen) return;
       setProbeResult(probe);
     } catch (caught) {
+      if (probeGenRef.current !== gen) return;
       setProbeResult(null);
       setProbeError(resolveAiActionError(caught));
     } finally {
-      setProbing(false);
+      if (probeGenRef.current === gen) {
+        if (probeAbortRef.current === controller) {
+          probeAbortRef.current = null;
+        }
+        setProbing(false);
+      }
     }
   }
 
