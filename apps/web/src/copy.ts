@@ -143,6 +143,12 @@ const errors: Record<string, string> = {
   AI_INVALID_OUTPUT:
     'Phản hồi AI không đạt kiểm tra cấu trúc hoặc trích dẫn nguyên văn nên đã bị chặn.',
   AI_PROVIDER_ERROR: 'Dịch vụ AI tạm thời gặp lỗi kết nối. Bạn vẫn có thể thao tác thủ công.',
+  INVALID_AI_ENDPOINT: 'URL endpoint AI phải là đường dẫn HTTPS công khai hợp lệ.',
+  INVALID_AI_CONFIGURATION: 'Chế độ Trực tiếp không thể sử dụng nhà cung cấp Mô phỏng kiểm thử.',
+  AI_API_KEY_REQUIRED: 'Cần có khóa API khi bật chế độ thực thi Trực tiếp.',
+  API_KEY_REQUIRED_FOR_URL_CHANGE: 'Vui lòng nhập khóa API mới khi kiểm tra một URL endpoint khác.',
+  MISSING_API_KEY: 'Chưa có khóa API để kiểm tra kết nối trực tiếp.',
+  AI_REDIRECT_REJECTED: 'Endpoint chuyển hướng HTTP không được phép khi kết nối AI.',
   UNKNOWN_RUBRIC: 'Không tìm thấy thang đánh giá yêu cầu.',
   INVALID_RUBRIC_TASK_COMBINATION: 'Dạng bài viết không phù hợp với thang đánh giá đã chọn.',
   ASSIGNMENT_ENROLLMENT_MISMATCH: 'Bài tập không thuộc hồ sơ học đã chọn.',
@@ -178,6 +184,16 @@ const errors: Record<string, string> = {
     'Sổ từ do giảng viên gửi của hồ sơ này đã đạt giới hạn 200 thẻ. Học viên có thể lưu trữ bớt thẻ cũ trước khi thêm mới.',
   CARD_TEXT_IMMUTABLE:
     'Thẻ đồng bộ từ buổi học hoặc bài tự luyện không thể sửa nội dung gốc; bạn chỉ có thể lưu trữ hoặc gắn mục tiêu.',
+  PRIVILEGE_ESCALATION:
+    'Bạn không thể cấp hoặc chỉnh sửa quyền vượt quá phạm vi quyền hiện tại của mình.',
+  SELF_PERMISSION_DEMOTION:
+    'Bạn không thể tự hạ quyền quản trị của chính tài khoản đang đăng nhập.',
+  SYSTEM_ROLE_IMMUTABLE: 'Vai trò hệ thống này không thể chỉnh sửa quyền hoặc xóa.',
+  ROLE_IN_USE:
+    'Vai trò đang được gán cho nhân sự nên không thể xóa. Hãy gỡ vai trò khỏi các tài khoản trước.',
+  ROLE_SLUG_EXISTS: 'Mã định danh vai trò này đã tồn tại. Vui lòng chọn mã khác.',
+  LAST_ACTIVE_ADMIN:
+    'Không thể gỡ quyền Quản trị tối cao của tài khoản quản trị đang hoạt động cuối cùng.',
   DEFAULT_MEETING_URL_NOT_SET:
     'Bạn chưa cài đặt liên kết phòng học mặc định. Hãy vào Thông tin cá nhân để thiết lập.',
   INVALID_MEETING_URL:

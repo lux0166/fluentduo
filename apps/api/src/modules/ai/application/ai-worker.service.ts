@@ -146,6 +146,7 @@ export class AiWorkerService implements OnModuleInit, OnModuleDestroy {
 
   async processJob(jobId: string): Promise<void> {
     if (this.shuttingDown) return;
+    await this.providers.refreshConfig?.();
     const claimed = await this.repo.claimQueuedJob(
       this.db,
       jobId,

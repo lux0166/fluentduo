@@ -88,6 +88,8 @@ interface AiJobJoinedRow {
   decision_applied_payload: AiAppliedPayload | null;
   decision_reason: string | null;
   decision_created_at: string | null;
+  student_display_name?: string | null;
+  course_title_snapshot?: string | null;
 }
 
 const TS = (column: string, alias: string) =>
@@ -133,6 +135,8 @@ function mapJobRow(row: AiJobJoinedRow): AiJobView {
     created_at: row.created_at,
     updated_at: row.updated_at,
     decision,
+    ...(row.student_display_name ? { student_display_name: row.student_display_name } : {}),
+    ...(row.course_title_snapshot ? { course_title_snapshot: row.course_title_snapshot } : {}),
   };
 }
 
@@ -559,8 +563,10 @@ export class AiRepository {
     }
     const row = (
       await sql.query<AiJobJoinedRow>(
-        `SELECT ${JOB_SELECT_COLUMNS},${DECISION_LATERAL_COLUMNS}
+        `SELECT ${JOB_SELECT_COLUMNS},${DECISION_LATERAL_COLUMNS},s.display_name AS student_display_name,e.course_title_snapshot
          FROM ai_jobs j
+         JOIN enrollments e ON e.id=j.enrollment_id
+         JOIN users s ON s.id=e.student_id
          LEFT JOIN LATERAL (
            SELECT id,decided_by,decision,target_entity_type,target_entity_id,applied_payload,reason,created_at
            FROM ai_proposal_decisions WHERE job_id=j.id ORDER BY created_at DESC,id DESC LIMIT 1
@@ -587,9 +593,10 @@ export class AiRepository {
   ): Promise<AiJobView[]> {
     const rows = (
       await sql.query<AiJobJoinedRow>(
-        `SELECT ${JOB_SELECT_COLUMNS},${DECISION_LATERAL_COLUMNS}
+        `SELECT ${JOB_SELECT_COLUMNS},${DECISION_LATERAL_COLUMNS},CASE WHEN $5 THEN s.display_name ELSE NULL END AS student_display_name,CASE WHEN $5 THEN e.course_title_snapshot ELSE NULL END AS course_title_snapshot
          FROM ai_jobs j
          JOIN enrollments e ON e.id=j.enrollment_id
+         JOIN users s ON s.id=e.student_id
          LEFT JOIN LATERAL (
            SELECT id,decided_by,decision,target_entity_type,target_entity_id,applied_payload,reason,created_at
            FROM ai_proposal_decisions WHERE job_id=j.id ORDER BY created_at DESC,id DESC LIMIT 1

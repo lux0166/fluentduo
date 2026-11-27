@@ -9,6 +9,7 @@ import { Pagination } from '../../apps/api/src/shared/database/pagination';
 import { Clock } from '../../apps/api/src/shared/clock/clock';
 import { AppError } from '../../apps/api/src/shared/errors/app-error';
 import type { Actor, Role } from '../../apps/api/src/shared/authorization/actor';
+import { ADMIN_PERMISSIONS } from '../../apps/api/src/shared/authorization/permissions';
 import { NotificationsService } from '../../apps/api/src/modules/notifications/notifications.service';
 import { NotificationsRepository } from '../../apps/api/src/modules/notifications/infrastructure/notifications.repository';
 import { AuditService } from '../../apps/api/src/modules/audit/audit.service';
@@ -46,6 +47,7 @@ async function actor(role: Role): Promise<Actor> {
     id,
     email,
     roles: [role],
+    permissions: role === 'admin' ? [...ADMIN_PERMISSIONS] : [],
     display_name: `Operations fixture ${role}`,
     must_change_password: false,
     session_id: randomUUID(),

@@ -184,6 +184,8 @@ test('sessionGateState surfaces bootstrap errors instead of spinning while respe
     display_name: 'Học viên',
     status: 'active',
     roles: ['student'],
+    permissions: [],
+    admin_roles: [],
     must_change_password: false,
     version: 1,
     created_at: '2026-01-01T00:00:00Z',

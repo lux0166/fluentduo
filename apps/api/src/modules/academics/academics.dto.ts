@@ -22,7 +22,7 @@ export const coursePatch = z
   .strict()
   .refine((v) => v.onboarding_policy !== undefined || v.active !== undefined);
 export const courseQuery = pageInput
-  .extend({ status: z.enum(['active', 'inactive']).optional() })
+  .extend({ status: z.enum(['active', 'inactive']).optional(), q: text(120).optional() })
   .strict();
 export const enrollmentInput = z
   .object({
@@ -38,6 +38,10 @@ export const enrollmentQuery = pageInput
     status: z.enum(['active', 'paused', 'closed']).optional(),
     q: text(120).optional(),
     role: z.enum(['admin', 'teacher', 'student']).optional(),
+    low_credits: z
+      .enum(['true', 'false'])
+      .transform((value) => value === 'true')
+      .optional(),
   })
   .strict();
 export const enrollmentPatch = z

@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Actor } from '../../shared/authorization/actor';
-import { requireRole } from '../../shared/authorization/actor';
+import { requirePermission } from '../../shared/authorization/actor';
 import { Database } from '../../shared/database/database';
 import { Pagination } from '../../shared/database/pagination';
 import { Clock } from '../../shared/clock/clock';
@@ -71,7 +71,7 @@ export class AuditService {
     @Inject(AuditRepository) private readonly repo: AuditRepository,
   ) {}
   async list(actor: Actor, input: AuditInput) {
-    requireRole(actor, 'admin');
+    requirePermission(actor, 'audit.view');
     const filter = {
       entity_type: input.entity_type,
       entity_id: input.entity_id,

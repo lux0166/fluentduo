@@ -1,5 +1,5 @@
 import { AppError, checkVersion } from '../../../shared/errors/app-error';
-import { isAdmin } from '../../../shared/authorization/actor';
+import { isAdminWithAnyPermission } from '../../../shared/authorization/actor';
 import type { Actor } from '../../../shared/authorization/actor';
 import type { AggregationRule } from './rubrics';
 
@@ -44,7 +44,10 @@ export function planStatusForStudent(status: string | undefined): 'published' | 
 }
 
 export function canReadLearningDrafts(actor: Actor, mentorId: string): boolean {
-  return isAdmin(actor) || (actor.roles.includes('teacher') && actor.id === mentorId);
+  return (
+    isAdminWithAnyPermission(actor, 'academics.view', 'academics.manage') ||
+    (actor.roles.includes('teacher') && actor.id === mentorId)
+  );
 }
 
 export interface Measurement {

@@ -38,6 +38,10 @@ async function main(): Promise<void> {
     );
     await client.query("INSERT INTO user_roles(user_id,role) VALUES($1,'admin')", [id]);
     await client.query(
+      "INSERT INTO user_admin_roles(user_id,role_id) VALUES($1,'00000000-0000-4000-a000-000000000001') ON CONFLICT DO NOTHING",
+      [id],
+    );
+    await client.query(
       `INSERT INTO audit_events(id,actor_id,action,entity_type,entity_id,trace_id) VALUES($1,$2,'admin.bootstrapped','user',$2,$3)`,
       [randomUUID(), id, randomUUID()],
     );

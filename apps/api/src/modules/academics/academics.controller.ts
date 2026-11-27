@@ -100,7 +100,7 @@ export class AcademicsController {
   @Patch('enrollments/:id')
   @ApiParam(enrollmentIdParameter)
   @ApiInput(enrollmentPatch)
-  @ApiOutput(enrollmentOutput)
+  @ApiOutput(enrollmentReadOutput)
   patchEnrollment(@Req() r: AuthRequest, @Param('id') raw: string, @Body() b: unknown) {
     return this.service.patchEnrollment(actorFrom(r), parse(id, raw), parse(enrollmentPatch, b));
   }

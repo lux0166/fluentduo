@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { Actor } from '../../../shared/authorization/actor';
-import { isAdmin } from '../../../shared/authorization/actor';
+import { isAdminWithAnyPermission } from '../../../shared/authorization/actor';
 import type { SqlClient } from '../../../shared/database/database';
 import type { AttainmentLevel, RubricMetadata, Skill } from '../../learning/learning.public';
 import type { ReviewCardSourceType, ReviewCardStatus } from '../ai-practice.dto';
@@ -28,7 +28,7 @@ export class KnowledgeGraphRepository {
     enrollmentId: string,
     actor: Actor,
   ): Promise<AuthorizedEnrollmentSummary | null> {
-    const admin = isAdmin(actor);
+    const admin = isAdminWithAnyPermission(actor, 'academics.view', 'academics.manage');
     const hasStudentRole = actor.roles.includes('student');
     const hasTeacherRole = actor.roles.includes('teacher');
 

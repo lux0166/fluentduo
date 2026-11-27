@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Actor } from '../../../shared/authorization/actor';
-import { requireRole } from '../../../shared/authorization/actor';
+import { isAdminWithAnyPermission } from '../../../shared/authorization/actor';
 import { Clock } from '../../../shared/clock/clock';
 import { Database } from '../../../shared/database/database';
 import type { SqlClient } from '../../../shared/database/database';
@@ -21,7 +21,13 @@ export class KnowledgeGraphService {
   ) {}
 
   async getGraph(actor: Actor, enrollmentId: string): Promise<KnowledgeGraphView> {
-    requireRole(actor, 'student', 'teacher', 'admin');
+    if (
+      !isAdminWithAnyPermission(actor, 'academics.view', 'academics.manage') &&
+      !actor.roles.includes('student') &&
+      !actor.roles.includes('teacher')
+    ) {
+      throw new AppError(403, 'FORBIDDEN');
+    }
     return this.db.transaction(async (tx) => {
       await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
       const enrollment = await this.repo.findAuthorizedEnrollment(tx, enrollmentId, actor);

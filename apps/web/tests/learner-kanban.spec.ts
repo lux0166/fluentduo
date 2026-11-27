@@ -20,6 +20,8 @@ const sampleUser: User = {
   display_name: 'Nguyễn Minh Anh',
   email: 'minhanh@example.invalid',
   roles: ['student'],
+  permissions: [],
+  admin_roles: [],
   status: 'active',
   version: 1,
   must_change_password: false,

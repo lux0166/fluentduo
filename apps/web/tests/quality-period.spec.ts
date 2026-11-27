@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import { mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import type { Output, User } from '../src/api';
+import { ADMIN_PERMISSIONS } from '../src/admin/admin-permissions';
 
 const teacherId = '00000000-0000-4000-8000-000000000002';
 const reportPath = '/api/v1/reports/teaching-quality';
@@ -15,6 +16,17 @@ for (const role of ['teacher', 'admin'] as const) {
       email: 'period@example.invalid',
       display_name: 'Tài khoản kiểm thử',
       roles: [role],
+      permissions: role === 'admin' ? [...ADMIN_PERMISSIONS] : [],
+      admin_roles:
+        role === 'admin'
+          ? [
+              {
+                id: '00000000-0000-4000-8000-000000000099',
+                slug: 'super_admin',
+                name: 'Quản trị tối cao',
+              },
+            ]
+          : [],
       status: 'active',
       must_change_password: false,
       version: 1,

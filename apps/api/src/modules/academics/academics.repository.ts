@@ -4,7 +4,7 @@ import type { z } from 'zod';
 import { Database } from '../../shared/database/database';
 import type { SqlClient } from '../../shared/database/database';
 import type { Actor } from '../../shared/authorization/actor';
-import { isAdmin } from '../../shared/authorization/actor';
+import { isAdminWithAnyPermission, isAdminWithPermission } from '../../shared/authorization/actor';
 import { Pagination } from '../../shared/database/pagination';
 import { AppError, checkVersion, required } from '../../shared/errors/app-error';
 import { appendAudit } from '../audit/audit.public';
@@ -105,16 +105,18 @@ export class AcademicsRepository {
     );
   }
   async courses(input: z.infer<typeof courseQuery>) {
-    const scope = `courses:${input.status ?? ''}`;
+    const scope = `courses:${input.status ?? ''}:${input.q ?? ''}`;
     const cursor = this.pages.read(input.cursor, scope);
+    const pattern = input.q ? `%${input.q.replace(/[\\%_]/g, '\\$&')}%` : null;
     const rows = (
       await this.db.query<Course>(
-        `SELECT ${COURSE_COLUMNS.replace('created_at', `to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at`)} FROM courses WHERE ($1::boolean IS NULL OR active=$1) AND ($2::timestamptz IS NULL OR (created_at,id)<($2::timestamptz,$3::uuid)) ORDER BY created_at DESC,id DESC LIMIT $4`,
+        `SELECT ${COURSE_COLUMNS.replace('created_at', `to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at`)} FROM courses WHERE ($1::boolean IS NULL OR active=$1) AND ($2::timestamptz IS NULL OR (created_at,id)<($2::timestamptz,$3::uuid)) AND ($5::text IS NULL OR code ILIKE $5 ESCAPE '\\' OR title ILIKE $5 ESCAPE '\\') ORDER BY created_at DESC,id DESC LIMIT $4`,
         [
           input.status ? input.status === 'active' : null,
           cursor?.created_at ?? null,
           cursor?.id ?? null,
           input.limit + 1,
+          pattern,
         ],
       )
     ).rows;
@@ -136,6 +138,15 @@ export class AcademicsRepository {
         )
       ).rows[0],
     );
+  }
+  async creditsAvailable(sql: SqlClient, enrollmentId: string): Promise<number> {
+    const row = (
+      await sql.query<{ credits_available: number }>(
+        'SELECT COALESCE(SUM(available_delta),0)::int AS credits_available FROM credit_entries WHERE enrollment_id=$1',
+        [enrollmentId],
+      )
+    ).rows[0];
+    return row?.credits_available ?? 0;
   }
   async createEnrollment(
     tx: SqlClient,
@@ -178,21 +189,40 @@ export class AcademicsRepository {
   }
   async enrollments(actor: Actor, input: z.infer<typeof enrollmentQuery>) {
     const scope =
-      `enrollments:${actor.id}:${actor.roles.join(',')}:${input.student_id ?? ''}:${input.status ?? ''}` +
+      `enrollments:${actor.id}:${actor.roles.join(',')}:${input.student_id ?? ''}:${input.status ?? ''}:low=${input.low_credits === true ? '1' : '0'}` +
       (input.q ? ':' + input.q : '');
     const c = this.pages.read(input.cursor, scope);
     const rows = (
-      await this.db.query<Enrollment & { student_display_name: string }>(
+      await this.db.query<
+        Enrollment & {
+          student_display_name: string;
+          mentor_display_name: string;
+          credits_available: number;
+        }
+      >(
         `SELECT ${ENROLLMENT_COLUMNS.replace('e.created_at', `to_char(e.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at`)},
-           (${ONBOARDING_STATUS_SQL}) AS onboarding_status, u.display_name AS student_display_name
-         FROM enrollments e JOIN users u ON u.id=e.student_id
+           (${ONBOARDING_STATUS_SQL}) AS onboarding_status,
+           u.display_name AS student_display_name,
+           m.display_name AS mentor_display_name,
+           COALESCE((SELECT SUM(ce.available_delta)::int FROM credit_entries ce WHERE ce.enrollment_id=e.id),0) AS credits_available
+         FROM enrollments e JOIN users u ON u.id=e.student_id JOIN users m ON m.id=e.mentor_id
          WHERE ($1 OR (e.student_id=$2 AND $3) OR (e.mentor_id=$2 AND e.student_id<>$2 AND $4))
            AND ($5::uuid IS NULL OR e.student_id=$5) AND ($6::text IS NULL OR e.status=$6)
            AND ($7::timestamptz IS NULL OR (e.created_at,e.id)<($7::timestamptz,$8::uuid))
            AND ($10::text IS NULL OR strpos(lower(u.display_name),lower($10))>0 OR strpos(e.id::text,lower($10))>0)
+           AND (NOT $11::boolean OR COALESCE((SELECT SUM(ce.available_delta)::int FROM credit_entries ce WHERE ce.enrollment_id=e.id),0) <= 2)
          ORDER BY e.created_at DESC,e.id DESC LIMIT $9`,
         [
-          isAdmin(actor),
+          isAdminWithAnyPermission(
+            actor,
+            'academics.view',
+            'academics.manage',
+            'billing.view',
+            'billing.manage',
+            'billing.refunds.approve',
+            'scheduling.view',
+            'scheduling.manage',
+          ),
           actor.id,
           actor.roles.includes('student'),
           actor.roles.includes('teacher'),
@@ -202,6 +232,7 @@ export class AcademicsRepository {
           c?.id ?? null,
           input.limit + 1,
           input.q ?? null,
+          input.low_credits === true,
         ],
       )
     ).rows;
@@ -237,7 +268,17 @@ export class AcademicsRepository {
   }
   async student(sql: SqlClient, actor: Actor, studentId: string, lock = false): Promise<Profile> {
     const owner = actor.id === studentId && actor.roles.includes('student');
-    let allowed = isAdmin(actor) || owner;
+    const canAdminRead = isAdminWithAnyPermission(
+      actor,
+      'academics.view',
+      'academics.manage',
+      'billing.view',
+      'billing.manage',
+      'billing.refunds.approve',
+      'scheduling.view',
+      'scheduling.manage',
+    );
+    let allowed = canAdminRead || owner;
     let mentor = false;
     if (!allowed && actor.roles.includes('teacher')) {
       const relationship = (
@@ -262,7 +303,7 @@ export class AcademicsRepository {
     );
     // Historical teachers still need identity for their own lessons. Learning targets
     // are available to substitutes through the time-scoped teaching context only.
-    if (!isAdmin(actor) && !owner) {
+    if (!canAdminRead && !owner) {
       row.contact = null;
       if (!mentor) row.target_description = '';
     }
@@ -274,7 +315,10 @@ export class AcademicsRepository {
     studentId: string,
     input: z.infer<typeof studentPatch>,
   ) {
-    if (!isAdmin(actor) && !(actor.roles.includes('student') && actor.id === studentId))
+    if (
+      !isAdminWithPermission(actor, 'academics.manage') &&
+      !(actor.roles.includes('student') && actor.id === studentId)
+    )
       throw new AppError(404, 'NOT_FOUND');
     const row = await this.student(tx, actor, studentId, true);
     checkVersion(row.version, input.version);

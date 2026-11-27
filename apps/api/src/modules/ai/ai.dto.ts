@@ -440,6 +440,8 @@ export const aiJobOutput = z
     created_at: instant,
     updated_at: instant,
     decision: aiDecisionOutput.nullable(),
+    student_display_name: z.string().optional(),
+    course_title_snapshot: z.string().optional(),
   })
   .strict();
 export type AiJobView = z.infer<typeof aiJobOutput>;

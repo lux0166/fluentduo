@@ -263,6 +263,7 @@ export const refundRequestOutput = z
     payout_reference: z.string().nullable(),
     version,
     created_at: instant,
+    student_display_name: z.string().optional(),
     allocations: z.array(refundAllocationOutput),
   })
   .strict();

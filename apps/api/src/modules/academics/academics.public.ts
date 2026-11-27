@@ -1,6 +1,6 @@
 import type { SqlClient } from '../../shared/database/database';
 import type { Actor, Role } from '../../shared/authorization/actor';
-import { isAdmin } from '../../shared/authorization/actor';
+import { isAdminWithAnyPermission, isAdminWithPermission } from '../../shared/authorization/actor';
 import { AppError, required } from '../../shared/errors/app-error';
 import type { OnboardingPolicy, OnboardingStatus } from './onboarding.policy';
 
@@ -71,7 +71,7 @@ export async function enrollmentFor(
   sql: SqlClient,
   actor: Actor,
   enrollmentId: string,
-  permission: 'read' | 'mentor' | 'billing' | 'book' = 'read',
+  permission: 'read' | 'academics_read' | 'mentor' | 'billing' | 'book' = 'read',
   lock = false,
 ): Promise<Enrollment> {
   const enrollment = lock
@@ -89,12 +89,38 @@ export async function enrollmentFor(
     actor.roles.includes('teacher') &&
     actor.id === enrollment.mentor_id &&
     actor.id !== enrollment.student_id;
+  const canAdminRead = isAdminWithAnyPermission(
+    actor,
+    'academics.view',
+    'academics.manage',
+    'billing.view',
+    'billing.manage',
+    'billing.refunds.approve',
+    'scheduling.view',
+    'scheduling.manage',
+  );
+  const canAdminAcademicsRead = isAdminWithAnyPermission(
+    actor,
+    'academics.view',
+    'academics.manage',
+  );
+  const canAdminBilling = isAdminWithAnyPermission(
+    actor,
+    'billing.view',
+    'billing.manage',
+    'billing.refunds.approve',
+  );
+  const canAdminBook = isAdminWithPermission(actor, 'scheduling.manage');
   const allowed =
     permission === 'mentor'
       ? mentor
       : permission === 'read'
-        ? isAdmin(actor) || student || mentor
-        : isAdmin(actor) || student;
+        ? canAdminRead || student || mentor
+        : permission === 'academics_read'
+          ? canAdminAcademicsRead || student || mentor
+          : permission === 'billing'
+            ? canAdminBilling || student
+            : canAdminBook || student;
   if (!allowed) throw new AppError(404, 'NOT_FOUND');
   return enrollment;
 }
@@ -105,7 +131,13 @@ export async function createRoleProfiles(
   roles: Role[],
 ): Promise<void> {
   if (roles.includes('student'))
-    await tx.query('INSERT INTO student_profiles(user_id) VALUES($1)', [userId]);
+    await tx.query(
+      'INSERT INTO student_profiles(user_id) VALUES($1) ON CONFLICT (user_id) DO NOTHING',
+      [userId],
+    );
   if (roles.includes('teacher'))
-    await tx.query('INSERT INTO teacher_profiles(user_id) VALUES($1)', [userId]);
+    await tx.query(
+      'INSERT INTO teacher_profiles(user_id) VALUES($1) ON CONFLICT (user_id) DO NOTHING',
+      [userId],
+    );
 }

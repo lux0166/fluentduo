@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
+import { isAdminWithAnyPermission } from '../../../shared/authorization/actor';
 import type { Actor } from '../../../shared/authorization/actor';
 import type { SqlClient } from '../../../shared/database/database';
 import type { CheckpointInput } from '../presentation/learning-cycles.contract';
@@ -75,7 +76,7 @@ export class ReassessmentRepository {
         `${checkpointQuery} SELECT * FROM states WHERE ($7::text IS NULL OR status=$7) AND ($8::timestamptz IS NULL OR (sort_time,id)<($8,$9::uuid)) ORDER BY sort_time DESC,id DESC LIMIT $10`,
         [
           enrollmentId,
-          actor.roles.includes('admin'),
+          isAdminWithAnyPermission(actor, 'academics.view', 'academics.manage'),
           actor.roles.includes('teacher'),
           actor.id,
           actor.roles.includes('student'),

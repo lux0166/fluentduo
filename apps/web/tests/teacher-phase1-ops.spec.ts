@@ -26,6 +26,8 @@ test('phase 1 teacher ops: default meeting link, bulk apply, recurring & block-d
     email: 'teacher-ops@example.invalid',
     status: 'active',
     roles: ['teacher'],
+    permissions: [],
+    admin_roles: [],
     must_change_password: false,
     version: 1,
     created_at: '2026-01-01T00:00:00Z',

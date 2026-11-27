@@ -33,6 +33,7 @@ export const admissionQuery = pageInput
   .extend({
     kind: z.enum(['student', 'tutor']).optional(),
     status: admissionStatus.optional(),
+    q: text(120).optional(),
   })
   .strict();
 export const decisionInput = z.discriminatedUnion('status', [

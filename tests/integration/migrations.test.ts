@@ -134,7 +134,7 @@ test('migration 0029 reconciles duplicate active admission_requests before addin
 
     assert.deepEqual(
       await migrate(target.href),
-      expectedMigrationFiles.filter((name) => name >= '0029_'),
+      expectedMigrationFiles.filter((file) => file >= '0029_'),
     );
 
     const check = new Client({ connectionString: target.href });
@@ -311,7 +311,7 @@ test('migration 0030 backfills lesson goal links, enforces weekly_study_goal_day
 
     assert.deepEqual(
       await migrate(target.href),
-      expectedMigrationFiles.filter((name) => name >= '0030_'),
+      expectedMigrationFiles.filter((file) => file >= '0030_'),
     );
 
     const db = new Client({ connectionString: target.href });

@@ -1,14 +1,18 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { z } from 'zod';
 import type { Actor } from '../../shared/authorization/actor';
-import { isAdmin, requireRole } from '../../shared/authorization/actor';
+import {
+  isAdminWithAnyPermission,
+  isAdminWithPermission,
+  requirePermission,
+} from '../../shared/authorization/actor';
 import { Clock } from '../../shared/clock/clock';
 import { Database } from '../../shared/database/database';
 import type { SqlClient } from '../../shared/database/database';
 import { Pagination } from '../../shared/database/pagination';
 import { AppError, checkVersion, required } from '../../shared/errors/app-error';
 import { Idempotency } from '../../shared/idempotency/idempotency';
-import { enrollmentFor } from '../academics/academics.public';
+import { enrollmentFor, lockEnrollmentWithoutRoleCheck } from '../academics/academics.public';
 import { appendAudit } from '../audit/audit.public';
 import {
   deliverAdminNotification,
@@ -38,8 +42,10 @@ function toRefundDto(
   row: RefundRequestRow,
   allocations: readonly RefundAllocationRow[],
 ): RefundRequestDto {
+  const { student_display_name, ...rest } = row;
   return {
-    ...row,
+    ...rest,
+    ...(student_display_name ? { student_display_name } : {}),
     allocations: allocations.map((alloc) => ({
       lot_id: alloc.lot_id,
       payment_id: alloc.payment_id,
@@ -89,7 +95,17 @@ export class RefundsService {
   }
 
   async creditLots(actor: Actor, enrollmentId: string): Promise<CreditLotsDto> {
-    requireRole(actor, 'admin', 'student');
+    if (
+      !isAdminWithAnyPermission(
+        actor,
+        'billing.view',
+        'billing.manage',
+        'billing.refunds.approve',
+      ) &&
+      !actor.roles.includes('student')
+    ) {
+      throw new AppError(403, 'FORBIDDEN');
+    }
     return this.db.transaction(async (tx) => {
       await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
       await enrollmentFor(tx, actor, enrollmentId, 'billing');
@@ -105,7 +121,17 @@ export class RefundsService {
   }
 
   async quote(actor: Actor, enrollmentId: string, units?: number): Promise<RefundQuoteDto> {
-    requireRole(actor, 'admin', 'student');
+    if (
+      !isAdminWithAnyPermission(
+        actor,
+        'billing.view',
+        'billing.manage',
+        'billing.refunds.approve',
+      ) &&
+      !actor.roles.includes('student')
+    ) {
+      throw new AppError(403, 'FORBIDDEN');
+    }
     return this.db.transaction(async (tx) => {
       await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
       await enrollmentFor(tx, actor, enrollmentId, 'billing');
@@ -144,7 +170,10 @@ export class RefundsService {
   }
 
   create(actor: Actor, input: z.infer<typeof refundCreateInput>, key: unknown) {
-    requireRole(actor, 'admin', 'student');
+    const canManage = isAdminWithPermission(actor, 'billing.manage');
+    if (!canManage && !actor.roles.includes('student')) {
+      throw new AppError(403, 'FORBIDDEN');
+    }
     return this.idem.execute(
       actor,
       'POST /refund-requests',
@@ -152,6 +181,9 @@ export class RefundsService {
       input,
       async (tx) => {
         const enrollment = await enrollmentFor(tx, actor, input.enrollment_id, 'billing', true);
+        if (!canManage && enrollment.student_id !== actor.id) {
+          throw new AppError(404, 'NOT_FOUND');
+        }
         const state = await this.loadEnrollmentFifoState(tx, enrollment.id, true);
         if (state.legacyBlocked) {
           throw new AppError(409, 'LEGACY_LOT_RECONCILIATION_REQUIRED');
@@ -181,7 +213,7 @@ export class RefundsService {
           reason: input.reason,
           version: created.version,
         });
-        if (!isAdmin(actor)) {
+        if (!canManage) {
           await deliverAdminNotification(tx, {
             dedupePrefix: `refund:${created.id}:requested`,
             title: 'Yêu cầu hoàn buổi mới',
@@ -205,14 +237,30 @@ export class RefundsService {
         };
       },
       async (tx) => {
-        requireRole(actor, 'admin', 'student');
-        await enrollmentFor(tx, actor, input.enrollment_id, 'billing', true);
+        const canManageReplay = isAdminWithPermission(actor, 'billing.manage');
+        if (!canManageReplay && !actor.roles.includes('student')) {
+          throw new AppError(403, 'FORBIDDEN');
+        }
+        const enrollment = await enrollmentFor(tx, actor, input.enrollment_id, 'billing', true);
+        if (!canManageReplay && enrollment.student_id !== actor.id) {
+          throw new AppError(404, 'NOT_FOUND');
+        }
       },
     );
   }
 
   async list(actor: Actor, input: z.infer<typeof refundQuery>) {
-    requireRole(actor, 'admin', 'student');
+    if (
+      !isAdminWithAnyPermission(
+        actor,
+        'billing.view',
+        'billing.manage',
+        'billing.refunds.approve',
+      ) &&
+      !actor.roles.includes('student')
+    ) {
+      throw new AppError(403, 'FORBIDDEN');
+    }
     return this.db.transaction(async (tx) => {
       await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
       if (input.enrollment_id) {
@@ -240,7 +288,10 @@ export class RefundsService {
   }
 
   cancel(actor: Actor, refundId: string, input: z.infer<typeof refundActionInput>, key: unknown) {
-    requireRole(actor, 'admin', 'student');
+    const canApprove = isAdminWithPermission(actor, 'billing.refunds.approve');
+    if (!canApprove && !actor.roles.includes('student')) {
+      throw new AppError(403, 'FORBIDDEN');
+    }
     return this.idem.execute(
       actor,
       `POST /refund-requests/${refundId}/cancellations`,
@@ -248,10 +299,13 @@ export class RefundsService {
       input,
       async (tx) => {
         const enrollmentId = await this.repo.findEnrollmentId(tx, refundId);
-        await enrollmentFor(tx, actor, enrollmentId, 'billing', true);
+        const enrollment = await lockEnrollmentWithoutRoleCheck(tx, enrollmentId);
+        if (!canApprove && enrollment.student_id !== actor.id) {
+          throw new AppError(404, 'NOT_FOUND');
+        }
         const refund = required(await this.repo.findById(tx, refundId, true));
         checkVersion(refund.version, input.version);
-        const allowedStatuses = isAdmin(actor)
+        const allowedStatuses = canApprove
           ? ['pending', 'approved', 'reconciliation_required']
           : ['pending'];
         if (!allowedStatuses.includes(refund.status)) {
@@ -273,15 +327,21 @@ export class RefundsService {
         };
       },
       async (tx) => {
-        requireRole(actor, 'admin', 'student');
+        const canApproveReplay = isAdminWithPermission(actor, 'billing.refunds.approve');
+        if (!canApproveReplay && !actor.roles.includes('student')) {
+          throw new AppError(403, 'FORBIDDEN');
+        }
         const enrollmentId = await this.repo.findEnrollmentId(tx, refundId);
-        await enrollmentFor(tx, actor, enrollmentId, 'billing', true);
+        const enrollment = await lockEnrollmentWithoutRoleCheck(tx, enrollmentId);
+        if (!canApproveReplay && enrollment.student_id !== actor.id) {
+          throw new AppError(404, 'NOT_FOUND');
+        }
       },
     );
   }
 
   approve(actor: Actor, refundId: string, input: z.infer<typeof refundActionInput>, key: unknown) {
-    requireRole(actor, 'admin');
+    requirePermission(actor, 'billing.refunds.approve');
     return this.idem.execute(
       actor,
       `POST /refund-requests/${refundId}/approvals`,
@@ -289,7 +349,7 @@ export class RefundsService {
       input,
       async (tx) => {
         const enrollmentId = await this.repo.findEnrollmentId(tx, refundId);
-        const enrollment = await enrollmentFor(tx, actor, enrollmentId, 'billing', true);
+        const enrollment = await lockEnrollmentWithoutRoleCheck(tx, enrollmentId);
         const refund = required(await this.repo.findById(tx, refundId, true));
         checkVersion(refund.version, input.version);
         if (!['pending', 'reconciliation_required'].includes(refund.status)) {
@@ -317,7 +377,7 @@ export class RefundsService {
           body: { ...toRefundDto(updated, allocations), balance } satisfies RefundWithBalanceDto,
         };
       },
-      () => requireRole(actor, 'admin'),
+      () => requirePermission(actor, 'billing.refunds.approve'),
     );
   }
 
@@ -326,10 +386,10 @@ export class RefundsService {
     refundId: string,
     input: z.infer<typeof refundActionInput>,
   ): Promise<RefundWithBalanceDto> {
-    requireRole(actor, 'admin');
+    requirePermission(actor, 'billing.refunds.approve');
     return this.db.transaction(async (tx) => {
       const enrollmentId = await this.repo.findEnrollmentId(tx, refundId);
-      await enrollmentFor(tx, actor, enrollmentId, 'billing', true);
+      await lockEnrollmentWithoutRoleCheck(tx, enrollmentId);
       const refund = required(await this.repo.findById(tx, refundId, true));
       checkVersion(refund.version, input.version);
       if (!['pending', 'approved'].includes(refund.status)) {
@@ -356,7 +416,7 @@ export class RefundsService {
   }
 
   reject(actor: Actor, refundId: string, input: z.infer<typeof refundActionInput>, key: unknown) {
-    requireRole(actor, 'admin');
+    requirePermission(actor, 'billing.refunds.approve');
     return this.idem.execute(
       actor,
       `POST /refund-requests/${refundId}/rejections`,
@@ -364,7 +424,7 @@ export class RefundsService {
       input,
       async (tx) => {
         const enrollmentId = await this.repo.findEnrollmentId(tx, refundId);
-        const enrollment = await enrollmentFor(tx, actor, enrollmentId, 'billing', true);
+        const enrollment = await lockEnrollmentWithoutRoleCheck(tx, enrollmentId);
         const refund = required(await this.repo.findById(tx, refundId, true));
         checkVersion(refund.version, input.version);
         if (!['pending', 'approved', 'reconciliation_required'].includes(refund.status)) {
@@ -392,7 +452,7 @@ export class RefundsService {
           body: { ...toRefundDto(updated, allocations), balance } satisfies RefundWithBalanceDto,
         };
       },
-      () => requireRole(actor, 'admin'),
+      () => requirePermission(actor, 'billing.refunds.approve'),
     );
   }
 
@@ -402,7 +462,7 @@ export class RefundsService {
     input: z.infer<typeof refundSettlementInput>,
     key: unknown,
   ) {
-    requireRole(actor, 'admin');
+    requirePermission(actor, 'billing.refunds.approve');
     return this.idem.execute(
       actor,
       `POST /refund-requests/${refundId}/settlements`,
@@ -410,7 +470,7 @@ export class RefundsService {
       input,
       async (tx) => {
         const enrollmentId = await this.repo.findEnrollmentId(tx, refundId);
-        const enrollment = await enrollmentFor(tx, actor, enrollmentId, 'billing', true);
+        const enrollment = await lockEnrollmentWithoutRoleCheck(tx, enrollmentId);
         const refund = required(await this.repo.findById(tx, refundId, true));
         checkVersion(refund.version, input.version);
         if (!['approved', 'reconciliation_required'].includes(refund.status)) {
@@ -445,7 +505,7 @@ export class RefundsService {
           body: { ...toRefundDto(updated, allocations), balance } satisfies RefundWithBalanceDto,
         };
       },
-      () => requireRole(actor, 'admin'),
+      () => requirePermission(actor, 'billing.refunds.approve'),
     );
   }
 }

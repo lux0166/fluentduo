@@ -1,0 +1,140 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import {
+  ADMIN_MOBILE_DOCK,
+  ADMIN_NAV_GROUPS,
+  ADMIN_NAV_ITEMS,
+  filterAdminNavGroups,
+  filterAdminNavItems,
+  isNavItemActive,
+  resolveAdminBreadcrumb,
+} from '../src/admin/admin-nav';
+import {
+  ADMIN_PERMISSIONS,
+  firstAllowedAdminPath,
+  hasAdminPermission,
+  hasAnyAdminPermission,
+  isPermissionSubset,
+} from '../src/admin/admin-permissions';
+
+test('admin navigation defines all 5 domain groups and 12 core routes without duplicates', () => {
+  assert.equal(ADMIN_NAV_GROUPS.length, 5);
+  assert.equal(ADMIN_NAV_ITEMS.length, 12);
+  const paths = ADMIN_NAV_ITEMS.map((item) => item.to);
+  assert.equal(new Set(paths).size, paths.length);
+  assert.equal(ADMIN_MOBILE_DOCK.length, 5);
+});
+
+test('isNavItemActive uses exact matching for /admin and supports /admin?ho-so= compat', () => {
+  const dashboard = ADMIN_NAV_ITEMS.find((item) => item.id === 'dashboard');
+  const enrollments = ADMIN_NAV_ITEMS.find((item) => item.id === 'enrollments');
+  const schedule = ADMIN_NAV_ITEMS.find((item) => item.id === 'schedule');
+  const quality = ADMIN_NAV_ITEMS.find((item) => item.id === 'quality');
+  const aiJobs = ADMIN_NAV_ITEMS.find((item) => item.id === 'ai-jobs');
+  assert.ok(dashboard && enrollments && schedule && quality && aiJobs);
+
+  assert.equal(isNavItemActive(dashboard, '/admin'), true);
+  assert.equal(isNavItemActive(dashboard, '/admin/'), true);
+  assert.equal(isNavItemActive(dashboard, '/admin', '?ho-so=123'), false);
+  assert.equal(isNavItemActive(enrollments, '/admin', '?ho-so=123'), true);
+  assert.equal(isNavItemActive(dashboard, '/admin/thanh-toan'), false);
+
+  assert.equal(isNavItemActive(schedule, '/admin/lich-hoc'), true);
+  assert.equal(isNavItemActive(schedule, '/admin/buoi-hoc/lesson-123'), true);
+  assert.equal(isNavItemActive(quality, '/admin/hoc-vu/giao-vien/teacher-1'), true);
+  assert.equal(isNavItemActive(aiJobs, '/admin/tac-vu-ai/cau-hinh'), true);
+});
+
+test('resolveAdminBreadcrumb resolves grouped labels and sub-page breadcrumbs', () => {
+  assert.deepEqual(resolveAdminBreadcrumb('/admin'), {
+    groupLabel: 'Tổng quan',
+    pageLabel: 'Tổng quan',
+    groupHref: '/admin',
+  });
+  assert.deepEqual(resolveAdminBreadcrumb('/admin', '?ho-so=123'), {
+    groupLabel: 'Học vụ',
+    pageLabel: 'Hồ sơ học',
+    groupHref: '/admin/ho-so',
+  });
+  assert.deepEqual(resolveAdminBreadcrumb('/admin/dang-ky'), {
+    groupLabel: 'Học vụ',
+    pageLabel: 'Hồ sơ đăng ký',
+    groupHref: '/admin/dang-ky',
+  });
+  assert.deepEqual(resolveAdminBreadcrumb('/admin/gio-ranh'), {
+    groupLabel: 'Vận hành',
+    pageLabel: 'Giờ rảnh GV',
+    groupHref: '/admin/gio-ranh',
+  });
+  assert.deepEqual(resolveAdminBreadcrumb('/admin/buoi-hoc/abc'), {
+    groupLabel: 'Vận hành',
+    pageLabel: 'Chi tiết buổi học',
+    groupHref: '/admin/lich-hoc',
+  });
+  assert.deepEqual(resolveAdminBreadcrumb('/admin/thanh-toan'), {
+    groupLabel: 'Tài chính',
+    pageLabel: 'Thanh toán',
+    groupHref: '/admin/thanh-toan',
+  });
+  assert.deepEqual(resolveAdminBreadcrumb('/admin/thong-bao'), {
+    groupLabel: 'Tài khoản',
+    pageLabel: 'Thông báo',
+    groupHref: '/admin',
+  });
+  assert.deepEqual(resolveAdminBreadcrumb('/admin/thong-tin'), {
+    groupLabel: 'Tài khoản',
+    pageLabel: 'Thông tin tài khoản',
+    groupHref: '/admin',
+  });
+  assert.deepEqual(resolveAdminBreadcrumb('/admin/tac-vu-ai/cau-hinh'), {
+    groupLabel: 'Hệ thống',
+    pageLabel: 'Cấu hình AI',
+    groupHref: '/admin/tac-vu-ai',
+  });
+  assert.deepEqual(resolveAdminBreadcrumb('/admin/tac-vu-ai/job-1'), {
+    groupLabel: 'Hệ thống',
+    pageLabel: 'Chi tiết tác vụ AI',
+    groupHref: '/admin/tac-vu-ai',
+  });
+  assert.deepEqual(resolveAdminBreadcrumb('/admin/tai-khoan/vai-tro'), {
+    groupLabel: 'Hệ thống',
+    pageLabel: 'Vai trò & Phân quyền',
+    groupHref: '/admin/tai-khoan',
+  });
+});
+
+test('filterAdminNavGroups and firstAllowedAdminPath enforce RBAC permissions fail-closed', () => {
+  const superAdmin = { permissions: [...ADMIN_PERMISSIONS] };
+  assert.equal(filterAdminNavGroups(superAdmin).flatMap((g) => g.items).length, 12);
+  assert.equal(firstAllowedAdminPath(superAdmin), '/admin');
+
+  const financeAdmin = {
+    permissions: ['billing.view', 'billing.manage', 'billing.refunds.approve'],
+  };
+  const financeGroups = filterAdminNavGroups(financeAdmin);
+  assert.deepEqual(
+    financeGroups.map((g) => g.id),
+    ['finance'],
+  );
+  assert.deepEqual(
+    financeGroups.flatMap((g) => g.items.map((i) => i.id)),
+    ['payments'],
+  );
+  assert.deepEqual(
+    filterAdminNavItems(ADMIN_MOBILE_DOCK, financeAdmin).map((i) => i.id),
+    ['payments'],
+  );
+  assert.equal(firstAllowedAdminPath(financeAdmin), '/admin/thanh-toan');
+
+  const zeroPermsUser = { permissions: [] };
+  assert.equal(filterAdminNavGroups(zeroPermsUser).length, 0);
+  assert.equal(firstAllowedAdminPath(zeroPermsUser), '/admin/thong-tin');
+  assert.equal(hasAdminPermission(zeroPermsUser, 'dashboard.view'), false);
+
+  const legacyMockUser = { roles: ['admin'] };
+  assert.equal(hasAnyAdminPermission(legacyMockUser, ['dashboard.view']), true);
+  assert.equal(filterAdminNavGroups(legacyMockUser).flatMap((g) => g.items).length, 12);
+
+  assert.equal(isPermissionSubset(['billing.view'], ['billing.view', 'billing.manage']), true);
+  assert.equal(isPermissionSubset(['rbac.manage'], ['billing.view', 'billing.manage']), false);
+});

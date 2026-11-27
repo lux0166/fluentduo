@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { z } from 'zod';
 import type { Actor } from '../../shared/authorization/actor';
-import { requireRole } from '../../shared/authorization/actor';
+import { isAdminWithPermission } from '../../shared/authorization/actor';
 import { Clock } from '../../shared/clock/clock';
 import { AppError, checkVersion, required } from '../../shared/errors/app-error';
 import { Idempotency } from '../../shared/idempotency/idempotency';
@@ -35,7 +35,13 @@ export class RescheduleService {
   ) {}
 
   reschedule(actor: Actor, id: string, input: z.infer<typeof rescheduleInput>, key: unknown) {
-    requireRole(actor, 'admin', 'student', 'teacher');
+    if (
+      !isAdminWithPermission(actor, 'scheduling.manage') &&
+      !actor.roles.includes('student') &&
+      !actor.roles.includes('teacher')
+    ) {
+      throw new AppError(403, 'FORBIDDEN');
+    }
     return this.idem.execute(
       actor,
       `POST /lessons/${id}/reschedules`,
@@ -180,6 +186,13 @@ export class RescheduleService {
         return { status: 201, body: { ...newLesson, credits } };
       },
       async (tx) => {
+        if (
+          !isAdminWithPermission(actor, 'scheduling.manage') &&
+          !actor.roles.includes('student') &&
+          !actor.roles.includes('teacher')
+        ) {
+          throw new AppError(403, 'FORBIDDEN');
+        }
         const ref = await this.lessons.reference(tx, actor, id);
         await lockEnrollmentWithoutRoleCheck(tx, ref.enrollment_id);
       },

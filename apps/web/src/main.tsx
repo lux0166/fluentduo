@@ -16,6 +16,7 @@ import './tailwind.css';
 import './styles.css';
 import './motion.css';
 import './teacher-workspace.css';
+import './admin/admin.css';
 import { App, preloadLanding } from './app';
 import { initializeMotion } from './motion';
 

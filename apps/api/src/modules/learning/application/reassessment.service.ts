@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { requireRole } from '../../../shared/authorization/actor';
+import { requireAnyPermission, requireRole } from '../../../shared/authorization/actor';
 import type { Actor, Role } from '../../../shared/authorization/actor';
 import { Clock } from '../../../shared/clock/clock';
 import { Database } from '../../../shared/database/database';
@@ -135,6 +135,9 @@ export class ReassessmentService {
       await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
       if (role) {
         requireRole(actor, role);
+        if (role === 'admin') {
+          requireAnyPermission(actor, 'academics.view', 'academics.manage');
+        }
         actor = { ...actor, roles: [role] };
       }
       const scope = `due-reassessment:${actor.id}:${actor.roles.join(',')}:${status}`,

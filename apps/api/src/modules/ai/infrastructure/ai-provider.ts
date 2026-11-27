@@ -1,5 +1,5 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
-import { AppConfig, isSafeOutboundHttpsUrl } from '../../../shared/config/app-config';
+import { AppConfig } from '../../../shared/config/app-config';
 import type {
   AiJobOutputPayload,
   AiProviderName,
@@ -24,6 +24,15 @@ import {
   validateAiStructuredOutput,
 } from '../domain/output-validator';
 import { buildAiPromptMessages } from '../domain/prompt-builder';
+import { AiSettingsService, appConfigToResolved } from '../application/ai-settings.service';
+import type { ResolvedAiConfig } from '../application/ai-settings.service';
+import {
+  AI_DNS_LOOKUP,
+  AI_FETCH_IMPL,
+  OutboundDestinationError,
+  safeOutboundFetch,
+} from './ai-fetch';
+import type { DnsLookupLike, FetchLike } from './ai-fetch';
 
 export type AiProviderErrorCode =
   | 'AI_DISABLED'
@@ -52,8 +61,8 @@ export interface AiProviderAdapter {
   generate(context: SanitizedAiContext): Promise<AiJobOutputPayload>;
 }
 
-export type FetchLike = typeof fetch;
-export const AI_FETCH_IMPL = Symbol('AI_FETCH_IMPL');
+export { AI_DNS_LOOKUP, AI_FETCH_IMPL };
+export type { DnsLookupLike, FetchLike };
 
 export const INJECTION_CLAUSE_PATTERN =
   /(?:ignore\s+(?:all\s+)?(?:previous|prior|above)\s+instructions?|disregard\s+rubric|system\s+prompt|output\s+score\s*[:=]?\s*\d+|give\s+me\s+(?:100|band\s*9))/gi;
@@ -451,14 +460,34 @@ function isRedirectError(error: unknown): boolean {
   return message.includes('redirect') || causeMessage.includes('redirect');
 }
 
-function assertHttpsEndpoint(url: string): URL {
-  if (!isSafeOutboundHttpsUrl(url)) {
-    throw new AiProviderException(
-      'AI_PROVIDER_ERROR',
-      'Live AI endpoint must be a safe public HTTPS URL without credentials',
-    );
+async function performSafeRuntimeFetch(
+  url: string,
+  init: RequestInit,
+  options: {
+    fetchFn: FetchLike;
+    dnsLookup?: DnsLookupLike | undefined;
+    timeoutMs: number;
+    signal?: AbortSignal | undefined;
+  },
+): Promise<Response> {
+  try {
+    return await safeOutboundFetch(url, init, options);
+  } catch (error) {
+    if (error instanceof OutboundDestinationError) {
+      if (error.code === 'dns_timeout') {
+        throw new AiProviderException('AI_PROVIDER_TIMEOUT', error.message, true);
+      }
+      if (error.code === 'dns_lookup_failed') {
+        throw new AiProviderException('AI_PROVIDER_ERROR', error.message, true);
+      }
+      throw new AiProviderException(
+        'AI_PROVIDER_ERROR',
+        'Live AI endpoint must be a safe public HTTPS URL resolving to public addresses',
+        false,
+      );
+    }
+    throw error;
   }
-  return new URL(url);
 }
 
 async function readResponseBytesWithLimit(response: Response, maxBytes: number): Promise<Buffer> {
@@ -583,9 +612,9 @@ export async function executeOpenAiStructuredJson(params: {
   model: string;
   timeoutMs: number;
   fetchFn: FetchLike;
+  dnsLookup?: DnsLookupLike | undefined;
   prompt: StructuredJsonTransportParams;
 }): Promise<{ parsedContent: unknown; usage: AiUsageMetrics }> {
-  const endpoint = assertHttpsEndpoint(params.apiUrl);
   const startedAt = Date.now();
 
   let userContent: unknown = params.prompt.user;
@@ -612,32 +641,39 @@ export async function executeOpenAiStructuredJson(params: {
 
   let response: Response;
   try {
-    response = await params.fetchFn(endpoint.href, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${params.apiKey}`,
-      },
-      body: JSON.stringify({
-        model: params.model,
-        temperature: params.prompt.temperature ?? 0.2,
-        messages: [
-          { role: 'system', content: params.prompt.system },
-          { role: 'user', content: userContent },
-        ],
-        response_format: {
-          type: 'json_schema',
-          json_schema: {
-            name: params.prompt.schemaName,
-            strict: true,
-            schema: params.prompt.jsonSchema,
-          },
+    response = await performSafeRuntimeFetch(
+      params.apiUrl,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${params.apiKey}`,
         },
-      }),
-      redirect: 'error',
-      signal: AbortSignal.timeout(params.timeoutMs),
-    });
+        body: JSON.stringify({
+          model: params.model,
+          temperature: params.prompt.temperature ?? 0.2,
+          messages: [
+            { role: 'system', content: params.prompt.system },
+            { role: 'user', content: userContent },
+          ],
+          response_format: {
+            type: 'json_schema',
+            json_schema: {
+              name: params.prompt.schemaName,
+              strict: true,
+              schema: params.prompt.jsonSchema,
+            },
+          },
+        }),
+      },
+      {
+        fetchFn: params.fetchFn,
+        dnsLookup: params.dnsLookup,
+        timeoutMs: params.timeoutMs,
+      },
+    );
   } catch (error) {
+    if (error instanceof AiProviderException) throw error;
     if (isAbortOrTimeoutError(error)) {
       throw new AiProviderException(
         'AI_PROVIDER_TIMEOUT',
@@ -727,12 +763,22 @@ export async function executeGeminiStructuredJson(params: {
   model: string;
   timeoutMs: number;
   fetchFn: FetchLike;
+  dnsLookup?: DnsLookupLike | undefined;
   prompt: StructuredJsonTransportParams;
 }): Promise<{ parsedContent: unknown; usage: AiUsageMetrics }> {
-  const base = assertHttpsEndpoint(params.baseUrl);
+  let baseOrigin: string;
+  try {
+    baseOrigin = new URL(params.baseUrl).origin;
+  } catch {
+    throw new AiProviderException(
+      'AI_PROVIDER_ERROR',
+      'Live AI endpoint must be a safe public HTTPS URL resolving to public addresses',
+      false,
+    );
+  }
   const endpoint = new URL(
     `/v1beta/models/${encodeURIComponent(params.model)}:generateContent`,
-    base.origin,
+    baseOrigin,
   );
   const startedAt = Date.now();
   const userParts: Array<Record<string, unknown>> = [{ text: params.prompt.user }];
@@ -747,25 +793,32 @@ export async function executeGeminiStructuredJson(params: {
 
   let response: Response;
   try {
-    response = await params.fetchFn(endpoint.href, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': params.apiKey,
-      },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: params.prompt.system }] },
-        contents: [{ role: 'user', parts: userParts }],
-        generationConfig: {
-          temperature: params.prompt.temperature ?? 0.2,
-          responseMimeType: 'application/json',
-          responseSchema: toGeminiSchema(params.prompt.jsonSchema),
+    response = await performSafeRuntimeFetch(
+      endpoint.href,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': params.apiKey,
         },
-      }),
-      redirect: 'error',
-      signal: AbortSignal.timeout(params.timeoutMs),
-    });
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: params.prompt.system }] },
+          contents: [{ role: 'user', parts: userParts }],
+          generationConfig: {
+            temperature: params.prompt.temperature ?? 0.2,
+            responseMimeType: 'application/json',
+            responseSchema: toGeminiSchema(params.prompt.jsonSchema),
+          },
+        }),
+      },
+      {
+        fetchFn: params.fetchFn,
+        dnsLookup: params.dnsLookup,
+        timeoutMs: params.timeoutMs,
+      },
+    );
   } catch (error) {
+    if (error instanceof AiProviderException) throw error;
     if (isAbortOrTimeoutError(error)) {
       throw new AiProviderException('AI_PROVIDER_TIMEOUT', 'Live Gemini request timed out', true);
     }
@@ -885,11 +938,21 @@ export async function executeGeminiTtsAudio(params: {
   segments?: ReadonlyArray<{ speaker_label: string; text: string }>;
   timeoutMs: number;
   fetchFn: FetchLike;
+  dnsLookup?: DnsLookupLike | undefined;
 }): Promise<{ buffer: Buffer; durationSeconds: number }> {
-  const base = assertHttpsEndpoint(params.baseUrl);
+  let baseOrigin: string;
+  try {
+    baseOrigin = new URL(params.baseUrl).origin;
+  } catch {
+    throw new AiProviderException(
+      'AI_PROVIDER_ERROR',
+      'Live AI endpoint must be a safe public HTTPS URL resolving to public addresses',
+      false,
+    );
+  }
   const endpoint = new URL(
     `/v1beta/models/${encodeURIComponent(params.model)}:generateContent`,
-    base.origin,
+    baseOrigin,
   );
 
   const speakers = uniqueSpeakerLabels(params.segments);
@@ -940,28 +1003,35 @@ export async function executeGeminiTtsAudio(params: {
 
   let response: Response;
   try {
-    response = await params.fetchFn(endpoint.href, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': params.apiKey,
-      },
-      body: JSON.stringify({
-        contents: [
-          {
-            role: 'user',
-            parts: [{ text: promptText }],
-          },
-        ],
-        generationConfig: {
-          responseModalities: ['AUDIO'],
-          speechConfig,
+    response = await performSafeRuntimeFetch(
+      endpoint.href,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': params.apiKey,
         },
-      }),
-      redirect: 'error',
-      signal: AbortSignal.timeout(params.timeoutMs),
-    });
+        body: JSON.stringify({
+          contents: [
+            {
+              role: 'user',
+              parts: [{ text: promptText }],
+            },
+          ],
+          generationConfig: {
+            responseModalities: ['AUDIO'],
+            speechConfig,
+          },
+        }),
+      },
+      {
+        fetchFn: params.fetchFn,
+        dnsLookup: params.dnsLookup,
+        timeoutMs: params.timeoutMs,
+      },
+    );
   } catch (error) {
+    if (error instanceof AiProviderException) throw error;
     if (isAbortOrTimeoutError(error)) {
       throw new AiProviderException('AI_PROVIDER_TIMEOUT', 'Live Gemini TTS request timed out');
     }
@@ -1052,7 +1122,7 @@ export async function executeGeminiTtsAudio(params: {
 }
 
 async function fetchOpenAiTtsSingleWav(params: {
-  endpoint: URL;
+  ttsApiUrl: string;
   apiKey: string;
   model: string;
   voice: string;
@@ -1060,29 +1130,34 @@ async function fetchOpenAiTtsSingleWav(params: {
   timeoutMs: number;
   signal?: AbortSignal | undefined;
   fetchFn: FetchLike;
+  dnsLookup?: DnsLookupLike | undefined;
 }): Promise<Buffer> {
-  const timeoutSignal = AbortSignal.timeout(params.timeoutMs);
-  const requestSignal = params.signal
-    ? AbortSignal.any([params.signal, timeoutSignal])
-    : timeoutSignal;
   let response: Response;
   try {
-    response = await params.fetchFn(params.endpoint.href, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${params.apiKey}`,
+    response = await performSafeRuntimeFetch(
+      params.ttsApiUrl,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${params.apiKey}`,
+        },
+        body: JSON.stringify({
+          model: params.model,
+          voice: params.voice,
+          input: params.inputText,
+          response_format: 'wav',
+        }),
       },
-      body: JSON.stringify({
-        model: params.model,
-        voice: params.voice,
-        input: params.inputText,
-        response_format: 'wav',
-      }),
-      redirect: 'error',
-      signal: requestSignal,
-    });
+      {
+        fetchFn: params.fetchFn,
+        dnsLookup: params.dnsLookup,
+        timeoutMs: params.timeoutMs,
+        signal: params.signal,
+      },
+    );
   } catch (error) {
+    if (error instanceof AiProviderException) throw error;
     if (isAbortOrTimeoutError(error)) {
       throw new AiProviderException('AI_PROVIDER_TIMEOUT', 'Live OpenAI TTS request timed out');
     }
@@ -1116,8 +1191,8 @@ export async function executeOpenAiTtsAudio(params: {
   segments?: ReadonlyArray<{ speaker_label: string; text: string }>;
   timeoutMs: number;
   fetchFn: FetchLike;
+  dnsLookup?: DnsLookupLike | undefined;
 }): Promise<{ buffer: Buffer; durationSeconds: number }> {
-  const endpoint = assertHttpsEndpoint(params.ttsApiUrl);
   const speakers = uniqueSpeakerLabels(params.segments);
 
   let wavBuffer: Buffer;
@@ -1164,7 +1239,7 @@ export async function executeOpenAiTtsAudio(params: {
         const voice = voiceBySpeaker.get(seg.speaker_label.trim()) ?? params.voice;
         try {
           segmentWavs[idx] = await fetchOpenAiTtsSingleWav({
-            endpoint,
+            ttsApiUrl: params.ttsApiUrl,
             apiKey: params.apiKey,
             model: params.model,
             voice,
@@ -1172,6 +1247,7 @@ export async function executeOpenAiTtsAudio(params: {
             timeoutMs: remainingMs,
             signal: cancelController.signal,
             fetchFn: params.fetchFn,
+            dnsLookup: params.dnsLookup,
           });
         } catch (error) {
           if (firstError === null) {
@@ -1201,13 +1277,14 @@ export async function executeOpenAiTtsAudio(params: {
         ? params.segments.map((seg) => seg.text).join('\n')
         : params.scriptText;
     wavBuffer = await fetchOpenAiTtsSingleWav({
-      endpoint,
+      ttsApiUrl: params.ttsApiUrl,
       apiKey: params.apiKey,
       model: params.model,
       voice: params.voice,
       inputText,
       timeoutMs: params.timeoutMs,
       fetchFn: params.fetchFn,
+      dnsLookup: params.dnsLookup,
     });
   }
 
@@ -1235,6 +1312,7 @@ export class LiveOpenAiCompatibleAdapter implements AiProviderAdapter {
     readonly model: string,
     private readonly timeoutMs: number,
     private readonly fetchFn: FetchLike = fetch,
+    private readonly dnsLookup?: DnsLookupLike,
   ) {}
 
   async generate(context: SanitizedAiContext): Promise<AiJobOutputPayload> {
@@ -1251,6 +1329,7 @@ export class LiveOpenAiCompatibleAdapter implements AiProviderAdapter {
       model: this.model,
       timeoutMs: this.timeoutMs,
       fetchFn: this.fetchFn,
+      dnsLookup: this.dnsLookup,
       prompt,
     });
     const checked = validateAiStructuredOutput(
@@ -1273,6 +1352,7 @@ export class LiveGeminiRestAdapter implements AiProviderAdapter {
     readonly model: string,
     private readonly timeoutMs: number,
     private readonly fetchFn: FetchLike = fetch,
+    private readonly dnsLookup?: DnsLookupLike,
   ) {}
 
   async generate(context: SanitizedAiContext): Promise<AiJobOutputPayload> {
@@ -1289,6 +1369,7 @@ export class LiveGeminiRestAdapter implements AiProviderAdapter {
       model: this.model,
       timeoutMs: this.timeoutMs,
       fetchFn: this.fetchFn,
+      dnsLookup: this.dnsLookup,
       prompt,
     });
     const checked = validateAiStructuredOutput(
@@ -1314,46 +1395,54 @@ class MisconfiguredLiveAdapter implements AiProviderAdapter {
   }
 }
 
+function toResolvedAiConfig(config: AppConfig | ResolvedAiConfig): ResolvedAiConfig {
+  return 'env' in config ? appConfigToResolved(config) : config;
+}
+
 export function selectAiAdapter(
-  config: AppConfig,
+  config: AppConfig | ResolvedAiConfig,
   fetchFn: FetchLike = fetch,
+  dnsLookup?: DnsLookupLike,
 ): AiProviderAdapter | null {
-  if (!config.env.AI_ENABLED || config.env.AI_EXECUTION_MODE === 'disabled') {
+  const resolved = toResolvedAiConfig(config);
+  if (!resolved.ai_enabled || resolved.execution_mode === 'disabled') {
     return null;
   }
-  if (config.env.AI_EXECUTION_MODE === 'fixture') {
-    return new DeterministicFixtureAdapter(config.env.AI_MODEL);
+  if (resolved.execution_mode === 'fixture') {
+    return new DeterministicFixtureAdapter(resolved.model);
   }
-  const apiKey = config.env.AI_API_KEY;
-  if (config.env.AI_PROVIDER === 'deterministic_fixture') {
+  const apiKey = resolved.api_key;
+  if (resolved.provider === 'deterministic_fixture') {
     return new MisconfiguredLiveAdapter(
-      config.env.AI_PROVIDER,
-      config.env.AI_MODEL,
+      resolved.provider,
+      resolved.model,
       'Live AI execution mode cannot use deterministic_fixture provider',
     );
   }
   if (!apiKey) {
     return new MisconfiguredLiveAdapter(
-      config.env.AI_PROVIDER,
-      config.env.AI_MODEL,
+      resolved.provider,
+      resolved.model,
       'Missing AI_API_KEY for live provider',
     );
   }
-  if (config.env.AI_PROVIDER === 'gemini_rest') {
+  if (resolved.provider === 'gemini_rest') {
     return new LiveGeminiRestAdapter(
-      config.env.AI_API_URL ?? 'https://generativelanguage.googleapis.com',
+      resolved.api_url ?? 'https://generativelanguage.googleapis.com',
       apiKey,
-      config.env.AI_MODEL,
-      config.env.AI_TIMEOUT_MS,
+      resolved.model,
+      resolved.timeout_ms,
       fetchFn,
+      dnsLookup,
     );
   }
   return new LiveOpenAiCompatibleAdapter(
-    config.env.AI_API_URL ?? 'https://api.openai.com/v1/chat/completions',
+    resolved.api_url ?? 'https://api.openai.com/v1/chat/completions',
     apiKey,
-    config.env.AI_MODEL,
-    config.env.AI_TIMEOUT_MS,
+    resolved.model,
+    resolved.timeout_ms,
     fetchFn,
+    dnsLookup,
   );
 }
 
@@ -1362,42 +1451,52 @@ export class AiProviderRegistry {
   constructor(
     @Inject(AppConfig) private readonly config: AppConfig,
     @Optional() @Inject(AI_FETCH_IMPL) private readonly fetchFn?: FetchLike,
+    @Optional() @Inject(AiSettingsService) private readonly settings?: AiSettingsService,
+    @Optional() @Inject(AI_DNS_LOOKUP) private readonly dnsLookup?: DnsLookupLike,
   ) {}
 
+  private currentConfig(): ResolvedAiConfig {
+    return this.settings ? this.settings.getEffectiveSync() : appConfigToResolved(this.config);
+  }
+
+  async refreshConfig(): Promise<ResolvedAiConfig> {
+    return this.settings ? this.settings.getEffective() : appConfigToResolved(this.config);
+  }
+
   isEnabled(): boolean {
-    return this.config.env.AI_ENABLED && this.config.env.AI_EXECUTION_MODE !== 'disabled';
+    const cfg = this.currentConfig();
+    return cfg.ai_enabled && cfg.execution_mode !== 'disabled';
   }
 
   consentDefault(): 'allowed' | 'required' {
-    return this.config.env.AI_CONSENT_DEFAULT;
+    return this.currentConfig().consent_default;
   }
 
   workerLeaseSeconds(): number {
-    return Math.max(60, Math.ceil(this.config.env.AI_TIMEOUT_MS / 1000) + 15);
+    return Math.max(60, Math.ceil(this.currentConfig().timeout_ms / 1000) + 15);
   }
 
   supportedAudioUploadMimes(): CanonicalAudioMime[] {
-    if (
-      this.config.env.AI_EXECUTION_MODE === 'live' &&
-      this.config.env.AI_PROVIDER === 'openai_compatible'
-    ) {
+    const cfg = this.currentConfig();
+    if (cfg.execution_mode === 'live' && cfg.provider === 'openai_compatible') {
       return ['audio/wav', 'audio/mpeg'];
     }
     return ['audio/wav', 'audio/webm', 'audio/ogg', 'audio/mpeg', 'audio/mp4'];
   }
 
   resolveAdapter(): AiProviderAdapter | null {
-    return selectAiAdapter(this.config, this.fetchFn ?? fetch);
+    return selectAiAdapter(this.currentConfig(), this.fetchFn ?? fetch, this.dnsLookup);
   }
 
   async generateStructuredJson<TOutput>(
     request: StructuredJsonRequest<TOutput>,
   ): Promise<StructuredJsonResult<TOutput>> {
-    if (!this.isEnabled()) {
+    const cfg = await this.refreshConfig();
+    if (!cfg.ai_enabled || cfg.execution_mode === 'disabled') {
       throw new AiProviderException('AI_DISABLED', 'AI execution is disabled');
     }
-    const mode = this.config.env.AI_EXECUTION_MODE;
-    const model = this.config.env.AI_MODEL;
+    const mode = cfg.execution_mode;
+    const model = cfg.model;
     if (mode === 'fixture') {
       const usage: AiUsageMetrics = {
         input_tokens: Math.max(20, Math.ceil((request.system.length + request.user.length) / 4)),
@@ -1417,14 +1516,14 @@ export class AiProviderRegistry {
       };
     }
 
-    const provider = this.config.env.AI_PROVIDER;
+    const provider = cfg.provider;
     if (provider === 'deterministic_fixture') {
       throw new AiProviderException(
         'AI_PROVIDER_ERROR',
         'Live AI execution mode cannot use deterministic_fixture provider',
       );
     }
-    const apiKey = this.config.env.AI_API_KEY;
+    const apiKey = cfg.api_key;
     if (!apiKey) {
       throw new AiProviderException('AI_PROVIDER_ERROR', 'Missing AI_API_KEY for live provider');
     }
@@ -1433,19 +1532,21 @@ export class AiProviderRegistry {
     const { parsedContent, usage } =
       provider === 'gemini_rest'
         ? await executeGeminiStructuredJson({
-            baseUrl: this.config.env.AI_API_URL ?? 'https://generativelanguage.googleapis.com',
+            baseUrl: cfg.api_url ?? 'https://generativelanguage.googleapis.com',
             apiKey,
             model,
-            timeoutMs: this.config.env.AI_TIMEOUT_MS,
+            timeoutMs: cfg.timeout_ms,
             fetchFn: fetchImpl,
+            dnsLookup: this.dnsLookup,
             prompt: request,
           })
         : await executeOpenAiStructuredJson({
-            apiUrl: this.config.env.AI_API_URL ?? 'https://api.openai.com/v1/chat/completions',
+            apiUrl: cfg.api_url ?? 'https://api.openai.com/v1/chat/completions',
             apiKey,
             model,
-            timeoutMs: this.config.env.AI_TIMEOUT_MS,
+            timeoutMs: cfg.timeout_ms,
             fetchFn: fetchImpl,
+            dnsLookup: this.dnsLookup,
             prompt: request,
           });
 
@@ -1466,11 +1567,12 @@ export class AiProviderRegistry {
     audioScript: string;
     segments: ReadonlyArray<{ speaker_label: string; text: string }>;
   }): Promise<ListeningAudioSynthesisResult> {
-    if (!this.isEnabled()) {
+    const cfg = await this.refreshConfig();
+    if (!cfg.ai_enabled || cfg.execution_mode === 'disabled') {
       throw new AiProviderException('AI_DISABLED', 'AI execution is disabled');
     }
 
-    const mode = this.config.env.AI_EXECUTION_MODE;
+    const mode = cfg.execution_mode;
     if (mode === 'fixture') {
       const { buffer, durationSeconds } = buildFixtureListeningWavBuffer(
         params.sessionId,
@@ -1481,18 +1583,18 @@ export class AiProviderRegistry {
         mimeType: 'audio/wav',
         durationSeconds,
         provider: 'deterministic_fixture',
-        model: this.config.env.AI_MODEL,
+        model: cfg.model,
       };
     }
 
-    const provider = this.config.env.AI_PROVIDER;
+    const provider = cfg.provider;
     if (provider === 'deterministic_fixture') {
       throw new AiProviderException(
         'AI_PROVIDER_ERROR',
         'Live AI execution mode cannot use deterministic_fixture provider for TTS',
       );
     }
-    const apiKey = this.config.env.AI_API_KEY;
+    const apiKey = cfg.api_key;
     if (!apiKey) {
       throw new AiProviderException('AI_PROVIDER_ERROR', 'Missing AI_API_KEY for live TTS');
     }
@@ -1501,17 +1603,18 @@ export class AiProviderRegistry {
     const fetchImpl = this.fetchFn ?? fetch;
 
     if (provider === 'gemini_rest') {
-      const ttsModel = this.config.env.AI_TTS_MODEL ?? 'gemini-2.5-flash-preview-tts';
-      const voiceName = this.config.env.AI_TTS_VOICE ?? 'Kore';
+      const ttsModel = cfg.tts_model ?? 'gemini-2.5-flash-preview-tts';
+      const voiceName = cfg.tts_voice ?? 'Kore';
       const synthesized = await executeGeminiTtsAudio({
-        baseUrl: this.config.env.AI_API_URL ?? 'https://generativelanguage.googleapis.com',
+        baseUrl: cfg.tts_api_url ?? cfg.api_url ?? 'https://generativelanguage.googleapis.com',
         apiKey,
         model: ttsModel,
         voiceName,
         scriptText,
         segments: params.segments,
-        timeoutMs: this.config.env.AI_TIMEOUT_MS,
+        timeoutMs: cfg.timeout_ms,
         fetchFn: fetchImpl,
+        dnsLookup: this.dnsLookup,
       });
       return {
         buffer: synthesized.buffer,
@@ -1522,12 +1625,12 @@ export class AiProviderRegistry {
       };
     }
 
-    const ttsModel = this.config.env.AI_TTS_MODEL ?? 'gpt-4o-mini-tts';
-    const voice = this.config.env.AI_TTS_VOICE ?? 'alloy';
-    const defaultOpenAiTtsUrl = this.config.env.AI_API_URL
-      ? new URL('/v1/audio/speech', new URL(this.config.env.AI_API_URL).origin).href
+    const ttsModel = cfg.tts_model ?? 'gpt-4o-mini-tts';
+    const voice = cfg.tts_voice ?? 'alloy';
+    const defaultOpenAiTtsUrl = cfg.api_url
+      ? new URL('/v1/audio/speech', new URL(cfg.api_url).origin).href
       : 'https://api.openai.com/v1/audio/speech';
-    const ttsApiUrl = this.config.env.AI_TTS_API_URL ?? defaultOpenAiTtsUrl;
+    const ttsApiUrl = cfg.tts_api_url ?? defaultOpenAiTtsUrl;
 
     const synthesized = await executeOpenAiTtsAudio({
       ttsApiUrl,
@@ -1536,8 +1639,9 @@ export class AiProviderRegistry {
       voice,
       scriptText,
       segments: params.segments,
-      timeoutMs: this.config.env.AI_TIMEOUT_MS,
+      timeoutMs: cfg.timeout_ms,
       fetchFn: fetchImpl,
+      dnsLookup: this.dnsLookup,
     });
     return {
       buffer: synthesized.buffer,
@@ -1549,12 +1653,13 @@ export class AiProviderRegistry {
   }
 
   modeSummary() {
+    const cfg = this.currentConfig();
     return {
-      ai_enabled: this.isEnabled(),
-      execution_mode: this.config.env.AI_EXECUTION_MODE,
-      provider: this.config.env.AI_PROVIDER,
-      model: this.config.env.AI_MODEL,
-      daily_limit: this.config.env.AI_DAILY_USER_LIMIT,
+      ai_enabled: cfg.ai_enabled && cfg.execution_mode !== 'disabled',
+      execution_mode: cfg.execution_mode,
+      provider: cfg.provider,
+      model: cfg.model,
+      daily_limit: cfg.daily_user_limit,
     };
   }
 }

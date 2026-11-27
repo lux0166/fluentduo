@@ -289,6 +289,57 @@
                               "student"
                             ]
                           }
+                        },
+                        "permissions": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "dashboard.view",
+                              "billing.view",
+                              "billing.manage",
+                              "billing.refunds.approve",
+                              "academics.view",
+                              "academics.manage",
+                              "admissions.view",
+                              "admissions.manage",
+                              "scheduling.view",
+                              "scheduling.manage",
+                              "quality.view",
+                              "users.view",
+                              "users.manage",
+                              "rbac.manage",
+                              "ai.view",
+                              "ai.manage",
+                              "ai.settings.manage",
+                              "audit.view"
+                            ]
+                          }
+                        },
+                        "admin_roles": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "format": "uuid",
+                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                              },
+                              "slug": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "slug",
+                              "name"
+                            ],
+                            "additionalProperties": false
+                          }
                         }
                       },
                       "required": [
@@ -299,7 +350,9 @@
                         "must_change_password",
                         "version",
                         "created_at",
-                        "roles"
+                        "roles",
+                        "permissions",
+                        "admin_roles"
                       ],
                       "additionalProperties": false
                     },
@@ -472,6 +525,57 @@
                           "student"
                         ]
                       }
+                    },
+                    "permissions": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "dashboard.view",
+                          "billing.view",
+                          "billing.manage",
+                          "billing.refunds.approve",
+                          "academics.view",
+                          "academics.manage",
+                          "admissions.view",
+                          "admissions.manage",
+                          "scheduling.view",
+                          "scheduling.manage",
+                          "quality.view",
+                          "users.view",
+                          "users.manage",
+                          "rbac.manage",
+                          "ai.view",
+                          "ai.manage",
+                          "ai.settings.manage",
+                          "audit.view"
+                        ]
+                      }
+                    },
+                    "admin_roles": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "slug": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "slug",
+                          "name"
+                        ],
+                        "additionalProperties": false
+                      }
                     }
                   },
                   "required": [
@@ -482,7 +586,9 @@
                     "must_change_password",
                     "version",
                     "created_at",
-                    "roles"
+                    "roles",
+                    "permissions",
+                    "admin_roles"
                   ],
                   "additionalProperties": false
                 }
@@ -665,6 +771,16 @@
                 "blocked"
               ]
             }
+          },
+          {
+            "name": "q",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120
+            }
           }
         ],
         "responses": {
@@ -725,6 +841,57 @@
                                 "student"
                               ]
                             }
+                          },
+                          "permissions": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "dashboard.view",
+                                "billing.view",
+                                "billing.manage",
+                                "billing.refunds.approve",
+                                "academics.view",
+                                "academics.manage",
+                                "admissions.view",
+                                "admissions.manage",
+                                "scheduling.view",
+                                "scheduling.manage",
+                                "quality.view",
+                                "users.view",
+                                "users.manage",
+                                "rbac.manage",
+                                "ai.view",
+                                "ai.manage",
+                                "ai.settings.manage",
+                                "audit.view"
+                              ]
+                            }
+                          },
+                          "admin_roles": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                "slug": {
+                                  "type": "string"
+                                },
+                                "name": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "slug",
+                                "name"
+                              ],
+                              "additionalProperties": false
+                            }
                           }
                         },
                         "required": [
@@ -735,7 +902,9 @@
                           "must_change_password",
                           "version",
                           "created_at",
-                          "roles"
+                          "roles",
+                          "permissions",
+                          "admin_roles"
                         ],
                         "additionalProperties": false
                       }
@@ -839,6 +1008,15 @@
                       ]
                     }
                   },
+                  "admin_role_ids": {
+                    "maxItems": 20,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    }
+                  },
                   "temporary_password": {
                     "type": "string",
                     "minLength": 12,
@@ -909,6 +1087,57 @@
                           "student"
                         ]
                       }
+                    },
+                    "permissions": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "dashboard.view",
+                          "billing.view",
+                          "billing.manage",
+                          "billing.refunds.approve",
+                          "academics.view",
+                          "academics.manage",
+                          "admissions.view",
+                          "admissions.manage",
+                          "scheduling.view",
+                          "scheduling.manage",
+                          "quality.view",
+                          "users.view",
+                          "users.manage",
+                          "rbac.manage",
+                          "ai.view",
+                          "ai.manage",
+                          "ai.settings.manage",
+                          "audit.view"
+                        ]
+                      }
+                    },
+                    "admin_roles": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "slug": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "slug",
+                          "name"
+                        ],
+                        "additionalProperties": false
+                      }
                     }
                   },
                   "required": [
@@ -919,7 +1148,9 @@
                     "must_change_password",
                     "version",
                     "created_at",
-                    "roles"
+                    "roles",
+                    "permissions",
+                    "admin_roles"
                   ],
                   "additionalProperties": false
                 }
@@ -968,6 +1199,182 @@
       }
     },
     "/api/v1/users/{id}": {
+      "get": {
+        "operationId": "UserController_detail",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "email": {
+                      "type": "string",
+                      "format": "email",
+                      "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+                    },
+                    "display_name": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "active",
+                        "blocked"
+                      ]
+                    },
+                    "must_change_password": {
+                      "type": "boolean"
+                    },
+                    "version": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 2147483647
+                    },
+                    "created_at": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                    },
+                    "roles": {
+                      "minItems": 1,
+                      "maxItems": 3,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "admin",
+                          "teacher",
+                          "student"
+                        ]
+                      }
+                    },
+                    "permissions": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "dashboard.view",
+                          "billing.view",
+                          "billing.manage",
+                          "billing.refunds.approve",
+                          "academics.view",
+                          "academics.manage",
+                          "admissions.view",
+                          "admissions.manage",
+                          "scheduling.view",
+                          "scheduling.manage",
+                          "quality.view",
+                          "users.view",
+                          "users.manage",
+                          "rbac.manage",
+                          "ai.view",
+                          "ai.manage",
+                          "ai.settings.manage",
+                          "audit.view"
+                        ]
+                      }
+                    },
+                    "admin_roles": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "slug": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "slug",
+                          "name"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "email",
+                    "display_name",
+                    "status",
+                    "must_change_password",
+                    "version",
+                    "created_at",
+                    "roles",
+                    "permissions",
+                    "admin_roles"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "429": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "users"
+        ]
+      },
       "patch": {
         "operationId": "UserController_patch",
         "parameters": [
@@ -1077,6 +1484,57 @@
                           "student"
                         ]
                       }
+                    },
+                    "permissions": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "dashboard.view",
+                          "billing.view",
+                          "billing.manage",
+                          "billing.refunds.approve",
+                          "academics.view",
+                          "academics.manage",
+                          "admissions.view",
+                          "admissions.manage",
+                          "scheduling.view",
+                          "scheduling.manage",
+                          "quality.view",
+                          "users.view",
+                          "users.manage",
+                          "rbac.manage",
+                          "ai.view",
+                          "ai.manage",
+                          "ai.settings.manage",
+                          "audit.view"
+                        ]
+                      }
+                    },
+                    "admin_roles": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "slug": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "slug",
+                          "name"
+                        ],
+                        "additionalProperties": false
+                      }
                     }
                   },
                   "required": [
@@ -1087,7 +1545,246 @@
                     "must_change_password",
                     "version",
                     "created_at",
-                    "roles"
+                    "roles",
+                    "permissions",
+                    "admin_roles"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "429": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "users"
+        ]
+      }
+    },
+    "/api/v1/users/{id}/roles": {
+      "put": {
+        "operationId": "UserController_updateRoles",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 64,
+              "maxLength": 64
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "version": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 2147483647
+                  },
+                  "roles": {
+                    "minItems": 1,
+                    "maxItems": 3,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "admin",
+                        "teacher",
+                        "student"
+                      ]
+                    }
+                  },
+                  "admin_role_ids": {
+                    "maxItems": 20,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    }
+                  },
+                  "reason": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  }
+                },
+                "required": [
+                  "version",
+                  "reason"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "email": {
+                      "type": "string",
+                      "format": "email",
+                      "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+                    },
+                    "display_name": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "active",
+                        "blocked"
+                      ]
+                    },
+                    "must_change_password": {
+                      "type": "boolean"
+                    },
+                    "version": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 2147483647
+                    },
+                    "created_at": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                    },
+                    "roles": {
+                      "minItems": 1,
+                      "maxItems": 3,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "admin",
+                          "teacher",
+                          "student"
+                        ]
+                      }
+                    },
+                    "permissions": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "dashboard.view",
+                          "billing.view",
+                          "billing.manage",
+                          "billing.refunds.approve",
+                          "academics.view",
+                          "academics.manage",
+                          "admissions.view",
+                          "admissions.manage",
+                          "scheduling.view",
+                          "scheduling.manage",
+                          "quality.view",
+                          "users.view",
+                          "users.manage",
+                          "rbac.manage",
+                          "ai.view",
+                          "ai.manage",
+                          "ai.settings.manage",
+                          "audit.view"
+                        ]
+                      }
+                    },
+                    "admin_roles": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "slug": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "slug",
+                          "name"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "email",
+                    "display_name",
+                    "status",
+                    "must_change_password",
+                    "version",
+                    "created_at",
+                    "roles",
+                    "permissions",
+                    "admin_roles"
                   ],
                   "additionalProperties": false
                 }
@@ -1234,6 +1931,764 @@
         ],
         "tags": [
           "users"
+        ]
+      }
+    },
+    "/api/v1/admin/permissions": {
+      "get": {
+        "operationId": "RbacController_listPermissions",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "code": {
+                            "type": "string",
+                            "enum": [
+                              "dashboard.view",
+                              "billing.view",
+                              "billing.manage",
+                              "billing.refunds.approve",
+                              "academics.view",
+                              "academics.manage",
+                              "admissions.view",
+                              "admissions.manage",
+                              "scheduling.view",
+                              "scheduling.manage",
+                              "quality.view",
+                              "users.view",
+                              "users.manage",
+                              "rbac.manage",
+                              "ai.view",
+                              "ai.manage",
+                              "ai.settings.manage",
+                              "audit.view"
+                            ]
+                          },
+                          "group": {
+                            "type": "string",
+                            "enum": [
+                              "overview",
+                              "finance",
+                              "academics",
+                              "operations",
+                              "system"
+                            ]
+                          },
+                          "label": {
+                            "type": "string"
+                          },
+                          "description": {
+                            "type": "string"
+                          },
+                          "sensitive": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "code",
+                          "group",
+                          "label",
+                          "description",
+                          "sensitive"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "items"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "429": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "admin-rbac"
+        ]
+      }
+    },
+    "/api/v1/admin/roles": {
+      "get": {
+        "operationId": "RbacController_listRoles",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "slug": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "description": {
+                            "type": "string"
+                          },
+                          "is_system": {
+                            "type": "boolean"
+                          },
+                          "permissions": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "dashboard.view",
+                                "billing.view",
+                                "billing.manage",
+                                "billing.refunds.approve",
+                                "academics.view",
+                                "academics.manage",
+                                "admissions.view",
+                                "admissions.manage",
+                                "scheduling.view",
+                                "scheduling.manage",
+                                "quality.view",
+                                "users.view",
+                                "users.manage",
+                                "rbac.manage",
+                                "ai.view",
+                                "ai.manage",
+                                "ai.settings.manage",
+                                "audit.view"
+                              ]
+                            }
+                          },
+                          "assigned_user_count": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "version": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 2147483647
+                          },
+                          "created_at": {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                          },
+                          "updated_at": {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "slug",
+                          "name",
+                          "description",
+                          "is_system",
+                          "permissions",
+                          "assigned_user_count",
+                          "version",
+                          "created_at",
+                          "updated_at"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "items"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "429": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "admin-rbac"
+        ]
+      },
+      "post": {
+        "operationId": "RbacController_createRole",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 64,
+              "maxLength": 64
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "slug": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9_]{1,63}$"
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80
+                  },
+                  "description": {
+                    "default": "",
+                    "type": "string",
+                    "maxLength": 300
+                  },
+                  "permissions": {
+                    "minItems": 1,
+                    "maxItems": 18,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "dashboard.view",
+                        "billing.view",
+                        "billing.manage",
+                        "billing.refunds.approve",
+                        "academics.view",
+                        "academics.manage",
+                        "admissions.view",
+                        "admissions.manage",
+                        "scheduling.view",
+                        "scheduling.manage",
+                        "quality.view",
+                        "users.view",
+                        "users.manage",
+                        "rbac.manage",
+                        "ai.view",
+                        "ai.manage",
+                        "ai.settings.manage",
+                        "audit.view"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "slug",
+                  "name",
+                  "permissions"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "slug": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "description": {
+                      "type": "string"
+                    },
+                    "is_system": {
+                      "type": "boolean"
+                    },
+                    "permissions": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "dashboard.view",
+                          "billing.view",
+                          "billing.manage",
+                          "billing.refunds.approve",
+                          "academics.view",
+                          "academics.manage",
+                          "admissions.view",
+                          "admissions.manage",
+                          "scheduling.view",
+                          "scheduling.manage",
+                          "quality.view",
+                          "users.view",
+                          "users.manage",
+                          "rbac.manage",
+                          "ai.view",
+                          "ai.manage",
+                          "ai.settings.manage",
+                          "audit.view"
+                        ]
+                      }
+                    },
+                    "assigned_user_count": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "version": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 2147483647
+                    },
+                    "created_at": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                    },
+                    "updated_at": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "slug",
+                    "name",
+                    "description",
+                    "is_system",
+                    "permissions",
+                    "assigned_user_count",
+                    "version",
+                    "created_at",
+                    "updated_at"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "429": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "admin-rbac"
+        ]
+      }
+    },
+    "/api/v1/admin/roles/{id}": {
+      "patch": {
+        "operationId": "RbacController_updateRole",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 64,
+              "maxLength": 64
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "version": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 2147483647
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80
+                  },
+                  "description": {
+                    "type": "string",
+                    "maxLength": 300
+                  },
+                  "permissions": {
+                    "minItems": 1,
+                    "maxItems": 18,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "dashboard.view",
+                        "billing.view",
+                        "billing.manage",
+                        "billing.refunds.approve",
+                        "academics.view",
+                        "academics.manage",
+                        "admissions.view",
+                        "admissions.manage",
+                        "scheduling.view",
+                        "scheduling.manage",
+                        "quality.view",
+                        "users.view",
+                        "users.manage",
+                        "rbac.manage",
+                        "ai.view",
+                        "ai.manage",
+                        "ai.settings.manage",
+                        "audit.view"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "version"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "slug": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "description": {
+                      "type": "string"
+                    },
+                    "is_system": {
+                      "type": "boolean"
+                    },
+                    "permissions": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "dashboard.view",
+                          "billing.view",
+                          "billing.manage",
+                          "billing.refunds.approve",
+                          "academics.view",
+                          "academics.manage",
+                          "admissions.view",
+                          "admissions.manage",
+                          "scheduling.view",
+                          "scheduling.manage",
+                          "quality.view",
+                          "users.view",
+                          "users.manage",
+                          "rbac.manage",
+                          "ai.view",
+                          "ai.manage",
+                          "ai.settings.manage",
+                          "audit.view"
+                        ]
+                      }
+                    },
+                    "assigned_user_count": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "version": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 2147483647
+                    },
+                    "created_at": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                    },
+                    "updated_at": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "slug",
+                    "name",
+                    "description",
+                    "is_system",
+                    "permissions",
+                    "assigned_user_count",
+                    "version",
+                    "created_at",
+                    "updated_at"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "429": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "admin-rbac"
+        ]
+      },
+      "delete": {
+        "operationId": "RbacController_deleteRole",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "version",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 64,
+              "maxLength": 64
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "429": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "admin-rbac"
         ]
       }
     },
@@ -1438,6 +2893,16 @@
                 "active",
                 "inactive"
               ]
+            }
+          },
+          {
+            "name": "q",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120
             }
           }
         ],
@@ -2000,6 +3465,18 @@
                 "student"
               ]
             }
+          },
+          {
+            "name": "low_credits",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            }
           }
         ],
         "responses": {
@@ -2084,6 +3561,14 @@
                           },
                           "student_display_name": {
                             "type": "string"
+                          },
+                          "mentor_display_name": {
+                            "type": "string"
+                          },
+                          "credits_available": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
                           },
                           "can_record_payment": {
                             "type": "boolean"
@@ -2251,6 +3736,14 @@
                     },
                     "student_display_name": {
                       "type": "string"
+                    },
+                    "mentor_display_name": {
+                      "type": "string"
+                    },
+                    "credits_available": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
                     },
                     "can_record_payment": {
                       "type": "boolean"
@@ -2458,6 +3951,20 @@
                       "type": "string",
                       "format": "date-time",
                       "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                    },
+                    "student_display_name": {
+                      "type": "string"
+                    },
+                    "mentor_display_name": {
+                      "type": "string"
+                    },
+                    "credits_available": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "can_record_payment": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -2467,7 +3974,6 @@
                     "course_id",
                     "course_title_snapshot",
                     "package_units_snapshot",
-                    "agreed_price_vnd",
                     "onboarding_policy_snapshot",
                     "onboarding_status",
                     "status",
@@ -3453,6 +4959,9 @@
                           },
                           "can_void": {
                             "type": "boolean"
+                          },
+                          "student_display_name": {
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -6553,6 +8062,9 @@
                       "format": "date-time",
                       "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
                     },
+                    "student_display_name": {
+                      "type": "string"
+                    },
                     "allocations": {
                       "type": "array",
                       "items": {
@@ -6835,6 +8347,9 @@
                             "format": "date-time",
                             "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
                           },
+                          "student_display_name": {
+                            "type": "string"
+                          },
                           "allocations": {
                             "type": "array",
                             "items": {
@@ -7095,6 +8610,9 @@
                       "type": "string",
                       "format": "date-time",
                       "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                    },
+                    "student_display_name": {
+                      "type": "string"
                     },
                     "allocations": {
                       "type": "array",
@@ -7384,6 +8902,9 @@
                       "format": "date-time",
                       "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
                     },
+                    "student_display_name": {
+                      "type": "string"
+                    },
                     "allocations": {
                       "type": "array",
                       "items": {
@@ -7662,6 +9183,9 @@
                       "type": "string",
                       "format": "date-time",
                       "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                    },
+                    "student_display_name": {
+                      "type": "string"
                     },
                     "allocations": {
                       "type": "array",
@@ -7950,6 +9474,9 @@
                       "type": "string",
                       "format": "date-time",
                       "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                    },
+                    "student_display_name": {
+                      "type": "string"
                     },
                     "allocations": {
                       "type": "array",
@@ -8244,6 +9771,9 @@
                       "type": "string",
                       "format": "date-time",
                       "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                    },
+                    "student_display_name": {
+                      "type": "string"
                     },
                     "allocations": {
                       "type": "array",
@@ -10275,6 +11805,12 @@
                     "course_title_snapshot": {
                       "type": "string"
                     },
+                    "student_display_name": {
+                      "type": "string"
+                    },
+                    "teacher_display_name": {
+                      "type": "string"
+                    },
                     "credits": {
                       "type": "object",
                       "properties": {
@@ -10565,6 +12101,12 @@
                             "type": "boolean"
                           },
                           "course_title_snapshot": {
+                            "type": "string"
+                          },
+                          "student_display_name": {
+                            "type": "string"
+                          },
+                          "teacher_display_name": {
                             "type": "string"
                           }
                         },
@@ -10861,6 +12403,12 @@
                       "type": "boolean"
                     },
                     "course_title_snapshot": {
+                      "type": "string"
+                    },
+                    "student_display_name": {
+                      "type": "string"
+                    },
+                    "teacher_display_name": {
                       "type": "string"
                     },
                     "actions": {
@@ -11190,6 +12738,12 @@
                     "course_title_snapshot": {
                       "type": "string"
                     },
+                    "student_display_name": {
+                      "type": "string"
+                    },
+                    "teacher_display_name": {
+                      "type": "string"
+                    },
                     "credits": {
                       "type": "object",
                       "properties": {
@@ -11478,6 +13032,12 @@
                     "course_title_snapshot": {
                       "type": "string"
                     },
+                    "student_display_name": {
+                      "type": "string"
+                    },
+                    "teacher_display_name": {
+                      "type": "string"
+                    },
                     "credits": {
                       "type": "object",
                       "properties": {
@@ -11747,6 +13307,12 @@
                       "type": "boolean"
                     },
                     "course_title_snapshot": {
+                      "type": "string"
+                    },
+                    "student_display_name": {
+                      "type": "string"
+                    },
+                    "teacher_display_name": {
                       "type": "string"
                     }
                   },
@@ -12136,6 +13702,12 @@
                       "type": "boolean"
                     },
                     "course_title_snapshot": {
+                      "type": "string"
+                    },
+                    "student_display_name": {
+                      "type": "string"
+                    },
+                    "teacher_display_name": {
                       "type": "string"
                     },
                     "credits": {
@@ -12714,6 +14286,12 @@
                             "type": "boolean"
                           },
                           "course_title_snapshot": {
+                            "type": "string"
+                          },
+                          "student_display_name": {
+                            "type": "string"
+                          },
+                          "teacher_display_name": {
                             "type": "string"
                           }
                         },
@@ -34562,6 +36140,12 @@
                         "created_at"
                       ],
                       "additionalProperties": false
+                    },
+                    "student_display_name": {
+                      "type": "string"
+                    },
+                    "course_title_snapshot": {
+                      "type": "string"
                     }
                   },
                   "required": [
@@ -35907,6 +37491,12 @@
                         "created_at"
                       ],
                       "additionalProperties": false
+                    },
+                    "student_display_name": {
+                      "type": "string"
+                    },
+                    "course_title_snapshot": {
+                      "type": "string"
                     }
                   },
                   "required": [
@@ -37384,6 +38974,12 @@
                               "created_at"
                             ],
                             "additionalProperties": false
+                          },
+                          "student_display_name": {
+                            "type": "string"
+                          },
+                          "course_title_snapshot": {
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -38836,6 +40432,12 @@
                         "created_at"
                       ],
                       "additionalProperties": false
+                    },
+                    "student_display_name": {
+                      "type": "string"
+                    },
+                    "course_title_snapshot": {
+                      "type": "string"
                     }
                   },
                   "required": [
@@ -40445,6 +42047,12 @@
                             "created_at"
                           ],
                           "additionalProperties": false
+                        },
+                        "student_display_name": {
+                          "type": "string"
+                        },
+                        "course_title_snapshot": {
+                          "type": "string"
                         }
                       },
                       "required": [
@@ -56714,6 +58322,1239 @@
         ]
       }
     },
+    "/api/v1/admin/ai-settings": {
+      "get": {
+        "operationId": "AiSettingsController_get",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ai_enabled": {
+                      "type": "boolean"
+                    },
+                    "execution_mode": {
+                      "type": "string",
+                      "enum": [
+                        "fixture",
+                        "live",
+                        "disabled"
+                      ]
+                    },
+                    "provider": {
+                      "type": "string",
+                      "enum": [
+                        "deterministic_fixture",
+                        "openai_compatible",
+                        "gemini_rest"
+                      ]
+                    },
+                    "api_url": {
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "model": {
+                      "type": "string"
+                    },
+                    "daily_user_limit": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "learner_daily_limit": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "max_input_chars": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "max_audio_bytes": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "audio_mode": {
+                      "type": "string",
+                      "enum": [
+                        "browser_only",
+                        "provider_audio"
+                      ]
+                    },
+                    "consent_default": {
+                      "type": "string",
+                      "enum": [
+                        "allowed",
+                        "required"
+                      ]
+                    },
+                    "tts_model": {
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "tts_voice": {
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "tts_api_url": {
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "timeout_ms": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "has_overrides": {
+                      "type": "boolean"
+                    },
+                    "api_key_configured": {
+                      "type": "boolean"
+                    },
+                    "api_key_source": {
+                      "type": "string",
+                      "enum": [
+                        "database",
+                        "env",
+                        "none"
+                      ]
+                    },
+                    "api_key_hint": {
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "api_key_unreadable": {
+                      "type": "boolean"
+                    },
+                    "version": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "updated_at": {
+                      "nullable": true,
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                    },
+                    "updated_by_name": {
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "defaults": {
+                      "type": "object",
+                      "properties": {
+                        "ai_enabled": {
+                          "type": "boolean"
+                        },
+                        "execution_mode": {
+                          "type": "string",
+                          "enum": [
+                            "fixture",
+                            "live",
+                            "disabled"
+                          ]
+                        },
+                        "provider": {
+                          "type": "string",
+                          "enum": [
+                            "deterministic_fixture",
+                            "openai_compatible",
+                            "gemini_rest"
+                          ]
+                        },
+                        "api_url": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "model": {
+                          "type": "string"
+                        },
+                        "daily_user_limit": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "learner_daily_limit": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "max_input_chars": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "max_audio_bytes": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "audio_mode": {
+                          "type": "string",
+                          "enum": [
+                            "browser_only",
+                            "provider_audio"
+                          ]
+                        },
+                        "consent_default": {
+                          "type": "string",
+                          "enum": [
+                            "allowed",
+                            "required"
+                          ]
+                        },
+                        "tts_model": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "tts_voice": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "tts_api_url": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "timeout_ms": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "ai_enabled",
+                        "execution_mode",
+                        "provider",
+                        "api_url",
+                        "model",
+                        "daily_user_limit",
+                        "learner_daily_limit",
+                        "max_input_chars",
+                        "max_audio_bytes",
+                        "audio_mode",
+                        "consent_default",
+                        "tts_model",
+                        "tts_voice",
+                        "tts_api_url",
+                        "timeout_ms"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "ai_enabled",
+                    "execution_mode",
+                    "provider",
+                    "api_url",
+                    "model",
+                    "daily_user_limit",
+                    "learner_daily_limit",
+                    "max_input_chars",
+                    "max_audio_bytes",
+                    "audio_mode",
+                    "consent_default",
+                    "tts_model",
+                    "tts_voice",
+                    "tts_api_url",
+                    "timeout_ms",
+                    "has_overrides",
+                    "api_key_configured",
+                    "api_key_source",
+                    "api_key_hint",
+                    "api_key_unreadable",
+                    "version",
+                    "updated_at",
+                    "updated_by_name",
+                    "defaults"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "429": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "Admin AI settings"
+        ]
+      },
+      "put": {
+        "operationId": "AiSettingsController_update",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 64,
+              "maxLength": 64
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "version": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 2147483647
+                  },
+                  "ai_enabled": {
+                    "type": "boolean"
+                  },
+                  "execution_mode": {
+                    "type": "string",
+                    "enum": [
+                      "fixture",
+                      "live",
+                      "disabled"
+                    ]
+                  },
+                  "provider": {
+                    "type": "string",
+                    "enum": [
+                      "deterministic_fixture",
+                      "openai_compatible",
+                      "gemini_rest"
+                    ]
+                  },
+                  "api_url": {
+                    "nullable": true,
+                    "type": "string",
+                    "maxLength": 500
+                  },
+                  "api_key": {
+                    "type": "string",
+                    "minLength": 8,
+                    "maxLength": 512
+                  },
+                  "clear_api_key": {
+                    "type": "boolean"
+                  },
+                  "model": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  },
+                  "daily_user_limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1000
+                  },
+                  "learner_daily_limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 500
+                  },
+                  "max_input_chars": {
+                    "type": "integer",
+                    "minimum": 500,
+                    "maximum": 50000
+                  },
+                  "max_audio_bytes": {
+                    "type": "integer",
+                    "minimum": 102400,
+                    "maximum": 20971520
+                  },
+                  "audio_mode": {
+                    "type": "string",
+                    "enum": [
+                      "browser_only",
+                      "provider_audio"
+                    ]
+                  },
+                  "consent_default": {
+                    "type": "string",
+                    "enum": [
+                      "allowed",
+                      "required"
+                    ]
+                  },
+                  "tts_model": {
+                    "nullable": true,
+                    "type": "string",
+                    "maxLength": 120
+                  },
+                  "tts_voice": {
+                    "nullable": true,
+                    "type": "string",
+                    "maxLength": 60
+                  },
+                  "tts_api_url": {
+                    "nullable": true,
+                    "type": "string",
+                    "maxLength": 500
+                  },
+                  "timeout_ms": {
+                    "type": "integer",
+                    "minimum": 1000,
+                    "maximum": 60000
+                  }
+                },
+                "required": [
+                  "version",
+                  "ai_enabled",
+                  "execution_mode",
+                  "provider",
+                  "api_url",
+                  "model",
+                  "daily_user_limit",
+                  "learner_daily_limit",
+                  "max_input_chars",
+                  "max_audio_bytes",
+                  "audio_mode",
+                  "consent_default",
+                  "tts_model",
+                  "tts_voice",
+                  "tts_api_url",
+                  "timeout_ms"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ai_enabled": {
+                      "type": "boolean"
+                    },
+                    "execution_mode": {
+                      "type": "string",
+                      "enum": [
+                        "fixture",
+                        "live",
+                        "disabled"
+                      ]
+                    },
+                    "provider": {
+                      "type": "string",
+                      "enum": [
+                        "deterministic_fixture",
+                        "openai_compatible",
+                        "gemini_rest"
+                      ]
+                    },
+                    "api_url": {
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "model": {
+                      "type": "string"
+                    },
+                    "daily_user_limit": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "learner_daily_limit": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "max_input_chars": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "max_audio_bytes": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "audio_mode": {
+                      "type": "string",
+                      "enum": [
+                        "browser_only",
+                        "provider_audio"
+                      ]
+                    },
+                    "consent_default": {
+                      "type": "string",
+                      "enum": [
+                        "allowed",
+                        "required"
+                      ]
+                    },
+                    "tts_model": {
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "tts_voice": {
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "tts_api_url": {
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "timeout_ms": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "has_overrides": {
+                      "type": "boolean"
+                    },
+                    "api_key_configured": {
+                      "type": "boolean"
+                    },
+                    "api_key_source": {
+                      "type": "string",
+                      "enum": [
+                        "database",
+                        "env",
+                        "none"
+                      ]
+                    },
+                    "api_key_hint": {
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "api_key_unreadable": {
+                      "type": "boolean"
+                    },
+                    "version": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "updated_at": {
+                      "nullable": true,
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                    },
+                    "updated_by_name": {
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "defaults": {
+                      "type": "object",
+                      "properties": {
+                        "ai_enabled": {
+                          "type": "boolean"
+                        },
+                        "execution_mode": {
+                          "type": "string",
+                          "enum": [
+                            "fixture",
+                            "live",
+                            "disabled"
+                          ]
+                        },
+                        "provider": {
+                          "type": "string",
+                          "enum": [
+                            "deterministic_fixture",
+                            "openai_compatible",
+                            "gemini_rest"
+                          ]
+                        },
+                        "api_url": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "model": {
+                          "type": "string"
+                        },
+                        "daily_user_limit": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "learner_daily_limit": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "max_input_chars": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "max_audio_bytes": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "audio_mode": {
+                          "type": "string",
+                          "enum": [
+                            "browser_only",
+                            "provider_audio"
+                          ]
+                        },
+                        "consent_default": {
+                          "type": "string",
+                          "enum": [
+                            "allowed",
+                            "required"
+                          ]
+                        },
+                        "tts_model": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "tts_voice": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "tts_api_url": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "timeout_ms": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "ai_enabled",
+                        "execution_mode",
+                        "provider",
+                        "api_url",
+                        "model",
+                        "daily_user_limit",
+                        "learner_daily_limit",
+                        "max_input_chars",
+                        "max_audio_bytes",
+                        "audio_mode",
+                        "consent_default",
+                        "tts_model",
+                        "tts_voice",
+                        "tts_api_url",
+                        "timeout_ms"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "ai_enabled",
+                    "execution_mode",
+                    "provider",
+                    "api_url",
+                    "model",
+                    "daily_user_limit",
+                    "learner_daily_limit",
+                    "max_input_chars",
+                    "max_audio_bytes",
+                    "audio_mode",
+                    "consent_default",
+                    "tts_model",
+                    "tts_voice",
+                    "tts_api_url",
+                    "timeout_ms",
+                    "has_overrides",
+                    "api_key_configured",
+                    "api_key_source",
+                    "api_key_hint",
+                    "api_key_unreadable",
+                    "version",
+                    "updated_at",
+                    "updated_by_name",
+                    "defaults"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "429": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "Admin AI settings"
+        ]
+      }
+    },
+    "/api/v1/admin/ai-settings/reset": {
+      "post": {
+        "operationId": "AiSettingsController_reset",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 64,
+              "maxLength": 64
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "version": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 2147483647
+                  }
+                },
+                "required": [
+                  "version"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ai_enabled": {
+                      "type": "boolean"
+                    },
+                    "execution_mode": {
+                      "type": "string",
+                      "enum": [
+                        "fixture",
+                        "live",
+                        "disabled"
+                      ]
+                    },
+                    "provider": {
+                      "type": "string",
+                      "enum": [
+                        "deterministic_fixture",
+                        "openai_compatible",
+                        "gemini_rest"
+                      ]
+                    },
+                    "api_url": {
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "model": {
+                      "type": "string"
+                    },
+                    "daily_user_limit": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "learner_daily_limit": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "max_input_chars": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "max_audio_bytes": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "audio_mode": {
+                      "type": "string",
+                      "enum": [
+                        "browser_only",
+                        "provider_audio"
+                      ]
+                    },
+                    "consent_default": {
+                      "type": "string",
+                      "enum": [
+                        "allowed",
+                        "required"
+                      ]
+                    },
+                    "tts_model": {
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "tts_voice": {
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "tts_api_url": {
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "timeout_ms": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "has_overrides": {
+                      "type": "boolean"
+                    },
+                    "api_key_configured": {
+                      "type": "boolean"
+                    },
+                    "api_key_source": {
+                      "type": "string",
+                      "enum": [
+                        "database",
+                        "env",
+                        "none"
+                      ]
+                    },
+                    "api_key_hint": {
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "api_key_unreadable": {
+                      "type": "boolean"
+                    },
+                    "version": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "updated_at": {
+                      "nullable": true,
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                    },
+                    "updated_by_name": {
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "defaults": {
+                      "type": "object",
+                      "properties": {
+                        "ai_enabled": {
+                          "type": "boolean"
+                        },
+                        "execution_mode": {
+                          "type": "string",
+                          "enum": [
+                            "fixture",
+                            "live",
+                            "disabled"
+                          ]
+                        },
+                        "provider": {
+                          "type": "string",
+                          "enum": [
+                            "deterministic_fixture",
+                            "openai_compatible",
+                            "gemini_rest"
+                          ]
+                        },
+                        "api_url": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "model": {
+                          "type": "string"
+                        },
+                        "daily_user_limit": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "learner_daily_limit": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "max_input_chars": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "max_audio_bytes": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "audio_mode": {
+                          "type": "string",
+                          "enum": [
+                            "browser_only",
+                            "provider_audio"
+                          ]
+                        },
+                        "consent_default": {
+                          "type": "string",
+                          "enum": [
+                            "allowed",
+                            "required"
+                          ]
+                        },
+                        "tts_model": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "tts_voice": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "tts_api_url": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "timeout_ms": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "ai_enabled",
+                        "execution_mode",
+                        "provider",
+                        "api_url",
+                        "model",
+                        "daily_user_limit",
+                        "learner_daily_limit",
+                        "max_input_chars",
+                        "max_audio_bytes",
+                        "audio_mode",
+                        "consent_default",
+                        "tts_model",
+                        "tts_voice",
+                        "tts_api_url",
+                        "timeout_ms"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "ai_enabled",
+                    "execution_mode",
+                    "provider",
+                    "api_url",
+                    "model",
+                    "daily_user_limit",
+                    "learner_daily_limit",
+                    "max_input_chars",
+                    "max_audio_bytes",
+                    "audio_mode",
+                    "consent_default",
+                    "tts_model",
+                    "tts_voice",
+                    "tts_api_url",
+                    "timeout_ms",
+                    "has_overrides",
+                    "api_key_configured",
+                    "api_key_source",
+                    "api_key_hint",
+                    "api_key_unreadable",
+                    "version",
+                    "updated_at",
+                    "updated_by_name",
+                    "defaults"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "429": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "Admin AI settings"
+        ]
+      }
+    },
+    "/api/v1/admin/ai-settings/test": {
+      "post": {
+        "operationId": "AiSettingsController_test",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 64,
+              "maxLength": 64
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "execution_mode": {
+                    "type": "string",
+                    "enum": [
+                      "fixture",
+                      "live",
+                      "disabled"
+                    ]
+                  },
+                  "provider": {
+                    "type": "string",
+                    "enum": [
+                      "deterministic_fixture",
+                      "openai_compatible",
+                      "gemini_rest"
+                    ]
+                  },
+                  "api_url": {
+                    "nullable": true,
+                    "type": "string",
+                    "maxLength": 500
+                  },
+                  "api_key": {
+                    "type": "string",
+                    "minLength": 8,
+                    "maxLength": 512
+                  },
+                  "model": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  },
+                  "timeout_ms": {
+                    "type": "integer",
+                    "minimum": 1000,
+                    "maximum": 60000
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "provider": {
+                      "type": "string",
+                      "enum": [
+                        "deterministic_fixture",
+                        "openai_compatible",
+                        "gemini_rest"
+                      ]
+                    },
+                    "model": {
+                      "type": "string"
+                    },
+                    "latency_ms": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "error_code": {
+                      "nullable": true,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "provider",
+                    "model",
+                    "latency_ms",
+                    "message",
+                    "error_code"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "429": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "Admin AI settings"
+        ]
+      }
+    },
     "/api/v1/ai-practice/conversations": {
       "post": {
         "operationId": "AiConversationController_create",
@@ -61469,6 +64310,16 @@
                 "rejected"
               ]
             }
+          },
+          {
+            "name": "q",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120
+            }
           }
         ],
         "responses": {
@@ -62010,6 +64861,148 @@
                       ],
                       "additionalProperties": false
                     },
+                    "previous_period": {
+                      "type": "object",
+                      "properties": {
+                        "from": {
+                          "type": "string",
+                          "format": "date",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                        },
+                        "to": {
+                          "type": "string",
+                          "format": "date",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                        },
+                        "receipts": {
+                          "type": "object",
+                          "properties": {
+                            "amount_vnd": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "count": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "required": [
+                            "amount_vnd",
+                            "count"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "refunds": {
+                          "type": "object",
+                          "properties": {
+                            "amount_vnd": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "count": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "required": [
+                            "amount_vnd",
+                            "count"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "from",
+                        "to",
+                        "receipts",
+                        "refunds"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "lessons_summary": {
+                      "type": "object",
+                      "properties": {
+                        "completed": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "scheduled": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "no_show": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "cancelled": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "completed",
+                        "scheduled",
+                        "no_show",
+                        "cancelled"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "series": {
+                      "maxItems": 90,
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "date": {
+                            "type": "string",
+                            "format": "date",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                          },
+                          "receipts_vnd": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "refunds_vnd": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "lessons_completed": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "lessons_scheduled": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "lessons_no_show": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "date",
+                          "receipts_vnd",
+                          "refunds_vnd",
+                          "lessons_completed",
+                          "lessons_scheduled",
+                          "lessons_no_show"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
                     "bank_exceptions": {
                       "type": "integer",
                       "minimum": 0,
@@ -62354,6 +65347,9 @@
                     "counts",
                     "receipts",
                     "refunds",
+                    "previous_period",
+                    "lessons_summary",
+                    "series",
                     "bank_exceptions",
                     "pending_refunds",
                     "lessons_today",

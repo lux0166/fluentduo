@@ -2,13 +2,18 @@ import { Component, lazy, Suspense, useEffect, useEffectEvent, useRef, useState 
 import type { ComponentType, ReactNode } from 'react';
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router';
 import { ApiError, clearSessionToken, request, sessionGateState, useAction, useLoad } from './api';
-import type { User } from './api';
+import type { Output, User } from './api';
 import { roles } from './copy';
+import {
+  hasAdminPermission,
+  hasAnyAdminPermission,
+  type AdminPermission,
+} from './admin/admin-permissions';
 import { cn } from './lib/utils';
 import { Button } from './components/ui/button';
 import { Card, CardContent } from './components/ui/card';
 import { notifyUnreadNotificationsChanged } from './components/shell/notification-bell-link';
-import { Brand, Empty, Heading, LoadState, Notice } from './ui';
+import { AccountMenu, Brand, Empty, Heading, LoadState, Notice } from './ui';
 import { WorkspaceArea } from './workspace-area';
 
 let LoadedLanding: ComponentType | undefined;
@@ -32,8 +37,18 @@ const AuthPage = lazy(() => import('./auth-page').then((module) => ({ default: m
 const Notifications = lazy(() =>
   import('./notifications').then((module) => ({ default: module.Notifications })),
 );
+const AdminNotificationsPage = lazy(() =>
+  import('./admin/admin-notifications').then((module) => ({
+    default: module.AdminNotificationsPage,
+  })),
+);
 const TeachingQuality = lazy(() =>
   import('./teaching-quality').then((module) => ({ default: module.TeachingQuality })),
+);
+const AdminTeachingQuality = lazy(() =>
+  import('./admin/admin-teaching-quality').then((module) => ({
+    default: module.AdminTeachingQuality,
+  })),
 );
 const StudentProfile = lazy(() =>
   import('./student-profile').then((module) => ({ default: module.StudentProfile })),
@@ -45,6 +60,31 @@ const StudentAiConsentSettings = lazy(() =>
 const StaffProfile = lazy(() =>
   import('./staff-profile').then((module) => ({ default: module.StaffProfile })),
 );
+const AdminShell = lazy(() =>
+  import('./admin/admin-shell').then((module) => ({ default: module.AdminShell })),
+);
+const AdminProfilePage = lazy(() =>
+  import('./admin/admin-profile').then((module) => ({
+    default: module.AdminProfilePage,
+  })),
+);
+const AdminForbiddenPage = lazy(() =>
+  import('./admin/admin-forbidden').then((module) => ({
+    default: module.AdminForbiddenPage,
+  })),
+);
+
+function RequireAdminPermission({
+  user,
+  anyOf,
+  children,
+}: {
+  user: User;
+  anyOf: readonly AdminPermission[];
+  children: ReactNode;
+}) {
+  return hasAnyAdminPermission(user, anyOf) ? <>{children}</> : <AdminForbiddenPage user={user} />;
+}
 const WorkspaceShell = lazy(() => import('./workspace-shell'));
 
 class ChunkErrorBoundary extends Component<
@@ -95,6 +135,32 @@ function Workspace({
   const action = useAction();
   const role = user.roles.find((value) => pathname.split('/')[1] === value);
   const defaultRole = user.roles[0] ?? 'student';
+  const isAdminWorkspace = role === 'admin';
+  const notifications = useLoad(
+    isAdminWorkspace ? 'unread-notifications:' + user.id : 'unread-notifications:skip:' + user.id,
+    async (signal) =>
+      isAdminWorkspace
+        ? request<Output<'/api/v1/notifications'>>('/notifications?limit=1&include_unread=true', {
+            signal,
+          })
+        : { items: [], next_cursor: null, unread_count: 0 },
+    { retainOnReload: true },
+  );
+  const refreshUnread = useEffectEvent(() => {
+    if (isAdminWorkspace) notifications.reload();
+  });
+  useEffect(() => {
+    if (!isAdminWorkspace) return;
+    const refresh = () => {
+      if (!document.hidden) refreshUnread();
+    };
+    document.addEventListener('visibilitychange', refresh);
+    const interval = window.setInterval(refresh, 60_000);
+    return () => {
+      document.removeEventListener('visibilitychange', refresh);
+      window.clearInterval(interval);
+    };
+  }, [isAdminWorkspace]);
   useEffect(() => {
     document.title = role ? roles[role] + ' · FluentDuo' : 'FluentDuo';
   }, [role]);
@@ -118,6 +184,133 @@ function Workspace({
         </Card>
       </main>
     );
+
+  if (role === 'admin') {
+    const closeAdminMenu = (event: { currentTarget: HTMLElement }) => {
+      event.currentTarget.closest('details')?.removeAttribute('open');
+    };
+    return (
+      <ChunkErrorBoundary standalone>
+        <Suspense fallback={<LoadState />}>
+          <AdminShell
+            user={user}
+            unreadCount={
+              notifications.result.state === 'ready'
+                ? notifications.result.data.unread_count
+                : undefined
+            }
+            accountMenu={
+              <AccountMenu
+                name={user.display_name}
+                role="admin"
+                account={
+                  <>
+                    <p className="account-title">{user.display_name}</p>
+                    <Link
+                      className="button secondary"
+                      to="/doi-mat-khau"
+                      state={{ returnTo: pathname + search + hash }}
+                      onClick={closeAdminMenu}
+                    >
+                      Đổi mật khẩu
+                    </Link>
+                    <Link
+                      className="button secondary"
+                      to="/admin/thong-tin"
+                      onClick={closeAdminMenu}
+                    >
+                      Thông tin cá nhân
+                    </Link>
+                    {hasAdminPermission(user, 'quality.view') && (
+                      <Link
+                        className="button secondary"
+                        to="/admin/chat-luong"
+                        onClick={closeAdminMenu}
+                      >
+                        Chất lượng giảng dạy
+                      </Link>
+                    )}
+                    <Link className="button secondary" to="/">
+                      Giới thiệu FluentDuo
+                    </Link>
+                    {user.roles.length > 1 &&
+                      user.roles
+                        .filter((value) => value !== 'admin')
+                        .map((value) => (
+                          <button
+                            key={value}
+                            type="button"
+                            className="button secondary"
+                            onClick={(event) => {
+                              closeAdminMenu(event);
+                              navigate('/' + value);
+                            }}
+                          >
+                            Chuyển sang {roles[value].toLowerCase()}
+                          </button>
+                        ))}
+                    {action.error && <Notice error>{action.error}</Notice>}
+                    <button
+                      type="button"
+                      className="button secondary"
+                      onClick={() => void action.run(logout)}
+                      disabled={action.busy}
+                    >
+                      Đăng xuất
+                    </button>
+                  </>
+                }
+              />
+            }
+          >
+            <ChunkErrorBoundary>
+              {state?.passwordChanged === true && <Notice>Đã đổi mật khẩu.</Notice>}
+              <Suspense fallback={<LoadState />}>
+                <Routes>
+                  <Route
+                    path="/admin/thong-tin"
+                    element={<AdminProfilePage user={user} role="admin" />}
+                  />
+                  <Route
+                    path="/admin/chat-luong"
+                    element={
+                      <RequireAdminPermission user={user} anyOf={['quality.view']}>
+                        <AdminTeachingQuality user={user} />
+                      </RequireAdminPermission>
+                    }
+                  />
+                  <Route
+                    path="/admin/thong-bao"
+                    element={
+                      <AdminNotificationsPage
+                        key="admin"
+                        user={user}
+                        role="admin"
+                        onChanged={notifications.reload}
+                      />
+                    }
+                  />
+                  <Route
+                    path="/admin/*"
+                    element={
+                      <div key="admin">
+                        <WorkspaceArea
+                          role="admin"
+                          user={user}
+                          ownUpdated={ownUpdated}
+                          revoked={revoked}
+                        />
+                      </div>
+                    }
+                  />
+                </Routes>
+              </Suspense>
+            </ChunkErrorBoundary>
+          </AdminShell>
+        </Suspense>
+      </ChunkErrorBoundary>
+    );
+  }
 
   const accountItemClass =
     role === 'teacher'

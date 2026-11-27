@@ -1,6 +1,6 @@
 import type { SqlClient } from '../../shared/database/database';
 import type { Actor } from '../../shared/authorization/actor';
-import { isAdmin } from '../../shared/authorization/actor';
+import { isAdminWithAnyPermission, isAdminWithPermission } from '../../shared/authorization/actor';
 import { AppError, required } from '../../shared/errors/app-error';
 import type { LessonKind } from '../academics/academics.public';
 
@@ -37,7 +37,7 @@ export function canTeachLesson(actor: Actor, lesson: Pick<Lesson, 'teacher_id' |
 }
 
 export function canManageLesson(actor: Actor, lesson: Pick<Lesson, 'teacher_id' | 'student_id'>) {
-  return isAdmin(actor) || canTeachLesson(actor, lesson);
+  return isAdminWithPermission(actor, 'scheduling.manage') || canTeachLesson(actor, lesson);
 }
 // Caller must authorize the enrollment first. This checks association without granting meeting-link access.
 export async function lessonInEnrollment(
@@ -76,11 +76,20 @@ export async function lessonFor(
     row.teacher_id === actor.id &&
     (permission === 'read' || row.student_id !== actor.id);
   const student = actor.roles.includes('student') && row.student_id === actor.id;
+  const canAdminRead = isAdminWithAnyPermission(
+    actor,
+    'scheduling.view',
+    'scheduling.manage',
+    'academics.view',
+    'academics.manage',
+    'quality.view',
+  );
+  const canAdminManage = isAdminWithPermission(actor, 'scheduling.manage');
   const mentor =
     permission === 'read' &&
     !teacher &&
     !student &&
-    !isAdmin(actor) &&
+    !canAdminRead &&
     actor.roles.includes('teacher') &&
     row.student_id !== actor.id &&
     (
@@ -93,8 +102,8 @@ export async function lessonFor(
     permission === 'teach'
       ? teacher
       : permission === 'manage'
-        ? teacher || isAdmin(actor)
-        : teacher || student || isAdmin(actor) || mentor;
+        ? teacher || canAdminManage
+        : teacher || student || canAdminRead || mentor;
   if (!allowed) throw new AppError(404, 'NOT_FOUND');
-  return mentor && !teacher && !student && !isAdmin(actor) ? { ...row, meeting_url: null } : row;
+  return mentor && !teacher && !student && !canAdminRead ? { ...row, meeting_url: null } : row;
 }

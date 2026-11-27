@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import type { User } from '../src/api';
+import { ADMIN_PERMISSIONS } from '../src/admin/admin-permissions';
 
 const enrollmentId = '00000000-0000-4000-8000-000000000101';
 const studentId = '00000000-0000-4000-8000-000000000102';
@@ -17,6 +18,8 @@ const users: Record<'student' | 'teacher' | 'admin', User> = {
     display_name: 'Nguyễn Minh Anh',
     email: 'minhanh@example.invalid',
     roles: ['student'],
+    permissions: [],
+    admin_roles: [],
     status: 'active',
     version: 1,
     must_change_password: false,
@@ -27,6 +30,8 @@ const users: Record<'student' | 'teacher' | 'admin', User> = {
     display_name: 'Trần Thu Lan',
     email: 'thulan@example.invalid',
     roles: ['teacher'],
+    permissions: [],
+    admin_roles: [],
     status: 'active',
     version: 1,
     must_change_password: false,
@@ -37,6 +42,8 @@ const users: Record<'student' | 'teacher' | 'admin', User> = {
     display_name: 'Lê Hoàng Nam',
     email: 'admin@example.invalid',
     roles: ['admin'],
+    permissions: [...ADMIN_PERMISSIONS],
+    admin_roles: [],
     status: 'active',
     version: 1,
     must_change_password: false,
@@ -523,9 +530,7 @@ async function waitForWorkspaceReady(
   } else if (role === 'teacher') {
     await expect(page.getByRole('link', { name: 'Xem buổi học', exact: true })).toBeVisible();
   } else {
-    await expect(
-      page.getByRole('list', { name: 'Quy mô đang hoạt động', exact: true }),
-    ).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Tiền đã hoàn', exact: true })).toBeVisible();
   }
   await expect(page.locator('.load-state[role="status"]')).toHaveCount(0);
   await page.evaluate(() => document.fonts.ready);
@@ -607,7 +612,7 @@ for (const [role, routePath, heading] of [
           expect(await contrastRatio(link)).toBeGreaterThanOrEqual(4.5);
         }
       } else {
-        const trigger = page.locator('button[data-slot="sidebar-trigger"]');
+        const trigger = page.getByRole('button', { name: 'Mở menu quản trị', exact: true });
         const box = await trigger.boundingBox();
         expect(box && box.width >= 44 && box.height >= 44).toBe(true);
 
@@ -615,7 +620,7 @@ for (const [role, routePath, heading] of [
           await trigger.click();
           const sheet = page.locator('[data-slot="sheet-content"]');
           await expect(sheet).toBeVisible();
-          const sheetLinks = sheet.locator('nav[aria-label="Điều hướng chính"] a');
+          const sheetLinks = sheet.locator('nav[aria-label="Điều hướng di động"] a');
           expect(await sheetLinks.count()).toBeGreaterThanOrEqual(6);
           for (const link of await sheetLinks.all()) {
             const linkBox = await link.boundingBox();
@@ -652,7 +657,7 @@ for (const [role, routePath, heading] of [
     await page.goto(routePath);
     await waitForWorkspaceReady(page, role, heading);
 
-    if (role === 'teacher') {
+    if (role === 'teacher' || role === 'admin') {
       const accountSummary = page.locator('details.account > summary');
       await accountSummary.focus();
       await page.keyboard.press('Enter');
@@ -716,15 +721,8 @@ for (const [role, routePath, heading] of [
         'data-state',
         'expanded',
       );
-      // Verify form input border contrast >= 3.0:1 and InfoTip keyboard accessibility
+      // Verify form input border contrast >= 3.0:1
       expect(await contrastRatio(fromInput, 'borderTopColor')).toBeGreaterThanOrEqual(3);
-      const infoBtn = page.getByRole('button', { name: 'Cách tính tiền đã thu', exact: true });
-      await infoBtn.focus();
-      await page.keyboard.press('Enter');
-      await expect(
-        page.getByText('Tính theo ngày xác nhận thanh toán, gồm tiền mặt và chuyển khoản.'),
-      ).toBeVisible();
-      await page.keyboard.press('Escape');
     }
   });
 }
@@ -1466,27 +1464,35 @@ test('Billing refunds & webhook inbox preserve non-CI selectors, handle Backspac
   const webhookRow = inboxRegion.locator('.list-row', { hasText: 'TX-UNMATCHED-999' });
   await expect(webhookRow).toBeVisible();
 
-  // Backspace-empty numeric input stays editable & disables submit
-  const unitsInput = refundsRegion.getByLabel('Số buổi muốn hoàn', { exact: true });
-  await refundsRegion.getByLabel('Lý do hoàn tiền', { exact: true }).fill('Kiểm thử hoàn tiền');
+  // Backspace-empty numeric input stays editable & disables submit inside create refund dialog
+  await refundsRegion.getByRole('button', { name: 'Tạo yêu cầu hoàn tiền', exact: true }).click();
+  const createDialog = page.getByRole('dialog', {
+    name: 'Dự tính & gửi yêu cầu hoàn tiền',
+    exact: true,
+  });
+  await expect(createDialog).toBeVisible();
+  const unitsInput = createDialog.getByLabel('Số buổi muốn hoàn', { exact: true });
+  await createDialog.getByLabel('Lý do hoàn tiền', { exact: true }).fill('Kiểm thử hoàn tiền');
   await unitsInput.fill('');
   await expect(unitsInput).toHaveValue('');
   await expect(
-    refundsRegion.getByRole('button', { name: 'Gửi yêu cầu hoàn tiền', exact: true }),
+    createDialog.getByRole('button', { name: 'Gửi yêu cầu hoàn tiền', exact: true }),
   ).toBeDisabled();
 
   // quoteLoad failure shows retry UI & keeps submit disabled until retry succeeds
   await unitsInput.fill('2');
-  await expect(refundsRegion.getByRole('button', { name: 'Thử lại', exact: true })).toBeVisible();
+  await expect(createDialog.getByRole('button', { name: 'Thử lại', exact: true })).toBeVisible();
   await expect(
-    refundsRegion.getByRole('button', { name: 'Gửi yêu cầu hoàn tiền', exact: true }),
+    createDialog.getByRole('button', { name: 'Gửi yêu cầu hoàn tiền', exact: true }),
   ).toBeDisabled();
   failQuoteFor2 = false;
-  await refundsRegion.getByRole('button', { name: 'Thử lại', exact: true }).click();
-  await expect(refundsRegion).toContainText('600.000');
+  await createDialog.getByRole('button', { name: 'Thử lại', exact: true }).click();
+  await expect(createDialog).toContainText('600.000');
   await expect(
-    refundsRegion.getByRole('button', { name: 'Gửi yêu cầu hoàn tiền', exact: true }),
+    createDialog.getByRole('button', { name: 'Gửi yêu cầu hoàn tiền', exact: true }),
   ).toBeEnabled();
+  await createDialog.getByRole('button', { name: 'Quay lại', exact: true }).click();
+  await expect(createDialog).toHaveCount(0);
 
   // Stale VERSION_CONFLICT in refund approval modal closes modal cleanly & shows panel notice
   await refundsRegion.getByRole('button', { name: 'Duyệt hoàn tiền', exact: true }).click();

@@ -15,6 +15,8 @@ export const expectedPostV5MigrationFiles = expectedMigrationFiles.filter(
 
 // Expected public tables across all current database migrations. Views such as credit_entries and credit_ledger_details are excluded.
 export const expectedPublicTables = [
+  'admin_role_permissions',
+  'admin_roles',
   'ai_consents',
   'ai_jobs',
   'ai_practice_attempt_audio',
@@ -26,6 +28,7 @@ export const expectedPublicTables = [
   'ai_practice_review_logs',
   'ai_practice_sessions',
   'ai_proposal_decisions',
+  'ai_runtime_settings',
   'assessment_criterion_scores',
   'learning_goal_requirements',
   'learning_item_lineage',
@@ -84,6 +87,7 @@ export const expectedPublicTables = [
   'teacher_feedback_snippets',
   'teacher_profiles',
   'throttle_hits',
+  'user_admin_roles',
   'user_roles',
   'users',
 ].sort();

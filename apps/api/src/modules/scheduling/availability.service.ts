@@ -5,7 +5,7 @@ import { Database } from '../../shared/database/database';
 import { Pagination } from '../../shared/database/pagination';
 import { Clock } from '../../shared/clock/clock';
 import type { Actor } from '../../shared/authorization/actor';
-import { isAdmin, requireRole } from '../../shared/authorization/actor';
+import { isAdminWithAnyPermission, isAdminWithPermission } from '../../shared/authorization/actor';
 import { AppError, checkVersion, required } from '../../shared/errors/app-error';
 import { Idempotency } from '../../shared/idempotency/idempotency';
 import { enrollmentFor } from '../academics/academics.public';
@@ -69,21 +69,24 @@ export class AvailabilityService {
     return [start, end];
   }
   async create(actor: Actor, input: z.infer<typeof availabilityInput>) {
-    requireRole(actor, 'admin', 'teacher');
-    if (!isAdmin(actor) && actor.id !== input.teacher_id) throw new AppError(404, 'NOT_FOUND');
+    const canManage = isAdminWithPermission(actor, 'scheduling.manage');
+    if (!canManage && !actor.roles.includes('teacher')) throw new AppError(403, 'FORBIDDEN');
+    if (!canManage && actor.id !== input.teacher_id) throw new AppError(404, 'NOT_FOUND');
     const [start, end] = this.range(input.starts_at, input.ends_at, LESSON_MS);
     return this.db.transaction((tx) => this.repo.create(tx, actor, input.teacher_id, start, end));
   }
   async get(actor: Actor, id: string) {
-    requireRole(actor, 'admin', 'teacher');
+    const canRead = isAdminWithAnyPermission(actor, 'scheduling.view', 'scheduling.manage');
+    if (!canRead && !actor.roles.includes('teacher')) throw new AppError(403, 'FORBIDDEN');
     const row = required(await this.repo.find(this.db, id));
-    this.repo.assertOwner(actor, row);
+    this.repo.assertOwner(actor, row, 'read');
     return row;
   }
   async list(actor: Actor, input: z.infer<typeof availabilityQuery>) {
-    requireRole(actor, 'admin', 'teacher');
-    const teacherId = input.teacher_id ?? (isAdmin(actor) ? null : actor.id);
-    if (!isAdmin(actor) && teacherId !== actor.id) throw new AppError(404, 'NOT_FOUND');
+    const canRead = isAdminWithAnyPermission(actor, 'scheduling.view', 'scheduling.manage');
+    if (!canRead && !actor.roles.includes('teacher')) throw new AppError(403, 'FORBIDDEN');
+    const teacherId = input.teacher_id ?? (canRead ? null : actor.id);
+    if (!canRead && teacherId !== actor.id) throw new AppError(404, 'NOT_FOUND');
     const [from, to] = this.range(input.from, input.to);
     const scope = `availabilities:${actor.id}:${teacherId ?? ''}:${input.from}:${input.to}`;
     const rows = await this.repo.list(
@@ -112,20 +115,24 @@ export class AvailabilityService {
     };
   }
   async patch(actor: Actor, id: string, input: z.infer<typeof availabilityPatch>) {
-    requireRole(actor, 'admin', 'teacher');
+    if (!isAdminWithPermission(actor, 'scheduling.manage') && !actor.roles.includes('teacher')) {
+      throw new AppError(403, 'FORBIDDEN');
+    }
     const [start, end] = this.range(input.starts_at, input.ends_at, LESSON_MS);
     return this.db.transaction(async (tx) => {
       const row = await this.repo.lock(tx, id);
-      this.repo.assertOwner(actor, row);
+      this.repo.assertOwner(actor, row, 'manage');
       checkVersion(row.version, input.version);
       return this.repo.patch(tx, actor, row, start, end);
     });
   }
   async remove(actor: Actor, id: string, version: number) {
-    requireRole(actor, 'admin', 'teacher');
+    if (!isAdminWithPermission(actor, 'scheduling.manage') && !actor.roles.includes('teacher')) {
+      throw new AppError(403, 'FORBIDDEN');
+    }
     return this.db.transaction(async (tx) => {
       const row = await this.repo.lock(tx, id);
-      this.repo.assertOwner(actor, row);
+      this.repo.assertOwner(actor, row, 'manage');
       checkVersion(row.version, version);
       await this.repo.remove(tx, actor, row);
     });
@@ -153,9 +160,16 @@ export class AvailabilityService {
       input.lesson_id ?? null,
     );
   }
+  private requireManageActor(actor: Actor) {
+    if (!isAdminWithPermission(actor, 'scheduling.manage') && !actor.roles.includes('teacher')) {
+      throw new AppError(403, 'FORBIDDEN');
+    }
+  }
   private resolveTeacherId(actor: Actor, requestedTeacherId?: string): string {
     const teacherId = requestedTeacherId ?? actor.id;
-    if (!isAdmin(actor) && teacherId !== actor.id) throw new AppError(404, 'NOT_FOUND');
+    if (!isAdminWithPermission(actor, 'scheduling.manage') && teacherId !== actor.id) {
+      throw new AppError(404, 'NOT_FOUND');
+    }
     return teacherId;
   }
   private partitionBatchSlots(
@@ -189,7 +203,7 @@ export class AvailabilityService {
     return { futureSlots, skippedPast };
   }
   async batchPreview(actor: Actor, input: z.infer<typeof batchAvailabilityInput>) {
-    requireRole(actor, 'admin', 'teacher');
+    this.requireManageActor(actor);
     const teacherId = this.resolveTeacherId(actor, input.teacher_id);
     const { futureSlots, skippedPast } = this.partitionBatchSlots(input.slots, this.clock.now());
 
@@ -246,7 +260,7 @@ export class AvailabilityService {
   }
   batch(actor: Actor, input: z.infer<typeof batchAvailabilityInput>, key: unknown) {
     if (!this.idem) throw new Error('Idempotency provider is required');
-    requireRole(actor, 'admin', 'teacher');
+    this.requireManageActor(actor);
     const teacherId = this.resolveTeacherId(actor, input.teacher_id);
     return this.idem.execute(
       actor,
@@ -299,7 +313,7 @@ export class AvailabilityService {
         };
       },
       async (tx) => {
-        requireRole(actor, 'admin', 'teacher');
+        this.requireManageActor(actor);
         this.resolveTeacherId(actor, input.teacher_id);
         await this.repo.lockActiveTeacher(tx, teacherId, false);
       },
@@ -307,7 +321,7 @@ export class AvailabilityService {
   }
   blockDay(actor: Actor, input: z.infer<typeof blockDayInput>, key: unknown) {
     if (!this.idem) throw new Error('Idempotency provider is required');
-    requireRole(actor, 'admin', 'teacher');
+    this.requireManageActor(actor);
     const teacherId = this.resolveTeacherId(actor, input.teacher_id);
     return this.idem.execute(
       actor,
@@ -371,7 +385,7 @@ export class AvailabilityService {
         };
       },
       async (tx) => {
-        requireRole(actor, 'admin', 'teacher');
+        this.requireManageActor(actor);
         this.resolveTeacherId(actor, input.teacher_id);
         await this.repo.lockActiveTeacher(tx, teacherId, false);
       },

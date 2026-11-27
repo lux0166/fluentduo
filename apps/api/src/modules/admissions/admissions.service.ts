@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import type { Actor, Role } from '../../shared/authorization/actor';
-import { requireRole } from '../../shared/authorization/actor';
+import { requireAnyPermission, requirePermission } from '../../shared/authorization/actor';
 import { Database } from '../../shared/database/database';
 import { Pagination } from '../../shared/database/pagination';
 import { AppError, checkVersion, required } from '../../shared/errors/app-error';
@@ -111,13 +111,15 @@ export class AdmissionsService {
   }
 
   async list(actor: Actor, query: AdmissionQuery) {
-    requireRole(actor, 'admin');
-    const scope = `admissions:${query.kind ?? ''}:${query.status ?? ''}`;
+    requireAnyPermission(actor, 'admissions.view', 'admissions.manage');
+    const scope = `admissions:${query.kind ?? ''}:${query.status ?? ''}:${query.q ?? ''}`;
     const cursor = this.pagination.read(query.cursor, scope);
+    const pattern = query.q ? `%${query.q.replace(/[\\%_]/g, '\\$&')}%` : null;
     const result = await this.db.query<Admission>(
       `SELECT ${columns} FROM admission_requests
       WHERE ($1::text IS NULL OR kind=$1) AND ($2::text IS NULL OR status=$2)
       AND ($3::timestamptz IS NULL OR (created_at,id)<($3::timestamptz,$4::uuid))
+      AND ($6::text IS NULL OR display_name ILIKE $6 ESCAPE '\\' OR email ILIKE $6 ESCAPE '\\')
       ORDER BY created_at DESC,id DESC LIMIT $5`,
       [
         query.kind ?? null,
@@ -125,6 +127,7 @@ export class AdmissionsService {
         cursor?.created_at ?? null,
         cursor?.id ?? null,
         query.limit + 1,
+        pattern,
       ],
     );
     const page = this.pagination.page(result.rows, query.limit, scope);
@@ -132,7 +135,7 @@ export class AdmissionsService {
   }
 
   async decide(actor: Actor, admissionId: string, input: DecisionInput) {
-    requireRole(actor, 'admin');
+    requirePermission(actor, 'admissions.manage');
     const precheck = required(
       (
         await this.db.query<{ status: Admission['status']; version: number }>(

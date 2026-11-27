@@ -248,7 +248,7 @@ test('in-scope workspace Button icons use data-icon without redundant size props
 
     for (const match of content.matchAll(/<Button\b[\s\S]*?<\/Button>/g)) {
       const block = match[0];
-      const isIconOnly = /\bsize\s*=\s*["']icon["']/.test(block);
+      const isIconOnly = /\bsize\s*=\s*["']icon(?:-[a-z]+)?["']/.test(block);
       for (const iconMatch of block.matchAll(/<Icon[A-Z][A-Za-z0-9]*\b[\s\S]*?\/>/g)) {
         const iconTag = iconMatch[0];
         if (/\bsize\s*=/.test(iconTag)) {

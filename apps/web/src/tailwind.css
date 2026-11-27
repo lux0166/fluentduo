@@ -1,5 +1,7 @@
 @import 'tailwindcss';
 
+@custom-variant dark (&:where([data-admin-theme='dark'], [data-admin-theme='dark'] *));
+
 /* Default :root tokens align with FluentDuo public/auth (--fd-*) so untouched Landing,
    Registration and Auth pages preserve their original Navy-Coral look when using shared Field/Notice primitives. */
 :root {
@@ -63,6 +65,14 @@
   --learner-dot-gold: #f59e0b;
   --learner-dot-teal: #14b8a6;
   --learner-dot-coral: #f04b2d;
+
+  --accent-brand: #f04b2d;
+  --accent-brand-foreground: #ffffff;
+  --chart-1: #10b981;
+  --chart-2: #f04b2d;
+  --chart-3: #2563eb;
+  --chart-4: #d97706;
+  --chart-5: #64748b;
 }
 
 @theme inline {
@@ -81,11 +91,18 @@
   --color-muted-foreground: var(--muted-foreground);
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
+  --color-accent-brand: var(--accent-brand);
+  --color-accent-brand-foreground: var(--accent-brand-foreground);
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
   --color-sidebar: var(--sidebar);
   --color-sidebar-foreground: var(--sidebar-foreground);
   --color-sidebar-primary: var(--sidebar-primary);

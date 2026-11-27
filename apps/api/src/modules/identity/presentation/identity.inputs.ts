@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { emailInput, newPassword, pageInput, text, version } from '../../../bootstrap/input';
+import { emailInput, id, newPassword, pageInput, text, version } from '../../../bootstrap/input';
 
 const role = z.enum(['admin', 'teacher', 'student']);
 export const loginInput = z
@@ -17,9 +17,24 @@ export const createUserInput = z
       .min(1)
       .max(3)
       .refine((roles) => new Set(roles).size === roles.length),
+    admin_role_ids: z
+      .array(id)
+      .max(20)
+      .refine((ids) => new Set(ids).size === ids.length)
+      .optional(),
     temporary_password: newPassword,
   })
-  .strict();
+  .strict()
+  .refine(
+    (input) => {
+      const hasAdmin = input.roles.includes('admin');
+      if (!hasAdmin && input.admin_role_ids !== undefined) return false;
+      if (hasAdmin && input.admin_role_ids !== undefined && input.admin_role_ids.length === 0)
+        return false;
+      return true;
+    },
+    { path: ['admin_role_ids'] },
+  );
 export const patchUserInput = z
   .object({
     status: z.enum(['active', 'blocked']).optional(),
@@ -28,9 +43,44 @@ export const patchUserInput = z
   })
   .strict()
   .refine((input) => input.status !== undefined || input.display_name !== undefined);
+export const updateUserRolesInput = z
+  .object({
+    version,
+    roles: z
+      .array(role)
+      .min(1)
+      .max(3)
+      .refine((roles) => new Set(roles).size === roles.length)
+      .optional(),
+    admin_role_ids: z
+      .array(id)
+      .max(20)
+      .refine((ids) => new Set(ids).size === ids.length)
+      .optional(),
+    reason: text(500),
+  })
+  .strict()
+  .refine((input) => input.roles !== undefined || input.admin_role_ids !== undefined)
+  .refine(
+    (input) => {
+      if (
+        input.roles !== undefined &&
+        !input.roles.includes('admin') &&
+        input.admin_role_ids !== undefined
+      )
+        return false;
+      if (input.admin_role_ids !== undefined && input.admin_role_ids.length === 0) return false;
+      return true;
+    },
+    { path: ['admin_role_ids'] },
+  );
 export const resetPasswordInput = z
   .object({ temporary_password: newPassword, version, reason: text(500) })
   .strict();
 export const listUsersInput = pageInput
-  .extend({ role: role.optional(), status: z.enum(['active', 'blocked']).optional() })
+  .extend({
+    role: role.optional(),
+    status: z.enum(['active', 'blocked']).optional(),
+    q: text(120).optional(),
+  })
   .strict();

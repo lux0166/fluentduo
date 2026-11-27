@@ -1,5 +1,10 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { isAdmin, requireRole } from '../../../shared/authorization/actor';
+import {
+  isAdminWithAnyPermission,
+  isAdminWithPermission,
+  requirePermission,
+  requireRole,
+} from '../../../shared/authorization/actor';
 import type { Actor } from '../../../shared/authorization/actor';
 import { Database } from '../../../shared/database/database';
 import { Clock } from '../../../shared/clock/clock';
@@ -22,11 +27,19 @@ export class QualityService {
     @Inject(QualityRepository) private readonly repo: QualityRepository,
   ) {}
   async getFeedback(actor: Actor, lessonId: string) {
-    requireRole(actor, 'admin', 'student');
+    const canAdminRead = isAdminWithAnyPermission(
+      actor,
+      'academics.view',
+      'academics.manage',
+      'scheduling.view',
+      'scheduling.manage',
+      'quality.view',
+    );
+    if (!canAdminRead && !actor.roles.includes('student')) throw new AppError(403, 'FORBIDDEN');
     return this.db.transaction(async (tx) => {
       await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
       const lesson = await lessonFor(tx, actor, lessonId, 'read', false);
-      if (!isAdmin(actor) && actor.id !== lesson.student_id) throw new AppError(404, 'NOT_FOUND');
+      if (!canAdminRead && actor.id !== lesson.student_id) throw new AppError(404, 'NOT_FOUND');
       return required(await this.repo.feedback(tx, lessonId));
     });
   }
@@ -67,10 +80,13 @@ export class QualityService {
   async report(actor: Actor, input: QualityQuery) {
     if (input.role) {
       requireRole(actor, input.role);
+      if (input.role === 'admin') {
+        requirePermission(actor, 'quality.view');
+      }
       actor = { ...actor, roles: [input.role] };
     }
-    requireRole(actor, 'admin', 'teacher');
-    const admin = isAdmin(actor);
+    const admin = isAdminWithPermission(actor, 'quality.view');
+    if (!admin && !actor.roles.includes('teacher')) throw new AppError(403, 'FORBIDDEN');
     if (!admin && actor.id !== input.teacher_id) throw new AppError(404, 'NOT_FOUND');
     const from = new Date(input.from).getTime(),
       to = new Date(input.to).getTime();

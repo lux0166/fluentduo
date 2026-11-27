@@ -59,7 +59,13 @@ export function StudentProfileDetails({
   );
 }
 
-export function StudentProfile({ studentId }: { studentId: string }) {
+export function StudentProfile({
+  studentId,
+  hidePasswordAction = false,
+}: {
+  studentId: string;
+  hidePasswordAction?: boolean;
+}) {
   const { result, reload } = useLoad(studentId, async (signal) => {
     const row = await request<StudentProfileRecord>('/students/' + studentId, { signal });
     cacheStudentProfile(row);
@@ -98,11 +104,13 @@ export function StudentProfile({ studentId }: { studentId: string }) {
             </InfoTip>
           </div>
           <CardAction className="flex flex-wrap items-center gap-2">
-            <Button variant="outline" size="sm" asChild>
-              <Link to="/doi-mat-khau" state={{ returnTo: '/student/ho-so' }}>
-                Đổi mật khẩu
-              </Link>
-            </Button>
+            {!hidePasswordAction && (
+              <Button variant="outline" size="sm" asChild>
+                <Link to="/doi-mat-khau" state={{ returnTo: '/student/ho-so' }}>
+                  Đổi mật khẩu
+                </Link>
+              </Button>
+            )}
             {profile && (
               <Button
                 type="button"

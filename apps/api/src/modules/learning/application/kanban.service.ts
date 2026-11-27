@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import type { Actor } from '../../../shared/authorization/actor';
-import { requireRole } from '../../../shared/authorization/actor';
+import { isAdminWithAnyPermission, requireRole } from '../../../shared/authorization/actor';
 import { Clock } from '../../../shared/clock/clock';
 import { AppConfig } from '../../../shared/config/app-config';
 import { Database } from '../../../shared/database/database';
@@ -344,10 +344,16 @@ export class KanbanService {
     enrollmentId: string,
     includeArchived = false,
   ): Promise<KanbanBoardView> {
-    requireRole(actor, 'student', 'teacher', 'admin');
+    if (
+      !isAdminWithAnyPermission(actor, 'academics.view', 'academics.manage') &&
+      !actor.roles.includes('student') &&
+      !actor.roles.includes('teacher')
+    ) {
+      throw new AppError(403, 'FORBIDDEN');
+    }
     const initial = await this.db.transaction(async (tx) => {
       await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
-      const authEnrollment = await enrollmentFor(tx, actor, enrollmentId, 'read', false);
+      const authEnrollment = await enrollmentFor(tx, actor, enrollmentId, 'academics_read', false);
       const isStudentOwner =
         actor.roles.includes('student') && authEnrollment.student_id === actor.id;
       if (isStudentOwner) {
@@ -477,7 +483,13 @@ export class KanbanService {
       },
       async (tx) => {
         requireRole(actor, 'student');
-        const authEnrollment = await enrollmentFor(tx, actor, enrollmentId, 'read', false);
+        const authEnrollment = await enrollmentFor(
+          tx,
+          actor,
+          enrollmentId,
+          'academics_read',
+          false,
+        );
         if (authEnrollment.student_id !== actor.id) {
           throw new AppError(404, 'NOT_FOUND');
         }
