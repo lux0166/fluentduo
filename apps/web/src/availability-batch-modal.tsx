@@ -40,6 +40,7 @@ export function AvailabilityBatchModal({
   focusDay,
   weekStartKey,
   currentWeekAvailabilities,
+  lessonDetailBase = '/teacher/buoi-hoc',
   close,
   onCompleted,
 }: {
@@ -47,6 +48,7 @@ export function AvailabilityBatchModal({
   focusDay: string;
   weekStartKey: string;
   currentWeekAvailabilities?: readonly Availability[] | undefined;
+  lessonDetailBase?: string | undefined;
   close: () => void;
   onCompleted: (message: string) => void;
 }) {
@@ -520,7 +522,7 @@ export function AvailabilityBatchModal({
                         </span>
                         <Link
                           className="text-link"
-                          to={'/teacher/buoi-hoc/' + item.id}
+                          to={`${lessonDetailBase}/${item.id}`}
                           onClick={() => {
                             if (didBlockMutate) {
                               onCompleted(lastBlockSummary || 'Đã cập nhật giờ rảnh.');

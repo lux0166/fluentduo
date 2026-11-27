@@ -460,11 +460,15 @@ export function AiWritingReviewPanel({
   const [confirmation, setConfirmation] = useState('');
 
   const latestFromLoad = result.state === 'ready' ? (result.data.items[0] ?? null) : null;
+  const scopedLatestFromLoad =
+    latestFromLoad?.input_payload.submission?.version === submission.version
+      ? latestFromLoad
+      : null;
   const scopedPolledJob =
     polledJob && polledJob.input_payload.submission?.version === submission.version
       ? polledJob
       : null;
-  const activeJob = pickActiveJob(scopedPolledJob, latestFromLoad);
+  const activeJob = pickActiveJob(scopedPolledJob, scopedLatestFromLoad);
 
   useActiveAiJobPoller(activeJob, (fresh) => {
     setPolledJob(fresh);

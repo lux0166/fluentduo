@@ -25,10 +25,12 @@ export function TeacherAvailability({
   teacherId,
   teacherName,
   scheduleHref = '/teacher',
+  lessonDetailBase = '/teacher/buoi-hoc',
 }: {
   teacherId: string;
   teacherName?: string;
   scheduleHref?: string;
+  lessonDetailBase?: string;
 }) {
   const [params, setParams] = useSearchParams();
   const week = params.get('tuan');
@@ -294,6 +296,7 @@ export function TeacherAvailability({
           focusDay={start}
           weekStartKey={start}
           currentWeekAvailabilities={result.state === 'ready' ? result.data.rows : undefined}
+          lessonDetailBase={lessonDetailBase}
           close={() => {
             returnFocus.current = 'availability-batch';
             setBatchOpen(false);

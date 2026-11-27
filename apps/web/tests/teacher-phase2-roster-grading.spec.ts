@@ -497,9 +497,13 @@ test('phase 2 teacher roster radar, zero N+1 profile calls, FIFO grading queue, 
   await expect(page.locator('.teacher-workspace')).toHaveAttribute('data-theme', 'light');
   await page.setViewportSize({ width: 1440, height: 900 });
 
-  // 5. Skip temporarily rotates queue item #1 to the end, then rotates back
+  // 5. Skip temporarily rotates queue item #1 to the end, clears draft, then rotates back
+  await page.getByLabel('Điểm (0–100)', { exact: true }).fill('77');
+  await page.getByLabel('Nhận xét', { exact: true }).fill('Draft note before skipping.');
   await page.getByRole('button', { name: 'Bỏ qua tạm thời', exact: true }).click();
   await expect(page.getByText('Speaking Part 2: Memorable Trip', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('Điểm (0–100)', { exact: true })).toHaveValue('');
+  await expect(page.getByLabel('Nhận xét', { exact: true })).toHaveValue('');
   await page.getByRole('button', { name: 'Bỏ qua tạm thời', exact: true }).click();
   await expect(page.getByText('Essay Task 2: Remote Work', { exact: true })).toBeVisible();
 
@@ -819,6 +823,7 @@ test('grading queue locks manual controls and snippet insertion while AI approva
     can_review: true,
   };
 
+  let rosterCalls = 0;
   let releaseDecision!: () => void;
   const decisionGate = new Promise<void>((resolve) => {
     releaseDecision = resolve;
@@ -834,6 +839,25 @@ test('grading queue locks manual controls and snippet insertion while AI approva
       return route.fulfill({ json: { csrf_token: 'csrf-ai-lock' } });
     if (path === '/api/v1/notifications') {
       return route.fulfill({ json: { items: [], next_cursor: null, unread_count: 0 } });
+    }
+    if (path === '/api/v1/teacher/roster') {
+      rosterCalls += 1;
+      return route.fulfill({
+        json: {
+          items: [],
+          counts: {
+            total: 0,
+            active: 0,
+            at_risk: 0,
+            low_credits: 0,
+            unbooked_over_7d: 0,
+            overdue_assignments: 0,
+            reassessment_due: 0,
+            awaiting_onboarding: 0,
+            closed: 0,
+          },
+        },
+      });
     }
     if (path === '/api/v1/teacher/feedback-snippets') {
       return route.fulfill({ json: { items: [] } });
@@ -1027,12 +1051,15 @@ test('grading queue locks manual controls and snippet insertion while AI approva
   const approveBtn = page.getByRole('button', { name: 'Phê duyệt & Lưu điểm', exact: true });
   await expect(approveBtn).toBeVisible();
 
+  await page.getByLabel('Điểm (0–100)', { exact: true }).fill('75');
+  await page.getByLabel('Nhận xét', { exact: true }).fill('Manual draft before AI approval.');
+  const saveBtn = page.getByRole('button', { name: 'Lưu & bài tiếp theo', exact: true });
+  await expect(saveBtn).toBeEnabled();
+
   await approveBtn.click();
 
   await expect(page.getByRole('button', { name: 'Bỏ qua tạm thời', exact: true })).toBeDisabled();
-  await expect(
-    page.getByRole('button', { name: 'Lưu & bài tiếp theo', exact: true }),
-  ).toBeDisabled();
+  await expect(saveBtn).toBeDisabled();
   await expect(page.getByLabel('Điểm (0–100)', { exact: true })).toBeDisabled();
   await expect(page.getByLabel('Nhận xét', { exact: true })).toBeDisabled();
   await expect(page.locator('.snippet-chip-btn').first()).toBeDisabled();
@@ -1042,5 +1069,259 @@ test('grading queue locks manual controls and snippet insertion while AI approva
   await expect(page.getByText('Speaking B Next', { exact: true })).toBeVisible();
   await expect(page.getByText('Bài 1 / 1', { exact: true })).toBeVisible();
   await expect(page.getByText('Còn 1 bài chờ chấm', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('Điểm (0–100)', { exact: true })).toHaveValue('');
   await expect(page.getByLabel('Nhận xét', { exact: true })).toHaveValue('');
+  await expect.poll(() => rosterCalls).toBeGreaterThanOrEqual(2);
+});
+
+test('AiWritingReviewPanel ignores list-loaded AI job from an older submission version', async ({
+  page,
+}) => {
+  const teacherId = '00000000-0000-4000-8000-000000000710';
+  const studentId = '00000000-0000-4000-8000-000000000721';
+  const enrollmentId = '00000000-0000-4000-8000-000000000731';
+  const assignmentId = '00000000-0000-4000-8000-000000000761';
+  const submissionId = '00000000-0000-4000-8000-000000000771';
+  const oldAiJobId = '00000000-0000-4000-8000-000000000781';
+
+  const teacher: User = {
+    id: teacherId,
+    display_name: 'Trần Lan',
+    email: 'teacher-version-scope@example.invalid',
+    status: 'active',
+    roles: ['teacher'],
+    must_change_password: false,
+    version: 1,
+    created_at: '2026-11-01T00:00:00Z',
+  };
+
+  const currentQueueItem: GradingQueueOutput['items'][number] = {
+    assignment_id: assignmentId,
+    submission_id: submissionId,
+    submission_version: 2,
+    attempt_no: 2,
+    enrollment_id: enrollmentId,
+    student_id: studentId,
+    student_name: 'Nguyễn Minh Hà',
+    course_title: 'IELTS Writing',
+    title: 'Revised Essay V2',
+    instructions: 'Write a clear opinion essay.',
+    focus_skill: 'writing',
+    submitted_at: '2026-11-26T03:00:00Z',
+    due_at: '2026-11-28T12:00:00Z',
+    action_due_at: '2026-11-28T12:00:00Z',
+    answer_text: 'Updated version 2 essay text.',
+    answer_url: null,
+    can_review: true,
+  };
+
+  await page.route('**/api/v1/**', async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/api/v1/auth/me') return route.fulfill({ json: teacher });
+    if (path === '/api/v1/auth/csrf') return route.fulfill({ json: { csrf_token: 'csrf-v2' } });
+    if (path === '/api/v1/notifications') {
+      return route.fulfill({ json: { items: [], next_cursor: null, unread_count: 0 } });
+    }
+    if (path === '/api/v1/teacher/roster') {
+      return route.fulfill({
+        json: {
+          items: [],
+          counts: {
+            total: 0,
+            active: 0,
+            at_risk: 0,
+            low_credits: 0,
+            unbooked_over_7d: 0,
+            overdue_assignments: 0,
+            reassessment_due: 0,
+            awaiting_onboarding: 0,
+            closed: 0,
+          },
+        },
+      });
+    }
+    if (path === '/api/v1/teacher/feedback-snippets') {
+      return route.fulfill({ json: { items: [] } });
+    }
+    if (path === '/api/v1/teacher/grading-queue') {
+      return route.fulfill({ json: { total_pending: 1, items: [currentQueueItem] } });
+    }
+    if (path.endsWith('/ai-consent')) {
+      return route.fulfill({
+        json: {
+          enrollment_id: enrollmentId,
+          allowed: true,
+          explicitly_set: true,
+          can_update: false,
+          version: 1,
+          default_policy: 'required',
+          ai_enabled: true,
+          updated_at: '2026-11-25T00:00:00Z',
+        },
+      });
+    }
+    if (path === '/api/v1/ai-jobs') {
+      return route.fulfill({
+        json: {
+          items: [
+            {
+              id: oldAiJobId,
+              enrollment_id: enrollmentId,
+              requested_by: teacherId,
+              task_kind: 'writing_review',
+              context_hash: 'old-v1',
+              status: 'succeeded',
+              provider: 'fixture',
+              model: 'fixture-v1',
+              input_payload: {
+                schema_version: 1,
+                task_kind: 'writing_review',
+                enrollment_id: enrollmentId,
+                scope_label: 'IELTS Writing',
+                rubric_version: 'general-comm-v1',
+                plan_snapshot: null,
+                assignment: null,
+                submission: {
+                  id: submissionId,
+                  version: 1,
+                  attempt_no: 1,
+                  answer_text: 'Old version 1 answer.',
+                  answer_truncated: false,
+                  original_char_count: 21,
+                  mentor_id: teacherId,
+                },
+              },
+              output_payload: {
+                task_kind: 'writing_review',
+                rubric_version: 'general-comm-v1',
+                writing_task_type: 'general_writing',
+                scale_min: 0,
+                scale_max: 100,
+                step: 1,
+                unit_label: 'điểm',
+                band_score: null,
+                assignment_score_percent: 62,
+                suggested_score: 62,
+                scale_note: 'General scale',
+                criterion_scores: [],
+                strengths: [],
+                improvements: [],
+                suggested_feedback: 'Stale V1 AI feedback that must not apply to V2.',
+                usage: { input_tokens: 5, output_tokens: 5, latency_ms: 5 },
+              },
+              error_code: null,
+              error_message: null,
+              attempt_count: 1,
+              started_at: '2026-11-25T08:00:00Z',
+              finished_at: '2026-11-25T08:00:01Z',
+              version: 1,
+              created_at: '2026-11-25T08:00:00Z',
+              updated_at: '2026-11-25T08:00:01Z',
+              decision: null,
+            },
+          ],
+          next_cursor: null,
+          ai_enabled: true,
+          execution_mode: 'fixture',
+          provider: 'fixture',
+          model: 'fixture-v1',
+          daily_limit: 20,
+          used_today: 1,
+        },
+      });
+    }
+    return route.fulfill({ json: { items: [], next_cursor: null } });
+  });
+
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/teacher/bai-tap/cham-lien-tiep');
+
+  await expect(page.getByText('Revised Essay V2', { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Tạo gợi ý chấm bài AI', exact: true }),
+  ).toBeVisible();
+  await expect(page.getByText(/Điểm đề xuất: 62/)).toHaveCount(0);
+  await expect(
+    page.getByRole('button', { name: 'Đưa vào biểu mẫu chấm bài', exact: true }),
+  ).toHaveCount(0);
+});
+
+test('admin availability block-day modal links booked lessons to /admin/buoi-hoc/:id', async ({
+  page,
+}) => {
+  const adminId = '00000000-0000-4000-8000-000000000801';
+  const teacherId = '00000000-0000-4000-8000-000000000810';
+  const bookedLessonId = '00000000-0000-4000-8000-000000000899';
+
+  const admin: User = {
+    id: adminId,
+    display_name: 'Quản trị Minh',
+    email: 'admin-block@example.invalid',
+    status: 'active',
+    roles: ['admin'],
+    must_change_password: false,
+    version: 1,
+    created_at: '2026-11-01T00:00:00Z',
+  };
+
+  await page.route('**/api/v1/**', async (route) => {
+    const req = route.request();
+    const path = new URL(req.url()).pathname;
+
+    if (path === '/api/v1/auth/me') return route.fulfill({ json: admin });
+    if (path === '/api/v1/auth/csrf') return route.fulfill({ json: { csrf_token: 'csrf-adm' } });
+    if (path === '/api/v1/notifications') {
+      return route.fulfill({ json: { items: [], next_cursor: null, unread_count: 0 } });
+    }
+    if (path === '/api/v1/users') {
+      return route.fulfill({
+        json: {
+          items: [
+            {
+              id: teacherId,
+              display_name: 'Trần Lan',
+              email: 'lan@example.invalid',
+              status: 'active',
+              roles: ['teacher'],
+              must_change_password: false,
+              version: 1,
+              created_at: '2026-11-01T00:00:00Z',
+            },
+          ],
+          next_cursor: null,
+        },
+      });
+    }
+    if (path === '/api/v1/teacher-availabilities/block-day' && req.method() === 'POST') {
+      return route.fulfill({
+        json: {
+          date: '2026-11-30',
+          deleted_ids: [],
+          skipped_with_lessons: [],
+          skipped_spanning_midnight: [],
+          booked_lessons: [
+            {
+              id: bookedLessonId,
+              student_name: 'Nguyễn Minh Hà',
+              starts_at: '2026-11-30T02:00:00Z',
+              ends_at: '2026-11-30T03:00:00Z',
+              status: 'scheduled',
+            },
+          ],
+        },
+      });
+    }
+    return route.fulfill({ json: { items: [], next_cursor: null } });
+  });
+
+  await page.setViewportSize({ width: 1280, height: 840 });
+  await page.goto('/admin/gio-ranh');
+
+  await page.getByRole('button', { name: 'Lặp lại / Sao chép', exact: true }).click();
+  await page.getByRole('tab', { name: 'Chặn ngày nghỉ', exact: true }).click();
+  await page.getByRole('button', { name: 'Chặn ngày nghỉ', exact: true }).click();
+
+  const lessonLink = page.getByRole('link', { name: 'Xem buổi học', exact: true });
+  await expect(lessonLink).toBeVisible();
+  await expect(lessonLink).toHaveAttribute('href', `/admin/buoi-hoc/${bookedLessonId}`);
 });

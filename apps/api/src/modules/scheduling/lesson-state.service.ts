@@ -24,6 +24,8 @@ import type {
   meetingInput,
 } from './scheduling.dto';
 
+export const MAX_BULK_MEETING_LINK_LESSONS = 1000;
+
 @Injectable()
 export class LessonStateService {
   constructor(
@@ -204,22 +206,64 @@ export class LessonStateService {
         const targetUrl = validateMeetingUrl(rawUrl, this.config.env.MEETING_HOSTS);
 
         const now = this.clock.now();
+        const preSkippedRow = (
+          await tx.query<{ count: string }>(
+            input.only_missing
+              ? `SELECT COUNT(*)::text AS count
+                 FROM lesson_details l
+                 WHERE l.teacher_id=$1
+                   AND l.student_id<>$1
+                   AND l.status='scheduled'
+                   AND l.ends_at >= $2
+                   AND l.meeting_url IS NOT NULL
+                   AND l.meeting_url <> ''`
+              : `SELECT COUNT(*)::text AS count
+                 FROM lesson_details l
+                 WHERE l.teacher_id=$1
+                   AND l.student_id<>$1
+                   AND l.status='scheduled'
+                   AND l.ends_at >= $2
+                   AND l.meeting_url = $3`,
+            input.only_missing ? [actor.id, now] : [actor.id, now, targetUrl],
+          )
+        ).rows[0];
+        const preSkippedCount = Number(preSkippedRow?.count ?? 0);
+
         const candidates = await tx.query<{
           id: string;
           enrollment_id: string;
           availability_id: string;
         }>(
-          `SELECT l.id, l.enrollment_id, l.availability_id
-           FROM lesson_details l
-           WHERE l.teacher_id=$1 AND l.student_id<>$1 AND l.status='scheduled' AND l.ends_at >= $2
-           ORDER BY l.starts_at ASC, l.id ASC
-           LIMIT 500`,
-          [actor.id, now],
+          input.only_missing
+            ? `SELECT l.id, l.enrollment_id, l.availability_id
+               FROM lesson_details l
+               WHERE l.teacher_id=$1
+                 AND l.student_id<>$1
+                 AND l.status='scheduled'
+                 AND l.ends_at >= $2
+                 AND (l.meeting_url IS NULL OR l.meeting_url = '')
+               ORDER BY l.starts_at ASC, l.id ASC
+               LIMIT $3`
+            : `SELECT l.id, l.enrollment_id, l.availability_id
+               FROM lesson_details l
+               WHERE l.teacher_id=$1
+                 AND l.student_id<>$1
+                 AND l.status='scheduled'
+                 AND l.ends_at >= $2
+                 AND l.meeting_url IS DISTINCT FROM $3
+               ORDER BY l.starts_at ASC, l.id ASC
+               LIMIT $4`,
+          input.only_missing
+            ? [actor.id, now, MAX_BULK_MEETING_LINK_LESSONS + 1]
+            : [actor.id, now, targetUrl, MAX_BULK_MEETING_LINK_LESSONS + 1],
         );
+        if (candidates.rows.length > MAX_BULK_MEETING_LINK_LESSONS) {
+          throw new AppError(422, 'INVALID_TIME_RANGE');
+        }
         if (!candidates.rows.length) {
           return {
             status: 200,
-            body: { updated_count: 0, skipped_count: 0, lesson_ids: [] },
+            body: { updated_count: 0, skipped_count: preSkippedCount, lesson_ids: [] },
           };
         }
 
@@ -300,7 +344,7 @@ export class LessonStateService {
           status: 200,
           body: {
             updated_count: updatedIds.length,
-            skipped_count: skippedCount,
+            skipped_count: preSkippedCount + skippedCount,
             lesson_ids: updatedIds,
           },
         };

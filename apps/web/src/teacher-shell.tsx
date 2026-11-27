@@ -173,6 +173,14 @@ export function TeacherShell({
     reloadEnrollmentsRef.current = rosterLoad.reload;
   }, [rosterLoad.reload]);
   const reloadEnrollments = useCallback(() => reloadEnrollmentsRef.current(), []);
+  const prevPathnameRef = useRef(pathname);
+  useEffect(() => {
+    const prev = prevPathnameRef.current;
+    prevPathnameRef.current = pathname;
+    if (prev !== pathname && pathname.replace(/\/+$/, '') === '/teacher/hoc-vien') {
+      reloadEnrollmentsRef.current();
+    }
+  }, [pathname]);
 
   const roster = useMemo<TeacherRoster | null>(
     () => (rosterLoad.result.state === 'ready' ? rosterLoad.result.data.roster : null),

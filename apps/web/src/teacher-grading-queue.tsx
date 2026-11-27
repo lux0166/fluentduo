@@ -19,6 +19,7 @@ import { errorCode, errorMessage } from './copy';
 import { fullDay, timeLabel } from './dates';
 import { BUILT_IN_FEEDBACK_SNIPPETS } from './feedback-snippets-presets';
 import { avatarTone, studentInitials } from './teacher-schedule-data';
+import { useTeacherWorkspace } from './teacher-shell';
 import { TeachingContext } from './teaching-context';
 import { Empty, Field, Heading, LoadState, Modal, Notice } from './ui';
 
@@ -192,12 +193,18 @@ export function TeacherGradingQueue({ user }: { user: User }) {
     return qs ? '?' + qs : '';
   }, [focusSkill, enrollmentId]);
 
+  const workspace = useTeacherWorkspace();
+  const reloadRosterRef = useRef(workspace.reloadEnrollments);
+  reloadRosterRef.current = workspace.reloadEnrollments;
+
   const queueLoad = useLoad(
     `teacher-grading-queue:${user.id}:${focusSkill}:${enrollmentId}`,
     (signal) => request<GradingQueueOutput>('/teacher/grading-queue' + queueQuery, { signal }),
   );
-  const snippetsLoad = useLoad(`teacher-feedback-snippets:${user.id}`, (signal) =>
-    request<FeedbackSnippetList>('/teacher/feedback-snippets', { signal }),
+  const snippetsLoad = useLoad(
+    `teacher-feedback-snippets:${user.id}`,
+    (signal) => request<FeedbackSnippetList>('/teacher/feedback-snippets', { signal }),
+    { retainOnReload: true },
   );
 
   const [queueState, setQueueState] = useState<{
@@ -260,6 +267,7 @@ export function TeacherGradingQueue({ user }: { user: User }) {
   const currentSkill = currentItem?.focus_skill ?? null;
   const gradingBusy = reviewAction.busy || aiBusy;
   const canInsertSnippet = Boolean(currentItem && currentItem.can_review && !gradingBusy);
+  const awaitingNextBatch = queue.length === 0 && (totalPending > 0 || queueState.needsNextBatch);
 
   const customSnippets = useMemo(() => {
     const items = snippetsLoad.result.state === 'ready' ? snippetsLoad.result.data.items : [];
@@ -299,6 +307,7 @@ export function TeacherGradingQueue({ user }: { user: User }) {
       setConflictNotice('');
       clearReviewErrorRef.current();
     }
+    if (workspace.inShell) reloadRosterRef.current();
     setNotice(`Đã lưu điểm cho ${studentName}.`);
   }
 
@@ -309,17 +318,15 @@ export function TeacherGradingQueue({ user }: { user: User }) {
   }
 
   function skipCurrentItem() {
-    if (gradingBusy) return;
-    let rotated = false;
-    setQueueState((prev) => {
-      if (prev.items.length <= 1) return prev;
-      rotated = true;
-      return {
-        ...prev,
-        items: [...prev.items.slice(1), prev.items[0]!],
-      };
-    });
-    if (!rotated) return;
+    if (gradingBusy || queue.length <= 1) return;
+    setQueueState((prev) =>
+      prev.items.length <= 1
+        ? prev
+        : {
+            ...prev,
+            items: [...prev.items.slice(1), prev.items[0]!],
+          },
+    );
     setAiBusy(false);
     setScore('');
     setFeedback('');
@@ -489,15 +496,19 @@ export function TeacherGradingQueue({ user }: { user: User }) {
           <div className="grading-queue-left">
             {!currentItem ? (
               <section className="panel">
-                <Empty
-                  action={
-                    <Link className="button primary" to={backHref}>
-                      Về hộp thư bài tập
-                    </Link>
-                  }
-                >
-                  Đã chấm xong tất cả bài nộp trong hàng đợi hiện tại.
-                </Empty>
+                {awaitingNextBatch ? (
+                  <LoadState />
+                ) : (
+                  <Empty
+                    action={
+                      <Link className="button primary" to={backHref}>
+                        Về hộp thư bài tập
+                      </Link>
+                    }
+                  >
+                    Đã chấm xong tất cả bài nộp trong hàng đợi hiện tại.
+                  </Empty>
+                )}
               </section>
             ) : (
               <>

@@ -581,3 +581,111 @@ test('POST /api/v1/lessons/bulk-meeting-link updates eligible lessons idempotent
   assert.deepEqual(overwriteBody.lesson_ids, [String(customLesson.id)]);
   assert.deepEqual(await fetchLesson(customLesson.id), { meeting_url: targetUrl, version: 3 });
 });
+
+test('POST /api/v1/lessons/bulk-meeting-link updates missing lessons beyond the first 500 already-linked lessons', async () => {
+  ctx.clock.instant = new Date('2026-10-24T00:00:00Z');
+  const admin = await ctx.actor('admin');
+  const teacher = await ctx.actor('teacher');
+  const student = await ctx.actor('student');
+  const a = await ctx.client(admin);
+  const t = await ctx.client(teacher);
+
+  const courseRes = await a.request('POST', '/api/v1/courses', {
+    code: randomUUID(),
+    title: 'Bulk Meeting URL 505 Course',
+    package_units: 600,
+    price_vnd: 6000000,
+    onboarding_policy: 'flexible',
+  });
+  assert.equal(courseRes.status, 201);
+  const enrRes = await a.request(
+    'POST',
+    '/api/v1/enrollments',
+    {
+      student_id: student.id,
+      mentor_id: teacher.id,
+      course_id: valueId(courseRes.body),
+    },
+    { 'Idempotency-Key': randomUUID() },
+  );
+  assert.equal(enrRes.status, 201);
+  const enrollmentId = valueId(enrRes.body);
+  const payRes = await a.request(
+    'POST',
+    '/api/v1/payment-records',
+    {
+      enrollment_id: enrollmentId,
+      amount_vnd: 6000000,
+      credit_units: 600,
+      method: 'bank_transfer',
+      reference: randomUUID(),
+    },
+    { 'Idempotency-Key': randomUUID() },
+  );
+  assert.equal(payRes.status, 201);
+  const confRes = await a.request(
+    'POST',
+    `/api/v1/payment-records/${valueId(payRes.body)}/confirmations`,
+    { version: valueVersion(payRes.body), reason: 'Confirmed' },
+    { 'Idempotency-Key': randomUUID() },
+  );
+  assert.equal(confRes.status, 200);
+
+  const defaultUrl = 'https://meet.google.com/bulk-default-room';
+  const patchRes = await t.request('PATCH', '/api/v1/teachers/me/profile', {
+    default_meeting_url: defaultUrl,
+    version: 1,
+  });
+  assert.equal(patchRes.status, 200);
+
+  // Seed 505 future scheduled lessons: first 500 have custom URL, last 5 have NULL
+  await ctx.fixtures.query(
+    `INSERT INTO teacher_availabilities(id, teacher_id, starts_at, ends_at)
+     SELECT gen_random_uuid(),
+            $1,
+            ('2026-10-25T00:00:00Z'::timestamptz + (i * interval '2 hours')),
+            ('2026-10-25T01:00:00Z'::timestamptz + (i * interval '2 hours'))
+     FROM generate_series(0, 504) AS i`,
+    [teacher.id],
+  );
+  await ctx.fixtures.query(
+    `WITH ordered_av AS (
+       SELECT id, starts_at, ROW_NUMBER() OVER (ORDER BY starts_at ASC) AS rn
+       FROM teacher_availabilities
+       WHERE teacher_id = $2
+     )
+     INSERT INTO lessons(id, enrollment_id, availability_id, starts_at, status, lesson_kind, meeting_url)
+     SELECT gen_random_uuid(),
+            $1,
+            id,
+            starts_at,
+            'scheduled',
+            'regular',
+            CASE WHEN rn <= 500 THEN 'https://meet.google.com/existing-room' ELSE NULL END
+     FROM ordered_av`,
+    [enrollmentId, teacher.id],
+  );
+
+  const bulkRes = await t.request(
+    'POST',
+    '/api/v1/lessons/bulk-meeting-link',
+    { only_missing: true },
+    { 'Idempotency-Key': randomUUID() },
+  );
+  assert.equal(bulkRes.status, 200, JSON.stringify(bulkRes.body));
+  const bulkBody = z
+    .object({
+      updated_count: z.number().int(),
+      skipped_count: z.number().int(),
+      lesson_ids: z.array(z.uuid()),
+    })
+    .parse(bulkRes.body);
+  assert.equal(bulkBody.updated_count, 5);
+  assert.equal(bulkBody.skipped_count, 500);
+
+  const populatedTail = await ctx.fixtures.query<{ c: number }>(
+    `SELECT COUNT(*)::int AS c FROM lessons WHERE enrollment_id=$1 AND meeting_url=$2`,
+    [enrollmentId, defaultUrl],
+  );
+  assert.equal(populatedTail.rows[0]?.c, 5);
+});
