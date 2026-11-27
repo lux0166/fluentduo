@@ -1606,7 +1606,7 @@ export class AiProviderRegistry {
       const ttsModel = cfg.tts_model ?? 'gemini-2.5-flash-preview-tts';
       const voiceName = cfg.tts_voice ?? 'Kore';
       const synthesized = await executeGeminiTtsAudio({
-        baseUrl: cfg.api_url ?? 'https://generativelanguage.googleapis.com',
+        baseUrl: cfg.tts_api_url ?? cfg.api_url ?? 'https://generativelanguage.googleapis.com',
         apiKey,
         model: ttsModel,
         voiceName,

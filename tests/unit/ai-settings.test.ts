@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { EventEmitter } from 'node:events';
+import type { ClientRequest, IncomingMessage } from 'node:http';
+import type https from 'node:https';
+import { PassThrough } from 'node:stream';
 import { test } from 'node:test';
+import * as zlib from 'node:zlib';
+import { brotliCompressSync, deflateSync, gzipSync } from 'node:zlib';
 import { parse } from '../../apps/api/src/bootstrap/input';
 import {
   aiSettingsOutput,
@@ -19,7 +25,10 @@ import {
 import {
   AI_DNS_LOOKUP,
   OutboundDestinationError,
+  buildHttpsRequestOptions,
+  buildPinnedLookup,
   resolveAndAssertSafeOutboundUrl,
+  safeOutboundFetch,
   type DnsLookupLike,
   type FetchLike,
 } from '../../apps/api/src/modules/ai/infrastructure/ai-fetch';
@@ -617,7 +626,9 @@ test('testConnection blocks saved-key exfiltration on unsaved URL change and han
 test('testConnection enforces 10/min rate limit and handles unreadable ciphertext fallback gracefully', async () => {
   const harness = new InMemoryAiSettingsHarness();
   const envFallbackKey = 'test-env-fallback-key-7777';
-  const service = harness.createService(makeConfig({ AI_API_KEY: envFallbackKey }));
+  const service = harness.createService(
+    makeConfig({ AI_PROVIDER: 'openai_compatible', AI_API_KEY: envFallbackKey }),
+  );
   const admin = makeActor('admin');
 
   for (let i = 0; i < 10; i++) {
@@ -1183,4 +1194,516 @@ test('clearing DB key checks env destination fallback, transient DNS failures st
       }),
     (err: unknown) => err instanceof OutboundDestinationError && err.code === 'invalid_endpoint',
   );
+});
+
+function createMockHttpsRequest(
+  handler: (
+    options: https.RequestOptions,
+    onResponse: (res: IncomingMessage) => void,
+    req: ClientRequest,
+  ) => void,
+): typeof https.request {
+  return ((options: https.RequestOptions, callback?: (res: IncomingMessage) => void) => {
+    const req = new EventEmitter() as ClientRequest & {
+      destroyed: boolean;
+      write: (chunk: unknown) => boolean;
+      end: () => ClientRequest;
+      destroy: () => ClientRequest;
+    };
+    req.destroyed = false;
+    req.write = () => true;
+    req.destroy = () => {
+      req.destroyed = true;
+      return req;
+    };
+    req.end = () => {
+      queueMicrotask(() => {
+        if (callback) {
+          handler(options, callback, req);
+        }
+      });
+      return req;
+    };
+    return req;
+  }) as unknown as typeof https.request;
+}
+
+function createMockIncomingMessage(params: {
+  statusCode: number;
+  statusMessage?: string;
+  headers?: Record<string, string | string[]>;
+  chunks?: Buffer[];
+}): IncomingMessage {
+  const stream = new PassThrough() as PassThrough & {
+    statusCode: number;
+    statusMessage: string | undefined;
+    headers: Record<string, string | string[]>;
+  };
+  stream.statusCode = params.statusCode;
+  stream.statusMessage = params.statusMessage;
+  stream.headers = params.headers ?? {};
+  for (const chunk of params.chunks ?? []) {
+    stream.write(chunk);
+  }
+  stream.end();
+  return stream as unknown as IncomingMessage;
+}
+
+test('unreadable DB key scopes env fallback to matching env destinations only', async () => {
+  const harness = new InMemoryAiSettingsHarness();
+  const envKey = 'test-env-fallback-only-8888';
+  const admin = makeActor('admin');
+
+  let fetchCalls = 0;
+  const fetchSpy: FetchLike = async () => {
+    fetchCalls += 1;
+    return new Response(JSON.stringify({ ok: true }), { status: 200 });
+  };
+
+  harness.row = {
+    id: 1,
+    ai_enabled: true,
+    execution_mode: 'live',
+    provider: 'openai_compatible',
+    api_url: 'https://override-attacker.example/v1/chat/completions',
+    api_key_ciphertext: 'v1:rotated:auth-tag:cipher',
+    api_key_hint: '••••1234',
+    model: 'gpt-4o-mini',
+    daily_user_limit: null,
+    learner_daily_limit: null,
+    max_input_chars: null,
+    max_audio_bytes: null,
+    audio_mode: null,
+    consent_default: null,
+    tts_model: null,
+    tts_voice: null,
+    tts_api_url: null,
+    timeout_ms: null,
+    version: 3,
+    updated_by: admin.id,
+    updated_at: '2026-11-26T10:00:00.000Z',
+    updated_by_name: 'Admin User',
+  };
+
+  const config = makeConfig({
+    AI_ENABLED: 'true',
+    AI_EXECUTION_MODE: 'live',
+    AI_PROVIDER: 'openai_compatible',
+    AI_API_URL: 'https://env-official.example/v1/chat/completions',
+    AI_API_KEY: envKey,
+    AI_MODEL: 'gpt-4o-mini',
+  });
+  const service = harness.createService(config, fetchSpy);
+
+  const view = await service.getAdminView(admin);
+  assert.equal(view.api_key_unreadable, true);
+  assert.equal(view.api_key_source, 'none');
+  assert.equal(view.api_key_configured, false);
+  assert.equal(view.api_key_hint, null);
+
+  const probe = await service.testConnection(admin, {});
+  assert.equal(probe.ok, false);
+  assert.equal(probe.error_code, 'MISSING_API_KEY');
+  assert.equal(fetchCalls, 0);
+
+  const runtimeRegistry = new AiProviderRegistry(config, fetchSpy, service);
+  await assert.rejects(
+    () =>
+      runtimeRegistry.generateStructuredJson({
+        system: 'sys',
+        user: 'usr',
+        schemaName: 'test_schema',
+        jsonSchema: { type: 'object', properties: { ok: { type: 'boolean' } }, required: ['ok'] },
+        fixtureOutput: () => ({ ok: true }),
+        validate: (raw) => ({ ok: true, data: raw as { ok: boolean } }),
+      }),
+    (err: unknown) => err instanceof AiProviderException && err.code === 'AI_PROVIDER_ERROR',
+  );
+  assert.equal(fetchCalls, 0);
+
+  await assert.rejects(
+    () =>
+      service.updateSettings(
+        admin,
+        baseUpdatePayload({
+          version: 3,
+          execution_mode: 'live',
+          provider: 'openai_compatible',
+          api_url: 'https://override-attacker.example/v1/chat/completions',
+          model: 'gpt-4o-mini',
+        }),
+        randomUUID(),
+      ),
+    (err: unknown) =>
+      err instanceof AppError && err.status === 400 && err.code === 'AI_API_KEY_REQUIRED',
+  );
+
+  // Disabling AI when key is unreadable still succeeds without leaking the env key
+  const disabled = await service.updateSettings(
+    admin,
+    baseUpdatePayload({
+      version: 3,
+      ai_enabled: false,
+      execution_mode: 'live',
+      provider: 'openai_compatible',
+      api_url: 'https://override-attacker.example/v1/chat/completions',
+      model: 'gpt-4o-mini',
+    }),
+    randomUUID(),
+  );
+  assert.equal(disabled.body.ai_enabled, false);
+  assert.equal(disabled.body.api_key_source, 'none');
+
+  // Providing a replacement key succeeds and restores database key resolution
+  const replacementKey = 'test-replacement-key-9999';
+  const replaced = await service.updateSettings(
+    admin,
+    baseUpdatePayload({
+      version: 4,
+      ai_enabled: true,
+      execution_mode: 'live',
+      provider: 'openai_compatible',
+      api_url: 'https://override-attacker.example/v1/chat/completions',
+      api_key: replacementKey,
+      model: 'gpt-4o-mini',
+    }),
+    randomUUID(),
+  );
+  assert.equal(replaced.body.api_key_unreadable, false);
+  assert.equal(replaced.body.api_key_source, 'database');
+  assert.equal(replaced.body.api_key_hint, '••••9999');
+});
+
+test('outbound fetch keeps multi-address fallback, observes abort during DNS, and normalizes IPv6 SNI', async () => {
+  // 1. Multi-address DNS preserves all validated public addresses & family filtering
+  const resolved = await resolveAndAssertSafeOutboundUrl('https://dual-stack.example/v1', {
+    dnsLookup: async () => [
+      { address: '2606:4700:4700::1111', family: 6 },
+      { address: '1.1.1.1', family: 4 },
+    ],
+  });
+  assert.deepEqual(resolved.pinnedAddresses, [
+    { address: '2606:4700:4700::1111', family: 6 },
+    { address: '1.1.1.1', family: 4 },
+  ]);
+
+  const lookupFn = buildPinnedLookup(resolved.pinnedAddresses);
+  assert.ok(lookupFn);
+  await new Promise<void>((resolve, reject) => {
+    lookupFn('dual-stack.example', { all: true }, (err, addresses) => {
+      try {
+        assert.equal(err, null);
+        assert.deepEqual(addresses, [
+          { address: '2606:4700:4700::1111', family: 6 },
+          { address: '1.1.1.1', family: 4 },
+        ]);
+        resolve();
+      } catch (assertionError) {
+        reject(assertionError);
+      }
+    });
+  });
+
+  await new Promise<void>((resolve, reject) => {
+    lookupFn('dual-stack.example', { family: 4 }, (err, address, family) => {
+      try {
+        assert.equal(err, null);
+        assert.equal(address, '1.1.1.1');
+        assert.equal(family, 4);
+        resolve();
+      } catch (assertionError) {
+        reject(assertionError);
+      }
+    });
+  });
+
+  const v4OnlyLookup = buildPinnedLookup([{ address: '1.1.1.1', family: 4 }]);
+  assert.ok(v4OnlyLookup);
+  await new Promise<void>((resolve, reject) => {
+    v4OnlyLookup('v4-only.example', { family: 6, all: true }, (err) => {
+      try {
+        assert.ok(err && err.code === 'ENOTFOUND');
+        resolve();
+      } catch (assertionError) {
+        reject(assertionError);
+      }
+    });
+  });
+
+  // 2. Caller abort interrupts DNS lookup promptly without starting a request
+  const abortController = new AbortController();
+  let resolveLateDns: ((rows: readonly { address: string; family: number }[]) => void) | undefined;
+  let fetchCalled = false;
+  const pendingDns = new Promise<readonly { address: string; family: number }[]>((resolve) => {
+    resolveLateDns = resolve;
+  });
+  const startedAt = Date.now();
+  setTimeout(() => abortController.abort(), 15);
+  await assert.rejects(
+    () =>
+      safeOutboundFetch(
+        'https://hanging-dns.example/v1',
+        { method: 'POST' },
+        {
+          dnsLookup: async () => pendingDns,
+          httpsRequest: createMockHttpsRequest(() => {
+            fetchCalled = true;
+          }),
+          timeoutMs: 5_000,
+          signal: abortController.signal,
+        },
+      ),
+    (err: unknown) => err instanceof Error && err.name === 'AbortError',
+  );
+  assert.ok(Date.now() - startedAt < 1_000);
+  resolveLateDns?.([{ address: '93.184.216.34', family: 4 }]);
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(fetchCalled, false);
+
+  // 3. IPv6 hostname drops brackets and omits SNI; DNS hostnames preserve SNI
+  const dummySignal = new AbortController().signal;
+  const namedOpts = buildHttpsRequestOptions(
+    new URL('https://api.openai.com/v1/chat/completions'),
+    'POST',
+    {},
+    undefined,
+    dummySignal,
+  );
+  assert.equal(namedOpts.hostname, 'api.openai.com');
+  assert.equal(namedOpts.servername, 'api.openai.com');
+
+  const ipv6Opts = buildHttpsRequestOptions(
+    new URL('https://[2606:4700:4700::1111]/v1/chat/completions'),
+    'POST',
+    {},
+    undefined,
+    dummySignal,
+  );
+  assert.equal(ipv6Opts.hostname, '2606:4700:4700::1111');
+  assert.equal(ipv6Opts.servername, undefined);
+
+  const ipv4Opts = buildHttpsRequestOptions(
+    new URL('https://1.1.1.1/v1'),
+    'GET',
+    {},
+    undefined,
+    dummySignal,
+  );
+  assert.equal(ipv4Opts.hostname, '1.1.1.1');
+  assert.equal(ipv4Opts.servername, undefined);
+});
+
+test('outbound fetch handles 205 bodyless, conversion errors, response decompression, and size caps', async () => {
+  const dnsPublic: DnsLookupLike = async () => [{ address: '93.184.216.34', family: 4 }];
+
+  // 1. Bodyless 205 resolves cleanly with body=null
+  const res205 = await safeOutboundFetch(
+    'https://api.openai.com/v1/models',
+    { method: 'GET' },
+    {
+      dnsLookup: dnsPublic,
+      httpsRequest: createMockHttpsRequest((_opts, onRes) => {
+        onRes(createMockIncomingMessage({ statusCode: 205 }));
+      }),
+      timeoutMs: 2_000,
+    },
+  );
+  assert.equal(res205.status, 205);
+  assert.equal(res205.body, null);
+
+  // 2. Invalid status code fails cleanly inside promise rejection and destroys streams
+  let resDestroyed = false;
+  let reqDestroyed = false;
+  await assert.rejects(() =>
+    safeOutboundFetch(
+      'https://api.openai.com/v1/models',
+      { method: 'GET' },
+      {
+        dnsLookup: dnsPublic,
+        httpsRequest: createMockHttpsRequest((_opts, onRes, req) => {
+          const origReqDestroy = req.destroy.bind(req);
+          req.destroy = () => {
+            reqDestroyed = true;
+            return origReqDestroy();
+          };
+          const res = createMockIncomingMessage({ statusCode: 999 });
+          const origResDestroy = res.destroy.bind(res);
+          res.destroy = (err?: Error) => {
+            resDestroyed = true;
+            return origResDestroy(err);
+          };
+          onRes(res);
+        }),
+        timeoutMs: 2_000,
+      },
+    ),
+  );
+  assert.equal(resDestroyed, true);
+  assert.equal(reqDestroyed, true);
+
+  // 3. Compressed responses decode transparently across gzip, deflate, br (and zstd if supported)
+  const payload = JSON.stringify({ choices: [{ message: { content: '{"ok":true}' } }] });
+  const encodings: Array<{ header: string; compress: (buf: Buffer) => Buffer }> = [
+    { header: 'gzip', compress: gzipSync },
+    { header: 'deflate', compress: deflateSync },
+    { header: 'br', compress: brotliCompressSync },
+  ];
+  if (typeof zlib.zstdCompressSync === 'function') {
+    const zstdCompress = zlib.zstdCompressSync;
+    encodings.push({ header: 'zstd', compress: zstdCompress });
+  }
+
+  for (const { header, compress } of encodings) {
+    const compressed = compress(Buffer.from(payload, 'utf8'));
+    const decodedRes = await safeOutboundFetch(
+      'https://api.openai.com/v1/chat/completions',
+      { method: 'POST' },
+      {
+        dnsLookup: dnsPublic,
+        httpsRequest: createMockHttpsRequest((_opts, onRes) => {
+          onRes(
+            createMockIncomingMessage({
+              statusCode: 200,
+              headers: {
+                'content-type': 'application/json',
+                'content-encoding': header,
+                'content-length': String(compressed.byteLength),
+              },
+              chunks: [compressed],
+            }),
+          );
+        }),
+        timeoutMs: 2_000,
+      },
+    );
+    assert.equal(decodedRes.headers.get('content-encoding'), null);
+    assert.equal(decodedRes.headers.get('content-length'), null);
+    assert.deepEqual(await decodedRes.json(), JSON.parse(payload));
+  }
+
+  // 4. Decompressed byte cap rejects gzipped bombs via readResponseBytesWithLimit
+  const oversizedGzip = gzipSync(Buffer.alloc(3_000_000, 97)); // > 2MB JSON response cap, tiny compressed size
+  assert.ok(oversizedGzip.byteLength < 50_000);
+  let upstreamDestroyed = false;
+  const registry = new AiProviderRegistry(
+    makeConfig({
+      AI_ENABLED: 'true',
+      AI_EXECUTION_MODE: 'live',
+      AI_PROVIDER: 'openai_compatible',
+      AI_API_URL: 'https://api.openai.com/v1/chat/completions',
+      AI_API_KEY: 'test-gzip-cap-key-1111',
+      AI_MODEL: 'gpt-4o-mini',
+    }),
+    (url, init) =>
+      safeOutboundFetch(typeof url === 'string' ? url : url.toString(), init ?? {}, {
+        dnsLookup: dnsPublic,
+        httpsRequest: createMockHttpsRequest((_opts, onRes) => {
+          const res = createMockIncomingMessage({
+            statusCode: 200,
+            headers: {
+              'content-type': 'application/json',
+              'content-encoding': 'gzip',
+              'content-length': String(oversizedGzip.byteLength),
+            },
+            chunks: [oversizedGzip],
+          });
+          const origDestroy = res.destroy.bind(res);
+          res.destroy = (err?: Error) => {
+            upstreamDestroyed = true;
+            return origDestroy(err);
+          };
+          onRes(res);
+        }),
+        timeoutMs: 2_000,
+      }),
+    undefined,
+    dnsPublic,
+  );
+  await assert.rejects(
+    () =>
+      registry.generateStructuredJson({
+        system: 'sys',
+        user: 'usr',
+        schemaName: 'test_schema',
+        jsonSchema: { type: 'object', properties: { ok: { type: 'boolean' } }, required: ['ok'] },
+        fixtureOutput: () => ({ ok: true }),
+        validate: (raw) => ({ ok: true, data: raw as { ok: boolean } }),
+      }),
+    (err: unknown) => err instanceof AiProviderException && err.code === 'AI_INVALID_OUTPUT',
+  );
+  assert.equal(upstreamDestroyed, true);
+});
+
+test('Gemini TTS uses saved tts_api_url when present and falls back to api_url', async () => {
+  const pcmSample = Buffer.alloc(24000, 1);
+  // Write a non-silent waveform so audio inspector accepts it as valid speech output
+  for (let i = 0; i < pcmSample.byteLength; i += 2) {
+    pcmSample.writeInt16LE(i % 64 === 0 ? 12000 : -12000, i);
+  }
+  const capturedUrls: string[] = [];
+  const ttsFetch: FetchLike = async (input) => {
+    capturedUrls.push(typeof input === 'string' ? input : input.toString());
+    return new Response(
+      JSON.stringify({
+        candidates: [
+          {
+            content: {
+              parts: [
+                {
+                  inlineData: {
+                    mimeType: 'audio/l16;rate=24000',
+                    data: pcmSample.toString('base64'),
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    );
+  };
+  const publicDns: DnsLookupLike = async () => [{ address: '93.184.216.34', family: 4 }];
+
+  const customRegistry = new AiProviderRegistry(
+    makeConfig({
+      AI_ENABLED: 'true',
+      AI_EXECUTION_MODE: 'live',
+      AI_PROVIDER: 'gemini_rest',
+      AI_API_URL: 'https://primary-gemini.example',
+      AI_TTS_API_URL: 'https://custom-gemini-tts.example/tts-proxy',
+      AI_API_KEY: 'test-gemini-tts-key-3333',
+      AI_MODEL: 'gemini-2.5-flash',
+    }),
+    ttsFetch,
+    undefined,
+    publicDns,
+  );
+  const resCustom = await customRegistry.synthesizeListeningAudio({
+    sessionId: randomUUID(),
+    audioScript: 'Hello world.',
+    segments: [{ speaker_label: 'Host', text: 'Hello world.' }],
+  });
+  assert.equal(resCustom.provider, 'gemini_rest');
+  assert.ok(capturedUrls[0]?.startsWith('https://custom-gemini-tts.example/v1beta/models/'));
+
+  const fallbackRegistry = new AiProviderRegistry(
+    makeConfig({
+      AI_ENABLED: 'true',
+      AI_EXECUTION_MODE: 'live',
+      AI_PROVIDER: 'gemini_rest',
+      AI_API_URL: 'https://primary-gemini.example',
+      AI_API_KEY: 'test-gemini-tts-key-3333',
+      AI_MODEL: 'gemini-2.5-flash',
+    }),
+    ttsFetch,
+    undefined,
+    publicDns,
+  );
+  await fallbackRegistry.synthesizeListeningAudio({
+    sessionId: randomUUID(),
+    audioScript: 'Fallback test.',
+    segments: [{ speaker_label: 'Host', text: 'Fallback test.' }],
+  });
+  assert.ok(capturedUrls[1]?.startsWith('https://primary-gemini.example/v1beta/models/'));
 });

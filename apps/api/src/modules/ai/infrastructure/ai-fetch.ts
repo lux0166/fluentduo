@@ -1,8 +1,13 @@
 import type { LookupAddress } from 'node:dns';
 import { lookup as dnsLookupDefault } from 'node:dns/promises';
+import type { IncomingMessage } from 'node:http';
 import https from 'node:https';
+import { isIP } from 'node:net';
 import type { LookupFunction } from 'node:net';
-import { Readable } from 'node:stream';
+import { Readable, type Transform } from 'node:stream';
+import { urlToHttpOptions } from 'node:url';
+import * as zlib from 'node:zlib';
+import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
 import {
   isPrivateOrLocalHostname,
   isSafeOutboundHttpsUrl,
@@ -31,14 +36,28 @@ export interface PinnedOutboundAddress {
   family: 4 | 6;
 }
 
+function createAbortError(signal: AbortSignal): Error {
+  if (signal.reason instanceof Error) {
+    return signal.reason;
+  }
+  const err = new Error('The operation was aborted');
+  err.name = 'AbortError';
+  return err;
+}
+
 export async function resolveAndAssertSafeOutboundUrl(
   rawUrl: string,
   options?: {
     dnsLookup?: DnsLookupLike | undefined;
     skipDnsWhenCustomFetch?: boolean | undefined;
     timeoutMs?: number | undefined;
+    signal?: AbortSignal | undefined;
   },
-): Promise<{ url: URL; pinnedAddress: PinnedOutboundAddress | null }> {
+): Promise<{
+  url: URL;
+  pinnedAddress: PinnedOutboundAddress | null;
+  pinnedAddresses: readonly PinnedOutboundAddress[];
+}> {
   if (!isSafeOutboundHttpsUrl(rawUrl)) {
     throw new OutboundDestinationError(
       'invalid_endpoint',
@@ -60,46 +79,80 @@ export async function resolveAndAssertSafeOutboundUrl(
     );
   }
 
-  if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(hostname) || hostname.includes(':')) {
+  const ipFamily = isIP(hostname);
+  if (ipFamily === 4 || ipFamily === 6) {
+    const pinned: PinnedOutboundAddress = { address: hostname, family: ipFamily };
     return {
       url: parsed,
-      pinnedAddress: { address: hostname, family: hostname.includes(':') ? 6 : 4 },
+      pinnedAddress: pinned,
+      pinnedAddresses: [pinned],
     };
   }
 
   if (options?.skipDnsWhenCustomFetch && !options.dnsLookup) {
-    return { url: parsed, pinnedAddress: null };
+    return { url: parsed, pinnedAddress: null, pinnedAddresses: [] };
+  }
+
+  const signal = options?.signal;
+  if (signal?.aborted) {
+    throw createAbortError(signal);
   }
 
   const lookupFn = options?.dnsLookup ?? dnsLookupDefault;
   const timeoutMs = options?.timeoutMs;
 
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let onAbort: (() => void) | undefined;
+  let abortError: Error | undefined;
   let addresses: readonly { address: string; family: number }[];
   try {
-    const lookupPromise = lookupFn(hostname, { all: true });
-    const resolved =
-      timeoutMs !== undefined && timeoutMs > 0
-        ? await Promise.race([
-            lookupPromise,
-            new Promise<never>((_, reject) => {
-              timer = setTimeout(() => {
-                reject(
-                  new OutboundDestinationError(
-                    'dns_timeout',
-                    'DNS resolution timed out while validating AI endpoint',
-                  ),
-                );
-              }, timeoutMs);
-            }),
-          ])
-        : await lookupPromise;
-    addresses = Array.isArray(resolved)
-      ? resolved
-      : [resolved as { address: string; family: number }];
+    const lookupPromise: Promise<readonly { address: string; family: number }[]> = Promise.resolve(
+      lookupFn(hostname, { all: true }),
+    ).then((res) => (Array.isArray(res) ? res : [res as { address: string; family: number }]));
+    lookupPromise.catch(() => undefined);
+
+    const racers: Promise<readonly { address: string; family: number }[]>[] = [lookupPromise];
+    if (timeoutMs !== undefined && timeoutMs > 0) {
+      racers.push(
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => {
+            reject(
+              new OutboundDestinationError(
+                'dns_timeout',
+                'DNS resolution timed out while validating AI endpoint',
+              ),
+            );
+          }, timeoutMs);
+        }),
+      );
+    }
+    if (signal) {
+      racers.push(
+        new Promise<never>((_, reject) => {
+          onAbort = () => {
+            abortError = createAbortError(signal);
+            reject(abortError);
+          };
+          if (signal.aborted) {
+            onAbort();
+            return;
+          }
+          signal.addEventListener('abort', onAbort, { once: true });
+        }),
+      );
+    }
+
+    const resolved = racers.length > 1 ? await Promise.race(racers) : await lookupPromise;
+    if (signal?.aborted) {
+      throw createAbortError(signal);
+    }
+    addresses = resolved;
   } catch (error) {
     if (error instanceof OutboundDestinationError) {
       throw error;
+    }
+    if (signal?.aborted || (abortError !== undefined && error === abortError)) {
+      throw signal?.aborted ? createAbortError(signal) : error;
     }
     throw new OutboundDestinationError(
       'dns_lookup_failed',
@@ -109,23 +162,194 @@ export async function resolveAndAssertSafeOutboundUrl(
     if (timer !== undefined) {
       clearTimeout(timer);
     }
+    if (signal && onAbort) {
+      signal.removeEventListener('abort', onAbort);
+    }
   }
 
-  const [first] = addresses;
-  if (!first || addresses.some((entry) => isPrivateOrLocalHostname(entry.address))) {
+  if (
+    addresses.length === 0 ||
+    addresses.some((entry) => isPrivateOrLocalHostname(entry.address))
+  ) {
     throw new OutboundDestinationError(
       'invalid_endpoint',
       'AI API URL resolves to a restricted private or local address',
     );
   }
 
+  const pinnedAddresses: PinnedOutboundAddress[] = addresses.map((entry) => ({
+    address: entry.address,
+    family: entry.family === 6 ? 6 : 4,
+  }));
+
   return {
     url: parsed,
-    pinnedAddress: {
-      address: first.address,
-      family: first.family === 6 ? 6 : 4,
-    },
+    pinnedAddress: pinnedAddresses[0] ?? null,
+    pinnedAddresses,
   };
+}
+
+export function buildPinnedLookup(
+  pinnedAddresses: readonly PinnedOutboundAddress[],
+): LookupFunction | undefined {
+  if (pinnedAddresses.length === 0) {
+    return undefined;
+  }
+  return (hostname, lookupOpts, callback) => {
+    const wantsAll =
+      typeof lookupOpts === 'object' && lookupOpts !== null && lookupOpts.all === true;
+    const requestedFamily =
+      typeof lookupOpts === 'number'
+        ? lookupOpts
+        : typeof lookupOpts === 'object' && lookupOpts !== null
+          ? lookupOpts.family
+          : undefined;
+    const matching =
+      requestedFamily === 4 || requestedFamily === 6
+        ? pinnedAddresses.filter((entry) => entry.family === requestedFamily)
+        : pinnedAddresses;
+
+    const first = matching[0];
+    if (!first) {
+      const err = new Error(`queryA ENOTFOUND ${hostname}`) as NodeJS.ErrnoException;
+      err.code = 'ENOTFOUND';
+      if (wantsAll) {
+        (callback as (e: NodeJS.ErrnoException | null, addresses: LookupAddress[]) => void)(
+          err,
+          [],
+        );
+      } else {
+        (callback as (e: NodeJS.ErrnoException | null, address: string, family: number) => void)(
+          err,
+          '',
+          0,
+        );
+      }
+      return;
+    }
+
+    if (wantsAll) {
+      (callback as (err: NodeJS.ErrnoException | null, addresses: LookupAddress[]) => void)(
+        null,
+        matching.map((entry) => ({ address: entry.address, family: entry.family })),
+      );
+    } else {
+      (callback as (err: NodeJS.ErrnoException | null, address: string, family: number) => void)(
+        null,
+        first.address,
+        first.family,
+      );
+    }
+  };
+}
+
+export function buildHttpsRequestOptions(
+  url: URL,
+  method: string,
+  headers: Record<string, string>,
+  pinnedLookup: LookupFunction | undefined,
+  signal: AbortSignal,
+): https.RequestOptions {
+  const urlOpts = urlToHttpOptions(url);
+  const host = urlOpts.hostname ?? url.hostname.replace(/^\[(.*)\]$/, '$1');
+  const isIpLiteral = isIP(host) !== 0;
+  return {
+    protocol: url.protocol,
+    hostname: host,
+    port: url.port ? Number(url.port) : 443,
+    path: `${url.pathname}${url.search}`,
+    method,
+    headers,
+    ...(isIpLiteral ? {} : { servername: host }),
+    ...(pinnedLookup ? { lookup: pinnedLookup } : {}),
+    signal,
+  };
+}
+
+function createContentDecoder(encoding: string): Transform | null {
+  if (encoding === 'gzip' || encoding === 'x-gzip') return createGunzip();
+  if (encoding === 'deflate') return createInflate();
+  if (encoding === 'br') return createBrotliDecompress();
+  if (encoding === 'zstd' && typeof zlib.createZstdDecompress === 'function') {
+    return zlib.createZstdDecompress();
+  }
+  return null;
+}
+
+export function incomingMessageToResponse(res: IncomingMessage, method: string): Response {
+  const status = res.statusCode ?? 500;
+  const responseHeaders = new Headers();
+  for (const [key, value] of Object.entries(res.headers)) {
+    if (Array.isArray(value)) {
+      for (const item of value) responseHeaders.append(key, item);
+    } else if (value !== undefined) {
+      responseHeaders.set(key, value);
+    }
+  }
+
+  const isBodyless = status === 204 || status === 205 || status === 304 || method === 'HEAD';
+  if (isBodyless) {
+    res.resume();
+    return new Response(null, {
+      status,
+      ...(res.statusMessage !== undefined ? { statusText: res.statusMessage } : {}),
+      headers: responseHeaders,
+    });
+  }
+
+  const rawEncoding = res.headers['content-encoding'];
+  const encodingTokens = (
+    Array.isArray(rawEncoding) ? rawEncoding : rawEncoding ? [rawEncoding] : []
+  )
+    .flatMap((entry) => entry.split(','))
+    .map((entry) => entry.trim().toLowerCase())
+    .filter((entry) => entry.length > 0 && entry !== 'identity');
+
+  let decodedStream: Readable = res;
+  if (encodingTokens.length > 0) {
+    const decoders: Transform[] = [];
+    let allSupported = true;
+    for (const token of [...encodingTokens].reverse()) {
+      const decoder = createContentDecoder(token);
+      if (!decoder) {
+        allSupported = false;
+        break;
+      }
+      decoders.push(decoder);
+    }
+    if (allSupported && decoders.length > 0) {
+      let current: Readable = res;
+      for (const decoder of decoders) {
+        const upstream = current;
+        upstream.on('error', (err) => {
+          if (!decoder.destroyed) {
+            decoder.destroy(err instanceof Error ? err : new Error(String(err)));
+          }
+        });
+        current = upstream.pipe(decoder);
+      }
+      current.on('close', () => {
+        for (const decoder of decoders) {
+          if (!decoder.destroyed) decoder.destroy();
+        }
+        if (!res.destroyed) res.destroy();
+      });
+      decodedStream = current;
+      responseHeaders.delete('content-encoding');
+      responseHeaders.delete('content-length');
+    } else {
+      for (const decoder of decoders) {
+        if (!decoder.destroyed) decoder.destroy();
+      }
+    }
+  }
+
+  const responseBody = Readable.toWeb(decodedStream) as ReadableStream<Uint8Array>;
+  return new Response(responseBody, {
+    status,
+    ...(res.statusMessage !== undefined ? { statusText: res.statusMessage } : {}),
+    headers: responseHeaders,
+  });
 }
 
 function toHeaderRecord(headersInit: RequestInit['headers']): Record<string, string> {
@@ -155,17 +379,23 @@ export async function safeOutboundFetch(
   options: {
     fetchFn?: FetchLike | undefined;
     dnsLookup?: DnsLookupLike | undefined;
+    httpsRequest?: typeof https.request | undefined;
     timeoutMs: number;
     signal?: AbortSignal | undefined;
   },
 ): Promise<Response> {
   const startedAt = Date.now();
   const skipDns = options.fetchFn !== undefined && options.fetchFn !== fetch;
-  const { url, pinnedAddress } = await resolveAndAssertSafeOutboundUrl(rawUrl, {
+  const { url, pinnedAddresses } = await resolveAndAssertSafeOutboundUrl(rawUrl, {
     dnsLookup: options.dnsLookup,
     skipDnsWhenCustomFetch: skipDns,
     timeoutMs: options.timeoutMs,
+    signal: options.signal,
   });
+
+  if (options.signal?.aborted) {
+    throw createAbortError(options.signal);
+  }
 
   const elapsedMs = Date.now() - startedAt;
   if (elapsedMs >= options.timeoutMs) {
@@ -188,26 +418,11 @@ export async function safeOutboundFetch(
     });
   }
 
-  const pinnedLookup: LookupFunction | undefined = pinnedAddress
-    ? (_hostname, lookupOpts, callback) => {
-        const wantsAll =
-          typeof lookupOpts === 'object' && lookupOpts !== null && lookupOpts.all === true;
-        if (wantsAll) {
-          (callback as (err: NodeJS.ErrnoException | null, addresses: LookupAddress[]) => void)(
-            null,
-            [{ address: pinnedAddress.address, family: pinnedAddress.family }],
-          );
-        } else {
-          (
-            callback as (err: NodeJS.ErrnoException | null, address: string, family: number) => void
-          )(null, pinnedAddress.address, pinnedAddress.family);
-        }
-      }
-    : undefined;
-
+  const pinnedLookup = buildPinnedLookup(pinnedAddresses);
   const method = (init.method ?? 'GET').toUpperCase();
   const headers = toHeaderRecord(init.headers);
   const body = typeof init.body === 'string' || Buffer.isBuffer(init.body) ? init.body : undefined;
+  const requestFn = options.httpsRequest ?? https.request;
 
   return new Promise<Response>((resolve, reject) => {
     let settled = false;
@@ -218,18 +433,8 @@ export async function safeOutboundFetch(
       }
     };
 
-    const req = https.request(
-      {
-        protocol: url.protocol,
-        hostname: url.hostname,
-        port: url.port ? Number(url.port) : 443,
-        path: `${url.pathname}${url.search}`,
-        method,
-        headers,
-        servername: url.hostname,
-        ...(pinnedLookup ? { lookup: pinnedLookup } : {}),
-        signal: combinedSignal,
-      },
+    const req = requestFn(
+      buildHttpsRequestOptions(url, method, headers, pinnedLookup, combinedSignal),
       (res) => {
         const status = res.statusCode ?? 500;
         if (status >= 300 && status < 400) {
@@ -238,27 +443,18 @@ export async function safeOutboundFetch(
           finishError(new TypeError('Redirect rejected'));
           return;
         }
-        const responseHeaders = new Headers();
-        for (const [key, value] of Object.entries(res.headers)) {
-          if (Array.isArray(value)) {
-            for (const item of value) responseHeaders.append(key, item);
-          } else if (value !== undefined) {
-            responseHeaders.set(key, value);
+        try {
+          const response = incomingMessageToResponse(res, method);
+          if (!settled) {
+            settled = true;
+            resolve(response);
+          } else {
+            res.destroy();
           }
-        }
-        const responseBody =
-          status === 204 || status === 304 || method === 'HEAD'
-            ? null
-            : (Readable.toWeb(res) as ReadableStream<Uint8Array>);
-        if (!settled) {
-          settled = true;
-          resolve(
-            new Response(responseBody, {
-              status,
-              ...(res.statusMessage !== undefined ? { statusText: res.statusMessage } : {}),
-              headers: responseHeaders,
-            }),
-          );
+        } catch (err) {
+          res.destroy();
+          req.destroy();
+          finishError(err);
         }
       },
     );

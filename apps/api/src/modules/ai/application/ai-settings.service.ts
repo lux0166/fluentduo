@@ -251,6 +251,20 @@ export class AiSettingsService implements OnModuleInit, OnModuleDestroy {
     const base = appConfigToResolved(this.config);
     if (!row) return base;
 
+    const effectiveProvider = row.provider ?? base.provider;
+    const effectiveApiUrl = row.api_url ?? base.api_url;
+    const effectiveTtsApiUrl = row.tts_api_url ?? base.tts_api_url;
+    let envDestinationsMatch = false;
+    try {
+      envDestinationsMatch = !destinationsDiffer(base, {
+        provider: effectiveProvider,
+        api_url: effectiveApiUrl,
+        tts_api_url: effectiveTtsApiUrl,
+      });
+    } catch {
+      envDestinationsMatch = false;
+    }
+
     const envKey = this.config.env.AI_API_KEY ?? null;
     let apiKey: string | null = envKey;
     let apiKeySource: AiApiKeySource = envKey ? 'env' : 'none';
@@ -267,17 +281,23 @@ export class AiSettingsService implements OnModuleInit, OnModuleDestroy {
         apiKeyUnreadable = false;
       } catch {
         apiKeyUnreadable = true;
-        apiKey = envKey;
-        apiKeySource = envKey ? 'env' : 'none';
-        apiKeyHint = envKey ? maskApiKey(envKey) : null;
+        if (envDestinationsMatch && envKey) {
+          apiKey = envKey;
+          apiKeySource = 'env';
+          apiKeyHint = maskApiKey(envKey);
+        } else {
+          apiKey = null;
+          apiKeySource = 'none';
+          apiKeyHint = null;
+        }
       }
     }
 
     return {
       ai_enabled: row.ai_enabled ?? base.ai_enabled,
       execution_mode: row.execution_mode ?? base.execution_mode,
-      provider: row.provider ?? base.provider,
-      api_url: row.api_url ?? base.api_url,
+      provider: effectiveProvider,
+      api_url: effectiveApiUrl,
       api_key: apiKey,
       api_key_source: apiKeySource,
       api_key_hint: apiKeyHint,
@@ -402,10 +422,10 @@ export class AiSettingsService implements OnModuleInit, OnModuleDestroy {
           api_url: input.api_url ?? envDefaults.api_url,
           tts_api_url: input.tts_api_url ?? envDefaults.tts_api_url,
         };
+        const hasReadableExistingDbKey =
+          Boolean(existing?.api_key_ciphertext) && !previousEffective.api_key_unreadable;
         const reusesDbKey =
-          Boolean(existing?.api_key_ciphertext) &&
-          input.api_key === undefined &&
-          input.clear_api_key !== true;
+          hasReadableExistingDbKey && input.api_key === undefined && input.clear_api_key !== true;
         const reusesEnvKey =
           Boolean(this.config.env.AI_API_KEY) &&
           input.api_key === undefined &&
@@ -445,7 +465,8 @@ export class AiSettingsService implements OnModuleInit, OnModuleDestroy {
             decryptSecret(nextCiphertext, deriveAiSettingsKey(this.config.env));
             hasEffectiveKey = true;
           } catch {
-            hasEffectiveKey = Boolean(this.config.env.AI_API_KEY);
+            hasEffectiveKey =
+              Boolean(this.config.env.AI_API_KEY) && !destinationsDiffer(envDefaults, nextDest);
           }
         }
 
