@@ -7,9 +7,11 @@ export default defineConfig(baseConfig, {
   testMatch: [
     '**/admin-dashboard.spec.ts',
     '**/audit-regressions.spec.ts',
+    '**/auth-layout.spec.ts',
     '**/landing.spec.ts',
     '**/learner-kanban.spec.ts',
     '**/learner-study-loop.spec.ts',
+    '**/public-design.spec.ts',
     '**/quality-period.spec.ts',
     '**/remaining-workflows.spec.ts',
     '**/teacher-workspace.spec.ts',

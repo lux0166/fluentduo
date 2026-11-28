@@ -1,0 +1,187 @@
+.fd-public.public-page {
+  min-block-size: 100svh;
+}
+
+.fd-public .public-title {
+  font-size: clamp(2.25rem, 4.2vw, 4rem);
+  font-weight: 700;
+  line-height: 1.06;
+  letter-spacing: -0.055em;
+}
+
+.fd-public .public-inline-link {
+  color: var(--lp-action);
+  font-weight: 760;
+  text-decoration: underline;
+}
+
+.fd-public .button-outline {
+  justify-content: center;
+  border-color: var(--lp-control-border);
+  color: var(--lp-text);
+  background: transparent;
+}
+
+.fd-public .journey-button:disabled {
+  opacity: 0.65;
+  cursor: wait;
+  transform: none;
+}
+
+.fd-public .field label {
+  color: var(--lp-text);
+  font-weight: 700;
+}
+
+.fd-public .field :is(input:not([type='checkbox']), textarea, select) {
+  min-block-size: 2.875rem;
+  inline-size: 100%;
+  border: 1px solid var(--lp-control-border);
+  border-radius: 0.25rem;
+  color: var(--lp-text);
+  background: white;
+  font: inherit;
+  font-size: 1rem;
+}
+
+.fd-public .field :is(input, textarea, select)[aria-invalid='true'] {
+  border-color: var(--lp-error);
+}
+
+.fd-public .field small {
+  color: var(--lp-text-muted);
+}
+
+.fd-public .field .field-error {
+  color: var(--lp-error);
+}
+
+.fd-public .input-with-icon .icon-button {
+  color: var(--lp-text-muted);
+  inset-inline-end: 0.125rem;
+  border-radius: 0.25rem;
+}
+
+.fd-public :is(.notice-error, .notice-success) {
+  border-radius: 0.25rem;
+}
+
+.fd-public .notice-error {
+  border-color: var(--lp-error);
+  color: var(--lp-error);
+  background: var(--lp-coral-wash);
+}
+
+.fd-public .notice-success {
+  border-color: var(--lp-success);
+  color: var(--lp-success);
+  background: var(--lp-surface);
+}
+
+.fd-public .auth-main {
+  max-inline-size: 28.75rem;
+  padding-block: clamp(2rem, 7vw, 7rem);
+}
+
+.fd-public .auth-login {
+  display: grid;
+  grid-template-columns: minmax(0, 1.18fr) minmax(0, 0.82fr);
+  align-items: center;
+  gap: clamp(2.5rem, 7vw, 7rem);
+  max-inline-size: min(100%, 64rem);
+  padding-block: clamp(2rem, 5vw, 5rem);
+}
+
+.fd-public .auth-photo {
+  align-self: stretch;
+  position: relative;
+  min-block-size: 30rem;
+  overflow: hidden;
+  border-radius: 0.25rem;
+  background: var(--lp-navy-mist);
+}
+
+.fd-public .auth-photo img {
+  position: absolute;
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+}
+
+.fd-public .auth-form {
+  display: grid;
+  min-inline-size: 0;
+  gap: 1rem;
+}
+
+.fd-public .auth-form p {
+  font-size: 0.9375rem;
+  color: var(--lp-text-muted);
+}
+
+.fd-public .auth-form form {
+  gap: 1rem;
+  margin-block-start: 0.375rem;
+}
+
+.fd-public .auth-form .button-primary {
+  margin-block-start: 0.25rem;
+}
+
+.fd-public .auth-form .auth-help {
+  font-size: 0.8125rem;
+}
+
+.fd-public .auth-form .auth-register {
+  padding-block-start: 1rem;
+  border-block-start: 1px solid var(--editorial-rule);
+}
+
+.fd-public .auth-back {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  min-block-size: 2.75rem;
+  font-size: 0.875rem;
+}
+
+.fd-public .public-status {
+  max-inline-size: 38rem;
+  padding-block: clamp(2.75rem, 9vw, 8rem);
+}
+
+.fd-public .public-status section {
+  display: grid;
+  gap: 1.25rem;
+}
+
+.fd-public .public-status .public-title {
+  font-size: clamp(2.125rem, 4vw, 3.25rem);
+}
+
+.fd-public .public-status-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .fd-public .public-inline-link:hover {
+    color: var(--lp-action-hover);
+  }
+
+  .fd-public .button-outline:hover {
+    background: var(--lp-navy-mist);
+  }
+}
+
+@media (max-width: 51rem) {
+  .fd-public .auth-login {
+    display: block;
+    max-inline-size: 28.75rem;
+  }
+
+  .fd-public .auth-photo {
+    display: none;
+  }
+}

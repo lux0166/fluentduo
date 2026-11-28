@@ -14,6 +14,7 @@ import { Button } from './components/ui/button';
 import { Card, CardContent } from './components/ui/card';
 import { notifyUnreadNotificationsChanged } from './components/shell/notification-bell-link';
 import { AccountMenu, Brand, Empty, Heading, LoadState, Notice } from './ui';
+import { PublicStatus } from './public-page';
 import { WorkspaceArea } from './workspace-area';
 
 let LoadedLanding: ComponentType | undefined;
@@ -88,7 +89,7 @@ function RequireAdminPermission({
 const WorkspaceShell = lazy(() => import('./workspace-shell'));
 
 class ChunkErrorBoundary extends Component<
-  { children: ReactNode; standalone?: boolean },
+  { children: ReactNode; standalone?: 'workspace' | 'public' },
   { failed: boolean }
 > {
   override state = { failed: false };
@@ -97,6 +98,24 @@ class ChunkErrorBoundary extends Component<
   }
   override render() {
     if (!this.state.failed) return this.props.children;
+    if (this.props.standalone === 'public')
+      return (
+        <PublicStatus
+          title="Chưa tải được nội dung"
+          actions={
+            <button
+              type="button"
+              className="journey-button button-primary"
+              onClick={() => location.reload()}
+            >
+              Tải lại trang
+            </button>
+          }
+        >
+          <p>Hãy tải lại trang để tiếp tục.</p>
+        </PublicStatus>
+      );
+
     const content = (
       <Empty
         action={
@@ -190,7 +209,7 @@ function Workspace({
       event.currentTarget.closest('details')?.removeAttribute('open');
     };
     return (
-      <ChunkErrorBoundary standalone>
+      <ChunkErrorBoundary standalone="workspace">
         <Suspense fallback={<LoadState />}>
           <AdminShell
             user={user}
@@ -325,7 +344,7 @@ function Workspace({
       : undefined;
 
   return (
-    <ChunkErrorBoundary standalone>
+    <ChunkErrorBoundary standalone="workspace">
       <Suspense fallback={<LoadState />}>
         <WorkspaceShell
           role={role}
@@ -528,18 +547,13 @@ export function App() {
     return () => window.removeEventListener('fluentduo:expired', onExpired);
   }, []);
 
-  const routeFallback = (
-    <main className="standalone">
-      <Brand />
-      <LoadState />
-    </main>
-  );
+  const routeFallback = <PublicStatus title="Đang tải…" loading />;
 
   if (isLanding)
     return LoadedLanding ? (
       <LoadedLanding />
     ) : (
-      <ChunkErrorBoundary standalone>
+      <ChunkErrorBoundary standalone="public">
         <Suspense fallback={routeFallback}>
           <LazyLanding />
         </Suspense>
@@ -547,7 +561,7 @@ export function App() {
     );
   if (registration)
     return (
-      <ChunkErrorBoundary standalone>
+      <ChunkErrorBoundary standalone="public">
         <Suspense fallback={routeFallback}>
           <Registration key={pathname} kind={pathname === '/dang-ky' ? 'student' : 'tutor'} />
         </Suspense>
@@ -557,10 +571,16 @@ export function App() {
   if (gate.state === 'loading') return routeFallback;
   if (gate.state === 'error')
     return (
-      <main className="standalone">
-        <Brand />
-        <LoadState message={gate.message} retry={loaded.reload} />
-      </main>
+      <PublicStatus
+        title="Chưa kết nối được với FluentDuo"
+        actions={
+          <button type="button" className="journey-button button-primary" onClick={loaded.reload}>
+            Thử lại
+          </button>
+        }
+      >
+        <Notice error>{gate.message}</Notice>
+      </PublicStatus>
     );
   const user = gate.user;
 
@@ -584,28 +604,21 @@ export function App() {
   const isProtectedPath = /^\/(student|teacher|admin|doi-mat-khau)(?:\/|$)/.test(pathname);
   if (!user && pathname !== '/dang-nhap' && !isProtectedPath)
     return (
-      <main
-        data-workspace-shell=""
-        className="mx-auto flex min-h-screen max-w-lg items-center px-4 py-12"
+      <PublicStatus
+        title="Không tìm thấy trang"
+        actions={
+          <>
+            <Link to="/" className="journey-button button-primary">
+              Về trang giới thiệu
+            </Link>
+            <Link to="/dang-nhap" className="journey-button button-outline">
+              Đăng nhập
+            </Link>
+          </>
+        }
       >
-        <Card className="w-full">
-          <CardContent className="flex flex-col gap-4 p-6">
-            <Brand />
-            <h1 className="text-xl font-semibold tracking-tight text-foreground">
-              Không tìm thấy trang
-            </h1>
-            <Empty>Đường dẫn bạn truy cập không tồn tại hoặc đã thay đổi.</Empty>
-            <div className="flex flex-wrap items-center gap-2">
-              <Button asChild variant="outline">
-                <Link to="/">Về trang giới thiệu</Link>
-              </Button>
-              <Button asChild>
-                <Link to="/dang-nhap">Đăng nhập</Link>
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
-      </main>
+        <p>Đường dẫn bạn truy cập không tồn tại hoặc đã thay đổi.</p>
+      </PublicStatus>
     );
   if (!user && pathname !== '/dang-nhap')
     return (
@@ -618,7 +631,7 @@ export function App() {
     return <Navigate to={workspaceDestination(user, returnTo)} replace />;
   if (!user || user.must_change_password || voluntaryPasswordChange)
     return (
-      <ChunkErrorBoundary standalone>
+      <ChunkErrorBoundary standalone="public">
         <Suspense fallback={routeFallback}>
           <AuthPage
             key={user?.id ?? 'login'}

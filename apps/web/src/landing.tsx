@@ -1,6 +1,6 @@
-import { useEffect, useRef } from 'react';
-import { Link } from 'react-router';
-import { MotionSettings } from './motion-settings';
+import { useEffect, useLayoutEffect, useRef } from 'react';
+import { Link, useLocation } from 'react-router';
+import { PublicHeader } from './public-header';
 import { useMotion } from './motion';
 import { JourneyRoadmap } from './landing-journey-roadmap';
 import { JourneyLesson } from './landing-journey-lesson';
@@ -51,84 +51,6 @@ const faqs = [
       'Hủy trước giờ bắt đầu từ 12 giờ trở lên: buổi đã giữ chỗ được trả về số buổi còn lại. Hủy khi còn dưới 12 giờ: buổi học được tính là đã sử dụng. Bạn sẽ thấy thông báo này trước khi xác nhận hủy.',
   },
 ] as const;
-
-const navItems = [
-  ['#cach-hoc', 'Cách học'],
-  ['#lo-trinh', 'Lộ trình'],
-  ['#buoi-hoc', 'Buổi học 1 kèm 1'],
-  ['#cau-hoi', 'Câu hỏi'],
-] as const;
-
-function JourneyHeader() {
-  const menu = useRef<HTMLDetailsElement>(null);
-  const summary = useRef<HTMLElement>(null);
-
-  function closeMenu() {
-    if (menu.current) menu.current.open = false;
-  }
-
-  useEffect(() => {
-    const desktop = matchMedia('(min-width: 51.001rem)');
-    desktop.addEventListener('change', closeMenu);
-    return () => desktop.removeEventListener('change', closeMenu);
-  }, []);
-
-  return (
-    <header className="site-header" data-enhanced="true">
-      <div className="header-inner">
-        <Link className="brand-link" to="/" aria-label="FluentDuo, trang giới thiệu">
-          <img src="/brand/fluentduo-logo.svg" width={176} height={40} alt="FluentDuo" />
-        </Link>
-        <nav className="desktop-nav" aria-label="Điều hướng trang giới thiệu">
-          {navItems.map(([href, label]) => (
-            <a key={href} href={href}>
-              {label}
-            </a>
-          ))}
-        </nav>
-        <div className="header-actions">
-          <Link className="header-cta" to="/dang-nhap">
-            Đăng nhập <span aria-hidden="true">→</span>
-          </Link>
-          <MotionSettings compact />
-        </div>
-        <details
-          className="mobile-menu"
-          ref={menu}
-          onBlur={(event) => {
-            if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget))
-              closeMenu();
-          }}
-          onKeyDown={(event) => {
-            if (event.defaultPrevented || event.key !== 'Escape' || !menu.current?.open) return;
-            event.preventDefault();
-            summary.current?.focus();
-            closeMenu();
-          }}
-        >
-          <summary ref={summary}>
-            <span className="menu-icon" aria-hidden="true"></span>Menu
-          </summary>
-          <nav aria-label="Điều hướng trên điện thoại">
-            {navItems.map(([href, label]) => (
-              <a key={href} href={href} onClick={closeMenu}>
-                {label}
-              </a>
-            ))}
-            <Link to="/dang-nhap" onClick={closeMenu}>
-              Đăng nhập
-            </Link>
-            <Link to="/tro-thanh-giao-vien" onClick={closeMenu}>
-              Trở thành giáo viên
-            </Link>
-            <JourneyAssessmentLink onClick={closeMenu} />
-            <MotionSettings />
-          </nav>
-        </details>
-      </div>
-    </header>
-  );
-}
 
 function JourneyTagline() {
   const ref = useRef<HTMLParagraphElement>(null);
@@ -231,16 +153,21 @@ function JourneyFooter() {
 }
 
 export function Landing() {
+  const { hash } = useLocation();
+  useLayoutEffect(() => {
+    // Direct fragment links can arrive before React has mounted the target section.
+    document.getElementById(hash.slice(1))?.scrollIntoView({ block: 'start', behavior: 'instant' });
+  }, [hash]);
   useEffect(() => {
     document.title = 'FluentDuo · Tiếng Anh trực tuyến cùng giáo viên';
   }, []);
 
   return (
-    <div className="fd-journey">
+    <div className="fd-public fd-journey">
       <a className="journey-skip-link" href="#landing-main">
         Đến nội dung chính
       </a>
-      <JourneyHeader />
+      <PublicHeader navigation="local" />
       <main id="landing-main" tabIndex={-1}>
         <section className="hero" aria-labelledby="hero-title">
           <div className="shell hero-layout">

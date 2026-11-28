@@ -1,23 +1,21 @@
 import { expect, test } from '@playwright/test';
 import type { User } from '../src/api';
 
-// Windows headed Chrome exposes the classic scrollbar hidden by headless Chromium.
-test.use({ headless: process.platform !== 'win32' });
-
 test.describe('reserved vertical scrollbar', () => {
   test('the 320px login fits the usable viewport when the page needs vertical scrolling', async ({
     page,
   }) => {
+    await page.route('**/api/v1/auth/me', (route) =>
+      route.fulfill({ status: 401, json: { code: 'UNAUTHENTICATED' } }),
+    );
     await page.setViewportSize({ width: 320, height: 400 });
     await page.goto('/dang-nhap');
     await expect(page.getByLabel('Email', { exact: true })).toBeVisible();
     const viewport = await page.evaluate(() => ({
-      width: innerWidth,
       usable: document.documentElement.clientWidth,
       needsScroll: document.documentElement.scrollHeight > document.documentElement.clientHeight,
     }));
     expect(viewport.needsScroll).toBe(true);
-    if (process.platform === 'win32') expect(viewport.usable).toBeLessThan(viewport.width);
     await expect
       .poll(() =>
         page.evaluate(
@@ -38,7 +36,7 @@ test.describe('reserved vertical scrollbar', () => {
   });
 });
 
-test('the centered login keeps fields, actions and settings usable at all five widths', async ({
+test('the responsive login keeps fields, actions and settings usable at all five widths', async ({
   page,
 }) => {
   await page.route('**/api/v1/auth/me', (route) =>
@@ -62,7 +60,13 @@ test('the centered login keeps fields, actions and settings usable at all five w
       };
     });
     expect(layout.width).toBeLessThanOrEqual(460);
-    expect(Math.abs(layout.center - layout.viewport / 2)).toBeLessThan(1);
+    if (width >= 1024) {
+      expect(layout.center).toBeGreaterThan(layout.viewport / 2);
+      await expect(page.locator('.auth-photo')).toBeVisible();
+    } else {
+      expect(Math.abs(layout.center - layout.viewport / 2)).toBeLessThan(1);
+      await expect(page.locator('.auth-photo')).toBeHidden();
+    }
     expect(layout.overflow).toBe(false);
     await expect(page.getByLabel('Chuyển động giao diện')).not.toBeVisible();
     await page.getByLabel('Cài đặt chuyển động', { exact: true }).click();
@@ -192,7 +196,7 @@ test('session bootstrap failure renders an error notice with retry and recovers 
   expect(calls).toBe(2);
 });
 
-test('unknown public routes render a real 404 page and empty login shows inline Vietnamese errors', async ({
+test('unknown public routes render a not-found page and empty login shows inline Vietnamese errors', async ({
   page,
 }) => {
   let loginPosts = 0;

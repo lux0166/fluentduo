@@ -2,7 +2,7 @@
   "name": "FluentDuo",
   "status": "user-approved",
   "approvedOn": "2026-11-25",
-  "usage": "Hệ thống thiết kế hai lớp cho apps/web: dùng The Language Journey cho Landing và giữ diện mạo Đăng ký, Đăng nhập/Đổi mật khẩu và áp dụng shadcn/ui Modern Slate chuẩn WCAG 2.0 AA + nguyên tắc 'nói ít hiểu nhiều' cho toàn bộ workspace Học viên, Giáo viên và Quản trị.",
+  "usage": "Hệ thống thiết kế hai lớp cho apps/web: dùng The Language Journey cho các trang công khai và áp dụng shadcn/ui Modern Slate chuẩn WCAG 2.0 AA + nguyên tắc 'nói ít hiểu nhiều' cho toàn bộ workspace Học viên, Giáo viên và Quản trị.",
   "sources": {
     "brandColors": "src/brand-tokens.css",
     "tokens": "src/design-system.css",
@@ -27,7 +27,7 @@
     "ditherGenerator": "scripts/generate-dither.mjs"
   },
   "visualRules": [
-    "Landing (/) dùng The Language Journey, bảng màu navy–coral và Manrope có dấu tiếng Việt trong phạm vi trang. Các route Đăng ký, Đăng nhập và Đổi mật khẩu giữ CSS hiện có.",
+    "Các trang công khai dùng The Language Journey với bảng màu navy–coral, nền giấy, Manrope có dấu tiếng Việt và cùng nhận diện FluentDuo. Biểu mẫu đăng nhập, đổi mật khẩu và đăng ký dùng điều khiển chung.",
     "Workspace Giáo viên ([data-workspace-shell='teacher']) và Quản trị ([data-workspace-shell='admin']) dùng shadcn/ui Modern Slate trên nền #f8fafc, thẻ trắng #ffffff, viền 1px #e2e8f0, chữ chính #0f172a (>= 17:1) và chữ phụ #475569 (>= 7.5:1) đạt WCAG 2.0 AA.",
     "Workspace Học viên ([data-workspace-shell='learner']) dùng nền đá ấm trung tính #fafaf9 (Warm Stone) với thẻ trắng #ffffff, viền đá ấm #e7e5e4 và độ nổi trung tính, cùng hiệu ứng nền WebGL2 <Aurora /> sương kem/đào ấm (#ffedd5, #fafaf9, #fef3c7) đồng bộ với tùy chọn chuyển động src/motion.ts (tự ẩn khi prefers-contrast: more hoặc forced-colors: active), màu tương tác chính Deep Teal #0f766e (--primary, chữ nút #ffffff đạt chuẩn WCAG, focus ring #0f766e, nền nhấn dịu #f0fdfa) kết hợp chữ chính Warm Charcoal #1c1917 và chữ phụ #57534e, màu nhấn Terracotta/Coral #c2410c (--fd-color-accent, --learner-coral, nền dịu #fff7ed), điểm nhấn vàng ấm #ffc933 cho thẻ Bài tập cần làm (--learner-highlight*), các điểm nhấn ngữ nghĩa theo từng thẻ KPI (Deep Teal #0f766e / #ecfdf5, Gold, Coral #c2410c / #fff7ed), và dải chấm Gold/Teal/Coral --learner-dot-* (đều có khai báo dự phòng tại :root cho các overlay portal).",
     "Ngoài Landing, dùng Be Vietnam Pro có dấu tiếng Việt qua @fontsource. Dùng bộ icon @tabler/icons-react. Không dùng emoji thay thế icon; icon trong Button gắn data-icon='inline-start' hoặc 'inline-end' để Button tự quản lý kích thước.",
