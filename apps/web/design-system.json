@@ -2,7 +2,7 @@
   "name": "FluentDuo",
   "status": "user-approved",
   "approvedOn": "2026-11-25",
-  "usage": "Hệ thống thiết kế hai lớp cho apps/web: giữ nguyên diện mạo public (Landing, Đăng ký, Đăng nhập/Đổi mật khẩu) và áp dụng shadcn/ui Modern Slate chuẩn WCAG 2.0 AA + nguyên tắc 'nói ít hiểu nhiều' cho toàn bộ workspace Học viên, Giáo viên và Quản trị.",
+  "usage": "Hệ thống thiết kế hai lớp cho apps/web: dùng The Language Journey cho Landing và giữ diện mạo Đăng ký, Đăng nhập/Đổi mật khẩu và áp dụng shadcn/ui Modern Slate chuẩn WCAG 2.0 AA + nguyên tắc 'nói ít hiểu nhiều' cho toàn bộ workspace Học viên, Giáo viên và Quản trị.",
   "sources": {
     "brandColors": "src/brand-tokens.css",
     "tokens": "src/design-system.css",
@@ -19,7 +19,7 @@
     "motionPreference": "src/motion.ts",
     "motionSettings": "src/motion-settings.tsx",
     "landingReference": "src/landing.tsx",
-    "methodReference": "src/learning-roadmap.tsx",
+    "methodReference": "src/landing-journey-roadmap.tsx",
     "logo": "public/brand/fluentduo-logo.svg",
     "darkLogo": "public/brand/fluentduo-logo-dark.svg",
     "symbol": "public/brand/fluentduo-symbol.svg",
@@ -27,13 +27,13 @@
     "ditherGenerator": "scripts/generate-dither.mjs"
   },
   "visualRules": [
-    "Public & Auth (/, /dang-ky, /tro-thanh-giao-vien, /dang-nhap, /doi-mat-khau) giữ nguyên bảng màu navy–coral và CSS hiện có.",
+    "Landing (/) dùng The Language Journey, bảng màu navy–coral và Manrope có dấu tiếng Việt trong phạm vi trang. Các route Đăng ký, Đăng nhập và Đổi mật khẩu giữ CSS hiện có.",
     "Workspace Giáo viên ([data-workspace-shell='teacher']) và Quản trị ([data-workspace-shell='admin']) dùng shadcn/ui Modern Slate trên nền #f8fafc, thẻ trắng #ffffff, viền 1px #e2e8f0, chữ chính #0f172a (>= 17:1) và chữ phụ #475569 (>= 7.5:1) đạt WCAG 2.0 AA.",
     "Workspace Học viên ([data-workspace-shell='learner']) dùng nền đá ấm trung tính #fafaf9 (Warm Stone) với thẻ trắng #ffffff, viền đá ấm #e7e5e4 và độ nổi trung tính, cùng hiệu ứng nền WebGL2 <Aurora /> sương kem/đào ấm (#ffedd5, #fafaf9, #fef3c7) đồng bộ với tùy chọn chuyển động src/motion.ts (tự ẩn khi prefers-contrast: more hoặc forced-colors: active), màu tương tác chính Deep Teal #0f766e (--primary, chữ nút #ffffff đạt chuẩn WCAG, focus ring #0f766e, nền nhấn dịu #f0fdfa) kết hợp chữ chính Warm Charcoal #1c1917 và chữ phụ #57534e, màu nhấn Terracotta/Coral #c2410c (--fd-color-accent, --learner-coral, nền dịu #fff7ed), điểm nhấn vàng ấm #ffc933 cho thẻ Bài tập cần làm (--learner-highlight*), các điểm nhấn ngữ nghĩa theo từng thẻ KPI (Deep Teal #0f766e / #ecfdf5, Gold, Coral #c2410c / #fff7ed), và dải chấm Gold/Teal/Coral --learner-dot-* (đều có khai báo dự phòng tại :root cho các overlay portal).",
-    "Dùng Be Vietnam Pro có dấu tiếng Việt qua @fontsource và bộ icon @tabler/icons-react. Không dùng emoji thay thế icon; icon trong Button gắn data-icon='inline-start' hoặc 'inline-end' để Button tự quản lý kích thước.",
+    "Ngoài Landing, dùng Be Vietnam Pro có dấu tiếng Việt qua @fontsource. Dùng bộ icon @tabler/icons-react. Không dùng emoji thay thế icon; icon trong Button gắn data-icon='inline-start' hoặc 'inline-end' để Button tự quản lý kích thước.",
     "Shell phân theo vai trò qua src/workspace-shell.tsx: Học viên dùng thanh điều hướng pill trên desktop (>= 768px) và thanh dock cố định dưới đáy trên di động (< 768px) kèm LearnerDashboard (src/learner-dashboard.tsx) dùng shadcn Tabs (src/components/ui/tabs.tsx); Giáo viên và Quản trị dùng shadcn Sidebar có thể thu gọn trên desktop và Sheet drawer trên di động.",
     "Tuân thủ quy ước Tailwind v4 + shadcn/ui trong workspace: dùng flex/grid với gap-* thay cho space-y-*/space-x-*, dùng size-* cho kích thước vuông, và dùng token ngữ nghĩa thay cho màu bảng Tailwind thô.",
-    "Không dùng eyebrow/kicker phía trên tiêu đề, không lồng card trong card, không kẻ viền màu dày (> 1px) bên trái/phải card hoặc alert.",
+    "Trong workspace, không dùng eyebrow/kicker phía trên tiêu đề, không lồng card trong card, không kẻ viền màu dày (> 1px) bên trái/phải card hoặc alert.",
     "Trạng thái luôn kết hợp icon + nhãn chữ tiếng Việt (thống nhất qua src/status-badges.tsx và Badge) với độ tương phản >= 4.5:1; mọi số liệu KPI và tiền tệ dùng tabular-nums.",
     "Điều khiển form dùng viền #64748b (Giáo viên/Quản trị, >= 3:1 trên nền sáng) hoặc đồng bộ viền đá ấm #e7e5e4 + shadow-2xs cùng nút outline (Học viên, tự tăng lên #1c1917 khi prefers-contrast: more) và ring focus Deep Teal 2px rõ nét; vùng chạm tối thiểu 44×44 px."
   ],
@@ -61,7 +61,7 @@
       "Bàn phím, thứ tự Tab, skip link và focus ring",
       "Reduced motion và vùng chạm >= 44px",
       "Loading, empty, error và submitting theo thao tác",
-      "Landing, Đăng ký và Đăng nhập giữ nguyên"
+      "Kiểm tra Landing và các luồng chuyển sang Đăng ký, Đăng nhập"
     ],
     "artifacts": "Giữ mockup, ảnh chụp và báo cáo QA ngoài Git theo chính sách repo."
   },

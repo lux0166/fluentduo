@@ -12,7 +12,7 @@ import type { Input, Output } from './api';
 import { errorMessage } from './copy';
 import { serverFields, validEmail } from './setup-forms';
 import { Field, Notice } from './ui';
-import { LandingNavigation } from './landing';
+import { LandingNavigation } from './landing-navigation';
 import './registration.css';
 
 type Kind = 'student' | 'tutor';
