@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { Link, useLocation } from 'react-router';
 import { PublicHeader } from './public-header';
-import { useMotion } from './motion';
+import { useLandingMotion } from './landing-motion';
 import { JourneyRoadmap } from './landing-journey-roadmap';
 import { JourneyLesson } from './landing-journey-lesson';
 import { JourneyAssessmentLink } from './landing-journey-links';
@@ -53,48 +53,12 @@ const faqs = [
 ] as const;
 
 function JourneyTagline() {
-  const ref = useRef<HTMLParagraphElement>(null);
-  const { reduced } = useMotion();
-  const lines = ['Mục tiêu của bạn dẫn đường.', 'Bài luyện vừa với thời gian bạn có.'];
-
-  useEffect(() => {
-    const statement = ref.current;
-    if (!statement || reduced || typeof IntersectionObserver === 'undefined') return;
-    statement.classList.add('tagline-pending');
-    const observer = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          if (!entry.isIntersecting) continue;
-          entry.target.classList.add('is-revealed');
-          observer.unobserve(entry.target);
-        }
-      },
-      { rootMargin: '0px 0px -9% 0px', threshold: 0.7 },
-    );
-    statement
-      .querySelectorAll('.tagline-word:not(.is-revealed)')
-      .forEach((word) => observer.observe(word));
-    return () => {
-      observer.disconnect();
-      statement.classList.remove('tagline-pending');
-    };
-  }, [reduced]);
-
   return (
     <section className="interlude" aria-label="Bài luyện theo mục tiêu và thời gian">
       <div className="shell interlude-layout">
-        <p className="interlude-statement" ref={ref}>
-          {lines.map((line) => (
-            <span className="tagline-line" key={line}>
-              {line.split(' ').map((word, index) => (
-                <span key={index}>
-                  <span className="tagline-word" style={{ transitionDelay: `${index * 35}ms` }}>
-                    {word}
-                  </span>{' '}
-                </span>
-              ))}
-            </span>
-          ))}
+        <p className="interlude-statement">
+          <span className="tagline-line">Mục tiêu của bạn dẫn đường.</span>{' '}
+          <span className="tagline-line">Bài luyện vừa với thời gian bạn có.</span>
         </p>
       </div>
     </section>
@@ -154,16 +118,18 @@ function JourneyFooter() {
 
 export function Landing() {
   const { hash } = useLocation();
+  const root = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     // Direct fragment links can arrive before React has mounted the target section.
     document.getElementById(hash.slice(1))?.scrollIntoView({ block: 'start', behavior: 'instant' });
   }, [hash]);
+  useLandingMotion(root);
   useEffect(() => {
     document.title = 'FluentDuo · Tiếng Anh trực tuyến cùng giáo viên';
   }, []);
 
   return (
-    <div className="fd-public fd-journey">
+    <div className="fd-public fd-journey" ref={root}>
       <a className="journey-skip-link" href="#landing-main">
         Đến nội dung chính
       </a>
@@ -200,7 +166,16 @@ export function Landing() {
               <figcaption className="hero-feedback">
                 <p>Góp ý trong buổi học mẫu</p>
                 <p className="feedback-sentence" lang="en">
-                  I <del>design</del> <ins>designed</ins> the onboarding guide.
+                  I <del>design</del>{' '}
+                  <ins>
+                    designed
+                    <span
+                      className="correction-underline"
+                      data-journey-cue="correction"
+                      aria-hidden="true"
+                    />
+                  </ins>{' '}
+                  the onboarding guide.
                 </p>
                 <p>Dùng thì quá khứ để kể việc đã làm.</p>
               </figcaption>
@@ -227,6 +202,7 @@ export function Landing() {
               </figure>
               <svg
                 className="context-thread"
+                data-journey-cue="context"
                 viewBox="0 0 140 150"
                 preserveAspectRatio="none"
                 aria-hidden="true"
@@ -276,6 +252,7 @@ export function Landing() {
               <figcaption>Ví dụ minh họa · Giới thiệu một dự án</figcaption>
               <svg
                 className="progress-thread"
+                data-journey-cue="progress"
                 viewBox="0 0 1000 148"
                 preserveAspectRatio="none"
                 aria-hidden="true"

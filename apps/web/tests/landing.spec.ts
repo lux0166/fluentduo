@@ -133,7 +133,7 @@ test('keyboard and reduced motion preserve content and feedback', async ({ page 
   await expect(page.locator('#landing-main')).toBeFocused();
   await expect(page.getByRole('group', { name: 'So sánh lộ trình minh họa' })).toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('data-motion', 'reduced');
-  await expect(page.locator('.interlude-statement')).not.toHaveClass(/tagline-pending/);
+  await expect(page.locator('.interlude-statement')).toHaveCSS('color', 'rgb(13, 28, 77)');
   await page.setViewportSize({ width: 390, height: 844 });
   const question = page.getByText('Mỗi buổi học kéo dài bao lâu?', { exact: true });
   await question.focus();
