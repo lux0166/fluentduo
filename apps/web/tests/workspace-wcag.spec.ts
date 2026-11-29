@@ -4962,3 +4962,613 @@ test('Learner Fleet shell shows floating 3-capsule sidebar, official FluentDuo l
     'light',
   );
 });
+
+test('Learner Fleet 4-skill Learning Canvases (Nghe, Noi, Doc, Viet) render 2-column layouts, interactive controls, AA contrast, and 1440px screenshots', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  const practiceRubric = {
+    version: 'internal-v1',
+    title: 'Thang nội bộ · 0–4',
+    scale_type: 'numeric',
+    scale_min: 0,
+    scale_max: 4,
+    step: 0.5,
+    unit_label: 'điểm',
+  };
+
+  const listeningId = '00000000-0000-4000-8000-000000000901';
+  const speakingId = '00000000-0000-4000-8000-000000000902';
+  const readingId = '00000000-0000-4000-8000-000000000903';
+  const writingId = '00000000-0000-4000-8000-000000000904';
+
+  const listeningSession = {
+    id: listeningId,
+    enrollment_id: enrollmentId,
+    skill: 'listening',
+    mode: 'skill_practice',
+    difficulty_band: 'core',
+    writing_task_type: null,
+    speaking_part_kind: null,
+    topic_title: 'Hiệu chỉnh cảm biến nhiệt',
+    status: 'in_progress',
+    resolved_rubric: practiceRubric,
+    prompt_payload: {
+      skill: 'listening',
+      topic_title: 'Hiệu chỉnh cảm biến nhiệt',
+      difficulty_band: 'core',
+      instructions: 'Nghe đoạn trao đổi kỹ thuật và trả lời các câu hỏi bên phải.',
+      scenario_title: 'Hiệu chỉnh cảm biến nhiệt',
+      context_preview: 'battery drift · evening calibration window · baseline logs',
+      segments: [
+        { speaker_label: 'Maya', text: 'Opening standup on thermal sensor calibration.' },
+        {
+          speaker_label: 'Alex',
+          text: 'We schedule sensor calibration at night to avoid midday sunlight skewing the baseline.',
+        },
+        {
+          speaker_label: 'Maya',
+          text: 'Before sign-off, check temperature drift impact on sensor battery voltage.',
+        },
+      ],
+      segment_count: 3,
+      questions: [
+        {
+          question_id: 'lq1',
+          prompt: 'Vì sao Maya hiệu chỉnh 12 cảm biến vào ban đêm?',
+          options: [
+            { key: 'A', text: 'Tránh nắng trưa làm lệch dữ liệu gốc' },
+            { key: 'B', text: 'Máy chủ nội bộ bảo trì ban ngày' },
+            { key: 'C', text: 'Tiết kiệm pin dự phòng' },
+            { key: 'D', text: 'Chờ đội phần cứng bàn giao' },
+          ],
+          correct_option: 'A',
+          explanation: 'Alex nói tránh nắng trưa làm lệch dữ liệu gốc (baseline).',
+        },
+        {
+          question_id: 'lq2',
+          prompt: 'Tech Lead yêu cầu kiểm tra yếu tố nào trước khi chốt khảo sát?',
+          options: [
+            { key: 'A', text: 'Độ phủ Wi-Fi tầng ba' },
+            { key: 'B', text: 'Ảnh hưởng nhiệt độ tới độ trôi pin cảm biến' },
+            { key: 'C', text: 'Thời lượng ghi hình' },
+            { key: 'D', text: 'Dung lượng bộ nhớ tạm' },
+          ],
+          correct_option: 'B',
+          explanation: 'Maya nhắc kiểm tra temperature drift impact on sensor battery.',
+        },
+      ],
+    },
+    version: 2,
+    created_at: '2026-10-24T08:00:00Z',
+    attempts: [
+      {
+        id: '00000000-0000-4000-8000-000000000911',
+        attempt_number: 1,
+        status: 'succeeded',
+        submission_payload: {
+          answers: [
+            { question_id: 'lq1', selected_option: 'A' },
+            { question_id: 'lq2', selected_option: 'B' },
+          ],
+        },
+        ai_feedback_payload: {
+          kind: 'listening_feedback',
+          correct_count: 2,
+          total_questions: 2,
+          score_percent: 100,
+          rubric_score: 4,
+          unit_label: 'điểm',
+          scale_min: 0,
+          scale_max: 4,
+          audio_script: null,
+          question_results: [
+            {
+              question_id: 'lq1',
+              selected_option: 'A',
+              is_correct: true,
+              explanation: 'Chính xác theo lượt thoại 2.',
+              correct_option: 'A',
+            },
+            {
+              question_id: 'lq2',
+              selected_option: 'B',
+              is_correct: true,
+              explanation: 'Chính xác theo lượt thoại 3.',
+              correct_option: 'B',
+            },
+          ],
+          summary: 'Nghe nắm ý chính và chi tiết kỹ thuật chính xác.',
+          delta_from_previous: null,
+        },
+        error_code: null,
+        created_at: '2026-10-24T08:05:00Z',
+        updated_at: '2026-10-24T08:05:00Z',
+      },
+    ],
+  };
+
+  const speakingSession = {
+    id: speakingId,
+    enrollment_id: enrollmentId,
+    skill: 'speaking',
+    mode: 'error_drill',
+    difficulty_band: 'core',
+    writing_task_type: null,
+    speaking_part_kind: 'part2_cue_card',
+    topic_title: 'Speaking Part 2 · Phỏng vấn IT',
+    status: 'in_progress',
+    resolved_rubric: practiceRubric,
+    prompt_payload: {
+      skill: 'speaking',
+      topic_title: 'Speaking Part 2 · Phỏng vấn IT',
+      difficulty_band: 'core',
+      part_kind: 'part2_cue_card',
+      prompt_title: 'Đề bài nói 2 phút (SPK-A2-004)',
+      prompt_text:
+        'Describe your daily workflow in a software team and one recent issue you helped solve.',
+      cue_points: [
+        'Đầu việc hằng ngày (stand-up, code review, kiểm thử)',
+        'Một sự cố gần đây và cách phối hợp xử lý',
+        'Kết quả cải thiện cho nhóm',
+      ],
+      follow_up_questions: [
+        'How does asynchronous communication help distributed engineering teams?',
+      ],
+      prep_seconds: 60,
+      speaking_seconds: 120,
+      model_outline: ['Context -> Daily stand-up -> Incident root cause -> Result'],
+    },
+    version: 2,
+    created_at: '2026-10-24T08:10:00Z',
+    attempts: [
+      {
+        id: '00000000-0000-4000-8000-000000000912',
+        attempt_number: 1,
+        status: 'succeeded',
+        transcript_text:
+          'Every morning our team joins a quick call. My senior He go to staging early. Last week I am agree with switching to notes.',
+        submission_payload: {
+          transcript_text:
+            'Every morning our team joins a quick call. My senior He go to staging early. Last week I am agree with switching to notes.',
+          input_modality: 'typed_fallback',
+          duration_seconds: 46,
+          original_char_count: 118,
+          truncated: false,
+        },
+        ai_feedback_payload: {
+          kind: 'speaking_feedback',
+          rubric_version: 'internal-v1',
+          part_kind: 'part2_cue_card',
+          grading_mode: 'ai_partial_rubric',
+          input_modality: 'typed_fallback',
+          pronunciation_evaluated: false,
+          pronunciation_disclaimer: 'Chế độ văn bản chưa chấm tiêu chí Phát âm.',
+          transcribed_text:
+            'Every morning our team joins a quick call. My senior He go to staging early. Last week I am agree with switching to notes.',
+          criteria_evaluated: ['fluency', 'vocabulary', 'grammar'],
+          criteria_omitted: ['pronunciation'],
+          overall_score: 2.5,
+          score_percent: 63,
+          unit_label: 'điểm',
+          scale_min: 0,
+          scale_max: 4,
+          criterion_scores: [
+            {
+              criterion_code: 'fluency',
+              title: 'Độ trôi chảy',
+              score: 2.5,
+              rationale: 'Trình bày đúng trình tự công việc.',
+              evidence_quote: 'Every morning our team joins a quick call.',
+            },
+            {
+              criterion_code: 'vocabulary',
+              title: 'Từ vựng',
+              score: 3.0,
+              rationale: 'Dùng từ ngữ chuyên ngành rõ.',
+              evidence_quote: 'staging early',
+            },
+            {
+              criterion_code: 'grammar',
+              title: 'Ngữ pháp',
+              score: 2.0,
+              rationale: 'Cần sửa chia động từ và bỏ be trước agree.',
+              evidence_quote: 'I am agree with switching to notes',
+            },
+          ],
+          strengths: ['Ý rõ ràng theo gợi ý cue card'],
+          errors: [
+            {
+              category: 'grammar',
+              quote: 'I am agree',
+              correction: 'I agree',
+              explanation: 'Động từ agree không đi kèm to be ở hiện tại đơn.',
+            },
+            {
+              category: 'grammar',
+              quote: 'He go',
+              correction: 'He goes',
+              explanation: 'Chủ ngữ ngôi thứ ba số ít thêm -es.',
+            },
+          ],
+          next_steps: ['Thu lại lượt 2 sau khi sửa lỗi I agree và He goes'],
+          overall_comment: 'Cần sửa 2 lỗi thì hiện tại đơn trước buổi học tối nay.',
+          previous_score: null,
+          delta_from_previous: null,
+        },
+        error_code: null,
+        created_at: '2026-10-24T08:15:00Z',
+        updated_at: '2026-10-24T08:15:00Z',
+      },
+    ],
+  };
+
+  const readingSession = {
+    id: readingId,
+    enrollment_id: enrollmentId,
+    skill: 'reading',
+    mode: 'skill_practice',
+    difficulty_band: 'core',
+    writing_task_type: null,
+    speaking_part_kind: null,
+    topic_title: 'Asynchronous Handoffs in Engineering Teams',
+    status: 'in_progress',
+    resolved_rubric: practiceRubric,
+    prompt_payload: {
+      skill: 'reading',
+      topic_title: 'Asynchronous Handoffs in Engineering Teams',
+      difficulty_band: 'core',
+      instructions: 'Đọc đoạn văn, soi dẫn chứng và trả lời các câu hỏi.',
+      passage_title: 'Asynchronous Handoffs in Engineering Teams',
+      passage_text:
+        'Software teams across time zones often lose focus hours to unnecessary status meetings. Switching to an asynchronous handoff lets developers document progress before logging off. Replacing morning check-ins with structured written notes cuts context switching by nearly forty percent across mid-size squads.\n\nHigh-performing squads keep a searchable written decision log linked to pull requests, cutting onboarding friction. Still, written workflows fail when updates omit concrete blockers or next owners.',
+      questions: [
+        {
+          question_id: 'rq1',
+          prompt: 'Ghi chú có cấu trúc giúp giảm hiện tượng nào gần 40%?',
+          options: [
+            { key: 'A', text: 'Gián đoạn chuyển ngữ cảnh (context switching)' },
+            { key: 'B', text: 'Toàn bộ số buổi kiểm thử' },
+            { key: 'C', text: 'Chi phí thuê máy chủ' },
+            { key: 'D', text: 'Thời gian triển khai hạ tầng' },
+          ],
+          correct_option: 'A',
+          explanation:
+            'Replacing morning check-ins with structured written notes cuts context switching.',
+        },
+        {
+          question_id: 'rq2',
+          prompt: 'Đúng hay Sai: Quy trình viết hiệu quả ngay cả khi thiếu người xử lý tiếp theo.',
+          options: [
+            { key: 'A', text: 'Đúng' },
+            { key: 'B', text: 'Sai, thất bại nếu thiếu blocker và người phụ trách' },
+            { key: 'C', text: 'Chỉ áp dụng cho đội nhỏ' },
+            { key: 'D', text: 'Không đề cập trong bài' },
+          ],
+          correct_option: 'B',
+          explanation: 'Written workflows fail when updates omit concrete blockers or next owners.',
+        },
+      ],
+    },
+    version: 2,
+    created_at: '2026-10-24T08:20:00Z',
+    attempts: [
+      {
+        id: '00000000-0000-4000-8000-000000000913',
+        attempt_number: 1,
+        status: 'succeeded',
+        submission_payload: {
+          answers: [
+            { question_id: 'rq1', selected_option: 'A' },
+            { question_id: 'rq2', selected_option: 'B' },
+          ],
+        },
+        ai_feedback_payload: {
+          kind: 'reading_feedback',
+          correct_count: 2,
+          total_questions: 2,
+          score_percent: 100,
+          rubric_score: 3.8,
+          unit_label: 'điểm',
+          scale_min: 0,
+          scale_max: 4,
+          question_results: [
+            {
+              question_id: 'rq1',
+              selected_option: 'A',
+              is_correct: true,
+              explanation:
+                'Replacing morning check-ins cuts context switching by nearly forty percent.',
+              correct_option: 'A',
+            },
+            {
+              question_id: 'rq2',
+              selected_option: 'B',
+              is_correct: true,
+              explanation:
+                'Written workflows fail when updates omit concrete blockers or next owners.',
+              correct_option: 'B',
+            },
+          ],
+          summary: 'Nắm chắc dẫn chứng cả 2 đoạn văn.',
+          delta_from_previous: null,
+        },
+        error_code: null,
+        created_at: '2026-10-24T08:25:00Z',
+        updated_at: '2026-10-24T08:25:00Z',
+      },
+    ],
+  };
+
+  const writingSession = {
+    id: writingId,
+    enrollment_id: enrollmentId,
+    skill: 'writing',
+    mode: 'error_drill',
+    difficulty_band: 'core',
+    writing_task_type: 'general_writing',
+    speaking_part_kind: null,
+    topic_title: 'Email gửi Tech Lead',
+    status: 'in_progress',
+    resolved_rubric: practiceRubric,
+    prompt_payload: {
+      skill: 'writing',
+      topic_title: 'Email gửi Tech Lead',
+      difficulty_band: 'core',
+      writing_task_type: 'general_writing',
+      prompt_title: 'Email gửi Tech Lead',
+      prompt_text:
+        'Write an email proposing async stand-up notes before 9:00 AM with concrete sprint benefits.',
+      chart_notes: null,
+      checklist_hints: ['Mục đích email', 'Ví dụ cụ thể', 'Xử lý việc gấp'],
+      target_word_range: { min: 60, max: 180 },
+    },
+    version: 2,
+    created_at: '2026-10-24T08:30:00Z',
+    attempts: [
+      {
+        id: '00000000-0000-4000-8000-000000000914',
+        attempt_number: 1,
+        status: 'succeeded',
+        submission_payload: {
+          essay_text:
+            'Hi Minh, I agree that morning calls break concentration when complex backend tasks start. Many junior members are interested on IT architecture discussions, and this change will be very good for weekly delivery. Best regards, Minh Anh',
+          original_char_count: 230,
+          truncated: false,
+        },
+        ai_feedback_payload: {
+          kind: 'writing_feedback',
+          rubric_version: 'internal-v1',
+          writing_task_type: 'general_writing',
+          overall_score: 3.3,
+          score_percent: 83,
+          unit_label: 'điểm',
+          scale_min: 0,
+          scale_max: 4,
+          criterion_scores: [
+            {
+              criterion_code: 'task_response',
+              title: 'Đủ ý đề bài',
+              score: 3.5,
+              rationale: 'Nêu rõ lý do đổi stand-up và ví dụ nhóm.',
+              evidence_quote: 'morning calls break concentration',
+            },
+            {
+              criterion_code: 'coherence',
+              title: 'Bố cục mạch lạc',
+              score: 3.5,
+              rationale: 'Mở đầu và kết thư đúng chuẩn email công việc.',
+              evidence_quote: 'Hi Minh, ... Best regards, Minh Anh',
+            },
+            {
+              criterion_code: 'lexical',
+              title: 'Từ vựng công việc',
+              score: 2.5,
+              rationale: 'Cụm very good hơi chung chung cho văn phong email.',
+              evidence_quote: 'very good for weekly delivery',
+            },
+            {
+              criterion_code: 'grammar',
+              title: 'Ngữ pháp chính xác',
+              score: 3.5,
+              rationale: 'Cần sửa giới từ sau interested.',
+              evidence_quote: 'interested on IT architecture',
+            },
+          ],
+          strengths: ['Giữ đúng văn phong email đề xuất chuyên nghiệp'],
+          errors: [
+            {
+              category: 'grammar',
+              quote: 'interested on IT architecture',
+              correction: 'interested in IT architecture',
+              explanation: 'Giới từ chuẩn đi kèm interested là in.',
+            },
+            {
+              category: 'vocabulary',
+              quote: 'very good for weekly delivery',
+              correction: 'highly practical for predictable delivery',
+              explanation: 'Từ vựng trang trọng và cụ thể hơn cho email kỹ thuật.',
+            },
+          ],
+          next_steps: ['Bấm Sửa ngay và rà soát lại độ dài email'],
+          overall_comment: 'Bố cục tốt, chỉ cần sửa 2 cụm từ để nâng band.',
+          previous_score: null,
+          delta_from_previous: null,
+        },
+        error_code: null,
+        created_at: '2026-10-24T08:35:00Z',
+        updated_at: '2026-10-24T08:35:00Z',
+      },
+    ],
+  };
+
+  const sessionMap = new Map<string, unknown>([
+    [listeningId, listeningSession],
+    [speakingId, speakingSession],
+    [readingId, readingSession],
+    [writingId, writingSession],
+  ]);
+
+  await page.route('**/api/v1/**', async (route) => {
+    const reqUrl = new URL(route.request().url());
+    const path = reqUrl.pathname.replace(/^\/api\/v1/, '');
+    if (path === '/auth/me') return route.fulfill({ json: users.student });
+    if (path === '/notifications')
+      return route.fulfill({ json: { items: [], next_cursor: null, unread_count: 0 } });
+    if (path === '/enrollments')
+      return route.fulfill({ json: { items: [sampleEnrollment], next_cursor: null } });
+    if (path === '/enrollments/' + enrollmentId) return route.fulfill({ json: sampleEnrollment });
+    if (path === '/students/' + studentId) return route.fulfill({ json: users.student });
+    if (path === `/enrollments/${enrollmentId}/ai-consent`)
+      return route.fulfill({
+        json: {
+          enrollment_id: enrollmentId,
+          allowed: true,
+          can_update: true,
+          version: 1,
+          updated_at: '2026-10-24T08:00:00Z',
+        },
+      });
+    if (path === '/ai-practice/recommendations')
+      return route.fulfill({
+        json: {
+          enrollment_id: enrollmentId,
+          practice_access: 'full',
+          ai_enabled: true,
+          execution_mode: 'live',
+          daily_used: 3,
+          daily_limit: 10,
+          audio_mode: 'browser_only',
+          supported_audio_mimes: ['audio/wav', 'audio/webm'],
+          resolved_rubric: practiceRubric,
+          due_review_count: 2,
+          mastered_review_count: 4,
+          weakest_skills: [
+            {
+              skill: 'writing',
+              latest_score: 2.9,
+              scale_max: 4,
+              unit_label: 'điểm',
+              rationale: 'Tinh chỉnh collocation email kỹ thuật.',
+            },
+          ],
+          active_goals: [],
+          recent_errors: [],
+          recent_takeaways: [],
+          recommendations: [
+            {
+              recommendation_id: 'rec-fleet-speak',
+              skill: 'speaking',
+              mode: 'error_drill',
+              difficulty_band: 'core',
+              writing_task_type: null,
+              speaking_part_kind: 'part2_cue_card',
+              focus_goal_id: null,
+              source_lesson_error_id: null,
+              source_takeaway_id: null,
+              topic_title: 'Ưu tiên sửa lỗi nói trước 19:00',
+              rationale: 'Chèn 1 lượt thu âm 2 phút sửa lỗi thì hiện tại đơn trước giờ học.',
+              runnable: true,
+            },
+          ],
+        },
+      });
+    if (path === '/ai-practice/sessions')
+      return route.fulfill({
+        json: {
+          items: [listeningSession, speakingSession, readingSession, writingSession],
+          next_cursor: null,
+        },
+      });
+    const detailPrefix = '/ai-practice/sessions/';
+    if (path.startsWith(detailPrefix)) {
+      const sid = path.slice(detailPrefix.length);
+      if (sessionMap.has(sid)) {
+        return route.fulfill({ json: sessionMap.get(sid) });
+      }
+    }
+    if (path === '/ai-practice/review-cards')
+      return route.fulfill({
+        json: {
+          items: [],
+          next_cursor: null,
+          summary: {
+            due_count: 2,
+            mastered_count: 4,
+            box_counts: { box_1: 1, box_2: 1, box_3: 0, box_4: 0, box_5: 0 },
+          },
+        },
+      });
+    return route.fulfill({ json: { items: [], next_cursor: null } });
+  });
+
+  const folder = resolve(import.meta.dirname, '../../../.data/shadcn-visual');
+  await mkdir(folder, { recursive: true });
+
+  const assertCanvasLayoutAndTouchTargets = async (label: string) => {
+    const metrics = await page.evaluate(() => {
+      const vw = document.documentElement.clientWidth;
+      const overflow = document.documentElement.scrollWidth > vw;
+      const smallControls = Array.from(
+        document.querySelectorAll(
+          '[data-workspace-shell] main button, [data-workspace-shell] main a[href]',
+        ),
+      )
+        .filter((el) => {
+          const r = el.getBoundingClientRect();
+          return r.width > 0 && r.height > 0 && (r.width < 43.5 || r.height < 43.5);
+        })
+        .map((el) => (el.textContent || el.getAttribute('aria-label') || '').trim().slice(0, 32));
+      return { overflow, smallControls };
+    });
+    expect(metrics.overflow, `overflow on ${label}`).toBe(false);
+    expect(metrics.smallControls, `sub-44px controls on ${label}`).toEqual([]);
+  };
+
+  // 1. Listening Canvas (Nghe)
+  await page.goto(`/student/tu-luyen?ho-so=${enrollmentId}&ky-nang=listening&phien=${listeningId}`);
+  const listeningWs = page.getByTestId('practice-listening-workspace');
+  await expect(listeningWs).toBeVisible();
+  await expect(
+    listeningWs.getByRole('button', { name: 'Tua tới 5 giây', exact: true }),
+  ).toBeVisible();
+  await expect(listeningWs.getByRole('button', { name: 'Transcript', exact: true })).toBeVisible();
+  await expect(listeningWs).toContainText('Đúng 2/2 câu');
+  await assertCanvasLayoutAndTouchTargets('listening-1440');
+  await page.screenshot({ path: resolve(folder, 'student-practice-listening-1440.png') });
+
+  // 2. Speaking Canvas (Noi)
+  await page.goto(`/student/tu-luyen?ho-so=${enrollmentId}&ky-nang=speaking&phien=${speakingId}`);
+  const speakingWs = page.getByTestId('practice-speaking-workspace');
+  await expect(speakingWs).toBeVisible();
+  await expect(speakingWs).toContainText('Buồng thu bài nói');
+  await expect(speakingWs).toContainText('I am agree');
+  await assertCanvasLayoutAndTouchTargets('speaking-1440');
+  await page.screenshot({ path: resolve(folder, 'student-practice-speaking-1440.png') });
+
+  // 3. Reading Canvas (Doc)
+  await page.goto(`/student/tu-luyen?ho-so=${enrollmentId}&ky-nang=reading&phien=${readingId}`);
+  const readingWs = page.getByTestId('practice-reading-workspace');
+  await expect(readingWs).toBeVisible();
+  await readingWs.getByRole('button', { name: 'Soi dẫn chứng', exact: true }).first().click();
+  await expect(readingWs.locator('mark.learner-evidence-span')).toBeVisible();
+  await assertCanvasLayoutAndTouchTargets('reading-1440');
+  await page.screenshot({ path: resolve(folder, 'student-practice-reading-1440.png') });
+
+  // 4. Writing Canvas (Viet): test Sua ngay -> mint toast + Soi loi green fix
+  await page.goto(`/student/tu-luyen?ho-so=${enrollmentId}&ky-nang=writing&phien=${writingId}`);
+  const writingWs = page.getByTestId('practice-writing-workspace');
+  await expect(writingWs).toBeVisible();
+  await expect(writingWs).toContainText('Điểm ước tính AI');
+  await writingWs.getByRole('button', { name: 'Sửa ngay', exact: true }).first().click();
+  await expect(writingWs.locator('.fleet-mint-toast')).toContainText(
+    'Đã áp dụng "interested in IT architecture" vào bài viết.',
+  );
+  await expect(writingWs.locator('.learner-ok-span')).toContainText(
+    'interested in IT architecture',
+  );
+  await assertCanvasLayoutAndTouchTargets('writing-1440');
+  await page.screenshot({ path: resolve(folder, 'student-practice-writing-1440.png') });
+});

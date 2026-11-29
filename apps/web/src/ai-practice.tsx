@@ -445,9 +445,11 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
   function selectSession(session: PracticeSession) {
     chooseSession(session.id);
     if (snapshotRef.current?.id !== session.id) retainSnapshot(session);
+    setSkill(session.skill);
     setSessionRevision((revision) => revision + 1);
     const next = new URLSearchParams(searchParams);
     next.set('phien', session.id);
+    next.set('ky-nang', session.skill);
     if (!showPracticeSection) {
       setFocusTab('luyen-bai');
       next.set('muc', 'luyen-bai');
@@ -898,6 +900,7 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
                     key={tab.id}
                     type="button"
                     variant={focusTab === tab.id ? 'default' : 'outline'}
+                    className="rounded-full"
                     aria-pressed={focusTab === tab.id}
                     onClick={() => selectFocusTab(tab.id)}
                   >
@@ -913,114 +916,121 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
 
               <div className="practice-tab-panel" hidden={!showPracticeSection}>
                 {(activeSession || sessionLoadError || showReviewLinks) && (
-                  <Card
-                    role="region"
+                  <section
                     aria-label="Không gian làm bài tự luyện"
-                    className="rounded-3xl border-border/80 bg-[color:var(--learner-surface-card)] shadow-none"
+                    className={cn(
+                      'flex flex-col gap-4',
+                      (!activeSession ||
+                        activeSession.status === 'queued' ||
+                        activeSession.status === 'failed' ||
+                        activeSession.status === 'expired') &&
+                        'fleet-canvas-card',
+                    )}
                   >
-                    <CardContent className="flex flex-col gap-4 p-5 sm:p-6">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex flex-wrap items-center gap-2">
-                          {activeSession && (
-                            <Badge
-                              variant="outline"
-                              className={LEARNER_SKILL_META[activeSession.skill].chipClass}
-                              icon={renderSkillIcon(activeSession.skill, 13)}
-                            >
-                              <span>{skillNames[activeSession.skill]}</span>
-                            </Badge>
-                          )}
-                          <h2 className="text-base font-semibold tracking-tight text-foreground">
-                            {activeSession ? activeSession.topic_title : 'Chưa chọn bài tự luyện'}
-                          </h2>
-                        </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         {activeSession && (
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <Badge variant="outline">{MODE_LABELS[activeSession.mode]}</Badge>
-                            <Badge
-                              variant={
-                                activeSession.status === 'completed'
-                                  ? 'success'
-                                  : activeSession.status === 'failed'
-                                    ? 'destructive'
-                                    : 'warning'
-                              }
-                            >
-                              {SESSION_STATUS_LABELS[activeSession.status]}
-                            </Badge>
-                          </div>
+                          <Badge
+                            variant="outline"
+                            className={LEARNER_SKILL_META[activeSession.skill].chipClass}
+                            icon={renderSkillIcon(activeSession.skill, 13)}
+                          >
+                            <span>{skillNames[activeSession.skill]}</span>
+                          </Badge>
                         )}
+                        <h2 className="text-base font-semibold tracking-tight text-foreground">
+                          {activeSession ? activeSession.topic_title : 'Chưa chọn bài tự luyện'}
+                        </h2>
                       </div>
-
-                      {sessionLoadError && <Notice error>{sessionLoadError}</Notice>}
-
-                      {!activeSession && showReviewLinks && history.result.state !== 'ready' ? (
-                        <LoadState
-                          {...(history.result.state === 'error' && {
-                            message: 'Chưa tải được lịch sử tự luyện.',
-                            retry: history.reload,
-                          })}
-                        />
-                      ) : !activeSession ? (
-                        <Empty>
-                          {history.result.state === 'ready' && history.result.data.items.length > 0
-                            ? 'Chọn một bài trong lịch sử để mở lại.'
-                            : 'Chưa có bài tự luyện để mở.'}
-                        </Empty>
-                      ) : activeSession.status === 'queued' ? (
-                        <Notice>Hệ thống đang chuẩn bị nội dung bài tập cho phiên này…</Notice>
-                      ) : activeSession.status === 'failed' ? (
-                        <Notice error>
-                          Không thể khởi tạo phiên này
-                          {activeSession.error_code ? ` (${activeSession.error_code})` : ''}. Vui
-                          lòng thử tạo lại phiên khác.
-                        </Notice>
-                      ) : activeSession.status === 'expired' ? (
-                        <Notice>
-                          Phiên tự luyện này đã hết hạn (sau 7 ngày không hoàn tất). Hãy chọn một
-                          bài gợi ý hoặc tạo phiên mới để tiếp tục.
-                        </Notice>
-                      ) : (
-                        <Suspense fallback={<LoadState />}>
-                          {activeSession.skill === 'listening' ? (
-                            <PracticeListeningWorkspace
-                              key={activeSession.id}
-                              session={activeSession}
-                              audioMode={result.data.recs.audio_mode}
-                              isVisible={showPracticeSection}
-                              onSessionUpdated={handleSessionUpdated}
-                            />
-                          ) : activeSession.skill === 'speaking' ? (
-                            <PracticeSpeakingWorkspace
-                              key={activeSession.id}
-                              session={activeSession}
-                              audioMode={result.data.recs.audio_mode}
-                              supportedAudioMimes={result.data.recs.supported_audio_mimes}
-                              attemptAudioReplays={speakingReplays[activeSession.id] ?? {}}
-                              isVisible={showPracticeSection}
-                              onAttemptAudioSaved={handleSpeakingAudioSaved}
-                              onSessionUpdated={handleSessionUpdated}
-                            />
-                          ) : activeSession.skill === 'reading' ? (
-                            <PracticeReadingWorkspace
-                              key={activeSession.id}
-                              session={activeSession}
-                              onSessionUpdated={handleSessionUpdated}
-                              canSaveVocab={enrollment.status === 'active'}
-                              planGoals={planGoals}
-                              onCardSaved={handleCardSaved}
-                            />
-                          ) : (
-                            <PracticeWritingWorkspace
-                              key={activeSession.id}
-                              session={activeSession}
-                              onSessionUpdated={handleSessionUpdated}
-                            />
-                          )}
-                        </Suspense>
+                      {activeSession && (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Badge variant="outline">{MODE_LABELS[activeSession.mode]}</Badge>
+                          <Badge
+                            variant={
+                              activeSession.status === 'completed'
+                                ? 'success'
+                                : activeSession.status === 'failed'
+                                  ? 'destructive'
+                                  : 'warning'
+                            }
+                          >
+                            {SESSION_STATUS_LABELS[activeSession.status]}
+                          </Badge>
+                        </div>
                       )}
-                    </CardContent>
-                  </Card>
+                    </div>
+
+                    {sessionLoadError && <Notice error>{sessionLoadError}</Notice>}
+
+                    {!activeSession && showReviewLinks && history.result.state !== 'ready' ? (
+                      <LoadState
+                        {...(history.result.state === 'error' && {
+                          message: 'Chưa tải được lịch sử tự luyện.',
+                          retry: history.reload,
+                        })}
+                      />
+                    ) : !activeSession ? (
+                      <Empty>
+                        {history.result.state === 'ready' && history.result.data.items.length > 0
+                          ? 'Chọn một bài trong lịch sử để mở lại.'
+                          : 'Chưa có bài tự luyện để mở.'}
+                      </Empty>
+                    ) : activeSession.status === 'queued' ? (
+                      <Notice>Hệ thống đang chuẩn bị nội dung bài tập cho phiên này…</Notice>
+                    ) : activeSession.status === 'failed' ? (
+                      <Notice error>
+                        Không thể khởi tạo phiên này
+                        {activeSession.error_code ? ` (${activeSession.error_code})` : ''}. Vui lòng
+                        thử tạo lại phiên khác.
+                      </Notice>
+                    ) : activeSession.status === 'expired' ? (
+                      <Notice>
+                        Phiên tự luyện này đã hết hạn (sau 7 ngày không hoàn tất). Hãy chọn một bài
+                        gợi ý hoặc tạo phiên mới để tiếp tục.
+                      </Notice>
+                    ) : (
+                      <Suspense fallback={<LoadState />}>
+                        {activeSession.skill === 'listening' ? (
+                          <PracticeListeningWorkspace
+                            key={activeSession.id}
+                            session={activeSession}
+                            audioMode={result.data.recs.audio_mode}
+                            isVisible={showPracticeSection}
+                            onSessionUpdated={handleSessionUpdated}
+                            canSaveVocab={enrollment.status === 'active'}
+                            planGoals={planGoals}
+                            onCardSaved={handleCardSaved}
+                          />
+                        ) : activeSession.skill === 'speaking' ? (
+                          <PracticeSpeakingWorkspace
+                            key={activeSession.id}
+                            session={activeSession}
+                            audioMode={result.data.recs.audio_mode}
+                            supportedAudioMimes={result.data.recs.supported_audio_mimes}
+                            attemptAudioReplays={speakingReplays[activeSession.id] ?? {}}
+                            isVisible={showPracticeSection}
+                            onAttemptAudioSaved={handleSpeakingAudioSaved}
+                            onSessionUpdated={handleSessionUpdated}
+                          />
+                        ) : activeSession.skill === 'reading' ? (
+                          <PracticeReadingWorkspace
+                            key={activeSession.id}
+                            session={activeSession}
+                            onSessionUpdated={handleSessionUpdated}
+                            canSaveVocab={enrollment.status === 'active'}
+                            planGoals={planGoals}
+                            onCardSaved={handleCardSaved}
+                          />
+                        ) : (
+                          <PracticeWritingWorkspace
+                            key={activeSession.id}
+                            session={activeSession}
+                            onSessionUpdated={handleSessionUpdated}
+                          />
+                        )}
+                      </Suspense>
+                    )}
+                  </section>
                 )}
 
                 <div
