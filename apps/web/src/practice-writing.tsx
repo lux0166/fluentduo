@@ -71,23 +71,36 @@ function formatDeltaBadge(
   return { text: `Giữ nguyên (${delta} ${unitLabel}) so với lượt trước`, tone: 'neutral' };
 }
 
-function renderHighlightedWriting(text: string, errors: WritingFeedback['errors']) {
+function renderHighlightedWriting(
+  text: string,
+  errors: WritingFeedback['errors'],
+  appliedFixes: ReadonlyArray<{ quote: string; correction: string }>,
+) {
   if (!text) {
     return <span className="text-muted-foreground">Chưa có nội dung bài viết.</span>;
   }
-  const needles = errors
-    .filter((err) => Boolean(err.quote))
-    .map((err) => ({ quote: err.quote, correction: err.correction }));
+  const needles: Array<{ kind: 'err' | 'ok'; text: string; tip: string }> = [
+    ...errors
+      .filter((err) => Boolean(err.quote))
+      .map((err) => ({ kind: 'err' as const, text: err.quote, tip: `Gợi ý: ${err.correction}` })),
+    ...appliedFixes
+      .filter((fix) => Boolean(fix.correction))
+      .map((fix) => ({
+        kind: 'ok' as const,
+        text: fix.correction,
+        tip: `Đã sửa từ "${fix.quote}"`,
+      })),
+  ];
   if (needles.length === 0) {
     return <span>{text}</span>;
   }
-  const segments: Array<{ kind: 'text' | 'err'; text: string; correction?: string }> = [];
+  const segments: Array<{ kind: 'text' | 'err' | 'ok'; text: string; tip?: string }> = [];
   let cursor = 0;
   while (cursor < text.length) {
     let bestIdx = -1;
-    let bestItem: { quote: string; correction: string } | undefined;
+    let bestItem: { kind: 'err' | 'ok'; text: string; tip: string } | undefined;
     for (const item of needles) {
-      const idx = text.indexOf(item.quote, cursor);
+      const idx = text.indexOf(item.text, cursor);
       if (idx !== -1 && (bestIdx === -1 || idx < bestIdx)) {
         bestIdx = idx;
         bestItem = item;
@@ -101,17 +114,21 @@ function renderHighlightedWriting(text: string, errors: WritingFeedback['errors'
       segments.push({ kind: 'text', text: text.slice(cursor, bestIdx) });
     }
     segments.push({
-      kind: 'err',
-      text: bestItem.quote,
-      correction: bestItem.correction,
+      kind: bestItem.kind,
+      text: bestItem.text,
+      tip: bestItem.tip,
     });
-    cursor = bestIdx + bestItem.quote.length;
+    cursor = bestIdx + bestItem.text.length;
   }
   return (
     <>
       {segments.map((seg, idx) =>
         seg.kind === 'err' ? (
-          <span key={idx} className="learner-err-span" title={`Gợi ý: ${seg.correction ?? ''}`}>
+          <span key={idx} className="learner-err-span" title={seg.tip}>
+            {seg.text}
+          </span>
+        ) : seg.kind === 'ok' ? (
+          <span key={idx} className="learner-ok-span" title={seg.tip}>
             {seg.text}
           </span>
         ) : (
@@ -140,6 +157,10 @@ export function PracticeWritingWorkspace({
   );
   const [essayText, setEssayText] = useState<string>(() => getLatestWritingEssay(attempts));
   const [editorView, setEditorView] = useState<'write' | 'inspect'>('write');
+  const [appliedFixes, setAppliedFixes] = useState<Array<{ quote: string; correction: string }>>(
+    [],
+  );
+  const [fixToast, setFixToast] = useState<string | null>(null);
   const [localNotice, setLocalNotice] = useState('');
   const [pendingSubmittedAttempt, setPendingSubmittedAttempt] = useState<{
     id: string;
@@ -152,6 +173,8 @@ export function PracticeWritingWorkspace({
   useEffect(() => {
     setEssayText(getLatestWritingEssay(attempts));
     setEditorView('write');
+    setAppliedFixes([]);
+    setFixToast(null);
     setLocalNotice('');
     setPendingSubmittedAttempt(null);
     setViewedAttemptNum(latestAttempt?.attempt_number ?? null);
@@ -287,6 +310,15 @@ export function PracticeWritingWorkspace({
         </div>
       </div>
 
+      {fixToast && (
+        <div className="fleet-mint-toast" role="status">
+          <span>{fixToast}</span>
+          <button type="button" className="fleet-pill-btn" onClick={() => setFixToast(null)}>
+            Ẩn
+          </button>
+        </div>
+      )}
+
       <div className="learner-fleet-canvas-grid">
         <div className="learner-canvas-span-7">
           {localNotice && <Notice>{localNotice}</Notice>}
@@ -312,153 +344,135 @@ export function PracticeWritingWorkspace({
             </Notice>
           )}
 
-          {viewedFeedback && viewedFeedback.errors.length > 0 && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border bg-[color:var(--learner-surface-card)] px-3.5 py-2.5">
-              <span className="text-xs font-medium text-muted-foreground">
-                Chế độ hiển thị bài viết
-              </span>
-              <div
-                className="inline-flex items-center gap-1 rounded-full border border-border bg-[color:var(--learner-panel-bg)] p-0.5"
-                role="group"
-                aria-label="Chế độ xem bài viết"
-              >
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={editorView === 'write' ? 'secondary' : 'ghost'}
-                  aria-pressed={editorView === 'write'}
-                  className="min-h-11 rounded-full px-3 text-xs font-semibold"
-                  onClick={() => setEditorView('write')}
-                >
-                  Soạn thảo
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={editorView === 'inspect' ? 'secondary' : 'ghost'}
-                  aria-pressed={editorView === 'inspect'}
-                  className="min-h-11 rounded-full px-3 text-xs font-semibold"
-                  onClick={() => setEditorView('inspect')}
-                >
-                  Soi lỗi ({viewedFeedback.errors.length})
-                </Button>
-              </div>
-            </div>
-          )}
-
-          <form className="practice-writing-layout" onSubmit={handleSubmit}>
-            {editorView === 'inspect' && viewedFeedback ? (
-              <div
-                className="rounded-2xl border border-border bg-[color:var(--learner-surface-card)] p-4 whitespace-pre-wrap text-sm leading-relaxed text-foreground"
-                aria-label="Bản soi lỗi bài viết"
-              >
-                {renderHighlightedWriting(essayText, viewedFeedback.errors)}
-              </div>
-            ) : (
-              <Field
-                id={`writing-essay-${session.id}`}
-                label="Bài viết của bạn"
-                help={`Mục tiêu độ dài: ${prompt.target_word_range.min}–${prompt.target_word_range.max} từ. Bạn có tối đa 3 lượt nộp để sửa bài và theo dõi tiến bộ.`}
-              >
-                <Textarea
-                  id={`writing-essay-${session.id}`}
-                  className="practice-essay-textarea"
-                  value={essayText}
-                  onChange={(event) => setEssayText(event.target.value)}
-                  disabled={!canSubmitAttempt || submitAction.busy}
-                  rows={8}
-                />
-              </Field>
-            )}
-
-            <div className="practice-word-row">
-              <span
-                className={`inline-flex items-center rounded-full border px-3 py-1 text-xs font-semibold tabular-nums ${
-                  inWordRange
-                    ? 'border-status-success-border bg-status-success-bg/70 text-status-success-fg'
-                    : 'border-status-warning-border bg-status-warning-bg/70 text-status-warning-fg'
-                }`}
-              >
-                Số từ hiện tại: {words} từ (gợi ý {prompt.target_word_range.min}–
+          <div className="fleet-canvas-card">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <strong className="text-sm font-semibold text-foreground">
+                {prompt.prompt_title} ({prompt.target_word_range.min} đến{' '}
                 {prompt.target_word_range.max} từ)
-              </span>
-              {latestAttempt &&
-                'essay_text' in latestAttempt.submission_payload &&
-                canSubmitAttempt && (
-                  <Button
+              </strong>
+              {viewedFeedback && (
+                <div className="fleet-segmented" role="group" aria-label="Chế độ xem bài viết">
+                  <button
                     type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => {
-                      const sub = latestAttempt.submission_payload;
-                      if ('essay_text' in sub) {
-                        setEssayText(sub.essay_text);
-                      }
-                    }}
+                    aria-pressed={editorView === 'write'}
+                    className="fleet-segmented-btn"
+                    onClick={() => setEditorView('write')}
                   >
-                    Khôi phục bài lượt trước
-                  </Button>
-                )}
-            </div>
-
-            <div className="form-actions flex flex-wrap gap-2">
-              {canSubmitAttempt ? (
-                <Button
-                  type="submit"
-                  className="learner-btn-yellow"
-                  disabled={!essayText.trim() || submitAction.busy}
-                >
-                  <IconPencil data-icon="inline-start" aria-hidden="true" />
-                  <span>
-                    {submitAction.busy
-                      ? 'Đang gửi bài…'
-                      : `Nộp bài Viết (lượt ${attempts.length + 1}/3)`}
-                  </span>
-                </Button>
-              ) : !hasPendingAttempt ? (
-                <span className="muted">
-                  {session.status === 'completed'
-                    ? 'Phiên luyện Viết đã hoàn thành.'
-                    : 'Bạn đã dùng hết 3 lượt nộp trong phiên này.'}
-                </span>
-              ) : null}
-
-              {canComplete && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={completeAction.busy}
-                  onClick={handleComplete}
-                >
-                  <IconCheck data-icon="inline-start" aria-hidden="true" />
-                  <span>{completeAction.busy ? 'Đang hoàn tất…' : 'Hoàn thành phiên'}</span>
-                </Button>
+                    Soạn thảo
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={editorView === 'inspect'}
+                    className="fleet-segmented-btn"
+                    onClick={() => setEditorView('inspect')}
+                  >
+                    Soi lỗi ({viewedFeedback.errors.length})
+                  </button>
+                </div>
               )}
             </div>
-          </form>
+
+            {prompt.checklist_hints.length > 0 && (
+              <div className="flex flex-wrap gap-1.5" aria-label="Gợi ý kiểm tra nhanh">
+                {prompt.checklist_hints.map((hint, idx) => (
+                  <span key={idx} className="fleet-teal-pill font-medium">
+                    {hint}
+                  </span>
+                ))}
+              </div>
+            )}
+
+            <form className="flex flex-col gap-3" onSubmit={handleSubmit}>
+              {editorView === 'inspect' && viewedFeedback ? (
+                <div
+                  className="learner-folio rounded-2xl border border-border bg-[color:var(--learner-panel-bg)] p-4 whitespace-pre-wrap"
+                  aria-label="Bản soi lỗi bài viết"
+                >
+                  {renderHighlightedWriting(essayText, viewedFeedback.errors, appliedFixes)}
+                </div>
+              ) : (
+                <Field
+                  id={`writing-essay-${session.id}`}
+                  label="Bài viết của bạn"
+                  help={`Mục tiêu độ dài: ${prompt.target_word_range.min}–${prompt.target_word_range.max} từ. Bạn có tối đa 3 lượt nộp để sửa bài và theo dõi tiến bộ.`}
+                >
+                  <Textarea
+                    id={`writing-essay-${session.id}`}
+                    className="practice-essay-textarea"
+                    value={essayText}
+                    onChange={(event) => setEssayText(event.target.value)}
+                    disabled={!canSubmitAttempt || submitAction.busy}
+                    rows={8}
+                  />
+                </Field>
+              )}
+
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="form-actions flex flex-wrap gap-2">
+                  {canSubmitAttempt ? (
+                    <Button
+                      type="submit"
+                      variant="ghost"
+                      className="learner-btn-yellow rounded-full border border-[color:var(--learner-highlight)] bg-[color:var(--learner-highlight)] font-bold text-[color:var(--learner-highlight-foreground)] hover:bg-[color:var(--learner-highlight)]/90 hover:text-[color:var(--learner-highlight-foreground)]"
+                      disabled={!essayText.trim() || submitAction.busy}
+                    >
+                      <IconPencil data-icon="inline-start" aria-hidden="true" />
+                      <span>
+                        {submitAction.busy
+                          ? 'Đang gửi bài…'
+                          : `Nộp bài Viết (lượt ${attempts.length + 1}/3)`}
+                      </span>
+                    </Button>
+                  ) : !hasPendingAttempt ? (
+                    <span className="muted">
+                      {session.status === 'completed'
+                        ? 'Phiên luyện Viết đã hoàn thành.'
+                        : 'Bạn đã dùng hết 3 lượt nộp trong phiên này.'}
+                    </span>
+                  ) : null}
+
+                  {latestAttempt &&
+                    'essay_text' in latestAttempt.submission_payload &&
+                    canSubmitAttempt && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        className="rounded-full"
+                        onClick={() => {
+                          const sub = latestAttempt.submission_payload;
+                          if ('essay_text' in sub) {
+                            setEssayText(sub.essay_text);
+                          }
+                        }}
+                      >
+                        Khôi phục bài lượt trước
+                      </Button>
+                    )}
+
+                  {canComplete && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="rounded-full"
+                      disabled={completeAction.busy}
+                      onClick={handleComplete}
+                    >
+                      <IconCheck data-icon="inline-start" aria-hidden="true" />
+                      <span>{completeAction.busy ? 'Đang hoàn tất…' : 'Hoàn thành phiên'}</span>
+                    </Button>
+                  )}
+                </div>
+
+                <span className={inWordRange ? 'fleet-teal-pill' : 'fleet-amber-pill'}>
+                  Số từ hiện tại: {words} từ (gợi ý {prompt.target_word_range.min}–
+                  {prompt.target_word_range.max} từ)
+                </span>
+              </div>
+            </form>
+          </div>
         </div>
 
         <div className="learner-canvas-span-5">
-          <section className="practice-prompt-box" aria-label="Đề bài luyện viết">
-            <p style={{ margin: 0 }}>{prompt.prompt_text}</p>
-            {prompt.chart_notes && (
-              <div className="ai-privacy-note">
-                <strong>Dữ liệu / Gợi ý biểu đồ</strong>
-                <p style={{ margin: '4px 0 0' }}>{prompt.chart_notes}</p>
-              </div>
-            )}
-            <div>
-              <strong style={{ display: 'block', marginBottom: 6 }}>
-                Gợi ý kiểm tra trước khi nộp
-              </strong>
-              <ul className="practice-checklist">
-                {prompt.checklist_hints.map((hint, idx) => (
-                  <li key={idx}>{hint}</li>
-                ))}
-              </ul>
-            </div>
-          </section>
-
           {attempts.length > 0 && (
             <Tabs
               value={String(viewedAttempt?.attempt_number ?? '')}
@@ -480,33 +494,94 @@ export function PracticeWritingWorkspace({
                 <TabsContent key={att.id} value={String(att.attempt_number)}>
                   {viewedFeedback && (
                     <section
-                      className="practice-writing-layout"
+                      className="fleet-canvas-card"
                       aria-label="Nhận xét bài viết theo rubric"
                     >
-                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-[color:var(--learner-highlight)] p-3.5 text-[color:var(--learner-highlight-foreground)]">
+                      <div className="fleet-score-banner">
                         <span className="text-xs font-semibold">Điểm ước tính AI</span>
-                        <strong className="text-lg font-bold tabular-nums">
-                          {viewedFeedback.overall_score} {viewedFeedback.unit_label}
+                        <strong className="text-xl font-bold tabular-nums">
+                          {viewedFeedback.overall_score} / {viewedFeedback.scale_max}{' '}
+                          {viewedFeedback.unit_label}
                         </strong>
                       </div>
 
-                      <div className="ai-score-summary">
-                        <div className="ai-score-highlight">
-                          <strong>
-                            {viewedFeedback.overall_score} {viewedFeedback.unit_label}
-                          </strong>
-                          <span>
-                            ({viewedFeedback.score_percent}% · thang {viewedFeedback.scale_min}–
-                            {viewedFeedback.scale_max})
-                          </span>
-                        </div>
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground tabular-nums">
+                        <span>
+                          ({viewedFeedback.score_percent}% · thang {viewedFeedback.scale_min}–
+                          {viewedFeedback.scale_max})
+                        </span>
                         {deltaBadge && (
                           <span className={`practice-delta-badge ${deltaBadge.tone}`}>
                             {deltaBadge.text}
                           </span>
                         )}
-                        <p style={{ margin: 0, width: '100%' }}>{viewedFeedback.overall_comment}</p>
                       </div>
+                      <p className="m-0 text-xs leading-relaxed text-foreground">
+                        {viewedFeedback.overall_comment}
+                      </p>
+
+                      {viewedFeedback.errors.length > 0 && (
+                        <div className="flex flex-col gap-2">
+                          <h3 className="m-0 text-sm font-semibold text-foreground">
+                            Lỗi cần chỉnh sửa ({viewedFeedback.errors.length})
+                          </h3>
+                          <ul className="practice-error-list">
+                            {viewedFeedback.errors.map((err, idx) => {
+                              const alreadyApplied = appliedFixes.some(
+                                (f) => f.quote === err.quote && f.correction === err.correction,
+                              );
+                              const canQuickFix =
+                                canSubmitAttempt &&
+                                Boolean(err.quote) &&
+                                essayText.includes(err.quote);
+                              return (
+                                <li
+                                  key={idx}
+                                  className="fleet-row-wrap flex flex-col gap-2 overflow-wrap-anywhere"
+                                >
+                                  <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <span className="fleet-err-chip">{err.quote}</span>
+                                    {alreadyApplied ? (
+                                      <span className="fleet-teal-pill">Đã sửa</span>
+                                    ) : (
+                                      canQuickFix && (
+                                        <Button
+                                          type="button"
+                                          variant="ghost"
+                                          size="sm"
+                                          className="learner-btn-yellow rounded-full border border-[color:var(--learner-highlight)] bg-[color:var(--learner-highlight)] px-3.5 text-xs font-bold text-[color:var(--learner-highlight-foreground)] hover:bg-[color:var(--learner-highlight)]/90 hover:text-[color:var(--learner-highlight-foreground)]"
+                                          onClick={() => {
+                                            setEssayText((prev) =>
+                                              prev.replace(err.quote, err.correction),
+                                            );
+                                            setAppliedFixes((prev) => [
+                                              ...prev,
+                                              { quote: err.quote, correction: err.correction },
+                                            ]);
+                                            setFixToast(
+                                              `Đã áp dụng "${err.correction}" vào bài viết.`,
+                                            );
+                                            setEditorView('inspect');
+                                          }}
+                                        >
+                                          Sửa ngay
+                                        </Button>
+                                      )
+                                    )}
+                                  </div>
+                                  <div className="text-xs text-foreground">
+                                    <strong>{err.correction}</strong>
+                                    {' · '}
+                                    <span className="text-muted-foreground">
+                                      {ERROR_CATEGORY_LABELS[err.category]}: {err.explanation}
+                                    </span>
+                                  </div>
+                                </li>
+                              );
+                            })}
+                          </ul>
+                        </div>
+                      )}
 
                       <ul className="ai-criteria-list" aria-label="Điểm theo từng tiêu chí rubric">
                         {viewedFeedback.criterion_scores.map((criterion) => {
@@ -527,7 +602,7 @@ export function PracticeWritingWorkspace({
                             <li key={criterion.criterion_code} className="ai-criterion-card">
                               <div className="ai-criterion-top">
                                 <strong>{criterion.title}</strong>
-                                <span className="pill">
+                                <span className="pill tabular-nums">
                                   {criterion.score} / {viewedFeedback.scale_max}{' '}
                                   {viewedFeedback.unit_label}
                                 </span>
@@ -570,59 +645,25 @@ export function PracticeWritingWorkspace({
                           </ul>
                         </div>
                       </div>
-
-                      {viewedFeedback.errors.length > 0 && (
-                        <div>
-                          <h3>Lỗi cần chỉnh sửa ({viewedFeedback.errors.length})</h3>
-                          <ul className="practice-error-list">
-                            {viewedFeedback.errors.map((err, idx) => {
-                              const canQuickFix =
-                                canSubmitAttempt &&
-                                Boolean(err.quote) &&
-                                essayText.includes(err.quote);
-                              return (
-                                <li key={idx} className="practice-error-card">
-                                  <div className="flex flex-wrap items-center justify-between gap-2">
-                                    <span className="pill pending">
-                                      {ERROR_CATEGORY_LABELS[err.category]}
-                                    </span>
-                                    {canQuickFix && (
-                                      <Button
-                                        type="button"
-                                        size="sm"
-                                        className="learner-btn-yellow min-h-11 px-3 text-xs"
-                                        onClick={() => {
-                                          setEssayText((prev) =>
-                                            prev.replace(err.quote, err.correction),
-                                          );
-                                          setEditorView('write');
-                                        }}
-                                      >
-                                        Sửa ngay
-                                      </Button>
-                                    )}
-                                  </div>
-                                  <div>
-                                    <strong>Câu gốc:</strong> “{err.quote}”
-                                  </div>
-                                  <div>
-                                    <strong>Gợi ý sửa:</strong> “{err.correction}”
-                                  </div>
-                                  <p style={{ margin: 0 }} className="muted">
-                                    {err.explanation}
-                                  </p>
-                                </li>
-                              );
-                            })}
-                          </ul>
-                        </div>
-                      )}
                     </section>
                   )}
                 </TabsContent>
               ))}
             </Tabs>
           )}
+
+          <section className="fleet-canvas-card" aria-label="Đề bài luyện viết">
+            <strong className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              Đề bài luyện viết
+            </strong>
+            <p className="m-0 text-xs leading-relaxed text-foreground">{prompt.prompt_text}</p>
+            {prompt.chart_notes && (
+              <div className="ai-privacy-note">
+                <strong>Dữ liệu / Gợi ý biểu đồ</strong>
+                <p style={{ margin: '4px 0 0' }}>{prompt.chart_notes}</p>
+              </div>
+            )}
+          </section>
         </div>
       </div>
     </div>

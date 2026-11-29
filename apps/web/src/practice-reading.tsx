@@ -38,6 +38,49 @@ function formatDeltaBadge(
   return { text: `Giữ nguyên (${delta} ${unitLabel}) so với lượt trước`, tone: 'neutral' };
 }
 
+function findEvidenceSnippet(passageText: string, queryText: string): string | null {
+  const sentences = passageText.match(/[^.!?\n]+[.!?]?(?:\s|$)/g) ?? [passageText];
+  const tokens = Array.from(
+    new Set(
+      queryText
+        .toLowerCase()
+        .replace(/[^a-z0-9\s]/gi, ' ')
+        .split(/\s+/)
+        .filter((t) => t.length >= 4),
+    ),
+  );
+  let bestSentence: string | null = null;
+  let bestScore = 0;
+  for (const raw of sentences) {
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    const lower = trimmed.toLowerCase();
+    let score = 0;
+    for (const tok of tokens) {
+      if (lower.includes(tok)) score += 1;
+    }
+    if (score > bestScore) {
+      bestScore = score;
+      bestSentence = trimmed;
+    }
+  }
+  if (bestScore >= 1 && bestSentence) return bestSentence;
+  return sentences.find((s) => s.trim().length > 0)?.trim() ?? null;
+}
+
+function renderPassageWithHighlight(text: string, snippet: string | null) {
+  if (!snippet) return text;
+  const idx = text.indexOf(snippet);
+  if (idx === -1) return text;
+  return (
+    <>
+      {text.slice(0, idx)}
+      <mark className="learner-evidence-span">{snippet}</mark>
+      {text.slice(idx + snippet.length)}
+    </>
+  );
+}
+
 export function PracticeReadingWorkspace({
   session,
   onSessionUpdated,
@@ -64,6 +107,8 @@ export function PracticeReadingWorkspace({
   const [localNotice, setLocalNotice] = useState('');
   const [saveCardInitial, setSaveCardInitial] = useState<CardEditorInitial | null>(null);
   const [folioScale, setFolioScale] = useState<'sm' | 'md' | 'lg'>('md');
+  const [highlightedSnippet, setHighlightedSnippet] = useState<string | null>(null);
+  const [quickSelection, setQuickSelection] = useState<string | null>(null);
 
   const submitAction = useAction();
   const completeAction = useAction();
@@ -71,6 +116,8 @@ export function PracticeReadingWorkspace({
   useEffect(() => {
     setAnswers({});
     setLocalNotice('');
+    setHighlightedSnippet(null);
+    setQuickSelection(null);
     setViewedAttemptNum(latestAttempt?.attempt_number ?? null);
   }, [session.id]);
 
@@ -231,20 +278,23 @@ export function PracticeReadingWorkspace({
 
       <div className="practice-reading-grid">
         <article
-          className="practice-passage-card practice-passage-sticky"
+          className="practice-passage-card practice-passage-sticky fleet-canvas-card"
           aria-label="Đoạn văn luyện đọc"
+          onMouseUp={() => {
+            if (!canSaveVocab || typeof window === 'undefined') return;
+            const picked = window.getSelection()?.toString().trim().slice(0, 120) ?? '';
+            if (picked.length >= 2) {
+              setQuickSelection(picked);
+            }
+          }}
         >
-          <div className="panel-heading" style={{ marginBottom: 8 }}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="practice-badge-row">
               <IconBook2 size={18} aria-hidden="true" />
               <strong>{prompt.passage_title}</strong>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <div
-                className="inline-flex items-center gap-1 rounded-full border border-border bg-[color:var(--learner-panel-bg)] p-0.5"
-                role="group"
-                aria-label="Cỡ chữ bài đọc"
-              >
+              <div className="fleet-segmented" role="group" aria-label="Cỡ chữ bài đọc">
                 {(
                   [
                     ['sm', 'A-'],
@@ -252,30 +302,27 @@ export function PracticeReadingWorkspace({
                     ['lg', 'A+'],
                   ] as const
                 ).map(([scale, label]) => (
-                  <Button
+                  <button
                     key={scale}
                     type="button"
-                    size="sm"
-                    variant={folioScale === scale ? 'secondary' : 'ghost'}
                     aria-pressed={folioScale === scale}
-                    className="min-h-11 min-w-11 rounded-full px-2.5 text-xs font-semibold"
+                    className="fleet-segmented-btn min-w-11 px-2.5"
                     onClick={() => setFolioScale(scale)}
                   >
                     {label}
-                  </Button>
+                  </button>
                 ))}
               </div>
               {canSaveVocab && (
-                <Button
+                <button
                   type="button"
-                  variant="outline"
-                  size="sm"
-                  className="rounded-full"
+                  className="fleet-pill-btn"
                   onClick={() => {
                     const selectedText =
-                      typeof window !== 'undefined'
+                      quickSelection ??
+                      (typeof window !== 'undefined'
                         ? (window.getSelection()?.toString().trim().slice(0, 120) ?? '')
-                        : '';
+                        : '');
                     setSaveCardInitial({
                       skill: 'reading',
                       category: 'vocabulary',
@@ -284,9 +331,9 @@ export function PracticeReadingWorkspace({
                     });
                   }}
                 >
-                  <IconBookmarkPlus data-icon="inline-start" aria-hidden="true" />
+                  <IconBookmarkPlus size={15} stroke={1.75} aria-hidden="true" />
                   <span>Lưu vào sổ từ</span>
-                </Button>
+                </button>
               )}
             </div>
           </div>
@@ -303,7 +350,9 @@ export function PracticeReadingWorkspace({
                       <span className="mt-1 inline-flex size-6 shrink-0 items-center justify-center rounded-full bg-[color:var(--learner-teal-soft)] text-xs font-bold text-[color:var(--learner-accent-ink)]">
                         {String.fromCharCode(65 + (pIdx % 26))}
                       </span>
-                      <span className="min-w-0 flex-1 whitespace-pre-wrap">{para}</span>
+                      <span className="min-w-0 flex-1 whitespace-pre-wrap">
+                        {renderPassageWithHighlight(para, highlightedSnippet)}
+                      </span>
                     </p>
                   ))}
                 </div>
@@ -311,13 +360,65 @@ export function PracticeReadingWorkspace({
             }
             return (
               <div className="learner-folio" data-scale={folioScale}>
-                <p className="practice-passage-text">{prompt.passage_text}</p>
+                <p className="practice-passage-text">
+                  {renderPassageWithHighlight(prompt.passage_text, highlightedSnippet)}
+                </p>
               </div>
             );
           })()}
+
+          {quickSelection && canSaveVocab && (
+            <div className="fleet-row-wrap flex flex-wrap items-center justify-between gap-2">
+              <div className="min-w-0 flex-1">
+                <strong className="block truncate text-sm text-foreground">{quickSelection}</strong>
+                <span className="text-xs text-muted-foreground">
+                  Cụm từ đang chọn trong bài đọc
+                </span>
+              </div>
+              <div className="flex shrink-0 flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  className="fleet-pill-btn"
+                  onClick={() => setQuickSelection(null)}
+                >
+                  Đóng
+                </button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  className="learner-btn-yellow rounded-full border border-[color:var(--learner-highlight)] bg-[color:var(--learner-highlight)] font-bold text-[color:var(--learner-highlight-foreground)] hover:bg-[color:var(--learner-highlight)]/90 hover:text-[color:var(--learner-highlight-foreground)]"
+                  onClick={() =>
+                    setSaveCardInitial({
+                      skill: 'reading',
+                      category: 'vocabulary',
+                      prompt_front: quickSelection,
+                      learning_plan_item_id: session.focus_goal_id,
+                    })
+                  }
+                >
+                  <IconBookmarkPlus data-icon="inline-start" aria-hidden="true" />
+                  <span>+ Lưu vào FSRS</span>
+                </Button>
+              </div>
+            </div>
+          )}
         </article>
 
-        <form className="practice-question-list" onSubmit={handleSubmit}>
+        <form className="practice-question-list fleet-canvas-card" onSubmit={handleSubmit}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <strong className="text-base font-semibold text-foreground">
+              Câu hỏi theo dẫn chứng
+            </strong>
+            {highlightedSnippet && (
+              <button
+                type="button"
+                className="fleet-pill-btn"
+                onClick={() => setHighlightedSnippet(null)}
+              >
+                Bỏ tô dẫn chứng
+              </button>
+            )}
+          </div>
           {prompt.questions.map((question, idx) => {
             const selected = answers[question.question_id];
             const resultForQuestion = viewedFeedback?.question_results.find(
@@ -368,6 +469,23 @@ export function PracticeReadingWorkspace({
                   })}
                 </div>
 
+                <div>
+                  <button
+                    type="button"
+                    className="fleet-pill-btn"
+                    onClick={() =>
+                      setHighlightedSnippet(
+                        findEvidenceSnippet(
+                          prompt.passage_text,
+                          question.explanation ?? resultForQuestion?.explanation ?? question.prompt,
+                        ),
+                      )
+                    }
+                  >
+                    Soi dẫn chứng
+                  </button>
+                </div>
+
                 {resultForQuestion && (
                   <div className="practice-question-explanation">
                     <div className="practice-badge-row" style={{ marginBottom: 4 }}>
@@ -384,7 +502,7 @@ export function PracticeReadingWorkspace({
                       {canSaveVocab && (
                         <button
                           type="button"
-                          className="button secondary"
+                          className="fleet-pill-btn"
                           onClick={() =>
                             setSaveCardInitial({
                               skill: 'reading',
@@ -415,7 +533,7 @@ export function PracticeReadingWorkspace({
                       {canSaveVocab && (
                         <button
                           type="button"
-                          className="button secondary"
+                          className="fleet-pill-btn"
                           onClick={() =>
                             setSaveCardInitial({
                               skill: 'reading',
@@ -438,38 +556,48 @@ export function PracticeReadingWorkspace({
             );
           })}
 
-          <div className="form-actions flex flex-wrap gap-2">
-            {canSubmitAttempt ? (
-              <Button
-                type="submit"
-                className="learner-btn-yellow"
-                disabled={!allAnswered || submitAction.busy}
-              >
-                <IconMessageChatbot data-icon="inline-start" aria-hidden="true" />
-                <span>
-                  {submitAction.busy
-                    ? 'Đang chấm bài…'
-                    : `Nộp bài Đọc (lượt ${attempts.length + 1}/3 · ${answeredCount}/${prompt.questions.length} câu)`}
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <div className="flex flex-wrap items-center gap-2">
+              {canSubmitAttempt ? (
+                <Button
+                  type="submit"
+                  variant="ghost"
+                  className="learner-btn-yellow rounded-full border border-[color:var(--learner-highlight)] bg-[color:var(--learner-highlight)] font-bold text-[color:var(--learner-highlight-foreground)] hover:bg-[color:var(--learner-highlight)]/90 hover:text-[color:var(--learner-highlight-foreground)]"
+                  disabled={!allAnswered || submitAction.busy}
+                >
+                  <IconMessageChatbot data-icon="inline-start" aria-hidden="true" />
+                  <span>
+                    {submitAction.busy
+                      ? 'Đang chấm bài…'
+                      : `Nộp bài Đọc (lượt ${attempts.length + 1}/3 · ${answeredCount}/${prompt.questions.length} câu)`}
+                  </span>
+                </Button>
+              ) : (
+                <span className="muted text-xs">
+                  {session.status === 'completed'
+                    ? 'Phiên luyện Đọc đã hoàn thành.'
+                    : 'Bạn đã dùng hết 3 lượt làm bài trong phiên này.'}
                 </span>
-              </Button>
-            ) : (
-              <span className="muted">
-                {session.status === 'completed'
-                  ? 'Phiên luyện Đọc đã hoàn thành.'
-                  : 'Bạn đã dùng hết 3 lượt làm bài trong phiên này.'}
-              </span>
-            )}
+              )}
 
-            {canComplete && (
-              <Button
-                type="button"
-                variant="outline"
-                disabled={completeAction.busy}
-                onClick={handleComplete}
-              >
-                <IconCheck data-icon="inline-start" aria-hidden="true" />
-                <span>{completeAction.busy ? 'Đang hoàn tất…' : 'Hoàn thành & xem đáp án'}</span>
-              </Button>
+              {canComplete && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="rounded-full"
+                  disabled={completeAction.busy}
+                  onClick={handleComplete}
+                >
+                  <IconCheck data-icon="inline-start" aria-hidden="true" />
+                  <span>{completeAction.busy ? 'Đang hoàn tất…' : 'Hoàn thành & xem đáp án'}</span>
+                </Button>
+              )}
+            </div>
+
+            {viewedFeedback && (
+              <span className="fleet-teal-pill tabular-nums">
+                Đúng {viewedFeedback.correct_count}/{viewedFeedback.total_questions} câu
+              </span>
             )}
           </div>
         </form>

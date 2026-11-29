@@ -11,6 +11,7 @@ import {
 } from '@tabler/icons-react';
 import { request, useLoad } from '@/api';
 import type { Enrollment, Output, Plan } from '@/api';
+import { skillNames } from '@/assessment-data';
 import type { StageReport } from '@/stage-data';
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
@@ -186,14 +187,17 @@ export function LearnerDefaultCoachPanel() {
           </TabsList>
         </div>
 
-        <TabsContent value="chat" className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto">
-          <p className="text-xs leading-relaxed text-muted-foreground">
+        <TabsContent
+          value="chat"
+          className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pt-0.5"
+        >
+          <p className="shrink-0 text-xs leading-relaxed text-muted-foreground">
             {activeRec
               ? activeRec.rationale
               : 'Hỏi Gia sư AI về bài tập, lộ trình mục tiêu hoặc mở nhanh phiên luyện nói 1-1.'}
           </p>
 
-          <div className="flex flex-col gap-2 rounded-2xl border border-border bg-[color:var(--learner-surface-card)] p-3">
+          <div className="flex shrink-0 flex-col gap-2 rounded-2xl border border-border bg-[color:var(--learner-surface-card)] p-3">
             <div className="flex items-center justify-between gap-2">
               <strong className="text-xs font-semibold text-foreground">Tiến độ mục tiêu</strong>
               <span className="text-[11px] font-medium text-muted-foreground tabular-nums">
@@ -263,12 +267,14 @@ export function LearnerDefaultCoachPanel() {
             )}
           </div>
 
-          <div className="flex flex-col gap-2 rounded-2xl border border-border bg-[color:var(--learner-surface-card)] p-3">
+          <div className="flex shrink-0 flex-col gap-2 rounded-2xl border border-border bg-[color:var(--learner-surface-card)] p-3">
             <div className="flex items-center justify-between gap-2">
               <strong className="text-xs font-semibold text-foreground">
                 {activeRec ? activeRec.topic_title : 'Ưu tiên tự luyện hôm nay'}
               </strong>
-              <Badge variant="info">{activeRec ? activeRec.skill : 'FSRS-6'}</Badge>
+              <Badge variant="info">
+                {activeRec ? (skillNames[activeRec.skill] ?? activeRec.skill) : 'FSRS-6'}
+              </Badge>
             </div>
             <p className="text-xs leading-relaxed text-muted-foreground">
               {recs && typeof recs.daily_used === 'number' && typeof recs.daily_limit === 'number'
@@ -276,7 +282,12 @@ export function LearnerDefaultCoachPanel() {
                 : 'Chọn trực tiếp một kỹ năng bên dưới để bắt đầu phiên luyện.'}
             </p>
             <div className="flex flex-wrap gap-2 pt-0.5">
-              <Button size="sm" className="rounded-full" asChild>
+              <Button
+                variant="outline"
+                size="sm"
+                className="rounded-full bg-[color:var(--secondary)]"
+                asChild
+              >
                 <Link to={applyHref}>{activeRec ? 'Áp dụng' : 'Mở Tự luyện AI'}</Link>
               </Button>
               {recList.length > 1 ? (
@@ -297,7 +308,7 @@ export function LearnerDefaultCoachPanel() {
             </div>
           </div>
 
-          <div className="flex flex-col gap-1 border-t border-border pt-2">
+          <div className="flex shrink-0 flex-col gap-1 border-t border-border pt-2">
             {(
               [
                 ['Hôm nay nên luyện kỹ năng nào trước?', practiceHref],
@@ -317,39 +328,86 @@ export function LearnerDefaultCoachPanel() {
           </div>
         </TabsContent>
 
-        <TabsContent value="feed" className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto">
+        <TabsContent
+          value="feed"
+          className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto pt-0.5"
+        >
           {recList.length > 0 ? (
-            recList.slice(0, 5).map((item, idx) => (
-              <div
-                key={item.topic_title + idx}
-                className="flex flex-col gap-2 rounded-2xl border border-border bg-[color:var(--learner-surface-card)] p-3"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <strong className="text-xs font-semibold text-foreground">
-                    {item.topic_title}
-                  </strong>
-                  <Badge variant="outline">{item.skill}</Badge>
+            recList.slice(0, 5).map((item, idx) => {
+              const skLabel = skillNames[item.skill] ?? item.skill;
+              return (
+                <div
+                  key={item.topic_title + idx}
+                  className="flex shrink-0 flex-col gap-2 rounded-2xl border border-border bg-[color:var(--learner-surface-card)] p-3"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <strong className="text-xs font-semibold text-foreground">
+                      {item.topic_title}
+                    </strong>
+                    <Badge variant="outline">{skLabel}</Badge>
+                  </div>
+                  <p className="line-clamp-2 text-xs text-muted-foreground">{item.rationale}</p>
+                  <div>
+                    <Button variant="outline" size="sm" className="rounded-full" asChild>
+                      <Link
+                        to={
+                          practiceHref +
+                          (practiceHref.includes('?') ? '&' : '?') +
+                          'ky-nang=' +
+                          encodeURIComponent(item.skill)
+                        }
+                      >
+                        Mở {skLabel}
+                      </Link>
+                    </Button>
+                  </div>
                 </div>
-                <p className="line-clamp-2 text-xs text-muted-foreground">{item.rationale}</p>
-                <div>
-                  <Button variant="outline" size="sm" className="rounded-full" asChild>
-                    <Link
-                      to={
-                        practiceHref +
-                        (practiceHref.includes('?') ? '&' : '?') +
-                        'ky-nang=' +
-                        encodeURIComponent(item.skill)
-                      }
-                    >
-                      Luyện ngay
-                    </Link>
-                  </Button>
-                </div>
-              </div>
-            ))
+              );
+            })
           ) : (
-            <div className="rounded-2xl border border-border bg-[color:var(--learner-surface-card)] p-3 text-xs text-muted-foreground">
+            <div className="shrink-0 rounded-2xl border border-border bg-[color:var(--learner-surface-card)] p-3 text-xs text-muted-foreground">
               Chưa có gợi ý mới; mở Tự luyện AI để tạo bài luyện theo kỹ năng.
+            </div>
+          )}
+
+          {dueReviewCount > 0 && (
+            <div className="flex shrink-0 flex-col gap-2 rounded-2xl border border-border bg-[color:var(--learner-surface-card)] p-3">
+              <div className="flex items-start justify-between gap-2">
+                <strong className="text-xs font-semibold text-foreground">
+                  {dueReviewCount} thẻ từ vựng FSRS đến hạn
+                </strong>
+                <Badge variant="info">FSRS-6</Badge>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Ôn lại thẻ ghi nhớ ngắt quãng ngay hôm nay để giữ nhịp ghi nhớ.
+              </p>
+              <div>
+                <Button variant="outline" size="sm" className="rounded-full" asChild>
+                  <Link
+                    to={
+                      practiceHref + (practiceHref.includes('?') ? '&' : '?') + 'muc=so-tu&on-the=1'
+                    }
+                  >
+                    Mở Sổ từ
+                  </Link>
+                </Button>
+              </div>
+            </div>
+          )}
+
+          {planTotal > 0 && (
+            <div className="flex shrink-0 flex-col gap-2 rounded-2xl border border-border bg-[color:var(--learner-surface-card)] p-3">
+              <div className="flex items-start justify-between gap-2">
+                <strong className="text-xs font-semibold text-foreground">
+                  Tiến độ năng lực {completedStages}/{planTotal} mục tiêu
+                </strong>
+                <Badge variant="outline">{currentRatio}%</Badge>
+              </div>
+              <div>
+                <Button variant="outline" size="sm" className="rounded-full" asChild>
+                  <Link to={'/student/lo-trinh' + suffix}>Xem lộ trình</Link>
+                </Button>
+              </div>
             </div>
           )}
         </TabsContent>

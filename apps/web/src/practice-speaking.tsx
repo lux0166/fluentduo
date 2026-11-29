@@ -93,6 +93,55 @@ function formatSeconds(sec: number): string {
   return `${m}:${s < 10 ? '0' : ''}${s}`;
 }
 
+function renderHighlightedTranscript(text: string, errors: SpeakingFeedback['errors']) {
+  if (!text) return null;
+  const needles = errors
+    .filter((err) => Boolean(err.quote))
+    .map((err) => ({ quote: err.quote, correction: err.correction }));
+  if (needles.length === 0) return <span>{text}</span>;
+
+  const segments: Array<{ kind: 'text' | 'err'; text: string; correction?: string }> = [];
+  let cursor = 0;
+  while (cursor < text.length) {
+    let bestIdx = -1;
+    let bestItem: { quote: string; correction: string } | undefined;
+    for (const item of needles) {
+      const idx = text.indexOf(item.quote, cursor);
+      if (idx !== -1 && (bestIdx === -1 || idx < bestIdx)) {
+        bestIdx = idx;
+        bestItem = item;
+      }
+    }
+    if (bestIdx === -1 || !bestItem) {
+      segments.push({ kind: 'text', text: text.slice(cursor) });
+      break;
+    }
+    if (bestIdx > cursor) {
+      segments.push({ kind: 'text', text: text.slice(cursor, bestIdx) });
+    }
+    segments.push({
+      kind: 'err',
+      text: bestItem.quote,
+      correction: bestItem.correction,
+    });
+    cursor = bestIdx + bestItem.quote.length;
+  }
+
+  return (
+    <>
+      {segments.map((seg, idx) =>
+        seg.kind === 'err' ? (
+          <span key={idx} className="learner-err-span" title={`Gợi ý sửa: ${seg.correction ?? ''}`}>
+            {seg.text}
+          </span>
+        ) : (
+          <span key={idx}>{seg.text}</span>
+        ),
+      )}
+    </>
+  );
+}
+
 const OMITTED_CRITERION_LABELS: Record<string, string> = {
   pronunciation: 'Phát âm (Pronunciation)',
   pronunciation_intelligibility: 'Phát âm & Độ rõ tiếng',
@@ -751,27 +800,33 @@ export function PracticeSpeakingWorkspace({
 
       <div className="learner-fleet-canvas-grid">
         <div className="learner-canvas-span-5">
-          <section className="practice-audio-card" aria-label="Đồng hồ bấm giờ và thu âm luyện nói">
-            <div className="practice-workspace-header">
+          <section className="fleet-canvas-card" aria-label="Đồng hồ bấm giờ và thu âm luyện nói">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="practice-badge-row">
                 <IconClock size={18} aria-hidden="true" />
-                <strong>
-                  Thời gian chuẩn bị: {prompt.prep_seconds}s · Thời gian nói:{' '}
-                  {prompt.speaking_seconds}s
-                </strong>
+                <strong className="text-sm font-semibold text-foreground">Buồng thu bài nói</strong>
               </div>
-              {timerMode !== 'idle' && (
-                <span className="pill pending" data-testid="speaking-countdown-pill">
-                  {timerMode === 'prep' ? 'Đang chuẩn bị: ' : 'Đang tính giờ nói: '}
-                  {formatSeconds(remainingSeconds)}
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-semibold text-status-warning-fg tabular-nums">
+                  {timerMode !== 'idle'
+                    ? formatSeconds(remainingSeconds)
+                    : formatSeconds(prompt.speaking_seconds)}{' '}
+                  / {formatSeconds(prompt.speaking_seconds)}
                 </span>
-              )}
+                {timerMode !== 'idle' && (
+                  <span className="pill pending" data-testid="speaking-countdown-pill">
+                    {timerMode === 'prep' ? 'Đang chuẩn bị: ' : 'Đang tính giờ nói: '}
+                    {formatSeconds(remainingSeconds)}
+                  </span>
+                )}
+              </div>
             </div>
 
-            <div
-              className="flex h-10 items-center gap-1 rounded-xl border border-border bg-[color:var(--learner-panel-bg)] px-2.5 py-1.5"
-              aria-hidden="true"
-            >
+            <span className="text-xs text-muted-foreground tabular-nums">
+              Thời gian chuẩn bị: {prompt.prep_seconds}s · Thời gian nói: {prompt.speaking_seconds}s
+            </span>
+
+            <div className="fleet-wave-shell h-12" aria-hidden="true">
               {SPEAKING_VOICE_BARS.map((height, idx) => (
                 <span
                   key={idx}
@@ -786,14 +841,15 @@ export function PracticeSpeakingWorkspace({
               ))}
             </div>
 
-            <div className="practice-audio-controls">
+            <div className="flex flex-wrap items-center gap-2">
               {!isCapturing ? (
                 <Button
                   type="button"
+                  variant="ghost"
                   disabled={!canSubmitAttempt || isFinalizing || isEncodingAudio}
                   onClick={startSpeechCapture}
                   data-testid="speaking-start-rec-btn"
-                  className="learner-btn-yellow"
+                  className="learner-btn-yellow rounded-full border border-[color:var(--learner-highlight)] bg-[color:var(--learner-highlight)] font-bold text-[color:var(--learner-highlight-foreground)] hover:bg-[color:var(--learner-highlight)]/90 hover:text-[color:var(--learner-highlight-foreground)]"
                 >
                   <IconMicrophone data-icon="inline-start" aria-hidden="true" />
                   <span>
@@ -806,6 +862,7 @@ export function PracticeSpeakingWorkspace({
                 <Button
                   type="button"
                   variant="destructive"
+                  className="rounded-full"
                   onClick={() => stopSpeechCapture()}
                   data-testid="speaking-stop-rec-btn"
                 >
@@ -816,6 +873,7 @@ export function PracticeSpeakingWorkspace({
               <Button
                 type="button"
                 variant="outline"
+                className="rounded-full"
                 onClick={() => {
                   setTimerMode('prep');
                   setRemainingSeconds(prompt.prep_seconds);
@@ -826,6 +884,7 @@ export function PracticeSpeakingWorkspace({
               <Button
                 type="button"
                 variant="outline"
+                className="rounded-full"
                 onClick={() => {
                   speakingTimerElapsedRef.current = 0;
                   setTimerMode('speaking');
@@ -840,7 +899,7 @@ export function PracticeSpeakingWorkspace({
               <div className="practice-audio-controls">
                 <label
                   htmlFor={`speaking-audio-file-${session.id}`}
-                  className="inline-flex min-h-11 items-center rounded-lg border border-border bg-card px-4 py-2 text-sm font-medium text-foreground shadow-2xs transition-colors hover:bg-accent"
+                  className="fleet-pill-btn"
                   style={{ cursor: canSubmitAttempt ? 'pointer' : 'not-allowed' }}
                 >
                   <span>Chọn tệp thu âm ({supportedFormatsLabel})</span>
@@ -868,6 +927,7 @@ export function PracticeSpeakingWorkspace({
                   <Button
                     type="button"
                     variant="outline"
+                    className="rounded-full"
                     disabled={submitAction.busy}
                     onClick={() => {
                       replaceAttachedAudio(null);
@@ -886,85 +946,138 @@ export function PracticeSpeakingWorkspace({
               </div>
             )}
 
-            {viewedFeedback && viewedFeedback.criterion_scores.length > 0 && (
-              <div className="flex flex-col gap-2 border-t border-border pt-3">
-                <span className="text-xs font-semibold text-foreground">
-                  Tổng quan tiêu chí ({viewedFeedback.overall_score} {viewedFeedback.unit_label})
-                </span>
-                {viewedFeedback.criterion_scores.map((criterion) => {
-                  const span = Math.max(1, viewedFeedback.scale_max - viewedFeedback.scale_min);
-                  const pct = Math.max(
-                    6,
-                    Math.min(
-                      100,
-                      Math.round(((criterion.score - viewedFeedback.scale_min) / span) * 100),
-                    ),
-                  );
-                  return (
-                    <div key={criterion.criterion_code} className="flex flex-col gap-1">
+            <div className="flex flex-col gap-2.5 border-t border-border pt-3">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="font-semibold text-foreground">Tiêu chí chấm điểm</span>
+                {viewedFeedback && (
+                  <strong className="font-semibold text-foreground tabular-nums">
+                    {viewedFeedback.overall_score} {viewedFeedback.unit_label}
+                  </strong>
+                )}
+              </div>
+              {viewedFeedback && viewedFeedback.criterion_scores.length > 0 ? (
+                <>
+                  {viewedFeedback.criterion_scores.map((criterion) => {
+                    const span = Math.max(1, viewedFeedback.scale_max - viewedFeedback.scale_min);
+                    const pct = Math.max(
+                      6,
+                      Math.min(
+                        100,
+                        Math.round(((criterion.score - viewedFeedback.scale_min) / span) * 100),
+                      ),
+                    );
+                    return (
+                      <div key={criterion.criterion_code} className="flex flex-col gap-1">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="text-muted-foreground">{criterion.title}</span>
+                          <strong className="font-semibold text-foreground tabular-nums">
+                            {criterion.score}
+                          </strong>
+                        </div>
+                        <div className="learner-bar-track" aria-hidden="true">
+                          <div className="learner-bar-fill-teal" style={{ width: `${pct}%` }} />
+                        </div>
+                      </div>
+                    );
+                  })}
+                  {viewedFeedback.criteria_omitted.map((omittedCode) => (
+                    <div key={omittedCode} className="flex flex-col gap-1">
                       <div className="flex items-center justify-between text-xs">
-                        <span className="text-muted-foreground">{criterion.title}</span>
-                        <strong className="font-semibold text-foreground tabular-nums">
-                          {criterion.score}
-                        </strong>
+                        <span className="text-muted-foreground">
+                          {omittedCriterionLabel(omittedCode)}
+                        </span>
+                        <span className="text-muted-foreground">Chưa chấm</span>
                       </div>
                       <div className="learner-bar-track" aria-hidden="true">
-                        <div className="learner-bar-fill-teal" style={{ width: `${pct}%` }} />
+                        <div className="learner-bar-fill-amber" style={{ width: '0%' }} />
                       </div>
                     </div>
-                  );
-                })}
-              </div>
-            )}
+                  ))}
+                </>
+              ) : (
+                ['Trôi chảy & mạch lạc', 'Từ vựng', 'Ngữ pháp', 'Phát âm'].map((label) => (
+                  <div key={label} className="flex flex-col gap-1">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="text-muted-foreground">{label}</span>
+                      <span className="text-muted-foreground tabular-nums">—</span>
+                    </div>
+                    <div className="learner-bar-track" aria-hidden="true">
+                      <div className="learner-bar-fill-teal" style={{ width: '0%' }} />
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
           </section>
         </div>
 
         <div className="learner-canvas-span-7">
-          <section className="practice-prompt-box" aria-label="Đề bài luyện nói">
+          <section className="fleet-canvas-card" aria-label="Đề bài luyện nói">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <strong className="text-sm font-semibold text-foreground">
+                Đề bài nói · {PART_KIND_LABELS[prompt.part_kind]}
+              </strong>
+              <span className="fleet-amber-pill tabular-nums">
+                {prompt.speaking_seconds}s · {DIFFICULTY_LABELS[prompt.difficulty_band]}
+              </span>
+            </div>
+
             <div className="learner-folio">
-              <p style={{ margin: 0 }}>{prompt.prompt_text}</p>
+              <p className="m-0">{prompt.prompt_text}</p>
             </div>
 
             <div>
-              <strong style={{ display: 'block', marginBottom: 6 }}>
+              <strong className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                 Gợi ý triển khai ý (Cue card)
               </strong>
-              <ul className="practice-checklist">
+              <ol className="practice-checklist list-decimal">
                 {prompt.cue_points.map((pt, idx) => (
                   <li key={idx}>{pt}</li>
                 ))}
-              </ul>
+              </ol>
             </div>
 
-            <div>
-              <strong style={{ display: 'block', marginBottom: 6 }}>
-                Câu hỏi thảo luận mở rộng (Follow-up)
-              </strong>
-              <ul className="practice-checklist">
-                {prompt.follow_up_questions.map((q, idx) => (
-                  <li key={idx}>{q}</li>
-                ))}
-              </ul>
-            </div>
+            <div className="grid grid-cols-1 gap-3 border-t border-border pt-3 sm:grid-cols-2">
+              <div>
+                <strong className="mb-1.5 block text-xs font-semibold text-foreground">
+                  Câu hỏi thảo luận mở rộng (Follow-up)
+                </strong>
+                <ul className="practice-checklist">
+                  {prompt.follow_up_questions.map((q, idx) => (
+                    <li key={idx}>{q}</li>
+                  ))}
+                </ul>
+              </div>
 
-            <div>
-              <strong style={{ display: 'block', marginBottom: 6 }}>Dàn ý mẫu tham khảo</strong>
-              <ul className="practice-checklist">
-                {prompt.model_outline.map((step, idx) => (
-                  <li key={idx}>{step}</li>
-                ))}
-              </ul>
+              <div>
+                <strong className="mb-1.5 block text-xs font-semibold text-foreground">
+                  Dàn ý mẫu tham khảo
+                </strong>
+                <ul className="practice-checklist">
+                  {prompt.model_outline.map((step, idx) => (
+                    <li key={idx}>{step}</li>
+                  ))}
+                </ul>
+              </div>
             </div>
 
             {viewedFeedback && viewedFeedback.errors.length > 0 && (
-              <div className="flex flex-wrap gap-1.5 border-t border-border pt-2">
-                {viewedFeedback.errors.slice(0, 3).map((err, idx) => (
-                  <span key={idx} className="inline-flex flex-wrap items-center gap-1 text-xs">
-                    <span className="learner-err-span">{err.quote}</span>
-                    <span aria-hidden="true">→</span>
-                    <span className="learner-ok-span">{err.correction}</span>
-                  </span>
-                ))}
+              <div className="flex flex-col gap-2 border-t border-border pt-3">
+                <div className="fleet-row-wrap text-sm leading-relaxed text-foreground">
+                  {renderHighlightedTranscript(
+                    viewedFeedback.transcribed_text || transcriptText,
+                    viewedFeedback.errors,
+                  )}
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {viewedFeedback.errors.slice(0, 3).map((err, idx) => (
+                    <span key={idx} className="fleet-err-chip">
+                      <span>{err.quote}</span>
+                      <span aria-hidden="true">→</span>
+                      <span className="font-bold text-learner-teal">{err.correction}</span>
+                    </span>
+                  ))}
+                </div>
               </div>
             )}
           </section>
@@ -1003,7 +1116,7 @@ export function PracticeSpeakingWorkspace({
             </Notice>
           )}
 
-          <form className="practice-writing-layout" onSubmit={handleSubmit}>
+          <form className="fleet-canvas-card" onSubmit={handleSubmit}>
             <Field
               id={`speaking-transcript-${session.id}`}
               label="Nội dung bài nói (nhận diện giọng nói hoặc nhập văn bản)"
@@ -1034,6 +1147,8 @@ export function PracticeSpeakingWorkspace({
               {canSubmitAttempt ? (
                 <Button
                   type="submit"
+                  variant="ghost"
+                  className="learner-btn-yellow rounded-full border border-[color:var(--learner-highlight)] bg-[color:var(--learner-highlight)] font-bold text-[color:var(--learner-highlight-foreground)] hover:bg-[color:var(--learner-highlight)]/90 hover:text-[color:var(--learner-highlight-foreground)]"
                   disabled={
                     waitingForCapture ||
                     (!canSubmitWithAudio && !transcriptText.trim()) ||
@@ -1064,6 +1179,7 @@ export function PracticeSpeakingWorkspace({
                 <Button
                   type="button"
                   variant="outline"
+                  className="rounded-full"
                   disabled={completeAction.busy || waitingForCapture}
                   onClick={handleComplete}
                 >
