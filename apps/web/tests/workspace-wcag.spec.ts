@@ -4880,3 +4880,63 @@ test('AiPracticeWorkspace and 3-mode FSRS Focus Study Player pass interactions, 
     'Quyền đồng thuận AI: Đang bật',
   );
 });
+
+test('Learner Fleet shell shows floating 3-capsule sidebar, official FluentDuo logos, and persists Light/Dark toggle with AA contrast', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await mockApi(page, 'student');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/student');
+  await waitForWorkspaceReady(page, 'student', 'Hôm nay');
+
+  const railLinks = page.locator('.learner-fleet-rail nav.nav-dock a');
+  await expect(railLinks).toHaveCount(6);
+  for (const link of await railLinks.all()) {
+    const box = await link.boundingBox();
+    expect(box && box.width >= 44 && box.height >= 44).toBe(true);
+    expect(await contrastRatio(link)).toBeGreaterThanOrEqual(4.5);
+  }
+
+  const lightLogo = page.locator('header.shell-header .brand-link img');
+  await expect(lightLogo).toHaveAttribute('src', '/brand/fluentduo-logo.svg');
+  await expect(page.locator('[data-workspace-shell="learner"]')).toHaveAttribute(
+    'data-learner-theme',
+    'light',
+  );
+
+  // Switch to Dark Obsidian Mode via 1-click capsule button
+  const themeBtn = page.getByTestId('learner-theme-toggle');
+  await themeBtn.click();
+  await expect(page.locator('[data-workspace-shell="learner"]')).toHaveAttribute(
+    'data-learner-theme',
+    'dark',
+  );
+  await expect(lightLogo).toHaveAttribute('src', '/brand/fluentduo-logo-dark.svg');
+  expect(await contrastRatio(page.getByRole('heading', { level: 1 }))).toBeGreaterThanOrEqual(4.5);
+  for (const link of await railLinks.all()) {
+    expect(await contrastRatio(link)).toBeGreaterThanOrEqual(4.5);
+  }
+
+  // Persists across reload and handles 390px mobile zero-overflow
+  await page.reload();
+  await waitForWorkspaceReady(page, 'student', 'Hôm nay');
+  await expect(page.locator('[data-workspace-shell="learner"]')).toHaveAttribute(
+    'data-learner-theme',
+    'dark',
+  );
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+    ),
+  ).toBe(true);
+
+  // Switch back to Light Mode cleanly
+  await page.getByTestId('learner-theme-toggle').click();
+  await expect(page.locator('[data-workspace-shell="learner"]')).toHaveAttribute(
+    'data-learner-theme',
+    'light',
+  );
+});
