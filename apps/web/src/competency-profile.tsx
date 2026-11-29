@@ -399,7 +399,17 @@ export function CompetencyProfile({ enrollment }: { enrollment: Enrollment }) {
           </Empty>
         </div>
       )}
-      {graphState.result.state === 'ready' &&
+      {graphState.result.state === 'error' ? (
+        <div className="mt-5">
+          <Notice error>
+            Không tải được Bản đồ tri thức. {graphState.result.message}{' '}
+            <Button type="button" variant="outline" size="sm" onClick={graphState.reload}>
+              Thử lại
+            </Button>
+          </Notice>
+        </div>
+      ) : (
+        graphState.result.state === 'ready' &&
         typeof graphState.result.data === 'object' &&
         graphState.result.data !== null &&
         'summary' in graphState.result.data &&
@@ -413,7 +423,8 @@ export function CompetencyProfile({ enrollment }: { enrollment: Enrollment }) {
               />
             </Suspense>
           </div>
-        )}
+        )
+      )}
       {result.state === 'ready' && (
         <div className="mt-5">
           <ReassessmentCheckpoints enrollmentId={enrollment.id} role="student" />

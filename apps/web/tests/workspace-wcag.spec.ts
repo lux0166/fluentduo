@@ -4898,6 +4898,28 @@ test('Learner Fleet shell shows floating 3-capsule sidebar, official FluentDuo l
     expect(await contrastRatio(link)).toBeGreaterThanOrEqual(4.5);
   }
 
+  // Verify slanted folder tabs & detached Gia sư AI column on /student
+  const folderTabs = page.locator('.learner-folder-tabs a.learner-folder-tab');
+  await expect(folderTabs).toHaveCount(4);
+  await expect(page.getByRole('region', { name: 'Tự luyện AI giữa buổi học' })).toBeVisible();
+
+  // Verify quick search popover filters Kanban & Knowledge Graph
+  await page.getByTestId('learner-quick-search').click();
+  await page.getByPlaceholder(/Gõ Kanban/).fill('Kanban');
+  await expect(page.getByRole('link', { name: /Bảng học Kanban/ }).first()).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  // Verify sub-pages show contextual folder tabs & default Gia sư AI right column
+  await folderTabs.getByText('Bảng học', { exact: true }).click();
+  await expect(page).toHaveURL(/\/student\/bang-hoc/);
+  await expect(page.getByRole('region', { name: 'Gia sư AI' })).toBeVisible();
+
+  await railLinks.nth(4).click();
+  await expect(page).toHaveURL(/\/student\/nang-luc/);
+  await expect(page.getByRole('region', { name: 'Gia sư AI' })).toBeVisible();
+  await page.goto('/student');
+  await waitForWorkspaceReady(page, 'student', 'Hôm nay');
+
   const lightLogo = page.locator('header.shell-header .brand-link img');
   await expect(lightLogo).toHaveAttribute('src', '/brand/fluentduo-logo.svg');
   await expect(page.locator('[data-workspace-shell="learner"]')).toHaveAttribute(
