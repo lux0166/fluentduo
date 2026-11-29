@@ -54,12 +54,6 @@ function base64ToBlobUrl(base64: string, mimeType: string): string {
   return URL.createObjectURL(new Blob([bytes], { type: safeMime }));
 }
 
-const DIFFICULTY_LABELS: Record<PracticeSession['difficulty_band'], string> = {
-  foundation: 'Nền tảng',
-  core: 'Trọng tâm',
-  stretch: 'Mở rộng',
-};
-
 const LISTENING_WAVE_BARS = [
   28, 52, 74, 44, 88, 66, 38, 92, 60, 48, 82, 54, 34, 78, 64, 46, 90, 58, 36, 70, 50, 84, 42, 62,
   72, 48, 80, 56,
@@ -595,20 +589,6 @@ export function PracticeListeningWorkspace({
 
   return (
     <div className="practice-writing-layout" data-testid="practice-listening-workspace">
-      <div className="practice-workspace-header">
-        <div>
-          <h3>{prompt.scenario_title}</h3>
-          <p className="muted">
-            Luyện Nghe · {DIFFICULTY_LABELS[prompt.difficulty_band]} · {prompt.instructions}
-          </p>
-        </div>
-        <div className="practice-badge-row">
-          <span className="pill">{session.resolved_rubric.title}</span>
-          <span className="pill">Lượt {attempts.length}/3</span>
-          {session.status === 'completed' && <span className="pill positive">Đã hoàn thành</span>}
-        </div>
-      </div>
-
       {localNotice && <Notice>{localNotice}</Notice>}
       {submitAction.error && <Notice error>{submitAction.error}</Notice>}
       {completeAction.error && <Notice error>{completeAction.error}</Notice>}
@@ -623,9 +603,9 @@ export function PracticeListeningWorkspace({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex min-w-0 items-center gap-2">
                 <IconHeadphones size={18} stroke={1.8} aria-hidden="true" />
-                <strong className="truncate text-sm font-semibold text-foreground">
+                <h3 className="m-0 truncate text-sm font-semibold text-foreground">
                   {prompt.scenario_title}
-                </strong>
+                </h3>
               </div>
               <span className="text-xs font-semibold text-status-warning-fg tabular-nums">
                 {formatClock(displayCurrentSec)} / {formatClock(estimatedDurationSec)}
@@ -776,6 +756,9 @@ export function PracticeListeningWorkspace({
               {serverAudio && (
                 <span className="pill">Thời lượng: {serverAudio.durationSeconds}s</span>
               )}
+              {session.status === 'completed' && (
+                <span className="pill positive">Đã hoàn thành</span>
+              )}
             </div>
 
             {serverAudioError && <Notice error>{serverAudioError}</Notice>}
@@ -863,48 +846,6 @@ export function PracticeListeningWorkspace({
                 </button>
               </div>
             </div>
-
-            {attempts.length > 0 && (
-              <Tabs
-                value={String(viewedAttempt?.attempt_number ?? '')}
-                onValueChange={(value) => setViewedAttemptNum(Number(value))}
-              >
-                <TabsList className="practice-attempt-tabs" aria-label="Các lượt nộp bài Nghe">
-                  {attempts.map((att) => (
-                    <TabsTrigger
-                      key={att.id}
-                      value={String(att.attempt_number)}
-                      className="practice-attempt-tab"
-                    >
-                      Lượt {att.attempt_number}
-                    </TabsTrigger>
-                  ))}
-                </TabsList>
-                {attempts.map((att) => (
-                  <TabsContent key={att.id} value={String(att.attempt_number)}>
-                    {viewedFeedback && (
-                      <section className="ai-score-summary" aria-label="Kết quả lượt làm bài Nghe">
-                        <div className="ai-score-highlight">
-                          <strong>
-                            {viewedFeedback.correct_count}/{viewedFeedback.total_questions} câu đúng
-                          </strong>
-                          <span>
-                            ({viewedFeedback.score_percent}% · {viewedFeedback.rubric_score}{' '}
-                            {viewedFeedback.unit_label})
-                          </span>
-                        </div>
-                        {deltaBadge && (
-                          <span className={`practice-delta-badge ${deltaBadge.tone}`}>
-                            {deltaBadge.text}
-                          </span>
-                        )}
-                        <p style={{ margin: 0, width: '100%' }}>{viewedFeedback.summary}</p>
-                      </section>
-                    )}
-                  </TabsContent>
-                ))}
-              </Tabs>
-            )}
 
             {revealedAudioScript ? (
               <article
@@ -1065,6 +1006,48 @@ export function PracticeListeningWorkspace({
                   )}
                 </div>
               </form>
+            )}
+
+            {attempts.length > 0 && (
+              <Tabs
+                value={String(viewedAttempt?.attempt_number ?? '')}
+                onValueChange={(value) => setViewedAttemptNum(Number(value))}
+              >
+                <TabsList className="practice-attempt-tabs" aria-label="Các lượt nộp bài Nghe">
+                  {attempts.map((att) => (
+                    <TabsTrigger
+                      key={att.id}
+                      value={String(att.attempt_number)}
+                      className="practice-attempt-tab"
+                    >
+                      Lượt {att.attempt_number}
+                    </TabsTrigger>
+                  ))}
+                </TabsList>
+                {attempts.map((att) => (
+                  <TabsContent key={att.id} value={String(att.attempt_number)}>
+                    {viewedFeedback && (
+                      <section className="ai-score-summary" aria-label="Kết quả lượt làm bài Nghe">
+                        <div className="ai-score-highlight">
+                          <strong>
+                            {viewedFeedback.correct_count}/{viewedFeedback.total_questions} câu đúng
+                          </strong>
+                          <span>
+                            ({viewedFeedback.score_percent}% · {viewedFeedback.rubric_score}{' '}
+                            {viewedFeedback.unit_label})
+                          </span>
+                        </div>
+                        {deltaBadge && (
+                          <span className={`practice-delta-badge ${deltaBadge.tone}`}>
+                            {deltaBadge.text}
+                          </span>
+                        )}
+                        <p style={{ margin: 0, width: '100%' }}>{viewedFeedback.summary}</p>
+                      </section>
+                    )}
+                  </TabsContent>
+                ))}
+              </Tabs>
             )}
           </div>
         </div>

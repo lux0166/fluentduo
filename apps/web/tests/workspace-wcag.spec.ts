@@ -5537,6 +5537,7 @@ test('Learner Fleet 4-skill Learning Canvases (Nghe, Noi, Doc, Viet) render 2-co
   await expect(listeningWs.getByRole('button', { name: 'Transcript', exact: true })).toBeVisible();
   await expect(listeningWs).toContainText('Đúng 2/2 câu');
   await assertCanvasLayoutAndTouchTargets('listening-1440');
+  await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({ path: resolve(folder, 'student-practice-listening-1440.png') });
 
   // 2. Speaking Canvas (Noi)
@@ -5546,6 +5547,7 @@ test('Learner Fleet 4-skill Learning Canvases (Nghe, Noi, Doc, Viet) render 2-co
   await expect(speakingWs).toContainText('Buồng thu bài nói');
   await expect(speakingWs).toContainText('I am agree');
   await assertCanvasLayoutAndTouchTargets('speaking-1440');
+  await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({ path: resolve(folder, 'student-practice-speaking-1440.png') });
 
   // 3. Reading Canvas (Doc)
@@ -5555,6 +5557,7 @@ test('Learner Fleet 4-skill Learning Canvases (Nghe, Noi, Doc, Viet) render 2-co
   await readingWs.getByRole('button', { name: 'Soi dẫn chứng', exact: true }).first().click();
   await expect(readingWs.locator('mark.learner-evidence-span')).toBeVisible();
   await assertCanvasLayoutAndTouchTargets('reading-1440');
+  await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({ path: resolve(folder, 'student-practice-reading-1440.png') });
 
   // 4. Writing Canvas (Viet): test Sua ngay -> mint toast + Soi loi green fix
@@ -5570,5 +5573,6 @@ test('Learner Fleet 4-skill Learning Canvases (Nghe, Noi, Doc, Viet) render 2-co
     'interested in IT architecture',
   );
   await assertCanvasLayoutAndTouchTargets('writing-1440');
+  await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({ path: resolve(folder, 'student-practice-writing-1440.png') });
 });

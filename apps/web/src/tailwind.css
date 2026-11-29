@@ -721,6 +721,7 @@ html[data-learner-theme='dark'] [data-workspace-shell='learner'] .learner-aurora
   }
 
   .fleet-pill-btn {
+    min-width: 44px;
     min-height: 44px;
     padding: 8px 16px;
     border-radius: 9999px;
@@ -766,6 +767,7 @@ html[data-learner-theme='dark'] [data-workspace-shell='learner'] .learner-aurora
   }
 
   .fleet-segmented-btn {
+    min-width: 44px;
     min-height: 44px;
     padding: 6px 14px;
     border-radius: 9999px;

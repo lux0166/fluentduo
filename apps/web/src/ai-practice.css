@@ -113,15 +113,17 @@
   }
 
   .practice-option-label {
+    position: relative;
     display: flex;
-    align-items: flex-start;
+    align-items: center;
     gap: var(--fd-space-2);
     min-height: var(--fd-target-min);
-    padding: var(--fd-space-2) var(--fd-space-3);
+    padding: 10px 14px;
     border-radius: 0.75rem;
     border: 1px solid var(--border);
     background: var(--learner-panel-bg, var(--card));
     color: var(--foreground);
+    font-size: 0.875rem;
     cursor: pointer;
     overflow-wrap: anywhere;
     transition:
@@ -133,12 +135,21 @@
     background: var(--muted);
   }
 
+  .practice-option-label:has(input[type='radio']:focus-visible) {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+
   .practice-option-label input[type='radio'] {
-    width: 20px;
-    min-height: 20px;
-    flex: 0 0 20px;
-    margin-top: 2px;
-    accent-color: var(--learner-teal, var(--primary));
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
   }
 
   .practice-option-label.selected {
