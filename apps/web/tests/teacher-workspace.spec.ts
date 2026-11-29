@@ -978,8 +978,10 @@ test('phase 1 & phase 2 teacher workspace screens, filters, popover actions, and
   const aiJobId = '00000000-0000-4000-8000-000000000271';
 
   const today = dateKey();
-  const pastStart = new Date(Date.now() - 3 * 3_600_000).toISOString();
-  const pastEnd = new Date(Date.now() - 2 * 3_600_000).toISOString();
+  const fixedNowMs = Date.parse(midnight(today)) + 14 * 3_600_000;
+  await page.clock.setFixedTime(new Date(fixedNowMs));
+  const pastStart = new Date(fixedNowMs - 3 * 3_600_000).toISOString();
+  const pastEnd = new Date(fixedNowMs - 2 * 3_600_000).toISOString();
 
   const teacher: User = {
     id: teacherId,
@@ -1153,7 +1155,7 @@ test('phase 1 & phase 2 teacher workspace screens, filters, popover actions, and
       return route.fulfill({
         json: {
           today,
-          as_of: new Date().toISOString(),
+          as_of: new Date(fixedNowMs).toISOString(),
           counts: {
             active_students: 1,
             active_enrollments: 1,

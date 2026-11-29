@@ -208,6 +208,10 @@ test('Tier 2 Server Audio UI wiring (provider_audio upload & Listening WAV playe
         speakingWs.getByRole('region', { name: 'Nhận xét bài nói theo rubric', exact: true }),
       ).toContainText('đã chấm 3/4 tiêu chí');
 
+      await student
+        .locator('nav.nav-dock')
+        .getByRole('link', { name: 'Ôn tập', exact: true })
+        .click();
       const reviewDeck = student.getByTestId('practice-review-deck');
       await reviewDeck.getByRole('button', { name: 'Đồng bộ thẻ', exact: true }).click();
       const firstCard = reviewDeck.getByTestId('fsrs-focus-card').first();

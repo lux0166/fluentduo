@@ -156,7 +156,11 @@ test('student completes Listening session (transcript unlocked post-submit), Spe
       'pronunciation_intelligibility',
     );
 
-    // 4. Student interacts with the FSRS Spaced-Repetition Deck synced from the speaking attempt error
+    // 4. Student switches to dedicated Ôn tập dock and interacts with the FSRS Spaced-Repetition Deck synced from the speaking attempt error
+    await student
+      .locator('nav.nav-dock')
+      .getByRole('link', { name: 'Ôn tập', exact: true })
+      .click();
     const reviewDeck = student.getByTestId('practice-review-deck');
     await expect(reviewDeck).toBeVisible();
     await reviewDeck.getByRole('button', { name: 'Đồng bộ thẻ', exact: true }).click();

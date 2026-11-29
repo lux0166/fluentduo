@@ -122,7 +122,7 @@ function isSessionPending(session: PracticeSession | undefined): boolean {
   return session.attempts.some((att) => att.status === 'queued' || att.status === 'running');
 }
 
-export const aiPracticeDescription = 'Ôn tập FSRS và luyện 4 kỹ năng.';
+export const aiPracticeDescription = 'Tự luyện Nghe, Nói, Đọc, Viết cùng AI.';
 
 export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -137,9 +137,12 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
     deepLinks.activeTab,
   );
   const focusTabParam = searchParams.get('muc');
+  const effectiveFocusParam = focusTabParam ?? (deepLinks.focusReviewDeck ? 'so-tu' : null);
   const dueOnlyParam = searchParams.get('den-han') === '1';
 
-  const [focusTab, setFocusTab] = useState<PracticeFocusTab>(() => parseFocusTab(focusTabParam));
+  const [focusTab, setFocusTab] = useState<PracticeFocusTab>(() =>
+    parseFocusTab(effectiveFocusParam),
+  );
 
   const [selectedSessionId, setSelectedSessionId] = useState<string | undefined>(initialSessionId);
   const [sessionSnapshot, setSessionSnapshot] = useState<PracticeSession | undefined>();
@@ -247,8 +250,8 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
   }, [deepLinks.activeTab, deepLinks.topicHint, deepLinks.focusReviewDeck]);
 
   useEffect(() => {
-    setFocusTab(parseFocusTab(focusTabParam));
-  }, [focusTabParam]);
+    setFocusTab(parseFocusTab(effectiveFocusParam));
+  }, [effectiveFocusParam]);
 
   function selectFocusTab(nextTab: PracticeFocusTab) {
     setFocusTab(nextTab);
@@ -586,7 +589,7 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
     (result.state === 'ready' && result.data.recs.practice_access === 'diagnostic_warmup');
 
   const showPracticeSection = focusTab === 'all' || focusTab === 'luyen-bai';
-  const showDeckSection = focusTab === 'all' || focusTab === 'so-tu';
+  const showDeckSection = focusTab === 'so-tu';
   const showProgressSection = focusTab === 'all' || focusTab === 'tien-bo';
   const summaryData = summaryLoad.result.state === 'ready' ? summaryLoad.result.data : null;
 
@@ -634,9 +637,9 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
           {showReviewLinks && (
             <nav className="flex flex-wrap gap-2" aria-label="Xem lại bài tự luyện">
               <Button asChild>
-                <a href="#practice-review-deck" onClick={() => selectFocusTab('all')}>
+                <Link to={'/student/on-tap?ho-so=' + encodeURIComponent(enrollment.id)}>
                   Ôn thẻ
-                </a>
+                </Link>
               </Button>
               <Button asChild variant="outline">
                 <a href="#practice-history" onClick={() => selectFocusTab('all')}>

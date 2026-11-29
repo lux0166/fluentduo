@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
   IconCalendar,
+  IconCards,
   IconChartBar,
   IconClipboardText,
   IconHome,
@@ -28,12 +29,22 @@ import { NotificationBellLink } from './notification-bell-link';
 
 const LEARNER_AURORA_STOPS = ['#e0f5f2', '#f2f4f0', '#fef3c7'] as const;
 
-const learnerNavigation = [
+const learnerDesktopNavigation = [
   ['/student', 'Hôm nay', IconHome],
   ['/student/lich-hoc', 'Lịch học', IconCalendar],
   ['/student/lo-trinh', 'Lộ trình', IconMap2],
   ['/student/bai-tap', 'Bài tập', IconClipboardText],
   ['/student/nang-luc', 'Năng lực', IconChartBar],
+  ['/student/on-tap', 'Ôn tập', IconCards],
+  ['/student/tu-luyen', 'Tự luyện AI', IconMessageChatbot],
+] as const;
+
+const learnerMobileNavigation = [
+  ['/student', 'Hôm nay', IconHome],
+  ['/student/lich-hoc', 'Lịch học', IconCalendar],
+  ['/student/lo-trinh', 'Lộ trình', IconMap2],
+  ['/student/nang-luc', 'Năng lực', IconChartBar],
+  ['/student/on-tap', 'Ôn tập', IconCards],
   ['/student/tu-luyen', 'Tự luyện AI', IconMessageChatbot],
 ] as const;
 
@@ -44,6 +55,7 @@ const QUICK_DESTINATIONS = [
   { label: 'Bài tập 4 kỹ năng', tag: 'Bài tập', to: '/student/bai-tap' },
   { label: 'Năng lực & Bản đồ tri thức', tag: 'Knowledge Graph', to: '/student/nang-luc' },
   { label: 'Lịch học 1-1', tag: 'Lịch học', to: '/student/lich-hoc' },
+  { label: 'Ôn tập thẻ FSRS', tag: 'Ôn tập', to: '/student/on-tap' },
   { label: 'Tiến bộ học tập', tag: 'Tiến bộ', to: '/student/tien-bo' },
   { label: 'Lịch sử buổi học', tag: 'Nhật ký', to: '/student/lich-su-hoc' },
   { label: 'Tự luyện Nghe (Listening)', tag: 'Nghe', to: '/student/tu-luyen?ky-nang=listening' },
@@ -98,6 +110,23 @@ function buildFolderTabs(pathname: string, searchParams: URLSearchParams): Folde
       { label: 'Nói', to: link(`${base}?ky-nang=speaking`), active: skill === 'speaking' },
       { label: 'Đọc', to: link(`${base}?ky-nang=reading`), active: skill === 'reading' },
       { label: 'Viết', to: link(`${base}?ky-nang=writing`), active: skill === 'writing' },
+    ];
+  }
+
+  if (pathname.startsWith('/student/on-tap')) {
+    return [
+      { label: 'Ôn tập FSRS', to: link('/student/on-tap'), active: pathname === '/student/on-tap' },
+      {
+        label: 'Bảng học',
+        to: link('/student/bang-hoc'),
+        active: pathname === '/student/bang-hoc',
+      },
+      { label: 'Tiến bộ', to: link('/student/tien-bo'), active: pathname === '/student/tien-bo' },
+      {
+        label: 'Lịch sử',
+        to: link('/student/lich-su-hoc'),
+        active: pathname === '/student/lich-su-hoc',
+      },
     ];
   }
 
@@ -337,7 +366,7 @@ function LearnerShellInner({
               data-role="student"
               aria-label="Điều hướng chính"
             >
-              {learnerNavigation.map(([to, title, Icon]) => {
+              {learnerDesktopNavigation.map(([to, title, Icon]) => {
                 const grouped =
                   to === '/student/lo-trinh' &&
                   ['/student/bang-hoc', '/student/tien-bo', '/student/lich-su-hoc'].includes(
@@ -359,6 +388,7 @@ function LearnerShellInner({
                     key={to}
                     to={appendEnrollmentQuery(to, enrollmentId)}
                     data-tip={title}
+                    aria-label={title}
                     aria-current="page"
                     className={cn(baseClass, activeClass)}
                   >
@@ -370,6 +400,7 @@ function LearnerShellInner({
                     to={appendEnrollmentQuery(to, enrollmentId)}
                     end={to === '/student'}
                     data-tip={title}
+                    aria-label={title}
                     className={({ isActive }) => cn(baseClass, isActive ? activeClass : idleClass)}
                   >
                     {content}
@@ -518,10 +549,13 @@ function LearnerShellInner({
           data-role="student"
           aria-label="Điều hướng chính"
         >
-          {learnerNavigation.map(([to, title, Icon]) => {
+          {learnerMobileNavigation.map(([to, title, Icon]) => {
             const grouped =
               to === '/student/lo-trinh' &&
-              ['/student/bang-hoc', '/student/tien-bo', '/student/lich-su-hoc'].includes(pathname);
+              (pathname.startsWith('/student/bai-tap') ||
+                ['/student/bang-hoc', '/student/tien-bo', '/student/lich-su-hoc'].includes(
+                  pathname,
+                ));
             const shortTitle = title === 'Tự luyện AI' ? 'AI' : title;
             const baseClass =
               'flex min-h-12 min-w-[44px] flex-1 flex-col items-center justify-center gap-0.5 rounded-full px-0.5 py-1 text-[0.6875rem] font-semibold leading-tight text-center transition-colors focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring';

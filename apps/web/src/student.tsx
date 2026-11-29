@@ -54,7 +54,10 @@ import {
   TextLink,
 } from './ui';
 
-const aiPracticeDescription = 'Ôn tập FSRS và luyện 4 kỹ năng.';
+const aiPracticeDescription = 'Tự luyện Nghe, Nói, Đọc, Viết cùng AI.';
+const LearnerReviewWorkspace = lazy(() =>
+  import('./learner-review').then((m) => ({ default: m.LearnerReviewWorkspace })),
+);
 
 const AssignmentDetail = lazy(() =>
   import('./learning').then((m) => ({ default: m.AssignmentDetail })),
@@ -1035,6 +1038,23 @@ export function StudentArea({ user }: { user: User }) {
           path="bai-tap/:id"
           element={
             <AssignmentDetail role="student" back={'/student/bai-tap?' + params.toString()} />
+          }
+        />
+        <Route
+          path="on-tap"
+          element={
+            <EnrollmentArea
+              scope="student:review"
+              heading={{
+                title: 'Ôn tập FSRS',
+                description: 'Ôn tập từ vựng và sửa lỗi lặp lại theo lịch FSRS.',
+              }}
+              resetParamsOnEnrollmentChange={['ky-nang', 'muc-tieu', 'den-han', 'xem']}
+            >
+              {(enrollment) => (
+                <LearnerReviewWorkspace key={enrollment.id} enrollment={enrollment} />
+              )}
+            </EnrollmentArea>
           }
         />
         <Route

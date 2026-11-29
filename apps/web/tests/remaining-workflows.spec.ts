@@ -288,7 +288,7 @@ async function checkReviewRefreshAfterPageChange(page: Page, beginOnSecondPage: 
     return route.fulfill({ status: 404, json: { code: 'NOT_FOUND' } });
   });
 
-  await page.goto('/student/tu-luyen?ho-so=' + enrollment.id);
+  await page.goto('/student/on-tap?ho-so=' + enrollment.id);
   const deck = page.getByTestId('practice-review-deck');
   const navigation = deck.getByRole('navigation', { name: 'Trang bộ thẻ ôn tập' });
   if (beginOnSecondPage) {
