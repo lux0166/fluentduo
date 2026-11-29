@@ -34,16 +34,6 @@ const DIFFICULTY_LABELS: Record<PracticeSession['difficulty_band'], string> = {
   stretch: 'Mở rộng',
 };
 
-const PART_KIND_LABELS: Record<
-  'part1_interview' | 'part2_cue_card' | 'part3_discussion' | 'roleplay_scenario',
-  string
-> = {
-  part1_interview: 'Part 1: Phỏng vấn phản xạ',
-  part2_cue_card: 'Part 2: Trình bày theo thẻ gợi ý (Cue Card)',
-  part3_discussion: 'Part 3: Thảo luận mở rộng',
-  roleplay_scenario: 'Tình huống giao tiếp thực tế',
-};
-
 const ERROR_CATEGORY_LABELS: Record<ErrorCategory, string> = {
   pronunciation: 'Phát âm',
   grammar: 'Ngữ pháp',
@@ -750,54 +740,6 @@ export function PracticeSpeakingWorkspace({
 
   return (
     <div className="practice-writing-layout" data-testid="practice-speaking-workspace">
-      <div className="practice-workspace-header">
-        <div>
-          <h3>{prompt.prompt_title}</h3>
-          <p className="muted">
-            Luyện Nói · {PART_KIND_LABELS[prompt.part_kind]} ·{' '}
-            {DIFFICULTY_LABELS[prompt.difficulty_band]}
-          </p>
-        </div>
-        <div className="practice-badge-row">
-          <span className="pill">{session.resolved_rubric.title}</span>
-          <span className="pill">Lượt {attempts.length}/3</span>
-          {session.status === 'completed' && <span className="pill positive">Đã hoàn thành</span>}
-        </div>
-      </div>
-
-      {audioMode === 'provider_audio' ? (
-        <div
-          className="rounded-2xl border border-border bg-muted/70 px-4 py-3 text-xs leading-relaxed text-foreground"
-          role="note"
-          data-testid="speaking-audio-mode-banner"
-        >
-          <strong className="mb-1 block text-sm font-semibold text-foreground">
-            Chế độ Âm thanh Máy chủ (Chấm đầy đủ 4/4 tiêu chí gồm Phát âm)
-          </strong>
-          <span>
-            Thu âm trực tiếp hoặc tải tệp âm thanh ({supportedFormatsLabel} · tối đa 5MB / 180 giây)
-            để gửi thẳng tới AI chấm đủ <strong>4/4 tiêu chí gồm Phát âm</strong>. Nếu chỉ nhập văn
-            bản không đính kèm âm thanh, hệ thống sẽ chấm trung thực 3/4 tiêu chí (bỏ qua Phát âm).
-          </span>
-        </div>
-      ) : (
-        <div
-          className="rounded-2xl border border-status-warning-border bg-status-warning-bg/70 px-4 py-3 text-xs leading-relaxed text-status-warning-fg"
-          role="note"
-          data-testid="speaking-partial-rubric-banner"
-        >
-          <strong className="mb-1 block text-sm font-semibold">
-            Chế độ chấm 3/4 tiêu chí Nói (Minh bạch thang điểm)
-          </strong>
-          <span>
-            Ở chế độ trình duyệt / văn bản lời nói, AI chấm 3 tiêu chí có bằng chứng nguyên văn (Độ
-            trôi chảy &amp; mạch lạc, Vốn từ vựng, Ngữ pháp). Tiêu chí{' '}
-            <strong>Phát âm (Pronunciation)</strong> được đánh dấu rõ là{' '}
-            <em>Chưa chấm ở chế độ văn bản/trình duyệt</em>.
-          </span>
-        </div>
-      )}
-
       <div className="learner-fleet-canvas-grid">
         <div className="learner-canvas-span-5">
           <section className="fleet-canvas-card" aria-label="Đồng hồ bấm giờ và thu âm luyện nói">
@@ -873,7 +815,7 @@ export function PracticeSpeakingWorkspace({
               <Button
                 type="button"
                 variant="outline"
-                className="rounded-full"
+                className="rounded-full px-3 text-xs"
                 onClick={() => {
                   setTimerMode('prep');
                   setRemainingSeconds(prompt.prep_seconds);
@@ -884,7 +826,7 @@ export function PracticeSpeakingWorkspace({
               <Button
                 type="button"
                 variant="outline"
-                className="rounded-full"
+                className="rounded-full px-3 text-xs"
                 onClick={() => {
                   speakingTimerElapsedRef.current = 0;
                   setTimerMode('speaking');
@@ -1014,12 +956,15 @@ export function PracticeSpeakingWorkspace({
         <div className="learner-canvas-span-7">
           <section className="fleet-canvas-card" aria-label="Đề bài luyện nói">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <strong className="text-sm font-semibold text-foreground">
-                Đề bài nói · {PART_KIND_LABELS[prompt.part_kind]}
-              </strong>
-              <span className="fleet-amber-pill tabular-nums">
-                {prompt.speaking_seconds}s · {DIFFICULTY_LABELS[prompt.difficulty_band]}
-              </span>
+              <h3 className="m-0 text-sm font-semibold text-foreground">{prompt.prompt_title}</h3>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {session.status === 'completed' && (
+                  <span className="pill positive">Đã hoàn thành</span>
+                )}
+                <span className="fleet-amber-pill tabular-nums">
+                  {prompt.speaking_seconds}s · {DIFFICULTY_LABELS[prompt.difficulty_band]}
+                </span>
+              </div>
             </div>
 
             <div className="learner-folio">
@@ -1036,6 +981,26 @@ export function PracticeSpeakingWorkspace({
                 ))}
               </ol>
             </div>
+
+            {viewedFeedback && viewedFeedback.errors.length > 0 && (
+              <div className="flex flex-col gap-2 border-t border-border pt-3">
+                <div className="fleet-row-wrap text-sm leading-relaxed text-foreground">
+                  {renderHighlightedTranscript(
+                    viewedFeedback.transcribed_text || transcriptText,
+                    viewedFeedback.errors,
+                  )}
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {viewedFeedback.errors.slice(0, 3).map((err, idx) => (
+                    <span key={idx} className="fleet-err-chip">
+                      <span>{err.quote}</span>
+                      <span aria-hidden="true">→</span>
+                      <span className="font-bold text-learner-teal">{err.correction}</span>
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
 
             <div className="grid grid-cols-1 gap-3 border-t border-border pt-3 sm:grid-cols-2">
               <div>
@@ -1060,26 +1025,6 @@ export function PracticeSpeakingWorkspace({
                 </ul>
               </div>
             </div>
-
-            {viewedFeedback && viewedFeedback.errors.length > 0 && (
-              <div className="flex flex-col gap-2 border-t border-border pt-3">
-                <div className="fleet-row-wrap text-sm leading-relaxed text-foreground">
-                  {renderHighlightedTranscript(
-                    viewedFeedback.transcribed_text || transcriptText,
-                    viewedFeedback.errors,
-                  )}
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {viewedFeedback.errors.slice(0, 3).map((err, idx) => (
-                    <span key={idx} className="fleet-err-chip">
-                      <span>{err.quote}</span>
-                      <span aria-hidden="true">→</span>
-                      <span className="font-bold text-learner-teal">{err.correction}</span>
-                    </span>
-                  ))}
-                </div>
-              </div>
-            )}
           </section>
 
           {localNotice && <Notice>{localNotice}</Notice>}
@@ -1367,6 +1312,39 @@ export function PracticeSpeakingWorkspace({
           )}
         </div>
       </div>
+
+      {audioMode === 'provider_audio' ? (
+        <div
+          className="rounded-2xl border border-border bg-muted/70 px-4 py-3 text-xs leading-relaxed text-foreground"
+          role="note"
+          data-testid="speaking-audio-mode-banner"
+        >
+          <strong className="mb-1 block text-sm font-semibold text-foreground">
+            Chế độ Âm thanh Máy chủ (Chấm đầy đủ 4/4 tiêu chí gồm Phát âm)
+          </strong>
+          <span>
+            Thu âm trực tiếp hoặc tải tệp âm thanh ({supportedFormatsLabel} · tối đa 5MB / 180 giây)
+            để gửi thẳng tới AI chấm đủ <strong>4/4 tiêu chí gồm Phát âm</strong>. Nếu chỉ nhập văn
+            bản không đính kèm âm thanh, hệ thống sẽ chấm trung thực 3/4 tiêu chí (bỏ qua Phát âm).
+          </span>
+        </div>
+      ) : (
+        <div
+          className="rounded-2xl border border-status-warning-border bg-status-warning-bg/70 px-4 py-3 text-xs leading-relaxed text-status-warning-fg"
+          role="note"
+          data-testid="speaking-partial-rubric-banner"
+        >
+          <strong className="mb-1 block text-sm font-semibold">
+            Chế độ chấm 3/4 tiêu chí Nói (Minh bạch thang điểm)
+          </strong>
+          <span>
+            Ở chế độ trình duyệt / văn bản lời nói, AI chấm 3 tiêu chí có bằng chứng nguyên văn (Độ
+            trôi chảy &amp; mạch lạc, Vốn từ vựng, Ngữ pháp). Tiêu chí{' '}
+            <strong>Phát âm (Pronunciation)</strong> được đánh dấu rõ là{' '}
+            <em>Chưa chấm ở chế độ văn bản/trình duyệt</em>.
+          </span>
+        </div>
+      )}
     </div>
   );
 }

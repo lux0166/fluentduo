@@ -21,7 +21,7 @@ import { formatScaleSubtitle } from './rubric-catalog';
 import type { PlanGoalOption } from './practice-card-editor';
 import { PracticeProgressChart } from './practice-progress-chart';
 import { PracticeReviewDeck } from './practice-review-deck';
-import { Empty, Field, Heading, LoadState, Notice, PageControls } from './ui';
+import { Empty, Field, LoadState, Notice, PageControls } from './ui';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -573,143 +573,7 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
 
   return (
     <div className="flex flex-col gap-5 practice-shell">
-      <Heading
-        title="Tự luyện AI"
-        description={aiPracticeDescription}
-        aside={
-          <div className="flex items-center gap-2">
-            <Popover>
-              <PopoverTrigger asChild>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="icon"
-                  aria-label="Cài đặt Tự luyện AI"
-                  title="Cài đặt Tự luyện AI"
-                  data-testid="ai-practice-settings-btn"
-                >
-                  <IconSettings aria-hidden="true" />
-                </Button>
-              </PopoverTrigger>
-              <PopoverContent
-                workspaceShell="learner"
-                align="end"
-                sideOffset={8}
-                className="w-80 max-w-[92vw] p-4"
-              >
-                <div className="flex flex-col gap-3.5 text-sm">
-                  <div className="flex items-center justify-between gap-2 border-b border-border pb-2.5">
-                    <strong className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                      Cài đặt Tự luyện AI
-                    </strong>
-                    <Link
-                      to="/student/ho-so"
-                      className="inline-flex min-h-11 items-center text-xs font-semibold text-primary hover:underline"
-                    >
-                      Cài đặt tài khoản
-                    </Link>
-                  </div>
-
-                  {consentState ? (
-                    <section
-                      className="flex flex-col gap-2.5 rounded-xl border border-border bg-muted/35 p-3"
-                      aria-label="Quyền riêng tư và đồng thuận AI"
-                      data-testid="ai-consent-card"
-                    >
-                      <div className="flex items-center gap-2">
-                        <span
-                          className={cn(
-                            'size-2 shrink-0 rounded-full',
-                            consentState.allowed ? 'bg-emerald-600' : 'bg-amber-600',
-                          )}
-                          aria-hidden="true"
-                        />
-                        <strong className="text-xs font-semibold text-foreground">
-                          {consentState.allowed
-                            ? 'Quyền đồng thuận AI: Đang bật'
-                            : 'Quyền đồng thuận AI: Đang tắt'}
-                        </strong>
-                      </div>
-                      <span className="text-xs leading-relaxed text-muted-foreground">
-                        {consentState.allowed
-                          ? 'AI hỗ trợ tạo bài tự luyện và gợi ý giảng dạy (dữ liệu định danh được ẩn).'
-                          : 'Bật quyền dùng AI để tạo bài mới và gợi ý theo mục tiêu.'}
-                      </span>
-                      {consentAction.error && <Notice error>{consentAction.error}</Notice>}
-                      <Button
-                        type="button"
-                        variant={
-                          consentState.allowed || creationUnavailable ? 'outline' : 'default'
-                        }
-                        data-testid="ai-consent-toggle-btn"
-                        disabled={!consentState.can_update || consentAction.busy}
-                        onClick={() => toggleConsent(!consentState.allowed, consentState.version)}
-                      >
-                        {consentAction.busy
-                          ? 'Đang cập nhật…'
-                          : consentState.allowed
-                            ? 'Tắt đồng thuận AI'
-                            : 'Bật lại đồng thuận AI'}
-                      </Button>
-                    </section>
-                  ) : (
-                    <LoadState
-                      {...(consent.result.state === 'error' && {
-                        message: 'Chưa tải được quyền đồng thuận AI.',
-                        retry: consent.reload,
-                      })}
-                    />
-                  )}
-
-                  {result.state === 'ready' && (
-                    <dl className="grid grid-cols-1 gap-2 border-t border-border pt-3 text-xs">
-                      <div className="flex items-center justify-between gap-2">
-                        <dt className="text-muted-foreground">Lượt tạo hôm nay</dt>
-                        <dd className="font-semibold text-foreground tabular-nums">
-                          {result.data.recs.daily_used} / {result.data.recs.daily_limit}
-                        </dd>
-                      </div>
-                      <div className="flex items-center justify-between gap-2">
-                        <dt className="text-muted-foreground">Thang đánh giá</dt>
-                        <dd className="text-right font-semibold text-foreground">
-                          {formatScaleSubtitle(result.data.recs.resolved_rubric)}
-                        </dd>
-                      </div>
-                      <div className="flex items-center justify-between gap-2">
-                        <dt className="text-muted-foreground">Chế độ Nghe &amp; Nói</dt>
-                        <dd className="text-right font-semibold text-foreground">
-                          {result.data.recs.audio_mode === 'browser_only'
-                            ? 'Trình duyệt (3/4 tiêu chí Nói)'
-                            : 'Âm thanh máy chủ (4/4 tiêu chí)'}
-                        </dd>
-                      </div>
-                    </dl>
-                  )}
-
-                  <p className="border-t border-border pt-2.5 text-xs leading-relaxed text-muted-foreground">
-                    Kết quả AI chỉ dùng để tự luyện bổ sung; đánh giá và lộ trình chính thức luôn do
-                    giáo viên công bố.
-                  </p>
-                </div>
-              </PopoverContent>
-            </Popover>
-            <Button
-              type="button"
-              variant="outline"
-              size="icon"
-              aria-label="Làm mới"
-              title="Làm mới"
-              onClick={() => {
-                reload();
-                consent.reload();
-                setSessionRevision((revision) => revision + 1);
-              }}
-            >
-              <IconRefresh aria-hidden="true" />
-            </Button>
-          </div>
-        }
-      />
+      <h1 className="sr-only">Tự luyện AI</h1>
 
       {result.state !== 'ready' ? (
         <LoadState {...(result.state === 'error' && { message: result.message, retry: reload })} />
@@ -788,24 +652,6 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
             }}
             className="gap-4"
           >
-            <TabsList
-              aria-label="Chế độ Tự luyện AI"
-              className="w-full max-w-full flex-wrap sm:w-fit"
-            >
-              <TabsTrigger
-                value="practice"
-                className="min-w-0 flex-1 whitespace-normal text-center sm:flex-initial sm:whitespace-nowrap"
-              >
-                Luyện 4 kỹ năng
-              </TabsTrigger>
-              <TabsTrigger
-                value="conversation"
-                className="min-w-0 flex-1 whitespace-normal text-center sm:flex-initial sm:whitespace-nowrap"
-              >
-                Nói 1-1 với AI
-              </TabsTrigger>
-            </TabsList>
-
             <TabsContent value="conversation" className="mt-0">
               <Suspense fallback={<LoadState />}>
                 <PracticeConversationWorkspace
@@ -823,97 +669,6 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
             </TabsContent>
 
             <TabsContent value="practice" className="mt-0 flex flex-col gap-5">
-              {summaryData && summaryData.streak && summaryData.weekly_goal && (
-                <div className="study-loop-wrap" data-testid="practice-study-summary">
-                  <div className="study-loop-strip">
-                    <div className="study-loop-metric">
-                      <span className="study-loop-metric-label">
-                        <IconFlame size={16} aria-hidden="true" />
-                        <span>Chuỗi học tập</span>
-                      </span>
-                      <strong>
-                        {summaryData.streak.current_streak_days} ngày liên tiếp
-                        {summaryData.streak.studied_today
-                          ? ' · Hôm nay đã học'
-                          : summaryData.streak.current_streak_days > 0
-                            ? ' · Ôn hôm nay để giữ chuỗi'
-                            : ''}
-                      </strong>
-                    </div>
-
-                    <div className="study-loop-metric">
-                      <span className="study-loop-metric-label">
-                        <IconTargetArrow size={16} aria-hidden="true" />
-                        <span>
-                          Mục tiêu tuần: {summaryData.weekly_goal.active_days}/
-                          {summaryData.weekly_goal.target_days} ngày
-                          {summaryData.weekly_goal.goal_met ? ' (Đã đạt)' : ''}
-                        </span>
-                      </span>
-                      <div className="weekly-dots" aria-label="Tiến độ học từ Thứ Hai đến Chủ Nhật">
-                        {summaryData.weekly_goal.days.map((day, idx) => (
-                          <span
-                            key={day.date}
-                            className={
-                              'weekly-dot' +
-                              (day.active ? ' active' : '') +
-                              (day.is_today ? ' today' : '') +
-                              (day.is_future ? ' future' : '')
-                            }
-                            title={`${STUDY_WEEK_DAY_LABELS[idx] ?? ''} (${day.date}): ${day.activity_count} hoạt động`}
-                          >
-                            {STUDY_WEEK_DAY_LABELS[idx]}
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-                  {summaryData.roadmap?.focus_goal && (
-                    <div className="study-roadmap-focus">
-                      <div className="study-roadmap-head">
-                        <Badge variant="outline">
-                          Trọng tâm {skillNames[summaryData.roadmap.focus_goal.skill]}
-                        </Badge>
-                        <span className="muted">
-                          {summaryData.roadmap.completed_goals}/{summaryData.roadmap.total_goals}{' '}
-                          mục tiêu lộ trình ({summaryData.roadmap.completion_percent}%)
-                        </span>
-                      </div>
-                      <p className="muted" style={{ margin: '4px 0 0' }}>
-                        {summaryData.roadmap.focus_goal.objective}
-                      </p>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              <nav className="practice-focus-tabs" aria-label="Chọn khu vực tự luyện">
-                {(
-                  [
-                    { id: 'all', label: 'Tất cả' },
-                    { id: 'luyen-bai', label: 'Luyện bài' },
-                    { id: 'so-tu', label: 'Sổ từ' },
-                    { id: 'tien-bo', label: 'Tiến bộ' },
-                  ] as const
-                ).map((tab) => (
-                  <Button
-                    key={tab.id}
-                    type="button"
-                    variant={focusTab === tab.id ? 'default' : 'outline'}
-                    className="rounded-full"
-                    aria-pressed={focusTab === tab.id}
-                    onClick={() => selectFocusTab(tab.id)}
-                  >
-                    <span>{tab.label}</span>
-                    {tab.id === 'so-tu' && result.data.recs.due_review_count > 0 && (
-                      <span className="tab-count" aria-hidden="true">
-                        {result.data.recs.due_review_count}
-                      </span>
-                    )}
-                  </Button>
-                ))}
-              </nav>
-
               <div className="practice-tab-panel" hidden={!showPracticeSection}>
                 {(activeSession || sessionLoadError || showReviewLinks) && (
                   <section
@@ -927,38 +682,39 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
                         'fleet-canvas-card',
                     )}
                   >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-2">
-                        {activeSession && (
-                          <Badge
-                            variant="outline"
-                            className={LEARNER_SKILL_META[activeSession.skill].chipClass}
-                            icon={renderSkillIcon(activeSession.skill, 13)}
-                          >
-                            <span>{skillNames[activeSession.skill]}</span>
-                          </Badge>
-                        )}
-                        <h2 className="text-base font-semibold tracking-tight text-foreground">
-                          {activeSession ? activeSession.topic_title : 'Chưa chọn bài tự luyện'}
-                        </h2>
-                      </div>
-                      {activeSession && (
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <Badge variant="outline">{MODE_LABELS[activeSession.mode]}</Badge>
-                          <Badge
-                            variant={
-                              activeSession.status === 'completed'
-                                ? 'success'
-                                : activeSession.status === 'failed'
-                                  ? 'destructive'
-                                  : 'warning'
-                            }
-                          >
-                            {SESSION_STATUS_LABELS[activeSession.status]}
-                          </Badge>
+                    {(!activeSession ||
+                      activeSession.status === 'queued' ||
+                      activeSession.status === 'failed' ||
+                      activeSession.status === 'expired') && (
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          {activeSession && (
+                            <Badge
+                              variant="outline"
+                              className={LEARNER_SKILL_META[activeSession.skill].chipClass}
+                              icon={renderSkillIcon(activeSession.skill, 13)}
+                            >
+                              <span>{skillNames[activeSession.skill]}</span>
+                            </Badge>
+                          )}
+                          <h2 className="text-base font-semibold tracking-tight text-foreground">
+                            {activeSession ? activeSession.topic_title : 'Chưa chọn bài tự luyện'}
+                          </h2>
                         </div>
-                      )}
-                    </div>
+                        {activeSession && (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <Badge variant="outline">{MODE_LABELS[activeSession.mode]}</Badge>
+                            <Badge
+                              variant={
+                                activeSession.status === 'failed' ? 'destructive' : 'warning'
+                              }
+                            >
+                              {SESSION_STATUS_LABELS[activeSession.status]}
+                            </Badge>
+                          </div>
+                        )}
+                      </div>
+                    )}
 
                     {sessionLoadError && <Notice error>{sessionLoadError}</Notice>}
 
@@ -1418,6 +1174,70 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
                 </div>
               </div>
 
+              {summaryData && summaryData.streak && summaryData.weekly_goal && (
+                <div className="study-loop-wrap" data-testid="practice-study-summary">
+                  <div className="study-loop-strip">
+                    <div className="study-loop-metric">
+                      <span className="study-loop-metric-label">
+                        <IconFlame size={16} aria-hidden="true" />
+                        <span>Chuỗi học tập</span>
+                      </span>
+                      <strong>
+                        {summaryData.streak.current_streak_days} ngày liên tiếp
+                        {summaryData.streak.studied_today
+                          ? ' · Hôm nay đã học'
+                          : summaryData.streak.current_streak_days > 0
+                            ? ' · Ôn hôm nay để giữ chuỗi'
+                            : ''}
+                      </strong>
+                    </div>
+
+                    <div className="study-loop-metric">
+                      <span className="study-loop-metric-label">
+                        <IconTargetArrow size={16} aria-hidden="true" />
+                        <span>
+                          Mục tiêu tuần: {summaryData.weekly_goal.active_days}/
+                          {summaryData.weekly_goal.target_days} ngày
+                          {summaryData.weekly_goal.goal_met ? ' (Đã đạt)' : ''}
+                        </span>
+                      </span>
+                      <div className="weekly-dots" aria-label="Tiến độ học từ Thứ Hai đến Chủ Nhật">
+                        {summaryData.weekly_goal.days.map((day, idx) => (
+                          <span
+                            key={day.date}
+                            className={
+                              'weekly-dot' +
+                              (day.active ? ' active' : '') +
+                              (day.is_today ? ' today' : '') +
+                              (day.is_future ? ' future' : '')
+                            }
+                            title={`${STUDY_WEEK_DAY_LABELS[idx] ?? ''} (${day.date}): ${day.activity_count} hoạt động`}
+                          >
+                            {STUDY_WEEK_DAY_LABELS[idx]}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                  {summaryData.roadmap?.focus_goal && (
+                    <div className="study-roadmap-focus">
+                      <div className="study-roadmap-head">
+                        <Badge variant="outline">
+                          Trọng tâm {skillNames[summaryData.roadmap.focus_goal.skill]}
+                        </Badge>
+                        <span className="muted">
+                          {summaryData.roadmap.completed_goals}/{summaryData.roadmap.total_goals}{' '}
+                          mục tiêu lộ trình ({summaryData.roadmap.completion_percent}%)
+                        </span>
+                      </div>
+                      <p className="muted" style={{ margin: '4px 0 0' }}>
+                        {summaryData.roadmap.focus_goal.objective}
+                      </p>
+                    </div>
+                  )}
+                </div>
+              )}
+
               {showDeckSection && (
                 <PracticeReviewDeck
                   key={`${enrollment.id}:${deckRevision}`}
@@ -1584,6 +1404,193 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
                 </>
               )}
             </TabsContent>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border bg-[color:var(--learner-surface-card)] px-3 py-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <TabsList
+                  aria-label="Chế độ Tự luyện AI"
+                  className="w-full max-w-full flex-wrap sm:w-fit"
+                >
+                  <TabsTrigger
+                    value="practice"
+                    className="min-w-0 flex-1 whitespace-normal text-center sm:flex-initial sm:whitespace-nowrap"
+                  >
+                    Luyện 4 kỹ năng
+                  </TabsTrigger>
+                  <TabsTrigger
+                    value="conversation"
+                    className="min-w-0 flex-1 whitespace-normal text-center sm:flex-initial sm:whitespace-nowrap"
+                  >
+                    Nói 1-1 với AI
+                  </TabsTrigger>
+                </TabsList>
+
+                {workspaceTab === 'practice' && (
+                  <nav
+                    className="practice-focus-tabs fleet-segmented"
+                    aria-label="Chọn khu vực tự luyện"
+                  >
+                    {(
+                      [
+                        { id: 'all', label: 'Tất cả' },
+                        { id: 'luyen-bai', label: 'Luyện bài' },
+                        { id: 'so-tu', label: 'Sổ từ' },
+                        { id: 'tien-bo', label: 'Tiến bộ' },
+                      ] as const
+                    ).map((tab) => (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        className="fleet-segmented-btn inline-flex items-center gap-1.5"
+                        aria-pressed={focusTab === tab.id}
+                        onClick={() => selectFocusTab(tab.id)}
+                      >
+                        <span>{tab.label}</span>
+                        {tab.id === 'so-tu' && result.data.recs.due_review_count > 0 && (
+                          <span className="tab-count" aria-hidden="true">
+                            {result.data.recs.due_review_count}
+                          </span>
+                        )}
+                      </button>
+                    ))}
+                  </nav>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2">
+                <Popover>
+                  <PopoverTrigger asChild>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="icon"
+                      className="rounded-full"
+                      aria-label="Cài đặt Tự luyện AI"
+                      title="Cài đặt Tự luyện AI"
+                      data-testid="ai-practice-settings-btn"
+                    >
+                      <IconSettings aria-hidden="true" />
+                    </Button>
+                  </PopoverTrigger>
+                  <PopoverContent
+                    workspaceShell="learner"
+                    align="end"
+                    sideOffset={8}
+                    className="w-80 max-w-[92vw] p-4"
+                  >
+                    <div className="flex flex-col gap-3.5 text-sm">
+                      <div className="flex items-center justify-between gap-2 border-b border-border pb-2.5">
+                        <strong className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                          Cài đặt Tự luyện AI
+                        </strong>
+                        <Link
+                          to="/student/ho-so"
+                          className="inline-flex min-h-11 items-center text-xs font-semibold text-primary hover:underline"
+                        >
+                          Cài đặt tài khoản
+                        </Link>
+                      </div>
+
+                      {consentState ? (
+                        <section
+                          className="flex flex-col gap-2.5 rounded-xl border border-border bg-muted/35 p-3"
+                          aria-label="Quyền riêng tư và đồng thuận AI"
+                          data-testid="ai-consent-card"
+                        >
+                          <div className="flex items-center gap-2">
+                            <span
+                              className={cn(
+                                'size-2 shrink-0 rounded-full',
+                                consentState.allowed ? 'bg-emerald-600' : 'bg-amber-600',
+                              )}
+                              aria-hidden="true"
+                            />
+                            <strong className="text-xs font-semibold text-foreground">
+                              {consentState.allowed
+                                ? 'Quyền đồng thuận AI: Đang bật'
+                                : 'Quyền đồng thuận AI: Đang tắt'}
+                            </strong>
+                          </div>
+                          <span className="text-xs leading-relaxed text-muted-foreground">
+                            {consentState.allowed
+                              ? 'AI hỗ trợ tạo bài tự luyện và gợi ý giảng dạy (dữ liệu định danh được ẩn).'
+                              : 'Bật quyền dùng AI để tạo bài mới và gợi ý theo mục tiêu.'}
+                          </span>
+                          {consentAction.error && <Notice error>{consentAction.error}</Notice>}
+                          <Button
+                            type="button"
+                            variant={
+                              consentState.allowed || creationUnavailable ? 'outline' : 'default'
+                            }
+                            data-testid="ai-consent-toggle-btn"
+                            disabled={!consentState.can_update || consentAction.busy}
+                            onClick={() =>
+                              toggleConsent(!consentState.allowed, consentState.version)
+                            }
+                          >
+                            {consentAction.busy
+                              ? 'Đang cập nhật…'
+                              : consentState.allowed
+                                ? 'Tắt đồng thuận AI'
+                                : 'Bật lại đồng thuận AI'}
+                          </Button>
+                        </section>
+                      ) : (
+                        <LoadState
+                          {...(consent.result.state === 'error' && {
+                            message: 'Chưa tải được quyền đồng thuận AI.',
+                            retry: consent.reload,
+                          })}
+                        />
+                      )}
+
+                      <dl className="grid grid-cols-1 gap-2 border-t border-border pt-3 text-xs">
+                        <div className="flex items-center justify-between gap-2">
+                          <dt className="text-muted-foreground">Lượt tạo hôm nay</dt>
+                          <dd className="font-semibold text-foreground tabular-nums">
+                            {result.data.recs.daily_used} / {result.data.recs.daily_limit}
+                          </dd>
+                        </div>
+                        <div className="flex items-center justify-between gap-2">
+                          <dt className="text-muted-foreground">Thang đánh giá</dt>
+                          <dd className="text-right font-semibold text-foreground">
+                            {formatScaleSubtitle(result.data.recs.resolved_rubric)}
+                          </dd>
+                        </div>
+                        <div className="flex items-center justify-between gap-2">
+                          <dt className="text-muted-foreground">Chế độ Nghe &amp; Nói</dt>
+                          <dd className="text-right font-semibold text-foreground">
+                            {result.data.recs.audio_mode === 'browser_only'
+                              ? 'Trình duyệt (3/4 tiêu chí Nói)'
+                              : 'Âm thanh máy chủ (4/4 tiêu chí)'}
+                          </dd>
+                        </div>
+                      </dl>
+
+                      <p className="border-t border-border pt-2.5 text-xs leading-relaxed text-muted-foreground">
+                        Kết quả AI chỉ dùng để tự luyện bổ sung; đánh giá và lộ trình chính thức
+                        luôn do giáo viên công bố.
+                      </p>
+                    </div>
+                  </PopoverContent>
+                </Popover>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  className="rounded-full"
+                  aria-label="Làm mới"
+                  title="Làm mới"
+                  onClick={() => {
+                    reload();
+                    consent.reload();
+                    setSessionRevision((revision) => revision + 1);
+                  }}
+                >
+                  <IconRefresh aria-hidden="true" />
+                </Button>
+              </div>
+            </div>
           </Tabs>
         </>
       )}

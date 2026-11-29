@@ -17,21 +17,6 @@ type WritingFeedback = Extract<
 >;
 type ErrorCategory = WritingFeedback['errors'][number]['category'];
 
-const DIFFICULTY_LABELS: Record<PracticeSession['difficulty_band'], string> = {
-  foundation: 'Nền tảng',
-  core: 'Trọng tâm',
-  stretch: 'Mở rộng',
-};
-
-const TASK_TYPE_LABELS: Record<
-  'general_writing' | 'ielts_writing_task1' | 'ielts_writing_task2',
-  string
-> = {
-  general_writing: 'Viết giao tiếp tổng quát',
-  ielts_writing_task1: 'IELTS Writing Task 1',
-  ielts_writing_task2: 'IELTS Writing Task 2',
-};
-
 const ERROR_CATEGORY_LABELS: Record<ErrorCategory, string> = {
   pronunciation: 'Phát âm',
   grammar: 'Ngữ pháp',
@@ -295,21 +280,6 @@ export function PracticeWritingWorkspace({
 
   return (
     <div className="practice-writing-layout" data-testid="practice-writing-workspace">
-      <div className="practice-workspace-header">
-        <div>
-          <h3>{prompt.prompt_title}</h3>
-          <p className="muted">
-            Luyện Viết · {TASK_TYPE_LABELS[prompt.writing_task_type]} ·{' '}
-            {DIFFICULTY_LABELS[prompt.difficulty_band]}
-          </p>
-        </div>
-        <div className="practice-badge-row">
-          <span className="pill">{session.resolved_rubric.title}</span>
-          <span className="pill">Lượt {attempts.length}/3</span>
-          {session.status === 'completed' && <span className="pill positive">Đã hoàn thành</span>}
-        </div>
-      </div>
-
       {fixToast && (
         <div className="fleet-mint-toast" role="status">
           <span>{fixToast}</span>
@@ -346,10 +316,15 @@ export function PracticeWritingWorkspace({
 
           <div className="fleet-canvas-card">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <strong className="text-sm font-semibold text-foreground">
-                {prompt.prompt_title} ({prompt.target_word_range.min} đến{' '}
-                {prompt.target_word_range.max} từ)
-              </strong>
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="m-0 text-sm font-semibold text-foreground">{prompt.prompt_title}</h3>
+                <span className="text-xs text-muted-foreground tabular-nums">
+                  ({prompt.target_word_range.min} đến {prompt.target_word_range.max} từ)
+                </span>
+                {session.status === 'completed' && (
+                  <span className="pill positive">Đã hoàn thành</span>
+                )}
+              </div>
               {viewedFeedback && (
                 <div className="fleet-segmented" role="group" aria-label="Chế độ xem bài viết">
                   <button

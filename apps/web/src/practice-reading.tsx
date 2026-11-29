@@ -15,12 +15,6 @@ type PracticeAttempt = PracticeSession['attempts'][number];
 type AttemptSubmitResponse = Output<'/api/v1/ai-practice/sessions/{id}/attempts', 'post', 201>;
 type OptionKey = 'A' | 'B' | 'C' | 'D';
 
-const DIFFICULTY_LABELS: Record<PracticeSession['difficulty_band'], string> = {
-  foundation: 'Nền tảng',
-  core: 'Trọng tâm',
-  stretch: 'Mở rộng',
-};
-
 function formatDeltaBadge(
   delta: number | null,
   unitLabel: string,
@@ -216,65 +210,9 @@ export function PracticeReadingWorkspace({
 
   return (
     <div className="practice-writing-layout" data-testid="practice-reading-workspace">
-      <div className="practice-workspace-header">
-        <div>
-          <h3>{prompt.passage_title}</h3>
-          <p className="muted">
-            Luyện Đọc · {DIFFICULTY_LABELS[prompt.difficulty_band]} · {prompt.instructions}
-          </p>
-        </div>
-        <div className="practice-badge-row">
-          <span className="pill">{session.resolved_rubric.title}</span>
-          <span className="pill">Lượt {attempts.length}/3</span>
-          {session.status === 'completed' && <span className="pill positive">Đã hoàn thành</span>}
-        </div>
-      </div>
-
       {localNotice && <Notice>{localNotice}</Notice>}
       {submitAction.error && <Notice error>{submitAction.error}</Notice>}
       {completeAction.error && <Notice error>{completeAction.error}</Notice>}
-
-      {attempts.length > 0 && (
-        <Tabs
-          value={String(viewedAttempt?.attempt_number ?? '')}
-          onValueChange={(value) => setViewedAttemptNum(Number(value))}
-        >
-          <TabsList className="practice-attempt-tabs" aria-label="Các lượt nộp bài Đọc">
-            {attempts.map((att) => (
-              <TabsTrigger
-                key={att.id}
-                value={String(att.attempt_number)}
-                className="practice-attempt-tab"
-              >
-                Lượt {att.attempt_number}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-          {attempts.map((att) => (
-            <TabsContent key={att.id} value={String(att.attempt_number)}>
-              {viewedFeedback && (
-                <section className="ai-score-summary" aria-label="Kết quả lượt làm bài Đọc">
-                  <div className="ai-score-highlight">
-                    <strong>
-                      {viewedFeedback.correct_count}/{viewedFeedback.total_questions} câu đúng
-                    </strong>
-                    <span>
-                      ({viewedFeedback.score_percent}% · {viewedFeedback.rubric_score}{' '}
-                      {viewedFeedback.unit_label})
-                    </span>
-                  </div>
-                  {deltaBadge && (
-                    <span className={`practice-delta-badge ${deltaBadge.tone}`}>
-                      {deltaBadge.text}
-                    </span>
-                  )}
-                  <p style={{ margin: 0, width: '100%' }}>{viewedFeedback.summary}</p>
-                </section>
-              )}
-            </TabsContent>
-          ))}
-        </Tabs>
-      )}
 
       <div className="practice-reading-grid">
         <article
@@ -409,15 +347,20 @@ export function PracticeReadingWorkspace({
             <strong className="text-base font-semibold text-foreground">
               Câu hỏi theo dẫn chứng
             </strong>
-            {highlightedSnippet && (
-              <button
-                type="button"
-                className="fleet-pill-btn"
-                onClick={() => setHighlightedSnippet(null)}
-              >
-                Bỏ tô dẫn chứng
-              </button>
-            )}
+            <div className="flex flex-wrap items-center gap-2">
+              {session.status === 'completed' && (
+                <span className="pill positive">Đã hoàn thành</span>
+              )}
+              {highlightedSnippet && (
+                <button
+                  type="button"
+                  className="fleet-pill-btn"
+                  onClick={() => setHighlightedSnippet(null)}
+                >
+                  Bỏ tô dẫn chứng
+                </button>
+              )}
+            </div>
           </div>
           {prompt.questions.map((question, idx) => {
             const selected = answers[question.question_id];
@@ -602,6 +545,48 @@ export function PracticeReadingWorkspace({
           </div>
         </form>
       </div>
+
+      {attempts.length > 0 && (
+        <Tabs
+          value={String(viewedAttempt?.attempt_number ?? '')}
+          onValueChange={(value) => setViewedAttemptNum(Number(value))}
+        >
+          <TabsList className="practice-attempt-tabs" aria-label="Các lượt nộp bài Đọc">
+            {attempts.map((att) => (
+              <TabsTrigger
+                key={att.id}
+                value={String(att.attempt_number)}
+                className="practice-attempt-tab"
+              >
+                Lượt {att.attempt_number}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+          {attempts.map((att) => (
+            <TabsContent key={att.id} value={String(att.attempt_number)}>
+              {viewedFeedback && (
+                <section className="ai-score-summary" aria-label="Kết quả lượt làm bài Đọc">
+                  <div className="ai-score-highlight">
+                    <strong>
+                      {viewedFeedback.correct_count}/{viewedFeedback.total_questions} câu đúng
+                    </strong>
+                    <span>
+                      ({viewedFeedback.score_percent}% · {viewedFeedback.rubric_score}{' '}
+                      {viewedFeedback.unit_label})
+                    </span>
+                  </div>
+                  {deltaBadge && (
+                    <span className={`practice-delta-badge ${deltaBadge.tone}`}>
+                      {deltaBadge.text}
+                    </span>
+                  )}
+                  <p style={{ margin: 0, width: '100%' }}>{viewedFeedback.summary}</p>
+                </section>
+              )}
+            </TabsContent>
+          ))}
+        </Tabs>
+      )}
 
       {saveCardInitial && (
         <PracticeCardEditor
