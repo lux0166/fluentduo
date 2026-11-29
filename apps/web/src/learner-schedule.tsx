@@ -815,14 +815,14 @@ function ScheduleAgendaList({
                 {dayLessons.length} buổi
               </span>
             </div>
-            <div className="divide-y divide-border/75">
+            <div className="flex flex-col gap-2 p-2.5 sm:p-3">
               {dayLessons.map((lesson) => {
                 const teacherName = teacherNames.get(lesson.teacher_id);
                 const period = TIMETABLE_PERIODS[lessonPeriod(lesson.starts_at)];
                 return (
                   <div
                     key={lesson.id}
-                    className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 transition-colors hover:bg-muted/20 sm:px-6"
+                    className="fleet-row-wrap flex flex-wrap items-center justify-between gap-3 transition-colors hover:bg-muted/20"
                   >
                     <div className="flex min-w-0 flex-1 items-center gap-3">
                       <Avatar className="size-10 shrink-0">
@@ -853,6 +853,12 @@ function ScheduleAgendaList({
                     <div className="flex flex-wrap items-center gap-2">
                       <CompactStatusBadge status={lesson.status} compact={false} />
                       <LessonMetadataBadges lesson={lesson} />
+                      <Link
+                        to={buildWithEnrollment('/student/tu-luyen', enrollment)}
+                        className="fleet-pill-btn"
+                      >
+                        Chuẩn bị bài
+                      </Link>
                       <TextLink to={lessonDetailHref(lesson.id, enrollment, weekParam)}>
                         Xem buổi học
                       </TextLink>
@@ -989,6 +995,37 @@ export function LearnerScheduleTimetable({
       {booking.state === 'error' && (
         <LoadState message="Chưa kiểm tra được số buổi còn lại." retry={retryBooking} />
       )}
+
+      <section className="fleet-surface flex flex-col gap-3" aria-label="Lịch học 1-1 và Sổ buổi">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-base font-semibold tracking-tight text-foreground">
+            Lịch học 1-1 và Sổ buổi
+          </h2>
+          <Badge variant="info" className="tabular-nums">
+            {availableCredits !== undefined ? `Khả dụng ${availableCredits} buổi` : 'Gói học 1-1'}
+          </Badge>
+        </div>
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+          <div className="fleet-row-wrap flex flex-col gap-1">
+            <span className="text-xs text-muted-foreground">Khả dụng</span>
+            <strong className="text-xl font-semibold tracking-tight text-foreground tabular-nums">
+              {availableCredits !== undefined ? `${availableCredits} buổi` : '—'}
+            </strong>
+          </div>
+          <div className="fleet-row-wrap flex flex-col gap-1">
+            <span className="text-xs text-muted-foreground">Đang giữ chỗ</span>
+            <strong className="text-xl font-semibold tracking-tight text-foreground tabular-nums">
+              {result.state === 'ready' ? `${model.counts.scheduled} buổi` : '—'}
+            </strong>
+          </div>
+          <div className="fleet-row-wrap flex flex-col gap-1">
+            <span className="text-xs text-muted-foreground">Đã hoàn thành</span>
+            <strong className="text-xl font-semibold tracking-tight text-foreground tabular-nums">
+              {result.state === 'ready' ? `${model.counts.completed} buổi` : '—'}
+            </strong>
+          </div>
+        </div>
+      </section>
 
       <Card
         className="overflow-hidden rounded-3xl border-border bg-[color:var(--learner-surface-card)] shadow-none"

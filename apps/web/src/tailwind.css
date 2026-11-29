@@ -627,6 +627,122 @@ html[data-learner-theme='dark'] [data-workspace-shell='learner'] .learner-aurora
     border-radius: 9999px;
     background-color: var(--learner-dot-gold);
   }
+
+  .fleet-surface {
+    background-color: var(--learner-surface-card);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 14px 16px;
+  }
+
+  .fleet-row-wrap {
+    background-color: var(--learner-panel-bg);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 10px 14px;
+  }
+
+  .fleet-tracker-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+    align-items: center;
+  }
+
+  @media (min-width: 960px) {
+    .fleet-tracker-row {
+      grid-template-columns:
+        minmax(190px, 1.45fr) minmax(105px, 0.85fr) minmax(115px, 0.9fr)
+        minmax(88px, 0.75fr) auto;
+      gap: 12px;
+    }
+  }
+
+  .fleet-route-cell {
+    display: flex;
+    align-items: stretch;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .fleet-route-dots {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding-block: 4px;
+    flex-shrink: 0;
+  }
+
+  .fleet-dot-solid {
+    width: 8px;
+    height: 8px;
+    border-radius: 9999px;
+    background-color: var(--learner-teal);
+  }
+
+  .fleet-dot-solid.warn {
+    background-color: var(--learner-dot-gold);
+  }
+
+  .fleet-dot-stem {
+    width: 1px;
+    flex: 1;
+    min-height: 14px;
+    background-color: var(--learner-border-strong, var(--border));
+  }
+
+  .fleet-dot-hollow {
+    width: 8px;
+    height: 8px;
+    border-radius: 9999px;
+    border: 1.5px solid var(--muted-foreground);
+  }
+
+  .fleet-circle-btn {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    border-radius: 9999px;
+    border: 1px solid var(--border);
+    background-color: var(--secondary);
+    color: var(--foreground);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition:
+      background-color 140ms cubic-bezier(0.22, 1, 0.36, 1),
+      transform 120ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .fleet-circle-btn:hover {
+    background-color: var(--accent);
+  }
+
+  .fleet-pill-btn {
+    min-height: 44px;
+    padding: 8px 16px;
+    border-radius: 9999px;
+    border: 1px solid var(--learner-border-strong, var(--border));
+    background-color: var(--secondary);
+    color: var(--foreground);
+    font-size: 13px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    white-space: nowrap;
+    cursor: pointer;
+    transition:
+      background-color 140ms cubic-bezier(0.22, 1, 0.36, 1),
+      transform 120ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .fleet-pill-btn:hover {
+    background-color: var(--accent);
+  }
 }
 
 [data-workspace-shell='learner'] .page-heading {

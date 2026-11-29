@@ -94,69 +94,6 @@ function buildVocabHref(enrollment: Enrollment, item: Plan['items'][number]): st
   );
 }
 
-function milestoneSurfaceClasses(state: MilestoneVisualState, isSelected = false): string {
-  if (isSelected) {
-    return 'border-[color:var(--learner-teal)] bg-[color:var(--learner-panel-bg)]';
-  }
-  if (state === 'completed') {
-    return 'border-status-success-border/80 bg-status-success-bg/25';
-  }
-  if (state === 'overdue') {
-    return 'border-status-danger-border bg-status-danger-bg/25';
-  }
-  if (state === 'in_progress') {
-    return 'border-border bg-[color:var(--learner-panel-bg)]';
-  }
-  return 'border-border bg-[color:var(--learner-panel-bg)]';
-}
-
-function TimelineStepNode({
-  sequenceNo,
-  state,
-}: {
-  sequenceNo: number;
-  state: MilestoneVisualState;
-}) {
-  if (state === 'completed') {
-    return (
-      <span
-        aria-hidden="true"
-        className="z-10 flex size-9 shrink-0 items-center justify-center rounded-full bg-learner-teal text-white shadow-xs"
-      >
-        <IconCheck size={16} stroke={2.25} />
-      </span>
-    );
-  }
-  if (state === 'overdue') {
-    return (
-      <span
-        aria-hidden="true"
-        className="z-10 flex size-9 shrink-0 items-center justify-center rounded-full bg-destructive text-destructive-foreground ring-4 ring-status-danger-bg"
-      >
-        <IconAlertTriangle size={15} stroke={2} />
-      </span>
-    );
-  }
-  if (state === 'in_progress') {
-    return (
-      <span
-        aria-hidden="true"
-        className="z-10 flex size-9 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-bold text-primary-foreground shadow-xs ring-4 ring-learner-accent-soft tabular-nums"
-      >
-        {sequenceNo}
-      </span>
-    );
-  }
-  return (
-    <span
-      aria-hidden="true"
-      className="z-10 flex size-9 shrink-0 items-center justify-center rounded-full border-2 border-border bg-card text-xs font-bold text-muted-foreground tabular-nums"
-    >
-      {sequenceNo}
-    </span>
-  );
-}
-
 function VersionSelector({
   plans,
   selectedId,
@@ -1127,7 +1064,7 @@ export function LearnerRoadmap({
             </div>
           ) : (
             <ol className="plan-list relative m-0 mt-4 flex list-none flex-col gap-3 p-0">
-              {visibleItems.map((item, index) => {
+              {visibleItems.map((item) => {
                 const state = progress?.items.find((row) => row.item_id === item.id) as
                   StageItemWithRequirement | undefined;
                 const visualState = resolveMilestoneState(state);
@@ -1145,215 +1082,219 @@ export function LearnerRoadmap({
                     : null;
                 const isSpotlight = spotlightId === item.id;
                 const isSelected = selectedNodeId === item.id;
-                const hasConnector = index < visibleItems.length - 1;
+                const barPct =
+                  visualState === 'completed'
+                    ? 100
+                    : requirement && requirement.min_evidence_count > 0
+                      ? Math.min(
+                          100,
+                          Math.round((qualifyingCount / requirement.min_evidence_count) * 100),
+                        )
+                      : currentSkillScore !== null &&
+                          item.target_score !== null &&
+                          item.target_score > 0
+                        ? Math.min(100, Math.round((currentSkillScore / item.target_score) * 100))
+                        : visualState === 'in_progress'
+                          ? 45
+                          : 8;
 
                 return (
                   <li
                     key={item.id}
                     id={'roadmap-item-' + item.id}
                     aria-label={'Mục tiêu ' + item.sequence_no}
-                    className="relative flex items-stretch gap-3 sm:gap-4"
+                    className={cn(
+                      'fleet-row-wrap flex flex-col gap-2.5 transition-colors',
+                      isSelected && 'border-[color:var(--learner-teal)]',
+                    )}
                   >
-                    <div className="flex w-9 shrink-0 flex-col items-center pt-1">
-                      <TimelineStepNode sequenceNo={item.sequence_no} state={visualState} />
-                      {hasConnector && (
-                        <span
-                          aria-hidden="true"
-                          className={cn(
-                            'mt-1.5 w-0.5 flex-1 rounded-full',
-                            visualState === 'completed' ? 'bg-learner-teal/45' : 'bg-border',
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="inline-flex items-center rounded-full border border-border bg-secondary px-2 py-0.5 text-[11px] font-semibold text-muted-foreground tabular-nums">
+                            Chặng {item.sequence_no}
+                          </span>
+                          <span
+                            className={cn(
+                              'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold',
+                              theme.chipClass,
+                            )}
+                          >
+                            {renderSkillIcon(item.skill, 14)}
+                            <span>{formatSkillLabel(item.skill)}</span>
+                          </span>
+                          {state && (
+                            <Badge
+                              variant={
+                                state.status === 'completed'
+                                  ? 'success'
+                                  : state.status === 'in_progress'
+                                    ? 'info'
+                                    : 'secondary'
+                              }
+                              className={cn('pill', state.status === 'completed' && 'positive')}
+                            >
+                              {stageNames[state.status]}
+                            </Badge>
                           )}
-                        />
+                          {state?.overdue && (
+                            <Badge
+                              variant="destructive"
+                              icon={<IconAlertTriangle size={12} stroke={2} aria-hidden="true" />}
+                            >
+                              Quá ngày dự kiến
+                            </Badge>
+                          )}
+                        </div>
+                        <h4 className="text-[15px] font-semibold leading-snug text-foreground">
+                          {item.objective}
+                        </h4>
+                      </div>
+
+                      <div className="flex shrink-0 flex-col items-end gap-0.5 text-right text-xs tabular-nums">
+                        {item.target_score !== null && (
+                          <span className="font-semibold text-foreground">
+                            {formatScoreWithUnit(item.target_score, activeRubric)}
+                          </span>
+                        )}
+                        <span className="text-muted-foreground">
+                          {requirement
+                            ? `${qualifyingCount}/${requirement.min_evidence_count} bằng chứng`
+                            : `${barPct}%`}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="learner-bar-track" aria-hidden="true">
+                      <div
+                        className={
+                          visualState === 'overdue'
+                            ? 'learner-bar-fill-amber'
+                            : 'learner-bar-fill-teal'
+                        }
+                        style={{ width: `${barPct}%` }}
+                      />
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-muted-foreground">
+                      {item.target_score !== null && (
+                        <>
+                          <span className="inline-flex items-center gap-1 font-medium text-foreground tabular-nums">
+                            <IconTargetArrow
+                              size={14}
+                              stroke={1.75}
+                              className="text-primary"
+                              aria-hidden="true"
+                            />
+                            <span>
+                              Điểm mục tiêu {formatScoreWithUnit(item.target_score, activeRubric)}
+                            </span>
+                          </span>
+                          {currentSkillScore !== null && (
+                            <span className="inline-flex items-center rounded-md bg-muted px-2 py-0.5 font-medium text-foreground tabular-nums">
+                              Hiện tại {formatNumberVi(currentSkillScore)}
+                            </span>
+                          )}
+                        </>
+                      )}
+
+                      {item.target_date ? (
+                        <span className="inline-flex flex-wrap items-center gap-1.5 tabular-nums">
+                          <IconCalendar size={14} stroke={1.75} aria-hidden="true" />
+                          <span>{calendarDate(item.target_date)}</span>
+                          {relativeDate && visualState !== 'completed' && (
+                            <span
+                              className={cn(
+                                'inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold',
+                                relativeDate.tone === 'danger'
+                                  ? 'bg-status-danger-bg text-status-danger-fg'
+                                  : relativeDate.tone === 'warning'
+                                    ? 'bg-status-warning-bg text-status-warning-fg'
+                                    : 'bg-secondary text-muted-foreground',
+                              )}
+                            >
+                              {relativeDate.label}
+                            </span>
+                          )}
+                        </span>
+                      ) : (
+                        <span>Chưa đặt ngày dự kiến</span>
+                      )}
+
+                      {requirement && (
+                        <>
+                          <Badge
+                            variant={ready ? 'success' : 'warning'}
+                            className={cn('pill', ready ? 'positive' : 'pending')}
+                            icon={
+                              ready ? (
+                                <IconCheck size={13} stroke={2} aria-hidden="true" />
+                              ) : (
+                                <IconClock size={13} stroke={2} aria-hidden="true" />
+                              )
+                            }
+                          >
+                            {state
+                              ? `Bằng chứng: ${qualifyingCount}/${requirement.min_evidence_count} (${attainmentRequirementLabel(requirement.required_attainment)})`
+                              : `Yêu cầu: tối thiểu ${requirement.min_evidence_count} bằng chứng (${attainmentRequirementLabel(requirement.required_attainment)})`}
+                          </Badge>
+                          {state && (
+                            <span className="text-xs text-muted-foreground">
+                              {ready
+                                ? 'Đủ điều kiện hoàn thành'
+                                : `Cần thêm ${requirement.min_evidence_count - qualifyingCount} bằng chứng`}
+                            </span>
+                          )}
+                        </>
                       )}
                     </div>
 
-                    <div
-                      className={cn(
-                        'min-w-0 flex-1 rounded-2xl border p-4 transition-colors',
-                        milestoneSurfaceClasses(visualState, isSelected),
-                      )}
-                    >
-                      <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
-                        <div className="flex min-w-0 flex-1 flex-col gap-2">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span
-                              className={cn(
-                                'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold',
-                                theme.chipClass,
-                              )}
-                            >
-                              {renderSkillIcon(item.skill, 14)}
-                              <span>{formatSkillLabel(item.skill)}</span>
-                            </span>
-                            {state && (
-                              <Badge
-                                variant={
-                                  state.status === 'completed'
-                                    ? 'success'
-                                    : state.status === 'in_progress'
-                                      ? 'info'
-                                      : 'secondary'
-                                }
-                                className={cn('pill', state.status === 'completed' && 'positive')}
-                              >
-                                {stageNames[state.status]}
-                              </Badge>
-                            )}
-                            {state?.overdue && (
-                              <Badge
-                                variant="destructive"
-                                icon={<IconAlertTriangle size={12} stroke={2} aria-hidden="true" />}
-                              >
-                                Quá ngày dự kiến
-                              </Badge>
-                            )}
-                          </div>
-
-                          <h4 className="text-[15px] font-semibold leading-snug text-foreground">
-                            {item.objective}
-                          </h4>
-
-                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-muted-foreground">
-                            {item.target_score !== null && (
-                              <>
-                                <span className="inline-flex items-center gap-1 font-medium text-foreground tabular-nums">
-                                  <IconTargetArrow
-                                    size={14}
-                                    stroke={1.75}
-                                    className="text-primary"
-                                    aria-hidden="true"
-                                  />
-                                  <span>
-                                    Điểm mục tiêu{' '}
-                                    {formatScoreWithUnit(item.target_score, activeRubric)}
-                                  </span>
-                                </span>
-                                {currentSkillScore !== null && (
-                                  <span className="inline-flex items-center rounded-md bg-muted px-2 py-0.5 font-medium text-foreground tabular-nums">
-                                    Hiện tại {formatNumberVi(currentSkillScore)}
-                                  </span>
-                                )}
-                              </>
-                            )}
-
-                            {item.target_date ? (
-                              <span className="inline-flex flex-wrap items-center gap-1.5 tabular-nums">
-                                <IconCalendar size={14} stroke={1.75} aria-hidden="true" />
-                                <span>{calendarDate(item.target_date)}</span>
-                                {relativeDate && visualState !== 'completed' && (
-                                  <span
-                                    className={cn(
-                                      'inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold',
-                                      relativeDate.tone === 'danger'
-                                        ? 'bg-status-danger-bg text-status-danger-fg'
-                                        : relativeDate.tone === 'warning'
-                                          ? 'bg-status-warning-bg text-status-warning-fg'
-                                          : 'bg-secondary text-muted-foreground',
-                                    )}
-                                  >
-                                    {relativeDate.label}
-                                  </span>
-                                )}
-                              </span>
-                            ) : (
-                              <span>Chưa đặt ngày dự kiến</span>
-                            )}
-                          </div>
-
-                          {requirement && (
-                            <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                              <Badge
-                                variant={ready ? 'success' : 'warning'}
-                                className={cn('pill', ready ? 'positive' : 'pending')}
-                                icon={
-                                  ready ? (
-                                    <IconCheck size={13} stroke={2} aria-hidden="true" />
-                                  ) : (
-                                    <IconClock size={13} stroke={2} aria-hidden="true" />
-                                  )
-                                }
-                              >
-                                {state
-                                  ? `Bằng chứng: ${qualifyingCount}/${requirement.min_evidence_count} (${attainmentRequirementLabel(requirement.required_attainment)})`
-                                  : `Yêu cầu: tối thiểu ${requirement.min_evidence_count} bằng chứng (${attainmentRequirementLabel(requirement.required_attainment)})`}
-                              </Badge>
-                              {state && (
-                                <span className="text-xs text-muted-foreground">
-                                  {ready
-                                    ? 'Đủ điều kiện hoàn thành'
-                                    : `Cần thêm ${requirement.min_evidence_count - qualifyingCount} bằng chứng`}
-                                </span>
-                              )}
-                            </div>
-                          )}
-
-                          {state && (state.reason || state.updated_at) && (
-                            <div className="rounded-xl border border-border/70 bg-background/80 px-3 py-2 text-xs text-muted-foreground">
-                              {state.reason && <p className="text-foreground">{state.reason}</p>}
-                              {state.updated_at && (
-                                <small className="block tabular-nums">
-                                  Cập nhật {fullDay(state.updated_at)} ·{' '}
-                                  {timeLabel(state.updated_at)}
-                                </small>
-                              )}
-                            </div>
-                          )}
-                        </div>
-
-                        <div className="flex shrink-0 flex-wrap items-center gap-2 md:flex-col md:items-end">
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            className="rounded-xl"
-                            aria-label={'Xem bằng chứng · ' + item.objective}
-                            onClick={() => setEvidenceItem(item.id)}
-                          >
-                            <IconFileCheck
-                              data-icon="inline-start"
-                              stroke={1.75}
-                              aria-hidden="true"
-                            />
-                            <span>Xem bằng chứng</span>
-                            {qualifyingCount > 0 && (
-                              <span className="ml-0.5 inline-flex size-5 items-center justify-center rounded-full bg-secondary text-[11px] font-semibold text-foreground tabular-nums">
-                                {qualifyingCount}
-                              </span>
-                            )}
-                          </Button>
-
-                          {isPublished && (
-                            <>
-                              <Button
-                                variant={isSpotlight ? 'default' : 'outline'}
-                                size="sm"
-                                className="rounded-xl"
-                                asChild
-                              >
-                                <Link
-                                  aria-label={'Tự luyện AI · ' + item.objective}
-                                  to={buildPracticeHref(enrollment, item)}
-                                >
-                                  <IconMessageChatbot
-                                    data-icon="inline-start"
-                                    stroke={1.75}
-                                    aria-hidden="true"
-                                  />
-                                  <span>Tự luyện AI</span>
-                                </Link>
-                              </Button>
-                              <Button variant="outline" size="sm" className="rounded-xl" asChild>
-                                <Link
-                                  aria-label={'Sổ từ mục tiêu · ' + item.objective}
-                                  to={buildVocabHref(enrollment, item)}
-                                >
-                                  <span>Sổ từ mục tiêu</span>
-                                </Link>
-                              </Button>
-                            </>
-                          )}
-                        </div>
+                    {state && (state.reason || state.updated_at) && (
+                      <div className="rounded-xl border border-border/70 bg-background/80 px-3 py-2 text-xs text-muted-foreground">
+                        {state.reason && <p className="text-foreground">{state.reason}</p>}
+                        {state.updated_at && (
+                          <small className="block tabular-nums">
+                            Cập nhật {fullDay(state.updated_at)} · {timeLabel(state.updated_at)}
+                          </small>
+                        )}
                       </div>
+                    )}
+
+                    <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                      <button
+                        type="button"
+                        className="fleet-pill-btn"
+                        aria-label={'Xem bằng chứng · ' + item.objective}
+                        onClick={() => setEvidenceItem(item.id)}
+                      >
+                        <IconFileCheck size={14} stroke={1.75} aria-hidden="true" />
+                        <span>Xem bằng chứng</span>
+                        {qualifyingCount > 0 && (
+                          <span className="ml-0.5 inline-flex size-5 items-center justify-center rounded-full bg-secondary text-[11px] font-semibold text-foreground tabular-nums">
+                            {qualifyingCount}
+                          </span>
+                        )}
+                      </button>
+
+                      {isPublished && (
+                        <>
+                          <Link
+                            aria-label={'Tự luyện AI · ' + item.objective}
+                            to={buildPracticeHref(enrollment, item)}
+                            className={cn('fleet-pill-btn', isSpotlight && 'learner-btn-yellow')}
+                          >
+                            <IconMessageChatbot size={14} stroke={1.75} aria-hidden="true" />
+                            <span>Tự luyện AI</span>
+                          </Link>
+                          <Link
+                            aria-label={'Sổ từ mục tiêu · ' + item.objective}
+                            to={buildVocabHref(enrollment, item)}
+                            className="fleet-pill-btn"
+                          >
+                            <span>Sổ từ mục tiêu</span>
+                          </Link>
+                        </>
+                      )}
                     </div>
                   </li>
                 );
