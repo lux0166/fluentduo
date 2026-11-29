@@ -4780,14 +4780,23 @@ test('AiPracticeWorkspace and 3-mode FSRS Focus Study Player pass interactions, 
   await expect(consentCard).toContainText('Quyền đồng thuận AI: Đang bật');
   await page.keyboard.press('Escape');
 
-  // 2. 4-skill quick-pick buttons + progressive "Tùy chỉnh" drawer
+  // 2. Folder-tab single-skill mode + progressive "Tùy chỉnh" drawer (no duplicate 4-skill selector)
+  const folderNav = page.getByRole('navigation', { name: 'Thẻ phân khu', exact: true });
+  const writingTab = folderNav.getByRole('link', { name: 'Viết', exact: true });
+  await writingTab.click();
+  await expect(writingTab).toHaveAttribute('aria-current', 'page');
+
   const creatorRegion = page.getByRole('region', {
     name: 'Tự chọn cấu hình phiên luyện tập',
     exact: true,
   });
-  const writingBtn = creatorRegion.getByRole('button', { name: 'Viết', exact: true });
-  await writingBtn.click();
-  await expect(writingBtn).toHaveAttribute('aria-pressed', 'true');
+  await expect(
+    creatorRegion.getByRole('heading', { name: 'Luyện Viết', exact: true }),
+  ).toBeVisible();
+  await expect(creatorRegion.getByRole('button', { name: 'Nghe', exact: true })).toHaveCount(0);
+  await expect(
+    page.getByRole('region', { name: 'Gợi ý bài tự luyện', exact: true }),
+  ).not.toContainText('Nói 6.5/9');
   const customizeBtn = creatorRegion.getByRole('button', { name: 'Tùy chỉnh', exact: true });
   await expect(customizeBtn).toHaveAttribute('aria-expanded', 'false');
   await customizeBtn.click();
