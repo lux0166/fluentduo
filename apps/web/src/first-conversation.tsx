@@ -7,6 +7,7 @@ import {
   firstConversationAssessmentApi,
   firstConversationAssessmentPath,
   loadFirstConversation,
+  useAssessmentPolling,
   type ConversationCapacity,
   type FirstConversationSession,
   type FirstConversationUpdate,
@@ -484,20 +485,16 @@ function ConversationStep({
 
 export function FirstConversationPage({ userId }: { userId: string }) {
   const navigate = useNavigate();
-  const { result, reload } = useLoad('first-conversation:' + userId, loadFirstConversation, {
-    retainOnReload: true,
-  });
+  const { result, reload, refreshing } = useLoad(
+    'first-conversation:' + userId,
+    loadFirstConversation,
+    { retainOnReload: true },
+  );
   const action = useAction();
   const [conflict, setConflict] = useState(false);
   const pending =
     result.state === 'ready' && result.data.available && result.data.assessment_pending;
-  useEffect(() => {
-    if (!pending) return;
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === 'visible') reload();
-    }, 2_500);
-    return () => window.clearInterval(timer);
-  }, [pending, reload]);
+  useAssessmentPolling(pending, refreshing, reload);
   if (result.state === 'loading') return <PublicStatus title="Đang mở cuộc trò chuyện…" loading />;
   if (result.state === 'error') {
     return (

@@ -36,6 +36,7 @@ export async function parseAudioAttemptRequest(
   req: Request,
   res: Response,
   maxAudioBytes: number,
+  { maxFields = 5 } = {},
 ): Promise<ParsedAudioAttemptPayload> {
   const contentType = (req.headers['content-type'] ?? '').toLowerCase();
   if (!contentType.includes('multipart/form-data')) {
@@ -47,7 +48,7 @@ export async function parseAudioAttemptRequest(
     limits: {
       fileSize: maxAudioBytes,
       files: 1,
-      fields: 5,
+      fields: maxFields,
       fieldSize: 64 * 1024,
     },
   }).single('audio');

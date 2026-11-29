@@ -19688,7 +19688,9 @@ export interface operations {
                                 id: "purpose" | "category" | "time" | "preparation";
                                 title: string;
                                 options: {
-                                    [key: string]: string;
+                                    a: string;
+                                    b: string;
+                                    c: string;
                                 };
                             }[];
                         };

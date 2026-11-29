@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { expect, test } from '@playwright/test';
 import { required } from './learning-fixture';
 import { changePassword, login, secret } from './personalized-flow';
@@ -122,8 +123,36 @@ test('approved learner can skip, resume Listening, and submit a labeled demo Spe
     await learner
       .getByLabel('Hoặc chọn bản ghi WAV')
       .setInputFiles(resolve(import.meta.dirname, '../public/audio/quick-check-listening-v1.wav'));
+    let assessmentReads = 0;
+    const assessmentRoute = '**/api/v1/student/first-conversation/assessment';
+    await learner.route(assessmentRoute, async (route) => {
+      if (route.request().method() !== 'GET') return route.continue();
+      const response = await route.fetch();
+      if (++assessmentReads === 1) {
+        const view = await response.json();
+        return route.fulfill({
+          status: response.status(),
+          json: {
+            ...view,
+            session: {
+              ...view.session,
+              speaking_status: 'grading',
+              speaking_result: null,
+              can_upload: false,
+            },
+          },
+        });
+      }
+      await delay(3_300);
+      return route.fulfill({ response });
+    });
     await learner.getByRole('button', { name: 'Nộp bản ghi' }).click();
-    await expect(learner.getByText('Kết quả Nói minh họa.', { exact: true })).toBeVisible();
+    await expect(learner.getByText(/Đang xử lý bản ghi/)).toBeVisible();
+    await expect(learner.getByText('Kết quả Nói minh họa.', { exact: true })).toBeVisible({
+      timeout: 13_000,
+    });
+    expect(assessmentReads).toBe(2);
+    await learner.unroute(assessmentRoute);
     expect(await learner.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
       true,
     );

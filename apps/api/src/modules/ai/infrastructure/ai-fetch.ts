@@ -14,6 +14,7 @@ import {
 } from '../../../shared/config/app-config';
 
 export type FetchLike = typeof fetch;
+export type OutboundDispatch = (start: () => Promise<Response>) => Promise<Response>;
 export const AI_FETCH_IMPL = Symbol('AI_FETCH_IMPL');
 
 export type DnsLookupLike = (
@@ -382,6 +383,7 @@ export async function safeOutboundFetch(
     httpsRequest?: typeof https.request | undefined;
     timeoutMs: number;
     signal?: AbortSignal | undefined;
+    dispatch?: OutboundDispatch | undefined;
   },
 ): Promise<Response> {
   const startedAt = Date.now();
@@ -409,13 +411,17 @@ export async function safeOutboundFetch(
   const combinedSignal = options.signal
     ? AbortSignal.any([options.signal, timeoutSignal])
     : timeoutSignal;
+  const send: OutboundDispatch = (start) => {
+    const startWhileActive = () => {
+      combinedSignal.throwIfAborted();
+      return start();
+    };
+    return options.dispatch ? options.dispatch(startWhileActive) : startWhileActive();
+  };
 
-  if (skipDns && options.fetchFn) {
-    return options.fetchFn(url.href, {
-      ...init,
-      redirect: 'error',
-      signal: combinedSignal,
-    });
+  const fetchFn = options.fetchFn;
+  if (skipDns && fetchFn) {
+    return send(() => fetchFn(url.href, { ...init, redirect: 'error', signal: combinedSignal }));
   }
 
   const pinnedLookup = buildPinnedLookup(pinnedAddresses);
@@ -424,46 +430,49 @@ export async function safeOutboundFetch(
   const body = typeof init.body === 'string' || Buffer.isBuffer(init.body) ? init.body : undefined;
   const requestFn = options.httpsRequest ?? https.request;
 
-  return new Promise<Response>((resolve, reject) => {
-    let settled = false;
-    const finishError = (err: unknown) => {
-      if (!settled) {
-        settled = true;
-        reject(err);
-      }
-    };
-
-    const req = requestFn(
-      buildHttpsRequestOptions(url, method, headers, pinnedLookup, combinedSignal),
-      (res) => {
-        const status = res.statusCode ?? 500;
-        if (status >= 300 && status < 400) {
-          res.resume();
-          req.destroy();
-          finishError(new TypeError('Redirect rejected'));
-          return;
-        }
-        try {
-          const response = incomingMessageToResponse(res, method);
+  return send(
+    () =>
+      new Promise<Response>((resolve, reject) => {
+        let settled = false;
+        const finishError = (err: unknown) => {
           if (!settled) {
             settled = true;
-            resolve(response);
-          } else {
-            res.destroy();
+            reject(err);
           }
-        } catch (err) {
-          res.destroy();
-          req.destroy();
-          finishError(err);
-        }
-      },
-    );
+        };
 
-    req.on('error', finishError);
-    if (body !== undefined) {
-      req.end(body);
-    } else {
-      req.end();
-    }
-  });
+        const req = requestFn(
+          buildHttpsRequestOptions(url, method, headers, pinnedLookup, combinedSignal),
+          (res) => {
+            const status = res.statusCode ?? 500;
+            if (status >= 300 && status < 400) {
+              res.resume();
+              req.destroy();
+              finishError(new TypeError('Redirect rejected'));
+              return;
+            }
+            try {
+              const response = incomingMessageToResponse(res, method);
+              if (!settled) {
+                settled = true;
+                resolve(response);
+              } else {
+                res.destroy();
+              }
+            } catch (err) {
+              res.destroy();
+              req.destroy();
+              finishError(err);
+            }
+          },
+        );
+
+        req.on('error', finishError);
+        if (body !== undefined) {
+          req.end(body);
+        } else {
+          req.end();
+        }
+      }),
+  );
 }

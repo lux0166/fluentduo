@@ -1,5 +1,6 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { AppConfig } from '../../../shared/config/app-config';
+import type { SqlClient } from '../../../shared/database/database';
 import type {
   AiJobOutputPayload,
   AiProviderName,
@@ -32,7 +33,7 @@ import {
   OutboundDestinationError,
   safeOutboundFetch,
 } from './ai-fetch';
-import type { DnsLookupLike, FetchLike } from './ai-fetch';
+import type { DnsLookupLike, FetchLike, OutboundDispatch } from './ai-fetch';
 
 export type AiProviderErrorCode =
   | 'AI_DISABLED'
@@ -468,6 +469,7 @@ async function performSafeRuntimeFetch(
     dnsLookup?: DnsLookupLike | undefined;
     timeoutMs: number;
     signal?: AbortSignal | undefined;
+    dispatch?: OutboundDispatch | undefined;
   },
 ): Promise<Response> {
   try {
@@ -579,6 +581,7 @@ export interface ListeningAudioSynthesisResult {
 }
 
 export interface StructuredJsonRequest<TOutput> extends StructuredJsonTransportParams {
+  authorizeAudioDispatch?: (tx: SqlClient) => Promise<void>;
   fixtureOutput: () => TOutput | Promise<TOutput>;
   validate: (
     rawWithUsage: unknown,
@@ -613,6 +616,7 @@ export async function executeOpenAiStructuredJson(params: {
   timeoutMs: number;
   fetchFn: FetchLike;
   dnsLookup?: DnsLookupLike | undefined;
+  dispatch?: OutboundDispatch | undefined;
   prompt: StructuredJsonTransportParams;
 }): Promise<{ parsedContent: unknown; usage: AiUsageMetrics }> {
   const startedAt = Date.now();
@@ -670,6 +674,7 @@ export async function executeOpenAiStructuredJson(params: {
         fetchFn: params.fetchFn,
         dnsLookup: params.dnsLookup,
         timeoutMs: params.timeoutMs,
+        dispatch: params.dispatch,
       },
     );
   } catch (error) {
@@ -764,6 +769,7 @@ export async function executeGeminiStructuredJson(params: {
   timeoutMs: number;
   fetchFn: FetchLike;
   dnsLookup?: DnsLookupLike | undefined;
+  dispatch?: OutboundDispatch | undefined;
   prompt: StructuredJsonTransportParams;
 }): Promise<{ parsedContent: unknown; usage: AiUsageMetrics }> {
   let baseOrigin: string;
@@ -815,6 +821,7 @@ export async function executeGeminiStructuredJson(params: {
         fetchFn: params.fetchFn,
         dnsLookup: params.dnsLookup,
         timeoutMs: params.timeoutMs,
+        dispatch: params.dispatch,
       },
     );
   } catch (error) {
@@ -1488,6 +1495,43 @@ export class AiProviderRegistry {
     return selectAiAdapter(this.currentConfig(), this.fetchFn ?? fetch, this.dnsLookup);
   }
 
+  private providerAudioDispatch(
+    prepared: ResolvedAiConfig,
+    authorize: StructuredJsonRequest<unknown>['authorizeAudioDispatch'],
+  ): OutboundDispatch {
+    const checkSettings = (current: ResolvedAiConfig) => {
+      if (
+        !current.ai_enabled ||
+        current.execution_mode !== 'live' ||
+        current.audio_mode !== 'provider_audio' ||
+        current.version !== prepared.version ||
+        current.provider !== prepared.provider ||
+        current.api_url !== prepared.api_url ||
+        current.api_key !== prepared.api_key ||
+        current.model !== prepared.model
+      ) {
+        throw new AiProviderException('AI_DISABLED', 'Provider audio settings changed');
+      }
+    };
+
+    return async (start) => {
+      if (!this.settings) {
+        if (authorize) throw new AiProviderException('AI_DISABLED', 'Audio consent unavailable');
+        checkSettings(appConfigToResolved(this.config));
+        return start();
+      }
+      const { response } = await this.settings.withLockedSettings(async (tx, current) => {
+        checkSettings(current);
+        await authorize?.(tx);
+        // Initiate transport under the locks, then release them before waiting for the provider.
+        const response = start();
+        void response.catch(() => undefined);
+        return { response };
+      });
+      return response;
+    };
+  }
+
   async generateStructuredJson<TOutput>(
     request: StructuredJsonRequest<TOutput>,
   ): Promise<StructuredJsonResult<TOutput>> {
@@ -1517,6 +1561,9 @@ export class AiProviderRegistry {
     }
 
     const provider = cfg.provider;
+    if (request.audioInput && cfg.audio_mode !== 'provider_audio') {
+      throw new AiProviderException('AI_DISABLED', 'Provider audio is disabled');
+    }
     if (provider === 'deterministic_fixture') {
       throw new AiProviderException(
         'AI_PROVIDER_ERROR',
@@ -1529,6 +1576,9 @@ export class AiProviderRegistry {
     }
 
     const fetchImpl = this.fetchFn ?? fetch;
+    const dispatch = request.audioInput
+      ? this.providerAudioDispatch(cfg, request.authorizeAudioDispatch)
+      : undefined;
     const { parsedContent, usage } =
       provider === 'gemini_rest'
         ? await executeGeminiStructuredJson({
@@ -1538,6 +1588,7 @@ export class AiProviderRegistry {
             timeoutMs: cfg.timeout_ms,
             fetchFn: fetchImpl,
             dnsLookup: this.dnsLookup,
+            dispatch,
             prompt: request,
           })
         : await executeOpenAiStructuredJson({
@@ -1547,6 +1598,7 @@ export class AiProviderRegistry {
             timeoutMs: cfg.timeout_ms,
             fetchFn: fetchImpl,
             dnsLookup: this.dnsLookup,
+            dispatch,
             prompt: request,
           });
 

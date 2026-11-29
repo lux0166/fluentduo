@@ -11,13 +11,7 @@ import {
   Req,
   Res,
 } from '@nestjs/common';
-import {
-  ApiBody,
-  ApiConsumes,
-  ApiCookieAuth,
-  ApiNoContentResponse,
-  ApiTags,
-} from '@nestjs/swagger';
+import { ApiCookieAuth, ApiNoContentResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { ApiInput, ApiOutput, ApiQueryInput, parse } from '../../bootstrap/input';
 import { actorFrom, type AuthRequest } from '../../shared/authorization/actor';
@@ -61,12 +55,20 @@ export class FirstConversationAssessmentController {
   @HttpCode(204)
   @Idempotent()
   @ApiQueryInput(assessmentAudioQuery)
-  @ApiConsumes('multipart/form-data')
-  @ApiBody({
-    schema: {
-      type: 'object',
-      required: ['audio'],
-      properties: { audio: { type: 'string', format: 'binary' } },
+  @ApiOperation({
+    requestBody: {
+      required: true,
+      content: {
+        'multipart/form-data': {
+          schema: {
+            type: 'object',
+            required: ['audio'],
+            properties: { audio: { type: 'string', format: 'binary' } },
+            additionalProperties: false,
+          },
+          encoding: { audio: { contentType: 'audio/wav' } },
+        },
+      },
     },
   })
   @ApiNoContentResponse({ description: 'Speaking sample queued' })
@@ -79,7 +81,9 @@ export class FirstConversationAssessmentController {
     const { version } = parse(assessmentAudioQuery, query);
     const key = request.get('idempotency-key');
     const capability = await this.assessments.authorizeAudio(actor, version, key);
-    const audio = await parseAudioAttemptRequest(request, response, capability.maxBytes);
+    const audio = await parseAudioAttemptRequest(request, response, capability.readMaxBytes, {
+      maxFields: 0,
+    });
     await this.assessments.upload(actor, version, key, audio, capability);
   }
 }

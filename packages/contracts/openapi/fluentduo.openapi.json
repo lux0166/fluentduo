@@ -66315,14 +66315,23 @@
                               },
                               "options": {
                                 "type": "object",
-                                "additionalProperties": {
-                                  "type": "string"
+                                "properties": {
+                                  "a": {
+                                    "type": "string"
+                                  },
+                                  "b": {
+                                    "type": "string"
+                                  },
+                                  "c": {
+                                    "type": "string"
+                                  }
                                 },
                                 "required": [
                                   "a",
                                   "b",
                                   "c"
-                                ]
+                                ],
+                                "additionalProperties": false
                               }
                             },
                             "required": [
@@ -66884,6 +66893,12 @@
                     "type": "string",
                     "format": "binary"
                   }
+                },
+                "additionalProperties": false
+              },
+              "encoding": {
+                "audio": {
+                  "contentType": "audio/wav"
                 }
               }
             }
@@ -66929,6 +66944,7 @@
             "cookie": []
           }
         ],
+        "summary": "",
         "tags": [
           "first-conversation"
         ]

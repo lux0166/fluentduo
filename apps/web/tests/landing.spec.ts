@@ -2,6 +2,15 @@ import { resolve } from 'node:path';
 import { mkdir } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 
+test('the footer brand returns to the top from the home page', async ({ page }) => {
+  await page.goto('/');
+  const brand = page.getByRole('link', { name: 'FluentDuo, về đầu trang' });
+  await brand.scrollIntoViewIfNeeded();
+  await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(0);
+  await brand.click();
+  await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
+});
+
 test('the introduction explains teacher-led assessment without showing invented learner records', async ({
   page,
 }) => {
