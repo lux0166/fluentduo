@@ -96,7 +96,7 @@ function buildVocabHref(enrollment: Enrollment, item: Plan['items'][number]): st
 
 function milestoneSurfaceClasses(state: MilestoneVisualState, isSelected = false): string {
   if (isSelected) {
-    return 'border-foreground/25 bg-card shadow-sm';
+    return 'border-[color:var(--learner-teal)] bg-[color:var(--learner-panel-bg)]';
   }
   if (state === 'completed') {
     return 'border-status-success-border/80 bg-status-success-bg/25';
@@ -105,9 +105,9 @@ function milestoneSurfaceClasses(state: MilestoneVisualState, isSelected = false
     return 'border-status-danger-border bg-status-danger-bg/25';
   }
   if (state === 'in_progress') {
-    return 'border-border bg-card shadow-xs';
+    return 'border-border bg-[color:var(--learner-panel-bg)]';
   }
-  return 'border-border/80 bg-muted/20';
+  return 'border-border bg-[color:var(--learner-panel-bg)]';
 }
 
 function TimelineStepNode({
@@ -253,7 +253,7 @@ function OnboardingBlueprint({
   return (
     <Card
       aria-label="Nội dung lộ trình"
-      className="overflow-hidden rounded-3xl border-border/80 bg-card shadow-xs"
+      className="overflow-hidden rounded-3xl border-border bg-[color:var(--learner-surface-card)] shadow-none"
     >
       <div className="flex flex-col gap-5 p-5 sm:p-7">
         <div className="flex flex-wrap items-start justify-between gap-3">
@@ -743,7 +743,7 @@ export function LearnerRoadmap({
     return (
       <Card
         aria-label="Nội dung lộ trình"
-        className="rounded-3xl border-border/80 bg-card p-5 shadow-xs sm:p-6"
+        className="rounded-3xl border-border bg-[color:var(--learner-surface-card)] p-5 shadow-none sm:p-6"
       >
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <p className="text-sm font-medium text-foreground">Chọn phiên bản lộ trình</p>
@@ -800,7 +800,7 @@ export function LearnerRoadmap({
     <>
       <Card
         aria-label="Nội dung lộ trình"
-        className="overflow-hidden rounded-3xl border-border/80 bg-card shadow-xs"
+        className="overflow-hidden rounded-3xl border-border bg-[color:var(--learner-surface-card)] shadow-none"
       >
         <section
           aria-label="Tiến độ lộ trình"
@@ -907,7 +907,7 @@ export function LearnerRoadmap({
                     <Progress
                       value={completionPercent}
                       aria-label="Tỷ lệ hoàn thành mục tiêu"
-                      className="mt-2.5 h-2.5 bg-secondary"
+                      className="mt-2.5 h-1.5 bg-[color:var(--learner-dot-inactive)]"
                     />
                   </div>
 
@@ -975,7 +975,7 @@ export function LearnerRoadmap({
             </div>
 
             {skillSummaries.length > 0 && (
-              <div className="flex flex-col justify-start gap-3 rounded-2xl border border-border/80 bg-card/90 p-4 shadow-2xs">
+              <div className="flex flex-col justify-start gap-3 rounded-2xl border border-border bg-[color:var(--learner-panel-bg)] p-4 shadow-none">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
                     Đích kỹ năng

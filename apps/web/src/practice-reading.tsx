@@ -63,6 +63,7 @@ export function PracticeReadingWorkspace({
   const [answers, setAnswers] = useState<Record<string, OptionKey>>({});
   const [localNotice, setLocalNotice] = useState('');
   const [saveCardInitial, setSaveCardInitial] = useState<CardEditorInitial | null>(null);
+  const [folioScale, setFolioScale] = useState<'sm' | 'md' | 'lg'>('md');
 
   const submitAction = useAction();
   const completeAction = useAction();
@@ -238,30 +239,82 @@ export function PracticeReadingWorkspace({
               <IconBook2 size={18} aria-hidden="true" />
               <strong>{prompt.passage_title}</strong>
             </div>
-            {canSaveVocab && (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  const selectedText =
-                    typeof window !== 'undefined'
-                      ? (window.getSelection()?.toString().trim().slice(0, 120) ?? '')
-                      : '';
-                  setSaveCardInitial({
-                    skill: 'reading',
-                    category: 'vocabulary',
-                    prompt_front: selectedText,
-                    learning_plan_item_id: session.focus_goal_id,
-                  });
-                }}
+            <div className="flex flex-wrap items-center gap-2">
+              <div
+                className="inline-flex items-center gap-1 rounded-full border border-border bg-[color:var(--learner-panel-bg)] p-0.5"
+                role="group"
+                aria-label="Cỡ chữ bài đọc"
               >
-                <IconBookmarkPlus data-icon="inline-start" aria-hidden="true" />
-                <span>Lưu vào sổ từ</span>
-              </Button>
-            )}
+                {(
+                  [
+                    ['sm', 'A-'],
+                    ['md', 'A'],
+                    ['lg', 'A+'],
+                  ] as const
+                ).map(([scale, label]) => (
+                  <Button
+                    key={scale}
+                    type="button"
+                    size="sm"
+                    variant={folioScale === scale ? 'secondary' : 'ghost'}
+                    aria-pressed={folioScale === scale}
+                    className="min-h-11 min-w-11 rounded-full px-2.5 text-xs font-semibold"
+                    onClick={() => setFolioScale(scale)}
+                  >
+                    {label}
+                  </Button>
+                ))}
+              </div>
+              {canSaveVocab && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="rounded-full"
+                  onClick={() => {
+                    const selectedText =
+                      typeof window !== 'undefined'
+                        ? (window.getSelection()?.toString().trim().slice(0, 120) ?? '')
+                        : '';
+                    setSaveCardInitial({
+                      skill: 'reading',
+                      category: 'vocabulary',
+                      prompt_front: selectedText,
+                      learning_plan_item_id: session.focus_goal_id,
+                    });
+                  }}
+                >
+                  <IconBookmarkPlus data-icon="inline-start" aria-hidden="true" />
+                  <span>Lưu vào sổ từ</span>
+                </Button>
+              )}
+            </div>
           </div>
-          <p className="practice-passage-text">{prompt.passage_text}</p>
+          {(() => {
+            const paragraphs = prompt.passage_text
+              .split(/\n{2,}/)
+              .map((p) => p.trim())
+              .filter(Boolean);
+            if (paragraphs.length > 1) {
+              return (
+                <div className="learner-folio flex flex-col gap-3" data-scale={folioScale}>
+                  {paragraphs.map((para, pIdx) => (
+                    <p key={pIdx} className="m-0 flex items-start gap-2.5">
+                      <span className="mt-1 inline-flex size-6 shrink-0 items-center justify-center rounded-full bg-[color:var(--learner-teal-soft)] text-xs font-bold text-[color:var(--learner-accent-ink)]">
+                        {String.fromCharCode(65 + (pIdx % 26))}
+                      </span>
+                      <span className="min-w-0 flex-1 whitespace-pre-wrap">{para}</span>
+                    </p>
+                  ))}
+                </div>
+              );
+            }
+            return (
+              <div className="learner-folio" data-scale={folioScale}>
+                <p className="practice-passage-text">{prompt.passage_text}</p>
+              </div>
+            );
+          })()}
         </article>
 
         <form className="practice-question-list" onSubmit={handleSubmit}>
@@ -387,7 +440,11 @@ export function PracticeReadingWorkspace({
 
           <div className="form-actions flex flex-wrap gap-2">
             {canSubmitAttempt ? (
-              <Button type="submit" disabled={!allAnswered || submitAction.busy}>
+              <Button
+                type="submit"
+                className="learner-btn-yellow"
+                disabled={!allAnswered || submitAction.busy}
+              >
                 <IconMessageChatbot data-icon="inline-start" aria-hidden="true" />
                 <span>
                   {submitAction.busy

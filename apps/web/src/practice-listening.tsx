@@ -57,6 +57,10 @@ const DIFFICULTY_LABELS: Record<PracticeSession['difficulty_band'], string> = {
   stretch: 'Mở rộng',
 };
 
+const LISTENING_WAVE_BARS = [
+  28, 52, 74, 44, 88, 66, 38, 92, 60, 48, 82, 54, 34, 78, 64, 46, 90, 58, 36, 70, 50, 84, 42, 62,
+] as const;
+
 function formatDeltaBadge(
   delta: number | null,
   unitLabel: string,
@@ -524,304 +528,377 @@ export function PracticeListeningWorkspace({
       {submitAction.error && <Notice error>{submitAction.error}</Notice>}
       {completeAction.error && <Notice error>{completeAction.error}</Notice>}
 
-      <section
-        className="practice-audio-card"
-        aria-label="Trình phát bài nghe AI"
-        data-testid="listening-audio-player"
-      >
-        <div className="practice-workspace-header">
-          <div className="practice-badge-row">
-            <IconHeadphones size={20} aria-hidden="true" />
-            <strong>Trình phát giọng đọc hội thoại ({totalSegmentsCount} lượt thoại)</strong>
-          </div>
-          <div className="practice-badge-row">
-            <span className="pill">
-              {audioMode === 'provider_audio' ? 'Âm thanh máy chủ (WAV)' : 'Giọng đọc trình duyệt'}
-            </span>
-            <span className="pill">Đã phát: {playCount} lần</span>
-            <span className="pill">Tốc độ: {playbackRate}x</span>
-            {serverAudio && (
-              <span className="pill">Thời lượng: {serverAudio.durationSeconds}s</span>
-            )}
-          </div>
-        </div>
+      <div className="learner-fleet-canvas-grid">
+        <div className="learner-canvas-span-5">
+          <section
+            className="practice-audio-card"
+            aria-label="Trình phát bài nghe AI"
+            data-testid="listening-audio-player"
+          >
+            <div className="practice-workspace-header">
+              <div className="practice-badge-row">
+                <IconHeadphones size={20} aria-hidden="true" />
+                <strong>Trình phát giọng đọc hội thoại ({totalSegmentsCount} lượt thoại)</strong>
+              </div>
+              <div className="practice-badge-row">
+                <span className="pill">
+                  {audioMode === 'provider_audio'
+                    ? 'Âm thanh máy chủ (WAV)'
+                    : 'Giọng đọc trình duyệt'}
+                </span>
+                <span className="pill">Đã phát: {playCount} lần</span>
+                <span className="pill">Tốc độ: {playbackRate}x</span>
+                {serverAudio && (
+                  <span className="pill">Thời lượng: {serverAudio.durationSeconds}s</span>
+                )}
+              </div>
+            </div>
 
-        <p style={{ margin: 0 }}>{prompt.context_preview}</p>
-
-        {serverAudioError && <Notice error>{serverAudioError}</Notice>}
-
-        <div className="practice-audio-controls">
-          {!isPlaying ? (
-            <Button
-              type="button"
-              disabled={serverAudioLoading}
-              onClick={startPlayback}
-              data-testid="listening-play-btn"
+            <div
+              className="flex h-16 items-center gap-1 rounded-xl border border-border bg-[color:var(--learner-panel-bg)] px-3 py-2"
+              aria-hidden="true"
             >
-              <IconPlayerPlay data-icon="inline-start" aria-hidden="true" />
-              <span>
-                {serverAudioLoading
-                  ? 'Đang tải âm thanh máy chủ…'
-                  : playCount > 0
-                    ? 'Nghe lại đoạn hội thoại'
-                    : 'Phát bài nghe'}
-              </span>
-            </Button>
-          ) : (
-            <Button
-              type="button"
-              variant="outline"
-              onClick={stopPlayback}
-              data-testid="listening-stop-btn"
-            >
-              <IconPlayerStop data-icon="inline-start" aria-hidden="true" />
-              <span>Dừng phát</span>
-            </Button>
-          )}
+              {LISTENING_WAVE_BARS.map((height, idx) => {
+                const activeLimit =
+                  activeSegmentIdx !== null && totalSegmentsCount > 0
+                    ? Math.round(
+                        ((activeSegmentIdx + 1) / totalSegmentsCount) * LISTENING_WAVE_BARS.length,
+                      )
+                    : playCount > 0
+                      ? Math.round(LISTENING_WAVE_BARS.length * 0.45)
+                      : 0;
+                const lit = idx < activeLimit;
+                return (
+                  <span
+                    key={idx}
+                    className={cn(
+                      'flex-1 rounded-full transition-colors',
+                      lit
+                        ? 'bg-[color:var(--learner-teal)]'
+                        : 'bg-[color:var(--learner-dot-inactive)]',
+                    )}
+                    style={{ height: `${height}%` }}
+                  />
+                );
+              })}
+            </div>
 
-          <div className="practice-speed-group" role="group" aria-label="Tốc độ phát giọng đọc">
-            <Button
-              type="button"
-              variant={playbackRate === 0.75 ? 'secondary' : 'outline'}
-              className={playbackRate === 0.75 ? 'active-speed' : undefined}
-              aria-pressed={playbackRate === 0.75}
-              onClick={() => setPlaybackRate(0.75)}
-            >
-              0.75x
-            </Button>
-            <Button
-              type="button"
-              variant={playbackRate === 0.85 ? 'secondary' : 'outline'}
-              className={playbackRate === 0.85 ? 'active-speed' : undefined}
-              aria-pressed={playbackRate === 0.85}
-              onClick={() => setPlaybackRate(0.85)}
-            >
-              0.85x (Chậm rõ)
-            </Button>
-            <Button
-              type="button"
-              variant={playbackRate === 1.0 ? 'secondary' : 'outline'}
-              className={playbackRate === 1.0 ? 'active-speed' : undefined}
-              aria-pressed={playbackRate === 1.0}
-              onClick={() => setPlaybackRate(1.0)}
-            >
-              1.0x (Chuẩn)
-            </Button>
-            <Button
-              type="button"
-              variant={playbackRate === 1.2 ? 'secondary' : 'outline'}
-              className={playbackRate === 1.2 ? 'active-speed' : undefined}
-              aria-pressed={playbackRate === 1.2}
-              onClick={() => setPlaybackRate(1.2)}
-            >
-              1.2x
-            </Button>
-          </div>
-        </div>
+            <p style={{ margin: 0 }}>{prompt.context_preview}</p>
 
-        {audioMode === 'provider_audio' && serverAudio && (
-          <div>
-            <audio
-              ref={audioElRef}
-              controls
-              src={serverAudio.url}
-              data-testid="listening-server-audio"
-              onEnded={() => setIsPlaying(false)}
-              onPause={() => setIsPlaying(false)}
-              onPlay={() => setIsPlaying(true)}
-              style={{ width: '100%' }}
-            />
-          </div>
-        )}
+            {serverAudioError && <Notice error>{serverAudioError}</Notice>}
 
-        {isPlaying && activeSegmentIdx !== null && prompt.segments[activeSegmentIdx] && (
-          <div className="practice-audio-live-status" role="status">
-            <IconVolume size={18} aria-hidden="true" />
-            <span>
-              Đang phát lượt thoại {activeSegmentIdx + 1}/{prompt.segments.length} (
-              {prompt.segments[activeSegmentIdx].speaker_label})…
-            </span>
-          </div>
-        )}
-
-        {!revealedAudioScript && (
-          <p className="muted" style={{ margin: 0, fontSize: 'var(--fd-text-xs)' }}>
-            Lời thoại nguyên văn (transcript) và đáp án các câu chưa đúng đang được ẩn trong lúc làm
-            bài để đảm bảo tính khách quan; sẽ tự động mở khóa khi bạn đúng toàn bộ, hoàn tất lượt
-            cuối (3/3) hoặc bấm Hoàn thành phiên.
-          </p>
-        )}
-      </section>
-
-      {attempts.length > 0 && (
-        <Tabs
-          value={String(viewedAttempt?.attempt_number ?? '')}
-          onValueChange={(value) => setViewedAttemptNum(Number(value))}
-        >
-          <TabsList className="practice-attempt-tabs" aria-label="Các lượt nộp bài Nghe">
-            {attempts.map((att) => (
-              <TabsTrigger
-                key={att.id}
-                value={String(att.attempt_number)}
-                className="practice-attempt-tab"
-              >
-                Lượt {att.attempt_number}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-          {attempts.map((att) => (
-            <TabsContent key={att.id} value={String(att.attempt_number)}>
-              {viewedFeedback && (
-                <section className="ai-score-summary" aria-label="Kết quả lượt làm bài Nghe">
-                  <div className="ai-score-highlight">
-                    <strong>
-                      {viewedFeedback.correct_count}/{viewedFeedback.total_questions} câu đúng
-                    </strong>
-                    <span>
-                      ({viewedFeedback.score_percent}% · {viewedFeedback.rubric_score}{' '}
-                      {viewedFeedback.unit_label})
-                    </span>
-                  </div>
-                  {deltaBadge && (
-                    <span className={`practice-delta-badge ${deltaBadge.tone}`}>
-                      {deltaBadge.text}
-                    </span>
-                  )}
-                  <p style={{ margin: 0, width: '100%' }}>{viewedFeedback.summary}</p>
-                </section>
+            <div className="practice-audio-controls">
+              {!isPlaying ? (
+                <Button
+                  type="button"
+                  disabled={serverAudioLoading}
+                  onClick={startPlayback}
+                  data-testid="listening-play-btn"
+                  className="learner-btn-yellow"
+                >
+                  <IconPlayerPlay data-icon="inline-start" aria-hidden="true" />
+                  <span>
+                    {serverAudioLoading
+                      ? 'Đang tải âm thanh máy chủ…'
+                      : playCount > 0
+                        ? 'Nghe lại đoạn hội thoại'
+                        : 'Phát bài nghe'}
+                  </span>
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={stopPlayback}
+                  data-testid="listening-stop-btn"
+                >
+                  <IconPlayerStop data-icon="inline-start" aria-hidden="true" />
+                  <span>Dừng phát</span>
+                </Button>
               )}
-            </TabsContent>
-          ))}
-        </Tabs>
-      )}
 
-      {revealedAudioScript && (
-        <article
-          className="practice-passage-card"
-          aria-label="Lời thoại đầy đủ (Transcript)"
-          data-testid="listening-transcript-revealed"
-        >
-          <div className="practice-badge-row">
-            <IconVolume size={18} aria-hidden="true" />
-            <strong>Lời thoại đầy đủ (Transcript mở khóa sau khi nộp bài)</strong>
-          </div>
-          <p className="practice-passage-text">{revealedAudioScript}</p>
-        </article>
-      )}
+              <div className="practice-speed-group" role="group" aria-label="Tốc độ phát giọng đọc">
+                <Button
+                  type="button"
+                  variant={playbackRate === 0.75 ? 'secondary' : 'outline'}
+                  className={playbackRate === 0.75 ? 'active-speed' : undefined}
+                  aria-pressed={playbackRate === 0.75}
+                  onClick={() => setPlaybackRate(0.75)}
+                >
+                  0.75x
+                </Button>
+                <Button
+                  type="button"
+                  variant={playbackRate === 0.85 ? 'secondary' : 'outline'}
+                  className={playbackRate === 0.85 ? 'active-speed' : undefined}
+                  aria-pressed={playbackRate === 0.85}
+                  onClick={() => setPlaybackRate(0.85)}
+                >
+                  0.85x (Chậm rõ)
+                </Button>
+                <Button
+                  type="button"
+                  variant={playbackRate === 1.0 ? 'secondary' : 'outline'}
+                  className={playbackRate === 1.0 ? 'active-speed' : undefined}
+                  aria-pressed={playbackRate === 1.0}
+                  onClick={() => setPlaybackRate(1.0)}
+                >
+                  1.0x (Chuẩn)
+                </Button>
+                <Button
+                  type="button"
+                  variant={playbackRate === 1.2 ? 'secondary' : 'outline'}
+                  className={playbackRate === 1.2 ? 'active-speed' : undefined}
+                  aria-pressed={playbackRate === 1.2}
+                  onClick={() => setPlaybackRate(1.2)}
+                >
+                  1.2x
+                </Button>
+              </div>
+            </div>
 
-      <form className="practice-question-list" onSubmit={handleSubmit}>
-        {prompt.questions.map((question, idx) => {
-          const selected = answers[question.question_id];
-          const resultForQuestion = viewedFeedback?.question_results.find(
-            (r) => r.question_id === question.question_id,
-          );
-          const revealedCorrectOption =
-            question.correct_option ?? resultForQuestion?.correct_option ?? null;
-
-          return (
-            <fieldset key={question.question_id} className="practice-question-card">
-              <legend>
-                Câu {idx + 1}: {question.prompt}
-              </legend>
-              <div className="practice-options-stack">
-                {question.options.map((opt) => {
-                  const isPickedInDraft = selected === opt.key;
-                  const isPickedInViewed = resultForQuestion?.selected_option === opt.key;
-                  const isCorrectOption = revealedCorrectOption === opt.key;
-                  const isWrongPick =
-                    resultForQuestion && isPickedInViewed && !resultForQuestion.is_correct;
-                  const isRightPick =
-                    (resultForQuestion && isPickedInViewed && resultForQuestion.is_correct) ||
-                    isCorrectOption;
-
-                  const stateClass = isRightPick
-                    ? ' correct'
-                    : isWrongPick
-                      ? ' incorrect'
-                      : isPickedInDraft
-                        ? ' selected'
-                        : '';
-
+            {prompt.segments.length > 0 && (
+              <div className="flex flex-col gap-1.5" aria-label="Mốc lượt thoại bài nghe">
+                {prompt.segments.map((seg, idx) => {
+                  const isCurrent = activeSegmentIdx === idx;
                   return (
-                    <label
-                      key={opt.key}
-                      className={`practice-option-label${stateClass}`}
-                      htmlFor={`listen-q-${session.id}-${question.question_id}-${opt.key}`}
+                    <div
+                      key={`${seg.speaker_label}-${idx}`}
+                      className={cn(
+                        'flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs',
+                        isCurrent
+                          ? 'border-[color:var(--learner-teal)] bg-[color:var(--learner-teal-soft)] font-semibold text-[color:var(--learner-accent-ink)]'
+                          : 'border-border bg-[color:var(--learner-panel-bg)] text-muted-foreground',
+                      )}
                     >
-                      <input
-                        id={`listen-q-${session.id}-${question.question_id}-${opt.key}`}
-                        type="radio"
-                        name={`listen-q-${session.id}-${question.question_id}`}
-                        value={opt.key}
-                        checked={isPickedInDraft}
-                        disabled={!canSubmitAttempt || submitAction.busy}
-                        onChange={() => handleSelect(question.question_id, opt.key)}
-                      />
                       <span>
-                        <strong>{opt.key}.</strong> {opt.text}
+                        Lượt {idx + 1} · {seg.speaker_label}
                       </span>
-                    </label>
+                      <span className="tabular-nums">
+                        {isCurrent ? 'Đang phát' : `#${idx + 1}`}
+                      </span>
+                    </div>
                   );
                 })}
               </div>
+            )}
 
-              {(resultForQuestion || question.explanation) && (
-                <div className="practice-question-explanation">
-                  <div className="practice-badge-row" style={{ marginBottom: 4 }}>
-                    {resultForQuestion && (
-                      <span
-                        className={cn('pill', resultForQuestion.is_correct ? 'positive' : 'danger')}
-                      >
-                        {resultForQuestion.is_correct ? 'Chính xác' : 'Chưa đúng'} (Bạn chọn:{' '}
-                        {resultForQuestion.selected_option})
-                      </span>
-                    )}
-                    {revealedCorrectOption && (
-                      <span className="pill positive">Đáp án: {revealedCorrectOption}</span>
-                    )}
-                  </div>
-                  <p style={{ margin: 0 }}>
-                    {question.explanation ?? resultForQuestion?.explanation}
-                  </p>
-                </div>
-              )}
-            </fieldset>
-          );
-        })}
+            {audioMode === 'provider_audio' && serverAudio && (
+              <div>
+                <audio
+                  ref={audioElRef}
+                  controls
+                  src={serverAudio.url}
+                  data-testid="listening-server-audio"
+                  onEnded={() => setIsPlaying(false)}
+                  onPause={() => setIsPlaying(false)}
+                  onPlay={() => setIsPlaying(true)}
+                  style={{ width: '100%' }}
+                />
+              </div>
+            )}
 
-        <div className="form-actions flex flex-wrap gap-2">
-          {canSubmitAttempt ? (
-            <Button type="submit" disabled={!allAnswered || submitAction.busy}>
-              <IconHeadphones data-icon="inline-start" aria-hidden="true" />
-              <span>
-                {submitAction.busy
-                  ? 'Đang chấm bài…'
-                  : `Nộp bài Nghe (lượt ${attempts.length + 1}/3 · đã chọn ${answeredCount}/${prompt.questions.length})`}
-              </span>
-            </Button>
-          ) : (
-            <span className="muted">
-              {session.status === 'completed'
-                ? 'Phiên luyện Nghe đã hoàn thành.'
-                : 'Bạn đã sử dụng tối đa 3 lượt trả lời cho bài nghe này.'}
-            </span>
-          )}
+            {isPlaying && activeSegmentIdx !== null && prompt.segments[activeSegmentIdx] && (
+              <div className="practice-audio-live-status" role="status">
+                <IconVolume size={18} aria-hidden="true" />
+                <span>
+                  Đang phát lượt thoại {activeSegmentIdx + 1}/{prompt.segments.length} (
+                  {prompt.segments[activeSegmentIdx].speaker_label})…
+                </span>
+              </div>
+            )}
 
-          {canComplete && (
-            <Button
-              type="button"
-              variant="outline"
-              disabled={completeAction.busy}
-              onClick={handleComplete}
-            >
-              <IconCheck data-icon="inline-start" aria-hidden="true" />
-              <span>
-                {completeAction.busy ? 'Đang hoàn tất…' : 'Hoàn thành & mở khóa transcript/đáp án'}
-              </span>
-            </Button>
-          )}
+            {!revealedAudioScript && (
+              <p className="muted" style={{ margin: 0, fontSize: 'var(--fd-text-xs)' }}>
+                Lời thoại nguyên văn (transcript) và đáp án các câu chưa đúng đang được ẩn trong lúc
+                làm bài để đảm bảo tính khách quan; sẽ tự động mở khóa khi bạn đúng toàn bộ, hoàn
+                tất lượt cuối (3/3) hoặc bấm Hoàn thành phiên.
+              </p>
+            )}
+          </section>
         </div>
-      </form>
+
+        <div className="learner-canvas-span-7">
+          {attempts.length > 0 && (
+            <Tabs
+              value={String(viewedAttempt?.attempt_number ?? '')}
+              onValueChange={(value) => setViewedAttemptNum(Number(value))}
+            >
+              <TabsList className="practice-attempt-tabs" aria-label="Các lượt nộp bài Nghe">
+                {attempts.map((att) => (
+                  <TabsTrigger
+                    key={att.id}
+                    value={String(att.attempt_number)}
+                    className="practice-attempt-tab"
+                  >
+                    Lượt {att.attempt_number}
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+              {attempts.map((att) => (
+                <TabsContent key={att.id} value={String(att.attempt_number)}>
+                  {viewedFeedback && (
+                    <section className="ai-score-summary" aria-label="Kết quả lượt làm bài Nghe">
+                      <div className="ai-score-highlight">
+                        <strong>
+                          {viewedFeedback.correct_count}/{viewedFeedback.total_questions} câu đúng
+                        </strong>
+                        <span>
+                          ({viewedFeedback.score_percent}% · {viewedFeedback.rubric_score}{' '}
+                          {viewedFeedback.unit_label})
+                        </span>
+                      </div>
+                      {deltaBadge && (
+                        <span className={`practice-delta-badge ${deltaBadge.tone}`}>
+                          {deltaBadge.text}
+                        </span>
+                      )}
+                      <p style={{ margin: 0, width: '100%' }}>{viewedFeedback.summary}</p>
+                    </section>
+                  )}
+                </TabsContent>
+              ))}
+            </Tabs>
+          )}
+
+          {revealedAudioScript && (
+            <article
+              className="practice-passage-card"
+              aria-label="Lời thoại đầy đủ (Transcript)"
+              data-testid="listening-transcript-revealed"
+            >
+              <div className="practice-badge-row">
+                <IconVolume size={18} aria-hidden="true" />
+                <strong>Lời thoại đầy đủ (Transcript mở khóa sau khi nộp bài)</strong>
+              </div>
+              <p className="practice-passage-text">{revealedAudioScript}</p>
+            </article>
+          )}
+
+          <form className="practice-question-list" onSubmit={handleSubmit}>
+            {prompt.questions.map((question, idx) => {
+              const selected = answers[question.question_id];
+              const resultForQuestion = viewedFeedback?.question_results.find(
+                (r) => r.question_id === question.question_id,
+              );
+              const revealedCorrectOption =
+                question.correct_option ?? resultForQuestion?.correct_option ?? null;
+
+              return (
+                <fieldset key={question.question_id} className="practice-question-card">
+                  <legend>
+                    Câu {idx + 1}: {question.prompt}
+                  </legend>
+                  <div className="practice-options-stack">
+                    {question.options.map((opt) => {
+                      const isPickedInDraft = selected === opt.key;
+                      const isPickedInViewed = resultForQuestion?.selected_option === opt.key;
+                      const isCorrectOption = revealedCorrectOption === opt.key;
+                      const isWrongPick =
+                        resultForQuestion && isPickedInViewed && !resultForQuestion.is_correct;
+                      const isRightPick =
+                        (resultForQuestion && isPickedInViewed && resultForQuestion.is_correct) ||
+                        isCorrectOption;
+
+                      const stateClass = isRightPick
+                        ? ' correct'
+                        : isWrongPick
+                          ? ' incorrect'
+                          : isPickedInDraft
+                            ? ' selected'
+                            : '';
+
+                      return (
+                        <label
+                          key={opt.key}
+                          className={`practice-option-label${stateClass}`}
+                          htmlFor={`listen-q-${session.id}-${question.question_id}-${opt.key}`}
+                        >
+                          <input
+                            id={`listen-q-${session.id}-${question.question_id}-${opt.key}`}
+                            type="radio"
+                            name={`listen-q-${session.id}-${question.question_id}`}
+                            value={opt.key}
+                            checked={isPickedInDraft}
+                            disabled={!canSubmitAttempt || submitAction.busy}
+                            onChange={() => handleSelect(question.question_id, opt.key)}
+                          />
+                          <span>
+                            <strong>{opt.key}.</strong> {opt.text}
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+
+                  {(resultForQuestion || question.explanation) && (
+                    <div className="practice-question-explanation">
+                      <div className="practice-badge-row" style={{ marginBottom: 4 }}>
+                        {resultForQuestion && (
+                          <span
+                            className={cn(
+                              'pill',
+                              resultForQuestion.is_correct ? 'positive' : 'danger',
+                            )}
+                          >
+                            {resultForQuestion.is_correct ? 'Chính xác' : 'Chưa đúng'} (Bạn chọn:{' '}
+                            {resultForQuestion.selected_option})
+                          </span>
+                        )}
+                        {revealedCorrectOption && (
+                          <span className="pill positive">Đáp án: {revealedCorrectOption}</span>
+                        )}
+                      </div>
+                      <p style={{ margin: 0 }}>
+                        {question.explanation ?? resultForQuestion?.explanation}
+                      </p>
+                    </div>
+                  )}
+                </fieldset>
+              );
+            })}
+
+            <div className="form-actions flex flex-wrap gap-2">
+              {canSubmitAttempt ? (
+                <Button
+                  type="submit"
+                  className="learner-btn-yellow"
+                  disabled={!allAnswered || submitAction.busy}
+                >
+                  <IconHeadphones data-icon="inline-start" aria-hidden="true" />
+                  <span>
+                    {submitAction.busy
+                      ? 'Đang chấm bài…'
+                      : `Nộp bài Nghe (lượt ${attempts.length + 1}/3 · đã chọn ${answeredCount}/${prompt.questions.length})`}
+                  </span>
+                </Button>
+              ) : (
+                <span className="muted">
+                  {session.status === 'completed'
+                    ? 'Phiên luyện Nghe đã hoàn thành.'
+                    : 'Bạn đã sử dụng tối đa 3 lượt trả lời cho bài nghe này.'}
+                </span>
+              )}
+
+              {canComplete && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={completeAction.busy}
+                  onClick={handleComplete}
+                >
+                  <IconCheck data-icon="inline-start" aria-hidden="true" />
+                  <span>
+                    {completeAction.busy
+                      ? 'Đang hoàn tất…'
+                      : 'Hoàn thành & mở khóa transcript/đáp án'}
+                  </span>
+                </Button>
+              )}
+            </div>
+          </form>
+        </div>
+      </div>
     </div>
   );
 }

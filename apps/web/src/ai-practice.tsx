@@ -250,6 +250,13 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
     setFocusTab(parseFocusTab(focusTabParam));
   }, [focusTabParam]);
 
+  function selectSkillAndSyncUrl(nextSkill: PracticeSkill) {
+    setSkill(nextSkill);
+    const next = new URLSearchParams(searchParams);
+    next.set('ky-nang', nextSkill);
+    setSearchParams(next, { replace: true });
+  }
+
   function selectFocusTab(nextTab: PracticeFocusTab) {
     setFocusTab(nextTab);
     const next = new URLSearchParams(searchParams);
@@ -909,7 +916,7 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
                   <Card
                     role="region"
                     aria-label="Không gian làm bài tự luyện"
-                    className="rounded-3xl border-border/80 bg-card shadow-xs"
+                    className="rounded-3xl border-border/80 bg-[color:var(--learner-surface-card)] shadow-none"
                   >
                     <CardContent className="flex flex-col gap-4 p-5 sm:p-6">
                       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1020,7 +1027,7 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
                   hidden={creationUnavailable}
                   role="region"
                   aria-label="Tự chọn cấu hình phiên luyện tập"
-                  className="rounded-3xl border-border/80 bg-card shadow-xs"
+                  className="rounded-3xl border-border/80 bg-[color:var(--learner-surface-card)] shadow-none"
                 >
                   <CardContent className="flex flex-col gap-4 p-5 sm:p-6">
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1055,7 +1062,7 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
                             key={item}
                             type="button"
                             aria-pressed={selected}
-                            onClick={() => setSkill(item)}
+                            onClick={() => selectSkillAndSyncUrl(item)}
                             className={cn(
                               'flex min-h-11 cursor-pointer items-center gap-2 rounded-2xl border px-3 py-2 text-left text-sm font-semibold transition-all focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
                               selected
@@ -1240,7 +1247,7 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
                   <Card
                     role="region"
                     aria-label="Gợi ý bài tự luyện"
-                    className="rounded-3xl border-border/80 bg-card shadow-xs"
+                    className="rounded-3xl border-border/80 bg-[color:var(--learner-surface-card)] shadow-none"
                   >
                     <CardContent className="flex flex-col gap-4 p-5 sm:p-6">
                       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1285,7 +1292,7 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
                             return (
                               <article
                                 key={rec.recommendation_id}
-                                className="flex flex-col justify-between gap-3 rounded-2xl border border-border/80 bg-card p-4 shadow-2xs"
+                                className="flex flex-col justify-between gap-3 rounded-2xl border border-border/80 bg-[color:var(--learner-panel-bg)] p-4"
                               >
                                 <div className="flex flex-col gap-2">
                                   <div className="flex flex-wrap items-center gap-1.5">
@@ -1376,7 +1383,7 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
                     <PracticeProgressChart skills={summaryData.skill_progress} />
                   ) : summaryLoad.result.state === 'error' ? (
                     <Card
-                      className="practice-jump-target rounded-3xl border-border/80 bg-card shadow-xs"
+                      className="practice-jump-target rounded-3xl border-border/80 bg-[color:var(--learner-surface-card)] shadow-none"
                       id="practice-progress"
                       tabIndex={-1}
                       aria-label="Tiến bộ tự luyện 4 kỹ năng"
@@ -1394,7 +1401,7 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
                   ) : null}
 
                   <Card
-                    className="practice-jump-target rounded-3xl border-border/80 bg-card shadow-xs"
+                    className="practice-jump-target rounded-3xl border-border/80 bg-[color:var(--learner-surface-card)] shadow-none"
                     id="practice-history"
                     role="region"
                     tabIndex={-1}
