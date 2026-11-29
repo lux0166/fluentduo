@@ -574,7 +574,7 @@ for (const [role, routePath, heading] of [
       // Role-specific navigation & 44px touch targets
       if (role === 'student') {
         const links = page.locator('nav.nav-dock a');
-        await expect(links).toHaveCount(6);
+        await expect(links).toHaveCount(width >= 768 ? 7 : 6);
         for (const link of await links.all()) {
           const box = await link.boundingBox();
           expect(box && box.width >= 44 && box.height >= 44).toBe(true);
@@ -764,6 +764,15 @@ test('secondary workspace routes satisfy WCAG 2.0 AA touch targets, valid markup
       heading: 'Tự luyện AI',
       ready: async (p) => {
         await expect(p.getByTestId('ai-practice-settings-btn')).toBeVisible();
+        await expect(p.getByRole('heading', { name: 'Luyện Đọc', exact: true })).toBeVisible();
+        await expect(p.getByTestId('practice-review-deck')).toHaveCount(0);
+      },
+    },
+    {
+      role: 'student',
+      path: '/student/on-tap',
+      heading: 'Ôn tập FSRS',
+      ready: async (p) => {
         await expect(
           p.getByRole('heading', { name: 'Thẻ ôn tập FSRS', exact: true }),
         ).toBeVisible();
@@ -4806,43 +4815,9 @@ test('AiPracticeWorkspace and 3-mode FSRS Focus Study Player pass interactions, 
   );
   await customizeBtn.click();
 
-  // 3. FSRS Focus Study Player: inline stat strip + 3 modes + live interval previews + keyboard shortcuts
-  const deck = page.getByTestId('practice-review-deck');
-  await expect(deck).toBeVisible();
-  await expect(deck.getByTestId('fsrs-summary')).toContainText('3 đến hạn');
-  const focusCard = deck.getByTestId('fsrs-focus-card');
-  await expect(focusCard).toBeVisible();
+  await expect(page.getByTestId('practice-review-deck')).toHaveCount(0);
 
-  // Mode 1: Flashcard with Space reveal & shortcut '3' to rate good
-  await page.locator('body').press('Space');
-  await expect(focusCard.getByTestId('fsrs-card-back')).toBeVisible();
-  await expect(focusCard.getByRole('button', { name: /1 · Lại.*1 phút/ })).toBeVisible();
-  await expect(focusCard.getByRole('button', { name: /3 · Tốt.*10 phút/ })).toBeVisible();
-  await expect(focusCard.getByRole('button', { name: /4 · Dễ.*8 ngày/ })).toBeVisible();
-  await page.locator('body').press('3');
-  await expect.poll(() => reviewRatingsSent).toEqual(['good']);
-  await expect(deck).toContainText('Mức 1 → 2');
-
-  // Mode 2: Trắc nghiệm (MCQ built cleanly from card distractors)
-  await deck.getByRole('radio', { name: 'Trắc nghiệm', exact: true }).click();
-  await expect(focusCard.getByText('Chọn đáp án đúng nhất', { exact: true })).toBeVisible();
-  await focusCard
-    .getByRole('button', { name: /The number of students has increased rapidly/ })
-    .click();
-  await expect(focusCard.getByText('Chính xác!', { exact: false })).toBeVisible();
-
-  // Mode 3: Điền khuyết (Cloze)
-  await deck.getByRole('radio', { name: 'Điền khuyết', exact: true }).click();
-  await focusCard
-    .getByLabel('Nhập đáp án điền khuyết', { exact: true })
-    .fill('The number of students has increased rapidly.');
-  await focusCard.getByRole('button', { name: 'Kiểm tra', exact: true }).click();
-  await expect(focusCard.getByText('Chính xác!', { exact: false })).toBeVisible();
-
-  // Switch back to Flashcard before viewport audit & screenshots so hero state is shown cleanly
-  await deck.getByRole('radio', { name: 'Lật thẻ', exact: true }).click();
-
-  // 4. WCAG contrast + 5 responsive viewports + 44px touch targets
+  // 3. WCAG contrast + 5 responsive viewports + 44px touch targets on Tự luyện AI (Viết tab without FSRS)
   expect(
     await contrastRatio(page.locator('nav.nav-dock a[aria-current="page"]')),
   ).toBeGreaterThanOrEqual(4.5);
@@ -4880,6 +4855,84 @@ test('AiPracticeWorkspace and 3-mode FSRS Focus Study Player pass interactions, 
     }
   }
 
+  // 4. Dedicated Ôn tập dock (/student/on-tap): FSRS Focus Study Player + 3 modes + live interval previews + keyboard shortcuts
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.locator('nav.nav-dock').getByRole('link', { name: 'Ôn tập', exact: true }).click();
+  await expect(page).toHaveURL(/\/student\/on-tap/);
+
+  const deck = page.getByTestId('practice-review-deck');
+  await expect(deck).toBeVisible();
+  await expect(deck.getByTestId('fsrs-summary')).toContainText('3 đến hạn');
+  const focusCard = deck.getByTestId('fsrs-focus-card');
+  await expect(focusCard).toBeVisible();
+
+  // Mode 1: Flashcard with Space reveal & shortcut '3' to rate good
+  await page.locator('body').press('Space');
+  await expect(focusCard.getByTestId('fsrs-card-back')).toBeVisible();
+  await expect(focusCard.getByRole('button', { name: /1 · Lại.*1 phút/ })).toBeVisible();
+  await expect(focusCard.getByRole('button', { name: /3 · Tốt.*10 phút/ })).toBeVisible();
+  await expect(focusCard.getByRole('button', { name: /4 · Dễ.*8 ngày/ })).toBeVisible();
+  await page.locator('body').press('3');
+  await expect.poll(() => reviewRatingsSent).toEqual(['good']);
+  await expect(deck).toContainText('Mức 1 → 2');
+
+  // Mode 2: Trắc nghiệm (MCQ built cleanly from card distractors)
+  await deck.getByRole('radio', { name: 'Trắc nghiệm', exact: true }).click();
+  await expect(focusCard.getByText('Chọn đáp án đúng nhất', { exact: true })).toBeVisible();
+  await focusCard
+    .getByRole('button', { name: /The number of students has increased rapidly/ })
+    .click();
+  await expect(focusCard.getByText('Chính xác!', { exact: false })).toBeVisible();
+
+  // Mode 3: Điền khuyết (Cloze)
+  await deck.getByRole('radio', { name: 'Điền khuyết', exact: true }).click();
+  await focusCard
+    .getByLabel('Nhập đáp án điền khuyết', { exact: true })
+    .fill('The number of students has increased rapidly.');
+  await focusCard.getByRole('button', { name: 'Kiểm tra', exact: true }).click();
+  await expect(focusCard.getByText('Chính xác!', { exact: false })).toBeVisible();
+
+  // Switch back to Flashcard before viewport audit & screenshot of /student/on-tap
+  await deck.getByRole('radio', { name: 'Lật thẻ', exact: true }).click();
+
+  expect(
+    await contrastRatio(page.locator('nav.nav-dock a[aria-current="page"]')),
+  ).toBeGreaterThanOrEqual(4.5);
+
+  for (const width of [1440, 1024, 768, 390, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect
+      .poll(async () => {
+        const vw = await page.evaluate(() => document.documentElement.clientWidth);
+        return page.evaluate((w) => document.documentElement.scrollWidth <= w, vw);
+      })
+      .toBe(true);
+    const sub44 = await page.evaluate(() =>
+      Array.from(
+        document.querySelectorAll(
+          '[data-workspace-shell] main button, [data-workspace-shell] main a[href]',
+        ),
+      )
+        .filter((el) => {
+          const r = el.getBoundingClientRect();
+          return r.width > 0 && r.height > 0 && (r.width < 43.5 || r.height < 43.5);
+        })
+        .map((el) => (el.textContent || el.getAttribute('aria-label') || '').trim().slice(0, 30)),
+    );
+    expect(sub44, `sub-44px controls on student-review at ${width}px`).toEqual([]);
+    if (width === 1440) {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.evaluate(() => {
+        if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+        window.scrollTo(0, 0);
+      });
+      await page.screenshot({
+        path: resolve(folder, 'student-review-1440.png'),
+        fullPage: true,
+      });
+    }
+  }
+
   // 5. Verify AI Consent lives inside user account settings (/student/ho-so)
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/student/ho-so');
@@ -4900,7 +4953,7 @@ test('Learner Fleet shell shows floating 3-capsule sidebar, official FluentDuo l
   await waitForWorkspaceReady(page, 'student', 'Hôm nay');
 
   const railLinks = page.locator('.learner-fleet-rail nav.nav-dock a');
-  await expect(railLinks).toHaveCount(6);
+  await expect(railLinks).toHaveCount(7);
   for (const link of await railLinks.all()) {
     const box = await link.boundingBox();
     expect(box && box.width >= 44 && box.height >= 44).toBe(true);

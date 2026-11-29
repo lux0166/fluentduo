@@ -752,7 +752,7 @@ test('responsive 6 viewports [1440, 1280, 1024, 768, 390, 320], 6 dock items, to
     expect(overflow, `Horizontal overflow at ${width}px`).toBe(true);
 
     const dockLinks = page.locator('nav.nav-dock a');
-    await expect(dockLinks).toHaveCount(6);
+    await expect(dockLinks).toHaveCount(width >= 768 ? 7 : 6);
 
     const h1Contrast = await contrastRatio(
       page.getByRole('heading', { level: 1, name: 'Bảng học' }),
