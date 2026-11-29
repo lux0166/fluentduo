@@ -51,7 +51,7 @@ function AssignmentRowCard({
     <Link
       to={withEnrollment('/student/bai-tap/' + assignment.id, enrollment)}
       className={cn(
-        'task-link group flex flex-col gap-3 rounded-2xl border bg-card p-3.5 transition-colors hover:bg-muted/25 focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 sm:flex-row sm:items-center sm:justify-between sm:p-4',
+        'task-link group flex flex-col gap-3 rounded-2xl border bg-[color:var(--learner-panel-bg)] p-3.5 transition-colors hover:bg-muted/25 focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 sm:flex-row sm:items-center sm:justify-between sm:p-4',
         bucket === 'overdue'
           ? 'border-status-danger-border/85'
           : bucket === 'revision'
@@ -159,7 +159,7 @@ export function LearnerAssignmentsView({ enrollment }: { enrollment: Enrollment 
               role="group"
               aria-label="Tổng quan bài tập"
             >
-              <div className="flex flex-col justify-between gap-2 rounded-2xl border border-border/80 bg-card p-4 shadow-2xs">
+              <div className="flex flex-col justify-between gap-2 rounded-2xl border border-border bg-[color:var(--learner-surface-card)] p-4 shadow-none">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-medium text-muted-foreground">Cần hoàn thành</span>
                   <IconClock
@@ -181,7 +181,7 @@ export function LearnerAssignmentsView({ enrollment }: { enrollment: Enrollment 
                 </div>
               </div>
 
-              <div className="flex flex-col justify-between gap-2 rounded-2xl border border-border/80 bg-card p-4 shadow-2xs">
+              <div className="flex flex-col justify-between gap-2 rounded-2xl border border-border bg-[color:var(--learner-surface-card)] p-4 shadow-none">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-medium text-muted-foreground">
                     Cần sửa / Chờ chấm
@@ -203,7 +203,7 @@ export function LearnerAssignmentsView({ enrollment }: { enrollment: Enrollment 
                 </div>
               </div>
 
-              <div className="flex flex-col justify-between gap-2 rounded-2xl border border-border/80 bg-card p-4 shadow-2xs">
+              <div className="flex flex-col justify-between gap-2 rounded-2xl border border-border bg-[color:var(--learner-surface-card)] p-4 shadow-none">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-medium text-muted-foreground">Đã chấm</span>
                   <IconCircleCheck
@@ -228,7 +228,7 @@ export function LearnerAssignmentsView({ enrollment }: { enrollment: Enrollment 
           <Card
             role="region"
             aria-label="Danh sách bài tập"
-            className="overflow-hidden rounded-3xl border-border/80 bg-card shadow-xs"
+            className="overflow-hidden rounded-3xl border-border bg-[color:var(--learner-surface-card)] shadow-none"
           >
             <CardContent className="flex flex-col gap-4 p-5 sm:p-6">
               {assignments.length > 0 && (

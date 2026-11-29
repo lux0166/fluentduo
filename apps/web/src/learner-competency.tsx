@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router';
 import {
   IconArrowDownRight,
   IconArrowUpRight,
@@ -33,6 +34,7 @@ import {
 } from './rubric-catalog';
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { InfoTip } from '@/components/ui/info-tip';
 import { NativeSelect } from '@/components/ui/native-select';
@@ -126,7 +128,7 @@ export function LearnerCompetencyView({
 
   return (
     <Card
-      className="assessment-result overflow-hidden rounded-3xl border-border/80 bg-card shadow-xs"
+      className="assessment-result overflow-hidden rounded-3xl border-border bg-[color:var(--learner-surface-card)] shadow-none"
       aria-label="Kết quả đánh giá"
     >
       <section className="border-b border-border/70 bg-gradient-to-br from-card via-card to-status-info-bg/30 p-5 sm:p-6">
@@ -207,7 +209,7 @@ export function LearnerCompetencyView({
           <div className="flex min-w-0 flex-col justify-between gap-3.5">
             {overallScore !== null && cefrLevel && (
               <div
-                className="assessment-overall-summary flex flex-col gap-3 rounded-2xl border border-border/80 bg-card p-4 shadow-2xs"
+                className="assessment-overall-summary flex flex-col gap-3 rounded-2xl border border-border bg-[color:var(--learner-panel-bg)] p-4 shadow-none"
                 data-testid="assessment-overall-summary"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -340,8 +342,8 @@ export function LearnerCompetencyView({
                 className={cn(
                   'flex flex-col justify-between gap-2.5 rounded-2xl border p-4 transition-colors',
                   isHighlighted
-                    ? 'border-foreground/25 bg-card shadow-sm'
-                    : 'border-border/80 bg-muted/20',
+                    ? 'border-[color:var(--learner-teal)] bg-[color:var(--learner-panel-bg)]'
+                    : 'border-border bg-[color:var(--learner-panel-bg)]',
                 )}
               >
                 <div className="flex flex-col gap-2">
@@ -407,6 +409,19 @@ export function LearnerCompetencyView({
                     {value.rationale}
                   </p>
                 )}
+
+                <Button variant="outline" size="sm" className="self-start rounded-full" asChild>
+                  <Link
+                    to={
+                      '/student/tu-luyen?ho-so=' +
+                      encodeURIComponent(enrollment.id) +
+                      '&ky-nang=' +
+                      encodeURIComponent(skill)
+                    }
+                  >
+                    Luyện {skillNames[skill]}
+                  </Link>
+                </Button>
               </section>
             );
           })}
@@ -428,7 +443,7 @@ export function LearnerCompetencyView({
                 const meta = LEARNER_SKILL_META[skill];
                 return (
                   <div
-                    className="flex flex-col gap-3 rounded-2xl border border-border/80 bg-card p-4"
+                    className="flex flex-col gap-3 rounded-2xl border border-border bg-[color:var(--learner-panel-bg)] p-4"
                     key={skill}
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 pb-2.5">
