@@ -1,10 +1,11 @@
-import { useState } from 'react';
-import type { ReactNode } from 'react';
-import { Link } from 'react-router';
+import { useEffect, useState } from 'react';
+import type { FormEvent, ReactNode } from 'react';
+import { Link, useNavigate } from 'react-router';
 import {
   IconAlertCircle,
   IconAlertTriangle,
   IconArrowRight,
+  IconArrowUp,
   IconArrowUpRight,
   IconCalendar,
   IconChartBar,
@@ -13,6 +14,8 @@ import {
   IconClock,
   IconMap2,
   IconMessageChatbot,
+  IconMicrophone,
+  IconPlus,
   IconRefresh,
   IconTargetArrow,
   IconWallet,
@@ -47,6 +50,7 @@ import { Card } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Empty, LoadState, Notice } from './ui';
+import { LearnerAsidePortal } from './components/shell/learner-fleet-aside';
 import { StudentDailyPlan } from './student-daily-plan';
 
 export type RecommendationsResponse = Output<'/api/v1/ai-practice/recommendations'>;
@@ -563,6 +567,20 @@ function UpcomingLessonList({
   );
 }
 
+function useIsXl() {
+  const [xl, setXl] = useState(() =>
+    typeof window === 'undefined' ? true : window.matchMedia('(min-width: 1280px)').matches,
+  );
+  useEffect(() => {
+    const media = window.matchMedia('(min-width: 1280px)');
+    const sync = () => setXl(media.matches);
+    sync();
+    media.addEventListener('change', sync);
+    return () => media.removeEventListener('change', sync);
+  }, []);
+  return xl;
+}
+
 export function LearnerDashboard({
   enrollment,
   upcoming,
@@ -586,12 +604,25 @@ export function LearnerDashboard({
   scheduleHref: string;
   billingHref: string;
 }) {
+  const navigate = useNavigate();
+  const isXl = useIsXl();
   const [perfTab, setPerfTab] = useState<'skills' | 'schedule'>('skills');
   const [trackerTab, setTrackerTab] = useState<
     'all' | 'pending' | 'lessons' | 'submitted' | 'reviewed'
   >('all');
   const [coachTab, setCoachTab] = useState<'coach' | 'goals'>('coach');
   const [selectedMetricKey, setSelectedMetricKey] = useState<string>('speaking');
+  const [coachDraft, setCoachDraft] = useState('');
+
+  const convoBaseHref = buildWithEnrollment('/student/tu-luyen', enrollment) + '&che-do=tro-chuyen';
+
+  function handleCoachSend(ev: FormEvent) {
+    ev.preventDefault();
+    const q = coachDraft.trim();
+    const target = q ? convoBaseHref + '&chu-de=' + encodeURIComponent(q) : convoBaseHref;
+    setCoachDraft('');
+    void navigate(target);
+  }
 
   const progress = progressLoad.result.state === 'ready' ? progressLoad.result.data : null;
   const recs = recsLoad.result.state === 'ready' ? recsLoad.result.data : null;
@@ -836,17 +867,17 @@ export function LearnerDashboard({
     (!onboardingGate && (Boolean(bookingLabel) || (noCredits && enrollment.status === 'active')));
 
   return (
-    <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_360px] xl:items-start">
+    <div className="flex min-w-0 flex-col gap-5">
       {/* Left Bento Workspace Surface */}
-      <div className="flex min-w-0 flex-col gap-5 rounded-3xl border border-border bg-card p-4 shadow-[0_6px_20px_-6px_rgb(28_25_23_/_0.08),0_2px_6px_-1px_rgb(28_25_23_/_0.04)] sm:p-5">
+      <div className="flex min-w-0 flex-col gap-4">
         {/* Top Row: 2x2 KPI Grid + Performance Dot-Matrix Card */}
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,396px)_minmax(0,1fr)]">
+        <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-[minmax(0,376px)_minmax(0,1fr)]">
           {/* 2x2 KPI Bento Cards */}
-          <div className="grid grid-cols-1 gap-3.5 min-[480px]:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 min-[480px]:grid-cols-2">
             {/* KPI 1: Số buổi học (preserves role="region" + .balance-main dd selector + unique link "Học phí & hoàn buổi") */}
             <Card
               aria-label="Số buổi học"
-              className="balance justify-between gap-3 rounded-2xl p-4"
+              className="balance justify-between gap-3 rounded-2xl bg-[color:var(--learner-surface-card)] p-4 shadow-none"
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-learner-accent-soft text-primary">
@@ -947,7 +978,10 @@ export function LearnerDashboard({
             </Card>
 
             {/* KPI 3: Lộ trình học */}
-            <Card aria-label="Lộ trình học" className="justify-between gap-3 rounded-2xl p-4">
+            <Card
+              aria-label="Lộ trình học"
+              className="justify-between gap-3 rounded-2xl bg-[color:var(--learner-surface-card)] p-4 shadow-none"
+            >
               <div className="flex items-center justify-between gap-2">
                 <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-learner-teal-soft text-learner-teal">
                   <IconMap2 size={18} stroke={1.75} aria-hidden="true" />
@@ -982,7 +1016,10 @@ export function LearnerDashboard({
             </Card>
 
             {/* KPI 4: Năng lực & Tiến độ */}
-            <Card aria-label="Tổng quan năng lực" className="justify-between gap-3 rounded-2xl p-4">
+            <Card
+              aria-label="Tổng quan năng lực"
+              className="justify-between gap-3 rounded-2xl bg-[color:var(--learner-surface-card)] p-4 shadow-none"
+            >
               <div className="flex items-center justify-between gap-2">
                 <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-learner-coral-soft text-learner-coral">
                   <IconChartBar size={18} stroke={1.75} aria-hidden="true" />
@@ -1022,7 +1059,7 @@ export function LearnerDashboard({
           {/* Right Large Dot-Matrix Performance & Next Lesson Card */}
           <Card
             aria-label="Hiệu suất học tập"
-            className="justify-between gap-3 rounded-2xl p-4 sm:p-5"
+            className="justify-between gap-3 rounded-2xl bg-[color:var(--learner-surface-card)] p-4 shadow-none sm:p-5"
           >
             <Tabs
               value={perfTab}
@@ -1188,7 +1225,10 @@ export function LearnerDashboard({
         </div>
 
         {/* Bottom Activity Tracker */}
-        <Card aria-label="Theo dõi học tập" className="gap-3 rounded-2xl p-4 sm:p-5">
+        <Card
+          aria-label="Theo dõi học tập"
+          className="gap-3 rounded-2xl bg-[color:var(--learner-surface-card)] p-4 shadow-none sm:p-5"
+        >
           <Tabs
             value={trackerTab}
             onValueChange={(value) =>
@@ -1318,188 +1358,243 @@ export function LearnerDashboard({
       </div>
 
       {/* Right Docked AI Coach Panel (preserves aria-label="Tự luyện AI giữa buổi học" & link "Tự luyện AI") */}
-      <Card
-        role="region"
-        aria-label="Tự luyện AI giữa buổi học"
-        className="gap-4 rounded-3xl border border-border bg-card p-5 shadow-[0_6px_20px_-6px_rgb(28_25_23_/_0.08),0_2px_6px_-1px_rgb(28_25_23_/_0.04)] xl:sticky xl:top-22"
-      >
-        <Tabs
-          value={coachTab}
-          onValueChange={(value) => setCoachTab(value as 'coach' | 'goals')}
-          className="flex flex-col gap-4"
+      <LearnerAsidePortal isXl={isXl}>
+        <Card
+          role="region"
+          aria-label="Tự luyện AI giữa buổi học"
+          className="learner-fleet-aside-panel flex min-h-0 flex-1 flex-col justify-between gap-3 rounded-[20px] border border-border p-4"
         >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-learner-accent-soft text-primary">
-                <IconMessageChatbot size={18} stroke={1.8} aria-hidden="true" />
-              </span>
-              <h2 className="text-base font-semibold tracking-tight text-foreground">Trợ lý AI</h2>
+          <Tabs
+            value={coachTab}
+            onValueChange={(value) => setCoachTab(value as 'coach' | 'goals')}
+            className="flex min-h-0 flex-1 flex-col gap-3"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-learner-accent-soft text-primary">
+                  <IconMessageChatbot size={18} stroke={1.8} aria-hidden="true" />
+                </span>
+                <h2 className="text-base font-semibold tracking-tight text-foreground">
+                  Gia sư AI
+                </h2>
+              </div>
+              <TabsList aria-label="Bảng gợi ý học tập">
+                <TabsTrigger value="coach">Gợi ý</TabsTrigger>
+                <TabsTrigger value="goals">Mục tiêu</TabsTrigger>
+              </TabsList>
             </div>
-            <TabsList aria-label="Bảng gợi ý học tập">
-              <TabsTrigger value="coach">Gợi ý</TabsTrigger>
-              <TabsTrigger value="goals">Mục tiêu</TabsTrigger>
-            </TabsList>
-          </div>
 
-          <TabsContent value="coach" className="flex flex-col gap-4">
-            {/* Skill & Target Threshold Card */}
-            <div className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-3.5 shadow-[0_2px_10px_-2px_rgb(28_25_23_/_0.06),0_1px_3px_rgb(28_25_23_/_0.04)]">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-xs font-semibold text-foreground">Mục tiêu năng lực</span>
-                  {weakestEntry && (
-                    <span className="rounded-md bg-muted px-1.5 py-0.5 text-[0.6875rem] font-medium text-muted-foreground">
-                      Ưu tiên: {skillNames[weakestEntry.skill]}
+            <TabsContent
+              value="coach"
+              className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto"
+            >
+              {/* Skill & Target Threshold Card */}
+              <div className="flex flex-col gap-3 rounded-2xl border border-border bg-[color:var(--learner-surface-card)] p-3.5 shadow-none">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-xs font-semibold text-foreground">Mục tiêu năng lực</span>
+                    {weakestEntry && (
+                      <span className="rounded-md bg-muted px-1.5 py-0.5 text-[0.6875rem] font-medium text-muted-foreground">
+                        Ưu tiên: {skillNames[weakestEntry.skill]}
+                      </span>
+                    )}
+                  </div>
+                  <Badge variant="info">
+                    {overallSummary
+                      ? formatScoreWithUnit(overallSummary.overall_score, scale)
+                      : `${avgPercentDisplay}%`}
+                  </Badge>
+                </div>
+                <ThresholdSparkChart
+                  values={thresholdPoints}
+                  targetRatio={targetRatio}
+                  targetLabel={targetLabel}
+                  summaryText={thresholdSummary}
+                />
+                <div className="flex items-center justify-between gap-2 border-t border-border pt-2.5">
+                  <div className="flex items-center gap-4 text-xs">
+                    <div>
+                      <span className="block text-muted-foreground">
+                        {bestSkill ? `Tốt nhất (${skillNames[bestSkill]})` : 'Đã học'}
+                      </span>
+                      <strong className="font-semibold text-foreground tabular-nums">
+                        {bestScore != null
+                          ? formatScoreWithUnit(bestScore, scale)
+                          : `${consumedCredits} buổi`}
+                      </strong>
+                    </div>
+                    <div>
+                      <span className="block text-muted-foreground">Thẻ đến hạn</span>
+                      <strong className="font-semibold text-foreground tabular-nums">
+                        {dueReviewCount} thẻ
+                      </strong>
+                    </div>
+                  </div>
+                  <Button variant="outline" size="sm" className="rounded-full" asChild>
+                    <Link to={buildWithEnrollment('/student/nang-luc', enrollment)}>Chi tiết</Link>
+                  </Button>
+                </div>
+              </div>
+
+              {/* Recommendation Card */}
+              <div className="flex flex-col gap-3 rounded-2xl border border-border bg-[color:var(--learner-surface-card)] p-4 shadow-none">
+                {recsLoad.result.state === 'error' && (
+                  <div className="flex flex-col items-start gap-2">
+                    <Notice error>
+                      Không tải được gợi ý tự luyện AI. {recsLoad.result.message}
+                    </Notice>
+                    <Button type="button" variant="outline" size="sm" onClick={recsLoad.reload}>
+                      <IconRefresh data-icon="inline-start" stroke={1.75} aria-hidden="true" />
+                      <span>Tải lại gợi ý AI</span>
+                    </Button>
+                  </div>
+                )}
+                <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                  <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
+                    <IconTargetArrow size={15} stroke={1.75} aria-hidden="true" />
+                    <span>Gợi ý tiếp theo</span>
+                  </span>
+                  {recs && (
+                    <span className="tabular-nums">
+                      {recs.daily_used}/{recs.daily_limit} lượt
                     </span>
                   )}
                 </div>
-                <Badge variant="info">
-                  {overallSummary
-                    ? formatScoreWithUnit(overallSummary.overall_score, scale)
-                    : `${avgPercentDisplay}%`}
-                </Badge>
-              </div>
-              <ThresholdSparkChart
-                values={thresholdPoints}
-                targetRatio={targetRatio}
-                targetLabel={targetLabel}
-                summaryText={thresholdSummary}
-              />
-              <div className="flex items-center justify-between gap-2 border-t border-border pt-2.5">
-                <div className="flex items-center gap-4 text-xs">
-                  <div>
-                    <span className="block text-muted-foreground">
-                      {bestSkill ? `Tốt nhất (${skillNames[bestSkill]})` : 'Đã học'}
-                    </span>
-                    <strong className="font-semibold text-foreground tabular-nums">
-                      {bestScore != null
-                        ? formatScoreWithUnit(bestScore, scale)
-                        : `${consumedCredits} buổi`}
-                    </strong>
-                  </div>
-                  <div>
-                    <span className="block text-muted-foreground">Thẻ đến hạn</span>
-                    <strong className="font-semibold text-foreground tabular-nums">
-                      {dueReviewCount} thẻ
-                    </strong>
-                  </div>
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <h3 className="text-sm font-semibold text-foreground">
+                    {topRec ? topRec.topic_title : 'Luyện nhanh 4 kỹ năng'}
+                  </h3>
+                  <Badge variant="outline" className="bg-card">
+                    {dueReviewCount > 0 ? `${dueReviewCount} thẻ` : '4 kỹ năng'}
+                  </Badge>
                 </div>
-                <Button variant="outline" size="sm" className="rounded-full" asChild>
-                  <Link to={buildWithEnrollment('/student/nang-luc', enrollment)}>Chi tiết</Link>
-                </Button>
-              </div>
-            </div>
-
-            {/* Recommendation Card */}
-            <div className="flex flex-col gap-3 rounded-2xl border border-border bg-muted/70 p-4 shadow-[0_2px_10px_-2px_rgb(28_25_23_/_0.06),0_1px_3px_rgb(28_25_23_/_0.04)]">
-              {recsLoad.result.state === 'error' && (
-                <div className="flex flex-col items-start gap-2">
-                  <Notice error>Không tải được gợi ý tự luyện AI. {recsLoad.result.message}</Notice>
-                  <Button type="button" variant="outline" size="sm" onClick={recsLoad.reload}>
-                    <IconRefresh data-icon="inline-start" stroke={1.75} aria-hidden="true" />
-                    <span>Tải lại gợi ý AI</span>
+                {topRec && (
+                  <p className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">
+                    {topRec.rationale}
+                  </p>
+                )}
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <Button size="sm" className="rounded-full" asChild>
+                    <Link to={buildWithEnrollment('/student/tu-luyen', enrollment)}>
+                      Tự luyện AI
+                    </Link>
+                  </Button>
+                  <Button variant="outline" size="sm" className="rounded-full bg-card" asChild>
+                    <Link to={buildWithEnrollment('/student/lo-trinh', enrollment)}>
+                      Xem lộ trình
+                    </Link>
                   </Button>
                 </div>
-              )}
-              <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-                <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
-                  <IconTargetArrow size={15} stroke={1.75} aria-hidden="true" />
-                  <span>Gợi ý tiếp theo</span>
-                </span>
-                {recs && (
-                  <span className="tabular-nums">
-                    {recs.daily_used}/{recs.daily_limit} lượt
-                  </span>
-                )}
               </div>
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <h3 className="text-sm font-semibold text-foreground">
-                  {topRec ? topRec.topic_title : 'Luyện nhanh 4 kỹ năng'}
-                </h3>
-                <Badge variant="outline" className="bg-card">
-                  {dueReviewCount > 0 ? `${dueReviewCount} thẻ` : '4 kỹ năng'}
-                </Badge>
-              </div>
-              {topRec && (
-                <p className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">
-                  {topRec.rationale}
-                </p>
-              )}
-              <div className="flex flex-wrap items-center gap-2 pt-1">
-                <Button size="sm" className="rounded-full" asChild>
-                  <Link to={buildWithEnrollment('/student/tu-luyen', enrollment)}>Tự luyện AI</Link>
-                </Button>
-                <Button variant="outline" size="sm" className="rounded-full bg-card" asChild>
-                  <Link to={buildWithEnrollment('/student/lo-trinh', enrollment)}>
-                    Xem lộ trình
+
+              {/* Quick action shortcuts */}
+              <div className="flex flex-col border-t border-border pt-2">
+                {(
+                  [
+                    ['Bảng học Kanban', buildWithEnrollment('/student/bang-hoc', enrollment)],
+                    ['Tiến bộ học tập', buildWithEnrollment('/student/tien-bo', enrollment)],
+                    ['Lịch sử buổi học', buildWithEnrollment('/student/lich-su-hoc', enrollment)],
+                    ['Học phí & VietQR', billingHref],
+                  ] as const
+                ).map(([label, href]) => (
+                  <Link
+                    key={href}
+                    to={href}
+                    className="inline-flex min-h-11 items-center gap-2 rounded-lg px-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <IconArrowRight size={14} stroke={1.75} aria-hidden="true" />
+                    <span className="truncate">{label}</span>
                   </Link>
-                </Button>
+                ))}
               </div>
-            </div>
+            </TabsContent>
 
-            {/* Quick action shortcuts */}
-            <div className="flex flex-col border-t border-border pt-2">
-              {(
-                [
-                  ['Bảng học Kanban', buildWithEnrollment('/student/bang-hoc', enrollment)],
-                  ['Tiến bộ học tập', buildWithEnrollment('/student/tien-bo', enrollment)],
-                  ['Lịch sử buổi học', buildWithEnrollment('/student/lich-su-hoc', enrollment)],
-                  ['Học phí & VietQR', billingHref],
-                ] as const
-              ).map(([label, href]) => (
-                <Link
-                  key={href}
-                  to={href}
-                  className="inline-flex min-h-11 items-center gap-2 rounded-lg px-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <IconArrowRight size={14} stroke={1.75} aria-hidden="true" />
-                  <span className="truncate">{label}</span>
-                </Link>
-              ))}
-            </div>
-          </TabsContent>
-
-          <TabsContent value="goals" className="flex flex-col gap-3">
-            {todayData.plan ? (
-              <>
-                <div className="rounded-2xl bg-muted/60 p-3.5">
-                  <span className="text-xs font-medium text-muted-foreground">Mục tiêu chính</span>
-                  <p className="mt-1 text-sm font-semibold text-foreground">
-                    {todayData.plan.goal}
-                  </p>
-                </div>
-                <div className="flex flex-col gap-2">
-                  {todayData.plan.items.slice(0, 4).map((item) => (
-                    <div
-                      key={item.id}
-                      className="flex items-start justify-between gap-2 rounded-xl border border-border p-3"
-                    >
-                      <div className="min-w-0 flex-1">
-                        <Badge variant="outline" className="mb-1">
-                          {skillNames[item.skill]}
-                        </Badge>
-                        <p className="text-xs font-medium text-foreground">{item.objective}</p>
+            <TabsContent
+              value="goals"
+              className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto"
+            >
+              {todayData.plan ? (
+                <>
+                  <div className="rounded-2xl bg-muted/60 p-3.5">
+                    <span className="text-xs font-medium text-muted-foreground">
+                      Mục tiêu chính
+                    </span>
+                    <p className="mt-1 text-sm font-semibold text-foreground">
+                      {todayData.plan.goal}
+                    </p>
+                  </div>
+                  <div className="flex flex-col gap-2">
+                    {todayData.plan.items.slice(0, 4).map((item) => (
+                      <div
+                        key={item.id}
+                        className="flex items-start justify-between gap-2 rounded-xl border border-border p-3"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <Badge variant="outline" className="mb-1">
+                            {skillNames[item.skill]}
+                          </Badge>
+                          <p className="text-xs font-medium text-foreground">{item.objective}</p>
+                        </div>
+                        {item.target_score != null && (
+                          <span className="shrink-0 text-xs font-semibold text-muted-foreground tabular-nums">
+                            {formatScoreWithUnit(item.target_score, scale)}
+                          </span>
+                        )}
                       </div>
-                      {item.target_score != null && (
-                        <span className="shrink-0 text-xs font-semibold text-muted-foreground tabular-nums">
-                          {formatScoreWithUnit(item.target_score, scale)}
-                        </span>
-                      )}
-                    </div>
-                  ))}
-                </div>
-                <Button variant="outline" className="w-full rounded-full" asChild>
-                  <Link to={buildWithEnrollment('/student/lo-trinh', enrollment)}>
-                    Mở lộ trình đầy đủ
+                    ))}
+                  </div>
+                  <Button variant="outline" className="w-full rounded-full" asChild>
+                    <Link to={buildWithEnrollment('/student/lo-trinh', enrollment)}>
+                      Mở lộ trình đầy đủ
+                    </Link>
+                  </Button>
+                </>
+              ) : (
+                <Empty>Chưa có lộ trình.</Empty>
+              )}
+            </TabsContent>
+          </Tabs>
+
+          <form
+            onSubmit={handleCoachSend}
+            className="mt-auto rounded-[16px] border border-border bg-[color:var(--learner-surface-card)] p-2.5"
+          >
+            <label htmlFor="dashboard-fleet-coach-input" className="sr-only">
+              Hỏi Gia sư AI
+            </label>
+            <input
+              id="dashboard-fleet-coach-input"
+              type="text"
+              value={coachDraft}
+              onChange={(event) => setCoachDraft(event.target.value)}
+              placeholder="Hỏi Gia sư AI điều gì..."
+              className="min-h-9 w-full border-0 bg-transparent px-1 text-xs text-foreground outline-none placeholder:text-muted-foreground"
+            />
+            <div className="mt-2 flex items-center justify-between gap-2">
+              <Button variant="outline" size="icon" className="rounded-full" asChild>
+                <Link to={convoBaseHref} aria-label="Tạo hội thoại mới">
+                  <IconPlus aria-hidden="true" />
+                </Link>
+              </Button>
+              <div className="flex items-center gap-1.5">
+                <Button variant="outline" size="icon" className="rounded-full" asChild>
+                  <Link to={convoBaseHref} aria-label="Thu giọng nói AI">
+                    <IconMicrophone aria-hidden="true" />
                   </Link>
                 </Button>
-              </>
-            ) : (
-              <Empty>Chưa có lộ trình.</Empty>
-            )}
-          </TabsContent>
-        </Tabs>
-      </Card>
+                <Button
+                  type="submit"
+                  size="icon"
+                  className="rounded-full"
+                  aria-label="Đặt câu hỏi cho Gia sư AI"
+                >
+                  <IconArrowUp aria-hidden="true" />
+                </Button>
+              </div>
+            </div>
+          </form>
+        </Card>
+      </LearnerAsidePortal>
     </div>
   );
 }
