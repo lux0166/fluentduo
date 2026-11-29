@@ -99,6 +99,14 @@ export function LessonBooking({
   }
 
   const options = bookingOptions.result.state === 'ready' ? bookingOptions.result.data : undefined;
+  const mentorOnly = diagnostic || options?.first_paid_lesson_mentor_only === true;
+  useEffect(() => {
+    if (mentorOnly && params.get('giao-vien') && params.get('giao-vien') !== enrollment.mentor_id) {
+      const next = new URLSearchParams(params);
+      next.delete('giao-vien');
+      setParams(next, { replace: true });
+    }
+  }, [enrollment.mentor_id, mentorOnly, params, setParams]);
   const bookingError =
     bookingOptions.result.state === 'error'
       ? bookingOptions.result.message
@@ -119,7 +127,10 @@ export function LessonBooking({
       options?.single_block === 'ONBOARDING_INCOMPLETE'
     ) {
       studentBlock = 'ONBOARDING_INCOMPLETE';
-    } else if (options && options.credits.available < 1) {
+    } else if (
+      options &&
+      (options.credits.available < 1 || options.first_payment_confirmed === false)
+    ) {
       studentBlock = 'INSUFFICIENT_CREDITS';
     }
   }
@@ -217,7 +228,7 @@ export function LessonBooking({
         hint={
           studentBlock
             ? undefined
-            : diagnostic
+            : mentorOnly
               ? 'Chọn ngày và giờ trống của giáo viên phụ trách.'
               : 'Chọn giáo viên, ngày và khung giờ còn trống.'
         }
@@ -233,7 +244,9 @@ export function LessonBooking({
           }
         >
           {studentBlock === 'INSUFFICIENT_CREDITS'
-            ? 'Bạn đã hết số buổi có thể đặt.'
+            ? options?.first_payment_confirmed === false
+              ? 'Bạn có thể đặt buổi đầu sau khi học phí được xác nhận.'
+              : 'Bạn đã hết số buổi có thể đặt.'
             : studentBlock === 'INVALID_STATE'
               ? 'Hồ sơ đang tạm dừng hoặc đã kết thúc. Liên hệ quản trị nếu bạn muốn đặt thêm buổi học.'
               : 'Bạn đã có buổi đánh giá đầu vào. Chờ giáo viên hoàn tất đánh giá năng lực và công bố lộ trình học trước khi đặt thêm buổi mới.'}
@@ -312,7 +325,7 @@ export function LessonBooking({
                 <NativeSelect
                   id="booking-teacher"
                   value={teacherId}
-                  disabled={diagnostic || !teachers.result.data.length}
+                  disabled={mentorOnly || !teachers.result.data.length}
                   onChange={(event) => {
                     setDay(undefined);
                     setSlot(undefined);
@@ -329,7 +342,7 @@ export function LessonBooking({
                       Giáo viên đã chọn không có trong danh sách nhận lịch
                     </option>
                   )}
-                  {(diagnostic
+                  {(mentorOnly
                     ? teachers.result.data.filter((row) => row.id === teacherId)
                     : teachers.result.data
                   ).map((row) => (
@@ -355,8 +368,16 @@ export function LessonBooking({
                 ? 'Buổi học đầu tiên là buổi đánh giá đầu vào và cần đặt với giáo viên phụ trách lộ trình.'
                 : enrollment.onboarding_status === 'awaiting_plan'
                   ? 'Hồ sơ đang chờ hoàn tất đánh giá năng lực và công bố lộ trình học trước khi đặt thêm buổi mới.'
-                  : 'Giáo viên phụ trách theo dõi hồ sơ và lộ trình. Bạn có thể đặt buổi với giáo viên khác còn giờ trống.'}
+                  : mentorOnly
+                    ? 'Bạn cần hoàn thành buổi đầu với giáo viên phụ trách trước khi đặt buổi với giáo viên khác.'
+                    : 'Giáo viên phụ trách theo dõi hồ sơ và lộ trình. Bạn có thể đặt buổi với giáo viên khác còn giờ trống.'}
             </p>
+            {options?.first_paid_lesson_mentor_only && options.first_payment_confirmed && (
+              <p className="text-xs text-muted-foreground">
+                Nếu không tìm được giờ phù hợp, hãy liên hệ FluentDuo để được hỗ trợ đổi giáo viên
+                hoặc xem mục hoàn buổi trong Học phí.
+              </p>
+            )}
           </CardContent>
         </Card>
       )}

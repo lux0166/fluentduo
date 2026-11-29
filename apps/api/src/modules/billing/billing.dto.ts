@@ -48,6 +48,7 @@ export const paymentOrderQuoteQuery = z
   .strict();
 export const paymentOrderQuoteOutput = z
   .object({
+    qr_valid_minutes: z.number().int().positive().optional(),
     available: z.boolean(),
     can_choose_credit_units: z.boolean(),
     blocked_code: z.string().nullable(),
@@ -109,6 +110,7 @@ export const webhookResolutionInput = z
   .object({
     action: z.enum(['reconcile', 'ignore']),
     order_id: id.optional(),
+    learner_consented_to_mentor_change: z.literal(true).optional(),
     version,
     reason: text(1000),
   })

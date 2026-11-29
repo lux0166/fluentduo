@@ -6,6 +6,7 @@ import { Pagination } from '../../shared/database/pagination';
 import type { Actor } from '../../shared/authorization/actor';
 import { isAdminWithAnyPermission, requireRole } from '../../shared/authorization/actor';
 import { AppError } from '../../shared/errors/app-error';
+import { firstPurchaseBooking } from '../academics/first-purchase.policy';
 import { formatTeacherScheduleIcs } from './ics.formatter';
 import type { IcsLessonEvent } from './ics.formatter';
 import { LessonRepository } from './lesson.repository';
@@ -60,6 +61,11 @@ export class LessonQueryService {
       ).rows[0];
       let cancelMode: 'release' | 'consume' | null = null;
       let rescheduleBlock: string | null = null;
+      const mentorRequired =
+        lesson.lesson_kind === 'diagnostic' ||
+        (scheduled &&
+          (staff || student) &&
+          (await firstPurchaseBooking(tx, lesson.enrollment_id))?.mentor_required);
       if (scheduled && (staff || student)) {
         try {
           cancelMode = cancellationKind(!staff, new Date(lesson.starts_at), now, true);
@@ -99,8 +105,7 @@ export class LessonQueryService {
           reschedule_block: rescheduleBlock,
           reschedule_limit: staff ? null : MAX_STUDENT_RESCHEDULES,
           reschedule_notice_hours: staff ? null : RESCHEDULE_NOTICE_MS / HOUR_MS,
-          reschedule_teacher_id:
-            lesson.lesson_kind === 'diagnostic' ? (enrollment?.mentor_id ?? null) : null,
+          reschedule_teacher_id: mentorRequired ? (enrollment?.mentor_id ?? null) : null,
           can_edit_meeting: staff && scheduled,
           reason_max_length: LESSON_REASON_MAX_LENGTH,
           earliest_slot: window.earliest.toISOString(),

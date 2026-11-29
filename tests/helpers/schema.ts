@@ -17,6 +17,8 @@ export const expectedPostV5MigrationFiles = expectedMigrationFiles.filter(
 export const expectedPublicTables = [
   'first_conversation_sessions',
   'first_conversation_assessments',
+  'enrollment_requests',
+  'first_purchase_order_mentors',
   'admin_role_permissions',
   'admin_roles',
   'ai_consents',

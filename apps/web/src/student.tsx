@@ -27,6 +27,7 @@ import { preserveLessonFlags } from './lesson-flags';
 import { LearningLinks } from './learning-links';
 import { LearnerAssignmentsView } from './learner-assignments';
 import { FirstConversationEntry } from './first-conversation-entry';
+import { FirstPurchaseEntry, FirstPurchasePage, loadFirstPurchase } from './first-purchase';
 import type { RecommendationsResponse } from './learner-dashboard';
 import { parseScheduleWeek } from './learner-schedule-utils';
 import { findBaselineAssessment } from './learner-charts-utils';
@@ -809,8 +810,17 @@ function StudentBilling({ enrollment }: { enrollment: Enrollment }) {
     ledger(enrollment.id, signal),
   );
   const { result, reload } = creditsLoad;
+  const purchase = useLoad(
+    enrollment.id + ':billing-first-purchase:' + revision,
+    loadFirstPurchase,
+  );
+  const firstPurchase =
+    purchase.result.state === 'ready' &&
+    purchase.result.data.request?.enrollment_id === enrollment.id
+      ? purchase.result.data
+      : undefined;
   const bookingLabel =
-    result.state === 'ready'
+    result.state === 'ready' && firstPurchase?.paid !== false
       ? bookingActionLabel(enrollment, result.data.totals.available)
       : undefined;
   function handleRefreshAll() {
@@ -844,6 +854,9 @@ function StudentBilling({ enrollment }: { enrollment: Enrollment }) {
         creditsLoad={creditsLoad}
         revision={revision}
         onBillingChanged={handleRefreshAll}
+        firstPurchase={
+          firstPurchase?.request && !firstPurchase.paid ? firstPurchase.request : undefined
+        }
       />
     </>
   );
@@ -854,6 +867,7 @@ export function StudentArea({ user }: { user: User }) {
   return (
     <Suspense fallback={<LoadState />}>
       <Routes>
+        <Route path="mua-buoi-dau" element={<FirstPurchasePage userId={user.id} />} />
         <Route
           path="hoc-phi"
           element={
@@ -918,6 +932,7 @@ export function StudentArea({ user }: { user: User }) {
           element={
             <>
               <FirstConversationEntry userId={user.id} />
+              <FirstPurchaseEntry scope={user.id} />
               <EnrollmentArea
                 scope="student:today"
                 heading={{

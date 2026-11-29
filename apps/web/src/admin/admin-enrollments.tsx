@@ -186,6 +186,7 @@ function EnrollmentEditBody({
   saved: (row: Enrollment) => void;
 }) {
   const [baseline, setBaseline] = useState(enrollment);
+  const [learnerConsentFor, setLearnerConsentFor] = useState<string>();
   const [values, setValues] = useState({
     mentor_id: enrollment.mentor_id,
     status: enrollment.status,
@@ -292,7 +293,12 @@ function EnrollmentEditBody({
       version: baseline.version,
       reason: values.reason.trim(),
       ...(operation === 'mentor'
-        ? { mentor_id: values.mentor_id }
+        ? {
+            mentor_id: values.mentor_id,
+            ...(learnerConsentFor === values.mentor_id && {
+              learner_consented_to_mentor_change: true,
+            }),
+          }
         : operation === 'status'
           ? { status: values.status }
           : { onboarding_policy: values.onboarding_policy }),
@@ -435,6 +441,20 @@ function EnrollmentEditBody({
                     </FieldError>
                   )}
                 </Field>
+              )}
+              {operation === 'mentor' && values.mentor_id !== baseline.mentor_id && (
+                <label className="flex items-start gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    className="mt-1"
+                    disabled={locked}
+                    checked={learnerConsentFor === values.mentor_id}
+                    onChange={(event) =>
+                      setLearnerConsentFor(event.target.checked ? values.mentor_id : undefined)
+                    }
+                  />
+                  Học viên đã đồng ý đổi giáo viên. Cần xác nhận với gói đầu đã thanh toán.
+                </label>
               )}
 
               <div className="rounded-lg border bg-muted/40 p-3 text-sm">
@@ -1771,6 +1791,11 @@ export function AdminEnrollmentsPage() {
                   <IconAward data-icon="inline-start" />
                   Chất lượng giảng dạy
                 </Link>
+              </Button>
+            )}
+            {canManageAcademics && (
+              <Button asChild variant="outline" size="sm">
+                <Link to="/admin/yeu-cau-ghi-danh">Duyệt yêu cầu ghi danh</Link>
               </Button>
             )}
             {canManageAcademics && (

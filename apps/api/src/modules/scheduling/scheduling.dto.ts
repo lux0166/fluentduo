@@ -18,6 +18,8 @@ export const bookingOptionsOutput = z
     latest_slot: instant,
     credits: creditsOutput,
     lesson_kind: z.enum(['regular', 'diagnostic']).nullable(),
+    first_paid_lesson_mentor_only: z.boolean().optional(),
+    first_payment_confirmed: z.boolean().optional(),
     single_block: z.string().nullable(),
     series_block: z.string().nullable(),
     min_weeks: z.number().int(),

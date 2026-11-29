@@ -23,6 +23,8 @@ import { UserRepository } from './modules/identity/infrastructure/user.repositor
 import { AcademicsController } from './modules/academics/academics.controller';
 import { AcademicsService } from './modules/academics/academics.service';
 import { AcademicsRepository } from './modules/academics/academics.repository';
+import { EnrollmentRequestsController } from './modules/academics/enrollment-requests.controller';
+import { EnrollmentRequestsService } from './modules/academics/enrollment-requests.service';
 import { BILLING_CONTROLLERS, BILLING_PROVIDERS } from './modules/billing/billing.module';
 import { AI_CONTROLLERS, AI_PROVIDERS } from './modules/ai/ai.module';
 import { SchedulingController } from './modules/scheduling/scheduling.controller';
@@ -64,6 +66,7 @@ export class AppModule {
         UserController,
         RbacController,
         AcademicsController,
+        EnrollmentRequestsController,
         ...BILLING_CONTROLLERS,
         SchedulingController,
         ...LEARNING_CONTROLLERS,
@@ -93,6 +96,7 @@ export class AppModule {
         UserService,
         AcademicsService,
         AcademicsRepository,
+        EnrollmentRequestsService,
         ...BILLING_PROVIDERS,
         AvailabilityService,
         AvailabilityRepository,

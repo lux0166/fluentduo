@@ -8,6 +8,10 @@ import { Database } from '../../shared/database/database';
 import { AppError, required } from '../../shared/errors/app-error';
 import { Idempotency } from '../../shared/idempotency/idempotency';
 import { canBookRegularLesson, enrollmentFor } from '../academics/academics.public';
+import {
+  checkFirstPurchaseBooking,
+  firstPurchaseBooking,
+} from '../academics/first-purchase.policy';
 import { appendAudit } from '../audit/audit.public';
 import { creditBalance, reserveCredit } from '../billing/billing.public';
 import {
@@ -57,6 +61,11 @@ export class LessonSeriesService {
     const { enrollment, credits, availRows, busyRows } = await this.db.transaction(async (tx) => {
       await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
       const enrollment = await enrollmentFor(tx, actor, input.enrollment_id, 'book', false);
+      checkFirstPurchaseBooking(
+        await firstPurchaseBooking(tx, enrollment.id),
+        enrollment,
+        input.teacher_id,
+      );
       if (enrollment.student_id === input.teacher_id)
         throw new AppError(422, 'SELF_BOOKING_NOT_ALLOWED');
       if (!(await this.lessons.activeUserWithRole(tx, enrollment.student_id, 'student')))
@@ -168,6 +177,11 @@ export class LessonSeriesService {
         if (enrollment.status !== 'active') throw new AppError(409, 'INVALID_STATE');
         if (!canBookRegularLesson(enrollment.onboarding_status))
           throw new AppError(409, 'ONBOARDING_INCOMPLETE');
+        checkFirstPurchaseBooking(
+          await firstPurchaseBooking(tx, enrollment.id),
+          enrollment,
+          input.teacher_id,
+        );
 
         if (enrollment.student_id === input.teacher_id)
           throw new AppError(422, 'SELF_BOOKING_NOT_ALLOWED');

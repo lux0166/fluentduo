@@ -26,6 +26,10 @@ const defaultSamples: Record<ConversationGoal, ConversationGuidance['sample']> =
     english: 'Could you give me an example?',
     vietnamese: 'Bạn có thể cho mình một ví dụ được không? Dùng khi một ý còn khó hiểu.',
   },
+  ielts: {
+    english: 'One reason I think this is…',
+    vietnamese: 'Một lý do mình nghĩ như vậy là… Thử dùng khi nêu lý do trong phần Nói.',
+  },
   travel: {
     english: 'Could you help me with this?',
     vietnamese: 'Bạn có thể giúp mình việc này được không? Dùng khi cần nhờ giúp đỡ lúc đi xa.',
@@ -167,6 +171,56 @@ const scenarios: Record<ConversationGoal, readonly Scenario[]> = {
       replaces: 2,
     },
   ],
+  ielts: [
+    {
+      id: 'ielts_speaking',
+      label: 'Nói',
+      sample: {
+        english: 'I remember it clearly because…',
+        vietnamese: 'Mình nhớ rất rõ vì… Dùng khi muốn giải thích thêm về một kỷ niệm.',
+      },
+      activity: {
+        title: 'Trả lời một câu hỏi IELTS Speaking',
+        instruction: 'Kể về một nơi bạn thích. Nêu lý do, rồi thêm một ví dụ cụ thể.',
+      },
+    },
+    {
+      id: 'ielts_listening',
+      label: 'Nghe',
+      sample: {
+        english: 'The meeting was moved to Thursday.',
+        vietnamese: 'Buổi họp đã chuyển sang thứ Năm. Thử nghe ngày mới trong câu.',
+      },
+      activity: {
+        title: 'Nghe và ghi lại thông tin chính',
+        instruction: 'Thử một đoạn Nghe ngắn. Kiểm tra tên, số hoặc thời gian mình đã ghi.',
+      },
+    },
+    {
+      id: 'ielts_reading',
+      label: 'Đọc',
+      sample: {
+        english: 'The author suggests that…',
+        vietnamese: 'Tác giả cho rằng… Dùng để tóm tắt một ý trong đoạn văn.',
+      },
+      activity: {
+        title: 'Tìm bằng chứng trong đoạn đọc',
+        instruction: 'Chọn một câu hỏi và gạch chân cụm từ trong bài hỗ trợ câu trả lời của bạn.',
+      },
+    },
+    {
+      id: 'ielts_writing',
+      label: 'Viết',
+      sample: {
+        english: 'One advantage of this approach is…',
+        vietnamese: 'Một lợi ích của cách này là… Dùng để giới thiệu một luận điểm.',
+      },
+      activity: {
+        title: 'Viết đoạn ngắn theo một luận điểm',
+        instruction: 'Nêu một ý, giải thích lý do và thêm ví dụ bằng ba hoặc bốn câu.',
+      },
+    },
+  ],
   travel: [
     {
       id: 'travel_directions',
@@ -239,6 +293,16 @@ export function getConversationGuidance(
 }
 
 const activities: Record<ConversationGoal, readonly Activity[]> = {
+  ielts: [
+    {
+      title: 'Tập trả lời theo ý, lý do và ví dụ',
+      instruction: 'Chọn một chủ đề quen thuộc và thử nói trong một phút.',
+    },
+    {
+      title: 'Ghi lại phần cần luyện thêm',
+      instruction: 'Chọn một câu khiến bạn ngập ngừng, sửa câu đó rồi thử nói lại.',
+    },
+  ],
   work: [
     {
       title: 'Giới thiệu công việc của bạn',

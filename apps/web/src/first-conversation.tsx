@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { FirstPurchaseEntry } from './first-purchase';
 import { Link, Navigate, useNavigate } from 'react-router';
 import { ApiError, useAction, useLoad } from './api';
 import { errorMessage } from './copy';
@@ -68,6 +69,7 @@ function ConversationStep({
     session.assessment_enabled &&
     session.assessment_revision > (proposal?.basis?.assessment_revision ?? 0);
   const [goal, setGoal] = useState(answers.goal);
+  const [targetBand, setTargetBand] = useState(answers.target_band);
   const [note, setNote] = useState(answers.scenario ?? session.goal_hint ?? '');
   const [choice, setChoice] = useState(answers.scenario_choice);
   const [capacity, setCapacity] = useState(answers.capacity);
@@ -107,7 +109,11 @@ function ConversationStep({
   const field = editing ?? step;
   const draft: Draft | undefined =
     field === 'goal' && goal
-      ? { step: field, goal }
+      ? {
+          step: field,
+          goal,
+          ...(goal === 'ielts' && targetBand !== undefined && { target_band: targetBand }),
+        }
       : field === 'scenario'
         ? { step: field, scenario: note, ...(choice !== undefined && { scenario_choice: choice }) }
         : field === 'time' && capacity
@@ -132,7 +138,13 @@ function ConversationStep({
 
   const fields =
     field === 'goal' ? (
-      <GoalFields value={goal} onChange={setGoal} busy={busy} />
+      <GoalFields
+        value={goal}
+        onChange={setGoal}
+        targetBand={targetBand}
+        onBandChange={setTargetBand}
+        busy={busy}
+      />
     ) : field === 'scenario' ? (
       <ScenarioFields
         guidance={guidance}
@@ -168,6 +180,7 @@ function ConversationStep({
   function startEditing(next: Field, trigger: HTMLButtonElement) {
     editTrigger.current = trigger;
     setGoal(answers.goal);
+    setTargetBand(answers.target_band);
     setNote(answers.scenario ?? session.goal_hint ?? '');
     setChoice(answers.scenario_choice);
     setCapacity(answers.capacity);
@@ -177,7 +190,14 @@ function ConversationStep({
   }
 
   const portrait = [
-    { field: 'goal', label: 'Mục tiêu', value: currentGoal.label },
+    {
+      field: 'goal',
+      label: 'Mục tiêu',
+      value:
+        answers.goal === 'ielts' && answers.target_band !== undefined
+          ? `${currentGoal.label} · Band ${answers.target_band.toFixed(1)}`
+          : currentGoal.label,
+    },
     {
       field: 'scenario',
       label: 'Tình huống muốn luyện',
@@ -402,12 +422,13 @@ function ConversationStep({
                 </li>
               ))}
             </ol>
+            <FirstPurchaseEntry scope="first-conversation-proposal" inline />
             {session.assessment_enabled && (
               <div className="first-conversation-actions">
                 <Link className="journey-text-link" to={firstConversationAssessmentPath}>
                   {session.assessment_revision > 0
                     ? 'Xem kết quả đánh giá'
-                    : 'Làm bài đánh giá đầu vào'}
+                    : 'Làm bài đánh giá đầu vào (tùy chọn)'}
                 </Link>
                 {hasNewEvidence && (
                   <button

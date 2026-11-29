@@ -1,5 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { z } from 'zod';
+import { firstPurchaseOrderMentorChanged } from '../academics/first-purchase.policy';
 import type { Actor } from '../../shared/authorization/actor';
 import { requireAnyPermission, requirePermission } from '../../shared/authorization/actor';
 import { Clock } from '../../shared/clock/clock';
@@ -184,6 +185,9 @@ export class WebhookReconciliationService {
       if (order.status === 'paid') {
         return this.repo.markNeedsReview(tx, event.id, order.id, 'ORDER_ALREADY_PAID');
       }
+      if (await firstPurchaseOrderMentorChanged(tx, order.id)) {
+        return this.repo.markNeedsReview(tx, event.id, order.id, 'MENTOR_CHANGED');
+      }
       if (order.status !== 'pending') {
         return this.repo.markNeedsReview(
           tx,
@@ -304,6 +308,11 @@ export class WebhookReconciliationService {
         if (order.status === 'cancelled') throw new AppError(409, 'INVALID_STATE');
         if (enrollment.status === 'closed') throw new AppError(409, 'ENROLLMENT_CLOSED');
         if (event.amount_vnd !== order.amount_vnd) throw new AppError(409, 'AMOUNT_MISMATCH');
+        const mentorChanged =
+          event.exception_code === 'MENTOR_CHANGED' ||
+          (await firstPurchaseOrderMentorChanged(tx, order.id));
+        if (mentorChanged && !input.learner_consented_to_mentor_change)
+          throw new AppError(409, 'MENTOR_CHANGE_CONSENT_REQUIRED');
 
         const paymentId = await this.repo.createConfirmedPaymentAndGrant(tx, {
           enrollment_id: order.enrollment_id,
@@ -333,6 +342,7 @@ export class WebhookReconciliationService {
           {
             status: 'reconciled',
             reason: input.reason,
+            ...(mentorChanged && { learner_consented_to_mentor_change: true }),
             version: reconciled.version,
           },
         );

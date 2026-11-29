@@ -11,6 +11,10 @@ import {
   checkOnboardingBooking,
   enrollmentFor,
 } from '../academics/academics.public';
+import {
+  checkFirstPurchaseBooking,
+  firstPurchaseBooking,
+} from '../academics/first-purchase.policy';
 import { creditBalance, reserveCredit } from '../billing/billing.public';
 import { appendAudit } from '../audit/audit.public';
 import {
@@ -46,6 +50,7 @@ export class BookingService {
       await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
       const enrollment = await enrollmentFor(tx, actor, enrollmentId, 'book');
       const credits = await creditBalance(tx, enrollment.id);
+      const purchase = await firstPurchaseBooking(tx, enrollment.id);
       const window = bookingWindow(this.clock.now());
       let eligibilityBlock: string | null = null;
       let lessonKind: ReturnType<typeof checkOnboardingBooking> | null = null;
@@ -64,6 +69,7 @@ export class BookingService {
           mentorId: enrollment.mentor_id,
           teacherId,
         });
+        checkFirstPurchaseBooking(purchase, enrollment, teacherId);
       } catch (error) {
         if (!(error instanceof AppError)) throw error;
         eligibilityBlock = error.code;
@@ -73,6 +79,10 @@ export class BookingService {
         latest_slot: window.latest.toISOString(),
         credits,
         lesson_kind: lessonKind,
+        ...(purchase && {
+          first_paid_lesson_mentor_only: purchase.mentor_required,
+          first_payment_confirmed: purchase.paid,
+        }),
         single_block: eligibilityBlock ?? (credits.available < 1 ? 'INSUFFICIENT_CREDITS' : null),
         series_block:
           !canBookRegularLesson(enrollment.onboarding_status) &&
@@ -118,6 +128,11 @@ export class BookingService {
           mentorId: enrollment.mentor_id,
           teacherId: availability.teacher_id,
         });
+        checkFirstPurchaseBooking(
+          await firstPurchaseBooking(tx, enrollment.id),
+          enrollment,
+          availability.teacher_id,
+        );
         const defaultMeetingUrl = await this.lessons.teacherDefaultMeetingUrl(
           tx,
           availability.teacher_id,

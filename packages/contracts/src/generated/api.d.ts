@@ -335,6 +335,86 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/student/enrollment-request": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["EnrollmentRequestsController_mine"];
+        put?: never;
+        post: operations["EnrollmentRequestsController_submit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/student/enrollment-request/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["EnrollmentRequestsController_update"];
+        trace?: never;
+    };
+    "/api/v1/admin/enrollment-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["EnrollmentRequestsController_pending"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/enrollment-requests/metrics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["EnrollmentRequestsController_metrics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/enrollment-requests/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["EnrollmentRequestsController_review"];
+        trace?: never;
+    };
     "/api/v1/payment-records": {
         parameters: {
             query?: never;
@@ -3520,6 +3600,8 @@ export interface operations {
                     status?: "active" | "paused" | "closed";
                     /** Format: uuid */
                     mentor_id?: string;
+                    /** @enum {boolean} */
+                    learner_consented_to_mentor_change?: true;
                     /** @enum {string} */
                     onboarding_policy?: "flexible" | "diagnostic_required";
                     version: number;
@@ -3775,6 +3857,348 @@ export interface operations {
                             created_at: string;
                         }[];
                         next_cursor: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    EnrollmentRequestsController_mine: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        course_id: string | null;
+                        request: {
+                            /** Format: uuid */
+                            course_id: string;
+                            /** Format: uuid */
+                            mentor_id: string;
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            student_id: string;
+                            student_name: string;
+                            course_name: string;
+                            mentor_name: string;
+                            /** @enum {string} */
+                            status: "pending" | "needs_change" | "approved" | "withdrawn";
+                            /** Format: uuid */
+                            enrollment_id: string | null;
+                            reason: string | null;
+                            version: number;
+                            /** Format: date-time */
+                            created_at: string;
+                        } | null;
+                        paid?: boolean;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    EnrollmentRequestsController_submit: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    course_id: string;
+                    /** Format: uuid */
+                    mentor_id: string;
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        course_id: string;
+                        /** Format: uuid */
+                        mentor_id: string;
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        student_id: string;
+                        student_name: string;
+                        course_name: string;
+                        mentor_name: string;
+                        /** @enum {string} */
+                        status: "pending" | "needs_change" | "approved" | "withdrawn";
+                        /** Format: uuid */
+                        enrollment_id: string | null;
+                        reason: string | null;
+                        version: number;
+                        /** Format: date-time */
+                        created_at: string;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    EnrollmentRequestsController_update: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    course_id: string;
+                    /** Format: uuid */
+                    mentor_id: string;
+                    version: number;
+                } | {
+                    /** @enum {string} */
+                    action: "withdraw";
+                    version: number;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        course_id: string;
+                        /** Format: uuid */
+                        mentor_id: string;
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        student_id: string;
+                        student_name: string;
+                        course_name: string;
+                        mentor_name: string;
+                        /** @enum {string} */
+                        status: "pending" | "needs_change" | "approved" | "withdrawn";
+                        /** Format: uuid */
+                        enrollment_id: string | null;
+                        reason: string | null;
+                        version: number;
+                        /** Format: date-time */
+                        created_at: string;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    EnrollmentRequestsController_pending: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            /** Format: uuid */
+                            course_id: string;
+                            /** Format: uuid */
+                            mentor_id: string;
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            student_id: string;
+                            student_name: string;
+                            course_name: string;
+                            mentor_name: string;
+                            /** @enum {string} */
+                            status: "pending" | "needs_change" | "approved" | "withdrawn";
+                            /** Format: uuid */
+                            enrollment_id: string | null;
+                            reason: string | null;
+                            version: number;
+                            /** Format: date-time */
+                            created_at: string;
+                        }[];
+                        next_cursor: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    EnrollmentRequestsController_metrics: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        pending: number;
+                        approved: number;
+                        average_approval_minutes: number | null;
+                        mature_requests: number;
+                        completed_within_14_days: number;
+                        paid: number;
+                        paid_without_booking: number;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    EnrollmentRequestsController_review: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    action: "approve";
+                    version: number;
+                } | {
+                    /** @enum {string} */
+                    action: "needs_change";
+                    version: number;
+                    reason: string;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        course_id: string;
+                        /** Format: uuid */
+                        mentor_id: string;
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        student_id: string;
+                        student_name: string;
+                        course_name: string;
+                        mentor_name: string;
+                        /** @enum {string} */
+                        status: "pending" | "needs_change" | "approved" | "withdrawn";
+                        /** Format: uuid */
+                        enrollment_id: string | null;
+                        reason: string | null;
+                        version: number;
+                        /** Format: date-time */
+                        created_at: string;
                     };
                 };
             };
@@ -4124,6 +4548,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
+                        qr_valid_minutes?: number;
                         available: boolean;
                         can_choose_credit_units: boolean;
                         blocked_code: string | null;
@@ -4558,6 +4983,8 @@ export interface operations {
                     action: "reconcile" | "ignore";
                     /** Format: uuid */
                     order_id?: string;
+                    /** @enum {boolean} */
+                    learner_consented_to_mentor_change?: true;
                     version: number;
                     reason: string;
                 };
@@ -5914,6 +6341,8 @@ export interface operations {
                         };
                         /** @enum {string|null} */
                         lesson_kind: "regular" | "diagnostic" | null;
+                        first_paid_lesson_mentor_only?: boolean;
+                        first_payment_confirmed?: boolean;
                         single_block: string | null;
                         series_block: string | null;
                         min_weeks: number;
@@ -19362,10 +19791,11 @@ export interface operations {
                         version: number;
                         answers: {
                             /** @enum {string} */
-                            goal?: "work" | "communication" | "study" | "travel" | "explore";
+                            goal?: "work" | "communication" | "study" | "ielts" | "travel" | "explore";
+                            target_band?: number;
                             scenario?: string;
                             /** @enum {string|null} */
-                            scenario_choice?: "work_interview" | "work_meeting" | "work_presentation" | "work_email" | "work_customer" | "communication_introduction" | "communication_small_talk" | "study_classroom" | "study_materials" | "travel_directions" | "travel_check_in" | "other" | null;
+                            scenario_choice?: "work_interview" | "work_meeting" | "work_presentation" | "work_email" | "work_customer" | "communication_introduction" | "communication_small_talk" | "study_classroom" | "study_materials" | "ielts_speaking" | "ielts_listening" | "ielts_reading" | "ielts_writing" | "travel_directions" | "travel_check_in" | "other" | null;
                             capacity?: {
                                 /** @enum {string} */
                                 mode: "unknown";
@@ -19388,7 +19818,7 @@ export interface operations {
                             };
                             scenarios: {
                                 /** @enum {string} */
-                                id: "work_interview" | "work_meeting" | "work_presentation" | "work_email" | "work_customer" | "communication_introduction" | "communication_small_talk" | "study_classroom" | "study_materials" | "travel_directions" | "travel_check_in" | "other";
+                                id: "work_interview" | "work_meeting" | "work_presentation" | "work_email" | "work_customer" | "communication_introduction" | "communication_small_talk" | "study_classroom" | "study_materials" | "ielts_speaking" | "ielts_listening" | "ielts_reading" | "ielts_writing" | "travel_directions" | "travel_check_in" | "other";
                                 label: string;
                                 sample: {
                                     english: string;
@@ -19396,7 +19826,7 @@ export interface operations {
                                 };
                             }[];
                             /** @enum {string|null} */
-                            suggested: "work_interview" | "work_meeting" | "work_presentation" | "work_email" | "work_customer" | "communication_introduction" | "communication_small_talk" | "study_classroom" | "study_materials" | "travel_directions" | "travel_check_in" | "other" | null;
+                            suggested: "work_interview" | "work_meeting" | "work_presentation" | "work_email" | "work_customer" | "communication_introduction" | "communication_small_talk" | "study_classroom" | "study_materials" | "ielts_speaking" | "ielts_listening" | "ielts_reading" | "ielts_writing" | "travel_directions" | "travel_check_in" | "other" | null;
                         } | null;
                         assessment_enabled: boolean;
                         assessment_consent: boolean;
@@ -19404,7 +19834,7 @@ export interface operations {
                         assessment_pending: boolean;
                         proposal: {
                             /** @enum {string} */
-                            goal: "work" | "communication" | "study" | "travel" | "explore";
+                            goal: "work" | "communication" | "study" | "ielts" | "travel" | "explore";
                             /** @enum {string} */
                             kind: "scheduled" | "optional";
                             reason: string;
@@ -19455,13 +19885,14 @@ export interface operations {
                         /** @enum {string} */
                         step: "goal";
                         /** @enum {string} */
-                        goal: "work" | "communication" | "study" | "travel" | "explore";
+                        goal: "work" | "communication" | "study" | "ielts" | "travel" | "explore";
+                        target_band?: number;
                     } | {
                         /** @enum {string} */
                         step: "scenario";
                         scenario: string;
                         /** @enum {string|null} */
-                        scenario_choice?: "work_interview" | "work_meeting" | "work_presentation" | "work_email" | "work_customer" | "communication_introduction" | "communication_small_talk" | "study_classroom" | "study_materials" | "travel_directions" | "travel_check_in" | "other" | null;
+                        scenario_choice?: "work_interview" | "work_meeting" | "work_presentation" | "work_email" | "work_customer" | "communication_introduction" | "communication_small_talk" | "study_classroom" | "study_materials" | "ielts_speaking" | "ielts_listening" | "ielts_reading" | "ielts_writing" | "travel_directions" | "travel_check_in" | "other" | null;
                     } | {
                         /** @enum {string} */
                         step: "time";
@@ -19495,13 +19926,14 @@ export interface operations {
                         /** @enum {string} */
                         step: "goal";
                         /** @enum {string} */
-                        goal: "work" | "communication" | "study" | "travel" | "explore";
+                        goal: "work" | "communication" | "study" | "ielts" | "travel" | "explore";
+                        target_band?: number;
                     } | {
                         /** @enum {string} */
                         step: "scenario";
                         scenario: string;
                         /** @enum {string|null} */
-                        scenario_choice?: "work_interview" | "work_meeting" | "work_presentation" | "work_email" | "work_customer" | "communication_introduction" | "communication_small_talk" | "study_classroom" | "study_materials" | "travel_directions" | "travel_check_in" | "other" | null;
+                        scenario_choice?: "work_interview" | "work_meeting" | "work_presentation" | "work_email" | "work_customer" | "communication_introduction" | "communication_small_talk" | "study_classroom" | "study_materials" | "ielts_speaking" | "ielts_listening" | "ielts_reading" | "ielts_writing" | "travel_directions" | "travel_check_in" | "other" | null;
                     } | {
                         /** @enum {string} */
                         step: "time";
@@ -19533,13 +19965,14 @@ export interface operations {
                         /** @enum {string} */
                         step: "goal";
                         /** @enum {string} */
-                        goal: "work" | "communication" | "study" | "travel" | "explore";
+                        goal: "work" | "communication" | "study" | "ielts" | "travel" | "explore";
+                        target_band?: number;
                     } | {
                         /** @enum {string} */
                         step: "scenario";
                         scenario: string;
                         /** @enum {string|null} */
-                        scenario_choice?: "work_interview" | "work_meeting" | "work_presentation" | "work_email" | "work_customer" | "communication_introduction" | "communication_small_talk" | "study_classroom" | "study_materials" | "travel_directions" | "travel_check_in" | "other" | null;
+                        scenario_choice?: "work_interview" | "work_meeting" | "work_presentation" | "work_email" | "work_customer" | "communication_introduction" | "communication_small_talk" | "study_classroom" | "study_materials" | "ielts_speaking" | "ielts_listening" | "ielts_reading" | "ielts_writing" | "travel_directions" | "travel_check_in" | "other" | null;
                     } | {
                         /** @enum {string} */
                         step: "time";
@@ -19602,13 +20035,14 @@ export interface operations {
                         /** @enum {string} */
                         step: "goal";
                         /** @enum {string} */
-                        goal: "work" | "communication" | "study" | "travel" | "explore";
+                        goal: "work" | "communication" | "study" | "ielts" | "travel" | "explore";
+                        target_band?: number;
                     } | {
                         /** @enum {string} */
                         step: "scenario";
                         scenario: string;
                         /** @enum {string|null} */
-                        scenario_choice?: "work_interview" | "work_meeting" | "work_presentation" | "work_email" | "work_customer" | "communication_introduction" | "communication_small_talk" | "study_classroom" | "study_materials" | "travel_directions" | "travel_check_in" | "other" | null;
+                        scenario_choice?: "work_interview" | "work_meeting" | "work_presentation" | "work_email" | "work_customer" | "communication_introduction" | "communication_small_talk" | "study_classroom" | "study_materials" | "ielts_speaking" | "ielts_listening" | "ielts_reading" | "ielts_writing" | "travel_directions" | "travel_check_in" | "other" | null;
                     } | {
                         /** @enum {string} */
                         step: "time";
