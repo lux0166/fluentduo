@@ -6,6 +6,10 @@ import { Clock } from '../../shared/clock/clock';
 import { AppError, checkVersion, required } from '../../shared/errors/app-error';
 import { Idempotency } from '../../shared/idempotency/idempotency';
 import { lockEnrollmentWithoutRoleCheck } from '../academics/academics.public';
+import {
+  checkFirstPurchaseBooking,
+  firstPurchaseBooking,
+} from '../academics/first-purchase.policy';
 import { appendAudit } from '../audit/audit.public';
 import { reserveCredit, settleCredit } from '../billing/billing.public';
 import {
@@ -95,6 +99,11 @@ export class RescheduleService {
           targetAvailability.teacher_id !== enrollment.mentor_id
         )
           throw new AppError(409, 'DIAGNOSTIC_REQUIRES_MENTOR');
+        checkFirstPurchaseBooking(
+          await firstPurchaseBooking(tx, enrollment.id),
+          enrollment,
+          targetAvailability.teacher_id,
+        );
 
         // Release old reservation first so guard_credit_movement succeeds even at available=0, reserved=1.
         const cancelledOld = await this.lessons.cancel(tx, oldLesson, input.reason, 'release', now);

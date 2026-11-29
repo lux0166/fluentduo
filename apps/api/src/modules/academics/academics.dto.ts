@@ -48,6 +48,7 @@ export const enrollmentPatch = z
   .object({
     status: z.enum(['active', 'paused', 'closed']).optional(),
     mentor_id: id.optional(),
+    learner_consented_to_mentor_change: z.literal(true).optional(),
     onboarding_policy: onboardingPolicyInput.optional(),
     version,
     reason: text(1000),

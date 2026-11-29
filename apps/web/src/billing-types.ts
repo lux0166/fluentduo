@@ -145,6 +145,7 @@ export function bankNameFromBin(bin: string): string {
 }
 
 export const WEBHOOK_EXCEPTION_LABELS: Record<string, string> = {
+  MENTOR_CHANGED: 'Giáo viên phụ trách đã đổi sau khi tạo mã VietQR',
   ORDER_CODE_NOT_FOUND: 'Không tìm thấy mã đơn hợp lệ trong nội dung chuyển khoản',
   AMBIGUOUS_ORDER_CODE: 'Nội dung chứa nhiều hơn một mã đơn',
   AMOUNT_MISMATCH: 'Số tiền chuyển khoản không khớp với lệnh thanh toán',

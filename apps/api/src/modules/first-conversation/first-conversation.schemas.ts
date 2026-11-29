@@ -2,7 +2,15 @@ import { z } from 'zod';
 import { version } from '../../bootstrap/input';
 import { assessmentMode } from './assessment.schemas';
 
-export const conversationGoal = z.enum(['work', 'communication', 'study', 'travel', 'explore']);
+export const conversationGoal = z.enum([
+  'work',
+  'communication',
+  'study',
+  'ielts',
+  'travel',
+  'explore',
+]);
+const targetBand = z.number().min(1).max(9).multipleOf(0.5);
 const scenarioChoice = z.enum([
   'work_interview',
   'work_meeting',
@@ -13,6 +21,10 @@ const scenarioChoice = z.enum([
   'communication_small_talk',
   'study_classroom',
   'study_materials',
+  'ielts_speaking',
+  'ielts_listening',
+  'ielts_reading',
+  'ielts_writing',
   'travel_directions',
   'travel_check_in',
   'other',
@@ -35,6 +47,7 @@ const draftCapacity = z.discriminatedUnion('mode', [
 
 export const conversationAnswers = z.strictObject({
   goal: conversationGoal.optional(),
+  target_band: targetBand.optional(),
   scenario: scenario.optional(),
   scenario_choice: scenarioChoice.nullable().optional(),
   capacity: draftCapacity.optional(),
@@ -53,9 +66,16 @@ const deadlineAnswer = z.strictObject({
   deadline: deadline.nullable(),
 });
 const barrierAnswer = z.strictObject({ step: z.literal('barrier'), barrier: barrier.nullable() });
+const goalAnswer = z
+  .strictObject({
+    step: z.literal('goal'),
+    goal: conversationGoal,
+    target_band: targetBand.optional(),
+  })
+  .refine((value) => value.goal === 'ielts' || value.target_band === undefined);
 
 const answer = z.discriminatedUnion('step', [
-  z.strictObject({ step: z.literal('goal'), goal: conversationGoal }),
+  goalAnswer,
   scenarioAnswer,
   z.strictObject({ step: z.literal('time'), capacity: conversationCapacity }),
   deadlineAnswer,
@@ -63,7 +83,7 @@ const answer = z.discriminatedUnion('step', [
 ]);
 
 const draft = z.discriminatedUnion('step', [
-  z.strictObject({ step: z.literal('goal'), goal: conversationGoal }),
+  goalAnswer,
   scenarioAnswer,
   z.strictObject({ step: z.literal('time'), capacity: draftCapacity }),
   deadlineAnswer,

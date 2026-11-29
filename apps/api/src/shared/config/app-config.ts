@@ -120,6 +120,7 @@ const envSchema = z
 
     FIRST_CONVERSATION_ENABLED: booleanEnv('false'),
     FIRST_CONVERSATION_ASSESSMENT_ENABLED: booleanEnv('false'),
+    FIRST_PURCHASE_COURSE_ID: emptyToUndefined(z.uuid().optional()),
     AI_ENABLED: booleanEnv('true'),
     AI_EXECUTION_MODE: z.enum(['fixture', 'live', 'disabled']).default('fixture'),
     AI_PROVIDER: z

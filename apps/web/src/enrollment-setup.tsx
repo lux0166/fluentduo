@@ -167,12 +167,15 @@ export function EnrollmentSetup() {
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-col gap-5">
       <div className="flex flex-col gap-2">
-        <div>
+        <div className="flex flex-wrap gap-2">
           <Button asChild variant="ghost" size="sm" className="-ml-2.5 text-muted-foreground">
             <Link to="/admin/ho-so">
               <IconArrowLeft data-icon="inline-start" />
               Về hồ sơ học
             </Link>
+          </Button>
+          <Button asChild variant="outline" size="sm">
+            <Link to="/admin/yeu-cau-ghi-danh">Duyệt yêu cầu ghi danh</Link>
           </Button>
         </div>
         <div className="flex flex-col gap-1">
