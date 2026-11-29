@@ -10,6 +10,7 @@ import {
   IconCalendar,
   IconChartBar,
   IconCheck,
+  IconChevronDown,
   IconClipboardText,
   IconClock,
   IconMap2,
@@ -490,45 +491,124 @@ function ActivityRow({
 function PendingAssignmentList({
   tasks,
   enrollment,
+  expandedId,
+  onToggleExpand,
   showSkill = true,
 }: {
   tasks: readonly Assignment[];
   enrollment: Enrollment;
+  expandedId: string | null;
+  onToggleExpand: (id: string) => void;
   showSkill?: boolean;
 }) {
   return (
-    <div className="divide-y divide-border/70">
+    <div className="flex flex-col gap-2">
       {tasks.map((assignment) => {
         const { label, urgent } = assignmentBadgeInfo(assignment);
+        const detailHref = buildWithEnrollment('/student/bai-tap/' + assignment.id, enrollment);
+        const skillCode = assignment.focus_skill ?? 'speaking';
+        const skillLabel = assignment.focus_skill ? skillNames[assignment.focus_skill] : 'Bài tập';
+        const practiceHref =
+          buildWithEnrollment('/student/tu-luyen', enrollment) +
+          '&ky-nang=' +
+          encodeURIComponent(skillCode);
+        const isExpanded = expandedId === 'task:' + assignment.id;
         return (
-          <ActivityRow
-            key={assignment.id}
-            to={buildWithEnrollment('/student/bai-tap/' + assignment.id, enrollment)}
-            className="task-link"
-            icon={<IconClipboardText size={18} stroke={1.75} aria-hidden="true" />}
-            title={assignment.title}
-            badge={
-              <Badge
-                variant={urgent ? 'destructive' : 'warning'}
-                className={cn('pill', urgent ? 'danger' : 'pending')}
-                icon={
-                  urgent ? (
-                    <IconAlertCircle size={13} stroke={2} aria-hidden="true" />
-                  ) : (
-                    <IconAlertTriangle size={13} stroke={2} aria-hidden="true" />
-                  )
-                }
-              >
-                {label}
-              </Badge>
-            }
-            subtitle={
-              assignmentDeadline(assignment) +
-              (showSkill && assignment.focus_skill
-                ? ` · ${skillNames[assignment.focus_skill]}`
-                : '')
-            }
-          />
+          <div key={assignment.id} className="fleet-row-wrap flex flex-col gap-2.5">
+            <div className="fleet-tracker-row">
+              <div className="fleet-route-cell">
+                <div className="fleet-route-dots" aria-hidden="true">
+                  <span
+                    className={cn(
+                      'fleet-dot-solid',
+                      (urgent || assignment.submission_state === 'revision_requested') && 'warn',
+                    )}
+                  />
+                  <span className="fleet-dot-stem" />
+                  <span className="fleet-dot-hollow" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <Link
+                    to={detailHref}
+                    className="task-link group inline-flex min-h-11 max-w-full flex-col items-start justify-center gap-1 rounded-lg py-0.5 text-sm focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <span className="max-w-full truncate font-semibold leading-snug text-foreground group-hover:underline">
+                      {assignment.title}
+                    </span>
+                    <span className="flex flex-wrap items-center gap-1.5">
+                      {showSkill && assignment.focus_skill && (
+                        <span className="text-xs text-muted-foreground">
+                          {skillNames[assignment.focus_skill]}
+                        </span>
+                      )}
+                      <Badge
+                        variant={urgent ? 'destructive' : 'warning'}
+                        className={cn('pill', urgent ? 'danger' : 'pending')}
+                        icon={
+                          urgent ? (
+                            <IconAlertCircle size={13} stroke={2} aria-hidden="true" />
+                          ) : (
+                            <IconAlertTriangle size={13} stroke={2} aria-hidden="true" />
+                          )
+                        }
+                      >
+                        {label}
+                      </Badge>
+                    </span>
+                  </Link>
+                </div>
+              </div>
+
+              <div className="text-xs">
+                <div className="font-semibold text-foreground">{skillLabel}</div>
+                <div className="text-muted-foreground">{enrollment.course_title_snapshot}</div>
+              </div>
+
+              <div className="text-xs tabular-nums">
+                <div className="text-foreground">{assignmentDeadline(assignment)}</div>
+                <div className="text-muted-foreground">Nhiệm vụ</div>
+              </div>
+
+              <div className="text-xs font-medium text-learner-teal tabular-nums">
+                {assignment.submission_state === 'revision_requested' ? 'Cần sửa' : 'Cần làm'}
+              </div>
+
+              <div className="flex items-center justify-end gap-1.5">
+                <button
+                  type="button"
+                  className="fleet-circle-btn"
+                  aria-expanded={isExpanded}
+                  aria-label={'Xem chi tiết ' + assignment.title}
+                  onClick={() => onToggleExpand('task:' + assignment.id)}
+                >
+                  <IconChevronDown
+                    size={16}
+                    stroke={1.8}
+                    className={cn('transition-transform', isExpanded && 'rotate-180')}
+                    aria-hidden="true"
+                  />
+                </button>
+                <Link
+                  to={detailHref}
+                  className="fleet-circle-btn"
+                  aria-label={'Mở bài ' + assignment.title}
+                >
+                  <IconArrowUpRight size={16} stroke={1.8} aria-hidden="true" />
+                </Link>
+              </div>
+            </div>
+
+            {isExpanded && (
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2.5 text-xs text-muted-foreground">
+                <span className="min-w-0 flex-1">
+                  {assignment.instructions || assignmentDeadline(assignment)}
+                </span>
+                <Button size="sm" className="learner-btn-yellow min-h-11 px-4 text-xs" asChild>
+                  <Link to={practiceHref}>Mở Tự luyện {skillLabel}</Link>
+                </Button>
+              </div>
+            )}
+          </div>
         );
       })}
     </div>
@@ -539,28 +619,102 @@ function UpcomingLessonList({
   lessons,
   teacherNames,
   enrollment,
+  expandedId,
+  onToggleExpand,
   showBadge = false,
 }: {
   lessons: readonly Lesson[];
   teacherNames?: ReadonlyMap<string, string> | undefined;
   enrollment: Enrollment;
+  expandedId: string | null;
+  onToggleExpand: (id: string) => void;
   showBadge?: boolean;
 }) {
   return (
-    <div className="divide-y divide-border/70">
+    <div className="flex flex-col gap-2">
       {lessons.map((lesson) => {
         const lessonTeacher = teacherNames?.get(lesson.teacher_id);
+        const lessonTitle = `Tiếng Anh 1–1${lessonTeacher ? ` với ${lessonTeacher}` : ''}`;
+        const detailHref = buildWithEnrollment('/student/lich-hoc/' + lesson.id, enrollment);
+        const practiceHref = buildWithEnrollment('/student/tu-luyen', enrollment);
+        const isExpanded = expandedId === 'lesson:' + lesson.id;
         return (
-          <ActivityRow
-            key={lesson.id}
-            to={buildWithEnrollment('/student/lich-hoc/' + lesson.id, enrollment)}
-            className="lesson-tracker-link"
-            icon={<IconCalendar size={18} stroke={1.75} aria-hidden="true" />}
-            iconTone="success"
-            title={`Tiếng Anh 1–1${lessonTeacher ? ` với ${lessonTeacher}` : ''}`}
-            badge={showBadge ? <Badge variant="success">Đã đặt</Badge> : undefined}
-            subtitle={`${dayWithWeekday(lesson.starts_at)} · ${timeRange(lesson.starts_at, lesson.ends_at)}`}
-          />
+          <div key={lesson.id} className="fleet-row-wrap flex flex-col gap-2.5">
+            <div className="fleet-tracker-row">
+              <div className="fleet-route-cell">
+                <div className="fleet-route-dots" aria-hidden="true">
+                  <span className="fleet-dot-solid" />
+                  <span className="fleet-dot-stem" />
+                  <span className="fleet-dot-hollow" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <Link
+                    to={detailHref}
+                    className="lesson-tracker-link inline-flex min-h-11 max-w-full items-center text-sm font-semibold leading-snug text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <span className="truncate">{lessonTitle}</span>
+                  </Link>
+                  {showBadge && (
+                    <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
+                      <Badge variant="success">Đã đặt</Badge>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="text-xs">
+                <div className="font-semibold text-foreground">Buổi học 1–1</div>
+                <div className="text-muted-foreground">
+                  {lessonTeacher || 'Giáo viên phụ trách'}
+                </div>
+              </div>
+
+              <div className="text-xs tabular-nums">
+                <div className="text-foreground">{dayWithWeekday(lesson.starts_at)}</div>
+                <div className="text-muted-foreground">
+                  {timeRange(lesson.starts_at, lesson.ends_at)}
+                </div>
+              </div>
+
+              <div className="text-xs font-medium text-learner-teal">Đã giữ chỗ</div>
+
+              <div className="flex items-center justify-end gap-1.5">
+                <button
+                  type="button"
+                  className="fleet-circle-btn"
+                  aria-expanded={isExpanded}
+                  aria-label={'Xem chi tiết ' + lessonTitle}
+                  onClick={() => onToggleExpand('lesson:' + lesson.id)}
+                >
+                  <IconChevronDown
+                    size={16}
+                    stroke={1.8}
+                    className={cn('transition-transform', isExpanded && 'rotate-180')}
+                    aria-hidden="true"
+                  />
+                </button>
+                <Link
+                  to={detailHref}
+                  className="fleet-circle-btn"
+                  aria-label={'Mở buổi học ' + lessonTitle}
+                >
+                  <IconArrowUpRight size={16} stroke={1.8} aria-hidden="true" />
+                </Link>
+              </div>
+            </div>
+
+            {isExpanded && (
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2.5 text-xs text-muted-foreground">
+                <span>
+                  Buổi học {dayWithWeekday(lesson.starts_at)} ·{' '}
+                  {timeRange(lesson.starts_at, lesson.ends_at)}
+                </span>
+                <Button size="sm" className="learner-btn-yellow min-h-11 px-4 text-xs" asChild>
+                  <Link to={practiceHref}>Mở Tự luyện AI</Link>
+                </Button>
+              </div>
+            )}
+          </div>
         );
       })}
     </div>
@@ -612,6 +766,7 @@ export function LearnerDashboard({
   >('all');
   const [coachTab, setCoachTab] = useState<'coach' | 'goals'>('coach');
   const [selectedMetricKey, setSelectedMetricKey] = useState<string>('speaking');
+  const [expandedTrackerId, setExpandedTrackerId] = useState<string | null>(null);
   const [coachDraft, setCoachDraft] = useState('');
 
   const convoBaseHref = buildWithEnrollment('/student/tu-luyen', enrollment) + '&che-do=tro-chuyen';
@@ -1260,7 +1415,13 @@ export function LearnerDashboard({
 
             <TabsContent value="all" className="flex flex-col gap-3 pt-2">
               {todayData.tasks.length > 0 ? (
-                <PendingAssignmentList tasks={todayData.tasks} enrollment={enrollment} showSkill />
+                <PendingAssignmentList
+                  tasks={todayData.tasks}
+                  enrollment={enrollment}
+                  expandedId={expandedTrackerId}
+                  onToggleExpand={(id) => setExpandedTrackerId((prev) => (prev === id ? null : id))}
+                  showSkill
+                />
               ) : (
                 <Empty>{emptyTasksCopy(todayData)}</Empty>
               )}
@@ -1271,6 +1432,10 @@ export function LearnerDashboard({
                     lessons={upcomingLessons.slice(0, 3)}
                     teacherNames={teacherNames}
                     enrollment={enrollment}
+                    expandedId={expandedTrackerId}
+                    onToggleExpand={(id) =>
+                      setExpandedTrackerId((prev) => (prev === id ? null : id))
+                    }
                     showBadge
                   />
                 </div>
@@ -1282,6 +1447,8 @@ export function LearnerDashboard({
                 <PendingAssignmentList
                   tasks={todayData.tasks}
                   enrollment={enrollment}
+                  expandedId={expandedTrackerId}
+                  onToggleExpand={(id) => setExpandedTrackerId((prev) => (prev === id ? null : id))}
                   showSkill={false}
                 />
               ) : (
@@ -1305,6 +1472,8 @@ export function LearnerDashboard({
                   lessons={upcomingLessons}
                   teacherNames={teacherNames}
                   enrollment={enrollment}
+                  expandedId={expandedTrackerId}
+                  onToggleExpand={(id) => setExpandedTrackerId((prev) => (prev === id ? null : id))}
                 />
               ) : (
                 <Empty>Bạn chưa có buổi học sắp tới.</Empty>

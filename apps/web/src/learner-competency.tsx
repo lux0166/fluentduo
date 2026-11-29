@@ -34,7 +34,6 @@ import {
 } from './rubric-catalog';
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { InfoTip } from '@/components/ui/info-tip';
 import { NativeSelect } from '@/components/ui/native-select';
@@ -319,16 +318,13 @@ export function LearnerCompetencyView({
       </section>
 
       <div className="flex flex-col gap-5 p-5 sm:p-6">
-        <div
-          className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4"
-          role="group"
-          aria-label="Điểm theo 4 kỹ năng"
-        >
+        <div className="flex flex-col gap-2.5" role="group" aria-label="Điểm theo 4 kỹ năng">
           {assessmentSkills.map((skill) => {
             const value = current.scores.find((score) => score.skill === skill);
             const meta = LEARNER_SKILL_META[skill];
             const ratio = normalizeScore(value?.score, rubric) ?? 0;
             const baseVal = baselineMap.get(skill);
+            const targetVal = targetMap.get(skill);
             const delta =
               hasBaselineOverlay && value && baseVal !== undefined
                 ? Math.round((value.score - baseVal) * 100) / 100
@@ -340,88 +336,93 @@ export function LearnerCompetencyView({
                 key={skill}
                 aria-label={skillNames[skill]}
                 className={cn(
-                  'flex flex-col justify-between gap-2.5 rounded-2xl border p-4 transition-colors',
-                  isHighlighted
-                    ? 'border-[color:var(--learner-teal)] bg-[color:var(--learner-panel-bg)]'
-                    : 'border-border bg-[color:var(--learner-panel-bg)]',
+                  'fleet-row-wrap flex flex-col gap-2.5 transition-colors',
+                  isHighlighted && 'border-[color:var(--learner-teal)]',
                 )}
               >
-                <div className="flex flex-col gap-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <h3 className="inline-flex items-center gap-1.5 text-xs font-semibold text-foreground">
-                      <span className={meta.textClass}>{renderSkillIcon(skill, 14)}</span>
-                      <span>{skillNames[skill]}</span>
-                    </h3>
-                    {delta !== null && (
-                      <span
-                        className={cn(
-                          'text-[11px] font-semibold tabular-nums',
-                          delta > 0
-                            ? 'text-learner-teal'
-                            : delta < 0
-                              ? 'text-status-danger-fg'
-                              : 'text-muted-foreground',
-                        )}
-                      >
-                        {delta > 0 ? '+' : ''}
-                        {formatNumberVi(delta)}
-                      </span>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex min-w-0 flex-1 flex-col gap-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="inline-flex items-center gap-1.5 text-sm font-semibold text-foreground">
+                        <span className={meta.textClass}>{renderSkillIcon(skill, 15)}</span>
+                        <span>{skillNames[skill]}</span>
+                      </h3>
+                      {delta !== null && (
+                        <span
+                          className={cn(
+                            'text-xs font-semibold tabular-nums',
+                            delta > 0
+                              ? 'text-learner-teal'
+                              : delta < 0
+                                ? 'text-status-danger-fg'
+                                : 'text-muted-foreground',
+                          )}
+                        >
+                          {delta > 0 ? '+' : ''}
+                          {formatNumberVi(delta)}
+                        </span>
+                      )}
+                      {(baseVal !== undefined || targetVal !== undefined) && (
+                        <span className="text-xs text-muted-foreground tabular-nums">
+                          {baseVal !== undefined ? `Đầu vào ${formatNumberVi(baseVal)}` : ''}
+                          {baseVal !== undefined && targetVal !== undefined ? ' · ' : ''}
+                          {targetVal !== undefined
+                            ? `Đích ${formatScoreWithUnit(targetVal, rubric)}`
+                            : ''}
+                        </span>
+                      )}
+                    </div>
+                    {value?.rationale && (
+                      <p className="whitespace-pre-wrap text-xs leading-relaxed text-muted-foreground">
+                        {value.rationale}
+                      </p>
                     )}
                   </div>
 
-                  <p className="assessment-point text-2xl font-bold tracking-tight text-foreground tabular-nums">
-                    {value ? (
-                      rubric.unit_label === 'band' ? (
-                        <>
-                          Band {formatNumberVi(value.score)}
-                          <span className="text-sm font-medium text-muted-foreground">
-                            /{formatNumberVi(rubric.scale_max)}
-                          </span>
-                        </>
+                  <div className="flex flex-wrap items-center gap-3 shrink-0">
+                    <p className="assessment-point text-xl font-bold tracking-tight text-foreground tabular-nums">
+                      {value ? (
+                        rubric.unit_label === 'band' ? (
+                          <>
+                            Band {formatNumberVi(value.score)}
+                            <span className="text-xs font-medium text-muted-foreground">
+                              /{formatNumberVi(rubric.scale_max)}
+                            </span>
+                          </>
+                        ) : (
+                          <>
+                            {formatNumberVi(value.score)}
+                            <span className="text-xs font-medium text-muted-foreground">
+                              /{formatNumberVi(rubric.scale_max)}
+                            </span>
+                          </>
+                        )
                       ) : (
-                        <>
-                          {formatNumberVi(value.score)}
-                          <span className="text-sm font-medium text-muted-foreground">
-                            /{formatNumberVi(rubric.scale_max)}
-                          </span>
-                        </>
-                      )
-                    ) : (
-                      <span className="text-sm font-medium text-muted-foreground">
-                        Chưa đánh giá
-                      </span>
-                    )}
-                  </p>
-
-                  <div
-                    className="h-1.5 w-full overflow-hidden rounded-full bg-secondary"
-                    aria-hidden="true"
-                  >
-                    <div
-                      className={cn('h-full rounded-full', meta.barClass)}
-                      style={{ width: `${Math.round(ratio * 100)}%` }}
-                    />
+                        <span className="text-sm font-medium text-muted-foreground">
+                          Chưa đánh giá
+                        </span>
+                      )}
+                    </p>
+                    <Link
+                      to={
+                        '/student/tu-luyen?ho-so=' +
+                        encodeURIComponent(enrollment.id) +
+                        '&ky-nang=' +
+                        encodeURIComponent(skill)
+                      }
+                      className="fleet-pill-btn"
+                    >
+                      Luyện {skillNames[skill]}
+                    </Link>
                   </div>
                 </div>
 
-                {value?.rationale && (
-                  <p className="whitespace-pre-wrap text-xs leading-relaxed text-muted-foreground">
-                    {value.rationale}
-                  </p>
-                )}
-
-                <Button variant="outline" size="sm" className="self-start rounded-full" asChild>
-                  <Link
-                    to={
-                      '/student/tu-luyen?ho-so=' +
-                      encodeURIComponent(enrollment.id) +
-                      '&ky-nang=' +
-                      encodeURIComponent(skill)
-                    }
-                  >
-                    Luyện {skillNames[skill]}
-                  </Link>
-                </Button>
+                <div className="learner-bar-track" aria-hidden="true">
+                  <div
+                    className={cn('h-full rounded-full', meta.barClass)}
+                    style={{ width: `${Math.round(ratio * 100)}%` }}
+                  />
+                </div>
               </section>
             );
           })}

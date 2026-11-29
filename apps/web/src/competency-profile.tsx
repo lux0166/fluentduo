@@ -41,6 +41,7 @@ const LearnerKnowledgeGraph = lazy(() =>
   })),
 );
 type KnowledgeGraphData = Output<'/api/v1/enrollments/{id}/knowledge-graph'>;
+type ReviewCardListResponse = Output<'/api/v1/ai-practice/review-cards'>;
 
 export function AssessmentResult({
   assessment,
@@ -312,6 +313,18 @@ export function CompetencyProfile({ enrollment }: { enrollment: Enrollment }) {
   const graphState = useLoad(`${enrollment.id}:knowledge-graph`, (signal) =>
     request<KnowledgeGraphData>(`/enrollments/${enrollment.id}/knowledge-graph`, { signal }),
   );
+  const reviewCardsState = useLoad(`${enrollment.id}:error-ledger`, (signal) =>
+    request<ReviewCardListResponse>(
+      `/ai-practice/review-cards?enrollment_id=${encodeURIComponent(enrollment.id)}&limit=6`,
+      { signal },
+    ).catch(() => undefined),
+  );
+  const errorCards =
+    reviewCardsState.result.state === 'ready' &&
+    reviewCardsState.result.data &&
+    Array.isArray(reviewCardsState.result.data.items)
+      ? reviewCardsState.result.data.items
+      : [];
   const { result, reload } = useLoad(enrollment.id, async (signal) => {
     const [rows, profile, plans] = await Promise.all([
       loadAssessments(enrollment.id, signal),
@@ -398,6 +411,62 @@ export function CompetencyProfile({ enrollment }: { enrollment: Enrollment }) {
             Đánh giá này không có trong các kết quả bạn được xem. Chọn một lần đánh giá ở phía trên.
           </Empty>
         </div>
+      )}
+      {errorCards.length > 0 && (
+        <section
+          className="fleet-surface mt-5 flex flex-col gap-3"
+          aria-label="Sổ lỗi cá nhân đang theo dõi"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-base font-semibold tracking-tight text-foreground">
+              Sổ lỗi cá nhân đang theo dõi
+            </h2>
+            <Badge variant="outline">{errorCards.length} mục đang theo dõi</Badge>
+          </div>
+          <div className="flex flex-col gap-2">
+            {errorCards.map((card) => (
+              <div
+                key={card.id}
+                className="fleet-row-wrap flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2 text-sm">
+                    <span className="line-through text-status-danger-fg">{card.prompt_front}</span>
+                    <span aria-hidden="true" className="text-muted-foreground">
+                      →
+                    </span>
+                    <strong className="font-semibold text-learner-teal">{card.answer_back}</strong>
+                  </div>
+                  <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                    {card.skill in skillNames && (
+                      <Badge variant="outline" className="text-[11px]">
+                        {skillNames[card.skill as keyof typeof skillNames]}
+                      </Badge>
+                    )}
+                    <span>
+                      {card.status === 'mastered'
+                        ? 'Đã vững'
+                        : card.status === 'archived'
+                          ? 'Đã lưu trữ'
+                          : 'Đang theo dõi'}
+                    </span>
+                  </div>
+                </div>
+                <Link
+                  to={
+                    '/student/tu-luyen?ho-so=' +
+                    encodeURIComponent(enrollment.id) +
+                    '&ky-nang=' +
+                    encodeURIComponent(card.skill)
+                  }
+                  className="fleet-pill-btn shrink-0"
+                >
+                  Sửa lỗi
+                </Link>
+              </div>
+            ))}
+          </div>
+        </section>
       )}
       {graphState.result.state === 'error' ? (
         <div className="mt-5">
