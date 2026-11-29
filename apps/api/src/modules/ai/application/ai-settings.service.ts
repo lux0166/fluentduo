@@ -6,7 +6,7 @@ import { MemoryThrottleStore, ThrottleStore } from '../../../shared/authorizatio
 import { Clock } from '../../../shared/clock/clock';
 import { AppConfig, isSafeOutboundHttpsUrl } from '../../../shared/config/app-config';
 import { Database } from '../../../shared/database/database';
-import type { SqlClient } from '../../../shared/database/database';
+import type { SqlClient, Transaction } from '../../../shared/database/database';
 import { AppError, checkVersion } from '../../../shared/errors/app-error';
 import { Idempotency } from '../../../shared/idempotency/idempotency';
 import { appendAudit } from '../../audit/audit.public';
@@ -226,6 +226,15 @@ export class AiSettingsService implements OnModuleInit, OnModuleDestroy {
   async resolveConsentDefault(sql: SqlClient): Promise<AiConsentDefault> {
     const row = await this.repo.findRow(sql);
     return row?.consent_default ?? this.config.env.AI_CONSENT_DEFAULT;
+  }
+
+  async withLockedSettings<T>(use: (tx: Transaction, settings: ResolvedAiConfig) => Promise<T>) {
+    return this.db.transaction(async (tx) => {
+      // The shared lock also covers the singleton's first write, when there is no row to lock.
+      await tx.query('SELECT pg_advisory_xact_lock_shared($1)', [AI_SETTINGS_LOCK]);
+      const row = await this.repo.findRow(tx, 'share');
+      return use(tx, this.resolveFromRow(row));
+    });
   }
 
   async getEffective(forceRefresh = false): Promise<ResolvedAiConfig> {

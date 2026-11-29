@@ -15,12 +15,14 @@ export const conversationGoals: Record<ConversationGoal, { label: string; questi
     question: 'Bạn muốn tự tin hơn trong cuộc trò chuyện nào?',
   },
   study: { label: 'Học tập', question: 'Tiếng Anh có thể giúp bạn trong việc học nào?' },
+  ielts: { label: 'Luyện IELTS', question: 'Bạn muốn luyện kỹ năng IELTS nào trước?' },
   travel: { label: 'Du lịch', question: 'Bạn muốn tự xử lý tình huống nào khi đi du lịch?' },
   explore: { label: 'Mình chưa rõ', question: 'Có lúc nào bạn từng muốn dùng tiếng Anh không?' },
 };
 
 const goals = Object.entries(conversationGoals) as [ConversationGoal, { label: string }][];
 const days = Array.from({ length: 8 }, (_, index) => index);
+const bands = Array.from({ length: 17 }, (_, index) => 1 + index / 2);
 const minutes = [0, 5, 10, 15, 20, 30, 45, 60, 90, 120];
 
 export const deadlineLabels: Record<ConversationDeadline, string> = {
@@ -76,31 +78,57 @@ export function ContextFields<T extends string>({
 export function GoalFields({
   value,
   onChange,
+  targetBand,
+  onBandChange,
   busy,
 }: {
   value: ConversationGoal | undefined;
   onChange: (value: ConversationGoal) => void;
+  targetBand: number | undefined;
+  onBandChange: (value: number | undefined) => void;
   busy: boolean;
 }) {
   return (
-    <fieldset
-      disabled={busy}
-      className="first-conversation-choices first-conversation-choices-grid"
-    >
-      <legend className="sr-only">Mục tiêu học tiếng Anh</legend>
-      {goals.map(([id, { label }]) => (
-        <label key={id}>
-          <input
-            type="radio"
-            name="goal"
-            value={id}
-            checked={value === id}
-            onChange={() => onChange(id)}
-          />
-          {label}
+    <>
+      <fieldset
+        disabled={busy}
+        className="first-conversation-choices first-conversation-choices-grid"
+      >
+        <legend className="sr-only">Mục tiêu học tiếng Anh</legend>
+        {goals.map(([id, { label }]) => (
+          <label key={id}>
+            <input
+              type="radio"
+              name="goal"
+              value={id}
+              checked={value === id}
+              onChange={() => onChange(id)}
+            />
+            {label}
+          </label>
+        ))}
+      </fieldset>
+      {value === 'ielts' && (
+        <label className="grid gap-2">
+          <span>Band IELTS mục tiêu (không bắt buộc)</span>
+          <select
+            disabled={busy}
+            value={targetBand ?? ''}
+            onChange={(event) =>
+              onBandChange(event.target.value ? Number(event.target.value) : undefined)
+            }
+            className="w-full max-w-56 rounded border bg-background p-2"
+          >
+            <option value="">Chưa rõ</option>
+            {bands.map((band) => (
+              <option key={band} value={band}>
+                {band.toFixed(1)}
+              </option>
+            ))}
+          </select>
         </label>
-      ))}
-    </fieldset>
+      )}
+    </>
   );
 }
 

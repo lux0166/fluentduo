@@ -92,7 +92,7 @@ function JourneyFooter() {
   return (
     <footer className="site-footer scene-dark" data-brand-section="dark">
       <div className="shell footer-layout">
-        <Link className="footer-brand" to="/" aria-label="FluentDuo, về đầu trang">
+        <a className="footer-brand" href="#top" aria-label="FluentDuo, về đầu trang">
           <img
             src="/brand/fluentduo-wordmark-white.svg"
             width={184}
@@ -100,7 +100,7 @@ function JourneyFooter() {
             alt="FluentDuo"
             loading="lazy"
           />
-        </Link>
+        </a>
         <nav aria-label="Điều hướng cuối trang">
           <a href="#lo-trinh">Lộ trình</a>
           <a href="#cau-hoi">Câu hỏi</a>
@@ -129,7 +129,7 @@ export function Landing() {
   }, []);
 
   return (
-    <div className="fd-public fd-journey" ref={root}>
+    <div id="top" className="fd-public fd-journey" ref={root}>
       <a className="journey-skip-link" href="#landing-main">
         Đến nội dung chính
       </a>

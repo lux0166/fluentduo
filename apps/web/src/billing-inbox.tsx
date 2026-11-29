@@ -56,6 +56,7 @@ export function WebhookInboxPanel({
   const [ignoreTarget, setIgnoreTarget] = useState<WebhookEvent>();
   const [verifyTarget, setVerifyTarget] = useState<CreditLot>();
   const [chosenOrderId, setChosenOrderId] = useState<string>();
+  const [consentRequiredFor, setConsentRequiredFor] = useState<string>();
   const [reason, setReason] = useState('');
   const [notice, setNotice] = useState('');
   const [panelError, setPanelError] = useState('');
@@ -121,13 +122,16 @@ export function WebhookInboxPanel({
     setPanelError('');
     setReason('');
     setChosenOrderId(undefined);
+    setConsentRequiredFor(undefined);
     setReconcileTarget(event);
   }
 
-  function handleResolve(mode: 'reconcile' | 'ignore', event: React.FormEvent) {
+  function handleResolve(mode: 'reconcile' | 'ignore', event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const target = mode === 'reconcile' ? reconcileTarget : ignoreTarget;
     if (!target) return;
+    const learnerConsented =
+      mode === 'reconcile' && new FormData(event.currentTarget).has('mentor-consent');
     void action.run(
       async () => {
         await action.send(
@@ -137,6 +141,7 @@ export function WebhookInboxPanel({
             body: {
               action: mode,
               ...(mode === 'reconcile' ? { order_id: selectedOrderId } : {}),
+              ...(learnerConsented && { learner_consented_to_mentor_change: true }),
               version: target.version,
               reason: reason.trim(),
             },
@@ -156,6 +161,7 @@ export function WebhookInboxPanel({
       },
       (caught) => {
         const code = errorCode(caught);
+        if (code === 'MENTOR_CHANGE_CONSENT_REQUIRED') setConsentRequiredFor(selectedOrderId);
         const msg = billingErrorMessage(caught, errorMessage);
         if (code === 'VERSION_CONFLICT' || code === 'INVALID_STATE') {
           setReconcileTarget(undefined);
@@ -421,6 +427,13 @@ export function WebhookInboxPanel({
                   onChange={(event) => setReason(event.target.value)}
                 />
               </Field>
+              {(reconcileTarget.exception_code === 'MENTOR_CHANGED' ||
+                consentRequiredFor === selectedOrderId) && (
+                <label key={selectedOrderId} className="flex items-start gap-2 text-sm">
+                  <input type="checkbox" name="mentor-consent" required className="mt-1" />
+                  Học viên đã đồng ý dùng khoản thanh toán này với giáo viên phụ trách mới.
+                </label>
+              )}
               {action.error && <Notice error>{action.error}</Notice>}
               <div className="flex flex-wrap justify-end gap-2 pt-2">
                 <Button

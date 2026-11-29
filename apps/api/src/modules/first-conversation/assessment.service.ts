@@ -38,6 +38,7 @@ const audioScope = 'student:first-conversation:assessment:audio';
 const clearAudio =
   'audio_bytes=NULL,audio_duration=NULL,audio_expires_at=NULL,lease_token=NULL,lease_until=NULL,job_mode=NULL';
 const maxUploads = 3;
+const quickCheckMaxAudioBytes = 5 * 1024 * 1024;
 type Onboarding = { step: AssessmentOutput['onboarding_step']; version: number };
 type Mode = AssessmentOutput['speaking_mode'];
 type AssessmentRow = {
@@ -99,7 +100,7 @@ export class FirstConversationAssessmentService implements OnModuleInit, OnModul
   private async speakingCapability(): Promise<{ mode: Mode; maxBytes: number }> {
     try {
       const settings = await this.providers.refreshConfig();
-      const maxBytes = Math.min(settings.max_audio_bytes, 5 * 1024 * 1024);
+      const maxBytes = Math.min(settings.max_audio_bytes, quickCheckMaxAudioBytes);
       if (
         settings.ai_enabled &&
         settings.execution_mode === 'fixture' &&
@@ -118,7 +119,7 @@ export class FirstConversationAssessmentService implements OnModuleInit, OnModul
       }
       return { mode: 'unavailable', maxBytes };
     } catch {
-      return { mode: 'unavailable', maxBytes: 5 * 1024 * 1024 };
+      return { mode: 'unavailable', maxBytes: quickCheckMaxAudioBytes };
     }
   }
 
@@ -293,7 +294,10 @@ export class FirstConversationAssessmentService implements OnModuleInit, OnModul
       if (row.consent_mode !== capability.mode) throw new AppError(403, 'AI_CONSENT_REQUIRED');
       if (!this.canUpload(row)) throw new AppError(409, 'INVALID_STATE');
     }
-    return capability;
+    return {
+      ...capability,
+      readMaxBytes: replay ? quickCheckMaxAudioBytes : capability.maxBytes,
+    };
   }
 
   async upload(
@@ -301,10 +305,10 @@ export class FirstConversationAssessmentService implements OnModuleInit, OnModul
     version: number,
     key: unknown,
     audio: { buffer: Buffer; mimeType: string },
-    capability: { mode: Mode; maxBytes: number },
+    capability: { mode: Mode; maxBytes: number; readMaxBytes: number },
   ) {
     const inspected = inspectAudioBuffer(audio.buffer, audio.mimeType, {
-      maxBytes: capability.maxBytes,
+      maxBytes: capability.readMaxBytes,
       minDurationSeconds: 10,
       maxDurationSeconds: 90,
     });
@@ -317,6 +321,8 @@ export class FirstConversationAssessmentService implements OnModuleInit, OnModul
       { version, sha: inspected.audioSha256 },
       async (tx) => {
         await this.authorized(actor, tx);
+        if (audio.buffer.byteLength > capability.maxBytes)
+          throw new AppError(413, 'PAYLOAD_TOO_LARGE');
         const row = required(await this.find(tx, actor.id, true));
         checkVersion(row.version, version);
         if (!row.consent) throw new AppError(403, 'AI_CONSENT_REQUIRED');
@@ -364,20 +370,25 @@ export class FirstConversationAssessmentService implements OnModuleInit, OnModul
     }
   }
 
+  private async jobIsActive(sql: SqlClient, job: Job, token: string, lock = false) {
+    const active = await sql.query(
+      `SELECT 1 FROM first_conversation_assessments a JOIN users u ON u.id=a.student_id
+       WHERE a.student_id=$1 AND a.lease_token=$2 AND a.consent_mode=a.job_mode AND u.status='active'
+         AND a.lease_until>clock_timestamp() AND a.audio_expires_at>clock_timestamp()
+         AND EXISTS(SELECT 1 FROM user_roles WHERE user_id=a.student_id AND role='student')
+       ${lock ? 'FOR UPDATE OF a' : ''}`,
+      [job.student_id, token],
+    );
+    return active.rowCount === 1;
+  }
+
   private async grade(job: Job, token: string) {
     let speaking: SpeakingResult | null = null;
     let status: SpeakingStatus = 'failed';
     try {
       const { mode } = await this.speakingCapability();
       if (job.job_mode !== mode) throw new AppError(503, 'AI_DISABLED');
-      const active = await this.db.query(
-        `SELECT 1 FROM first_conversation_assessments a JOIN users u ON u.id=a.student_id
-         WHERE a.student_id=$1 AND a.lease_token=$2 AND a.consent_mode=a.job_mode AND u.status='active'
-           AND a.lease_until>CURRENT_TIMESTAMP AND a.audio_expires_at>CURRENT_TIMESTAMP
-           AND EXISTS(SELECT 1 FROM user_roles WHERE user_id=a.student_id AND role='student')`,
-        [job.student_id, token],
-      );
-      if (active.rowCount !== 1) return;
+      if (!(await this.jobIsActive(this.db, job, token))) return;
       if (mode === 'fixture') {
         speaking = {
           source: 'fixture',
@@ -400,6 +411,10 @@ export class FirstConversationAssessmentService implements OnModuleInit, OnModul
             mimeType: 'audio/wav',
             dataBase64: job.audio_bytes.toString('base64'),
             durationSeconds: job.audio_duration,
+          },
+          authorizeAudioDispatch: async (tx) => {
+            if (!(await this.jobIsActive(tx, job, token, true)))
+              throw new AppError(403, 'AI_CONSENT_REQUIRED');
           },
           fixtureOutput: () => {
             throw new AppError(503, 'AI_DISABLED');

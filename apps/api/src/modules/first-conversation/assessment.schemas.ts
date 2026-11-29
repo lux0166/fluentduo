@@ -73,7 +73,7 @@ export const assessmentOutput = z.strictObject({
       z.strictObject({
         id: listeningIds,
         title: z.string(),
-        options: z.record(option, z.string()),
+        options: z.strictObject({ a: z.string(), b: z.string(), c: z.string() }),
       }),
     ),
   }),

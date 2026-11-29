@@ -7,6 +7,7 @@ import {
   firstConversationAssessmentApi,
   firstConversationPath,
   loadQuickCheck,
+  useAssessmentPolling,
   type FirstConversationUpdate,
   type QuickCheckUpdate,
   type QuickCheckView,
@@ -244,7 +245,7 @@ function Results({
 
 export function QuickCheckPage({ userId }: { userId: string }) {
   const navigate = useNavigate();
-  const { result, reload } = useLoad('quick-check:' + userId, loadQuickCheck, {
+  const { result, reload, refreshing } = useLoad('quick-check:' + userId, loadQuickCheck, {
     retainOnReload: true,
   });
   const action = useAction();
@@ -257,18 +258,7 @@ export function QuickCheckPage({ userId }: { userId: string }) {
   useEffect(() => {
     if (ready) title.current?.focus();
   }, [ready, phase]);
-  useEffect(() => {
-    if (!pending) return;
-    function refresh() {
-      if (document.visibilityState === 'visible') reload();
-    }
-    const timer = window.setInterval(refresh, 2_500);
-    document.addEventListener('visibilitychange', refresh);
-    return () => {
-      window.clearInterval(timer);
-      document.removeEventListener('visibilitychange', refresh);
-    };
-  }, [pending, reload]);
+  useAssessmentPolling(pending, refreshing, reload);
 
   if (result.state === 'loading') return <PublicStatus title="Đang mở bài đánh giá…" loading />;
   if (result.state === 'error' || !view) {

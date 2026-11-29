@@ -152,14 +152,22 @@ export class AcademicsRepository {
     tx: SqlClient,
     actor: Actor,
     input: z.infer<typeof enrollmentInput>,
+    approvingRequestId?: string,
   ): Promise<Enrollment> {
     if (input.student_id === input.mentor_id) throw new AppError(422, 'SELF_MENTORING_NOT_ALLOWED');
     if (!(await this.isActiveTeacher(tx, input.mentor_id))) throw new AppError(404, 'NOT_FOUND');
     const student = await tx.query(
-      `SELECT p.user_id FROM student_profiles p JOIN users u ON u.id=p.user_id WHERE p.user_id=$1 AND u.status='active' AND EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role='student')`,
+      `SELECT p.user_id FROM student_profiles p JOIN users u ON u.id=p.user_id WHERE p.user_id=$1 AND u.status='active' AND EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role='student') FOR UPDATE OF p`,
       [input.student_id],
     );
     if (!student.rowCount) throw new AppError(404, 'NOT_FOUND');
+    const openRequest = await tx.query(
+      `SELECT 1 FROM enrollment_requests r LEFT JOIN enrollments e ON e.id=r.enrollment_id
+       WHERE r.student_id=$1 AND r.id IS DISTINCT FROM $3::uuid AND (r.status IN ('pending','needs_change')
+         OR (r.course_id=$2 AND e.status IN ('active','paused'))) LIMIT 1`,
+      [input.student_id, input.course_id, approvingRequestId ?? null],
+    );
+    if (openRequest.rowCount) throw new AppError(409, 'ENROLLMENT_REQUEST_EXISTS');
     const course = required(
       (
         await tx.query<Course>(

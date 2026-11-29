@@ -56,6 +56,7 @@ function updateAnswer(answers: ConversationAnswers, answer: Answer | Draft): Con
       return {
         ...answers,
         goal: answer.goal,
+        target_band: answer.target_band,
         ...(answers.goal !== answer.goal && answers.scenario_choice && { scenario_choice: null }),
       };
     case 'scenario': {

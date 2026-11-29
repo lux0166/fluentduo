@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { test, type TestContext } from 'node:test';
 import { AdmissionsService } from '../../apps/api/src/modules/admissions/admissions.service';
+import { AiSettingsService } from '../../apps/api/src/modules/ai/application/ai-settings.service';
 import { wrapPcm16LeToWavBuffer } from '../../apps/api/src/modules/ai/domain/audio-inspector';
 import {
   AiProviderRegistry,
@@ -12,8 +13,16 @@ import { FirstConversationAssessmentService } from '../../apps/api/src/modules/f
 import { FirstConversationService } from '../../apps/api/src/modules/first-conversation/first-conversation.service';
 import { testApp } from '../helpers/test-app';
 
-async function openQuickCheck(t: TestContext) {
-  const ctx = await testApp();
+async function openQuickCheck(t: TestContext, ai: 'fixture' | 'live' = 'fixture') {
+  const ctx = await testApp(process.env, {
+    AI_ENABLED: 'true',
+    AI_EXECUTION_MODE: ai,
+    AI_PROVIDER: ai === 'live' ? 'gemini_rest' : 'deterministic_fixture',
+    AI_AUDIO_MODE: ai === 'live' ? 'provider_audio' : 'browser_only',
+    AI_API_URL: 'https://generativelanguage.googleapis.com',
+    AI_API_KEY: 'integration-test-fixture-only',
+    AI_MAX_AUDIO_BYTES: String(5 * 1024 * 1024),
+  });
   t.after(() => ctx.close());
   ctx.config.env.FIRST_CONVERSATION_ENABLED = true;
   ctx.config.env.FIRST_CONVERSATION_ASSESSMENT_ENABLED = true;
@@ -85,12 +94,14 @@ test('Quick Check works before enrollment and uses a consented speaking result o
   const { ctx, owner, conversations, assessments, providers } = await openQuickCheck(t);
   const read = () => assessments.get(owner);
   const settings = await providers.refreshConfig();
+  let maxAudioBytes = settings.max_audio_bytes;
   t.mock.method(providers, 'refreshConfig', async () => ({
     ...settings,
     execution_mode: 'live',
     provider: 'gemini_rest',
     audio_mode: 'provider_audio',
     api_key: 'integration-test-fixture-only',
+    max_audio_bytes: maxAudioBytes,
   }));
   const usage = { input_tokens: 1, output_tokens: 1, latency_ms: 1 };
   const grade = t.mock.method(
@@ -165,7 +176,11 @@ test('Quick Check works before enrollment and uses a consented speaking result o
   const capability = await assessments.authorizeAudio(owner, 4, key);
   const audio = speakingAudio();
   await assessments.upload(owner, 4, key, audio, capability);
-  await assessments.upload(owner, 4, key, audio, capability);
+  maxAudioBytes = 128 * 1024;
+  const replay = await assessments.authorizeAudio(owner, 4, key);
+  assert.ok(replay.maxBytes < audio.buffer.byteLength);
+  assert.ok(replay.readMaxBytes >= audio.buffer.byteLength);
+  await assessments.upload(owner, 4, key, audio, replay);
   let state = await read();
   for (let index = 0; state.session?.speaking_status !== 'scored' && index < 40; index++) {
     await delay(100);
@@ -320,3 +335,84 @@ test('speaking consent can be revoked during onboarding edits and clears the que
   await assessments.onModuleDestroy();
   assert.equal(grade.mock.callCount(), 0);
 });
+
+for (const outcome of ['revoked', 'browser_only', 'allowed'] as const) {
+  test(`the live transport honors assessment audio authorization at dispatch (${outcome})`, async (t) => {
+    const { ctx, owner, assessments, providers } = await openQuickCheck(t, 'live');
+    const snapshot = await providers.refreshConfig();
+    const transport = t.mock.fn(async () => {
+      const quote = 'We moved the meeting.';
+      const transcript = {
+        transcript: quote,
+        criteria: {
+          task: { status: 'observed', quote },
+          organization: { status: 'observed', quote },
+          intelligibility: { status: 'observed', quote },
+        },
+      };
+      return Response.json({
+        candidates: [{ content: { parts: [{ text: JSON.stringify(transcript) }] } }],
+      });
+    });
+    const registry = new AiProviderRegistry(ctx.config, transport, ctx.app.get(AiSettingsService));
+    let notifyRegistry!: () => void;
+    let releaseRegistry!: () => void;
+    const registryEntered = new Promise<void>((resolve) => {
+      notifyRegistry = resolve;
+    });
+    const registryReleased = new Promise<void>((resolve) => {
+      releaseRegistry = resolve;
+    });
+    t.mock.method(registry, 'refreshConfig', async () => {
+      notifyRegistry();
+      await registryReleased;
+      return snapshot;
+    });
+    t.mock.method(
+      providers,
+      'generateStructuredJson',
+      registry.generateStructuredJson.bind(registry),
+    );
+
+    await assessments.update(owner, { action: 'start' }, randomUUID());
+    await assessments.update(
+      owner,
+      { action: 'submit_listening', version: 1, answers: correctAnswers },
+      randomUUID(),
+    );
+    await assessments.update(
+      owner,
+      { action: 'set_consent', version: 2, allowed: true, mode: 'live' },
+      randomUUID(),
+    );
+    const key = randomUUID();
+    const capability = await assessments.authorizeAudio(owner, 3, key);
+    try {
+      await assessments.upload(owner, 3, key, speakingAudio(), capability);
+      await Promise.race([
+        registryEntered,
+        delay(5_000, undefined, { ref: false }).then(() => {
+          throw new Error('The worker did not reach the provider registry');
+        }),
+      ]);
+      if (outcome === 'revoked')
+        await assessments.update(owner, { action: 'revoke_consent' }, randomUUID());
+      if (outcome === 'browser_only') ctx.config.env.AI_AUDIO_MODE = 'browser_only';
+    } finally {
+      releaseRegistry();
+    }
+    await assessments.onModuleDestroy();
+
+    assert.equal(transport.mock.callCount(), outcome === 'allowed' ? 1 : 0);
+    const { session } = await assessments.get(owner);
+    assert.equal(
+      session?.speaking_status,
+      { revoked: 'not_started', browser_only: 'failed', allowed: 'scored' }[outcome],
+    );
+    const stored = await ctx.fixtures.query<{ no_audio: boolean }>(
+      'SELECT audio_bytes IS NULL AS no_audio FROM first_conversation_assessments WHERE student_id=$1',
+      [owner.id],
+    );
+    assert.equal(stored.rows[0]?.no_audio, true);
+  });
+}

@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { request, type Input, type Output } from './api';
 
 export const firstConversationPath = '/student/bat-dau';
@@ -11,6 +12,23 @@ export type QuickCheckUpdate = Input<AssessmentContract, 'patch'>;
 
 export function loadQuickCheck(signal: AbortSignal) {
   return request<QuickCheckView>(firstConversationAssessmentApi, { signal });
+}
+
+export function useAssessmentPolling(pending: boolean, refreshing: boolean, reload: () => void) {
+  useEffect(() => {
+    if (!pending || refreshing) return;
+    let timer: number | undefined;
+    function schedule() {
+      window.clearTimeout(timer);
+      if (document.visibilityState === 'visible') timer = window.setTimeout(reload, 2_500);
+    }
+    schedule();
+    document.addEventListener('visibilitychange', schedule);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', schedule);
+    };
+  }, [pending, refreshing, reload]);
 }
 
 type Contract = '/api/v1/student/first-conversation';

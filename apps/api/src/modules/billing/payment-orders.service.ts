@@ -9,7 +9,9 @@ import { Pagination } from '../../shared/database/pagination';
 import { AppError, checkVersion, required } from '../../shared/errors/app-error';
 import { Idempotency } from '../../shared/idempotency/idempotency';
 import { enrollmentFor } from '../academics/academics.public';
+import { checkFirstPurchaseOrder } from '../academics/first-purchase.policy';
 import { appendAudit } from '../audit/audit.public';
+import { AvailabilityRepository } from '../scheduling/availability.repository';
 import type {
   paymentOrderCancelInput,
   paymentOrderInput,
@@ -58,6 +60,8 @@ export class PaymentOrdersService {
     @Inject(Clock) private readonly clock: Clock,
     @Inject(AppConfig) private readonly config: AppConfig,
     @Inject(PaymentOrdersRepository) private readonly repo: PaymentOrdersRepository,
+    @Inject(AvailabilityRepository)
+    private readonly availability: AvailabilityRepository = new AvailabilityRepository(),
   ) {}
 
   async quote(actor: Actor, enrollmentId: string, units?: number) {
@@ -83,8 +87,15 @@ export class PaymentOrdersService {
     };
     try {
       if (!limits.can_choose_credit_units) throw new AppError(409, 'ENROLLMENT_CLOSED');
+      const firstPurchase = await checkFirstPurchaseOrder(
+        this.db,
+        this.availability,
+        enrollment,
+        this.clock.now(),
+      );
       return {
         ...limits,
+        ...(firstPurchase && { qr_valid_minutes: this.config.env.BILLING_ORDER_TTL_MINUTES }),
         available: true,
         blocked_code: null,
         amount_vnd: computeOrderAmountVnd(
@@ -115,12 +126,19 @@ export class PaymentOrdersService {
           throw new AppError(404, 'NOT_FOUND');
         }
         if (enrollment.status === 'closed') throw new AppError(409, 'ENROLLMENT_CLOSED');
+        const now = this.clock.now();
+        const firstPurchase = await checkFirstPurchaseOrder(
+          tx,
+          this.availability,
+          enrollment,
+          now,
+          true,
+        );
         const amountVnd = computeOrderAmountVnd(
           enrollment.agreed_price_vnd,
           enrollment.package_units_snapshot,
           input.credit_units,
         );
-        const now = this.clock.now();
         const expiresAt = new Date(
           now.getTime() + this.config.env.BILLING_ORDER_TTL_MINUTES * 60_000,
         );
@@ -136,6 +154,12 @@ export class PaymentOrdersService {
           expires_at: expiresAt,
           created_at: now,
         });
+        if (firstPurchase) {
+          await tx.query(
+            'INSERT INTO first_purchase_order_mentors(order_id,mentor_id) VALUES($1,$2)',
+            [row.id, enrollment.mentor_id],
+          );
+        }
         await appendAudit(tx, actor, 'payment_order.created', 'payment_order', row.id, {
           status: row.status,
           version: row.version,

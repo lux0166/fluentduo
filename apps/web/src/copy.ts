@@ -110,6 +110,20 @@ const errors: Record<string, string> = {
   GOAL_EVIDENCE_REQUIRED:
     'Chưa đủ bằng chứng đạt yêu cầu để hoàn thành mục tiêu này. Hãy ghi thêm bằng chứng đạt mức yêu cầu trước khi đánh dấu Đã hoàn thành.',
   ENROLLMENT_CLOSED: 'Hồ sơ học đã kết thúc nên không thể thực hiện thao tác này.',
+  ENROLLMENT_EXISTS: 'Học viên đã có hồ sơ học đang hoạt động hoặc tạm dừng.',
+  ENROLLMENT_REQUEST_EXISTS:
+    'Đã có yêu cầu ghi danh hoặc hồ sơ thử nghiệm cho học viên. Hãy kiểm tra hàng chờ ghi danh.',
+  ENROLLMENT_COURSE_UNAVAILABLE: 'Gói học hiện chưa mở ghi danh.',
+  ENROLLMENT_NO_TEACHER_SLOTS:
+    'Giáo viên hiện chưa còn giờ trống. Hãy chọn giáo viên khác hoặc liên hệ FluentDuo để được hỗ trợ.',
+  FIRST_LESSON_REQUIRES_MENTOR:
+    'Trước khi hoàn thành buổi đầu, bạn cần đặt lịch với giáo viên phụ trách.',
+  FIRST_LESSON_ALREADY_BOOKED:
+    'Hãy xử lý buổi đã đặt với giáo viên hiện tại trước khi đổi giáo viên phụ trách.',
+  FIRST_PURCHASE_PAYMENT_IN_PROGRESS:
+    'Đang có mã VietQR còn hiệu lực hoặc chuyển khoản đang được đối soát. Hãy kiểm tra thanh toán trước khi tiếp tục.',
+  MENTOR_CHANGE_CONSENT_REQUIRED:
+    'Hãy xin sự đồng ý của học viên và xác nhận trước khi đổi giáo viên cho gói đã thanh toán.',
   INVALID_ORDER_AMOUNT: 'Học phí hồ sơ chưa hợp lệ để tạo mã chuyển khoản.',
   INVALID_BANK_BIN: 'Mã ngân hàng cấu hình không hợp lệ.',
   INVALID_BANK_ACCOUNT: 'Số tài khoản nhận cấu hình không hợp lệ.',

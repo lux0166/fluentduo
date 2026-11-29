@@ -427,14 +427,15 @@ export function useLoad<T>(
     return () => controller.abort();
   }, [key, revision]);
 
+  const refreshing = entry?.key !== key || entry.revision !== revision;
   const result: Result<T> =
     entry !== undefined &&
     entry.key === key &&
-    (entry.revision === revision || (retainOnReload && entry.result.state === 'ready'))
+    (!refreshing || (retainOnReload && entry.result.state === 'ready'))
       ? entry.result
       : { state: 'loading' };
   const reload = useCallback(() => setRevision((value) => value + 1), []);
-  return { result, reload };
+  return { result, reload, refreshing };
 }
 
 export function useAction() {
