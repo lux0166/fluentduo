@@ -118,6 +118,8 @@ const envSchema = z
     ),
     BILLING_ORDER_TTL_MINUTES: z.coerce.number().int().min(5).max(1440).default(30),
 
+    FIRST_CONVERSATION_ENABLED: booleanEnv('false'),
+    FIRST_CONVERSATION_ASSESSMENT_ENABLED: booleanEnv('false'),
     AI_ENABLED: booleanEnv('true'),
     AI_EXECUTION_MODE: z.enum(['fixture', 'live', 'disabled']).default('fixture'),
     AI_PROVIDER: z

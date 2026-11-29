@@ -1,0 +1,570 @@
+import { useEffect, useRef, useState } from 'react';
+import { Link, Navigate, useNavigate } from 'react-router';
+import { ApiError, useAction, useLoad } from './api';
+import { errorMessage } from './copy';
+import {
+  firstConversationApi,
+  firstConversationAssessmentApi,
+  firstConversationAssessmentPath,
+  loadFirstConversation,
+  type ConversationCapacity,
+  type FirstConversationSession,
+  type FirstConversationUpdate,
+  type QuickCheckUpdate,
+} from './first-conversation-data';
+import {
+  CapacityFields,
+  barrierLabels,
+  ContextFields,
+  conversationGoals,
+  deadlineLabels,
+  GoalFields,
+  ScenarioFields,
+} from './first-conversation-fields';
+import { PublicPage, PublicStatus } from './public-page';
+import './first-conversation.css';
+
+type Command<T = FirstConversationUpdate> = T extends FirstConversationUpdate
+  ? Omit<T, 'version'>
+  : never;
+type Draft = NonNullable<Extract<Command, { action: 'defer' }>['draft']>;
+type Answer = Extract<Command, { action: 'answer' }>['answer'];
+type Field = Answer['step'];
+
+const chapters = ['Trò chuyện', 'Xác nhận', 'Đề xuất'];
+
+function describeCapacity(capacity: ConversationCapacity | undefined) {
+  if (!capacity || capacity.mode === 'unknown') return 'Chưa xác định';
+  if (!capacity.days || !capacity.minutes) return 'Chưa có thời gian trong tuần này';
+  return capacity.days + ' ngày mỗi tuần, ' + capacity.minutes + ' phút mỗi ngày';
+}
+
+function ConversationStep({
+  session,
+  busy,
+  error,
+  conflict,
+  onCommand,
+  onReload,
+  onRevokeConsent,
+}: {
+  session: FirstConversationSession;
+  busy: boolean;
+  error: string;
+  conflict: boolean;
+  onCommand: (command: Command) => void;
+  onReload: () => void;
+  onRevokeConsent: () => void;
+}) {
+  const { step, answers, proposal, guidance } = session;
+  const assessmentLabel =
+    proposal?.basis?.mode === 'listening_speaking'
+      ? 'Đề xuất theo kết quả Nghe và Nói'
+      : proposal?.basis?.mode === 'listening'
+        ? 'Đề xuất theo kết quả Nghe · Nói chưa đánh giá trong đề xuất này'
+        : 'Đề xuất sơ bộ theo quy tắc · Năng lực chưa đánh giá';
+  const hasNewEvidence =
+    session.assessment_enabled &&
+    session.assessment_revision > (proposal?.basis?.assessment_revision ?? 0);
+  const [goal, setGoal] = useState(answers.goal);
+  const [note, setNote] = useState(answers.scenario ?? session.goal_hint ?? '');
+  const [choice, setChoice] = useState(answers.scenario_choice);
+  const [capacity, setCapacity] = useState(answers.capacity);
+  const [deadline, setDeadline] = useState(answers.deadline);
+  const [barrier, setBarrier] = useState(answers.barrier);
+  const [editing, setEditing] = useState<Field | null>(null);
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const editorRef = useRef<HTMLFormElement>(null);
+  const editTrigger = useRef<HTMLButtonElement>(null);
+  useEffect(() => titleRef.current?.focus(), []);
+  useEffect(() => {
+    if (editing) {
+      const editor = editorRef.current;
+      (
+        editor?.querySelector<HTMLElement>('input:checked') ??
+        editor?.querySelector<HTMLElement>('input, select, textarea')
+      )?.focus();
+    } else {
+      editTrigger.current?.focus();
+      editTrigger.current = null;
+    }
+  }, [editing]);
+
+  const currentGoal = conversationGoals[answers.goal ?? 'explore'];
+  const chapter = step === 'portrait' ? 1 : step === 'proposal' || step === 'completed' ? 2 : 0;
+  const title = {
+    goal: 'Bạn muốn làm được điều gì bằng tiếng Anh?',
+    scenario: currentGoal.question,
+    time: 'Bạn có thể dành bao nhiêu thời gian?',
+    deadline: 'Khi nào bạn cần dùng tiếng Anh cho việc này?',
+    barrier: 'Điều gì đang làm bạn khó nhất?',
+    portrait: 'Mình đã hiểu đúng về bạn chưa?',
+    proposal: 'Tuần đầu của bạn',
+    completed: 'Tuần đầu của bạn',
+  }[step];
+  const questionNumber = ['goal', 'scenario', 'time', 'deadline', 'barrier'].indexOf(step) + 1;
+  const field = editing ?? step;
+  const draft: Draft | undefined =
+    field === 'goal' && goal
+      ? { step: field, goal }
+      : field === 'scenario'
+        ? { step: field, scenario: note, ...(choice !== undefined && { scenario_choice: choice }) }
+        : field === 'time' && capacity
+          ? { step: field, capacity }
+          : field === 'deadline' && deadline !== undefined
+            ? { step: field, deadline }
+            : field === 'barrier' && barrier !== undefined
+              ? { step: field, barrier }
+              : undefined;
+  let answer: Answer | undefined;
+  if (draft && draft.step !== 'time') answer = draft;
+  if (draft?.step === 'time') {
+    const value = draft.capacity;
+    if (value.mode === 'unknown') answer = { step: 'time', capacity: value };
+    else if (value.days !== null && value.minutes !== null) {
+      answer = {
+        step: 'time',
+        capacity: { mode: 'known', days: value.days, minutes: value.minutes },
+      };
+    }
+  }
+
+  const fields =
+    field === 'goal' ? (
+      <GoalFields value={goal} onChange={setGoal} busy={busy} />
+    ) : field === 'scenario' ? (
+      <ScenarioFields
+        guidance={guidance}
+        choice={choice}
+        onChoice={setChoice}
+        note={note}
+        onNote={setNote}
+        fromRegistration={Boolean(session.goal_hint)}
+        busy={busy}
+      />
+    ) : field === 'time' ? (
+      <CapacityFields value={capacity} onChange={setCapacity} busy={busy} />
+    ) : field === 'deadline' ? (
+      <ContextFields
+        name="deadline"
+        legend="Mốc cần dùng tiếng Anh"
+        labels={deadlineLabels}
+        value={deadline}
+        onChange={setDeadline}
+        busy={busy}
+      />
+    ) : field === 'barrier' ? (
+      <ContextFields
+        name="barrier"
+        legend="Trở ngại khi dùng tiếng Anh"
+        labels={barrierLabels}
+        value={barrier}
+        onChange={setBarrier}
+        busy={busy}
+      />
+    ) : null;
+
+  function startEditing(next: Field, trigger: HTMLButtonElement) {
+    editTrigger.current = trigger;
+    setGoal(answers.goal);
+    setNote(answers.scenario ?? session.goal_hint ?? '');
+    setChoice(answers.scenario_choice);
+    setCapacity(answers.capacity);
+    setDeadline(answers.deadline);
+    setBarrier(answers.barrier);
+    setEditing(next);
+  }
+
+  const portrait = [
+    { field: 'goal', label: 'Mục tiêu', value: currentGoal.label },
+    {
+      field: 'scenario',
+      label: 'Tình huống muốn luyện',
+      value:
+        answers.scenario_choice === 'other'
+          ? 'Tình huống khác'
+          : (guidance?.scenarios.find((option) => option.id === answers.scenario_choice)?.label ??
+            'Chưa chọn tình huống'),
+      note: answers.scenario,
+    },
+    { field: 'time', label: 'Thời gian tự học', value: describeCapacity(answers.capacity) },
+    {
+      field: 'deadline',
+      label: 'Mốc cần dùng',
+      value: answers.deadline ? deadlineLabels[answers.deadline] : 'Chưa xác định',
+    },
+    {
+      field: 'barrier',
+      label: 'Trở ngại',
+      value: answers.barrier ? barrierLabels[answers.barrier] : 'Chưa xác định',
+    },
+  ] as const;
+
+  return (
+    <PublicPage id="first-conversation" layout="first-conversation">
+      <ol className="first-conversation-progress" aria-label="Tiến trình cuộc trò chuyện">
+        {chapters.map((label, index) => (
+          <li key={label} aria-current={chapter === index ? 'step' : undefined}>
+            {label}
+          </li>
+        ))}
+      </ol>
+      <div className="first-conversation-content">
+        {questionNumber > 0 && (
+          <p className="first-conversation-question-number">Câu {questionNumber} / 5</p>
+        )}
+        <h1 ref={titleRef} tabIndex={-1} className="public-title">
+          {title}
+        </h1>
+        {chapter === 0 && (
+          <form
+            className="first-conversation-form"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (answer)
+                onCommand({
+                  action: 'answer',
+                  answer,
+                  ...(answer.step === 'time' && { include_context: true as const }),
+                });
+            }}
+          >
+            {step === 'goal' && (
+              <p>
+                Chọn một mục tiêu để nhận mẫu câu có thể dùng ngay. Câu trả lời được lưu riêng trong
+                tài khoản của bạn.
+              </p>
+            )}
+            {step === 'time' && <p>Chọn thời gian tự học trong tuần tới theo lịch của bạn.</p>}
+            {step === 'deadline' && (
+              <p>
+                Nếu sắp có một việc cụ thể, FluentDuo sẽ ưu tiên bài tập giúp bạn chuẩn bị cho việc
+                đó.
+              </p>
+            )}
+            {step === 'barrier' && (
+              <p>Chọn việc bạn thấy vướng nhất để bài tập đầu tiên có gợi ý phù hợp.</p>
+            )}
+            {fields}
+            <div className="first-conversation-actions">
+              <button
+                type="submit"
+                className="journey-button button-primary"
+                disabled={busy || !answer}
+              >
+                {step === 'barrier' ? 'Xem tóm tắt' : 'Tiếp tục'} <span aria-hidden="true">→</span>
+              </button>
+              {(step === 'deadline' || step === 'barrier') && (
+                <button
+                  type="button"
+                  className="link-button first-conversation-secondary"
+                  disabled={busy}
+                  onClick={() =>
+                    onCommand({
+                      action: 'skip_context',
+                      ...(draft &&
+                        (draft.step === 'deadline' || draft.step === 'barrier') && { draft }),
+                    })
+                  }
+                >
+                  Đến tóm tắt
+                </button>
+              )}
+              {step !== 'goal' && (
+                <button
+                  type="button"
+                  className="link-button first-conversation-secondary"
+                  disabled={busy}
+                  onClick={() => onCommand({ action: 'back', ...(draft && { draft }) })}
+                >
+                  Quay lại
+                </button>
+              )}
+              <button
+                type="button"
+                className="link-button first-conversation-secondary"
+                disabled={busy}
+                onClick={() => onCommand({ action: 'defer', ...(draft && { draft }) })}
+              >
+                Lưu và làm sau
+              </button>
+            </div>
+          </form>
+        )}
+        {step === 'portrait' && (
+          <>
+            <dl className="first-conversation-portrait">
+              {portrait.map((item) => (
+                <div key={item.field}>
+                  <dt>{item.label}</dt>
+                  <dd>
+                    <div className="first-conversation-portrait-value">
+                      <span>{item.value}</span>
+                      <button
+                        type="button"
+                        className="link-button"
+                        aria-label={'Sửa ' + item.label.toLocaleLowerCase('vi')}
+                        aria-expanded={editing === item.field}
+                        disabled={busy || editing !== null}
+                        onClick={(event) => startEditing(item.field, event.currentTarget)}
+                      >
+                        Sửa
+                      </button>
+                    </div>
+                    {'note' in item && item.note && <p>{item.note}</p>}
+                    {editing === item.field && (
+                      <form
+                        ref={editorRef}
+                        className="first-conversation-form first-conversation-editor"
+                        onSubmit={(event) => {
+                          event.preventDefault();
+                          if (answer) onCommand({ action: 'update_portrait', answer });
+                        }}
+                      >
+                        {fields}
+                        <div className="first-conversation-actions">
+                          <button
+                            type="submit"
+                            className="journey-button button-primary"
+                            disabled={busy || !answer}
+                          >
+                            Lưu thay đổi
+                          </button>
+                          <button
+                            type="button"
+                            className="link-button"
+                            disabled={busy}
+                            onClick={() => setEditing(null)}
+                          >
+                            Hủy
+                          </button>
+                        </div>
+                      </form>
+                    )}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+            {!editing && (
+              <div className="first-conversation-actions">
+                {session.assessment_enabled ? (
+                  <Link
+                    className="journey-button button-primary"
+                    to={firstConversationAssessmentPath}
+                  >
+                    Chọn đánh giá đầu vào <span aria-hidden="true">→</span>
+                  </Link>
+                ) : (
+                  <button
+                    type="button"
+                    className="journey-button button-primary"
+                    disabled={busy}
+                    onClick={() => onCommand({ action: 'confirm' })}
+                  >
+                    Xem đề xuất của mình <span aria-hidden="true">→</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="link-button first-conversation-secondary"
+                  disabled={busy}
+                  onClick={() => onCommand({ action: 'defer' })}
+                >
+                  Lưu và làm sau
+                </button>
+              </div>
+            )}
+          </>
+        )}
+        {proposal && chapter === 2 && (
+          <>
+            <p className="first-conversation-proposal-label">{assessmentLabel}</p>
+            {hasNewEvidence && (
+              <p role="status">
+                Kết quả đánh giá đã thay đổi. Bạn có thể cập nhật đề xuất khi muốn.
+              </p>
+            )}
+            {session.assessment_pending && !hasNewEvidence && (
+              <p role="status">Đang xử lý phần Nói.</p>
+            )}
+            <p>{proposal.reason}</p>
+            <ol className="first-conversation-activities" aria-label="Hoạt động được đề xuất">
+              {proposal.activities.map((activity) => (
+                <li key={activity.title}>
+                  <div>
+                    <h2>{activity.title}</h2>
+                    <span>
+                      {activity.minutes === null ? 'Tùy chọn' : activity.minutes + ' phút'}
+                    </span>
+                  </div>
+                  <p>{activity.instruction}</p>
+                </li>
+              ))}
+            </ol>
+            {session.assessment_enabled && (
+              <div className="first-conversation-actions">
+                <Link className="journey-text-link" to={firstConversationAssessmentPath}>
+                  {session.assessment_revision > 0
+                    ? 'Xem kết quả đánh giá'
+                    : 'Làm bài đánh giá đầu vào'}
+                </Link>
+                {hasNewEvidence && (
+                  <button
+                    type="button"
+                    className="link-button"
+                    disabled={busy}
+                    onClick={() => onCommand({ action: 'refresh_proposal' })}
+                  >
+                    Cập nhật đề xuất
+                  </button>
+                )}
+              </div>
+            )}
+            <div className="first-conversation-actions">
+              {step === 'completed' ? (
+                <Link to="/student" className="journey-button button-primary">
+                  Vào không gian học <span aria-hidden="true">→</span>
+                </Link>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    className="journey-button button-primary"
+                    disabled={busy}
+                    onClick={() => onCommand({ action: 'complete' })}
+                  >
+                    Vào không gian học <span aria-hidden="true">→</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="link-button first-conversation-secondary"
+                    disabled={busy}
+                    onClick={() => onCommand({ action: 'edit', target: 'portrait' })}
+                  >
+                    Điều chỉnh đề xuất
+                  </button>
+                  <button
+                    type="button"
+                    className="link-button first-conversation-secondary"
+                    disabled={busy}
+                    onClick={() => onCommand({ action: 'defer' })}
+                  >
+                    Lưu và làm sau
+                  </button>
+                </>
+              )}
+            </div>
+          </>
+        )}
+        {session.assessment_consent && (
+          <button
+            type="button"
+            className="link-button quick-check-fit"
+            disabled={busy}
+            onClick={onRevokeConsent}
+          >
+            Rút lại đồng ý dùng bản ghi
+          </button>
+        )}
+        {busy && <p role="status">Đang lưu…</p>}
+        {error && (
+          <div className="first-conversation-error" role="alert">
+            <p>{error}</p>
+            {conflict && (
+              <button type="button" className="link-button" onClick={onReload}>
+                Tải phiên bản mới
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+    </PublicPage>
+  );
+}
+
+export function FirstConversationPage({ userId }: { userId: string }) {
+  const navigate = useNavigate();
+  const { result, reload } = useLoad('first-conversation:' + userId, loadFirstConversation, {
+    retainOnReload: true,
+  });
+  const action = useAction();
+  const [conflict, setConflict] = useState(false);
+  const pending =
+    result.state === 'ready' && result.data.available && result.data.assessment_pending;
+  useEffect(() => {
+    if (!pending) return;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') reload();
+    }, 2_500);
+    return () => window.clearInterval(timer);
+  }, [pending, reload]);
+  if (result.state === 'loading') return <PublicStatus title="Đang mở cuộc trò chuyện…" loading />;
+  if (result.state === 'error') {
+    return (
+      <PublicStatus
+        title="Chưa mở được cuộc trò chuyện"
+        actions={
+          <>
+            <button type="button" className="journey-button button-primary" onClick={reload}>
+              Thử lại
+            </button>
+            <Link
+              className="journey-text-link"
+              to="/student"
+              state={{ skipFirstConversationOffer: true }}
+            >
+              Vào không gian học
+            </Link>
+          </>
+        }
+      >
+        <p>{result.message}</p>
+      </PublicStatus>
+    );
+  }
+  if (result.data.available !== true) return <Navigate to="/student" replace />;
+  const session = result.data;
+
+  function submit(command: Command) {
+    setConflict(false);
+    const body: FirstConversationUpdate = { ...command, version: session.version };
+    void action.run(
+      async () => {
+        await action.send<void>(firstConversationApi, { method: 'PATCH', body }, true);
+        if (command.action === 'defer' || command.action === 'complete') {
+          navigate('/student', { replace: true });
+        } else {
+          reload();
+        }
+      },
+      (error) => {
+        setConflict(error instanceof ApiError && error.code === 'VERSION_CONFLICT');
+        return errorMessage(error);
+      },
+    );
+  }
+
+  return (
+    <ConversationStep
+      key={session.version}
+      session={session}
+      busy={action.busy}
+      error={action.error}
+      conflict={conflict}
+      onCommand={submit}
+      onRevokeConsent={() => {
+        setConflict(false);
+        const body: QuickCheckUpdate = { action: 'revoke_consent' };
+        void action.run(async () => {
+          await action.send<void>(firstConversationAssessmentApi, { method: 'PATCH', body }, true);
+          reload();
+        }, errorMessage);
+      }}
+      onReload={() => {
+        action.clearError();
+        setConflict(false);
+        reload();
+      }}
+    />
+  );
+}

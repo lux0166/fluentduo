@@ -2216,6 +2216,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/student/first-conversation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["FirstConversationController_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["FirstConversationController_update"];
+        trace?: never;
+    };
+    "/api/v1/student/first-conversation/assessment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["FirstConversationAssessmentController_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["FirstConversationAssessmentController_update"];
+        trace?: never;
+    };
+    "/api/v1/student/first-conversation/assessment/speaking": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["FirstConversationAssessmentController_upload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/dashboard": {
         parameters: {
             query?: never;
@@ -19275,6 +19323,532 @@ export interface operations {
                         reviewed_at: string | null;
                     };
                 };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    FirstConversationController_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        available: false;
+                    } | {
+                        /** @enum {boolean} */
+                        available: true;
+                        /** @enum {string} */
+                        step: "goal" | "scenario" | "time" | "deadline" | "barrier" | "portrait" | "proposal" | "completed";
+                        offer_pending: boolean;
+                        version: number;
+                        answers: {
+                            /** @enum {string} */
+                            goal?: "work" | "communication" | "study" | "travel" | "explore";
+                            scenario?: string;
+                            /** @enum {string|null} */
+                            scenario_choice?: "work_interview" | "work_meeting" | "work_presentation" | "work_email" | "work_customer" | "communication_introduction" | "communication_small_talk" | "study_classroom" | "study_materials" | "travel_directions" | "travel_check_in" | "other" | null;
+                            capacity?: {
+                                /** @enum {string} */
+                                mode: "unknown";
+                            } | {
+                                /** @enum {string} */
+                                mode: "known";
+                                days: number | null;
+                                minutes: number | null;
+                            };
+                            /** @enum {string|null} */
+                            deadline?: "week" | "month" | "later" | "no_deadline" | null;
+                            /** @enum {string|null} */
+                            barrier?: "finding_words" | "confidence" | "listening" | "organizing" | "unsure" | null;
+                        };
+                        goal_hint: string | null;
+                        guidance: {
+                            sample: {
+                                english: string;
+                                vietnamese: string;
+                            };
+                            scenarios: {
+                                /** @enum {string} */
+                                id: "work_interview" | "work_meeting" | "work_presentation" | "work_email" | "work_customer" | "communication_introduction" | "communication_small_talk" | "study_classroom" | "study_materials" | "travel_directions" | "travel_check_in" | "other";
+                                label: string;
+                                sample: {
+                                    english: string;
+                                    vietnamese: string;
+                                };
+                            }[];
+                            /** @enum {string|null} */
+                            suggested: "work_interview" | "work_meeting" | "work_presentation" | "work_email" | "work_customer" | "communication_introduction" | "communication_small_talk" | "study_classroom" | "study_materials" | "travel_directions" | "travel_check_in" | "other" | null;
+                        } | null;
+                        assessment_enabled: boolean;
+                        assessment_consent: boolean;
+                        assessment_revision: number;
+                        assessment_pending: boolean;
+                        proposal: {
+                            /** @enum {string} */
+                            goal: "work" | "communication" | "study" | "travel" | "explore";
+                            /** @enum {string} */
+                            kind: "scheduled" | "optional";
+                            reason: string;
+                            activities: {
+                                title: string;
+                                instruction: string;
+                                minutes: number | null;
+                            }[];
+                            basis?: {
+                                /** @enum {string} */
+                                mode: "context" | "listening" | "listening_speaking";
+                                context_version: number;
+                                assessment_revision: number;
+                            };
+                        } | null;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    FirstConversationController_update: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    action: "answer";
+                    version: number;
+                    answer: {
+                        /** @enum {string} */
+                        step: "goal";
+                        /** @enum {string} */
+                        goal: "work" | "communication" | "study" | "travel" | "explore";
+                    } | {
+                        /** @enum {string} */
+                        step: "scenario";
+                        scenario: string;
+                        /** @enum {string|null} */
+                        scenario_choice?: "work_interview" | "work_meeting" | "work_presentation" | "work_email" | "work_customer" | "communication_introduction" | "communication_small_talk" | "study_classroom" | "study_materials" | "travel_directions" | "travel_check_in" | "other" | null;
+                    } | {
+                        /** @enum {string} */
+                        step: "time";
+                        capacity: {
+                            /** @enum {string} */
+                            mode: "unknown";
+                        } | {
+                            /** @enum {string} */
+                            mode: "known";
+                            days: number;
+                            minutes: number;
+                        };
+                    } | {
+                        /** @enum {string} */
+                        step: "deadline";
+                        /** @enum {string|null} */
+                        deadline: "week" | "month" | "later" | "no_deadline" | null;
+                    } | {
+                        /** @enum {string} */
+                        step: "barrier";
+                        /** @enum {string|null} */
+                        barrier: "finding_words" | "confidence" | "listening" | "organizing" | "unsure" | null;
+                    };
+                    /** @enum {boolean} */
+                    include_context?: true;
+                } | {
+                    /** @enum {string} */
+                    action: "back";
+                    version: number;
+                    draft?: {
+                        /** @enum {string} */
+                        step: "goal";
+                        /** @enum {string} */
+                        goal: "work" | "communication" | "study" | "travel" | "explore";
+                    } | {
+                        /** @enum {string} */
+                        step: "scenario";
+                        scenario: string;
+                        /** @enum {string|null} */
+                        scenario_choice?: "work_interview" | "work_meeting" | "work_presentation" | "work_email" | "work_customer" | "communication_introduction" | "communication_small_talk" | "study_classroom" | "study_materials" | "travel_directions" | "travel_check_in" | "other" | null;
+                    } | {
+                        /** @enum {string} */
+                        step: "time";
+                        capacity: {
+                            /** @enum {string} */
+                            mode: "unknown";
+                        } | {
+                            /** @enum {string} */
+                            mode: "known";
+                            days: number | null;
+                            minutes: number | null;
+                        };
+                    } | {
+                        /** @enum {string} */
+                        step: "deadline";
+                        /** @enum {string|null} */
+                        deadline: "week" | "month" | "later" | "no_deadline" | null;
+                    } | {
+                        /** @enum {string} */
+                        step: "barrier";
+                        /** @enum {string|null} */
+                        barrier: "finding_words" | "confidence" | "listening" | "organizing" | "unsure" | null;
+                    };
+                } | {
+                    /** @enum {string} */
+                    action: "defer";
+                    version: number;
+                    draft?: {
+                        /** @enum {string} */
+                        step: "goal";
+                        /** @enum {string} */
+                        goal: "work" | "communication" | "study" | "travel" | "explore";
+                    } | {
+                        /** @enum {string} */
+                        step: "scenario";
+                        scenario: string;
+                        /** @enum {string|null} */
+                        scenario_choice?: "work_interview" | "work_meeting" | "work_presentation" | "work_email" | "work_customer" | "communication_introduction" | "communication_small_talk" | "study_classroom" | "study_materials" | "travel_directions" | "travel_check_in" | "other" | null;
+                    } | {
+                        /** @enum {string} */
+                        step: "time";
+                        capacity: {
+                            /** @enum {string} */
+                            mode: "unknown";
+                        } | {
+                            /** @enum {string} */
+                            mode: "known";
+                            days: number | null;
+                            minutes: number | null;
+                        };
+                    } | {
+                        /** @enum {string} */
+                        step: "deadline";
+                        /** @enum {string|null} */
+                        deadline: "week" | "month" | "later" | "no_deadline" | null;
+                    } | {
+                        /** @enum {string} */
+                        step: "barrier";
+                        /** @enum {string|null} */
+                        barrier: "finding_words" | "confidence" | "listening" | "organizing" | "unsure" | null;
+                    };
+                } | {
+                    /** @enum {string} */
+                    action: "confirm";
+                    version: number;
+                    /** @enum {boolean} */
+                    use_assessment?: true;
+                } | {
+                    /** @enum {string} */
+                    action: "refresh_proposal";
+                    version: number;
+                } | {
+                    /** @enum {string} */
+                    action: "skip_context";
+                    version: number;
+                    draft?: {
+                        /** @enum {string} */
+                        step: "deadline";
+                        /** @enum {string|null} */
+                        deadline: "week" | "month" | "later" | "no_deadline" | null;
+                    } | {
+                        /** @enum {string} */
+                        step: "barrier";
+                        /** @enum {string|null} */
+                        barrier: "finding_words" | "confidence" | "listening" | "organizing" | "unsure" | null;
+                    };
+                } | {
+                    /** @enum {string} */
+                    action: "edit";
+                    version: number;
+                    /** @enum {string} */
+                    target?: "portrait";
+                } | {
+                    /** @enum {string} */
+                    action: "update_portrait";
+                    version: number;
+                    answer: {
+                        /** @enum {string} */
+                        step: "goal";
+                        /** @enum {string} */
+                        goal: "work" | "communication" | "study" | "travel" | "explore";
+                    } | {
+                        /** @enum {string} */
+                        step: "scenario";
+                        scenario: string;
+                        /** @enum {string|null} */
+                        scenario_choice?: "work_interview" | "work_meeting" | "work_presentation" | "work_email" | "work_customer" | "communication_introduction" | "communication_small_talk" | "study_classroom" | "study_materials" | "travel_directions" | "travel_check_in" | "other" | null;
+                    } | {
+                        /** @enum {string} */
+                        step: "time";
+                        capacity: {
+                            /** @enum {string} */
+                            mode: "unknown";
+                        } | {
+                            /** @enum {string} */
+                            mode: "known";
+                            days: number;
+                            minutes: number;
+                        };
+                    } | {
+                        /** @enum {string} */
+                        step: "deadline";
+                        /** @enum {string|null} */
+                        deadline: "week" | "month" | "later" | "no_deadline" | null;
+                    } | {
+                        /** @enum {string} */
+                        step: "barrier";
+                        /** @enum {string|null} */
+                        barrier: "finding_words" | "confidence" | "listening" | "organizing" | "unsure" | null;
+                    };
+                } | {
+                    /** @enum {string} */
+                    action: "complete";
+                    version: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Onboarding session updated */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    FirstConversationAssessmentController_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        onboarding_step: "portrait" | "proposal" | "completed";
+                        onboarding_version: number;
+                        /** @enum {string} */
+                        blueprint: "quick-check-v1";
+                        /** @enum {string} */
+                        speaking_mode: "live" | "fixture" | "unavailable";
+                        listening: {
+                            audio_path: string;
+                            questions: {
+                                /** @enum {string} */
+                                id: "purpose" | "category" | "time" | "preparation";
+                                title: string;
+                                options: {
+                                    [key: string]: string;
+                                };
+                            }[];
+                        };
+                        speaking_prompt: string;
+                        session: {
+                            version: number;
+                            evidence_revision: number;
+                            listening_answers: {
+                                /** @enum {string} */
+                                purpose?: "a" | "b" | "c";
+                                /** @enum {string} */
+                                category?: "a" | "b" | "c";
+                                /** @enum {string} */
+                                time?: "a" | "b" | "c";
+                                /** @enum {string} */
+                                preparation?: "a" | "b" | "c";
+                            };
+                            listening_result: {
+                                gist: number;
+                                details: number;
+                            } | null;
+                            consent: boolean;
+                            consent_matches_mode: boolean;
+                            /** @enum {string} */
+                            speaking_status: "not_started" | "queued" | "grading" | "scored" | "insufficient" | "failed";
+                            speaking_result: {
+                                /** @enum {string} */
+                                source: "ai" | "fixture";
+                                /** @enum {string} */
+                                rubric_version: "quick-speaking-v1";
+                                criteria: {
+                                    /** @enum {string} */
+                                    task: "observed" | "needs_practice" | "insufficient";
+                                    /** @enum {string} */
+                                    organization: "observed" | "needs_practice" | "insufficient";
+                                    /** @enum {string} */
+                                    intelligibility: "observed" | "needs_practice" | "insufficient";
+                                };
+                            } | null;
+                            can_upload: boolean;
+                        } | null;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    FirstConversationAssessmentController_update: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    action: "start";
+                } | {
+                    /** @enum {string} */
+                    action: "save_listening";
+                    version: number;
+                    answers: {
+                        /** @enum {string} */
+                        purpose?: "a" | "b" | "c";
+                        /** @enum {string} */
+                        category?: "a" | "b" | "c";
+                        /** @enum {string} */
+                        time?: "a" | "b" | "c";
+                        /** @enum {string} */
+                        preparation?: "a" | "b" | "c";
+                    };
+                } | {
+                    /** @enum {string} */
+                    action: "submit_listening";
+                    version: number;
+                    answers: {
+                        /** @enum {string} */
+                        purpose: "a" | "b" | "c";
+                        /** @enum {string} */
+                        category: "a" | "b" | "c";
+                        /** @enum {string} */
+                        time: "a" | "b" | "c";
+                        /** @enum {string} */
+                        preparation: "a" | "b" | "c";
+                    };
+                } | {
+                    /** @enum {string} */
+                    action: "set_consent";
+                    version: number;
+                    /** @enum {boolean} */
+                    allowed: true;
+                    /** @enum {string} */
+                    mode: "live" | "fixture";
+                } | {
+                    /** @enum {string} */
+                    action: "revoke_consent";
+                };
+            };
+        };
+        responses: {
+            /** @description Assessment progress updated */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    FirstConversationAssessmentController_upload: {
+        parameters: {
+            query: {
+                version: number;
+            };
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    audio: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Speaking sample queued */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             400: components["responses"]["Problem"];
             401: components["responses"]["Problem"];

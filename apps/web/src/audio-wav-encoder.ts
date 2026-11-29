@@ -92,7 +92,10 @@ export function encodeFloat32ToWavBuffer(samples: Float32Array, sampleRate: numb
   return buffer;
 }
 
-export async function convertAudioBlobToWav(blob: Blob): Promise<Blob | null> {
+export async function convertAudioBlobToWav(
+  blob: Blob,
+  maxDurationSeconds?: number,
+): Promise<Blob | null> {
   if (typeof window === 'undefined') return null;
   const win = window as unknown as {
     AudioContext?: typeof AudioContext;
@@ -106,12 +109,16 @@ export async function convertAudioBlobToWav(blob: Blob): Promise<Blob | null> {
     ctx = new AudioCtx();
     const arrayBuffer = await blob.arrayBuffer();
     const decoded = await ctx.decodeAudioData(arrayBuffer.slice(0));
+    const maxSamples =
+      maxDurationSeconds === undefined
+        ? decoded.length
+        : Math.floor(maxDurationSeconds * decoded.sampleRate);
     const channels: Float32Array[] = [];
     for (let ch = 0; ch < decoded.numberOfChannels; ch += 1) {
-      channels.push(decoded.getChannelData(ch));
+      channels.push(decoded.getChannelData(ch).subarray(0, maxSamples));
     }
     const mono = mixChannelsToMono(channels);
-    const targetRate = selectSpeechWavSampleRate(decoded.duration);
+    const targetRate = selectSpeechWavSampleRate(mono.length / decoded.sampleRate);
     const resampled = downsampleFloat32(mono, decoded.sampleRate, targetRate);
     const finalRate = decoded.sampleRate <= targetRate ? decoded.sampleRate : targetRate;
     const wavBuffer = encodeFloat32ToWavBuffer(resampled, finalRate);

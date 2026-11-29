@@ -15,6 +15,7 @@ import { Card, CardContent } from './components/ui/card';
 import { notifyUnreadNotificationsChanged } from './components/shell/notification-bell-link';
 import { AccountMenu, Brand, Empty, Heading, LoadState, Notice } from './ui';
 import { PublicStatus } from './public-page';
+import { firstConversationAssessmentPath, firstConversationPath } from './first-conversation-data';
 import { WorkspaceArea } from './workspace-area';
 
 let LoadedLanding: ComponentType | undefined;
@@ -35,6 +36,12 @@ const Registration = lazy(() =>
   import('./registration').then((module) => ({ default: module.Registration })),
 );
 const AuthPage = lazy(() => import('./auth-page').then((module) => ({ default: module.AuthPage })));
+const FirstConversationPage = lazy(() =>
+  import('./first-conversation').then((module) => ({ default: module.FirstConversationPage })),
+);
+const QuickCheckPage = lazy(() =>
+  import('./quick-check').then((module) => ({ default: module.QuickCheckPage })),
+);
 const Notifications = lazy(() =>
   import('./notifications').then((module) => ({ default: module.Notifications })),
 );
@@ -659,6 +666,27 @@ export function App() {
         </Suspense>
       </ChunkErrorBoundary>
     );
+  const assessmentPage =
+    pathname === firstConversationAssessmentPath ||
+    pathname === firstConversationAssessmentPath + '/';
+  if (
+    user.roles.includes('student') &&
+    (assessmentPage ||
+      pathname === firstConversationPath ||
+      pathname === firstConversationPath + '/')
+  ) {
+    return (
+      <ChunkErrorBoundary standalone="public">
+        <Suspense fallback={routeFallback}>
+          {assessmentPage ? (
+            <QuickCheckPage key={user.id} userId={user.id} />
+          ) : (
+            <FirstConversationPage key={user.id} userId={user.id} />
+          )}
+        </Suspense>
+      </ChunkErrorBoundary>
+    );
+  }
   return (
     <Workspace
       key={user.id}

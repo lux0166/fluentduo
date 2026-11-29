@@ -26,6 +26,7 @@ import { latestAssessment, loadAssessments } from './assessment-data';
 import { preserveLessonFlags } from './lesson-flags';
 import { LearningLinks } from './learning-links';
 import { LearnerAssignmentsView } from './learner-assignments';
+import { FirstConversationEntry } from './first-conversation-entry';
 import type { RecommendationsResponse } from './learner-dashboard';
 import { parseScheduleWeek } from './learner-schedule-utils';
 import { findBaselineAssessment } from './learner-charts-utils';
@@ -915,15 +916,18 @@ export function StudentArea({ user }: { user: User }) {
         <Route
           index
           element={
-            <EnrollmentArea
-              scope="student:today"
-              heading={{
-                title: 'Hôm nay',
-                description: 'Buổi học sắp tới, bài tập cần nộp và số buổi còn lại.',
-              }}
-            >
-              {(enrollment) => <Today enrollment={enrollment} />}
-            </EnrollmentArea>
+            <>
+              <FirstConversationEntry userId={user.id} />
+              <EnrollmentArea
+                scope="student:today"
+                heading={{
+                  title: 'Hôm nay',
+                  description: 'Buổi học sắp tới, bài tập cần nộp và số buổi còn lại.',
+                }}
+              >
+                {(enrollment) => <Today enrollment={enrollment} />}
+              </EnrollmentArea>
+            </>
           }
         />
         <Route

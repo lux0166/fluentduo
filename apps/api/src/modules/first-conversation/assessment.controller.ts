@@ -1,0 +1,85 @@
+import {
+  Body,
+  Controller,
+  Get,
+  Header,
+  HttpCode,
+  Inject,
+  Patch,
+  Post,
+  Query,
+  Req,
+  Res,
+} from '@nestjs/common';
+import {
+  ApiBody,
+  ApiConsumes,
+  ApiCookieAuth,
+  ApiNoContentResponse,
+  ApiTags,
+} from '@nestjs/swagger';
+import type { Response } from 'express';
+import { ApiInput, ApiOutput, ApiQueryInput, parse } from '../../bootstrap/input';
+import { actorFrom, type AuthRequest } from '../../shared/authorization/actor';
+import { Idempotent } from '../../shared/http/idempotent.decorator';
+import { parseAudioAttemptRequest } from '../ai/infrastructure/audio-upload';
+import { assessmentAudioQuery, assessmentInput, assessmentOutput } from './assessment.schemas';
+import { FirstConversationAssessmentService } from './assessment.service';
+
+@ApiTags('first-conversation')
+@ApiCookieAuth()
+@Controller('student/first-conversation/assessment')
+export class FirstConversationAssessmentController {
+  constructor(
+    @Inject(FirstConversationAssessmentService)
+    private readonly assessments: FirstConversationAssessmentService,
+  ) {}
+
+  @Get()
+  @Header('Cache-Control', 'no-store')
+  @ApiOutput(assessmentOutput)
+  get(@Req() request: AuthRequest) {
+    return this.assessments.get(actorFrom(request));
+  }
+
+  @Patch()
+  @Header('Cache-Control', 'no-store')
+  @HttpCode(204)
+  @Idempotent()
+  @ApiInput(assessmentInput)
+  @ApiNoContentResponse({ description: 'Assessment progress updated' })
+  update(@Req() request: AuthRequest, @Body() body: unknown) {
+    return this.assessments.update(
+      actorFrom(request),
+      parse(assessmentInput, body),
+      request.get('idempotency-key'),
+    );
+  }
+
+  @Post('speaking')
+  @Header('Cache-Control', 'no-store')
+  @HttpCode(204)
+  @Idempotent()
+  @ApiQueryInput(assessmentAudioQuery)
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['audio'],
+      properties: { audio: { type: 'string', format: 'binary' } },
+    },
+  })
+  @ApiNoContentResponse({ description: 'Speaking sample queued' })
+  async upload(
+    @Req() request: AuthRequest,
+    @Query() query: unknown,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const actor = actorFrom(request);
+    const { version } = parse(assessmentAudioQuery, query);
+    const key = request.get('idempotency-key');
+    const capability = await this.assessments.authorizeAudio(actor, version, key);
+    const audio = await parseAudioAttemptRequest(request, response, capability.maxBytes);
+    await this.assessments.upload(actor, version, key, audio, capability);
+  }
+}

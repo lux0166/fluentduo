@@ -1722,6 +1722,7 @@ test('AiSettingsService, AiService, AdmissionsService, AuditService, LearningHis
     makePagination(),
     {} as never,
     {} as never,
+    {} as never,
   );
   const admissionsViewer = makeActor(
     '00000000-0000-4000-8000-000000000595',

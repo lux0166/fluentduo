@@ -46,6 +46,10 @@ import { LearningHistoryService } from './modules/audit/learning-history.service
 import { LearningHistoryRepository } from './modules/audit/infrastructure/learning-history.repository';
 import { AdmissionsController } from './modules/admissions/admissions.controller';
 import { AdmissionsService } from './modules/admissions/admissions.service';
+import { FirstConversationController } from './modules/first-conversation/first-conversation.controller';
+import { FirstConversationService } from './modules/first-conversation/first-conversation.service';
+import { FirstConversationAssessmentController } from './modules/first-conversation/assessment.controller';
+import { FirstConversationAssessmentService } from './modules/first-conversation/assessment.service';
 import { DashboardController } from './modules/admin/dashboard.controller';
 import { DashboardService } from './modules/admin/dashboard.service';
 
@@ -68,6 +72,8 @@ export class AppModule {
         AuditController,
         LearningHistoryController,
         AdmissionsController,
+        FirstConversationController,
+        FirstConversationAssessmentController,
         DashboardController,
       ],
       providers: [
@@ -105,6 +111,8 @@ export class AppModule {
         LearningHistoryService,
         LearningHistoryRepository,
         AdmissionsService,
+        FirstConversationService,
+        FirstConversationAssessmentService,
         DashboardService,
         { provide: APP_GUARD, useClass: SessionGuard },
       ],

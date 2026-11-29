@@ -64725,6 +64725,2215 @@
         ]
       }
     },
+    "/api/v1/student/first-conversation": {
+      "get": {
+        "operationId": "FirstConversationController_get",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "available": {
+                          "type": "boolean",
+                          "enum": [
+                            false
+                          ]
+                        }
+                      },
+                      "required": [
+                        "available"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "available": {
+                          "type": "boolean",
+                          "enum": [
+                            true
+                          ]
+                        },
+                        "step": {
+                          "type": "string",
+                          "enum": [
+                            "goal",
+                            "scenario",
+                            "time",
+                            "deadline",
+                            "barrier",
+                            "portrait",
+                            "proposal",
+                            "completed"
+                          ]
+                        },
+                        "offer_pending": {
+                          "type": "boolean"
+                        },
+                        "version": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 2147483647
+                        },
+                        "answers": {
+                          "type": "object",
+                          "properties": {
+                            "goal": {
+                              "type": "string",
+                              "enum": [
+                                "work",
+                                "communication",
+                                "study",
+                                "travel",
+                                "explore"
+                              ]
+                            },
+                            "scenario": {
+                              "type": "string",
+                              "maxLength": 2000
+                            },
+                            "scenario_choice": {
+                              "nullable": true,
+                              "type": "string",
+                              "enum": [
+                                "work_interview",
+                                "work_meeting",
+                                "work_presentation",
+                                "work_email",
+                                "work_customer",
+                                "communication_introduction",
+                                "communication_small_talk",
+                                "study_classroom",
+                                "study_materials",
+                                "travel_directions",
+                                "travel_check_in",
+                                "other",
+                                null
+                              ]
+                            },
+                            "capacity": {
+                              "oneOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "mode": {
+                                      "type": "string",
+                                      "enum": [
+                                        "unknown"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "mode"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "mode": {
+                                      "type": "string",
+                                      "enum": [
+                                        "known"
+                                      ]
+                                    },
+                                    "days": {
+                                      "nullable": true,
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 7
+                                    },
+                                    "minutes": {
+                                      "nullable": true,
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 120
+                                    }
+                                  },
+                                  "required": [
+                                    "mode",
+                                    "days",
+                                    "minutes"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              ]
+                            },
+                            "deadline": {
+                              "nullable": true,
+                              "type": "string",
+                              "enum": [
+                                "week",
+                                "month",
+                                "later",
+                                "no_deadline",
+                                null
+                              ]
+                            },
+                            "barrier": {
+                              "nullable": true,
+                              "type": "string",
+                              "enum": [
+                                "finding_words",
+                                "confidence",
+                                "listening",
+                                "organizing",
+                                "unsure",
+                                null
+                              ]
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "goal_hint": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "guidance": {
+                          "nullable": true,
+                          "type": "object",
+                          "properties": {
+                            "sample": {
+                              "type": "object",
+                              "properties": {
+                                "english": {
+                                  "type": "string"
+                                },
+                                "vietnamese": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "english",
+                                "vietnamese"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "scenarios": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string",
+                                    "enum": [
+                                      "work_interview",
+                                      "work_meeting",
+                                      "work_presentation",
+                                      "work_email",
+                                      "work_customer",
+                                      "communication_introduction",
+                                      "communication_small_talk",
+                                      "study_classroom",
+                                      "study_materials",
+                                      "travel_directions",
+                                      "travel_check_in",
+                                      "other"
+                                    ]
+                                  },
+                                  "label": {
+                                    "type": "string"
+                                  },
+                                  "sample": {
+                                    "type": "object",
+                                    "properties": {
+                                      "english": {
+                                        "type": "string"
+                                      },
+                                      "vietnamese": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "english",
+                                      "vietnamese"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "label",
+                                  "sample"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "suggested": {
+                              "nullable": true,
+                              "type": "string",
+                              "enum": [
+                                "work_interview",
+                                "work_meeting",
+                                "work_presentation",
+                                "work_email",
+                                "work_customer",
+                                "communication_introduction",
+                                "communication_small_talk",
+                                "study_classroom",
+                                "study_materials",
+                                "travel_directions",
+                                "travel_check_in",
+                                "other",
+                                null
+                              ]
+                            }
+                          },
+                          "required": [
+                            "sample",
+                            "scenarios",
+                            "suggested"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "assessment_enabled": {
+                          "type": "boolean"
+                        },
+                        "assessment_consent": {
+                          "type": "boolean"
+                        },
+                        "assessment_revision": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "assessment_pending": {
+                          "type": "boolean"
+                        },
+                        "proposal": {
+                          "nullable": true,
+                          "type": "object",
+                          "properties": {
+                            "goal": {
+                              "type": "string",
+                              "enum": [
+                                "work",
+                                "communication",
+                                "study",
+                                "travel",
+                                "explore"
+                              ]
+                            },
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "scheduled",
+                                "optional"
+                              ]
+                            },
+                            "reason": {
+                              "type": "string"
+                            },
+                            "activities": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "title": {
+                                    "type": "string"
+                                  },
+                                  "instruction": {
+                                    "type": "string"
+                                  },
+                                  "minutes": {
+                                    "nullable": true,
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 120
+                                  }
+                                },
+                                "required": [
+                                  "title",
+                                  "instruction",
+                                  "minutes"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "basis": {
+                              "type": "object",
+                              "properties": {
+                                "mode": {
+                                  "type": "string",
+                                  "enum": [
+                                    "context",
+                                    "listening",
+                                    "listening_speaking"
+                                  ]
+                                },
+                                "context_version": {
+                                  "type": "integer",
+                                  "minimum": 1,
+                                  "maximum": 2147483647
+                                },
+                                "assessment_revision": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991
+                                }
+                              },
+                              "required": [
+                                "mode",
+                                "context_version",
+                                "assessment_revision"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "required": [
+                            "goal",
+                            "kind",
+                            "reason",
+                            "activities"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "available",
+                        "step",
+                        "offer_pending",
+                        "version",
+                        "answers",
+                        "goal_hint",
+                        "guidance",
+                        "assessment_enabled",
+                        "assessment_consent",
+                        "assessment_revision",
+                        "assessment_pending",
+                        "proposal"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "429": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "first-conversation"
+        ]
+      },
+      "patch": {
+        "operationId": "FirstConversationController_update",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 64,
+              "maxLength": 64
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "answer"
+                        ]
+                      },
+                      "version": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 2147483647
+                      },
+                      "answer": {
+                        "oneOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "step": {
+                                "type": "string",
+                                "enum": [
+                                  "goal"
+                                ]
+                              },
+                              "goal": {
+                                "type": "string",
+                                "enum": [
+                                  "work",
+                                  "communication",
+                                  "study",
+                                  "travel",
+                                  "explore"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "step",
+                              "goal"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "step": {
+                                "type": "string",
+                                "enum": [
+                                  "scenario"
+                                ]
+                              },
+                              "scenario": {
+                                "type": "string",
+                                "maxLength": 2000
+                              },
+                              "scenario_choice": {
+                                "nullable": true,
+                                "type": "string",
+                                "enum": [
+                                  "work_interview",
+                                  "work_meeting",
+                                  "work_presentation",
+                                  "work_email",
+                                  "work_customer",
+                                  "communication_introduction",
+                                  "communication_small_talk",
+                                  "study_classroom",
+                                  "study_materials",
+                                  "travel_directions",
+                                  "travel_check_in",
+                                  "other",
+                                  null
+                                ]
+                              }
+                            },
+                            "required": [
+                              "step",
+                              "scenario"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "step": {
+                                "type": "string",
+                                "enum": [
+                                  "time"
+                                ]
+                              },
+                              "capacity": {
+                                "oneOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "mode": {
+                                        "type": "string",
+                                        "enum": [
+                                          "unknown"
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "mode"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "mode": {
+                                        "type": "string",
+                                        "enum": [
+                                          "known"
+                                        ]
+                                      },
+                                      "days": {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 7
+                                      },
+                                      "minutes": {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 120
+                                      }
+                                    },
+                                    "required": [
+                                      "mode",
+                                      "days",
+                                      "minutes"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "step",
+                              "capacity"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "step": {
+                                "type": "string",
+                                "enum": [
+                                  "deadline"
+                                ]
+                              },
+                              "deadline": {
+                                "nullable": true,
+                                "type": "string",
+                                "enum": [
+                                  "week",
+                                  "month",
+                                  "later",
+                                  "no_deadline",
+                                  null
+                                ]
+                              }
+                            },
+                            "required": [
+                              "step",
+                              "deadline"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "step": {
+                                "type": "string",
+                                "enum": [
+                                  "barrier"
+                                ]
+                              },
+                              "barrier": {
+                                "nullable": true,
+                                "type": "string",
+                                "enum": [
+                                  "finding_words",
+                                  "confidence",
+                                  "listening",
+                                  "organizing",
+                                  "unsure",
+                                  null
+                                ]
+                              }
+                            },
+                            "required": [
+                              "step",
+                              "barrier"
+                            ],
+                            "additionalProperties": false
+                          }
+                        ]
+                      },
+                      "include_context": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "action",
+                      "version",
+                      "answer"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "back"
+                        ]
+                      },
+                      "version": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 2147483647
+                      },
+                      "draft": {
+                        "oneOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "step": {
+                                "type": "string",
+                                "enum": [
+                                  "goal"
+                                ]
+                              },
+                              "goal": {
+                                "type": "string",
+                                "enum": [
+                                  "work",
+                                  "communication",
+                                  "study",
+                                  "travel",
+                                  "explore"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "step",
+                              "goal"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "step": {
+                                "type": "string",
+                                "enum": [
+                                  "scenario"
+                                ]
+                              },
+                              "scenario": {
+                                "type": "string",
+                                "maxLength": 2000
+                              },
+                              "scenario_choice": {
+                                "nullable": true,
+                                "type": "string",
+                                "enum": [
+                                  "work_interview",
+                                  "work_meeting",
+                                  "work_presentation",
+                                  "work_email",
+                                  "work_customer",
+                                  "communication_introduction",
+                                  "communication_small_talk",
+                                  "study_classroom",
+                                  "study_materials",
+                                  "travel_directions",
+                                  "travel_check_in",
+                                  "other",
+                                  null
+                                ]
+                              }
+                            },
+                            "required": [
+                              "step",
+                              "scenario"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "step": {
+                                "type": "string",
+                                "enum": [
+                                  "time"
+                                ]
+                              },
+                              "capacity": {
+                                "oneOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "mode": {
+                                        "type": "string",
+                                        "enum": [
+                                          "unknown"
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "mode"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "mode": {
+                                        "type": "string",
+                                        "enum": [
+                                          "known"
+                                        ]
+                                      },
+                                      "days": {
+                                        "nullable": true,
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 7
+                                      },
+                                      "minutes": {
+                                        "nullable": true,
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 120
+                                      }
+                                    },
+                                    "required": [
+                                      "mode",
+                                      "days",
+                                      "minutes"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "step",
+                              "capacity"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "step": {
+                                "type": "string",
+                                "enum": [
+                                  "deadline"
+                                ]
+                              },
+                              "deadline": {
+                                "nullable": true,
+                                "type": "string",
+                                "enum": [
+                                  "week",
+                                  "month",
+                                  "later",
+                                  "no_deadline",
+                                  null
+                                ]
+                              }
+                            },
+                            "required": [
+                              "step",
+                              "deadline"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "step": {
+                                "type": "string",
+                                "enum": [
+                                  "barrier"
+                                ]
+                              },
+                              "barrier": {
+                                "nullable": true,
+                                "type": "string",
+                                "enum": [
+                                  "finding_words",
+                                  "confidence",
+                                  "listening",
+                                  "organizing",
+                                  "unsure",
+                                  null
+                                ]
+                              }
+                            },
+                            "required": [
+                              "step",
+                              "barrier"
+                            ],
+                            "additionalProperties": false
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "action",
+                      "version"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "defer"
+                        ]
+                      },
+                      "version": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 2147483647
+                      },
+                      "draft": {
+                        "oneOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "step": {
+                                "type": "string",
+                                "enum": [
+                                  "goal"
+                                ]
+                              },
+                              "goal": {
+                                "type": "string",
+                                "enum": [
+                                  "work",
+                                  "communication",
+                                  "study",
+                                  "travel",
+                                  "explore"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "step",
+                              "goal"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "step": {
+                                "type": "string",
+                                "enum": [
+                                  "scenario"
+                                ]
+                              },
+                              "scenario": {
+                                "type": "string",
+                                "maxLength": 2000
+                              },
+                              "scenario_choice": {
+                                "nullable": true,
+                                "type": "string",
+                                "enum": [
+                                  "work_interview",
+                                  "work_meeting",
+                                  "work_presentation",
+                                  "work_email",
+                                  "work_customer",
+                                  "communication_introduction",
+                                  "communication_small_talk",
+                                  "study_classroom",
+                                  "study_materials",
+                                  "travel_directions",
+                                  "travel_check_in",
+                                  "other",
+                                  null
+                                ]
+                              }
+                            },
+                            "required": [
+                              "step",
+                              "scenario"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "step": {
+                                "type": "string",
+                                "enum": [
+                                  "time"
+                                ]
+                              },
+                              "capacity": {
+                                "oneOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "mode": {
+                                        "type": "string",
+                                        "enum": [
+                                          "unknown"
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "mode"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "mode": {
+                                        "type": "string",
+                                        "enum": [
+                                          "known"
+                                        ]
+                                      },
+                                      "days": {
+                                        "nullable": true,
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 7
+                                      },
+                                      "minutes": {
+                                        "nullable": true,
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 120
+                                      }
+                                    },
+                                    "required": [
+                                      "mode",
+                                      "days",
+                                      "minutes"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "step",
+                              "capacity"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "step": {
+                                "type": "string",
+                                "enum": [
+                                  "deadline"
+                                ]
+                              },
+                              "deadline": {
+                                "nullable": true,
+                                "type": "string",
+                                "enum": [
+                                  "week",
+                                  "month",
+                                  "later",
+                                  "no_deadline",
+                                  null
+                                ]
+                              }
+                            },
+                            "required": [
+                              "step",
+                              "deadline"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "step": {
+                                "type": "string",
+                                "enum": [
+                                  "barrier"
+                                ]
+                              },
+                              "barrier": {
+                                "nullable": true,
+                                "type": "string",
+                                "enum": [
+                                  "finding_words",
+                                  "confidence",
+                                  "listening",
+                                  "organizing",
+                                  "unsure",
+                                  null
+                                ]
+                              }
+                            },
+                            "required": [
+                              "step",
+                              "barrier"
+                            ],
+                            "additionalProperties": false
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "action",
+                      "version"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "confirm"
+                        ]
+                      },
+                      "version": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 2147483647
+                      },
+                      "use_assessment": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "action",
+                      "version"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "refresh_proposal"
+                        ]
+                      },
+                      "version": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 2147483647
+                      }
+                    },
+                    "required": [
+                      "action",
+                      "version"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "skip_context"
+                        ]
+                      },
+                      "version": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 2147483647
+                      },
+                      "draft": {
+                        "oneOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "step": {
+                                "type": "string",
+                                "enum": [
+                                  "deadline"
+                                ]
+                              },
+                              "deadline": {
+                                "nullable": true,
+                                "type": "string",
+                                "enum": [
+                                  "week",
+                                  "month",
+                                  "later",
+                                  "no_deadline",
+                                  null
+                                ]
+                              }
+                            },
+                            "required": [
+                              "step",
+                              "deadline"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "step": {
+                                "type": "string",
+                                "enum": [
+                                  "barrier"
+                                ]
+                              },
+                              "barrier": {
+                                "nullable": true,
+                                "type": "string",
+                                "enum": [
+                                  "finding_words",
+                                  "confidence",
+                                  "listening",
+                                  "organizing",
+                                  "unsure",
+                                  null
+                                ]
+                              }
+                            },
+                            "required": [
+                              "step",
+                              "barrier"
+                            ],
+                            "additionalProperties": false
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "action",
+                      "version"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "edit"
+                        ]
+                      },
+                      "version": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 2147483647
+                      },
+                      "target": {
+                        "type": "string",
+                        "enum": [
+                          "portrait"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "action",
+                      "version"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "update_portrait"
+                        ]
+                      },
+                      "version": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 2147483647
+                      },
+                      "answer": {
+                        "oneOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "step": {
+                                "type": "string",
+                                "enum": [
+                                  "goal"
+                                ]
+                              },
+                              "goal": {
+                                "type": "string",
+                                "enum": [
+                                  "work",
+                                  "communication",
+                                  "study",
+                                  "travel",
+                                  "explore"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "step",
+                              "goal"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "step": {
+                                "type": "string",
+                                "enum": [
+                                  "scenario"
+                                ]
+                              },
+                              "scenario": {
+                                "type": "string",
+                                "maxLength": 2000
+                              },
+                              "scenario_choice": {
+                                "nullable": true,
+                                "type": "string",
+                                "enum": [
+                                  "work_interview",
+                                  "work_meeting",
+                                  "work_presentation",
+                                  "work_email",
+                                  "work_customer",
+                                  "communication_introduction",
+                                  "communication_small_talk",
+                                  "study_classroom",
+                                  "study_materials",
+                                  "travel_directions",
+                                  "travel_check_in",
+                                  "other",
+                                  null
+                                ]
+                              }
+                            },
+                            "required": [
+                              "step",
+                              "scenario"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "step": {
+                                "type": "string",
+                                "enum": [
+                                  "time"
+                                ]
+                              },
+                              "capacity": {
+                                "oneOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "mode": {
+                                        "type": "string",
+                                        "enum": [
+                                          "unknown"
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "mode"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "mode": {
+                                        "type": "string",
+                                        "enum": [
+                                          "known"
+                                        ]
+                                      },
+                                      "days": {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 7
+                                      },
+                                      "minutes": {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 120
+                                      }
+                                    },
+                                    "required": [
+                                      "mode",
+                                      "days",
+                                      "minutes"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "step",
+                              "capacity"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "step": {
+                                "type": "string",
+                                "enum": [
+                                  "deadline"
+                                ]
+                              },
+                              "deadline": {
+                                "nullable": true,
+                                "type": "string",
+                                "enum": [
+                                  "week",
+                                  "month",
+                                  "later",
+                                  "no_deadline",
+                                  null
+                                ]
+                              }
+                            },
+                            "required": [
+                              "step",
+                              "deadline"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "step": {
+                                "type": "string",
+                                "enum": [
+                                  "barrier"
+                                ]
+                              },
+                              "barrier": {
+                                "nullable": true,
+                                "type": "string",
+                                "enum": [
+                                  "finding_words",
+                                  "confidence",
+                                  "listening",
+                                  "organizing",
+                                  "unsure",
+                                  null
+                                ]
+                              }
+                            },
+                            "required": [
+                              "step",
+                              "barrier"
+                            ],
+                            "additionalProperties": false
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "action",
+                      "version",
+                      "answer"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "complete"
+                        ]
+                      },
+                      "version": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 2147483647
+                      }
+                    },
+                    "required": [
+                      "action",
+                      "version"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Onboarding session updated"
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "429": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "first-conversation"
+        ]
+      }
+    },
+    "/api/v1/student/first-conversation/assessment": {
+      "get": {
+        "operationId": "FirstConversationAssessmentController_get",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "onboarding_step": {
+                      "type": "string",
+                      "enum": [
+                        "portrait",
+                        "proposal",
+                        "completed"
+                      ]
+                    },
+                    "onboarding_version": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 2147483647
+                    },
+                    "blueprint": {
+                      "type": "string",
+                      "enum": [
+                        "quick-check-v1"
+                      ]
+                    },
+                    "speaking_mode": {
+                      "type": "string",
+                      "enum": [
+                        "live",
+                        "fixture",
+                        "unavailable"
+                      ]
+                    },
+                    "listening": {
+                      "type": "object",
+                      "properties": {
+                        "audio_path": {
+                          "type": "string"
+                        },
+                        "questions": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "enum": [
+                                  "purpose",
+                                  "category",
+                                  "time",
+                                  "preparation"
+                                ]
+                              },
+                              "title": {
+                                "type": "string"
+                              },
+                              "options": {
+                                "type": "object",
+                                "additionalProperties": {
+                                  "type": "string"
+                                },
+                                "required": [
+                                  "a",
+                                  "b",
+                                  "c"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "title",
+                              "options"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "audio_path",
+                        "questions"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "speaking_prompt": {
+                      "type": "string"
+                    },
+                    "session": {
+                      "nullable": true,
+                      "type": "object",
+                      "properties": {
+                        "version": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 2147483647
+                        },
+                        "evidence_revision": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "listening_answers": {
+                          "type": "object",
+                          "properties": {
+                            "purpose": {
+                              "type": "string",
+                              "enum": [
+                                "a",
+                                "b",
+                                "c"
+                              ]
+                            },
+                            "category": {
+                              "type": "string",
+                              "enum": [
+                                "a",
+                                "b",
+                                "c"
+                              ]
+                            },
+                            "time": {
+                              "type": "string",
+                              "enum": [
+                                "a",
+                                "b",
+                                "c"
+                              ]
+                            },
+                            "preparation": {
+                              "type": "string",
+                              "enum": [
+                                "a",
+                                "b",
+                                "c"
+                              ]
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "listening_result": {
+                          "nullable": true,
+                          "type": "object",
+                          "properties": {
+                            "gist": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 2
+                            },
+                            "details": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 2
+                            }
+                          },
+                          "required": [
+                            "gist",
+                            "details"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "consent": {
+                          "type": "boolean"
+                        },
+                        "consent_matches_mode": {
+                          "type": "boolean"
+                        },
+                        "speaking_status": {
+                          "type": "string",
+                          "enum": [
+                            "not_started",
+                            "queued",
+                            "grading",
+                            "scored",
+                            "insufficient",
+                            "failed"
+                          ]
+                        },
+                        "speaking_result": {
+                          "nullable": true,
+                          "type": "object",
+                          "properties": {
+                            "source": {
+                              "type": "string",
+                              "enum": [
+                                "ai",
+                                "fixture"
+                              ]
+                            },
+                            "rubric_version": {
+                              "type": "string",
+                              "enum": [
+                                "quick-speaking-v1"
+                              ]
+                            },
+                            "criteria": {
+                              "type": "object",
+                              "properties": {
+                                "task": {
+                                  "type": "string",
+                                  "enum": [
+                                    "observed",
+                                    "needs_practice",
+                                    "insufficient"
+                                  ]
+                                },
+                                "organization": {
+                                  "type": "string",
+                                  "enum": [
+                                    "observed",
+                                    "needs_practice",
+                                    "insufficient"
+                                  ]
+                                },
+                                "intelligibility": {
+                                  "type": "string",
+                                  "enum": [
+                                    "observed",
+                                    "needs_practice",
+                                    "insufficient"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "task",
+                                "organization",
+                                "intelligibility"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "required": [
+                            "source",
+                            "rubric_version",
+                            "criteria"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "can_upload": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "version",
+                        "evidence_revision",
+                        "listening_answers",
+                        "listening_result",
+                        "consent",
+                        "consent_matches_mode",
+                        "speaking_status",
+                        "speaking_result",
+                        "can_upload"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "onboarding_step",
+                    "onboarding_version",
+                    "blueprint",
+                    "speaking_mode",
+                    "listening",
+                    "speaking_prompt",
+                    "session"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "429": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "first-conversation"
+        ]
+      },
+      "patch": {
+        "operationId": "FirstConversationAssessmentController_update",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 64,
+              "maxLength": 64
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "start"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "action"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "save_listening"
+                        ]
+                      },
+                      "version": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 2147483647
+                      },
+                      "answers": {
+                        "type": "object",
+                        "properties": {
+                          "purpose": {
+                            "type": "string",
+                            "enum": [
+                              "a",
+                              "b",
+                              "c"
+                            ]
+                          },
+                          "category": {
+                            "type": "string",
+                            "enum": [
+                              "a",
+                              "b",
+                              "c"
+                            ]
+                          },
+                          "time": {
+                            "type": "string",
+                            "enum": [
+                              "a",
+                              "b",
+                              "c"
+                            ]
+                          },
+                          "preparation": {
+                            "type": "string",
+                            "enum": [
+                              "a",
+                              "b",
+                              "c"
+                            ]
+                          }
+                        },
+                        "additionalProperties": false
+                      }
+                    },
+                    "required": [
+                      "action",
+                      "version",
+                      "answers"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "submit_listening"
+                        ]
+                      },
+                      "version": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 2147483647
+                      },
+                      "answers": {
+                        "type": "object",
+                        "properties": {
+                          "purpose": {
+                            "type": "string",
+                            "enum": [
+                              "a",
+                              "b",
+                              "c"
+                            ]
+                          },
+                          "category": {
+                            "type": "string",
+                            "enum": [
+                              "a",
+                              "b",
+                              "c"
+                            ]
+                          },
+                          "time": {
+                            "type": "string",
+                            "enum": [
+                              "a",
+                              "b",
+                              "c"
+                            ]
+                          },
+                          "preparation": {
+                            "type": "string",
+                            "enum": [
+                              "a",
+                              "b",
+                              "c"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "purpose",
+                          "category",
+                          "time",
+                          "preparation"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "required": [
+                      "action",
+                      "version",
+                      "answers"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "set_consent"
+                        ]
+                      },
+                      "version": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 2147483647
+                      },
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      },
+                      "mode": {
+                        "type": "string",
+                        "enum": [
+                          "live",
+                          "fixture"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "action",
+                      "version",
+                      "allowed",
+                      "mode"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "revoke_consent"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "action"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Assessment progress updated"
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "429": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "first-conversation"
+        ]
+      }
+    },
+    "/api/v1/student/first-conversation/assessment/speaking": {
+      "post": {
+        "operationId": "FirstConversationAssessmentController_upload",
+        "parameters": [
+          {
+            "name": "version",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 64,
+              "maxLength": 64
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "audio"
+                ],
+                "properties": {
+                  "audio": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Speaking sample queued"
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "429": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "first-conversation"
+        ]
+      }
+    },
     "/api/v1/admin/dashboard": {
       "get": {
         "description": "Admin-only snapshot. from/to are inclusive Vietnam calendar dates, at most 90 days. Receipts sum confirmed payments by confirmed_at and refunds sum paid refund requests by paid_at within [from_instant, to_exclusive). Other counts reflect as_of. pending_refunds includes requests awaiting approval, payout, or payout reconciliation. bank_exceptions counts bank events needing review. Today excludes cancelled lessons. Overdue means scheduled with end before as_of. Low credits means active enrollment with at most two available units, including zero. Active student/teacher counts refer to active accounts by role.",
