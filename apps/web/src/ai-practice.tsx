@@ -250,13 +250,6 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
     setFocusTab(parseFocusTab(focusTabParam));
   }, [focusTabParam]);
 
-  function selectSkillAndSyncUrl(nextSkill: PracticeSkill) {
-    setSkill(nextSkill);
-    const next = new URLSearchParams(searchParams);
-    next.set('ky-nang', nextSkill);
-    setSearchParams(next, { replace: true });
-  }
-
   function selectFocusTab(nextTab: PracticeFocusTab) {
     setFocusTab(nextTab);
     const next = new URLSearchParams(searchParams);
@@ -268,11 +261,30 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
     setSearchParams(next, { replace: true });
   }
 
+  const prevInitialSessionIdRef = useRef(initialSessionId);
+
   useEffect(() => {
+    const prevInitialSessionId = prevInitialSessionIdRef.current;
+    prevInitialSessionIdRef.current = initialSessionId;
+
     if (initialSessionId && initialSessionId !== selectedSessionId) {
       chooseSession(initialSessionId);
+      return;
     }
-  }, [initialSessionId]);
+
+    if (
+      (prevInitialSessionId && !initialSessionId) ||
+      (activeSession &&
+        initialSkillParam &&
+        activeSession.skill !== parseSkillParam(initialSkillParam))
+    ) {
+      selectedSessionRef.current = undefined;
+      setSelectedSessionId(undefined);
+      snapshotRef.current = undefined;
+      setSessionSnapshot(undefined);
+      setSessionLoadError('');
+    }
+  }, [initialSessionId, initialSkillParam, activeSession, selectedSessionId]);
 
   const recommendations = useLoad(
     `ai-practice:${enrollment.id}`,
@@ -555,12 +567,19 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
   const creationUnavailable = Boolean(creationBlock);
   const showReviewLinks =
     result.state === 'ready' && (creationUnavailable || !consentState?.allowed);
+  const skillRecommendations =
+    result.state === 'ready'
+      ? result.data.recs.recommendations.filter((rec) => rec.skill === skill)
+      : [];
+  const skillWeakest =
+    result.state === 'ready'
+      ? result.data.recs.weakest_skills.filter((item) => item.skill === skill)
+      : [];
   const hasRecommendationsSection =
     result.state === 'ready' &&
     !creationUnavailable &&
-    (result.data.recs.recommendations.length > 0 ||
-      (result.data.recs.practice_access !== 'diagnostic_warmup' &&
-        result.data.recs.weakest_skills.length > 0));
+    (skillRecommendations.length > 0 ||
+      (result.data.recs.practice_access !== 'diagnostic_warmup' && skillWeakest.length > 0));
   const advancedOpen =
     showAdvancedOptions ||
     Boolean(attachedGoalId) ||
@@ -807,9 +826,19 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
                   >
                     <CardContent className="flex flex-col gap-4 p-5 sm:p-6">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <h2 className="text-base font-semibold tracking-tight text-foreground">
-                          Luyện 4 kỹ năng
-                        </h2>
+                        <div className="flex min-w-0 items-center gap-2">
+                          <span
+                            className={cn(
+                              'flex size-7 shrink-0 items-center justify-center rounded-xl border',
+                              LEARNER_SKILL_META[skill].chipClass,
+                            )}
+                          >
+                            {renderSkillIcon(skill, 15)}
+                          </span>
+                          <h2 className="text-base font-semibold tracking-tight text-foreground">
+                            Luyện {skillNames[skill]}
+                          </h2>
+                        </div>
                         <Badge
                           variant={
                             result.data.recs.execution_mode === 'live' ? 'success' : 'secondary'
@@ -824,45 +853,6 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
                       </div>
 
                       {createAction.error && <Notice error>{createAction.error}</Notice>}
-
-                      <div
-                        className={cn(
-                          'grid grid-cols-2 gap-2',
-                          (!hasRecommendationsSection || Boolean(activeSession)) &&
-                            'sm:grid-cols-4',
-                        )}
-                        role="group"
-                        aria-label="Chọn nhanh kỹ năng luyện tập"
-                      >
-                        {assessmentSkills.map((item) => {
-                          const meta = LEARNER_SKILL_META[item];
-                          const selected = skill === item;
-                          return (
-                            <button
-                              key={item}
-                              type="button"
-                              aria-pressed={selected}
-                              onClick={() => selectSkillAndSyncUrl(item)}
-                              className={cn(
-                                'flex min-h-11 cursor-pointer items-center gap-2 rounded-2xl border px-3 py-2 text-left text-sm font-semibold transition-all focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
-                                selected
-                                  ? cn(meta.chipClass, 'shadow-xs')
-                                  : 'border-border bg-muted/35 text-foreground hover:bg-muted/60',
-                              )}
-                            >
-                              <span
-                                className={cn(
-                                  'flex size-7 shrink-0 items-center justify-center rounded-xl border',
-                                  meta.chipClass,
-                                )}
-                              >
-                                {renderSkillIcon(item, 15)}
-                              </span>
-                              <span className="truncate">{skillNames[item]}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
 
                       {attachedGoalId &&
                         result.data.recs.practice_access !== 'diagnostic_warmup' && (
@@ -902,7 +892,7 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
                               maxLength={200}
                               value={topicHint}
                               onChange={(event) => setTopicHint(event.target.value)}
-                              placeholder="Nhập chủ đề muốn luyện (tùy chọn)…"
+                              placeholder={`Nhập chủ đề ${skillNames[skill].toLowerCase()} muốn luyện (tùy chọn)…`}
                             />
                           </div>
                           <div className="flex flex-wrap items-center gap-2">
@@ -1062,7 +1052,7 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
                             Gợi ý theo mục tiêu
                           </h2>
                           {result.data.recs.practice_access !== 'diagnostic_warmup' &&
-                            result.data.recs.weakest_skills.length > 0 && (
+                            skillWeakest.length > 0 && (
                               <div
                                 className="flex flex-wrap items-center gap-1.5"
                                 aria-label="Kỹ năng nên ưu tiên"
@@ -1070,7 +1060,7 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
                                 <span className="text-xs font-medium text-muted-foreground">
                                   Ưu tiên:
                                 </span>
-                                {result.data.recs.weakest_skills.map((item) => {
+                                {skillWeakest.map((item) => {
                                   const meta = LEARNER_SKILL_META[item.skill];
                                   return (
                                     <Badge
@@ -1092,9 +1082,14 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
                             )}
                         </div>
 
-                        {result.data.recs.recommendations.length > 0 && (
-                          <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
-                            {result.data.recs.recommendations.map((rec) => {
+                        {skillRecommendations.length > 0 ? (
+                          <div
+                            className={cn(
+                              'grid grid-cols-1 gap-3',
+                              skillRecommendations.length > 1 && 'xl:grid-cols-2',
+                            )}
+                          >
+                            {skillRecommendations.map((rec) => {
                               const meta = LEARNER_SKILL_META[rec.skill];
                               return (
                                 <article
@@ -1167,6 +1162,11 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
                               );
                             })}
                           </div>
+                        ) : (
+                          <p className="m-0 text-xs leading-relaxed text-muted-foreground">
+                            Chưa có bài gợi ý riêng cho kỹ năng {skillNames[skill]} — nhập chủ đề
+                            bên trái để AI tạo bài ngay.
+                          </p>
                         )}
                       </CardContent>
                     </Card>
@@ -1415,7 +1415,7 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
                     value="practice"
                     className="min-w-0 flex-1 whitespace-normal text-center sm:flex-initial sm:whitespace-nowrap"
                   >
-                    Luyện 4 kỹ năng
+                    Luyện {skillNames[skill]}
                   </TabsTrigger>
                   <TabsTrigger
                     value="conversation"

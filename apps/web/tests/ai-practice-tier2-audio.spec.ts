@@ -93,6 +93,7 @@ test('Tier 2 Server Audio UI wiring (provider_audio upload & Listening WAV playe
     const recs = (await recsRes.json()) as { audio_mode: 'browser_only' | 'provider_audio' };
 
     await student.goto(`/student/tu-luyen?ho-so=${enrollment.id}`);
+    const folderNav = student.getByRole('navigation', { name: 'Thẻ phân khu', exact: true });
     const creatorRegion = student.getByRole('region', {
       name: 'Tự chọn cấu hình phiên luyện tập',
       exact: true,
@@ -103,7 +104,7 @@ test('Tier 2 Server Audio UI wiring (provider_audio upload & Listening WAV playe
       await student.getByTestId('ai-practice-settings-btn').click();
       await expect(student.locator('body')).toContainText('Âm thanh máy chủ (4/4 tiêu chí)');
       await student.keyboard.press('Escape');
-      await creatorRegion.getByRole('button', { name: 'Nghe', exact: true }).click();
+      await folderNav.getByRole('link', { name: 'Nghe', exact: true }).click();
       await creatorRegion
         .getByRole('button', { name: 'Tạo phiên luyện tập mới', exact: true })
         .click();
@@ -121,7 +122,7 @@ test('Tier 2 Server Audio UI wiring (provider_audio upload & Listening WAV playe
       await expect(student.getByTestId('listening-transcript-revealed')).toHaveCount(0);
 
       // 2. Speaking real multipart WAV upload (silent WAV rejected honestly; valid WAV scores 4/4 criteria)
-      await creatorRegion.getByRole('button', { name: 'Nói', exact: true }).click();
+      await folderNav.getByRole('link', { name: 'Nói', exact: true }).click();
       await creatorRegion
         .getByRole('button', { name: 'Tạo phiên luyện tập mới', exact: true })
         .click();
@@ -163,7 +164,7 @@ test('Tier 2 Server Audio UI wiring (provider_audio upload & Listening WAV playe
       await expect(student.getByTestId('speaking-attempt-local-replay')).toBeVisible();
     } else {
       // In default browser_only mode, verify strict guards + Speaking UI hides server file upload + FSRS easy
-      await creatorRegion.getByRole('button', { name: 'Nói', exact: true }).click();
+      await folderNav.getByRole('link', { name: 'Nói', exact: true }).click();
       await creatorRegion
         .getByRole('button', { name: 'Tạo phiên luyện tập mới', exact: true })
         .click();
