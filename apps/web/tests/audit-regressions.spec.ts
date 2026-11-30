@@ -610,6 +610,17 @@ for (const [path, submit] of [
   });
 }
 
+test('keyboard skip keeps the signup email verification token', async ({ page }) => {
+  await page.goto('/xac-minh-email#token=fixture-invitation');
+  const heading = page.getByRole('heading', { name: 'Xác minh email', exact: true });
+  await expect(heading).toBeVisible();
+  await page.getByRole('link', { name: 'Đến nội dung chính', exact: true }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('main')).toBeFocused();
+  await expect(page).toHaveURL(/#token=fixture-invitation$/);
+  await expect(heading).toBeVisible();
+});
+
 test('admin can reconcile a linked payment order outside the inbox list', async ({ page }) => {
   const linkedId = id(81);
   const eventId = id(82);

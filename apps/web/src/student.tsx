@@ -515,7 +515,8 @@ function StudentLessonDetail({ id, user }: { id: string; user: User }) {
             })()}
             {!safeHttpsUrl(lesson.meeting_url) && lesson.status === 'scheduled' && (
               <p className="text-sm text-muted-foreground">
-                Giáo viên chưa thêm liên kết cho buổi học này.
+                Giáo viên chưa thêm liên kết phòng học. Nếu sắp đến giờ học, hãy liên hệ FluentDuo
+                để được hỗ trợ.
               </p>
             )}
             {canReschedule && (
@@ -804,6 +805,29 @@ function StudentPlan({ enrollment }: { enrollment: Enrollment }) {
   );
 }
 
+function StudentPractice({ enrollment }: { enrollment: Enrollment }) {
+  const { result } = useLoad(enrollment.id + ':practice-first-purchase', loadFirstPurchase);
+  if (result.state === 'loading') return <LoadState />;
+  if (
+    result.state === 'ready' &&
+    result.data.request?.enrollment_id === enrollment.id &&
+    result.data.paid === false
+  ) {
+    return (
+      <Empty
+        action={
+          <TextLink to={withEnrollment('/student/hoc-phi', enrollment)}>
+            Xem học phí và thanh toán
+          </TextLink>
+        }
+      >
+        Thanh toán gói học đầu tiên để bắt đầu tự luyện với AI.
+      </Empty>
+    );
+  }
+  return <AiPracticeWorkspace enrollment={enrollment} />;
+}
+
 function StudentBilling({ enrollment }: { enrollment: Enrollment }) {
   const [revision, setRevision] = useState(0);
   const creditsLoad = useLoad(enrollment.id + ':billing', (signal) =>
@@ -1055,7 +1079,7 @@ export function StudentArea({ user }: { user: User }) {
                 'ky-nang',
               ]}
             >
-              {(enrollment) => <AiPracticeWorkspace key={enrollment.id} enrollment={enrollment} />}
+              {(enrollment) => <StudentPractice key={enrollment.id} enrollment={enrollment} />}
             </EnrollmentArea>
           }
         />

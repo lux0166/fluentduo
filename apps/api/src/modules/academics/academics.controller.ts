@@ -13,7 +13,7 @@ import {
 } from '@nestjs/common';
 import { ApiCookieAuth, ApiParam, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
-import { ApiInput, ApiOutput, ApiQueryInput, id, pageInput, parse } from '../../bootstrap/input';
+import { ApiInput, ApiOutput, ApiQueryInput, id, parse } from '../../bootstrap/input';
 import { actorFrom } from '../../shared/authorization/actor';
 import type { AuthRequest } from '../../shared/authorization/actor';
 import { Idempotent } from '../../shared/http/idempotent.decorator';
@@ -36,6 +36,7 @@ import {
   enrollmentQuery,
   studentPatch,
   teacherProfilePatch,
+  teacherQuery,
 } from './academics.dto';
 
 const enrollmentIdParameter = {
@@ -128,9 +129,9 @@ export class AcademicsController {
   patchTeacherProfile(@Req() r: AuthRequest, @Body() b: unknown) {
     return this.service.patchTeacherProfile(actorFrom(r), parse(teacherProfilePatch, b));
   }
-  @Get('teachers') @ApiQueryInput(pageInput) @ApiOutput(pageOf(teacherOutput)) teachers(
+  @Get('teachers') @ApiQueryInput(teacherQuery) @ApiOutput(pageOf(teacherOutput)) teachers(
     @Query() q: unknown,
   ) {
-    return this.service.teachers(parse(pageInput, q));
+    return this.service.teachers(parse(teacherQuery, q));
   }
 }

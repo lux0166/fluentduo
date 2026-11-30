@@ -11,7 +11,11 @@ import { Idempotency } from '../../shared/idempotency/idempotency';
 import { appendAudit } from '../audit/audit.public';
 import { AvailabilityRepository } from '../scheduling/availability.repository';
 import { AcademicsRepository } from './academics.repository';
-import { firstPurchaseBooking, requireFirstPurchaseSlots } from './first-purchase.policy';
+import {
+  firstPurchaseBooking,
+  requireFirstPurchaseSlots,
+  requireFirstPurchaseTeacher,
+} from './first-purchase.policy';
 import type {
   EnrollmentRequest,
   EnrollmentRequestReview,
@@ -101,14 +105,37 @@ export class EnrollmentRequestsService {
     if (studentId === selection.mentor_id) throw new AppError(422, 'SELF_MENTORING_NOT_ALLOWED');
     if (!(await this.availableCourse(sql, selection.course_id)))
       throw new AppError(409, 'ENROLLMENT_COURSE_UNAVAILABLE');
-    if (!(await this.academics.isActiveTeacher(sql, selection.mentor_id)))
-      throw new AppError(409, 'TEACHER_UNAVAILABLE');
+    await requireFirstPurchaseTeacher(sql, selection.mentor_id);
     await requireFirstPurchaseSlots(
       sql,
       this.availability,
       studentId,
       selection.mentor_id,
       this.clock.now(),
+    );
+  }
+
+  private async confirmEnrollment(
+    tx: SqlClient,
+    actor: Actor,
+    id: string,
+    studentId: string,
+    selection: EnrollmentSelection,
+  ) {
+    const enrollment = await this.academics.createEnrollment(
+      tx,
+      actor,
+      {
+        student_id: studentId,
+        course_id: selection.course_id,
+        mentor_id: selection.mentor_id,
+      },
+      id,
+    );
+    await tx.query(
+      `UPDATE enrollment_requests SET status='approved',course_id=$2,mentor_id=$3,reason=NULL,
+       enrollment_id=$4,reviewed_by=$5,approved_at=CURRENT_TIMESTAMP,version=version+1 WHERE id=$1`,
+      [id, selection.course_id, selection.mentor_id, enrollment.id, actor.id],
     );
   }
 
@@ -153,6 +180,14 @@ export class EnrollmentRequestsService {
           [requestId, actor.id, input.course_id, input.mentor_id],
         );
         await appendAudit(tx, actor, 'enrollment_request.created', 'enrollment_request', requestId);
+        await this.confirmEnrollment(tx, actor, requestId, actor.id, input);
+        await appendAudit(
+          tx,
+          actor,
+          'enrollment_request.self_confirmed',
+          'enrollment_request',
+          requestId,
+        );
         return { status: 201, body: await this.byId(tx, requestId) };
       },
       () => requireRole(actor, 'student'),
@@ -190,12 +225,8 @@ export class EnrollmentRequestsService {
         if (await this.hasCurrentEnrollment(tx, actor.id))
           throw new AppError(409, 'ENROLLMENT_EXISTS');
         await this.validateSelection(tx, actor.id, input);
-        await tx.query(
-          `UPDATE enrollment_requests SET course_id=$2,mentor_id=$3,status='pending',reason=NULL,
-        reviewed_by=NULL,version=version+1 WHERE id=$1`,
-          [id, input.course_id, input.mentor_id],
-        );
-        await appendAudit(tx, actor, 'enrollment_request.updated', 'enrollment_request', id);
+        await this.confirmEnrollment(tx, actor, id, actor.id, input);
+        await appendAudit(tx, actor, 'enrollment_request.self_confirmed', 'enrollment_request', id);
         return { status: 200, body: await this.byId(tx, id) };
       },
       () => requireRole(actor, 'student'),
@@ -265,21 +296,7 @@ export class EnrollmentRequestsService {
           if (await this.hasCurrentEnrollment(tx, row.student_id))
             throw new AppError(409, 'ENROLLMENT_EXISTS');
           await this.validateSelection(tx, row.student_id, row);
-          const enrollment = await this.academics.createEnrollment(
-            tx,
-            actor,
-            {
-              student_id: row.student_id,
-              course_id: row.course_id,
-              mentor_id: row.mentor_id,
-            },
-            row.id,
-          );
-          await tx.query(
-            `UPDATE enrollment_requests SET status='approved',enrollment_id=$2,reviewed_by=$3,approved_at=CURRENT_TIMESTAMP,
-          version=version+1 WHERE id=$1`,
-            [id, enrollment.id, actor.id],
-          );
+          await this.confirmEnrollment(tx, actor, id, row.student_id, row);
         }
         await appendAudit(
           tx,

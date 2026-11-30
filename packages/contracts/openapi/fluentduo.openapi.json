@@ -4542,6 +4542,17 @@
               "type": "string",
               "maxLength": 1500
             }
+          },
+          {
+            "name": "first_purchase",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
           }
         ],
         "responses": {

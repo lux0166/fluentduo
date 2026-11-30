@@ -17,7 +17,10 @@ import {
 import { expectedMigrationCount } from '../helpers/schema';
 
 test('a real-clock HTTPS preview preserves state on restart, refuses altered snapshots and cleans its own failed services', async () => {
-  const run = await prepareRun('preview', process.env),
+  const previewEnv = { ...process.env };
+  delete previewEnv.FIRST_CONVERSATION_ENABLED;
+  delete previewEnv.FIRST_CONVERSATION_ASSESSMENT_ENABLED;
+  const run = await prepareRun('preview', previewEnv),
     target = runTarget(run.runId),
     env = await readEnvironment(run);
   const privateHash = () =>
@@ -31,6 +34,12 @@ test('a real-clock HTTPS preview preserves state on restart, refuses altered sna
     assert.equal(run.migrations.length, expectedMigrationCount);
     assert.equal(run.clockFile, null);
     assert.equal(run.state, 'prepared');
+    const course = (await db.query<{ id: string }>("SELECT id FROM courses WHERE code='WORK-06'"))
+      .rows[0];
+    assert.ok(course);
+    assert.equal(env.FIRST_PURCHASE_COURSE_ID, course.id);
+    assert.equal(env.FIRST_CONVERSATION_ENABLED, 'true');
+    assert.equal(env.FIRST_CONVERSATION_ASSESSMENT_ENABLED, 'true');
     active = await startRun(run, process.env);
     assert.equal(active.environment.FLUENTDUO_QA_CLOCK, undefined);
     assert.equal(

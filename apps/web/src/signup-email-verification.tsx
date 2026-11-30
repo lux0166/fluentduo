@@ -25,7 +25,7 @@ export function SignupEmailVerification({
   }, [title]);
 
   return (
-    <PublicPage id="signup-verification" layout="auth-main">
+    <PublicPage id="signup-verification" layout="auth-main" preserveHashOnSkip={Boolean(token)}>
       <section className="auth-form" aria-labelledby="signup-verification-title">
         <h1 id="signup-verification-title" className="public-title">
           {activated ? 'Đã xác minh email' : title}

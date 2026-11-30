@@ -22,6 +22,8 @@ import {
   checkFirstPurchaseSelectionChange,
   firstPurchaseBooking,
   requireFirstPurchaseSlots,
+  requireFirstPurchaseTeacher,
+  checkFirstPurchaseRoomRemoval,
 } from './first-purchase.policy';
 import { AvailabilityRepository } from '../scheduling/availability.repository';
 import type {
@@ -176,6 +178,7 @@ export class AcademicsService {
       if (nextMentor && purchase?.mentor_required) {
         if (await this.repo.hasOutstandingLessons(tx, id))
           throw new AppError(409, 'FIRST_LESSON_ALREADY_BOOKED');
+        await requireFirstPurchaseTeacher(tx, nextMentor, true);
         await requireFirstPurchaseSlots(tx, this.availability, row.student_id, nextMentor, now);
       }
       const updated = await this.repo.updateEnrollment(tx, id, input);
@@ -213,6 +216,9 @@ export class AcademicsService {
         input.default_meeting_url !== null
           ? validateMeetingUrl(input.default_meeting_url, meetingHosts)
           : null;
+      if (defaultMeetingUrl === null && row.default_meeting_url !== null) {
+        await checkFirstPurchaseRoomRemoval(tx, actor.id, this.clock?.now() ?? new Date());
+      }
       const updated = await this.repo.updateTeacherDefaultMeetingUrl(
         tx,
         actor.id,
@@ -233,7 +239,11 @@ export class AcademicsService {
       return updated;
     });
   }
-  teachers(input: { limit: number; cursor?: string | undefined }) {
+  teachers(input: {
+    limit: number;
+    cursor?: string | undefined;
+    first_purchase?: 'true' | undefined;
+  }) {
     return this.repo.teachers(input);
   }
 }

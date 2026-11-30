@@ -126,10 +126,15 @@ const errors: Record<string, string> = {
     'Giáo viên hiện chưa còn giờ trống. Hãy chọn giáo viên khác hoặc liên hệ FluentDuo để được hỗ trợ.',
   FIRST_LESSON_REQUIRES_MENTOR:
     'Trước khi hoàn thành buổi đầu, bạn cần đặt lịch với giáo viên phụ trách.',
+  FIRST_LESSON_MEETING_REQUIRED:
+    'Giáo viên chưa thiết lập phòng học cho buổi đầu. Hãy chọn giáo viên khác hoặc liên hệ FluentDuo để được hỗ trợ.',
+  FIRST_LESSON_MEETING_IN_USE:
+    'Một học viên đang thanh toán hoặc chuẩn bị học buổi đầu. Bạn có thể thay liên kết phòng học bằng một liên kết hợp lệ.',
   FIRST_LESSON_ALREADY_BOOKED:
     'Hãy xử lý buổi đã đặt với giáo viên hiện tại trước khi đổi giáo viên phụ trách.',
   FIRST_PURCHASE_PAYMENT_IN_PROGRESS:
     'Đang có mã VietQR còn hiệu lực hoặc chuyển khoản đang được đối soát. Hãy kiểm tra thanh toán trước khi tiếp tục.',
+  FIRST_PURCHASE_PAYMENT_REQUIRED: 'Thanh toán gói học đầu tiên để bắt đầu tự luyện với AI.',
   MENTOR_CHANGE_CONSENT_REQUIRED:
     'Hãy xin sự đồng ý của học viên và xác nhận trước khi đổi giáo viên cho gói đã thanh toán.',
   INVALID_ORDER_AMOUNT: 'Học phí hồ sơ chưa hợp lệ để tạo mã chuyển khoản.',

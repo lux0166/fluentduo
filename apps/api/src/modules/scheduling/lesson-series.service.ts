@@ -61,10 +61,14 @@ export class LessonSeriesService {
     const { enrollment, credits, availRows, busyRows } = await this.db.transaction(async (tx) => {
       await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
       const enrollment = await enrollmentFor(tx, actor, input.enrollment_id, 'book', false);
+      const purchase = await firstPurchaseBooking(tx, enrollment.id);
       checkFirstPurchaseBooking(
-        await firstPurchaseBooking(tx, enrollment.id),
+        purchase,
         enrollment,
         input.teacher_id,
+        purchase?.mentor_required
+          ? await this.lessons.teacherDefaultMeetingUrl(tx, input.teacher_id)
+          : null,
       );
       if (enrollment.student_id === input.teacher_id)
         throw new AppError(422, 'SELF_BOOKING_NOT_ALLOWED');
@@ -177,10 +181,12 @@ export class LessonSeriesService {
         if (enrollment.status !== 'active') throw new AppError(409, 'INVALID_STATE');
         if (!canBookRegularLesson(enrollment.onboarding_status))
           throw new AppError(409, 'ONBOARDING_INCOMPLETE');
+        const defaultMeetingUrl = await this.lessons.teacherDefaultMeetingUrl(tx, input.teacher_id);
         checkFirstPurchaseBooking(
           await firstPurchaseBooking(tx, enrollment.id),
           enrollment,
           input.teacher_id,
+          defaultMeetingUrl,
         );
 
         if (enrollment.student_id === input.teacher_id)
@@ -244,7 +250,6 @@ export class LessonSeriesService {
           ).rows[0],
         );
 
-        const defaultMeetingUrl = await this.lessons.teacherDefaultMeetingUrl(tx, input.teacher_id);
         const lessonIds: string[] = [];
         for (const item of sortedItems) {
           const created = await this.lessons.create(

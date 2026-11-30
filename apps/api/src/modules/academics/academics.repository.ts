@@ -375,8 +375,12 @@ export class AcademicsRepository {
     );
     return this.teacherProfile(tx, teacherId);
   }
-  async teachers(input: { limit: number; cursor?: string | undefined }) {
-    const scope = 'teachers';
+  async teachers(input: {
+    limit: number;
+    cursor?: string | undefined;
+    first_purchase?: 'true' | undefined;
+  }) {
+    const scope = input.first_purchase ? 'teachers:first-purchase' : 'teachers';
     const c = this.pages.read(input.cursor, scope);
     const rows = (
       await this.db.query<{
@@ -386,8 +390,8 @@ export class AcademicsRepository {
         timezone: string;
         created_at: Date;
       }>(
-        `SELECT u.id,u.display_name,p.bio,p.timezone,to_char(u.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at FROM teacher_profiles p JOIN users u ON p.user_id=u.id WHERE u.status='active' AND EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role='teacher') AND ($1::timestamptz IS NULL OR (u.created_at,u.id)<($1::timestamptz,$2::uuid)) ORDER BY u.created_at DESC,u.id DESC LIMIT $3`,
-        [c?.created_at ?? null, c?.id ?? null, input.limit + 1],
+        `SELECT u.id,u.display_name,p.bio,p.timezone,to_char(u.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at FROM teacher_profiles p JOIN users u ON p.user_id=u.id WHERE u.status='active' AND EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role='teacher') AND ($1::timestamptz IS NULL OR (u.created_at,u.id)<($1::timestamptz,$2::uuid)) AND (NOT $4::boolean OR p.default_meeting_url IS NOT NULL) ORDER BY u.created_at DESC,u.id DESC LIMIT $3`,
+        [c?.created_at ?? null, c?.id ?? null, input.limit + 1, Boolean(input.first_purchase)],
       )
     ).rows;
     return this.pages.page(rows, input.limit, scope);
