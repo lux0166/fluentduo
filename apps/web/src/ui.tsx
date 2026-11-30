@@ -639,18 +639,20 @@ export function LessonRow({
   children?: ReactNode;
 }) {
   return (
-    <div className="list-row lesson-row flex flex-wrap items-center gap-3 border-t border-border py-3.5 first:border-t-0">
-      <div className="date-tile flex size-12 shrink-0 flex-col items-center justify-center rounded-lg border border-border bg-muted text-foreground">
-        <strong className="text-sm font-bold leading-none tabular-nums">
+    <div className="list-row lesson-row flex flex-wrap items-center gap-3 rounded-[10px] border-t border-border p-4 first:border-t-0">
+      <div className="date-tile flex size-12 shrink-0 flex-col items-center justify-center rounded-[6px] border border-border bg-muted text-foreground">
+        <strong className="text-sm leading-none font-bold tabular-nums">
           {dateKey(lesson.starts_at).slice(8)}
         </strong>
         <span className="mt-0.5 text-[0.6875rem] font-medium text-muted-foreground">
           {shortDay(lesson.starts_at)}
         </span>
       </div>
-      <div className="row-copy min-w-0 flex-1">
-        <strong className="block truncate text-sm font-semibold text-foreground">{name}</strong>
-        <span className="block text-xs text-muted-foreground tabular-nums">
+      <div className="row-copy flex min-w-0 flex-1 flex-col gap-2">
+        <strong className="block truncate text-[14px] leading-[16px] font-medium text-foreground">
+          {name}
+        </strong>
+        <span className="block text-[13px] leading-[16px] font-medium text-muted-foreground tabular-nums">
           {fullDay(lesson.starts_at)} · {timeRange(lesson.starts_at, lesson.ends_at)}
         </span>
       </div>

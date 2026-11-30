@@ -129,7 +129,7 @@ function SidebarNavContent({
                   aria-current={active ? 'page' : undefined}
                   {...(onNavigate ? { onClick: onNavigate } : {})}
                   className={cn(
-                    'flex min-h-11 items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13.5px] font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                    'flex min-h-11 items-center gap-2.5 rounded-[10px] px-2.5 py-2 text-[14px] leading-[16px] font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring',
                     collapsed && 'justify-center px-0',
                     active
                       ? 'bg-[var(--sidebar-accent)] text-[var(--sidebar-accent-foreground)] font-medium shadow-xs border border-border/70'
@@ -280,8 +280,10 @@ function AdminCommandPalette() {
                 value={`${item.label} ${item.keywords.join(' ')}`}
                 onSelect={() => goTo(item.to)}
               >
-                {renderNavIcon(item.id, 'size-4')}
-                <span>{item.label}</span>
+                <span className="inline-flex size-6 shrink-0 items-center justify-center rounded-[6px] bg-muted/60">
+                  {renderNavIcon(item.id, 'size-4')}
+                </span>
+                <span className="text-[14px] leading-[16px] font-medium">{item.label}</span>
               </CommandItem>
             ))}
           </CommandGroup>
@@ -297,10 +299,16 @@ function AdminCommandPalette() {
                   value={`user ${user.display_name} ${user.email}`}
                   onSelect={() => goTo(`/admin/tai-khoan?q=${encodeURIComponent(user.email)}`)}
                 >
-                  <IconUserCog className="size-4" />
-                  <div className="flex min-w-0 flex-1 items-center justify-between gap-2">
-                    <span className="truncate font-medium">{user.display_name}</span>
-                    <span className="truncate text-xs text-muted-foreground">{user.email}</span>
+                  <span className="inline-flex size-6 shrink-0 items-center justify-center rounded-[6px] bg-muted/60">
+                    <IconUserCog className="size-4" />
+                  </span>
+                  <div className="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                    <span className="truncate text-[14px] leading-[16px] font-medium">
+                      {user.display_name}
+                    </span>
+                    <span className="truncate text-[13px] leading-[16px] font-medium text-muted-foreground">
+                      {user.email}
+                    </span>
                   </div>
                 </CommandItem>
               ))}
@@ -318,9 +326,13 @@ function AdminCommandPalette() {
                   value={`course ${course.title} ${course.code}`}
                   onSelect={() => goTo(`/admin/khoa-hoc?q=${encodeURIComponent(course.code)}`)}
                 >
-                  <IconBook2 className="size-4" />
+                  <span className="inline-flex size-6 shrink-0 items-center justify-center rounded-[6px] bg-muted/60">
+                    <IconBook2 className="size-4" />
+                  </span>
                   <div className="flex min-w-0 flex-1 items-center justify-between gap-2">
-                    <span className="truncate font-medium">{course.title}</span>
+                    <span className="truncate text-[14px] leading-[16px] font-medium">
+                      {course.title}
+                    </span>
                     <Badge variant="outline" className="font-mono text-[11px]">
                       {course.code}
                     </Badge>
@@ -345,10 +357,14 @@ function AdminCommandPalette() {
                     )
                   }
                 >
-                  <IconUserPlus className="size-4" />
-                  <div className="flex min-w-0 flex-1 items-center justify-between gap-2">
-                    <span className="truncate font-medium">{admission.display_name}</span>
-                    <span className="truncate text-xs text-muted-foreground">
+                  <span className="inline-flex size-6 shrink-0 items-center justify-center rounded-[6px] bg-muted/60">
+                    <IconUserPlus className="size-4" />
+                  </span>
+                  <div className="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                    <span className="truncate text-[14px] leading-[16px] font-medium">
+                      {admission.display_name}
+                    </span>
+                    <span className="truncate text-[13px] leading-[16px] font-medium text-muted-foreground">
                       {admission.email}
                     </span>
                   </div>

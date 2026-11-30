@@ -70,10 +70,10 @@ function AssignmentRowCard({
             <span className="fleet-dot-hollow" />
           </span>
 
-          <div className="flex min-w-0 flex-1 flex-col gap-1">
+          <div className="flex min-w-0 flex-1 flex-col gap-2">
             <Link
               to={detailHref}
-              className="task-link inline-flex min-h-11 max-w-full items-center text-sm font-semibold text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              className="task-link inline-flex min-h-11 max-w-full items-center text-[14px] leading-[16px] font-medium text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
             >
               <span className="truncate">{assignment.title}</span>
             </Link>
@@ -102,14 +102,14 @@ function AssignmentRowCard({
           </div>
         </div>
 
-        <div className="min-w-0 text-xs">
-          <div className="font-medium text-foreground">
+        <div className="flex min-w-0 flex-col gap-2 text-[13px] leading-[16px] font-medium">
+          <div className="text-[14px] leading-[16px] font-medium text-foreground">
             {skill ? skillNames[skill] : 'Tổng hợp'}
           </div>
           <div className="truncate text-muted-foreground">{enrollment.course_title_snapshot}</div>
         </div>
 
-        <div className="text-xs text-muted-foreground tabular-nums">
+        <div className="text-[13px] leading-[16px] font-medium text-muted-foreground tabular-nums">
           {assignmentDeadline(assignment)}
         </div>
 
