@@ -30,7 +30,10 @@ export function LearningLinks({ role, enrollment }: { role: Role; enrollment: En
 
   return (
     <nav
-      className="learning-links mb-5 inline-flex max-w-full flex-wrap items-center gap-1 rounded-xl border border-border/80 bg-card/85 p-1 shadow-xs backdrop-blur-xs"
+      className={cn(
+        'learning-links mb-5 inline-flex max-w-full flex-wrap items-center gap-1 rounded-xl border border-border/80 bg-card/85 p-1 shadow-xs backdrop-blur-xs',
+        role === 'student' && 'md:hidden',
+      )}
       aria-label="Nội dung hồ sơ học"
     >
       {links.map(([path, label]) => (

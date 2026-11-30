@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useLocation } from 'react-router';
-import { IconChevronDown } from '@tabler/icons-react';
+import { IconChevronDown, IconDeviceDesktop, IconMoon, IconSun } from '@tabler/icons-react';
 import type { Role } from '@/api';
 import { roles } from '@/copy';
+import { useLearnerTheme, type LearnerThemePreference } from '@/learner-theme';
 import { MotionSettings } from '@/motion-settings';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -25,12 +26,22 @@ export function AccountDropdown({
 }) {
   const [open, setOpen] = useState(false);
   const { pathname } = useLocation();
+  const { preference, setTheme } = useLearnerTheme();
 
   useEffect(() => {
     setOpen(false);
   }, [pathname]);
 
   const initial = name.trim().charAt(0).toUpperCase() || 'U';
+  const themeChoices: ReadonlyArray<{
+    value: LearnerThemePreference;
+    label: string;
+    Icon: typeof IconSun;
+  }> = [
+    { value: 'light', label: 'Sáng', Icon: IconSun },
+    { value: 'dark', label: 'Tối', Icon: IconMoon },
+    { value: 'system', label: 'Hệ thống', Icon: IconDeviceDesktop },
+  ];
 
   return (
     <div className="account">
@@ -81,7 +92,7 @@ export function AccountDropdown({
           workspaceShell={role === 'student' ? 'learner' : role}
           align="end"
           sideOffset={8}
-          className="account-menu w-64 max-w-[90vw] p-2"
+          className="account-menu w-72 max-w-[90vw] p-2"
           onClick={(event) => {
             const target = event.target;
             if (target instanceof Element && target.closest('a, button[data-close-menu="true"]')) {
@@ -95,6 +106,43 @@ export function AccountDropdown({
           </div>
           <Separator className="my-1.5" />
           <div className="flex flex-col gap-1">{account}</div>
+          {role === 'student' && (
+            <>
+              <Separator className="my-2" />
+              <div className="px-1.5" data-testid="account-theme-selector">
+                <p className="mb-1.5 text-[0.6875rem] font-semibold tracking-wide text-muted-foreground uppercase">
+                  Giao diện hiển thị
+                </p>
+                <div
+                  className="grid grid-cols-3 gap-1 rounded-xl border border-border bg-muted/60 p-1"
+                  role="group"
+                  aria-label="Chế độ giao diện học viên"
+                >
+                  {themeChoices.map(({ value, label, Icon }) => {
+                    const selected = preference === value;
+                    return (
+                      <button
+                        key={value}
+                        type="button"
+                        aria-pressed={selected}
+                        data-testid={`learner-theme-mode-${value}`}
+                        onClick={() => setTheme(value)}
+                        className={cn(
+                          'inline-flex min-h-11 cursor-pointer items-center justify-center gap-1 rounded-lg px-2 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring',
+                          selected
+                            ? 'bg-card text-foreground shadow-xs'
+                            : 'text-muted-foreground hover:text-foreground',
+                        )}
+                      >
+                        <Icon size={14} stroke={1.75} aria-hidden="true" />
+                        <span>{label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </>
+          )}
           <Separator className="my-2" />
           <div className="px-1.5 pb-1">
             <MotionSettings />

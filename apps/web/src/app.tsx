@@ -13,7 +13,7 @@ import { cn } from './lib/utils';
 import { Button } from './components/ui/button';
 import { Card, CardContent } from './components/ui/card';
 import { notifyUnreadNotificationsChanged } from './components/shell/notification-bell-link';
-import { AccountMenu, Brand, Empty, Heading, LoadState, Notice } from './ui';
+import { AccountMenu, Brand, Empty, LoadState, Notice } from './ui';
 import { PublicStatus } from './public-page';
 import { firstConversationAssessmentPath, firstConversationPath } from './first-conversation-data';
 import { WorkspaceArea } from './workspace-area';
@@ -63,11 +63,8 @@ const AdminTeachingQuality = lazy(() =>
     default: module.AdminTeachingQuality,
   })),
 );
-const StudentProfile = lazy(() =>
-  import('./student-profile').then((module) => ({ default: module.StudentProfile })),
-);
-const StudentAiConsentSettings = lazy(() =>
-  import('./ai-consent').then((module) => ({ default: module.StudentAiConsentSettings })),
+const LearnerSettingsPage = lazy(() =>
+  import('./learner-settings').then((module) => ({ default: module.LearnerSettingsPage })),
 );
 
 const StaffProfile = lazy(() =>
@@ -444,16 +441,7 @@ function Workspace({
                 {role === 'student' && (
                   <Route
                     path="/student/ho-so"
-                    element={
-                      <>
-                        <Heading
-                          title="Thông tin cá nhân"
-                          description="Cập nhật liên hệ, mục tiêu học và quyền riêng tư AI."
-                        />
-                        <StudentProfile key={user.id} studentId={user.id} />
-                        <StudentAiConsentSettings key={`${user.id}:consent`} studentId={user.id} />
-                      </>
-                    }
+                    element={<LearnerSettingsPage key={user.id} user={user} />}
                   />
                 )}
                 {role !== 'student' && (

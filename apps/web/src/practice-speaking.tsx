@@ -5,9 +5,14 @@ import type { Output } from './api';
 import { convertAudioBlobToWav } from './audio-wav-encoder';
 import { errorMessage } from './copy';
 import { Empty, Field, Notice } from './ui';
+import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
+
+const SPEAKING_VOICE_BARS = [
+  42, 68, 54, 88, 76, 46, 92, 64, 52, 84, 70, 48, 86, 62, 74, 44,
+] as const;
 
 type PracticeSession = Output<'/api/v1/ai-practice/sessions/{id}'>;
 type PracticeAttempt = PracticeSession['attempts'][number];
@@ -27,16 +32,6 @@ const DIFFICULTY_LABELS: Record<PracticeSession['difficulty_band'], string> = {
   foundation: 'Nền tảng',
   core: 'Trọng tâm',
   stretch: 'Mở rộng',
-};
-
-const PART_KIND_LABELS: Record<
-  'part1_interview' | 'part2_cue_card' | 'part3_discussion' | 'roleplay_scenario',
-  string
-> = {
-  part1_interview: 'Part 1: Phỏng vấn phản xạ',
-  part2_cue_card: 'Part 2: Trình bày theo thẻ gợi ý (Cue Card)',
-  part3_discussion: 'Part 3: Thảo luận mở rộng',
-  roleplay_scenario: 'Tình huống giao tiếp thực tế',
 };
 
 const ERROR_CATEGORY_LABELS: Record<ErrorCategory, string> = {
@@ -86,6 +81,55 @@ function formatSeconds(sec: number): string {
   const m = Math.floor(sec / 60);
   const s = sec % 60;
   return `${m}:${s < 10 ? '0' : ''}${s}`;
+}
+
+function renderHighlightedTranscript(text: string, errors: SpeakingFeedback['errors']) {
+  if (!text) return null;
+  const needles = errors
+    .filter((err) => Boolean(err.quote))
+    .map((err) => ({ quote: err.quote, correction: err.correction }));
+  if (needles.length === 0) return <span>{text}</span>;
+
+  const segments: Array<{ kind: 'text' | 'err'; text: string; correction?: string }> = [];
+  let cursor = 0;
+  while (cursor < text.length) {
+    let bestIdx = -1;
+    let bestItem: { quote: string; correction: string } | undefined;
+    for (const item of needles) {
+      const idx = text.indexOf(item.quote, cursor);
+      if (idx !== -1 && (bestIdx === -1 || idx < bestIdx)) {
+        bestIdx = idx;
+        bestItem = item;
+      }
+    }
+    if (bestIdx === -1 || !bestItem) {
+      segments.push({ kind: 'text', text: text.slice(cursor) });
+      break;
+    }
+    if (bestIdx > cursor) {
+      segments.push({ kind: 'text', text: text.slice(cursor, bestIdx) });
+    }
+    segments.push({
+      kind: 'err',
+      text: bestItem.quote,
+      correction: bestItem.correction,
+    });
+    cursor = bestIdx + bestItem.quote.length;
+  }
+
+  return (
+    <>
+      {segments.map((seg, idx) =>
+        seg.kind === 'err' ? (
+          <span key={idx} className="learner-err-span" title={`Gợi ý sửa: ${seg.correction ?? ''}`}>
+            {seg.text}
+          </span>
+        ) : (
+          <span key={idx}>{seg.text}</span>
+        ),
+      )}
+    </>
+  );
 }
 
 const OMITTED_CRITERION_LABELS: Record<string, string> = {
@@ -696,18 +740,576 @@ export function PracticeSpeakingWorkspace({
 
   return (
     <div className="practice-writing-layout" data-testid="practice-speaking-workspace">
-      <div className="practice-workspace-header">
-        <div>
-          <h3>{prompt.prompt_title}</h3>
-          <p className="muted">
-            Luyện Nói · {PART_KIND_LABELS[prompt.part_kind]} ·{' '}
-            {DIFFICULTY_LABELS[prompt.difficulty_band]}
-          </p>
+      <div className="learner-fleet-canvas-grid">
+        <div className="learner-canvas-span-5">
+          <section className="fleet-canvas-card" aria-label="Đồng hồ bấm giờ và thu âm luyện nói">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="practice-badge-row">
+                <IconClock size={18} aria-hidden="true" />
+                <strong className="text-sm font-semibold text-foreground">Buồng thu bài nói</strong>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-semibold text-status-warning-fg tabular-nums">
+                  {timerMode !== 'idle'
+                    ? formatSeconds(remainingSeconds)
+                    : formatSeconds(prompt.speaking_seconds)}{' '}
+                  / {formatSeconds(prompt.speaking_seconds)}
+                </span>
+                {timerMode !== 'idle' && (
+                  <span className="pill pending" data-testid="speaking-countdown-pill">
+                    {timerMode === 'prep' ? 'Đang chuẩn bị: ' : 'Đang tính giờ nói: '}
+                    {formatSeconds(remainingSeconds)}
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <span className="text-xs text-muted-foreground tabular-nums">
+              Thời gian chuẩn bị: {prompt.prep_seconds}s · Thời gian nói: {prompt.speaking_seconds}s
+            </span>
+
+            <div className="fleet-wave-shell h-12" aria-hidden="true">
+              {SPEAKING_VOICE_BARS.map((height, idx) => (
+                <span
+                  key={idx}
+                  className={cn(
+                    'flex-1 rounded-full transition-colors',
+                    isCapturing
+                      ? 'bg-[color:var(--learner-teal)]'
+                      : 'bg-[color:var(--learner-dot-inactive)]',
+                  )}
+                  style={{ height: `${height}%` }}
+                />
+              ))}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {!isCapturing ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  disabled={!canSubmitAttempt || isFinalizing || isEncodingAudio}
+                  onClick={startSpeechCapture}
+                  data-testid="speaking-start-rec-btn"
+                  className="learner-btn-yellow rounded-full border border-[color:var(--learner-highlight)] bg-[color:var(--learner-highlight)] font-bold text-[color:var(--learner-highlight-foreground)] hover:bg-[color:var(--learner-highlight)]/90 hover:text-[color:var(--learner-highlight-foreground)]"
+                >
+                  <IconMicrophone data-icon="inline-start" aria-hidden="true" />
+                  <span>
+                    {audioMode === 'provider_audio'
+                      ? 'Thu âm bằng micro (4/4 tiêu chí)'
+                      : 'Ghi nhận giọng nói (Micro / Web Speech)'}
+                  </span>
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  variant="destructive"
+                  className="rounded-full"
+                  onClick={() => stopSpeechCapture()}
+                  data-testid="speaking-stop-rec-btn"
+                >
+                  <IconPlayerStop data-icon="inline-start" aria-hidden="true" />
+                  <span>Dừng thu âm</span>
+                </Button>
+              )}
+              <Button
+                type="button"
+                variant="outline"
+                className="rounded-full px-3 text-xs"
+                onClick={() => {
+                  setTimerMode('prep');
+                  setRemainingSeconds(prompt.prep_seconds);
+                }}
+              >
+                Bấm giờ chuẩn bị ({prompt.prep_seconds}s)
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                className="rounded-full px-3 text-xs"
+                onClick={() => {
+                  speakingTimerElapsedRef.current = 0;
+                  setTimerMode('speaking');
+                  setRemainingSeconds(prompt.speaking_seconds);
+                }}
+              >
+                Bấm giờ trình bày ({prompt.speaking_seconds}s)
+              </Button>
+            </div>
+
+            {audioMode === 'provider_audio' && (
+              <div className="practice-audio-controls">
+                <label
+                  htmlFor={`speaking-audio-file-${session.id}`}
+                  className="fleet-pill-btn"
+                  style={{ cursor: canSubmitAttempt ? 'pointer' : 'not-allowed' }}
+                >
+                  <span>Chọn tệp thu âm ({supportedFormatsLabel})</span>
+                </label>
+                <input
+                  ref={fileInputRef}
+                  id={`speaking-audio-file-${session.id}`}
+                  type="file"
+                  accept={audioAcceptAttr}
+                  disabled={!canSubmitAttempt || submitAction.busy || waitingForCapture}
+                  onChange={handleAudioFileSelected}
+                  data-testid="speaking-audio-file-input"
+                  style={{ maxWidth: '100%' }}
+                />
+              </div>
+            )}
+
+            {attachedAudio && (
+              <div>
+                <div className="practice-workspace-header" style={{ marginBottom: 4 }}>
+                  <span className="muted">
+                    Bản thu âm sẵn sàng: <strong>{attachedAudio.filename}</strong> (
+                    {Math.max(1, Math.round(attachedAudio.blob.size / 1024))} KB)
+                  </span>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="rounded-full"
+                    disabled={submitAction.busy}
+                    onClick={() => {
+                      replaceAttachedAudio(null);
+                      if (fileInputRef.current) fileInputRef.current.value = '';
+                    }}
+                  >
+                    Gỡ tệp âm thanh
+                  </Button>
+                </div>
+                <audio
+                  controls
+                  src={attachedAudio.url}
+                  data-testid="speaking-recorded-audio"
+                  style={{ width: '100%' }}
+                />
+              </div>
+            )}
+
+            <div className="flex flex-col gap-2.5 border-t border-border pt-3">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="font-semibold text-foreground">Tiêu chí chấm điểm</span>
+                {viewedFeedback && (
+                  <strong className="font-semibold text-foreground tabular-nums">
+                    {viewedFeedback.overall_score} {viewedFeedback.unit_label}
+                  </strong>
+                )}
+              </div>
+              {viewedFeedback && viewedFeedback.criterion_scores.length > 0 ? (
+                <>
+                  {viewedFeedback.criterion_scores.map((criterion) => {
+                    const span = Math.max(1, viewedFeedback.scale_max - viewedFeedback.scale_min);
+                    const pct = Math.max(
+                      6,
+                      Math.min(
+                        100,
+                        Math.round(((criterion.score - viewedFeedback.scale_min) / span) * 100),
+                      ),
+                    );
+                    return (
+                      <div key={criterion.criterion_code} className="flex flex-col gap-1">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="text-muted-foreground">{criterion.title}</span>
+                          <strong className="font-semibold text-foreground tabular-nums">
+                            {criterion.score}
+                          </strong>
+                        </div>
+                        <div className="learner-bar-track" aria-hidden="true">
+                          <div className="learner-bar-fill-teal" style={{ width: `${pct}%` }} />
+                        </div>
+                      </div>
+                    );
+                  })}
+                  {viewedFeedback.criteria_omitted.map((omittedCode) => (
+                    <div key={omittedCode} className="flex flex-col gap-1">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="text-muted-foreground">
+                          {omittedCriterionLabel(omittedCode)}
+                        </span>
+                        <span className="text-muted-foreground">Chưa chấm</span>
+                      </div>
+                      <div className="learner-bar-track" aria-hidden="true">
+                        <div className="learner-bar-fill-amber" style={{ width: '0%' }} />
+                      </div>
+                    </div>
+                  ))}
+                </>
+              ) : (
+                ['Trôi chảy & mạch lạc', 'Từ vựng', 'Ngữ pháp', 'Phát âm'].map((label) => (
+                  <div key={label} className="flex flex-col gap-1">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="text-muted-foreground">{label}</span>
+                      <span className="text-muted-foreground tabular-nums">—</span>
+                    </div>
+                    <div className="learner-bar-track" aria-hidden="true">
+                      <div className="learner-bar-fill-teal" style={{ width: '0%' }} />
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </section>
         </div>
-        <div className="practice-badge-row">
-          <span className="pill">{session.resolved_rubric.title}</span>
-          <span className="pill">Lượt {attempts.length}/3</span>
-          {session.status === 'completed' && <span className="pill positive">Đã hoàn thành</span>}
+
+        <div className="learner-canvas-span-7">
+          <section className="fleet-canvas-card" aria-label="Đề bài luyện nói">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="m-0 text-sm font-semibold text-foreground">{prompt.prompt_title}</h3>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {session.status === 'completed' && (
+                  <span className="pill positive">Đã hoàn thành</span>
+                )}
+                <span className="fleet-amber-pill tabular-nums">
+                  {prompt.speaking_seconds}s · {DIFFICULTY_LABELS[prompt.difficulty_band]}
+                </span>
+              </div>
+            </div>
+
+            <div className="learner-folio">
+              <p className="m-0">{prompt.prompt_text}</p>
+            </div>
+
+            <div>
+              <strong className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                Gợi ý triển khai ý (Cue card)
+              </strong>
+              <ol className="practice-checklist list-decimal">
+                {prompt.cue_points.map((pt, idx) => (
+                  <li key={idx}>{pt}</li>
+                ))}
+              </ol>
+            </div>
+
+            {viewedFeedback && viewedFeedback.errors.length > 0 && (
+              <div className="flex flex-col gap-2 border-t border-border pt-3">
+                <div className="fleet-row-wrap text-sm leading-relaxed text-foreground">
+                  {renderHighlightedTranscript(
+                    viewedFeedback.transcribed_text || transcriptText,
+                    viewedFeedback.errors,
+                  )}
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {viewedFeedback.errors.slice(0, 3).map((err, idx) => (
+                    <span key={idx} className="fleet-err-chip">
+                      <span>{err.quote}</span>
+                      <span aria-hidden="true">→</span>
+                      <span className="font-bold text-learner-teal">{err.correction}</span>
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 gap-3 border-t border-border pt-3 sm:grid-cols-2">
+              <div>
+                <strong className="mb-1.5 block text-xs font-semibold text-foreground">
+                  Câu hỏi thảo luận mở rộng (Follow-up)
+                </strong>
+                <ul className="practice-checklist">
+                  {prompt.follow_up_questions.map((q, idx) => (
+                    <li key={idx}>{q}</li>
+                  ))}
+                </ul>
+              </div>
+
+              <div>
+                <strong className="mb-1.5 block text-xs font-semibold text-foreground">
+                  Dàn ý mẫu tham khảo
+                </strong>
+                <ul className="practice-checklist">
+                  {prompt.model_outline.map((step, idx) => (
+                    <li key={idx}>{step}</li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+          </section>
+
+          {localNotice && <Notice>{localNotice}</Notice>}
+          {waitingForCapture && (
+            <p className="muted" role="status">
+              {isEncodingAudio
+                ? 'Đang chuyển đổi bản thu âm sang WAV…'
+                : !isFinalizing
+                  ? 'Dừng thu âm trước khi nộp bài.'
+                  : audioMode === 'browser_only'
+                    ? 'Đang hoàn tất nhận diện giọng nói…'
+                    : 'Đang hoàn tất bản thu âm…'}
+            </p>
+          )}
+          {submitAction.error && <Notice error>{submitAction.error}</Notice>}
+          {completeAction.error && <Notice error>{completeAction.error}</Notice>}
+          {hasPendingAttempt && (
+            <Notice>
+              AI đang phân tích nội dung bài nói theo các tiêu chí rubric. Kết quả sẽ hiển thị ngay
+              khi hoàn tất.
+            </Notice>
+          )}
+          {viewedAttempt?.status === 'failed' && (
+            <Notice error>
+              Lần chấm bài nói thứ {viewedAttempt.attempt_number} không thành công
+              {viewedAttempt.error_code ? ` (${viewedAttempt.error_code})` : ''}.{' '}
+              {canSubmitAttempt
+                ? 'Bạn có thể thử nộp lại.'
+                : hasPendingAttempt
+                  ? 'Hệ thống đang xử lý lượt nộp khác.'
+                  : attempts.length >= 3
+                    ? 'Bạn đã dùng hết 3 lượt nộp trong phiên này. Hãy tạo phiên luyện mới để tiếp tục.'
+                    : 'Phiên luyện Nói không còn nhận thêm lượt nộp. Hãy tạo phiên luyện mới nếu bạn muốn thử lại.'}
+            </Notice>
+          )}
+
+          <form className="fleet-canvas-card" onSubmit={handleSubmit}>
+            <Field
+              id={`speaking-transcript-${session.id}`}
+              label="Nội dung bài nói (nhận diện giọng nói hoặc nhập văn bản)"
+              help="Bạn có thể dùng nút Ghi nhận giọng nói phía trên hoặc nhập/chỉnh sửa trực tiếp bản lời nói tiếng Anh tại đây (tối đa 3 lượt)."
+            >
+              <Textarea
+                id={`speaking-transcript-${session.id}`}
+                className="practice-essay-textarea"
+                value={transcriptText}
+                onChange={(event) => setTranscriptText(event.target.value)}
+                disabled={!canSubmitAttempt || submitAction.busy}
+                rows={6}
+              />
+            </Field>
+
+            <div className="practice-word-row">
+              <span className="practice-word-counter in-range">
+                Số từ hiện tại: {words} từ · Phương thức:{' '}
+                {canSubmitWithAudio
+                  ? 'Tải bản thu âm lên máy chủ (chấm 4/4 tiêu chí gồm Phát âm)'
+                  : inputModality === 'speech_recognition'
+                    ? 'Nhận diện giọng nói trình duyệt'
+                    : 'Nhập văn bản (Fallback)'}
+              </span>
+            </div>
+
+            <div className="form-actions flex flex-wrap gap-2">
+              {canSubmitAttempt ? (
+                <Button
+                  type="submit"
+                  variant="ghost"
+                  className="learner-btn-yellow rounded-full border border-[color:var(--learner-highlight)] bg-[color:var(--learner-highlight)] font-bold text-[color:var(--learner-highlight-foreground)] hover:bg-[color:var(--learner-highlight)]/90 hover:text-[color:var(--learner-highlight-foreground)]"
+                  disabled={
+                    waitingForCapture ||
+                    (!canSubmitWithAudio && !transcriptText.trim()) ||
+                    submitAction.busy
+                  }
+                  data-testid="speaking-submit-btn"
+                >
+                  <IconMicrophone data-icon="inline-start" aria-hidden="true" />
+                  <span>
+                    {isEncodingAudio
+                      ? 'Đang chuyển đổi bản thu âm sang WAV…'
+                      : submitAction.busy
+                        ? 'Đang gửi bài nói…'
+                        : canSubmitWithAudio
+                          ? `Nộp bản thu âm Nói — 4/4 tiêu chí (lượt ${attempts.length + 1}/3)`
+                          : `Nộp bài Nói (lượt ${attempts.length + 1}/3)`}
+                  </span>
+                </Button>
+              ) : !hasPendingAttempt ? (
+                <span className="muted">
+                  {session.status === 'completed'
+                    ? 'Phiên luyện Nói đã hoàn thành.'
+                    : 'Bạn đã dùng hết 3 lượt nộp trong phiên này.'}
+                </span>
+              ) : null}
+
+              {canComplete && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="rounded-full"
+                  disabled={completeAction.busy || waitingForCapture}
+                  onClick={handleComplete}
+                >
+                  <IconCheck data-icon="inline-start" aria-hidden="true" />
+                  <span>{completeAction.busy ? 'Đang hoàn tất…' : 'Hoàn thành phiên Nói'}</span>
+                </Button>
+              )}
+            </div>
+          </form>
+
+          {attempts.length > 0 && (
+            <Tabs
+              value={String(viewedAttempt?.attempt_number ?? '')}
+              onValueChange={(value) => setViewedAttemptNum(Number(value))}
+            >
+              <TabsList className="practice-attempt-tabs" aria-label="Các lượt nộp bài Nói">
+                {attempts.map((att) => (
+                  <TabsTrigger
+                    key={att.id}
+                    value={String(att.attempt_number)}
+                    className="practice-attempt-tab"
+                  >
+                    Lượt {att.attempt_number}
+                    {att.status === 'queued' || att.status === 'running' ? ' (đang chấm…)' : ''}
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+              {attempts.map((att) => (
+                <TabsContent key={att.id} value={String(att.attempt_number)}>
+                  {viewedFeedback && (
+                    <section
+                      className="practice-writing-layout"
+                      aria-label="Nhận xét bài nói theo rubric"
+                    >
+                      <div className="ai-score-summary">
+                        <div className="ai-score-highlight">
+                          <strong>
+                            {viewedFeedback.overall_score} {viewedFeedback.unit_label}
+                          </strong>
+                          <span>
+                            ({viewedFeedback.score_percent}% · đã chấm{' '}
+                            {viewedFeedback.criteria_evaluated.length}/
+                            {viewedFeedback.criteria_evaluated.length +
+                              viewedFeedback.criteria_omitted.length}{' '}
+                            tiêu chí)
+                          </span>
+                        </div>
+                        {deltaBadge && (
+                          <span className={`practice-delta-badge ${deltaBadge.tone}`}>
+                            {deltaBadge.text}
+                          </span>
+                        )}
+                        <p style={{ margin: 0, width: '100%' }}>{viewedFeedback.overall_comment}</p>
+                        {viewedFeedback.pronunciation_disclaimer && (
+                          <p
+                            style={{ margin: 0, width: '100%', fontWeight: 600 }}
+                            data-testid="speaking-feedback-disclaimer"
+                          >
+                            {viewedFeedback.pronunciation_disclaimer}
+                          </p>
+                        )}
+                        {viewedFeedback.transcribed_text && (
+                          <p
+                            style={{ margin: 0, width: '100%' }}
+                            className="muted"
+                            data-testid="speaking-transcribed-text"
+                          >
+                            <strong>Nội dung gỡ băng từ bản thu âm:</strong> “
+                            {viewedFeedback.transcribed_text}”
+                          </p>
+                        )}
+                        {viewedAttempt &&
+                          effectiveAttemptAudioMap[viewedAttempt.attempt_number] && (
+                            <div
+                              style={{ width: '100%', marginTop: 8 }}
+                              data-testid="speaking-attempt-local-replay"
+                            >
+                              <p
+                                className="muted"
+                                style={{ margin: '0 0 4px', fontSize: 'var(--fd-text-xs)' }}
+                              >
+                                Nghe lại bản thu âm lượt {viewedAttempt.attempt_number} (chỉ lưu tạm
+                                trong bộ nhớ trình duyệt phiên hiện tại; máy chủ đã xóa âm thanh gốc
+                                sau khi chấm để bảo vệ quyền riêng tư):
+                              </p>
+                              <audio
+                                controls
+                                src={effectiveAttemptAudioMap[viewedAttempt.attempt_number]?.url}
+                                style={{ width: '100%' }}
+                              />
+                            </div>
+                          )}
+                      </div>
+
+                      <ul className="ai-criteria-list" aria-label="Điểm theo từng tiêu chí bài nói">
+                        {viewedFeedback.criterion_scores.map((criterion) => (
+                          <li key={criterion.criterion_code} className="ai-criterion-card">
+                            <div className="ai-criterion-top">
+                              <strong>{criterion.title}</strong>
+                              <span className="pill">
+                                {criterion.score} / {viewedFeedback.scale_max}{' '}
+                                {viewedFeedback.unit_label}
+                              </span>
+                            </div>
+                            <p style={{ margin: 0 }}>{criterion.rationale}</p>
+                            <blockquote className="ai-quote">
+                              <span className="ai-quote-label">Trích dẫn trong bài nói</span>“
+                              {criterion.evidence_quote}”
+                            </blockquote>
+                          </li>
+                        ))}
+                        {viewedFeedback.criteria_omitted.map((omittedCode) => (
+                          <li
+                            key={omittedCode}
+                            className="ai-criterion-card"
+                            data-testid="speaking-omitted-criterion"
+                          >
+                            <div className="ai-criterion-top">
+                              <strong>{omittedCriterionLabel(omittedCode)}</strong>
+                              <span className="pill pending">
+                                Chưa chấm ở chế độ văn bản/trình duyệt
+                              </span>
+                            </div>
+                            <p className="muted" style={{ margin: 0 }}>
+                              Tiêu chí phát âm cần tín hiệu âm thanh gốc hoặc đánh giá trực tiếp từ
+                              giáo viên trong buổi học.
+                            </p>
+                          </li>
+                        ))}
+                      </ul>
+
+                      <div className="ai-points-grid">
+                        <div className="ai-points-card">
+                          <div className="practice-badge-row">
+                            <IconCheck size={16} aria-hidden="true" />
+                            <strong>Điểm làm tốt</strong>
+                          </div>
+                          <ul>
+                            {viewedFeedback.strengths.map((item, idx) => (
+                              <li key={idx}>{item}</li>
+                            ))}
+                          </ul>
+                        </div>
+
+                        <div className="ai-points-card">
+                          <strong>Bước cải thiện tiếp theo</strong>
+                          <ul>
+                            {viewedFeedback.next_steps.map((item, idx) => (
+                              <li key={idx}>{item}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      </div>
+
+                      {viewedFeedback.errors.length > 0 && (
+                        <div>
+                          <h3>Lỗi diễn đạt cần khắc phục ({viewedFeedback.errors.length})</h3>
+                          <ul className="practice-error-list">
+                            {viewedFeedback.errors.map((err, idx) => (
+                              <li key={idx} className="practice-error-card">
+                                <div className="practice-badge-row">
+                                  <span className="pill pending">
+                                    {ERROR_CATEGORY_LABELS[err.category]}
+                                  </span>
+                                </div>
+                                <div>
+                                  <strong>Lời nói gốc:</strong> “{err.quote}”
+                                </div>
+                                <div>
+                                  <strong>Gợi ý sửa:</strong> “{err.correction}”
+                                </div>
+                                <p style={{ margin: 0 }} className="muted">
+                                  {err.explanation}
+                                </p>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                    </section>
+                  )}
+                </TabsContent>
+              ))}
+            </Tabs>
+          )}
         </div>
       </div>
 
@@ -742,438 +1344,6 @@ export function PracticeSpeakingWorkspace({
             <em>Chưa chấm ở chế độ văn bản/trình duyệt</em>.
           </span>
         </div>
-      )}
-
-      <section className="practice-prompt-box" aria-label="Đề bài luyện nói">
-        <p style={{ margin: 0 }}>{prompt.prompt_text}</p>
-
-        <div>
-          <strong style={{ display: 'block', marginBottom: 6 }}>
-            Gợi ý triển khai ý (Cue card)
-          </strong>
-          <ul className="practice-checklist">
-            {prompt.cue_points.map((pt, idx) => (
-              <li key={idx}>{pt}</li>
-            ))}
-          </ul>
-        </div>
-
-        <div>
-          <strong style={{ display: 'block', marginBottom: 6 }}>
-            Câu hỏi thảo luận mở rộng (Follow-up)
-          </strong>
-          <ul className="practice-checklist">
-            {prompt.follow_up_questions.map((q, idx) => (
-              <li key={idx}>{q}</li>
-            ))}
-          </ul>
-        </div>
-
-        <div>
-          <strong style={{ display: 'block', marginBottom: 6 }}>Dàn ý mẫu tham khảo</strong>
-          <ul className="practice-checklist">
-            {prompt.model_outline.map((step, idx) => (
-              <li key={idx}>{step}</li>
-            ))}
-          </ul>
-        </div>
-      </section>
-
-      <section className="practice-audio-card" aria-label="Đồng hồ bấm giờ và thu âm luyện nói">
-        <div className="practice-workspace-header">
-          <div className="practice-badge-row">
-            <IconClock size={18} aria-hidden="true" />
-            <strong>
-              Thời gian chuẩn bị: {prompt.prep_seconds}s · Thời gian nói: {prompt.speaking_seconds}s
-            </strong>
-          </div>
-          {timerMode !== 'idle' && (
-            <span className="pill pending" data-testid="speaking-countdown-pill">
-              {timerMode === 'prep' ? 'Đang chuẩn bị: ' : 'Đang tính giờ nói: '}
-              {formatSeconds(remainingSeconds)}
-            </span>
-          )}
-        </div>
-
-        <div className="practice-audio-controls">
-          {!isCapturing ? (
-            <Button
-              type="button"
-              variant="default"
-              disabled={!canSubmitAttempt || isFinalizing || isEncodingAudio}
-              onClick={startSpeechCapture}
-              data-testid="speaking-start-rec-btn"
-            >
-              <IconMicrophone data-icon="inline-start" aria-hidden="true" />
-              <span>
-                {audioMode === 'provider_audio'
-                  ? 'Thu âm bằng micro (4/4 tiêu chí)'
-                  : 'Ghi nhận giọng nói (Micro / Web Speech)'}
-              </span>
-            </Button>
-          ) : (
-            <Button
-              type="button"
-              variant="destructive"
-              onClick={() => stopSpeechCapture()}
-              data-testid="speaking-stop-rec-btn"
-            >
-              <IconPlayerStop data-icon="inline-start" aria-hidden="true" />
-              <span>Dừng thu âm</span>
-            </Button>
-          )}
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => {
-              setTimerMode('prep');
-              setRemainingSeconds(prompt.prep_seconds);
-            }}
-          >
-            Bấm giờ chuẩn bị ({prompt.prep_seconds}s)
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => {
-              speakingTimerElapsedRef.current = 0;
-              setTimerMode('speaking');
-              setRemainingSeconds(prompt.speaking_seconds);
-            }}
-          >
-            Bấm giờ trình bày ({prompt.speaking_seconds}s)
-          </Button>
-        </div>
-
-        {audioMode === 'provider_audio' && (
-          <div className="practice-audio-controls">
-            <label
-              htmlFor={`speaking-audio-file-${session.id}`}
-              className="inline-flex min-h-11 items-center rounded-lg border border-border bg-card px-4 py-2 text-sm font-medium text-foreground shadow-2xs transition-colors hover:bg-accent"
-              style={{ cursor: canSubmitAttempt ? 'pointer' : 'not-allowed' }}
-            >
-              <span>Chọn tệp thu âm ({supportedFormatsLabel})</span>
-            </label>
-            <input
-              ref={fileInputRef}
-              id={`speaking-audio-file-${session.id}`}
-              type="file"
-              accept={audioAcceptAttr}
-              disabled={!canSubmitAttempt || submitAction.busy || waitingForCapture}
-              onChange={handleAudioFileSelected}
-              data-testid="speaking-audio-file-input"
-              style={{ maxWidth: '100%' }}
-            />
-          </div>
-        )}
-
-        {attachedAudio && (
-          <div>
-            <div className="practice-workspace-header" style={{ marginBottom: 4 }}>
-              <span className="muted">
-                Bản thu âm sẵn sàng: <strong>{attachedAudio.filename}</strong> (
-                {Math.max(1, Math.round(attachedAudio.blob.size / 1024))} KB)
-              </span>
-              <Button
-                type="button"
-                variant="outline"
-                disabled={submitAction.busy}
-                onClick={() => {
-                  replaceAttachedAudio(null);
-                  if (fileInputRef.current) fileInputRef.current.value = '';
-                }}
-              >
-                Gỡ tệp âm thanh
-              </Button>
-            </div>
-            <audio
-              controls
-              src={attachedAudio.url}
-              data-testid="speaking-recorded-audio"
-              style={{ width: '100%' }}
-            />
-          </div>
-        )}
-      </section>
-
-      {localNotice && <Notice>{localNotice}</Notice>}
-      {waitingForCapture && (
-        <p className="muted" role="status">
-          {isEncodingAudio
-            ? 'Đang chuyển đổi bản thu âm sang WAV…'
-            : !isFinalizing
-              ? 'Dừng thu âm trước khi nộp bài.'
-              : audioMode === 'browser_only'
-                ? 'Đang hoàn tất nhận diện giọng nói…'
-                : 'Đang hoàn tất bản thu âm…'}
-        </p>
-      )}
-      {submitAction.error && <Notice error>{submitAction.error}</Notice>}
-      {completeAction.error && <Notice error>{completeAction.error}</Notice>}
-      {hasPendingAttempt && (
-        <Notice>
-          AI đang phân tích nội dung bài nói theo các tiêu chí rubric. Kết quả sẽ hiển thị ngay khi
-          hoàn tất.
-        </Notice>
-      )}
-      {viewedAttempt?.status === 'failed' && (
-        <Notice error>
-          Lần chấm bài nói thứ {viewedAttempt.attempt_number} không thành công
-          {viewedAttempt.error_code ? ` (${viewedAttempt.error_code})` : ''}.{' '}
-          {canSubmitAttempt
-            ? 'Bạn có thể thử nộp lại.'
-            : hasPendingAttempt
-              ? 'Hệ thống đang xử lý lượt nộp khác.'
-              : attempts.length >= 3
-                ? 'Bạn đã dùng hết 3 lượt nộp trong phiên này. Hãy tạo phiên luyện mới để tiếp tục.'
-                : 'Phiên luyện Nói không còn nhận thêm lượt nộp. Hãy tạo phiên luyện mới nếu bạn muốn thử lại.'}
-        </Notice>
-      )}
-
-      <form className="practice-writing-layout" onSubmit={handleSubmit}>
-        <Field
-          id={`speaking-transcript-${session.id}`}
-          label="Nội dung bài nói (nhận diện giọng nói hoặc nhập văn bản)"
-          help="Bạn có thể dùng nút Ghi nhận giọng nói phía trên hoặc nhập/chỉnh sửa trực tiếp bản lời nói tiếng Anh tại đây (tối đa 3 lượt)."
-        >
-          <Textarea
-            id={`speaking-transcript-${session.id}`}
-            className="practice-essay-textarea"
-            value={transcriptText}
-            onChange={(event) => setTranscriptText(event.target.value)}
-            disabled={!canSubmitAttempt || submitAction.busy}
-            rows={6}
-          />
-        </Field>
-
-        <div className="practice-word-row">
-          <span className="practice-word-counter in-range">
-            Số từ hiện tại: {words} từ · Phương thức:{' '}
-            {canSubmitWithAudio
-              ? 'Tải bản thu âm lên máy chủ (chấm 4/4 tiêu chí gồm Phát âm)'
-              : inputModality === 'speech_recognition'
-                ? 'Nhận diện giọng nói trình duyệt'
-                : 'Nhập văn bản (Fallback)'}
-          </span>
-        </div>
-
-        <div className="form-actions flex flex-wrap gap-2">
-          {canSubmitAttempt ? (
-            <Button
-              type="submit"
-              disabled={
-                waitingForCapture ||
-                (!canSubmitWithAudio && !transcriptText.trim()) ||
-                submitAction.busy
-              }
-              data-testid="speaking-submit-btn"
-            >
-              <IconMicrophone data-icon="inline-start" aria-hidden="true" />
-              <span>
-                {isEncodingAudio
-                  ? 'Đang chuyển đổi bản thu âm sang WAV…'
-                  : submitAction.busy
-                    ? 'Đang gửi bài nói…'
-                    : canSubmitWithAudio
-                      ? `Nộp bản thu âm Nói — 4/4 tiêu chí (lượt ${attempts.length + 1}/3)`
-                      : `Nộp bài Nói (lượt ${attempts.length + 1}/3)`}
-              </span>
-            </Button>
-          ) : !hasPendingAttempt ? (
-            <span className="muted">
-              {session.status === 'completed'
-                ? 'Phiên luyện Nói đã hoàn thành.'
-                : 'Bạn đã dùng hết 3 lượt nộp trong phiên này.'}
-            </span>
-          ) : null}
-
-          {canComplete && (
-            <Button
-              type="button"
-              variant="outline"
-              disabled={completeAction.busy || waitingForCapture}
-              onClick={handleComplete}
-            >
-              <IconCheck data-icon="inline-start" aria-hidden="true" />
-              <span>{completeAction.busy ? 'Đang hoàn tất…' : 'Hoàn thành phiên Nói'}</span>
-            </Button>
-          )}
-        </div>
-      </form>
-
-      {attempts.length > 0 && (
-        <Tabs
-          value={String(viewedAttempt?.attempt_number ?? '')}
-          onValueChange={(value) => setViewedAttemptNum(Number(value))}
-        >
-          <TabsList className="practice-attempt-tabs" aria-label="Các lượt nộp bài Nói">
-            {attempts.map((att) => (
-              <TabsTrigger
-                key={att.id}
-                value={String(att.attempt_number)}
-                className="practice-attempt-tab"
-              >
-                Lượt {att.attempt_number}
-                {att.status === 'queued' || att.status === 'running' ? ' (đang chấm…)' : ''}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-          {attempts.map((att) => (
-            <TabsContent key={att.id} value={String(att.attempt_number)}>
-              {viewedFeedback && (
-                <section
-                  className="practice-writing-layout"
-                  aria-label="Nhận xét bài nói theo rubric"
-                >
-                  <div className="ai-score-summary">
-                    <div className="ai-score-highlight">
-                      <strong>
-                        {viewedFeedback.overall_score} {viewedFeedback.unit_label}
-                      </strong>
-                      <span>
-                        ({viewedFeedback.score_percent}% · đã chấm{' '}
-                        {viewedFeedback.criteria_evaluated.length}/
-                        {viewedFeedback.criteria_evaluated.length +
-                          viewedFeedback.criteria_omitted.length}{' '}
-                        tiêu chí)
-                      </span>
-                    </div>
-                    {deltaBadge && (
-                      <span className={`practice-delta-badge ${deltaBadge.tone}`}>
-                        {deltaBadge.text}
-                      </span>
-                    )}
-                    <p style={{ margin: 0, width: '100%' }}>{viewedFeedback.overall_comment}</p>
-                    {viewedFeedback.pronunciation_disclaimer && (
-                      <p
-                        style={{ margin: 0, width: '100%', fontWeight: 600 }}
-                        data-testid="speaking-feedback-disclaimer"
-                      >
-                        {viewedFeedback.pronunciation_disclaimer}
-                      </p>
-                    )}
-                    {viewedFeedback.transcribed_text && (
-                      <p
-                        style={{ margin: 0, width: '100%' }}
-                        className="muted"
-                        data-testid="speaking-transcribed-text"
-                      >
-                        <strong>Nội dung gỡ băng từ bản thu âm:</strong> “
-                        {viewedFeedback.transcribed_text}”
-                      </p>
-                    )}
-                    {viewedAttempt && effectiveAttemptAudioMap[viewedAttempt.attempt_number] && (
-                      <div
-                        style={{ width: '100%', marginTop: 8 }}
-                        data-testid="speaking-attempt-local-replay"
-                      >
-                        <p
-                          className="muted"
-                          style={{ margin: '0 0 4px', fontSize: 'var(--fd-text-xs)' }}
-                        >
-                          Nghe lại bản thu âm lượt {viewedAttempt.attempt_number} (chỉ lưu tạm trong
-                          bộ nhớ trình duyệt phiên hiện tại; máy chủ đã xóa âm thanh gốc sau khi
-                          chấm để bảo vệ quyền riêng tư):
-                        </p>
-                        <audio
-                          controls
-                          src={effectiveAttemptAudioMap[viewedAttempt.attempt_number]?.url}
-                          style={{ width: '100%' }}
-                        />
-                      </div>
-                    )}
-                  </div>
-
-                  <ul className="ai-criteria-list" aria-label="Điểm theo từng tiêu chí bài nói">
-                    {viewedFeedback.criterion_scores.map((criterion) => (
-                      <li key={criterion.criterion_code} className="ai-criterion-card">
-                        <div className="ai-criterion-top">
-                          <strong>{criterion.title}</strong>
-                          <span className="pill">
-                            {criterion.score} / {viewedFeedback.scale_max}{' '}
-                            {viewedFeedback.unit_label}
-                          </span>
-                        </div>
-                        <p style={{ margin: 0 }}>{criterion.rationale}</p>
-                        <blockquote className="ai-quote">
-                          <span className="ai-quote-label">Trích dẫn trong bài nói</span>“
-                          {criterion.evidence_quote}”
-                        </blockquote>
-                      </li>
-                    ))}
-                    {viewedFeedback.criteria_omitted.map((omittedCode) => (
-                      <li
-                        key={omittedCode}
-                        className="ai-criterion-card"
-                        data-testid="speaking-omitted-criterion"
-                      >
-                        <div className="ai-criterion-top">
-                          <strong>{omittedCriterionLabel(omittedCode)}</strong>
-                          <span className="pill pending">
-                            Chưa chấm ở chế độ văn bản/trình duyệt
-                          </span>
-                        </div>
-                        <p className="muted" style={{ margin: 0 }}>
-                          Tiêu chí phát âm cần tín hiệu âm thanh gốc hoặc đánh giá trực tiếp từ giáo
-                          viên trong buổi học.
-                        </p>
-                      </li>
-                    ))}
-                  </ul>
-
-                  <div className="ai-points-grid">
-                    <div className="ai-points-card">
-                      <div className="practice-badge-row">
-                        <IconCheck size={16} aria-hidden="true" />
-                        <strong>Điểm làm tốt</strong>
-                      </div>
-                      <ul>
-                        {viewedFeedback.strengths.map((item, idx) => (
-                          <li key={idx}>{item}</li>
-                        ))}
-                      </ul>
-                    </div>
-
-                    <div className="ai-points-card">
-                      <strong>Bước cải thiện tiếp theo</strong>
-                      <ul>
-                        {viewedFeedback.next_steps.map((item, idx) => (
-                          <li key={idx}>{item}</li>
-                        ))}
-                      </ul>
-                    </div>
-                  </div>
-
-                  {viewedFeedback.errors.length > 0 && (
-                    <div>
-                      <h3>Lỗi diễn đạt cần khắc phục ({viewedFeedback.errors.length})</h3>
-                      <ul className="practice-error-list">
-                        {viewedFeedback.errors.map((err, idx) => (
-                          <li key={idx} className="practice-error-card">
-                            <div className="practice-badge-row">
-                              <span className="pill pending">
-                                {ERROR_CATEGORY_LABELS[err.category]}
-                              </span>
-                            </div>
-                            <div>
-                              <strong>Lời nói gốc:</strong> “{err.quote}”
-                            </div>
-                            <div>
-                              <strong>Gợi ý sửa:</strong> “{err.correction}”
-                            </div>
-                            <p style={{ margin: 0 }} className="muted">
-                              {err.explanation}
-                            </p>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
-                </section>
-              )}
-            </TabsContent>
-          ))}
-        </Tabs>
       )}
     </div>
   );

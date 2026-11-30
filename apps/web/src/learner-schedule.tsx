@@ -815,14 +815,14 @@ function ScheduleAgendaList({
                 {dayLessons.length} buổi
               </span>
             </div>
-            <div className="divide-y divide-border/75">
+            <div className="flex flex-col gap-2 p-2.5 sm:p-3">
               {dayLessons.map((lesson) => {
                 const teacherName = teacherNames.get(lesson.teacher_id);
                 const period = TIMETABLE_PERIODS[lessonPeriod(lesson.starts_at)];
                 return (
                   <div
                     key={lesson.id}
-                    className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 transition-colors hover:bg-muted/20 sm:px-6"
+                    className="fleet-row-wrap flex flex-wrap items-center justify-between gap-3 transition-colors hover:bg-muted/20"
                   >
                     <div className="flex min-w-0 flex-1 items-center gap-3">
                       <Avatar className="size-10 shrink-0">
@@ -853,6 +853,12 @@ function ScheduleAgendaList({
                     <div className="flex flex-wrap items-center gap-2">
                       <CompactStatusBadge status={lesson.status} compact={false} />
                       <LessonMetadataBadges lesson={lesson} />
+                      <Link
+                        to={buildWithEnrollment('/student/tu-luyen', enrollment)}
+                        className="fleet-pill-btn"
+                      >
+                        Chuẩn bị bài
+                      </Link>
                       <TextLink to={lessonDetailHref(lesson.id, enrollment, weekParam)}>
                         Xem buổi học
                       </TextLink>
@@ -990,11 +996,42 @@ export function LearnerScheduleTimetable({
         <LoadState message="Chưa kiểm tra được số buổi còn lại." retry={retryBooking} />
       )}
 
+      <section className="fleet-surface flex flex-col gap-3" aria-label="Lịch học 1-1 và Sổ buổi">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-base font-semibold tracking-tight text-foreground">
+            Lịch học 1-1 và Sổ buổi
+          </h2>
+          <Badge variant="info" className="tabular-nums">
+            {availableCredits !== undefined ? `Khả dụng ${availableCredits} buổi` : 'Gói học 1-1'}
+          </Badge>
+        </div>
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+          <div className="fleet-row-wrap flex flex-col gap-1">
+            <span className="text-xs text-muted-foreground">Khả dụng</span>
+            <strong className="text-xl font-semibold tracking-tight text-foreground tabular-nums">
+              {availableCredits !== undefined ? `${availableCredits} buổi` : '—'}
+            </strong>
+          </div>
+          <div className="fleet-row-wrap flex flex-col gap-1">
+            <span className="text-xs text-muted-foreground">Đang giữ chỗ</span>
+            <strong className="text-xl font-semibold tracking-tight text-foreground tabular-nums">
+              {result.state === 'ready' ? `${model.counts.scheduled} buổi` : '—'}
+            </strong>
+          </div>
+          <div className="fleet-row-wrap flex flex-col gap-1">
+            <span className="text-xs text-muted-foreground">Đã hoàn thành</span>
+            <strong className="text-xl font-semibold tracking-tight text-foreground tabular-nums">
+              {result.state === 'ready' ? `${model.counts.completed} buổi` : '—'}
+            </strong>
+          </div>
+        </div>
+      </section>
+
       <Card
-        className="overflow-hidden rounded-3xl border-border bg-card shadow-[0_6px_20px_-6px_rgb(28_25_23_/_0.08),0_2px_6px_-1px_rgb(28_25_23_/_0.04)]"
+        className="overflow-hidden rounded-3xl border-border bg-[color:var(--learner-surface-card)] shadow-none"
         aria-label="Thời khóa biểu tuần"
       >
-        <CardHeader className="items-center gap-3 border-b border-border/80 bg-card px-4 py-3.5 sm:px-6">
+        <CardHeader className="items-center gap-3 border-b border-border bg-[color:var(--learner-surface-card)] px-4 py-3.5 sm:px-6">
           <div className="flex w-full flex-wrap items-center justify-between gap-2.5 sm:w-auto sm:justify-start sm:gap-3">
             <div className="week-controls inline-flex w-full items-center justify-between gap-0.5 rounded-full border border-border bg-muted/50 p-0.5 sm:w-auto sm:justify-start">
               <Button

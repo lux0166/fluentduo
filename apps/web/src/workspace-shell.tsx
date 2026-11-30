@@ -54,6 +54,7 @@ export function Shell({
         unreadCount={unreadCount}
         account={account}
         brandFull={<Brand />}
+        brandFullDark={<Brand dark />}
         brandCompact={<Brand compact />}
       >
         {children}
