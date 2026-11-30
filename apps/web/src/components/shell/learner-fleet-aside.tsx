@@ -12,24 +12,27 @@ import {
   IconPlus,
   IconSparkles,
 } from '@tabler/icons-react';
-import { request, useLoad } from '@/api';
+import { ApiError, request, useLoad } from '@/api';
 import type { Enrollment, Output, Plan } from '@/api';
 import { skillNames } from '@/assessment-data';
+import { errorMessage } from '@/copy';
 import type { StageReport } from '@/stage-data';
+import { Notice } from '@/ui';
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
+  askLearnerCoach,
   buildContextualPrompts,
-  generateCoachReply,
   type CoachReply,
   type CoachSnapshot,
 } from './learner-coach-engine';
 
 type RecommendationsResponse = Output<'/api/v1/ai-practice/recommendations'>;
 type LearningPlansResponse = Output<'/api/v1/enrollments/{id}/learning-plans'>;
+type StudySummaryResponse = Output<'/api/v1/ai-practice/study-summary'>;
 
 interface LearnerAsideContextValue {
   asideHost: HTMLDivElement | null;
@@ -110,18 +113,107 @@ function getSpeechRecognitionCtor(): SpeechRecognitionCtor | null {
   return win.SpeechRecognition ?? win.webkitSpeechRecognition ?? null;
 }
 
+export interface CoachAskErrorState {
+  message: string;
+  needsConsent: boolean;
+}
+
+export function useLearnerCoachChat(enrollmentId: string | undefined, pathname: string) {
+  const [replies, setReplies] = useState<CoachReply[]>([]);
+  const [dismissedActionIds, setDismissedActionIds] = useState<ReadonlySet<string>>(new Set());
+  const [asking, setAsking] = useState(false);
+  const [coachError, setCoachError] = useState<CoachAskErrorState | null>(null);
+  const requestSeqRef = useRef(0);
+
+  useEffect(() => {
+    requestSeqRef.current += 1;
+    setAsking(false);
+    setCoachError(null);
+    setReplies([]);
+    setDismissedActionIds(new Set());
+  }, [enrollmentId]);
+
+  async function submitQuestion(rawQuery: string, onBeforeSend?: () => void): Promise<boolean> {
+    const query = rawQuery.trim();
+    if (!query || asking) return false;
+    onBeforeSend?.();
+    if (!enrollmentId) {
+      setCoachError({
+        message: 'Chưa có hồ sơ học đang hoạt động để hỏi Gia sư AI.',
+        needsConsent: false,
+      });
+      return false;
+    }
+
+    const reqId = ++requestSeqRef.current;
+    setAsking(true);
+    setCoachError(null);
+    try {
+      const reply = await askLearnerCoach({
+        enrollmentId,
+        question: query,
+        pathname,
+      });
+      if (reqId !== requestSeqRef.current) return false;
+      setReplies((prev) => [reply, ...prev].slice(0, 4));
+      return true;
+    } catch (caught) {
+      if (reqId !== requestSeqRef.current) return false;
+      const needsConsent = caught instanceof ApiError && caught.code === 'AI_CONSENT_REQUIRED';
+      setCoachError({
+        message: errorMessage(caught),
+        needsConsent,
+      });
+      return false;
+    } finally {
+      if (reqId === requestSeqRef.current) {
+        setAsking(false);
+      }
+    }
+  }
+
+  function dismissAction(replyId: string) {
+    setDismissedActionIds((prev) => {
+      const next = new Set(prev);
+      next.add(replyId);
+      return next;
+    });
+  }
+
+  function clearReplies() {
+    setReplies([]);
+    setCoachError(null);
+  }
+
+  return {
+    replies,
+    dismissedActionIds,
+    asking,
+    coachError,
+    submitQuestion,
+    dismissAction,
+    clearReplies,
+  };
+}
+
 export function LearnerCoachInlineReplies({
   replies,
   dismissedActionIds,
   onDismissAction,
   onClearReplies,
+  asking = false,
+  error,
+  profileHref,
 }: {
   replies: ReadonlyArray<CoachReply>;
   dismissedActionIds: ReadonlySet<string>;
   onDismissAction: (replyId: string) => void;
   onClearReplies?: (() => void) | undefined;
+  asking?: boolean;
+  error?: CoachAskErrorState | null;
+  profileHref?: string | undefined;
 }) {
-  if (replies.length === 0) return null;
+  if (replies.length === 0 && !asking && !error) return null;
 
   return (
     <div
@@ -129,6 +221,27 @@ export function LearnerCoachInlineReplies({
       data-testid="learner-coach-live-replies"
       aria-live="polite"
     >
+      {asking && (
+        <div
+          className="rounded-xl border border-border bg-muted/45 px-3 py-2 text-xs text-muted-foreground"
+          role="status"
+          data-testid="learner-coach-asking"
+        >
+          Gia sư AI đang phân tích dữ liệu học của bạn…
+        </div>
+      )}
+      {error && (
+        <div className="flex flex-col gap-2" data-testid="learner-coach-error">
+          <Notice error>{error.message}</Notice>
+          {error.needsConsent && profileHref && (
+            <div>
+              <Button variant="outline" size="sm" className="min-h-11 rounded-full" asChild>
+                <Link to={profileHref}>Mở Quyền riêng tư AI</Link>
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
       {replies.map((reply) => {
         const showAction = Boolean(reply.actionCard) && !dismissedActionIds.has(reply.id);
         return (
@@ -207,16 +320,20 @@ export function LearnerCoachComposer({
   onChange,
   onSubmitQuery,
   convoBaseHref,
+  busy = false,
 }: {
   inputId: string;
   value: string;
   onChange: (next: string) => void;
-  onSubmitQuery: (query: string) => void;
+  onSubmitQuery: (query: string) => boolean | void | Promise<boolean | void>;
   convoBaseHref: string;
+  busy?: boolean;
 }) {
   const [listening, setListening] = useState(false);
   const [micMessage, setMicMessage] = useState<string | null>(null);
   const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
+  const latestValueRef = useRef(value);
+  latestValueRef.current = value;
 
   useEffect(() => {
     return () => {
@@ -288,19 +405,25 @@ export function LearnerCoachComposer({
     }
   }
 
-  function handleSubmit(ev: FormEvent) {
+  async function handleSubmit(ev: FormEvent) {
     ev.preventDefault();
+    if (busy) return;
     if (listening) stopDictation();
     const cleaned = value.trim();
     if (!cleaned) return;
     setMicMessage(null);
     onChange('');
-    onSubmitQuery(cleaned);
+    const ok = await onSubmitQuery(cleaned);
+    if (ok === false && latestValueRef.current === '') {
+      onChange(cleaned);
+    }
   }
 
   return (
     <form
-      onSubmit={handleSubmit}
+      onSubmit={(ev) => {
+        void handleSubmit(ev);
+      }}
       className="mt-auto flex shrink-0 flex-col gap-2 rounded-2xl border border-border bg-[color:var(--learner-surface-card)] p-2.5"
     >
       {listening && (
@@ -374,8 +497,9 @@ export function LearnerCoachComposer({
           <Button
             type="submit"
             size="icon"
+            disabled={busy}
             className={cn('min-h-11 min-w-11 rounded-full')}
-            aria-label="Đặt câu hỏi cho Gia sư AI"
+            aria-label={busy ? 'Đang gửi câu hỏi cho Gia sư AI' : 'Đặt câu hỏi cho Gia sư AI'}
           >
             <IconArrowUp aria-hidden="true" />
           </Button>
@@ -412,8 +536,6 @@ export function LearnerDefaultCoachPanel() {
   const [coachTab, setCoachTab] = useState<'chat' | 'feed'>('chat');
   const [draft, setDraft] = useState('');
   const [dismissedIndex, setDismissedIndex] = useState(0);
-  const [replies, setReplies] = useState<CoachReply[]>([]);
-  const [dismissedActionIds, setDismissedActionIds] = useState<ReadonlySet<string>>(new Set());
 
   const ctxLoad = useLoad(
     'fleet-aside:' + (enrollmentParam ?? 'first'),
@@ -434,10 +556,11 @@ export function LearnerDefaultCoachPanel() {
           recs: undefined,
           plan: undefined,
           stage: undefined,
+          studySummary: undefined,
         };
       }
       const encodedId = encodeURIComponent(enrollmentId);
-      const [recs, plansRes] = await Promise.all([
+      const [recs, plansRes, studySummary] = await Promise.all([
         request<RecommendationsResponse>(
           '/ai-practice/recommendations?enrollment_id=' + encodedId,
           {
@@ -447,15 +570,19 @@ export function LearnerDefaultCoachPanel() {
         request<LearningPlansResponse>('/enrollments/' + encodedId + '/learning-plans?limit=1', {
           signal,
         }).catch(() => undefined),
+        request<StudySummaryResponse>('/ai-practice/study-summary?enrollment_id=' + encodedId, {
+          signal,
+        }).catch(() => undefined),
       ]);
       const plan: Plan | undefined = Array.isArray(plansRes?.items) ? plansRes.items[0] : undefined;
-      const stage = plan?.id
-        ? await request<StageReport>(
-            '/learning-plans/' + encodeURIComponent(plan.id) + '/stage-progress',
-            { signal },
-          ).catch(() => undefined)
-        : undefined;
-      return { enrollmentId, recs, plan, stage };
+      const stage =
+        plan?.id && !studySummary
+          ? await request<StageReport>(
+              '/learning-plans/' + encodeURIComponent(plan.id) + '/stage-progress',
+              { signal },
+            ).catch(() => undefined)
+          : undefined;
+      return { enrollmentId, recs, plan, stage, studySummary };
     },
     { retainOnReload: true },
   );
@@ -466,6 +593,8 @@ export function LearnerDefaultCoachPanel() {
   const recs = ctxLoad.result.state === 'ready' ? ctxLoad.result.data.recs : undefined;
   const plan = ctxLoad.result.state === 'ready' ? ctxLoad.result.data.plan : undefined;
   const stage = ctxLoad.result.state === 'ready' ? ctxLoad.result.data.stage : undefined;
+  const studySummary =
+    ctxLoad.result.state === 'ready' ? ctxLoad.result.data.studySummary : undefined;
   const recList = Array.isArray(recs?.recommendations) ? recs.recommendations : [];
   const hasRealRecs = Array.isArray(recs?.recommendations);
   const suffix = enrollmentId ? '?ho-so=' + encodeURIComponent(enrollmentId) : '';
@@ -482,20 +611,34 @@ export function LearnerDefaultCoachPanel() {
       encodeURIComponent(activeRec.topic_title)
     : practiceHref;
 
-  const planTotal = Array.isArray(plan?.items) ? plan.items.length : 0;
+  const planTotal =
+    studySummary?.roadmap?.total_goals ?? (Array.isArray(plan?.items) ? plan.items.length : 0);
   const stageItems = Array.isArray(stage?.items) ? stage.items : [];
-  const completedStages = stageItems.filter((item) => item.status === 'completed').length;
+  const completedStages =
+    studySummary?.roadmap?.completed_goals ??
+    stageItems.filter((item) => item.status === 'completed').length;
   const currentRatio =
     planTotal > 0 ? Math.min(100, Math.round((completedStages / planTotal) * 100)) : 0;
-  const projectedDone =
-    planTotal > 0 ? Math.min(planTotal, completedStages + (activeRec ? 1 : 0)) : 0;
-  const projectedRatio =
-    planTotal > 0 ? Math.min(100, Math.round((projectedDone / planTotal) * 100)) : 0;
+  const dailyPlanCompleted = studySummary?.daily_plan?.completed_steps ?? 0;
+  const dailyPlanTotal = studySummary?.daily_plan?.total_steps ?? 0;
+  const dailyPlanRatio =
+    dailyPlanTotal > 0 ? Math.min(100, Math.round((dailyPlanCompleted / dailyPlanTotal) * 100)) : 0;
   const dailyUsed = typeof recs?.daily_used === 'number' ? recs.daily_used : 0;
   const dailyLimit =
-    typeof recs?.daily_limit === 'number' && recs.daily_limit > 0 ? recs.daily_limit : 10;
-  const dailyRatio = Math.min(100, Math.round((dailyUsed / dailyLimit) * 100));
-  const dueReviewCount = typeof recs?.due_review_count === 'number' ? recs.due_review_count : 0;
+    typeof recs?.daily_limit === 'number' && recs.daily_limit > 0 ? recs.daily_limit : null;
+  const dailyRatio =
+    dailyLimit !== null ? Math.min(100, Math.round((dailyUsed / dailyLimit) * 100)) : 0;
+  const dueReviewCount =
+    studySummary?.vocab_deck?.due_count ??
+    (typeof recs?.due_review_count === 'number' ? recs.due_review_count : 0);
+  const activeCardCount =
+    typeof studySummary?.vocab_deck?.active_count === 'number'
+      ? studySummary.vocab_deck.active_count
+      : null;
+  const fsrsRatio =
+    activeCardCount !== null && activeCardCount > 0
+      ? Math.min(100, Math.round((dueReviewCount / activeCardCount) * 100))
+      : 0;
 
   const coachSnapshot: CoachSnapshot = {
     pathname,
@@ -516,19 +659,10 @@ export function LearnerDefaultCoachPanel() {
   const contextualPrompts = buildContextualPrompts(coachSnapshot);
   const reviewHref =
     '/student/on-tap' + suffix + (dueReviewCount > 0 ? (suffix ? '&' : '?') + 'den-han=1' : '');
+  const coachChat = useLearnerCoachChat(enrollmentId, pathname);
 
   function handleAskCoach(query: string) {
-    const reply = generateCoachReply(query, coachSnapshot);
-    setCoachTab('chat');
-    setReplies((prev) => [reply, ...prev].slice(0, 4));
-  }
-
-  function handleDismissAction(replyId: string) {
-    setDismissedActionIds((prev) => {
-      const next = new Set(prev);
-      next.add(replyId);
-      return next;
-    });
+    return coachChat.submitQuestion(query, () => setCoachTab('chat'));
   }
 
   return (
@@ -589,20 +723,22 @@ export function LearnerDefaultCoachPanel() {
                     <div className="learner-bar-fill-amber" style={{ width: `${currentRatio}%` }} />
                   </div>
                 </div>
-                <div className="flex flex-col gap-1">
-                  <div className="flex items-center justify-between text-[11px] text-muted-foreground">
-                    <span>Sau lượt luyện hôm nay</span>
-                    <span className="font-semibold text-learner-teal tabular-nums">
-                      {projectedDone}/{planTotal}
-                    </span>
+                {dailyPlanTotal > 0 && (
+                  <div className="flex flex-col gap-1">
+                    <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+                      <span>Kế hoạch hôm nay</span>
+                      <span className="font-semibold text-learner-teal tabular-nums">
+                        {dailyPlanCompleted}/{dailyPlanTotal} bước
+                      </span>
+                    </div>
+                    <div className="learner-bar-track" aria-hidden="true">
+                      <div
+                        className="learner-bar-fill-teal"
+                        style={{ width: `${dailyPlanRatio}%` }}
+                      />
+                    </div>
                   </div>
-                  <div className="learner-bar-track" aria-hidden="true">
-                    <div
-                      className="learner-bar-fill-teal"
-                      style={{ width: `${projectedRatio}%` }}
-                    />
-                  </div>
-                </div>
+                )}
               </>
             ) : (
               <>
@@ -610,28 +746,29 @@ export function LearnerDefaultCoachPanel() {
                   <div className="flex items-center justify-between text-[11px] text-muted-foreground">
                     <span>Lượt tự luyện AI hôm nay</span>
                     <span className="font-semibold text-foreground tabular-nums">
-                      {dailyUsed}/{dailyLimit}
+                      {dailyLimit !== null ? `${dailyUsed}/${dailyLimit}` : `${dailyUsed} lượt`}
                     </span>
                   </div>
-                  <div className="learner-bar-track" aria-hidden="true">
-                    <div className="learner-bar-fill-amber" style={{ width: `${dailyRatio}%` }} />
-                  </div>
+                  {dailyLimit !== null && (
+                    <div className="learner-bar-track" aria-hidden="true">
+                      <div className="learner-bar-fill-amber" style={{ width: `${dailyRatio}%` }} />
+                    </div>
+                  )}
                 </div>
                 <div className="flex flex-col gap-1">
                   <div className="flex items-center justify-between text-[11px] text-muted-foreground">
-                    <span>Sổ từ FSRS-6 cần ôn</span>
+                    <span>Sổ từ FSRS cần ôn</span>
                     <span className="font-semibold text-learner-teal tabular-nums">
-                      {dueReviewCount} thẻ
+                      {activeCardCount !== null
+                        ? `${dueReviewCount}/${activeCardCount} thẻ`
+                        : `${dueReviewCount} thẻ`}
                     </span>
                   </div>
-                  <div className="learner-bar-track" aria-hidden="true">
-                    <div
-                      className="learner-bar-fill-teal"
-                      style={{
-                        width: `${Math.min(100, dueReviewCount > 0 ? Math.max(18, dueReviewCount * 15) : 12)}%`,
-                      }}
-                    />
-                  </div>
+                  {activeCardCount !== null && activeCardCount > 0 && (
+                    <div className="learner-bar-track" aria-hidden="true">
+                      <div className="learner-bar-fill-teal" style={{ width: `${fsrsRatio}%` }} />
+                    </div>
+                  )}
                 </div>
               </>
             )}
@@ -643,7 +780,11 @@ export function LearnerDefaultCoachPanel() {
                 {activeRec ? activeRec.topic_title : 'Ưu tiên tự luyện hôm nay'}
               </strong>
               <Badge variant="info">
-                {activeRec ? (skillNames[activeRec.skill] ?? activeRec.skill) : 'FSRS-6'}
+                {activeRec
+                  ? (skillNames[activeRec.skill] ?? activeRec.skill)
+                  : dueReviewCount > 0
+                    ? 'Sổ từ FSRS'
+                    : 'Tự luyện AI'}
               </Badge>
             </div>
             <p className="text-xs leading-relaxed text-muted-foreground">
@@ -679,10 +820,13 @@ export function LearnerDefaultCoachPanel() {
           </div>
 
           <LearnerCoachInlineReplies
-            replies={replies}
-            dismissedActionIds={dismissedActionIds}
-            onDismissAction={handleDismissAction}
-            onClearReplies={() => setReplies([])}
+            replies={coachChat.replies}
+            dismissedActionIds={coachChat.dismissedActionIds}
+            onDismissAction={coachChat.dismissAction}
+            onClearReplies={coachChat.clearReplies}
+            asking={coachChat.asking}
+            error={coachChat.coachError}
+            profileHref={'/student/ho-so' + suffix}
           />
 
           <div className="flex shrink-0 flex-col gap-1 border-t border-border pt-2">
@@ -754,7 +898,7 @@ export function LearnerDefaultCoachPanel() {
                 <strong className="text-xs font-semibold text-foreground">
                   {dueReviewCount} thẻ từ vựng FSRS đến hạn
                 </strong>
-                <Badge variant="info">FSRS-6</Badge>
+                <Badge variant="info">FSRS</Badge>
               </div>
               <p className="text-xs text-muted-foreground">
                 Ôn lại thẻ ghi nhớ ngắt quãng ngay hôm nay để giữ nhịp ghi nhớ.
@@ -791,6 +935,7 @@ export function LearnerDefaultCoachPanel() {
         onChange={setDraft}
         onSubmitQuery={handleAskCoach}
         convoBaseHref={convoBaseHref}
+        busy={coachChat.asking}
       />
     </Card>
   );

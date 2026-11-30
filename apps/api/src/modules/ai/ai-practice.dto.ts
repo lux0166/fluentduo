@@ -30,6 +30,18 @@ export type PracticeMode = (typeof PRACTICE_MODES)[number];
 export const DIFFICULTY_BANDS = ['foundation', 'core', 'stretch'] as const;
 export type DifficultyBand = (typeof DIFFICULTY_BANDS)[number];
 
+export const COACH_ROUTE_CONTEXTS = [
+  'dashboard',
+  'schedule',
+  'roadmap',
+  'assignments',
+  'competency',
+  'review',
+  'practice',
+  'other',
+] as const;
+export type CoachRouteContext = (typeof COACH_ROUTE_CONTEXTS)[number];
+
 export const SPEAKING_PART_KINDS = [
   'part1_interview',
   'part2_cue_card',
@@ -1110,3 +1122,37 @@ export const pushLessonVocabBatchOutput = z
   })
   .strict();
 export type PushLessonVocabBatchView = z.infer<typeof pushLessonVocabBatchOutput>;
+
+export const coachAskInput = z
+  .object({
+    enrollment_id: id,
+    question: text(500),
+    route_context: z.enum(COACH_ROUTE_CONTEXTS).default('other'),
+  })
+  .strict();
+export type CoachAskInput = z.infer<typeof coachAskInput>;
+
+export const coachActionCardOutput = z
+  .object({
+    title: z.string(),
+    badge: z.string(),
+    detail: z.string(),
+    primary_label: z.string(),
+    primary_to: z.string(),
+    secondary_label: z.string().nullable(),
+    secondary_to: z.string().nullable(),
+  })
+  .strict();
+
+export const coachAskOutput = z
+  .object({
+    id: z.string(),
+    question: z.string(),
+    thought_summary: z.string(),
+    answer: z.string(),
+    provider_name: z.enum(AI_PROVIDERS_LIST),
+    model_name: z.string(),
+    action_card: coachActionCardOutput.nullable(),
+  })
+  .strict();
+export type CoachAskView = z.infer<typeof coachAskOutput>;

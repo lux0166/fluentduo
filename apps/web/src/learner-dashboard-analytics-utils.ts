@@ -128,7 +128,7 @@ export function buildInsightSankey(input: {
       sourceLabel: 'Khoảng cách mục tiêu',
       targetSkill: row.skill,
       targetLabel: skillNames[row.skill],
-      count: Math.max(1, Math.round(row.gap * 2)),
+      count: Math.max(1, Math.round(row.gap)),
       href: appendEnrollment(
         '/student/tu-luyen',
         input.enrollmentId,
@@ -167,7 +167,7 @@ export function buildInsightSankey(input: {
       severity: 'info',
       title: 'Thẻ ghi nhớ FSRS cần ôn trong hôm nay',
       metric: `${input.dueReviewCount} thẻ`,
-      detail: 'Ôn sớm giúp giữ độ nhớ mục tiêu 90% và hỗ trợ trực tiếp kỹ năng Nói/Viết.',
+      detail: 'Ôn đúng hạn theo lịch lặp lại ngắt quãng FSRS để củng cố từ vựng cho Nói/Viết.',
       actionLabel: 'Ôn tập ngay',
       to: appendEnrollment('/student/on-tap', input.enrollmentId, 'den-han=1'),
     });

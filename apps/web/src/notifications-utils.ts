@@ -1,10 +1,11 @@
 export type NotificationFilterTab = 'all' | 'unread' | 'read';
 export type NotificationSeverity = 'urgent' | 'reminder' | 'info';
+export type NotificationBackendCategory = 'lesson_reminder' | 'spaced_review' | 'alert' | 'general';
 
 export interface NotificationClassification {
   severity: NotificationSeverity;
   label: string;
-  hint: string;
+  hint: string | null;
 }
 
 function normalizeVietnameseText(input: string): string {
@@ -21,14 +22,39 @@ export function classifyNotificationSeverity(row: {
   body: string;
   status: string;
   lesson_id?: string | null | undefined;
+  category?: NotificationBackendCategory | undefined;
 }): NotificationClassification {
+  if (row.category === 'alert') {
+    return {
+      severity: 'urgent',
+      label: 'Khẩn cấp',
+      hint: 'Kiểm tra lịch học hoặc hạn bài tập để tránh gián đoạn tiến độ.',
+    };
+  }
+
+  if (row.category === 'spaced_review') {
+    return {
+      severity: 'reminder',
+      label: 'Ôn tập',
+      hint: 'Xem lại nhận xét buổi học và ôn các thẻ từ vựng trong Sổ từ.',
+    };
+  }
+
+  if (row.category === 'lesson_reminder') {
+    return {
+      severity: 'reminder',
+      label: 'Nhắc lịch',
+      hint: 'Mở chi tiết buổi học 1-1 để kiểm tra link phòng học và mục tiêu trước giờ.',
+    };
+  }
+
   const combined = normalizeVietnameseText(`${row.title} ${row.body}`);
 
   if (/huy|doi gio|doi lich|qua han|canh bao|tre han|khan cap/.test(combined)) {
     return {
       severity: 'urgent',
       label: 'Khẩn cấp',
-      hint: 'Gợi ý AI: Kiểm tra ngay lịch học hoặc nộp bù bài tập để giữ đúng tiến độ.',
+      hint: 'Kiểm tra lịch học hoặc hạn bài tập để tránh gián đoạn tiến độ.',
     };
   }
 
@@ -39,17 +65,14 @@ export function classifyNotificationSeverity(row: {
     return {
       severity: 'reminder',
       label: 'Nhắc lịch',
-      hint: 'Gợi ý AI: Mở chi tiết buổi học 1-1 để kiểm tra link phòng học và mục tiêu trước giờ.',
+      hint: 'Mở chi tiết buổi học 1-1 để kiểm tra link phòng học và mục tiêu trước giờ.',
     };
   }
 
   return {
     severity: 'info',
     label: 'Thông tin',
-    hint:
-      row.status === 'delivered'
-        ? 'Gợi ý AI: Đọc nhanh cập nhật rồi đánh dấu đã đọc để làm gọn hộp thư.'
-        : 'Gợi ý AI: Cập nhật này đã được lưu trong lịch sử học tập.',
+    hint: null,
   };
 }
 

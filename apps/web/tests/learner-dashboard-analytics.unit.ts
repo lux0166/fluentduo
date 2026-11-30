@@ -57,4 +57,6 @@ test('buildInsightSankey connects issue sources to skills with up to 3 priority 
   assert.ok(result.cards.length >= 1 && result.cards.length <= 3);
   assert.ok(result.flows.every((flow) => flow.percent > 0 && Number.isFinite(flow.percent)));
   assert.ok(result.flows.every((flow) => flow.href.includes('ho-so=enr-7')));
+  assert.equal(result.flows.find((f) => f.id === 'flow-gap-writing')?.count, 2);
+  assert.ok(result.cards.every((card) => !card.detail.includes('90%')));
 });
