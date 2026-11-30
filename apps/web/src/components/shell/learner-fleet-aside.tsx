@@ -133,15 +133,16 @@ export function useLearnerCoachChat(enrollmentId: string | undefined, pathname: 
     setDismissedActionIds(new Set());
   }, [enrollmentId]);
 
-  async function submitQuestion(rawQuery: string, onSuccess?: () => void) {
+  async function submitQuestion(rawQuery: string, onBeforeSend?: () => void): Promise<boolean> {
     const query = rawQuery.trim();
-    if (!query || asking) return;
+    if (!query || asking) return false;
+    onBeforeSend?.();
     if (!enrollmentId) {
       setCoachError({
         message: 'Chưa có hồ sơ học đang hoạt động để hỏi Gia sư AI.',
         needsConsent: false,
       });
-      return;
+      return false;
     }
 
     const reqId = ++requestSeqRef.current;
@@ -153,16 +154,17 @@ export function useLearnerCoachChat(enrollmentId: string | undefined, pathname: 
         question: query,
         pathname,
       });
-      if (reqId !== requestSeqRef.current) return;
+      if (reqId !== requestSeqRef.current) return false;
       setReplies((prev) => [reply, ...prev].slice(0, 4));
-      onSuccess?.();
+      return true;
     } catch (caught) {
-      if (reqId !== requestSeqRef.current) return;
+      if (reqId !== requestSeqRef.current) return false;
       const needsConsent = caught instanceof ApiError && caught.code === 'AI_CONSENT_REQUIRED';
       setCoachError({
         message: errorMessage(caught),
         needsConsent,
       });
+      return false;
     } finally {
       if (reqId === requestSeqRef.current) {
         setAsking(false);
@@ -323,13 +325,15 @@ export function LearnerCoachComposer({
   inputId: string;
   value: string;
   onChange: (next: string) => void;
-  onSubmitQuery: (query: string) => void;
+  onSubmitQuery: (query: string) => boolean | void | Promise<boolean | void>;
   convoBaseHref: string;
   busy?: boolean;
 }) {
   const [listening, setListening] = useState(false);
   const [micMessage, setMicMessage] = useState<string | null>(null);
   const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
+  const latestValueRef = useRef(value);
+  latestValueRef.current = value;
 
   useEffect(() => {
     return () => {
@@ -401,7 +405,7 @@ export function LearnerCoachComposer({
     }
   }
 
-  function handleSubmit(ev: FormEvent) {
+  async function handleSubmit(ev: FormEvent) {
     ev.preventDefault();
     if (busy) return;
     if (listening) stopDictation();
@@ -409,12 +413,17 @@ export function LearnerCoachComposer({
     if (!cleaned) return;
     setMicMessage(null);
     onChange('');
-    onSubmitQuery(cleaned);
+    const ok = await onSubmitQuery(cleaned);
+    if (ok === false && latestValueRef.current === '') {
+      onChange(cleaned);
+    }
   }
 
   return (
     <form
-      onSubmit={handleSubmit}
+      onSubmit={(ev) => {
+        void handleSubmit(ev);
+      }}
       className="mt-auto flex shrink-0 flex-col gap-2 rounded-2xl border border-border bg-[color:var(--learner-surface-card)] p-2.5"
     >
       {listening && (
@@ -653,7 +662,7 @@ export function LearnerDefaultCoachPanel() {
   const coachChat = useLearnerCoachChat(enrollmentId, pathname);
 
   function handleAskCoach(query: string) {
-    void coachChat.submitQuestion(query, () => setCoachTab('chat'));
+    return coachChat.submitQuestion(query, () => setCoachTab('chat'));
   }
 
   return (

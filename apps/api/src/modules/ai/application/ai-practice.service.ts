@@ -665,6 +665,11 @@ export class AiPracticeService {
         validate: (raw) => validateCoachModelOutput(raw, input.enrollment_id),
       });
 
+      await this.db.transaction(async (tx) => {
+        await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+        await this.assertEnrollmentAiConsent(tx, input.enrollment_id, 'none');
+      });
+
       return {
         id: randomUUID(),
         question: cleanQuestion,

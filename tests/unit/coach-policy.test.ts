@@ -52,23 +52,52 @@ test('sanitizeCoachRoutePath accepts safe /student paths, appends enrollment que
   );
   assert.equal(
     sanitizeCoachRoutePath(`/student/tu-luyen?ho-so=${enr}&ky-nang=writing`, enr),
-    `/student/tu-luyen?ho-so=${enr}&ky-nang=writing`,
+    `/student/tu-luyen?ky-nang=writing&ho-so=${enr}`,
   );
   assert.equal(sanitizeCoachRoutePath('https://evil.example/phish', enr), null);
   assert.equal(sanitizeCoachRoutePath('//evil.example/phish', enr), null);
   assert.equal(sanitizeCoachRoutePath('javascript:alert(1)', enr), null);
   assert.equal(sanitizeCoachRoutePath('/admin/tong-quan', enr), null);
   assert.equal(sanitizeCoachRoutePath('/student/../admin', enr), null);
+  assert.equal(sanitizeCoachRoutePath('/student/lo-trinh#secret', enr), null);
   assert.equal(sanitizeCoachRoutePath('', enr), null);
+  assert.equal(
+    sanitizeCoachRoutePath(
+      '/student/on-tap?ho-so=00000000-0000-4000-8000-000000000999&den-han=1',
+      enr,
+    ),
+    `/student/on-tap?den-han=1&ho-so=${encodeURIComponent(enr)}`,
+  );
+  assert.equal(
+    sanitizeCoachRoutePath('/student/on-tap?ho-so=&ho-so=other', enr),
+    `/student/on-tap?ho-so=${encodeURIComponent(enr)}`,
+  );
 });
 
-test('buildCoachPromptMessages embeds real snapshot metrics and omits invented numbers', () => {
-  const { system, user } = buildCoachPromptMessages(sampleContext);
+test('buildCoachPromptMessages embeds real snapshot metrics and redacts sensitive step titles', () => {
+  const { system, user } = buildCoachPromptMessages({
+    ...sampleContext,
+    topRecommendation: {
+      skill: 'writing',
+      topicTitle: 'Liên hệ admin@example.com để nhận đề',
+      rationale: 'Gọi 0912345678 trước khi luyện',
+    },
+    dailyPlanSteps: [
+      {
+        title: 'Nộp bài qua learner@example.com hoặc 0987654321',
+        kind: 'homework',
+        status: 'pending',
+      },
+    ],
+  });
   assert.ok(system.includes('/student'));
   assert.ok(user.includes('4'));
   assert.ok(user.includes('2/5'));
   assert.ok(user.includes('2/10'));
-  assert.ok(user.includes('Viết đoạn mở bài Task 2'));
+  assert.ok(!user.includes('admin@example.com'));
+  assert.ok(!user.includes('learner@example.com'));
+  assert.ok(!user.includes('0912345678'));
+  assert.ok(!user.includes('0987654321'));
   assert.ok(COACH_ASK_JSON_SCHEMA.required);
 });
 
@@ -137,4 +166,32 @@ test('buildFixtureCoachOutput produces safe response grounded in supplied DB sna
     assert.ok(!checked.data.answer.includes('NaN'));
     assert.ok(checked.data.action_card?.primary_to.startsWith('/student/on-tap'));
   }
+
+  const roadmapFixture = buildFixtureCoachOutput({
+    ...sampleContext,
+    question: 'Lộ trình tiếp theo của tôi là gì?',
+  });
+  assert.ok(roadmapFixture.action_card?.primary_to.startsWith('/student/lo-trinh'));
+
+  const alignedRecFixture = buildFixtureCoachOutput({
+    ...sampleContext,
+    question: 'Tôi nên học bài nào tiếp theo?',
+    weakestSkill: {
+      skill: 'listening',
+      averageScore: 52,
+      scaleMax: 100,
+      unitLabel: 'điểm',
+    },
+    topRecommendation: {
+      skill: 'writing',
+      topicTitle: 'Viết đoạn mở bài Task 2',
+      rationale: 'Chủ đề ưu tiên hiện tại.',
+    },
+  });
+  assert.ok(alignedRecFixture.action_card?.primary_to.includes('ky-nang=writing'));
+  assert.ok(
+    alignedRecFixture.action_card?.primary_to.includes(
+      encodeURIComponent('Viết đoạn mở bài Task 2'),
+    ),
+  );
 });

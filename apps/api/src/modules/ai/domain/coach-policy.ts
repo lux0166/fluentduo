@@ -116,17 +116,17 @@ export function sanitizeCoachRoutePath(
   if (!trimmed || trimmed.length > 240) return null;
   if (hasUnsafeControlOrBackslash(trimmed)) return null;
   if (!trimmed.startsWith('/student')) return null;
-  if (trimmed.startsWith('//') || trimmed.includes('..')) return null;
+  if (trimmed.startsWith('//') || trimmed.includes('..') || trimmed.includes('#')) return null;
 
   const qIndex = trimmed.indexOf('?');
   const pathPart = qIndex >= 0 ? trimmed.slice(0, qIndex) : trimmed;
   if (!/^\/student(?:\/[a-z0-9-]+)*$/.test(pathPart)) return null;
 
   const existingQuery = qIndex >= 0 ? trimmed.slice(qIndex + 1) : '';
-  const hasHoSo = /(?:^|&)ho-so=/.test(existingQuery);
-  if (hasHoSo) return trimmed;
-  const hoSoParam = `ho-so=${encodeURIComponent(enrollmentId)}`;
-  return existingQuery ? `${pathPart}?${existingQuery}&${hoSoParam}` : `${pathPart}?${hoSoParam}`;
+  const params = new URLSearchParams(existingQuery);
+  params.delete('ho-so');
+  params.append('ho-so', enrollmentId);
+  return `${pathPart}?${params.toString()}`;
 }
 
 function appendStudentQuery(path: string, enrollmentId: string, extra?: string): string {
@@ -149,14 +149,17 @@ export function buildCoachPromptMessages(ctx: CoachPromptContext): {
     : 'chưa ghi nhận kỹ năng yếu nổi bật';
 
   const recLine = ctx.topRecommendation
-    ? `${SKILL_VI_LABELS[ctx.topRecommendation.skill]} — ${escapePromptDelimiters(ctx.topRecommendation.topicTitle)} (${escapePromptDelimiters(ctx.topRecommendation.rationale)})`
+    ? `${SKILL_VI_LABELS[ctx.topRecommendation.skill]} — ${escapePromptDelimiters(scrubSensitiveText(ctx.topRecommendation.topicTitle))} (${escapePromptDelimiters(scrubSensitiveText(ctx.topRecommendation.rationale))})`
     : 'chưa có gợi ý bài tập ưu tiên';
 
   const stepsText =
     ctx.dailyPlanSteps.length > 0
       ? ctx.dailyPlanSteps
           .slice(0, 4)
-          .map((s) => `- [${s.status}] ${escapePromptDelimiters(s.title)} (${s.kind})`)
+          .map(
+            (s) =>
+              `- [${s.status}] ${escapePromptDelimiters(scrubSensitiveText(s.title))} (${s.kind})`,
+          )
           .join('\n')
       : '- Chưa có bước kế hoạch hôm nay';
 
@@ -255,6 +258,8 @@ export function buildFixtureCoachOutput(ctx: CoachPromptContext): CoachModelPayl
   const normalized = ctx.question
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'd')
     .toLowerCase();
 
   const reviewTo = appendStudentQuery(
@@ -266,7 +271,7 @@ export function buildFixtureCoachOutput(ctx: CoachPromptContext): CoachModelPayl
   const roadmapTo = appendStudentQuery('/student/lo-trinh', ctx.enrollmentId);
   const dailyRemaining = ctx.dailyLimit > 0 ? Math.max(0, ctx.dailyLimit - ctx.dailyUsed) : 0;
 
-  if (/fsrs|on tap|so tu|tu vung|the/.test(normalized)) {
+  if (/(?:^|[^a-z0-9])(fsrs|on tap|so tu|tu vung|the)(?:$|[^a-z0-9])/.test(normalized)) {
     return {
       thought_summary: 'Đã đối chiếu hàng đợi FSRS từ máy chủ',
       answer:
@@ -285,7 +290,7 @@ export function buildFixtureCoachOutput(ctx: CoachPromptContext): CoachModelPayl
     };
   }
 
-  if (/lo trinh|chang|kanban|tien do|muc tieu/.test(normalized)) {
+  if (/(?:^|[^a-z0-9])(lo trinh|chang|kanban|tien do|muc tieu)(?:$|[^a-z0-9])/.test(normalized)) {
     return {
       thought_summary: 'Đã đối chiếu tiến độ lộ trình trên máy chủ',
       answer:
@@ -304,7 +309,7 @@ export function buildFixtureCoachOutput(ctx: CoachPromptContext): CoachModelPayl
     };
   }
 
-  const targetSkill: Skill = ctx.weakestSkill?.skill ?? ctx.topRecommendation?.skill ?? 'speaking';
+  const targetSkill: Skill = ctx.topRecommendation?.skill ?? ctx.weakestSkill?.skill ?? 'speaking';
   const skillLabel = SKILL_VI_LABELS[targetSkill];
   const practiceTo = appendStudentQuery(
     '/student/tu-luyen',

@@ -193,6 +193,7 @@ export async function askLearnerCoach(input: {
 }): Promise<CoachReply> {
   const res = await request<CoachAskResponse>('/ai-practice/coach-ask', {
     method: 'POST',
+    timeoutMs: 65_000,
     body: {
       enrollment_id: input.enrollmentId,
       question: input.question.trim(),

@@ -25,6 +25,7 @@ export function deriveNotificationCategory(
   if (dedupeKey.includes(':spaced_24h:')) return 'spaced_review';
   if (
     dedupeKey.includes(':low_fit_alert:') ||
+    dedupeKey.includes(':rescheduled:') ||
     dedupeKey.includes(':cancel') ||
     dedupeKey.includes(':overdue') ||
     dedupeKey.includes(':alert')

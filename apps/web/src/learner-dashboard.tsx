@@ -2040,9 +2040,7 @@ export function LearnerDashboard({
             onChange={setCoachDraft}
             convoBaseHref={convoBaseHref}
             busy={coachChat.asking}
-            onSubmitQuery={(query) => {
-              void coachChat.submitQuestion(query, () => setCoachTab('coach'));
-            }}
+            onSubmitQuery={(query) => coachChat.submitQuestion(query, () => setCoachTab('coach'))}
           />
         </Card>
       </LearnerAsidePortal>
