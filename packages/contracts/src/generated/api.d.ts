@@ -3866,6 +3866,7 @@ export interface operations {
             query?: {
                 limit?: number;
                 cursor?: string;
+                first_purchase?: "true";
             };
             header?: never;
             path?: never;

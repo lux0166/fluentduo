@@ -134,8 +134,17 @@ export async function prepareRun(
       childEnv,
       resolve(directory, 'bootstrap.log'),
     );
-    if (mode === 'preview') await seedPersonalizedDemo(childEnv);
-    else await seedDemo(childEnv);
+    if (mode === 'preview') {
+      const { courseId } = await seedPersonalizedDemo(childEnv);
+      await appendFile(
+        run.envFile,
+        `FIRST_PURCHASE_COURSE_ID=${courseId}\n` +
+          `FIRST_CONVERSATION_ENABLED=${env.FIRST_CONVERSATION_ENABLED ?? 'true'}\n` +
+          `FIRST_CONVERSATION_ASSESSMENT_ENABLED=${env.FIRST_CONVERSATION_ASSESSMENT_ENABLED ?? 'true'}\n`,
+      );
+    } else {
+      await seedDemo(childEnv);
+    }
     if (buildSource) {
       if (
         buildSource.source.fingerprint !== run.source.fingerprint ||

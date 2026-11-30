@@ -9,7 +9,7 @@ import { Pagination } from '../../shared/database/pagination';
 import { AppError, checkVersion, required } from '../../shared/errors/app-error';
 import { Idempotency } from '../../shared/idempotency/idempotency';
 import { enrollmentFor } from '../academics/academics.public';
-import { checkFirstPurchaseOrder } from '../academics/first-purchase.policy';
+import { checkFirstPurchaseOrder, firstPurchaseBooking } from '../academics/first-purchase.policy';
 import { appendAudit } from '../audit/audit.public';
 import { AvailabilityRepository } from '../scheduling/availability.repository';
 import type {
@@ -77,8 +77,12 @@ export class PaymentOrdersService {
       throw new AppError(403, 'FORBIDDEN');
     }
     const enrollment = await enrollmentFor(this.db, actor, enrollmentId, 'billing');
+    const purchase = await firstPurchaseBooking(this.db, enrollment.id);
     const creditUnits =
-      units ?? Math.min(DEFAULT_PAYMENT_ORDER_UNITS, enrollment.package_units_snapshot);
+      units ??
+      (purchase && !purchase.paid
+        ? enrollment.package_units_snapshot
+        : Math.min(DEFAULT_PAYMENT_ORDER_UNITS, enrollment.package_units_snapshot));
     const limits = {
       credit_units: creditUnits,
       min_credit_units: MIN_PAYMENT_ORDER_UNITS,
@@ -92,6 +96,7 @@ export class PaymentOrdersService {
         this.availability,
         enrollment,
         this.clock.now(),
+        purchase,
       );
       return {
         ...limits,
@@ -132,6 +137,7 @@ export class PaymentOrdersService {
           this.availability,
           enrollment,
           now,
+          await firstPurchaseBooking(tx, enrollment.id),
           true,
         );
         const amountVnd = computeOrderAmountVnd(

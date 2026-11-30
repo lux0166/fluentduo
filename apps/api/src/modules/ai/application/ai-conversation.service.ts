@@ -13,6 +13,7 @@ import { Database } from '../../../shared/database/database';
 import { Pagination } from '../../../shared/database/pagination';
 import { AppError, required } from '../../../shared/errors/app-error';
 import { Idempotency } from '../../../shared/idempotency/idempotency';
+import { requireFirstPurchasePayment } from '../../academics/first-purchase.policy';
 import { appendAudit } from '../../audit/audit.public';
 import type {
   ConversationAudioView,
@@ -184,6 +185,7 @@ export class AiConversationService {
       if (enrollment.status !== 'active') {
         throw new AppError(409, 'INVALID_STATE');
       }
+      await requireFirstPurchasePayment(tx, enrollment.id);
       const consent = await this.practiceRepo.findAiConsent(tx, enrollment.id);
       const allowed = consent ? consent.allowed : this.config.env.AI_CONSENT_DEFAULT === 'allowed';
       if (!allowed) {
@@ -251,6 +253,7 @@ export class AiConversationService {
         if (enrollment.status !== 'active') {
           throw new AppError(409, 'INVALID_STATE');
         }
+        await requireFirstPurchasePayment(tx, enrollment.id);
         const consent = await this.practiceRepo.findAiConsent(tx, enrollment.id, 'share');
         const allowed = consent
           ? consent.allowed

@@ -24,6 +24,9 @@ export const coursePatch = z
 export const courseQuery = pageInput
   .extend({ status: z.enum(['active', 'inactive']).optional(), q: text(120).optional() })
   .strict();
+export const teacherQuery = pageInput
+  .extend({ first_purchase: z.literal('true').optional() })
+  .strict();
 export const enrollmentInput = z
   .object({
     student_id: id,

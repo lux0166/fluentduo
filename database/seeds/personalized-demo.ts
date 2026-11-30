@@ -4,6 +4,7 @@ import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { Client } from 'pg';
 import { PasswordHasher } from '../../apps/api/src/modules/identity/application/password-hasher';
+import { validateMeetingUrl } from '../../apps/api/src/shared/validation/meeting-url';
 import { demoDatabase, demoPassword } from '../local-guards';
 
 const HOUR = 3600000,
@@ -18,6 +19,10 @@ export async function seedPersonalizedDemo(env: NodeJS.ProcessEnv, now = new Dat
   if (!email?.endsWith('@example.invalid'))
     throw new Error('Explicit synthetic bootstrap admin email required');
   if (!Number.isFinite(now.getTime())) throw new Error('Valid seed time required');
+  const previewRoom = env.DEMO_FIRST_PURCHASE_MEETING_URL?.trim();
+  const meetingUrl = previewRoom
+    ? validateMeetingUrl(previewRoom, env.MEETING_HOSTS ?? 'meet.google.com,zoom.us')
+    : null;
   const hash = await new PasswordHasher().hash(password);
   const db = new Client({ connectionString: url.href, connectionTimeoutMillis: 3000 });
   const manifestPath = resolve('.data/demo', url.pathname.slice(1) + '.json');
@@ -56,10 +61,14 @@ export async function seedPersonalizedDemo(env: NodeJS.ProcessEnv, now = new Dat
       );
       await db.query('INSERT INTO user_roles(user_id,role) VALUES($1,$2)', [account.id, role]);
       if (role === 'teacher')
-        await db.query('INSERT INTO teacher_profiles(user_id,bio) VALUES($1,$2)', [
-          account.id,
-          'Hướng dẫn luyện nói và viết trong công việc.',
-        ]);
+        await db.query(
+          'INSERT INTO teacher_profiles(user_id,bio,default_meeting_url) VALUES($1,$2,$3)',
+          [
+            account.id,
+            'Hướng dẫn luyện nói và viết trong công việc.',
+            key === 'teacher' ? meetingUrl : null,
+          ],
+        );
       else
         await db.query('INSERT INTO student_profiles(user_id,target_description) VALUES($1,$2)', [
           account.id,
@@ -239,7 +248,7 @@ export async function seedPersonalizedDemo(env: NodeJS.ProcessEnv, now = new Dat
     });
     ownedManifest = true;
     await db.query('COMMIT');
-    return { manifest, manifestPath };
+    return { manifest, manifestPath, courseId: course };
   } catch (error) {
     await db.query('ROLLBACK');
     if (ownedManifest) await rm(manifestPath);
