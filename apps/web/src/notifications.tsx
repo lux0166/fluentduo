@@ -1,12 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
-import {
-  IconBellRinging,
-  IconCheck,
-  IconClock,
-  IconRefresh,
-  IconSparkles,
-} from '@tabler/icons-react';
+import { IconBellRinging, IconCheck, IconClock, IconRefresh } from '@tabler/icons-react';
 import { listPath, request, useAction, useLoad } from './api';
 import type { Output, Role, User } from './api';
 import { errorCode, errorMessage } from './copy';
@@ -225,9 +219,9 @@ export function Notifications({
                               <p className="whitespace-pre-wrap text-[13px] leading-[16px] font-medium text-foreground">
                                 {row.body}
                               </p>
-                              {classification && (
+                              {classification?.hint && (
                                 <p className="flex items-center gap-1.5 rounded-[10px] bg-muted/45 px-3 py-2 text-[13px] leading-[16px] font-medium text-muted-foreground">
-                                  <IconSparkles
+                                  <IconClock
                                     size={14}
                                     stroke={1.75}
                                     className="shrink-0 text-primary"

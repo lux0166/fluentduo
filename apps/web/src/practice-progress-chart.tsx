@@ -28,7 +28,9 @@ export function PracticeProgressChart({ skills }: { skills: readonly SkillProgre
     >
       <div className="panel-heading">
         <div>
-          <p className="eyebrow">Theo dõi theo thời gian</p>
+          <p className="text-[13px] leading-[16px] font-medium text-muted-foreground">
+            Theo dõi theo thời gian
+          </p>
           <h2>Tiến bộ 4 kỹ năng</h2>
         </div>
         <span className="pill">

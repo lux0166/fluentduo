@@ -18,16 +18,8 @@ import {
   IconTargetArrow,
   IconWallet,
 } from '@tabler/icons-react';
-import type {
-  Assignment,
-  Credits,
-  DetailedCredits,
-  Enrollment,
-  Lesson,
-  Output,
-  Plan,
-  useLoad,
-} from './api';
+import { ApiError, request, useLoad } from './api';
+import type { Assignment, Credits, DetailedCredits, Enrollment, Lesson, Output, Plan } from './api';
 import { copy } from './copy';
 import { dateKey, dayWithWeekday, timeRange } from './dates';
 import { skillNames } from './assessment-data';
@@ -54,18 +46,16 @@ import {
   LearnerCoachInlineReplies,
   LearnerTourTriggerButton,
   useLearnerAside,
+  useLearnerCoachChat,
 } from './components/shell/learner-fleet-aside';
-import {
-  buildContextualPrompts,
-  generateCoachReply,
-  type CoachReply,
-  type CoachSnapshot,
-} from './components/shell/learner-coach-engine';
+import { buildContextualPrompts } from './components/shell/learner-coach-engine';
 import {
   LearnerDashboardInsightsView,
   LearnerDashboardThroughputView,
 } from './learner-dashboard-analytics';
 import { StudentDailyPlan } from './student-daily-plan';
+
+type StudySummary = Output<'/api/v1/ai-practice/study-summary'>;
 
 export type RecommendationsResponse = Output<'/api/v1/ai-practice/recommendations'>;
 
@@ -126,7 +116,7 @@ function assignmentBadgeInfo(assignment: Assignment) {
   return { label, urgent };
 }
 
-function snapBenchmarkScore(scale: RubricMetadata, plan?: Plan): number {
+function snapBenchmarkScore(scale: RubricMetadata, plan?: Plan): number | null {
   const planScores =
     plan?.items
       .map((item) => item.target_score)
@@ -137,10 +127,8 @@ function snapBenchmarkScore(scale: RubricMetadata, plan?: Plan): number {
           score >= scale.scale_min &&
           score <= scale.scale_max,
       ) ?? [];
-  const raw =
-    planScores.length > 0
-      ? planScores.reduce((sum, score) => sum + score, 0) / planScores.length
-      : scale.scale_min + (scale.scale_max - scale.scale_min) * 0.75;
+  if (planScores.length === 0) return null;
+  const raw = planScores.reduce((sum, score) => sum + score, 0) / planScores.length;
   const step = scale.step > 0 ? scale.step : 1;
   const snapped = scale.scale_min + Math.round((raw - scale.scale_min) / step) * step;
   const bounded = Math.max(scale.scale_min, Math.min(scale.scale_max, snapped));
@@ -359,14 +347,14 @@ function ThresholdSparkChart({
   summaryText,
 }: {
   values: readonly { label: string; ratio: number; formatted: string }[];
-  targetRatio: number;
-  targetLabel: string;
+  targetRatio: number | null;
+  targetLabel?: string | undefined;
   summaryText: string;
 }) {
   if (values.length < 2) {
     return (
       <div className="rounded-xl border border-dashed border-border bg-muted/40 px-3 py-4 text-xs text-muted-foreground">
-        Chưa đủ điểm để vẽ xu hướng ({targetLabel}).
+        Chưa đủ điểm để vẽ xu hướng{targetLabel ? ` (${targetLabel})` : ''}.
       </div>
     );
   }
@@ -379,7 +367,7 @@ function ThresholdSparkChart({
   const plotHeight = height - padTop - padBottom;
   const clamp = (value: number) => Math.max(0.04, Math.min(0.98, value));
   const yFor = (ratio: number) => padTop + (1 - clamp(ratio)) * plotHeight;
-  const targetY = yFor(targetRatio);
+  const targetY = targetRatio !== null ? yFor(targetRatio) : null;
 
   const stepX = (width - padX * 2) / Math.max(1, values.length - 1);
   const points = values.map((item, index) => ({
@@ -394,32 +382,36 @@ function ThresholdSparkChart({
   return (
     <figure className="m-0">
       <svg viewBox={`0 0 ${width} ${height}`} className="h-24 w-full" aria-hidden="true">
-        <rect
-          x={0}
-          y={targetY}
-          width={width}
-          height={Math.max(8, height - targetY)}
-          rx={6}
-          fill="var(--learner-coral-soft)"
-        />
-        <line
-          x1={0}
-          x2={width}
-          y1={targetY}
-          y2={targetY}
-          stroke="var(--learner-dot-coral)"
-          strokeWidth="1.2"
-          strokeDasharray="4 4"
-        />
-        <text
-          x={padX}
-          y={Math.max(11, targetY - 5)}
-          fill="var(--learner-coral)"
-          fontSize="10"
-          fontWeight="600"
-        >
-          {targetLabel}
-        </text>
+        {targetY !== null && targetLabel && (
+          <>
+            <rect
+              x={0}
+              y={targetY}
+              width={width}
+              height={Math.max(8, height - targetY)}
+              rx={6}
+              fill="var(--learner-coral-soft)"
+            />
+            <line
+              x1={0}
+              x2={width}
+              y1={targetY}
+              y2={targetY}
+              stroke="var(--learner-dot-coral)"
+              strokeWidth="1.2"
+              strokeDasharray="4 4"
+            />
+            <text
+              x={padX}
+              y={Math.max(11, targetY - 5)}
+              fill="var(--learner-coral)"
+              fontSize="10"
+              fontWeight="600"
+            >
+              {targetLabel}
+            </text>
+          </>
+        )}
         <path
           d={linePath}
           fill="none"
@@ -800,10 +792,25 @@ export function LearnerDashboard({
   const [selectedMetricKey, setSelectedMetricKey] = useState<string>('speaking');
   const [expandedTrackerId, setExpandedTrackerId] = useState<string | null>(null);
   const [coachDraft, setCoachDraft] = useState('');
-  const [coachReplies, setCoachReplies] = useState<CoachReply[]>([]);
-  const [dismissedCoachActions, setDismissedCoachActions] = useState<ReadonlySet<string>>(
-    new Set(),
+  const studySummaryLoad = useLoad<StudySummary | null>(
+    `daily-plan:${enrollment.id}:${enrollment.status}:${enrollment.onboarding_status}`,
+    async (signal) => {
+      try {
+        return await request<StudySummary>(
+          `/ai-practice/study-summary?enrollment_id=${encodeURIComponent(enrollment.id)}`,
+          { signal },
+        );
+      } catch (error) {
+        if (error instanceof ApiError && (error.status === 404 || error.status === 403)) {
+          return null;
+        }
+        throw error;
+      }
+    },
   );
+  const studySummary =
+    studySummaryLoad.result.state === 'ready' ? studySummaryLoad.result.data : null;
+  const coachChat = useLearnerCoachChat(enrollment.id, '/student');
 
   const convoBaseHref = buildWithEnrollment('/student/tu-luyen', enrollment) + '&che-do=tro-chuyen';
 
@@ -998,9 +1005,18 @@ export function LearnerDashboard({
   // Right-panel AI insight & chart data (real data only)
   const topRec = recs?.recommendations?.[0];
   const weakestEntry = recs?.weakest_skills?.[0];
+  const dailyUsedCount = recs?.daily_used ?? 0;
+  const dailyLimitValue =
+    typeof recs?.daily_limit === 'number' && recs.daily_limit > 0 ? recs.daily_limit : null;
+  const completedStagesCount = studySummary?.roadmap?.completed_goals ?? 0;
+  const totalStagesCount = studySummary?.roadmap?.total_goals ?? todayData.plan?.items.length ?? 0;
   const targetBenchmarkScore = snapBenchmarkScore(scale, todayData.plan);
-  const targetRatio = (targetBenchmarkScore - scale.scale_min) / scaleSpan;
-  const targetLabel = `Mốc ${formatScoreWithUnit(targetBenchmarkScore, scale)}`;
+  const targetRatio =
+    targetBenchmarkScore !== null ? (targetBenchmarkScore - scale.scale_min) / scaleSpan : null;
+  const targetLabel =
+    targetBenchmarkScore !== null
+      ? `Mốc ${formatScoreWithUnit(targetBenchmarkScore, scale)}`
+      : undefined;
 
   const thresholdPoints = hasRealSkillScores
     ? SKILL_KEYS.flatMap((skill) => {
@@ -1018,10 +1034,12 @@ export function LearnerDashboard({
 
   const thresholdSummary =
     thresholdPoints.length >= 2
-      ? `Biểu đồ điểm các kỹ năng so với ${targetLabel}: ${thresholdPoints
+      ? `Biểu đồ điểm các kỹ năng${targetLabel ? ` so với ${targetLabel}` : ''}: ${thresholdPoints
           .map((pt) => `${pt.label} ${pt.formatted}`)
           .join(', ')}.`
-      : `Chưa có đủ điểm đánh giá để so sánh với ${targetLabel}.`;
+      : targetLabel
+        ? `Chưa có đủ điểm đánh giá để so sánh với ${targetLabel}.`
+        : 'Chưa có đủ điểm đánh giá hoặc mốc điểm mục tiêu trên lộ trình.';
 
   const bestSkill = hasRealSkillScores
     ? [...SKILL_KEYS].sort((a, b) => {
@@ -1093,8 +1111,8 @@ export function LearnerDashboard({
             enrollment={enrollment}
             assignments={todayData.assignments}
             upcomingLessons={upcomingLessons}
-            dailyUsed={recs?.daily_used ?? 0}
-            dailyLimit={recs?.daily_limit ?? 10}
+            dailyUsed={dailyUsedCount}
+            dailyLimit={dailyLimitValue}
             dueReviewCount={dueReviewCount}
             consumedCredits={consumedCredits}
             totalCredits={totalPackageCredits}
@@ -1106,12 +1124,23 @@ export function LearnerDashboard({
             dueReviewCount={dueReviewCount}
             skills={SKILL_KEYS.map((skill) => {
               const entry = progress?.skills?.find((s) => s.skill === skill);
+              const skillTargets =
+                todayData.plan?.items
+                  .filter(
+                    (it) =>
+                      it.skill === skill &&
+                      typeof it.target_score === 'number' &&
+                      Number.isFinite(it.target_score),
+                  )
+                  .map((it) => it.target_score as number) ?? [];
+              const avgSkillTarget =
+                skillTargets.length > 0
+                  ? skillTargets.reduce((sum, score) => sum + score, 0) / skillTargets.length
+                  : null;
               const gap =
-                entry?.latest != null
-                  ? Math.max(0, Number((targetBenchmarkScore - entry.latest).toFixed(1)))
-                  : weakestEntry?.skill === skill
-                    ? 1
-                    : 0;
+                entry?.latest != null && avgSkillTarget !== null
+                  ? Math.max(0, Number((avgSkillTarget - entry.latest).toFixed(1)))
+                  : 0;
               const taskCount = todayData.tasks.filter((t) => t.focus_skill === skill).length;
               return { skill, gap, taskCount };
             })}
@@ -1746,7 +1775,7 @@ export function LearnerDashboard({
           </>
         )}
 
-        <StudentDailyPlan enrollment={enrollment} />
+        <StudentDailyPlan enrollment={enrollment} summaryLoad={studySummaryLoad} />
       </div>
 
       {/* Right Docked AI Coach Panel (preserves aria-label="Tự luyện AI giữa buổi học" & link "Tự luyện AI") */}
@@ -1846,9 +1875,9 @@ export function LearnerDashboard({
                     <IconTargetArrow size={15} stroke={1.75} aria-hidden="true" />
                     <span>Gợi ý tiếp theo</span>
                   </span>
-                  {recs && (
+                  {recs && dailyLimitValue !== null && (
                     <span className="tabular-nums">
-                      {recs.daily_used}/{recs.daily_limit} lượt
+                      {dailyUsedCount}/{dailyLimitValue} lượt
                     </span>
                   )}
                 </div>
@@ -1881,16 +1910,13 @@ export function LearnerDashboard({
 
               {/* Live Inline AI Coach Replies & Contextual Prompts */}
               <LearnerCoachInlineReplies
-                replies={coachReplies}
-                dismissedActionIds={dismissedCoachActions}
-                onDismissAction={(id) =>
-                  setDismissedCoachActions((prev) => {
-                    const next = new Set(prev);
-                    next.add(id);
-                    return next;
-                  })
-                }
-                onClearReplies={() => setCoachReplies([])}
+                replies={coachChat.replies}
+                dismissedActionIds={coachChat.dismissedActionIds}
+                onDismissAction={coachChat.dismissAction}
+                onClearReplies={coachChat.clearReplies}
+                asking={coachChat.asking}
+                error={coachChat.coachError}
+                profileHref={buildWithEnrollment('/student/ho-so', enrollment)}
               />
 
               <div className="flex flex-col border-t border-border pt-2">
@@ -1898,10 +1924,10 @@ export function LearnerDashboard({
                   pathname: '/student',
                   enrollmentId: enrollment.id,
                   dueReviewCount,
-                  dailyUsed: recs?.daily_used ?? 0,
-                  dailyLimit: recs?.daily_limit ?? 10,
-                  completedStages: 0,
-                  totalStages: todayData.plan?.items.length ?? 0,
+                  dailyUsed: dailyUsedCount,
+                  dailyLimit: dailyLimitValue,
+                  completedStages: completedStagesCount,
+                  totalStages: totalStagesCount,
                   topRec: topRec
                     ? {
                         skill: topRec.skill,
@@ -1918,53 +1944,25 @@ export function LearnerDashboard({
                         scaleMax: scale.scale_max,
                       }
                     : undefined,
-                }).map((prompt) => {
-                  const snapshot: CoachSnapshot = {
-                    pathname: '/student',
-                    enrollmentId: enrollment.id,
-                    dueReviewCount,
-                    dailyUsed: recs?.daily_used ?? 0,
-                    dailyLimit: recs?.daily_limit ?? 10,
-                    completedStages: 0,
-                    totalStages: todayData.plan?.items.length ?? 0,
-                    topRec: topRec
-                      ? {
-                          skill: topRec.skill,
-                          topicTitle: topRec.topic_title,
-                          rationale: topRec.rationale,
-                        }
-                      : undefined,
-                    weakestSkill: weakestEntry
-                      ? {
-                          skill: weakestEntry.skill,
-                          latestScore:
-                            progress?.skills?.find((s) => s.skill === weakestEntry.skill)?.latest ??
-                            null,
-                          scaleMax: scale.scale_max,
-                        }
-                      : undefined,
-                  };
-                  return (
-                    <button
-                      key={prompt.label}
-                      type="button"
-                      onClick={() => {
-                        const reply = generateCoachReply(prompt.query, snapshot);
-                        setCoachTab('coach');
-                        setCoachReplies((prev) => [reply, ...prev].slice(0, 4));
-                      }}
-                      className="inline-flex min-h-11 w-full cursor-pointer items-center gap-2 rounded-lg px-2 text-left text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring"
-                    >
-                      <IconArrowRight
-                        size={14}
-                        stroke={1.75}
-                        className="shrink-0"
-                        aria-hidden="true"
-                      />
-                      <span className="truncate">{prompt.label}</span>
-                    </button>
-                  );
-                })}
+                }).map((prompt) => (
+                  <button
+                    key={prompt.label}
+                    type="button"
+                    disabled={coachChat.asking}
+                    onClick={() =>
+                      void coachChat.submitQuestion(prompt.query, () => setCoachTab('coach'))
+                    }
+                    className="inline-flex min-h-11 w-full cursor-pointer items-center gap-2 rounded-lg px-2 text-left text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+                  >
+                    <IconArrowRight
+                      size={14}
+                      stroke={1.75}
+                      className="shrink-0"
+                      aria-hidden="true"
+                    />
+                    <span className="truncate">{prompt.label}</span>
+                  </button>
+                ))}
                 {(
                   [
                     ['Bảng học Kanban', buildWithEnrollment('/student/bang-hoc', enrollment)],
@@ -2041,35 +2039,9 @@ export function LearnerDashboard({
             value={coachDraft}
             onChange={setCoachDraft}
             convoBaseHref={convoBaseHref}
+            busy={coachChat.asking}
             onSubmitQuery={(query) => {
-              const snapshot: CoachSnapshot = {
-                pathname: '/student',
-                enrollmentId: enrollment.id,
-                dueReviewCount,
-                dailyUsed: recs?.daily_used ?? 0,
-                dailyLimit: recs?.daily_limit ?? 10,
-                completedStages: 0,
-                totalStages: todayData.plan?.items.length ?? 0,
-                topRec: topRec
-                  ? {
-                      skill: topRec.skill,
-                      topicTitle: topRec.topic_title,
-                      rationale: topRec.rationale,
-                    }
-                  : undefined,
-                weakestSkill: weakestEntry
-                  ? {
-                      skill: weakestEntry.skill,
-                      latestScore:
-                        progress?.skills?.find((s) => s.skill === weakestEntry.skill)?.latest ??
-                        null,
-                      scaleMax: scale.scale_max,
-                    }
-                  : undefined,
-              };
-              const reply = generateCoachReply(query, snapshot);
-              setCoachTab('coach');
-              setCoachReplies((prev) => [reply, ...prev].slice(0, 4));
+              void coachChat.submitQuestion(query, () => setCoachTab('coach'));
             }}
           />
         </Card>

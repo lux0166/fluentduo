@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import {
   buildContextualPrompts,
   detectCoachRouteContext,
-  generateCoachReply,
+  mapCoachAskResponse,
   type CoachSnapshot,
 } from '../src/components/shell/learner-coach-engine';
 
@@ -41,7 +41,7 @@ test('detectCoachRouteContext maps student sub-routes accurately', () => {
   assert.equal(detectCoachRouteContext('/student/ho-so'), 'other');
 });
 
-test('buildContextualPrompts adapts suggestions to current route', () => {
+test('buildContextualPrompts adapts suggestions to current route and handles null dailyLimit', () => {
   const dashPrompts = buildContextualPrompts({ ...baseSnapshot, pathname: '/student' });
   const reviewPrompts = buildContextualPrompts({ ...baseSnapshot, pathname: '/student/on-tap' });
   const assignmentPrompts = buildContextualPrompts({
@@ -50,6 +50,7 @@ test('buildContextualPrompts adapts suggestions to current route', () => {
   });
   const practicePrompts = buildContextualPrompts({
     ...baseSnapshot,
+    dailyLimit: null,
     pathname: '/student/tu-luyen',
   });
 
@@ -63,43 +64,40 @@ test('buildContextualPrompts adapts suggestions to current route', () => {
   assert.notEqual(assignmentPrompts[0]?.label, practicePrompts[0]?.label);
 });
 
-test('generateCoachReply points FSRS queries directly to /student/on-tap', () => {
-  const reply = generateCoachReply('Tôi có bao nhiêu thẻ FSRS đến hạn cần ôn tập?', baseSnapshot);
-  assert.ok(reply.thoughtSummary.length > 0);
-  assert.ok(reply.answer.includes('5 thẻ'));
-  assert.ok(reply.actionCard);
-  assert.ok(reply.actionCard.primaryTo.startsWith('/student/on-tap'));
-  assert.ok(reply.actionCard.primaryTo.includes('ho-so=enr-42'));
-  assert.ok(reply.actionCard.primaryTo.includes('den-han=1'));
-});
+test('mapCoachAskResponse maps backend coach-ask output to CoachReply with optional actionCard', () => {
+  const mappedWithCard = mapCoachAskResponse({
+    id: 'coach-1',
+    question: 'Ôn FSRS hôm nay thế nào?',
+    thought_summary: 'Đã đối chiếu hàng đợi FSRS từ máy chủ',
+    answer: 'Bạn đang có 5 thẻ đến hạn cần ôn trong hôm nay.',
+    provider_name: 'gemini_rest',
+    model_name: 'gemini-2.5-flash',
+    action_card: {
+      title: 'Ôn 5 thẻ đến hạn',
+      badge: '5 thẻ',
+      detail: 'Mở Sổ từ FSRS.',
+      primary_label: 'Áp dụng',
+      primary_to: '/student/on-tap?den-han=1&ho-so=enr-42',
+      secondary_label: 'Nói 1-1',
+      secondary_to: '/student/tu-luyen?ho-so=enr-42&che-do=tro-chuyen',
+    },
+  });
+  assert.equal(mappedWithCard.id, 'coach-1');
+  assert.equal(mappedWithCard.thoughtSummary, 'Đã đối chiếu hàng đợi FSRS từ máy chủ');
+  assert.equal(mappedWithCard.actionCard?.primaryTo, '/student/on-tap?den-han=1&ho-so=enr-42');
+  assert.equal(
+    mappedWithCard.actionCard?.secondaryTo,
+    '/student/tu-luyen?ho-so=enr-42&che-do=tro-chuyen',
+  );
 
-test('generateCoachReply recommends weakest skill or top recommendation cleanly', () => {
-  const reply = generateCoachReply('Hôm nay nên luyện kỹ năng yếu nào trước?', baseSnapshot);
-  assert.ok(reply.actionCard);
-  assert.ok(reply.actionCard.primaryTo.includes('/student/tu-luyen'));
-  assert.ok(reply.actionCard.primaryTo.includes('ky-nang='));
-  assert.ok(!reply.answer.includes('NaN'));
-  assert.ok(!reply.answer.includes('undefined'));
-});
-
-test('generateCoachReply handles zero-data snapshots safely without NaN or undefined', () => {
-  const emptySnapshot: CoachSnapshot = {
-    pathname: '/student',
-    dueReviewCount: 0,
-    dailyUsed: 0,
-    dailyLimit: 0,
-    completedStages: 0,
-    totalStages: 0,
-    topRec: undefined,
-    weakestSkill: undefined,
-  };
-  const prompts = buildContextualPrompts(emptySnapshot);
-  assert.ok(prompts.length >= 2);
-
-  const reply = generateCoachReply('Hôm nay tôi nên bắt đầu từ đâu?', emptySnapshot);
-  assert.ok(reply.thoughtSummary.length > 0);
-  assert.ok(reply.answer.length > 10);
-  assert.ok(!reply.answer.includes('NaN'));
-  assert.ok(!reply.answer.includes('undefined'));
-  assert.ok(reply.actionCard);
+  const mappedNoCard = mapCoachAskResponse({
+    id: 'coach-2',
+    question: 'Nên bắt đầu từ đâu?',
+    thought_summary: 'Đã đọc lộ trình hiện tại',
+    answer: 'Hãy hoàn thành chặng Nghe tiếp theo.',
+    provider_name: 'deterministic_fixture',
+    model_name: 'fixture-v1',
+    action_card: null,
+  });
+  assert.equal(mappedNoCard.actionCard, undefined);
 });

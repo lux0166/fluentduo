@@ -44941,6 +44941,188 @@
         ]
       }
     },
+    "/api/v1/ai-practice/coach-ask": {
+      "post": {
+        "operationId": "AiPracticeController_askCoach",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 64,
+              "maxLength": 64
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "enrollment_id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "question": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  },
+                  "route_context": {
+                    "default": "other",
+                    "type": "string",
+                    "enum": [
+                      "dashboard",
+                      "schedule",
+                      "roadmap",
+                      "assignments",
+                      "competency",
+                      "review",
+                      "practice",
+                      "other"
+                    ]
+                  }
+                },
+                "required": [
+                  "enrollment_id",
+                  "question"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "question": {
+                      "type": "string"
+                    },
+                    "thought_summary": {
+                      "type": "string"
+                    },
+                    "answer": {
+                      "type": "string"
+                    },
+                    "provider_name": {
+                      "type": "string",
+                      "enum": [
+                        "deterministic_fixture",
+                        "openai_compatible",
+                        "gemini_rest"
+                      ]
+                    },
+                    "model_name": {
+                      "type": "string"
+                    },
+                    "action_card": {
+                      "nullable": true,
+                      "type": "object",
+                      "properties": {
+                        "title": {
+                          "type": "string"
+                        },
+                        "badge": {
+                          "type": "string"
+                        },
+                        "detail": {
+                          "type": "string"
+                        },
+                        "primary_label": {
+                          "type": "string"
+                        },
+                        "primary_to": {
+                          "type": "string"
+                        },
+                        "secondary_label": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "secondary_to": {
+                          "nullable": true,
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "title",
+                        "badge",
+                        "detail",
+                        "primary_label",
+                        "primary_to",
+                        "secondary_label",
+                        "secondary_to"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "question",
+                    "thought_summary",
+                    "answer",
+                    "provider_name",
+                    "model_name",
+                    "action_card"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "429": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "AI self-practice"
+        ]
+      }
+    },
     "/api/v1/ai-practice/sessions": {
       "post": {
         "operationId": "AiPracticeController_createSession",
@@ -64344,6 +64526,15 @@
                             "type": "string",
                             "format": "date-time",
                             "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                          },
+                          "category": {
+                            "type": "string",
+                            "enum": [
+                              "lesson_reminder",
+                              "spaced_review",
+                              "alert",
+                              "general"
+                            ]
                           }
                         },
                         "required": [

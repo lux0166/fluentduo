@@ -63,7 +63,7 @@ export function LearnerDashboardThroughputView({
   assignments: readonly Assignment[];
   upcomingLessons: readonly Lesson[];
   dailyUsed: number;
-  dailyLimit: number;
+  dailyLimit: number | null;
   dueReviewCount: number;
   consumedCredits: number;
   totalCredits: number;
@@ -105,7 +105,7 @@ export function LearnerDashboardThroughputView({
         <Card className="gap-1.5 rounded-2xl bg-[color:var(--learner-surface-card)] p-4 shadow-none">
           <span className="text-xs font-medium text-muted-foreground">Nhịp tự luyện AI & FSRS</span>
           <strong className="text-2xl font-bold tracking-tight text-foreground tabular-nums">
-            {dailyUsed}/{dailyLimit} lượt
+            {dailyLimit !== null ? `${dailyUsed}/${dailyLimit} lượt` : `${dailyUsed} lượt hôm nay`}
           </strong>
           <span className="text-xs text-muted-foreground">
             {dueReviewCount} thẻ FSRS đang chờ ôn

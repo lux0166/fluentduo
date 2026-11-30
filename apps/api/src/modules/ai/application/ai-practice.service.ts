@@ -24,6 +24,8 @@ import { deliverNotification } from '../../notifications/notifications.public';
 import { lessonFor } from '../../scheduling/scheduling.public';
 import type { WritingTaskType } from '../ai.dto';
 import type {
+  CoachAskInput,
+  CoachAskView,
   CreatePracticeAttemptInput,
   CreatePracticeSessionInput,
   CreateReviewCardInput,
@@ -50,6 +52,12 @@ import type {
   TeacherVocabCardView,
 } from '../ai-practice.dto';
 import { listeningPromptStoredSchema } from '../ai-practice.dto';
+import {
+  buildCoachPromptMessages,
+  buildFixtureCoachOutput,
+  COACH_ASK_JSON_SCHEMA,
+  validateCoachModelOutput,
+} from '../domain/coach-policy';
 import { scrubSensitiveText } from '../domain/context-sanitizer';
 import {
   buildDailyStudyPlan,
@@ -202,10 +210,12 @@ function resolveWritingTaskCode(promptPayload: unknown): WritingTaskType | null 
 
 const TTS_USER_LIMIT_PER_HOUR = 15;
 const TTS_WINDOW_MS = 60 * 60 * 1000;
+const COACH_USER_LIMIT_PER_HOUR = 20;
 
 @Injectable()
 export class AiPracticeService {
   private readonly ttsThrottle: Throttle;
+  private readonly coachThrottle: Throttle;
   private readonly inFlightAudio = new Map<string, Promise<ListeningAudioSynthesisView>>();
 
   constructor(
@@ -226,6 +236,7 @@ export class AiPracticeService {
     private readonly knowledgeGraph?: KnowledgeGraphService,
   ) {
     this.ttsThrottle = new Throttle(throttleStore, TTS_USER_LIMIT_PER_HOUR, TTS_WINDOW_MS);
+    this.coachThrottle = new Throttle(throttleStore, COACH_USER_LIMIT_PER_HOUR, TTS_WINDOW_MS);
   }
 
   private currentConfig(): ResolvedAiConfig {
@@ -566,6 +577,112 @@ export class AiPracticeService {
         skill_progress: skillProgress,
       };
     });
+  }
+
+  async askCoach(actor: Actor, input: CoachAskInput): Promise<CoachAskView> {
+    requireRole(actor, 'student');
+    const effective = await this.effectiveConfig();
+    if (!effective.ai_enabled || effective.execution_mode === 'disabled') {
+      throw new AppError(503, 'AI_DISABLED');
+    }
+
+    await this.db.transaction(async (tx) => {
+      await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+      const enrollment = await this.repo.findEnrollment(tx, input.enrollment_id, 'none');
+      if (!enrollment || enrollment.student_id !== actor.id) {
+        throw new AppError(404, 'NOT_FOUND');
+      }
+      if (enrollment.status === 'closed') {
+        throw new AppError(409, 'ENROLLMENT_CLOSED');
+      }
+      if (enrollment.status !== 'active') {
+        throw new AppError(409, 'INVALID_STATE');
+      }
+      await requireFirstPurchasePayment(tx, enrollment.id);
+      await this.assertEnrollmentAiConsent(tx, enrollment.id, 'none');
+    });
+
+    await this.coachThrottle.hit(`ai-coach:user:${actor.id}`, this.clock.now().getTime());
+
+    const cleanQuestion = scrubSensitiveText(input.question).trim();
+    if (!cleanQuestion) {
+      throw new AppError(422, 'VALIDATION_ERROR');
+    }
+
+    const [recs, summary] = await Promise.all([
+      this.getRecommendations(actor, input.enrollment_id),
+      this.getStudySummary(actor, input.enrollment_id),
+    ]);
+
+    const weakest = recs.weakest_skills[0];
+    const topRec = recs.recommendations[0];
+    const promptCtx = {
+      enrollmentId: input.enrollment_id,
+      routeContext: input.route_context,
+      question: cleanQuestion,
+      dailyUsed: recs.daily_used,
+      dailyLimit: recs.daily_limit,
+      dueReviewCount: summary.vocab_deck.due_count,
+      activeCardCount: summary.vocab_deck.active_count,
+      completedGoals: summary.roadmap.completed_goals,
+      totalGoals: summary.roadmap.total_goals,
+      ...(weakest
+        ? {
+            weakestSkill: {
+              skill: weakest.skill,
+              averageScore: weakest.latest_score,
+              scaleMax: weakest.scale_max,
+              unitLabel: weakest.unit_label,
+            },
+          }
+        : {}),
+      ...(topRec
+        ? {
+            topRecommendation: {
+              skill: topRec.skill,
+              topicTitle: topRec.topic_title,
+              rationale: topRec.rationale,
+            },
+          }
+        : {}),
+      dailyPlanSteps: summary.daily_plan.steps.map((s) => ({
+        title: s.title,
+        kind: s.kind,
+        status: s.status,
+      })),
+    };
+
+    const { system, user } = buildCoachPromptMessages(promptCtx);
+
+    try {
+      const result = await this.providers.generateStructuredJson({
+        system,
+        user,
+        schemaName: 'coach_ask_reply',
+        jsonSchema: COACH_ASK_JSON_SCHEMA,
+        temperature: 0.4,
+        fixtureOutput: () => buildFixtureCoachOutput(promptCtx),
+        validate: (raw) => validateCoachModelOutput(raw, input.enrollment_id),
+      });
+
+      return {
+        id: randomUUID(),
+        question: cleanQuestion,
+        thought_summary: result.data.thought_summary,
+        answer: result.data.answer,
+        provider_name: result.provider,
+        model_name: result.model,
+        action_card: result.data.action_card,
+      };
+    } catch (error) {
+      if (error instanceof AppError) throw error;
+      if (error instanceof AiProviderException) {
+        const status =
+          error.code === 'AI_DISABLED' ? 503 : error.code === 'AI_PROVIDER_TIMEOUT' ? 504 : 502;
+        throw new AppError(status, error.code, error.message);
+      }
+      throw new AppError(502, 'AI_PROVIDER_ERROR');
+    }
   }
 
   async createSession(

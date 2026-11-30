@@ -195,6 +195,7 @@ async function mockApi(page: Page, role: 'student' | 'teacher' | 'admin') {
               read_at: null,
               lesson_id: null,
               version: 1,
+              category: 'lesson_reminder',
             },
           ],
           next_cursor: null,
@@ -451,6 +452,125 @@ async function mockApi(page: Page, role: 'student' | 'teacher' | 'admin') {
           recommendations: [],
         },
       });
+    if (path === '/ai-practice/study-summary')
+      return route.fulfill({
+        json: {
+          enrollment_id: enrollmentId,
+          as_of_date: '2026-10-24',
+          timezone: 'Asia/Ho_Chi_Minh',
+          streak: { current_streak_days: 3, longest_streak_days: 5, studied_today: true },
+          weekly_goal: {
+            target_days: 5,
+            active_days: 3,
+            goal_met: false,
+            days: [
+              {
+                date: '2026-10-19',
+                active: true,
+                is_today: false,
+                is_future: false,
+                activity_count: 1,
+              },
+              {
+                date: '2026-10-20',
+                active: false,
+                is_today: false,
+                is_future: false,
+                activity_count: 0,
+              },
+              {
+                date: '2026-10-21',
+                active: true,
+                is_today: false,
+                is_future: false,
+                activity_count: 2,
+              },
+              {
+                date: '2026-10-22',
+                active: false,
+                is_today: false,
+                is_future: false,
+                activity_count: 0,
+              },
+              {
+                date: '2026-10-23',
+                active: false,
+                is_today: false,
+                is_future: false,
+                activity_count: 0,
+              },
+              {
+                date: '2026-10-24',
+                active: true,
+                is_today: true,
+                is_future: false,
+                activity_count: 1,
+              },
+              {
+                date: '2026-10-25',
+                active: false,
+                is_today: false,
+                is_future: true,
+                activity_count: 0,
+              },
+            ],
+          },
+          roadmap: {
+            phase: 'active_plan',
+            plan_id: '00000000-0000-4000-8000-000000000301',
+            plan_revision: 2,
+            plan_goal: 'Đạt IELTS Speaking 7.0 và viết mạch lạc Task 2',
+            completion_percent: 50,
+            completed_goals: 1,
+            total_goals: 2,
+            overdue_goals: 0,
+            focus_goal: null,
+            reassessment_due: false,
+          },
+          daily_plan: {
+            estimated_total_minutes: 15,
+            completed_steps: 1,
+            total_steps: 2,
+            steps: [],
+          },
+          vocab_deck: {
+            due_count: 3,
+            active_count: 10,
+            mastered_count: 4,
+            learner_saved_count: 2,
+            reviewed_today_count: 1,
+          },
+          skill_progress: [],
+        },
+      });
+    if (path === '/ai-practice/coach-ask' && route.request().method() === 'POST') {
+      const reqBody = route.request().postDataJSON() as {
+        enrollment_id?: string;
+        question?: string;
+        route_context?: string;
+      };
+      const cleanQ = reqBody?.question ?? 'Câu hỏi';
+      const enr = reqBody?.enrollment_id ?? enrollmentId;
+      return route.fulfill({
+        json: {
+          id: 'coach-api-reply-1',
+          question: cleanQ,
+          thought_summary: 'Phản hồi trực tiếp từ máy chủ AI',
+          answer: 'Dữ liệu máy chủ cho thấy bạn nên ôn các thẻ FSRS đến hạn trước.',
+          provider_name: 'gemini_rest',
+          model_name: 'gemini-2.5-flash',
+          action_card: {
+            title: 'Ôn thẻ FSRS đến hạn',
+            badge: '3 thẻ',
+            detail: 'Mở Sổ từ FSRS từ dữ liệu thật.',
+            primary_label: 'Áp dụng',
+            primary_to: `/student/on-tap?den-han=1&ho-so=${enr}`,
+            secondary_label: null,
+            secondary_to: null,
+          },
+        },
+      });
+    }
     if (path === '/ai-practice/review-cards')
       return route.fulfill({
         json: {
@@ -5749,14 +5869,57 @@ test('Learner Fleet Ctrl+K palette, 3-mode theme, contextual AI coach, dictation
   await expect(page.getByTestId('learner-command-palette')).toHaveCount(0);
   await expect(coachInput).toHaveValue('Ôn FSRS hôm nay thế nào?');
 
-  // Submitting inline renders structured answer + Áp dụng linking to /student/on-tap
+  // Submitting inline sends real POST /api/v1/ai-practice/coach-ask and renders server answer
+  const coachRequests: Array<{
+    enrollment_id?: string;
+    question?: string;
+    route_context?: string;
+  }> = [];
+  let failNextCoachConsent = false;
+  await page.route('**/api/v1/ai-practice/coach-ask', async (route) => {
+    const payload = route.request().postDataJSON() as {
+      enrollment_id?: string;
+      question?: string;
+      route_context?: string;
+    };
+    coachRequests.push(payload);
+    if (failNextCoachConsent) {
+      return route.fulfill({
+        status: 409,
+        json: {
+          code: 'AI_CONSENT_REQUIRED',
+          message: 'AI consent disabled for enrollment.',
+        },
+      });
+    }
+    return route.fallback();
+  });
+
   await coachInput.press('Enter');
   const liveReplies = page.getByTestId('learner-coach-live-replies');
   await expect(liveReplies).toBeVisible();
+  await expect(liveReplies).toContainText('Phản hồi trực tiếp từ máy chủ AI');
   await expect(liveReplies.getByRole('link', { name: 'Áp dụng' }).first()).toHaveAttribute(
     'href',
     /\/student\/on-tap/,
   );
+  expect(coachRequests[0]).toEqual({
+    enrollment_id: enrollmentId,
+    question: 'Ôn FSRS hôm nay thế nào?',
+    route_context: 'dashboard',
+  });
+
+  // Server AI_CONSENT_REQUIRED shows honest error UI without fabricating client reply
+  failNextCoachConsent = true;
+  await coachInput.fill('Kiểm tra khi tắt đồng thuận AI');
+  await coachInput.press('Enter');
+  const coachError = page.getByTestId('learner-coach-error');
+  await expect(coachError).toBeVisible();
+  await expect(coachError.getByRole('link', { name: 'Mở Quyền riêng tư AI' })).toHaveAttribute(
+    'href',
+    /\/student\/ho-so/,
+  );
+  failNextCoachConsent = false;
 
   // Dictation fallback when SpeechRecognition is unavailable
   await page.evaluate(() => {
@@ -5791,7 +5954,33 @@ test('Learner Fleet Ctrl+K palette, 3-mode theme, contextual AI coach, dictation
   await expect(tourDialog).toHaveCount(0);
   expect(await page.evaluate(() => localStorage.getItem('fluentduo:learner-tour-seen'))).toBe('1');
 
-  // Verify LearnerDefaultCoachPanel Mở Sổ từ link navigates to /student/on-tap
+  await page.route('**/api/v1/enrollments/' + enrollmentId + '/learning-plans*', async (route) => {
+    return route.fulfill({
+      json: {
+        items: [
+          {
+            id: '00000000-0000-4000-8000-000000000301',
+            enrollment_id: enrollmentId,
+            revision: 2,
+            status: 'published',
+            goal: 'Lộ trình chưa đặt target_score số cụ thể',
+            version: 2,
+            items: [
+              {
+                id: '00000000-0000-4000-8000-000000000302',
+                skill: 'speaking',
+                objective: 'Củng cố phản xạ giao tiếp',
+                target_score: null,
+                target_date: null,
+                stage_status: 'in_progress',
+              },
+            ],
+          },
+        ],
+        next_cursor: null,
+      },
+    });
+  });
   await page.goto('/student/lo-trinh');
   const defaultCoach = page.getByRole('region', { name: 'Gia sư AI' });
   await expect(defaultCoach).toBeVisible();
@@ -5800,6 +5989,11 @@ test('Learner Fleet Ctrl+K palette, 3-mode theme, contextual AI coach, dictation
     'href',
     /\/student\/on-tap/,
   );
+
+  // Dashboard without target_score must NEVER fabricate "Mốc 75/100"
+  await page.goto('/student');
+  await waitForWorkspaceReady(page, 'student', 'Hôm nay');
+  await expect(page.locator('body')).not.toContainText('Mốc 75');
 });
 
 test('Learner Dashboard Throughput, Insights Sankey, and Tracker toggles pass responsive and WCAG checks', async ({
@@ -5871,6 +6065,9 @@ test('Learner Dashboard Throughput, Insights Sankey, and Tracker toggles pass re
   // Verify zero overflow & 44px touch targets on 5 viewports in Insights view
   for (const width of [1440, 1024, 768, 390, 320]) {
     await page.setViewportSize({ width, height: 844 });
+    await page.evaluate(
+      () => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))),
+    );
     const metrics = await page.evaluate(() => {
       const vw = document.documentElement.clientWidth;
       const overflow = document.documentElement.scrollWidth > vw;
