@@ -159,4 +159,19 @@ export class Idempotency implements OnModuleInit, OnModuleDestroy {
       return result;
     });
   }
+
+  async updateResponseBody(
+    tx: Transaction,
+    actor: Actor,
+    scope: string,
+    key: unknown,
+    status: number,
+    body: unknown,
+  ): Promise<void> {
+    const validKey = z.uuid().parse(key);
+    await tx.query(
+      `UPDATE idempotency_records SET response_status=$4,response_body=$5 WHERE actor_id=$1 AND request_scope=$2 AND key=$3`,
+      [actor.id, scope, validKey, status, JSON.stringify(body)],
+    );
+  }
 }

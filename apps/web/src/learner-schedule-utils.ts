@@ -144,6 +144,13 @@ export function teacherInitials(name?: string): string {
   return (first + last).toUpperCase();
 }
 
+export function meetingLinkLabel(host: string): string {
+  const normalized = host.trim().toLowerCase();
+  if (normalized === 'meet.google.com') return 'Google Meet';
+  if (normalized === 'zoom.us' || normalized.endsWith('.zoom.us')) return 'Zoom';
+  return 'Phòng học';
+}
+
 function statusSortRank(status: Lesson['status']): number {
   if (status === 'scheduled') return 0;
   if (status === 'completed') return 1;

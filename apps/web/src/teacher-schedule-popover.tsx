@@ -12,6 +12,7 @@ import { Link } from 'react-router';
 import { request, safeHttpsUrl, useLoad } from './api';
 import type { Lesson } from './api';
 import { fullDay } from './dates';
+import { meetingLinkLabel } from './learner-schedule-utils';
 import {
   avatarTone,
   classifyLessonStatus,
@@ -302,12 +303,13 @@ export function LessonDetailPopover({
                   <a
                     className="lesson-popover-ext"
                     href={meetingLink.href}
+                    title={meetingLink.href}
                     target="_blank"
                     rel="noopener noreferrer"
                     aria-describedby={newTabHintId}
                   >
                     <IconCheck size={14} className="meta-ok-icon" aria-hidden="true" />
-                    <span>{meetingLink.host}</span>
+                    <span>{meetingLinkLabel(meetingLink.host)}</span>
                     <IconExternalLink size={13} aria-hidden="true" />
                   </a>
                   <span id={newTabHintId} className="sr-only">

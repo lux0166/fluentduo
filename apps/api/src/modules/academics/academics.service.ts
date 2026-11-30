@@ -185,7 +185,8 @@ export class AcademicsService {
       if (nextMentor && purchase?.mentor_required) {
         if (await this.repo.hasOutstandingLessons(tx, id))
           throw new AppError(409, 'FIRST_LESSON_ALREADY_BOOKED');
-        await requireFirstPurchaseTeacher(tx, nextMentor, true);
+        const autoProvision = (this.config?.env.MEETING_LINK_PROVIDER ?? 'manual') !== 'manual';
+        await requireFirstPurchaseTeacher(tx, nextMentor, true, autoProvision);
         await requireFirstPurchaseSlots(tx, this.availability, row.student_id, nextMentor, now);
       }
       const updated = await this.repo.updateEnrollment(tx, id, input);
@@ -251,6 +252,9 @@ export class AcademicsService {
     cursor?: string | undefined;
     first_purchase?: 'true' | undefined;
   }) {
-    return this.repo.teachers(input);
+    const requireDefaultMeetingUrl =
+      Boolean(input.first_purchase) &&
+      (this.config?.env.MEETING_LINK_PROVIDER ?? 'manual') === 'manual';
+    return this.repo.teachers({ ...input, requireDefaultMeetingUrl });
   }
 }
