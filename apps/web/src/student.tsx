@@ -24,6 +24,7 @@ import { EnrollmentArea, loadTeachers } from './enrollments';
 import { loadScheduleLimits } from './availability-data';
 import { latestAssessment, loadAssessments } from './assessment-data';
 import { preserveLessonFlags } from './lesson-flags';
+import { StudentLessonVocabList } from './lesson-vocab-push';
 import { LearningLinks } from './learning-links';
 import { LearnerAssignmentsView } from './learner-assignments';
 import { FirstConversationEntry } from './first-conversation-entry';
@@ -638,6 +639,9 @@ function StudentLessonDetail({ id, user }: { id: string; user: User }) {
                 : undefined
             }
           />
+          {user.roles.includes('student') && user.id === lesson.student_id && (
+            <StudentLessonVocabList lessonId={id} revision={lesson.version} />
+          )}
         </>
       )}
       {(activeTab === 'all' || activeTab === 'feedback') && (

@@ -68,6 +68,10 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
     const outboundEmails: NotificationEmailMessage[] = [];
     const summary = await this.db.transaction(async (tx) => {
       const now = this.clock.now();
+      const vnToday = new Date(now.getTime() + 7 * 3_600_000).toISOString().slice(0, 10);
+      if (typeof this.repo.enqueueDueReassessmentReminders === 'function') {
+        await this.repo.enqueueDueReassessmentReminders(tx, vnToday, now);
+      }
       const candidates = await this.repo.candidates(tx, now, DELIVERY_BATCH_SIZE);
       candidates.sort(
         (left, right) =>

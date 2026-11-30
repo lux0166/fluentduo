@@ -1,11 +1,14 @@
 import { useState } from 'react';
-import { IconArrowLeft, IconChevronDown } from '@tabler/icons-react';
+import { IconArrowLeft, IconCheck, IconChevronDown } from '@tabler/icons-react';
 import { Link } from 'react-router';
+import { request, useAction } from '../api';
+import { errorMessage } from '../copy';
 import { AdminAcademicSubnav } from '../admin-academics';
 import { assessmentSkills, skillNames } from '../assessment-data';
 import { formatScaleSubtitle, taskDisplayLabel, useRubrics } from '../rubric-catalog';
 import type { RubricDefinition } from '../rubric-catalog';
 import { LoadState } from '../ui';
+import { Alert, AlertDescription } from '@/admin/ui/alert';
 import { Badge } from '@/admin/ui/badge';
 import { Button } from '@/admin/ui/button';
 import { Card, CardContent, CardDescription, CardHeader } from '@/admin/ui/card';
@@ -13,6 +16,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/admin/ui/
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/admin/ui/empty';
 import { Label } from '@/admin/ui/label';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/admin/ui/table';
+import { hasAdminPermission, useAdminUser } from './admin-permissions';
 import { AdminSelect } from './admin-select';
 
 const aggregationName: Record<RubricDefinition['aggregation_rule'], string> = {
@@ -39,10 +43,27 @@ const reviewVariant: Record<
 /** Admin Rubric Directory (/admin/thang-danh-gia) built with shadcn Card, AdminSelect, Collapsible, and Table. */
 export function AdminRubricDirectory() {
   const [version, setVersion] = useState('');
+  const [notice, setNotice] = useState('');
+  const approveAction = useAction();
+  const adminUser = useAdminUser();
+  const canManageAcademics =
+    adminUser === undefined || hasAdminPermission(adminUser, 'academics.manage');
   const { result, reload } = useRubrics(true);
   const rows = result.state === 'ready' ? result.data : [];
   const current =
     rows.find((row) => row.version === version) ?? rows.find((row) => row.active) ?? rows[0];
+
+  function handleApprove(targetVersion: string) {
+    setNotice('');
+    void approveAction.run(
+      async () => {
+        await request(`/rubrics/${encodeURIComponent(targetVersion)}/approve`, { method: 'POST' });
+        setNotice('Đã phê duyệt thang đánh giá.');
+        reload();
+      },
+      (err) => errorMessage(err),
+    );
+  }
 
   return (
     <div className="flex min-w-0 flex-col gap-5">
@@ -84,7 +105,28 @@ export function AdminRubricDirectory() {
                 <Badge variant={reviewVariant[current.review_status]}>
                   {reviewName[current.review_status]}
                 </Badge>
+                {canManageAcademics && current.review_status === 'pending_specialist_review' && (
+                  <Button
+                    type="button"
+                    size="xs"
+                    disabled={approveAction.busy}
+                    onClick={() => handleApprove(current.version)}
+                  >
+                    <IconCheck data-icon="inline-start" />
+                    {approveAction.busy ? 'Đang phê duyệt…' : 'Phê duyệt thang điểm'}
+                  </Button>
+                )}
               </div>
+              {notice && (
+                <Alert>
+                  <AlertDescription>{notice}</AlertDescription>
+                </Alert>
+              )}
+              {approveAction.error && (
+                <Alert variant="destructive">
+                  <AlertDescription>{approveAction.error}</AlertDescription>
+                </Alert>
+              )}
               <CardDescription>
                 {formatScaleSubtitle(current)} · {aggregationName[current.aggregation_rule]}
               </CardDescription>

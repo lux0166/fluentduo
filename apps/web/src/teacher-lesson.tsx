@@ -10,7 +10,7 @@ import {
   useAction,
   useLoad,
 } from './api';
-import type { Assignment, Enrollment, Lesson, User } from './api';
+import type { Assignment, Enrollment, Lesson, Output, User } from './api';
 import { skillNames } from './assessment-data';
 import { AssignmentState, assignmentDeadline } from './assignment-state';
 import { googleCalendarLessonUrl } from './calendar-export';
@@ -94,6 +94,23 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
     },
     { retainOnReload: true },
   );
+  const goalsLoad = useLoad(
+    lesson ? `${lesson.id}:vocab-plan-goals:${lesson.version}` : '',
+    async (signal) => {
+      if (!lesson) return [];
+      try {
+        const res = await request<Output<'/api/v1/lessons/{id}/learning-goals'>>(
+          `/lessons/${lesson.id}/learning-goals`,
+          { signal },
+        );
+        return res.available_items;
+      } catch {
+        return [];
+      }
+    },
+    { retainOnReload: true },
+  );
+  const planGoals = goalsLoad.result.state === 'ready' ? goalsLoad.result.data : [];
   useEffect(() => {
     if (!lesson || lesson.status !== 'scheduled') return;
     const startsMs = Date.parse(lesson.starts_at);
@@ -336,6 +353,7 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
             canTeach={canTeach}
             enrollmentClosed={enrollmentClosed}
             lessonCancelled={lesson.status === 'cancelled'}
+            planGoals={planGoals}
           />
           {canTeach && lesson.status !== 'cancelled' && (
             <section

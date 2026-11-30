@@ -82,7 +82,7 @@ export class LessonStateService {
           now,
           input.accept_late_charge,
         );
-        const updated = await this.lessons.cancel(tx, row, input.reason, kind, now);
+        const updated = await this.lessons.cancel(tx, row, input.reason, kind, now, actor.id);
         const credits = await settleCredit(tx, actor, row.enrollment_id, row.id, kind);
         await cancelLessonReminders(tx, row.id);
         if (actor.id !== row.teacher_id) {

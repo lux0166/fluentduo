@@ -50,10 +50,11 @@ export class LessonRepository {
     reason: string,
     kind: 'release' | 'consume',
     now: Date,
+    cancelledBy: string | null = null,
   ): Promise<Lesson> {
     await tx.query(
-      `UPDATE lessons SET status='cancelled',cancellation_policy=$2,cancellation_reason=$3,cancelled_at=$4,version=version+1 WHERE id=$1`,
-      [row.id, kind === 'release' ? 'refundable' : 'late', reason, now],
+      `UPDATE lessons SET status='cancelled',cancellation_policy=$2,cancellation_reason=$3,cancelled_at=$4,cancelled_by=$5,version=version+1 WHERE id=$1`,
+      [row.id, kind === 'release' ? 'refundable' : 'late', reason, now, cancelledBy],
     );
     return this.projection(tx, row.id);
   }

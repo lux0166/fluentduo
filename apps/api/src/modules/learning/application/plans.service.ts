@@ -23,6 +23,7 @@ import { RubricsRepository } from '../infrastructure/rubrics.repository';
 import { StageProgressRepository } from '../infrastructure/stage-progress.repository';
 import { buildAdaptedItems } from '../domain/adaptive-plan-policy';
 import type { TargetScoreScale } from '../domain/adaptive-plan-policy';
+import { buildStarterPlanDraft } from '../domain/starter-plan-policy';
 import { KanbanService } from './kanban.service';
 
 @Injectable()
@@ -235,5 +236,50 @@ export class PlansService {
         await enrollmentFor(tx, actor, prior.enrollment_id, 'mentor', true);
       },
     );
+  }
+  async createStarterDraft(actor: Actor, enrollmentId: string) {
+    return this.db.transaction(async (tx) => {
+      const enrollment = await enrollmentFor(tx, actor, enrollmentId, 'mentor', true);
+      if (enrollment.status === 'closed') throw new AppError(409, 'INVALID_STATE');
+      const baseline = (
+        await tx.query<{ id: string; rubric_version: string; comment: string }>(
+          `SELECT a.id, a.rubric_version, a.comment
+           FROM assessment_details a
+           WHERE a.enrollment_id = $1
+             AND a.status = 'published'
+             AND NOT EXISTS (
+               SELECT 1 FROM assessment_details r WHERE r.supersedes_id = a.id AND r.status = 'published'
+             )
+           ORDER BY a.assessed_at DESC, a.id DESC
+           LIMIT 1`,
+          [enrollmentId],
+        )
+      ).rows[0];
+      if (!baseline) throw new AppError(409, 'ASSESSMENT_REQUIRED');
+      const rubric = (await this.rubrics.find(tx, baseline.rubric_version)) ?? {
+        scale_min: 0,
+        scale_max: 100,
+        step: 1,
+      };
+      const scores = await this.assessments.scores(tx, baseline.id);
+      const draft = buildStarterPlanDraft({
+        rubricVersion: baseline.rubric_version,
+        scaleMin: rubric.scale_min,
+        scaleMax: rubric.scale_max,
+        step: rubric.step,
+        scores,
+        comment: baseline.comment,
+        now: this.clock.now(),
+      });
+      const current = await this.repo.latest(tx, enrollmentId);
+      const revision = (current?.revision ?? 0) + 1;
+      const planId = await this.repo.create(tx, enrollmentId, actor.id, revision, draft.goal);
+      await this.repo.replaceItems(tx, planId, draft.items);
+      await appendAudit(tx, actor, 'learning_plan.starter_draft_created', 'learning_plan', planId, {
+        assessment_id: baseline.id,
+        revision,
+      });
+      return this.projection(tx, planId);
+    });
   }
 }
