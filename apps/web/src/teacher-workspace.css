@@ -101,6 +101,8 @@ html.teacher-theme-transitioning * {
   min-height: 100dvh;
   background: var(--fd-color-canvas);
   color: var(--fd-color-ink);
+  font-family: var(--workspace-font-sans, 'Inter', system-ui, sans-serif);
+  font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
 }
 
 .teacher-workspace[data-theme='dark'] {
@@ -362,7 +364,7 @@ html.teacher-theme-transitioning * {
   flex: none;
   width: 30px;
   height: 30px;
-  border-radius: 8px;
+  border-radius: var(--workspace-icon-radius, 6px);
   display: grid;
   place-items: center;
   background: var(--tw-surface);
@@ -1392,7 +1394,7 @@ html.teacher-theme-transitioning * {
   flex: none;
   width: 34px;
   height: 34px;
-  border-radius: 50%;
+  border-radius: var(--workspace-icon-radius, 6px);
   display: grid;
   place-items: center;
   font-size: 0.76rem;
@@ -1996,25 +1998,28 @@ html.teacher-theme-transitioning * {
 .teacher-search-item {
   width: 100%;
   min-height: 44px;
-  padding: 8px 12px;
-  border-radius: 10px;
+  padding: var(--workspace-row-padding, 16px);
+  border-radius: var(--workspace-row-radius, 10px);
   border: 1px solid var(--fd-color-line);
   background: var(--tw-surface);
   color: var(--tw-ink);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: var(--workspace-row-line-gap, 8px);
   text-align: left;
 }
 
 .teacher-search-item strong {
-  font-size: 0.86rem;
-  font-weight: 500;
+  font-size: var(--workspace-row-title-size, 0.875rem);
+  line-height: var(--workspace-row-line-height, 1rem);
+  font-weight: var(--workspace-row-weight, 500);
 }
 
 .teacher-search-item span {
-  font-size: 0.76rem;
+  font-size: var(--workspace-row-meta-size, 0.8125rem);
+  line-height: var(--workspace-row-line-height, 1rem);
+  font-weight: var(--workspace-row-weight, 500);
   color: var(--tw-muted);
 }
 
@@ -2171,6 +2176,8 @@ html.teacher-theme-transitioning * {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  padding: var(--workspace-row-padding, 16px);
+  border-radius: var(--workspace-row-radius, 10px);
   flex-wrap: wrap;
 }
 

@@ -178,7 +178,7 @@ export function Notifications({
                             role === 'student' ? classifyNotificationSeverity(row) : null;
                           return (
                             <li
-                              className="py-4 first:pt-0 last:pb-0"
+                              className="flex flex-col gap-2 rounded-[10px] p-4"
                               key={row.id}
                               aria-labelledby={'notification-title-' + row.id}
                               data-status={row.status}
@@ -187,7 +187,7 @@ export function Notifications({
                                 <h2
                                   id={'notification-title-' + row.id}
                                   tabIndex={-1}
-                                  className="text-base font-semibold text-foreground"
+                                  className="text-[14px] leading-[16px] font-medium text-foreground"
                                 >
                                   {row.title}
                                 </h2>
@@ -222,11 +222,11 @@ export function Notifications({
                                   </Badge>
                                 </div>
                               </div>
-                              <p className="mt-1.5 whitespace-pre-wrap text-sm leading-relaxed text-foreground">
+                              <p className="whitespace-pre-wrap text-[13px] leading-[16px] font-medium text-foreground">
                                 {row.body}
                               </p>
                               {classification && (
-                                <p className="mt-2 flex items-center gap-1.5 rounded-xl bg-muted/45 px-3 py-2 text-xs text-muted-foreground">
+                                <p className="flex items-center gap-1.5 rounded-[10px] bg-muted/45 px-3 py-2 text-[13px] leading-[16px] font-medium text-muted-foreground">
                                   <IconSparkles
                                     size={14}
                                     stroke={1.75}
@@ -236,7 +236,7 @@ export function Notifications({
                                   <span>{classification.hint}</span>
                                 </p>
                               )}
-                              <dl className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground tabular-nums">
+                              <dl className="flex flex-wrap items-center gap-x-4 gap-y-2 text-[13px] leading-[16px] font-medium text-muted-foreground tabular-nums">
                                 <div className="inline-flex items-center gap-1">
                                   <dt className="sr-only">Dự kiến gửi</dt>
                                   <dd className="inline-flex items-center gap-1">

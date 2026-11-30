@@ -191,7 +191,7 @@ export function AdminNotificationsPage({
           {result.state === 'ready' && items.length === 0 && (
             <Empty className="py-10">
               <EmptyHeader>
-                <EmptyMedia variant="icon" className="bg-muted text-muted-foreground">
+                <EmptyMedia variant="icon" className="rounded-[6px] bg-muted text-muted-foreground">
                   <IconBellOff className="size-5" aria-hidden="true" />
                 </EmptyMedia>
                 <EmptyTitle className="text-base font-medium text-foreground">
@@ -214,15 +214,15 @@ export function AdminNotificationsPage({
                     aria-labelledby={'notification-title-' + row.id}
                     data-status={row.status}
                     className={cn(
-                      'flex flex-col gap-3 py-4 first:pt-0 last:pb-0',
-                      isUnread && 'border-l-2 border-l-primary pl-3.5 sm:pl-4',
+                      'flex flex-col gap-2 rounded-[10px] p-4',
+                      isUnread && 'border-l-2 border-l-primary',
                     )}
                   >
                     <div className="flex flex-wrap items-start justify-between gap-2.5">
                       <h2
                         id={'notification-title-' + row.id}
                         tabIndex={-1}
-                        className="min-w-0 flex-1 text-base font-semibold leading-snug text-foreground break-words outline-none"
+                        className="min-w-0 flex-1 text-[14px] leading-[16px] font-medium text-foreground break-words outline-none"
                       >
                         {row.title}
                       </h2>
@@ -238,11 +238,11 @@ export function AdminNotificationsPage({
                       </Badge>
                     </div>
 
-                    <p className="text-sm leading-relaxed text-muted-foreground whitespace-pre-line break-words">
+                    <p className="text-[13px] leading-[16px] font-medium text-muted-foreground whitespace-pre-line break-words">
                       {row.body}
                     </p>
 
-                    <dl className="flex flex-wrap gap-x-6 gap-y-2 text-xs">
+                    <dl className="flex flex-wrap gap-x-6 gap-y-2 text-[13px] leading-[16px] font-medium">
                       <div className="flex items-center gap-1.5 text-muted-foreground">
                         <IconClock className="size-3.5 shrink-0" aria-hidden="true" />
                         <dt>Dự kiến gửi:</dt>

@@ -262,19 +262,21 @@ export function LearnerCommandPalette({
                       to={item.to}
                       onClick={() => onOpenChange(false)}
                       className={cn(
-                        'flex min-h-11 items-center justify-between gap-3 rounded-xl border px-3 py-2.5 text-left transition-colors hover:bg-muted/70 focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring',
+                        'flex min-h-11 items-center justify-between gap-3 rounded-[10px] border p-4 text-left transition-colors hover:bg-muted/70 focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring',
                         ATTENTION_TONE_CLASSES[item.tone],
                       )}
                     >
                       <div className="flex min-w-0 items-start gap-2.5">
-                        <span className="mt-0.5 shrink-0">
+                        <span className="mt-0.5 inline-flex size-6 shrink-0 items-center justify-center rounded-[6px] bg-card/75">
                           <AttentionIcon kind={item.kind} />
                         </span>
-                        <div className="flex min-w-0 flex-col gap-0.5">
-                          <span className="truncate text-xs font-semibold text-foreground">
+                        <div className="flex min-w-0 flex-col gap-2">
+                          <span className="truncate text-[14px] leading-[16px] font-medium text-foreground">
                             {item.title}
                           </span>
-                          <span className="text-xs text-muted-foreground">{item.subtitle}</span>
+                          <span className="text-[13px] leading-[16px] font-medium text-muted-foreground">
+                            {item.subtitle}
+                          </span>
                         </div>
                       </div>
                       <Badge
@@ -313,7 +315,7 @@ export function LearnerCommandPalette({
                       key={dest.to}
                       to={appendEnrollmentQuery(dest.to, enrollmentId)}
                       onClick={() => onOpenChange(false)}
-                      className="flex min-h-11 items-center justify-between gap-2 rounded-xl px-3 text-xs font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring"
+                      className="flex min-h-11 items-center justify-between gap-2 rounded-[10px] p-4 text-[14px] leading-[16px] font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       <span className="truncate">{dest.label}</span>
                       <span className="inline-flex shrink-0 items-center gap-1.5">

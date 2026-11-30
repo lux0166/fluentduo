@@ -391,6 +391,39 @@
     color: var(--brand-navy);
     font-weight: 700;
   }
+  [data-workspace-shell] .list-row,
+  .admin-workspace .list-row,
+  .teacher-workspace .list-row {
+    padding: var(--workspace-row-padding, 16px);
+    border-radius: var(--workspace-row-radius, 10px);
+  }
+  [data-workspace-shell] .row-copy,
+  .admin-workspace .row-copy,
+  .teacher-workspace .row-copy {
+    gap: var(--workspace-row-line-gap, 8px);
+  }
+  [data-workspace-shell] .row-copy strong,
+  .admin-workspace .row-copy strong,
+  .teacher-workspace .row-copy strong {
+    font-size: var(--workspace-row-title-size, 0.875rem);
+    line-height: var(--workspace-row-line-height, 1rem);
+    font-weight: var(--workspace-row-weight, 500);
+  }
+  [data-workspace-shell] .row-copy span,
+  .admin-workspace .row-copy span,
+  .teacher-workspace .row-copy span {
+    font-size: var(--workspace-row-meta-size, 0.8125rem);
+    line-height: var(--workspace-row-line-height, 1rem);
+    font-weight: var(--workspace-row-weight, 500);
+  }
+  [data-workspace-shell] .tile-icon,
+  [data-workspace-shell] .date-tile,
+  .admin-workspace .tile-icon,
+  .admin-workspace .date-tile,
+  .teacher-workspace .tile-icon,
+  .teacher-workspace .date-tile {
+    border-radius: var(--workspace-icon-radius, 6px);
+  }
   .date-tile {
     height: 52px;
     align-content: center;

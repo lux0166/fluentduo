@@ -467,7 +467,7 @@ function ActivityRow({
   return (
     <Link
       className={cn(
-        'group flex min-h-16 items-center justify-between gap-3 rounded-xl px-2.5 py-3 transition-colors hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring',
+        'group flex min-h-16 items-center justify-between gap-3 rounded-[10px] p-4 transition-colors hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring',
         className,
       )}
       to={to}
@@ -475,7 +475,7 @@ function ActivityRow({
       <div className="flex min-w-0 flex-1 items-center gap-3">
         <span
           className={cn(
-            'flex size-10 shrink-0 items-center justify-center rounded-full',
+            'flex size-10 shrink-0 items-center justify-center rounded-[6px]',
             iconTone === 'success'
               ? 'bg-status-success-bg text-status-success-fg'
               : 'bg-muted text-foreground',
@@ -483,12 +483,16 @@ function ActivityRow({
         >
           {icon}
         </span>
-        <div className="min-w-0 flex-1">
+        <div className="flex min-w-0 flex-1 flex-col gap-2">
           <div className="flex flex-wrap items-center gap-2">
-            <strong className="truncate text-sm font-semibold text-foreground">{title}</strong>
+            <strong className="truncate text-[14px] leading-[16px] font-medium text-foreground">
+              {title}
+            </strong>
             {badge}
           </div>
-          <p className="mt-0.5 truncate text-xs text-muted-foreground tabular-nums">{subtitle}</p>
+          <p className="truncate text-[13px] leading-[16px] font-medium text-muted-foreground tabular-nums">
+            {subtitle}
+          </p>
         </div>
       </div>
       <span
@@ -543,14 +547,14 @@ function PendingAssignmentList({
                 <div className="min-w-0 flex-1">
                   <Link
                     to={detailHref}
-                    className="task-link group inline-flex min-h-11 max-w-full flex-col items-start justify-center gap-1 rounded-lg py-0.5 text-sm focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring"
+                    className="task-link group inline-flex min-h-11 max-w-full flex-col items-start justify-center gap-2 rounded-[6px] py-0.5 text-[14px] leading-[16px] font-medium focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring"
                   >
-                    <span className="max-w-full truncate font-semibold leading-snug text-foreground group-hover:underline">
+                    <span className="max-w-full truncate text-[14px] leading-[16px] font-medium text-foreground group-hover:underline">
                       {assignment.title}
                     </span>
                     <span className="flex flex-wrap items-center gap-1.5">
                       {showSkill && assignment.focus_skill && (
-                        <span className="text-xs text-muted-foreground">
+                        <span className="text-[13px] leading-[16px] font-medium text-muted-foreground">
                           {skillNames[assignment.focus_skill]}
                         </span>
                       )}
@@ -572,17 +576,21 @@ function PendingAssignmentList({
                 </div>
               </div>
 
-              <div className="text-xs">
-                <div className="font-semibold text-foreground">{skillLabel}</div>
+              <div className="flex flex-col gap-2 text-[13px] leading-[16px] font-medium">
+                <div className="text-[14px] leading-[16px] font-medium text-foreground">
+                  {skillLabel}
+                </div>
                 <div className="text-muted-foreground">{enrollment.course_title_snapshot}</div>
               </div>
 
-              <div className="text-xs tabular-nums">
-                <div className="text-foreground">{assignmentDeadline(assignment)}</div>
+              <div className="flex flex-col gap-2 text-[13px] leading-[16px] font-medium tabular-nums">
+                <div className="text-[14px] leading-[16px] font-medium text-foreground">
+                  {assignmentDeadline(assignment)}
+                </div>
                 <div className="text-muted-foreground">Nhiệm vụ</div>
               </div>
 
-              <div className="text-xs font-medium text-learner-teal tabular-nums">
+              <div className="text-[13px] leading-[16px] font-medium text-learner-teal tabular-nums">
                 {assignment.submission_state === 'revision_requested' ? 'Cần sửa' : 'Cần làm'}
               </div>
 
@@ -660,36 +668,42 @@ function UpcomingLessonList({
                   <span className="fleet-dot-stem" />
                   <span className="fleet-dot-hollow" />
                 </div>
-                <div className="min-w-0 flex-1">
+                <div className="flex min-w-0 flex-1 flex-col gap-2">
                   <Link
                     to={detailHref}
-                    className="lesson-tracker-link inline-flex min-h-11 max-w-full items-center text-sm font-semibold leading-snug text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring"
+                    className="lesson-tracker-link inline-flex min-h-11 max-w-full items-center text-[14px] leading-[16px] font-medium text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     <span className="truncate">{lessonTitle}</span>
                   </Link>
                   {showBadge && (
-                    <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <Badge variant="success">Đã đặt</Badge>
                     </div>
                   )}
                 </div>
               </div>
 
-              <div className="text-xs">
-                <div className="font-semibold text-foreground">Buổi học 1–1</div>
+              <div className="flex flex-col gap-2 text-[13px] leading-[16px] font-medium">
+                <div className="text-[14px] leading-[16px] font-medium text-foreground">
+                  Buổi học 1–1
+                </div>
                 <div className="text-muted-foreground">
                   {lessonTeacher || 'Giáo viên phụ trách'}
                 </div>
               </div>
 
-              <div className="text-xs tabular-nums">
-                <div className="text-foreground">{dayWithWeekday(lesson.starts_at)}</div>
+              <div className="flex flex-col gap-2 text-[13px] leading-[16px] font-medium tabular-nums">
+                <div className="text-[14px] leading-[16px] font-medium text-foreground">
+                  {dayWithWeekday(lesson.starts_at)}
+                </div>
                 <div className="text-muted-foreground">
                   {timeRange(lesson.starts_at, lesson.ends_at)}
                 </div>
               </div>
 
-              <div className="text-xs font-medium text-learner-teal">Đã giữ chỗ</div>
+              <div className="text-[13px] leading-[16px] font-medium text-learner-teal">
+                Đã giữ chỗ
+              </div>
 
               <div className="flex items-center justify-end gap-1.5">
                 <button
@@ -1555,14 +1569,14 @@ export function LearnerDashboard({
                             <Link
                               key={`agenda-lesson-${lesson.id}`}
                               to={buildWithEnrollment('/student/lich-hoc/' + lesson.id, enrollment)}
-                              className="flex min-h-11 items-center justify-between gap-3 rounded-xl border border-border bg-card px-3 py-2 text-xs transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring"
+                              className="flex min-h-11 items-center justify-between gap-3 rounded-[10px] border border-border bg-card p-4 transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring"
                             >
-                              <div className="min-w-0">
-                                <span className="block truncate font-semibold text-foreground">
+                              <div className="flex min-w-0 flex-col gap-2">
+                                <span className="block truncate text-[14px] leading-[16px] font-medium text-foreground">
                                   {dayWithWeekday(lesson.starts_at)} ·{' '}
                                   {timeRange(lesson.starts_at, lesson.ends_at)}
                                 </span>
-                                <span className="text-muted-foreground">
+                                <span className="text-[13px] leading-[16px] font-medium text-muted-foreground">
                                   Buổi học 1-1
                                   {teacherNames?.get(lesson.teacher_id)
                                     ? ` · ${teacherNames.get(lesson.teacher_id)}`
@@ -1580,13 +1594,13 @@ export function LearnerDashboard({
                             <Link
                               key={`agenda-task-${task.id}`}
                               to={buildWithEnrollment('/student/bai-tap/' + task.id, enrollment)}
-                              className="flex min-h-11 items-center justify-between gap-3 rounded-xl border border-border bg-card px-3 py-2 text-xs transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring"
+                              className="flex min-h-11 items-center justify-between gap-3 rounded-[10px] border border-border bg-card p-4 transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring"
                             >
-                              <div className="min-w-0">
-                                <span className="block truncate font-semibold text-foreground">
+                              <div className="flex min-w-0 flex-col gap-2">
+                                <span className="block truncate text-[14px] leading-[16px] font-medium text-foreground">
                                   {task.title}
                                 </span>
-                                <span className="text-muted-foreground">
+                                <span className="text-[13px] leading-[16px] font-medium text-muted-foreground">
                                   {assignmentDeadline(task)}
                                 </span>
                               </div>

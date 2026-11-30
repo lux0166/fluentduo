@@ -225,6 +225,25 @@
   caret-color: var(--foreground);
 }
 
+[data-workspace-shell],
+.admin-workspace,
+[data-admin-portal],
+.teacher-workspace {
+  --workspace-font-sans: 'Inter', system-ui, sans-serif;
+  --fd-font-text: var(--workspace-font-sans);
+  --font-sans: var(--workspace-font-sans);
+  --workspace-row-padding: 16px;
+  --workspace-row-line-gap: 8px;
+  --workspace-row-radius: 10px;
+  --workspace-icon-radius: 6px;
+  --workspace-row-title-size: 0.875rem;
+  --workspace-row-meta-size: 0.8125rem;
+  --workspace-row-line-height: 1rem;
+  --workspace-row-weight: 500;
+  font-family: var(--workspace-font-sans);
+  font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+}
+
 [data-workspace-shell='teacher'],
 [data-workspace-shell='admin'] {
   background-color: var(--background);
@@ -638,8 +657,8 @@ html[data-learner-theme='dark'] [data-workspace-shell='learner'] .learner-aurora
   .fleet-row-wrap {
     background-color: var(--learner-panel-bg);
     border: 1px solid var(--border);
-    border-radius: 14px;
-    padding: 10px 14px;
+    border-radius: var(--workspace-row-radius, 10px);
+    padding: var(--workspace-row-padding, 16px);
   }
 
   .fleet-tracker-row {

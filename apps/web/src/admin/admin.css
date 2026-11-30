@@ -119,11 +119,15 @@ html[data-admin-theme='dark'] [data-admin-portal] {
     box-sizing: border-box;
   }
 
+  .admin-workspace,
+  [data-admin-portal] {
+    font-family: var(--workspace-font-sans, 'Inter', system-ui, sans-serif);
+    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+  }
+
   .admin-workspace {
-    font-family: var(--fd-font-text);
     color: var(--foreground);
     background-color: var(--background);
-    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
   }
 
   .admin-workspace button,

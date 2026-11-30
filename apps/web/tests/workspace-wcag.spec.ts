@@ -6135,3 +6135,139 @@ test('Learner Aurora switches permanently to hidden fallback when runtime webglc
   await expect(auroraContainer).toHaveAttribute('data-aurora-state', 'fallback');
   await expect(auroraCanvas).toHaveCSS('display', 'none');
 });
+
+test('Learner, Admin, and Teacher workspaces apply Inter typography and unified row/icon tokens', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  // 1. Learner (/student): Inter font + 10px/16px row + 8px gap + 14/16 & 13/16 weight 500 + 6px icon
+  await mockApi(page, 'student');
+  await page.goto('/student');
+  await waitForWorkspaceReady(page, 'student', 'Hôm nay');
+  const learnerFont = await page
+    .locator('[data-workspace-shell="learner"]')
+    .first()
+    .evaluate((el) => getComputedStyle(el).fontFamily);
+  expect(learnerFont).toMatch(/Inter/i);
+
+  const fleetRow = page.locator('.fleet-row-wrap').first();
+  await expect(fleetRow).toBeVisible();
+  await expect(fleetRow).toHaveCSS('border-radius', '10px');
+  await expect(fleetRow).toHaveCSS('padding', '16px');
+  const fleetTitle = fleetRow.locator('.task-link > span').first();
+  await expect(fleetTitle).toHaveCSS('font-size', '14px');
+  await expect(fleetTitle).toHaveCSS('line-height', '16px');
+  await expect(fleetTitle).toHaveCSS('font-weight', '500');
+  const fleetMetaCol = fleetRow.locator('.fleet-tracker-row > div').nth(1);
+  await expect(fleetMetaCol).toHaveCSS('row-gap', '8px');
+  await expect(fleetMetaCol.locator('> div').first()).toHaveCSS('font-size', '14px');
+  await expect(fleetMetaCol.locator('> div').nth(1)).toHaveCSS('font-size', '13px');
+  await expect(fleetMetaCol.locator('> div').nth(1)).toHaveCSS('line-height', '16px');
+  await expect(fleetMetaCol.locator('> div').nth(1)).toHaveCSS('font-weight', '500');
+
+  // Verify Learner Command Palette attention & quick rows
+  await page.keyboard.press('Control+k');
+  const learnerPalette = page.getByTestId('learner-command-palette');
+  await expect(learnerPalette).toBeVisible();
+  const attentionLink = learnerPalette.locator('a[href^="/student/"]').first();
+  await expect(attentionLink).toBeVisible();
+  await expect(attentionLink).toHaveCSS('border-radius', '10px');
+  await expect(attentionLink).toHaveCSS('padding', '16px');
+  const attentionIconBox = learnerPalette.locator('a span.rounded-\\[6px\\]').first();
+  await expect(attentionIconBox).toHaveCSS('border-radius', '6px');
+  await page.keyboard.press('Escape');
+
+  // 2. Teacher (/teacher & /teacher/hom-nay): Inter font + 6px brand/avatar + 10px/16px hub row + 8px gap + 14/16 & 13/16
+  await mockApi(page, 'teacher');
+  await page.route('**/api/v1/teacher/dashboard', async (route) => {
+    const sampleTeacherLesson = {
+      id: '00000000-0000-4000-8000-000000000951',
+      enrollment_id: '00000000-0000-4000-8000-000000000101',
+      student_id: '00000000-0000-4000-8000-000000000001',
+      student_name: 'Nguyễn Minh Anh',
+      course_title: 'IELTS Intensive',
+      starts_at: '2026-10-24T12:00:00Z',
+      ends_at: '2026-10-24T13:00:00Z',
+      status: 'scheduled',
+      lesson_kind: 'regular',
+      meeting_url: 'https://meet.example.invalid/abc',
+      has_notes: false,
+    };
+    return route.fulfill({
+      json: {
+        today: '2026-10-24',
+        as_of: '2026-10-24T10:00:00Z',
+        counts: {
+          active_students: 1,
+          active_enrollments: 1,
+          lessons_today: 1,
+          overdue_lessons: 0,
+          missing_meeting_links: 0,
+          pending_grading: 0,
+          awaiting_onboarding: 0,
+          due_reassessments: 0,
+          pending_ai_jobs: 0,
+        },
+        lessons_today: { count: 1, items: [sampleTeacherLesson] },
+        overdue_lessons: { count: 0, items: [] },
+        missing_meeting_link_lessons: { count: 0, items: [] },
+        pending_grading_assignments: { count: 0, items: [] },
+        awaiting_onboarding_enrollments: { count: 0, items: [] },
+        due_reassessments: { count: 0, items: [] },
+        pending_ai_jobs: { count: 0, items: [] },
+      },
+    });
+  });
+  await page.goto('/teacher/hom-nay');
+  await expect(page.getByRole('heading', { name: 'Hôm nay', exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Mở lịch dạy', exact: true })).toBeVisible();
+  await expect(page.locator('.load-state[role="status"]')).toHaveCount(0);
+  await page.evaluate(() => document.fonts.ready);
+  const teacherFont = await page
+    .locator('.teacher-workspace')
+    .first()
+    .evaluate((el) => getComputedStyle(el).fontFamily);
+  expect(teacherFont).toMatch(/Inter/i);
+  await expect(page.locator('.teacher-brand-mark').first()).toHaveCSS('border-radius', '6px');
+  const teacherRow = page.locator('.teacher-hub-row').first();
+  await expect(teacherRow).toBeVisible();
+  await expect(teacherRow).toHaveCSS('border-radius', '10px');
+  await expect(teacherRow).toHaveCSS('padding', '16px');
+  await expect(teacherRow.locator('.teacher-avatar').first()).toHaveCSS('border-radius', '6px');
+  const teacherCopy = teacherRow.locator('.row-copy').first();
+  await expect(teacherCopy).toHaveCSS('row-gap', '8px');
+  await expect(teacherCopy.locator('strong')).toHaveCSS('font-size', '14px');
+  await expect(teacherCopy.locator('strong')).toHaveCSS('line-height', '16px');
+  await expect(teacherCopy.locator('strong')).toHaveCSS('font-weight', '500');
+  await expect(teacherCopy.locator('span')).toHaveCSS('font-size', '13px');
+  await expect(teacherCopy.locator('span')).toHaveCSS('line-height', '16px');
+  await expect(teacherCopy.locator('span')).toHaveCSS('font-weight', '500');
+
+  // 3. Admin (/admin): Inter font + 10px sidebar nav & command item + 16px command padding + 6px icon box
+  await mockApi(page, 'admin');
+  await page.goto('/admin');
+  await waitForWorkspaceReady(page, 'admin', 'Tổng quan trung tâm');
+  const adminFont = await page
+    .locator('.admin-workspace')
+    .first()
+    .evaluate((el) => getComputedStyle(el).fontFamily);
+  expect(adminFont).toMatch(/Inter/i);
+  const adminNavActive = page.locator('.admin-workspace a[aria-current="page"]').first();
+  await expect(adminNavActive).toBeVisible();
+  await expect(adminNavActive).toHaveCSS('border-radius', '10px');
+  await expect(adminNavActive).toHaveCSS('font-size', '14px');
+  await expect(adminNavActive).toHaveCSS('line-height', '16px');
+  await expect(adminNavActive).toHaveCSS('font-weight', '500');
+
+  await page.getByRole('button', { name: 'Tìm kiếm nhanh' }).click();
+  const adminCmdItem = page.locator('[data-slot="command-item"]').first();
+  await expect(adminCmdItem).toBeVisible();
+  await expect(adminCmdItem).toHaveCSS('border-radius', '10px');
+  await expect(adminCmdItem).toHaveCSS('padding', '16px');
+  await expect(adminCmdItem.locator('span').nth(1)).toHaveCSS('font-size', '14px');
+  await expect(adminCmdItem.locator('span').nth(1)).toHaveCSS('line-height', '16px');
+  await expect(adminCmdItem.locator('span').nth(1)).toHaveCSS('font-weight', '500');
+  await expect(adminCmdItem.locator('span').first()).toHaveCSS('border-radius', '6px');
+  await page.keyboard.press('Escape');
+});
