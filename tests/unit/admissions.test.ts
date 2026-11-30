@@ -65,3 +65,18 @@ test('review needs a version and reason; only acceptance carries a temporary pas
     true,
   );
 });
+
+test('student applications can set a password and staff can approve with a verified email', () => {
+  const chosenPassword = 'Signup policy fixture password';
+  assert.equal(admissionInput.safeParse({ ...student, password: chosenPassword }).success, true);
+  assert.equal(admissionInput.safeParse({ ...student, password: 'short' }).success, false);
+  assert.equal(
+    decisionInput.safeParse({
+      status: 'accepted',
+      version: 1,
+      note: 'Đã xác minh',
+      email_verified: true,
+    }).success,
+    true,
+  );
+});

@@ -9,17 +9,19 @@ import {
 } from '@tabler/icons-react';
 import { useAction } from './api';
 import type { Input, Output } from './api';
-import { errorMessage } from './copy';
-import { serverFields, validEmail } from './setup-forms';
-import { Field, Notice } from './ui';
+import { errorCode, errorMessage } from './copy';
+import { serverFields, validEmail, validPassword } from './setup-forms';
+import { Field, Notice, PasswordInput } from './ui';
 import { PublicPage } from './public-page';
 import './registration.css';
 
 type Kind = 'student' | 'tutor';
 type Receipt = Output<'/api/v1/admissions', 'post', 201>;
+const PASSWORD_ERROR = 'Nhập mật khẩu từ 12 đến 128 ký tự.';
 const fieldMessages: Record<string, string> = {
   display_name: 'Nhập họ và tên từ 1 đến 120 ký tự.',
   email: 'Nhập email đúng định dạng, tối đa 254 ký tự.',
+  password: PASSWORD_ERROR,
   specialties: 'Nhập chuyên môn giảng dạy từ 1 đến 500 ký tự.',
   experience_years: 'Nhập số năm từ 0 đến 60. Chưa có kinh nghiệm, hãy nhập 0.',
   motivation: 'Nhập nội dung tối đa 2.000 ký tự.',
@@ -36,9 +38,10 @@ export function Registration({ kind }: { kind: Kind }) {
   const success = useRef<HTMLHeadingElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
   const fieldToFocus = useRef('');
+  const registrationKey = useRef<string | undefined>(undefined);
   const title = tutor ? 'Đăng ký dạy tiếng Anh tại FluentDuo' : 'Bạn cần tiếng Anh cho việc gì?';
   useEffect(() => {
-    document.title = (tutor ? 'Trở thành giáo viên' : 'Đăng ký đánh giá đầu vào') + ' · FluentDuo';
+    document.title = (tutor ? 'Trở thành giáo viên' : 'Đăng ký học viên') + ' · FluentDuo';
     window.scrollTo(0, 0);
   }, [tutor]);
   useEffect(() => {
@@ -82,7 +85,7 @@ export function Registration({ kind }: { kind: Kind }) {
         <p>
           {tutor
             ? 'Gửi chuyên môn, kinh nghiệm và lịch có thể dạy. FluentDuo sẽ xem hồ sơ và liên hệ qua email bạn cung cấp.'
-            : 'Ghi mục tiêu và giờ có thể học. FluentDuo sẽ liên hệ qua email để trao đổi về đánh giá đầu vào.'}
+            : 'Cho biết mục tiêu, giờ bạn có thể học và đặt mật khẩu cho tài khoản.'}
         </p>
       </div>
       <section className="registration-card" aria-labelledby="registration-title">
@@ -97,7 +100,7 @@ export function Registration({ kind }: { kind: Kind }) {
             <p>
               {tutor
                 ? 'FluentDuo sẽ xem hồ sơ và liên hệ qua email bạn đã điền. Bạn nhận tài khoản giáo viên sau khi hồ sơ được duyệt.'
-                : 'FluentDuo sẽ liên hệ qua email bạn đã điền để thống nhất cách đánh giá và thời gian phù hợp.'}
+                : 'Mở email xác minh từ FluentDuo và nhập mật khẩu vừa đặt để kích hoạt tài khoản. Hãy kiểm tra cả thư rác.'}
             </p>
             <div className="registration-receipt">
               <span>Mã hồ sơ</span>
@@ -118,28 +121,33 @@ export function Registration({ kind }: { kind: Kind }) {
               </button>
               <small role="status">{copyStatus}</small>
             </div>
-            <p className="muted">
-              Dùng mã này khi trao đổi về hồ sơ qua email FluentDuo gửi cho bạn.
-            </p>
-            <Link className="journey-button button-primary" to="/">
-              Về trang giới thiệu
+            <p className="muted">Dùng mã này khi cần liên hệ FluentDuo về đăng ký.</p>
+            <Link className="journey-button button-primary" to={tutor ? '/' : '/dang-nhap'}>
+              {tutor ? 'Về trang giới thiệu' : 'Đến trang đăng nhập'}
               <IconArrowRight size={18} aria-hidden="true" />
             </Link>
+            {!tutor && (
+              <Link className="public-inline-link" to="/xac-minh-email">
+                Gửi lại email xác minh
+              </Link>
+            )}
           </div>
         ) : (
           <>
-            <h2 id="registration-title">
-              {tutor ? 'Trở thành giáo viên' : 'Đăng ký đánh giá đầu vào'}
-            </h2>
+            <h2 id="registration-title">{tutor ? 'Trở thành giáo viên' : 'Đăng ký học viên'}</h2>
             <p className="registration-description">Các trường có dấu * là bắt buộc.</p>
             <form
               ref={formRef}
               noValidate
+              onChange={() => {
+                registrationKey.current = undefined;
+              }}
               onSubmit={(event) => {
                 event.preventDefault();
                 const form = event.currentTarget;
                 const values = new FormData(form);
                 const value = (name: string) => String(values.get(name) ?? '').trim();
+                const password = String(values.get('password') ?? '');
                 const found: Record<string, string> = {};
                 for (const [name, label] of [
                   ['display_name', 'họ và tên'],
@@ -152,6 +160,7 @@ export function Registration({ kind }: { kind: Kind }) {
                 }
                 if (value('email') && !validEmail(value('email')))
                   found.email = 'Nhập email đúng định dạng, ví dụ ten@example.com.';
+                if (!tutor && !validPassword(password)) found.password = PASSWORD_ERROR;
                 if (
                   tutor &&
                   (!value('experience_years') ||
@@ -193,13 +202,24 @@ export function Registration({ kind }: { kind: Kind }) {
                       experience_years: Number(value('experience_years')),
                       ...(value('profile_url') && { profile_url: value('profile_url') }),
                     }
-                  : { ...base, kind: 'student' };
+                  : { ...base, kind: 'student', password };
                 void action.run(
-                  async () =>
-                    setReceipt(
-                      await action.send<Receipt>('/admissions', { method: 'POST', body }, true),
-                    ),
+                  async () => {
+                    if (tutor) {
+                      setReceipt(
+                        await action.send<Receipt>('/admissions', { method: 'POST', body }, true),
+                      );
+                    } else {
+                      const key = (registrationKey.current ??= crypto.randomUUID());
+                      setReceipt(
+                        await action.send<Receipt>('/admissions', { method: 'POST', body, key }),
+                      );
+                    }
+                  },
                   (caught) => {
+                    if (!tutor && errorCode(caught) === 'ADMISSION_ALREADY_PENDING') {
+                      return 'Đăng ký cho email này đang chờ. Hãy kiểm tra hộp thư hoặc gửi lại email xác minh.';
+                    }
                     const fields = serverFields(caught, fieldMessages);
                     if (Object.keys(fields).length) {
                       fieldToFocus.current = Object.keys(fields)[0] ?? '';
@@ -224,7 +244,11 @@ export function Registration({ kind }: { kind: Kind }) {
                   <Field
                     id="email"
                     label="Email liên hệ *"
-                    help="FluentDuo dùng email này để trao đổi về hồ sơ."
+                    help={
+                      tutor
+                        ? 'FluentDuo dùng email này để trao đổi về hồ sơ.'
+                        : 'FluentDuo gửi liên kết xác minh đến email này.'
+                    }
                     error={errors.email ?? ''}
                   >
                     <input
@@ -235,6 +259,21 @@ export function Registration({ kind }: { kind: Kind }) {
                       required
                     />
                   </Field>
+                  {!tutor && (
+                    <Field
+                      id="password"
+                      label="Mật khẩu *"
+                      help="Từ 12 đến 128 ký tự. Dùng để xác minh email và đăng nhập."
+                      error={errors.password}
+                    >
+                      <PasswordInput
+                        {...input('password')}
+                        autoComplete="new-password"
+                        maxLength={128}
+                        required
+                      />
+                    </Field>
+                  )}
                   {tutor && (
                     <div className="form-grid">
                       <Field
@@ -340,6 +379,14 @@ export function Registration({ kind }: { kind: Kind }) {
               <Link className="public-inline-link" to="/dang-nhap">
                 Đăng nhập
               </Link>
+              {!tutor && (
+                <>
+                  {' · '}
+                  <Link className="public-inline-link" to="/xac-minh-email">
+                    Gửi lại email xác minh
+                  </Link>
+                </>
+              )}
             </p>
           </>
         )}
@@ -366,12 +413,9 @@ export function Registration({ kind }: { kind: Kind }) {
                 ['Nhận tài khoản', 'Bạn nhận tài khoản giáo viên sau khi hồ sơ được duyệt.'],
               ]
             : [
-                ['Điền thông tin', 'Cho biết mục tiêu, email và giờ có thể học.'],
-                [
-                  'Trao đổi nhu cầu',
-                  'FluentDuo liên hệ qua email để trao đổi về đánh giá đầu vào.',
-                ],
-                ['Nhận tài khoản', 'Bạn nhận tài khoản học viên khi đăng ký được duyệt.'],
+                ['Gửi đăng ký', 'Điền thông tin và đặt mật khẩu cho tài khoản.'],
+                ['Xác minh email', 'Mở liên kết trong email và nhập mật khẩu bạn đã đặt.'],
+                ['Bắt đầu', 'Chia sẻ mục tiêu để nhận gợi ý học phù hợp.'],
               ]
           ).map(([heading, description], index) => (
             <li key={heading}>

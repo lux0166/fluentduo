@@ -664,14 +664,20 @@ function createUserHarness(
       name: string,
       hash: string,
       roles: readonly Role[],
-      adminRoleIds: readonly string[],
+      {
+        adminRoleIds = [],
+        mustChangePassword = true,
+      }: {
+        adminRoleIds?: readonly string[];
+        mustChangePassword?: boolean;
+      } = {},
     ) => {
       users.set(userId, {
         id: userId,
         email,
         display_name: name,
         status: 'active',
-        must_change_password: true,
+        must_change_password: mustChangePassword,
         version: 1,
         created_at: '2026-11-26T12:00:00.000Z',
         password_hash: hash,

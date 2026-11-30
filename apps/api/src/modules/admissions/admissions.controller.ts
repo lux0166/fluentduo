@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  HttpCode,
   Inject,
   Optional,
   Param,
@@ -10,7 +11,7 @@ import {
   Req,
   Res,
 } from '@nestjs/common';
-import { ApiCookieAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ApiCookieAuth, ApiNoContentResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { ApiInput, ApiOutput, ApiQueryInput, id, parse } from '../../bootstrap/input';
 import { pageOf } from '../../bootstrap/output-schemas';
@@ -29,6 +30,7 @@ import { Clock } from '../../shared/clock/clock';
 import { Idempotent } from '../../shared/http/idempotent.decorator';
 import { CsrfService } from '../identity/application/csrf.service';
 import { SessionService } from '../identity/application/session.service';
+import { hashToken } from '../identity/domain/session-tokens';
 import { AdmissionsService } from './admissions.service';
 import {
   admissionInput,
@@ -36,6 +38,9 @@ import {
   admissionQuery,
   decisionInput,
   receiptOutput,
+  resendEmailInput,
+  verifyEmailInput,
+  verifyEmailOutput,
 } from './admissions.schemas';
 
 @ApiTags('admissions')
@@ -44,6 +49,9 @@ import {
 export class AdmissionsController {
   private readonly submissions: Throttle;
   private readonly authFailures: Throttle;
+  private readonly verificationRequests: Throttle;
+  private readonly verificationAttempts: Throttle;
+  private readonly resendRequests: Throttle;
   constructor(
     @Inject(AdmissionsService) private readonly admissions: AdmissionsService,
     @Inject(CsrfService) private readonly csrf: CsrfService,
@@ -53,6 +61,9 @@ export class AdmissionsController {
   ) {
     this.submissions = new Throttle(store, 10, 60 * 60 * 1000);
     this.authFailures = new Throttle(store, AUTH_FAILURE_LIMIT, AUTH_FAILURE_WINDOW_MS);
+    this.verificationRequests = new Throttle(store, 30, 15 * 60 * 1000);
+    this.verificationAttempts = new Throttle(store, 10, 15 * 60 * 1000);
+    this.resendRequests = new Throttle(store, 5, 15 * 60 * 1000);
   }
 
   @PublicRoute()
@@ -66,6 +77,15 @@ export class AdmissionsController {
     @Body() body: unknown,
     @Res({ passthrough: true }) response: Response,
   ) {
+    const { now, ip } = await this.verifyPublicMutation(request, response);
+    await this.submissions.hit(`admissions:ip:${ip}`, now);
+    return this.admissions.submit(
+      parse(admissionInput, body),
+      parse(id, request.get('idempotency-key')),
+    );
+  }
+
+  private async verifyPublicMutation(request: AuthRequest, response: Response) {
     response.setHeader('Cache-Control', 'no-store');
     this.csrf.verifyOrigin(request);
     this.csrf.verifyTokenFormat(request);
@@ -84,11 +104,41 @@ export class AdmissionsController {
     } else {
       this.csrf.verifyPrelogin(request);
     }
-    await this.submissions.hit(`admissions:ip:${ip}`, now);
-    return this.admissions.submit(
-      parse(admissionInput, body),
-      parse(id, request.get('idempotency-key')),
-    );
+    return { now, ip };
+  }
+
+  @PublicRoute()
+  @ApiOperation({ security: [] })
+  @Post('verify-email')
+  @ApiInput(verifyEmailInput)
+  @ApiOutput(verifyEmailOutput, 201)
+  async activate(
+    @Req() request: AuthRequest,
+    @Body() body: unknown,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const { now, ip } = await this.verifyPublicMutation(request, response);
+    await this.verificationRequests.hit(`admissions:verify:ip:${ip}`, now);
+    const { token, password } = parse(verifyEmailInput, body);
+    await this.verificationAttempts.hit(`admissions:verify:token:${hashToken(token)}`, now);
+    return this.admissions.verifyEmail(token, password);
+  }
+
+  @PublicRoute()
+  @ApiOperation({ security: [] })
+  @Post('verification-emails')
+  @HttpCode(204)
+  @ApiInput(resendEmailInput)
+  @ApiNoContentResponse()
+  async resend(
+    @Req() request: AuthRequest,
+    @Body() body: unknown,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const { now, ip } = await this.verifyPublicMutation(request, response);
+    await this.resendRequests.hit(`admissions:resend:ip:${ip}`, now);
+    const { email, password } = parse(resendEmailInput, body);
+    await this.admissions.resendVerification(email, password);
   }
 
   @Get()

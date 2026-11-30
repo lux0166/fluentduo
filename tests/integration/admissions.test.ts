@@ -1,9 +1,13 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { Pool } from 'pg';
 import { createApplication } from '../../apps/api/src/bootstrap/create-app';
+import { Clock } from '../../apps/api/src/shared/clock/clock';
 import { AppConfig } from '../../apps/api/src/shared/config/app-config';
 import { PasswordHasher } from '../../apps/api/src/modules/identity/application/password-hasher';
 import { hashToken } from '../../apps/api/src/modules/identity/domain/session-tokens';
@@ -17,12 +21,13 @@ if (
   !new URL(migrator).pathname.endsWith('_test')
 )
   throw new Error('Admissions integration requires explicitly provisioned *_test databases');
-const origin = 'https://admissions.example.invalid';
+const origin = 'https://localhost:8443';
 const password = 'Admissions-test-password-012345';
 let app: Awaited<ReturnType<typeof createApplication>>;
 let sql: Pool;
 let base: string;
 let admin: Record<string, string>;
+let mailbox: string;
 const suffix = randomUUID();
 const tutor = {
   kind: 'tutor',
@@ -57,12 +62,140 @@ async function submit(data = tutor) {
   assert.equal(response.status, 201);
   return ((await response.json()) as { receipt_code: string }).receipt_code;
 }
+test('a student activates their own account with the emailed link and their chosen password', async (t) => {
+  t.after(clearTestThrottles);
+  const email = `self-password-${suffix}@example.invalid`;
+  const chosenPassword = 'Learner-' + randomUUID();
+  const application = {
+    kind: 'student',
+    display_name: 'Learner chosen password',
+    email,
+    motivation: 'Luyện nói trong công việc.',
+    availability: 'Tối thứ Ba',
+    consent: true,
+    password: chosenPassword,
+  };
+  const headers = { ...(await token()), 'idempotency-key': randomUUID() };
+  const submitted = await send('/admissions', headers, application);
+  assert.equal(submitted.status, 201);
+  const receipt = (await submitted.json()) as { receipt_code: string; status: string };
+  assert.deepEqual(Object.keys(receipt).sort(), ['receipt_code', 'status']);
+  const decision = '/admissions/' + receipt.receipt_code + '/decisions';
+  const saved = (
+    await sql.query<{ applicant_password_hash: string; email_verification_expires_at: Date }>(
+      'SELECT applicant_password_hash, email_verification_expires_at FROM admission_requests WHERE id=$1',
+      [receipt.receipt_code],
+    )
+  ).rows[0];
+  assert.ok(saved);
+  assert.ok(saved.applicant_password_hash.startsWith('$argon2id$'));
+  assert.equal(
+    await new PasswordHasher().verify(saved.applicant_password_hash, chosenPassword),
+    true,
+  );
+  assert.equal(
+    (await send('/admissions', headers, { ...application, password: 'Changed-' + randomUUID() }))
+      .status,
+    409,
+  );
+  assert.deepEqual(await (await send('/admissions', headers, application)).json(), receipt);
+  const listed = await fetch(base + '/admissions?q=' + encodeURIComponent(email), {
+    headers: admin,
+  });
+  assert.equal(listed.status, 200);
+  const listedBody = (await listed.json()) as { items: Array<Record<string, unknown>> };
+  assert.deepEqual(listedBody.items, []);
+  assert.equal(
+    (await send('/auth/sessions', await token(), { email, password: chosenPassword })).status,
+    401,
+  );
+  assert.equal(
+    (
+      await send(decision, admin, {
+        status: 'accepted',
+        version: 1,
+        note: 'Attempted staff override',
+        email_verified: true,
+      })
+    ).status,
+    409,
+  );
+  const mail = JSON.parse(
+    await readFile(join(mailbox, receipt.receipt_code + '.json'), 'utf8'),
+  ) as { to: string; link: string };
+  assert.equal(mail.to, email);
+  assert.ok(!JSON.stringify(mail).includes(chosenPassword));
+  const link = new URL(mail.link);
+  assert.equal(link.origin, origin);
+  assert.equal(link.pathname, '/xac-minh-email');
+  assert.equal(link.search, '');
+  const code = new URLSearchParams(link.hash.slice(1)).get('token');
+  assert.ok(code);
+  const verification = '/admissions/verify-email';
+  const data = { token: code, password: chosenPassword };
+  assert.equal((await send(verification, await token(), { ...data, password })).status, 422);
+  t.mock.method(
+    app.get(Clock),
+    'now',
+    () => new Date(saved.email_verification_expires_at.getTime() + 1),
+  );
+  const expired = await send(verification, await token(), data);
+  assert.equal(expired.status, 422);
+  assert.equal(((await expired.json()) as { code: string }).code, 'SIGNUP_VERIFICATION_EXPIRED');
+  const resend = '/admissions/verification-emails';
+  assert.equal((await send(resend, await token(), { email, password })).status, 204);
+  const mailboxFile = join(mailbox, receipt.receipt_code + '.json');
+  assert.deepEqual(JSON.parse(await readFile(mailboxFile, 'utf8')), mail);
+  assert.equal(
+    (await send(resend, await token(), { email, password: chosenPassword })).status,
+    204,
+  );
+  const resent = JSON.parse(await readFile(mailboxFile, 'utf8')) as { link: string };
+  const refreshedToken = new URLSearchParams(new URL(resent.link).hash.slice(1)).get('token');
+  assert.ok(refreshedToken);
+  assert.notEqual(refreshedToken, code);
+  const activation = { ...data, token: refreshedToken };
+  assert.equal((await send(verification, await token(), data)).status, 422);
+  const verifiers = await Promise.all([token(), token()]);
+  const responses = await Promise.all(
+    verifiers.map((headers) => send(verification, headers, activation)),
+  );
+  assert.deepEqual(responses.map((response) => response.status).sort(), [201, 422]);
+  assert.deepEqual(await responses.find((response) => response.status === 201)?.json(), { email });
+  const rows = await sql.query(
+    'SELECT applicant_password_hash FROM admission_requests WHERE id=$1',
+    [receipt.receipt_code],
+  );
+  assert.equal(rows.rows[0]?.applicant_password_hash, null);
+  const login = await send('/auth/sessions', await token(), { email, password: chosenPassword });
+  assert.equal(login.status, 201);
+  const cookie = login.headers
+    .getSetCookie()
+    .find((value) => value.startsWith('session='))
+    ?.split(';')[0];
+  assert.ok(cookie);
+  const active = await fetch(base + '/auth/me', { headers: { cookie } });
+  assert.equal(active.status, 200);
+  assert.equal(
+    ((await active.json()) as { must_change_password: boolean }).must_change_password,
+    false,
+  );
+  const firstConversation = await fetch(base + '/student/first-conversation', {
+    headers: { cookie },
+  });
+  assert.equal(firstConversation.status, 200);
+  assert.equal(
+    ((await firstConversation.json()) as { offer_pending?: boolean }).offer_pending,
+    true,
+  );
+});
 async function clearTestThrottles() {
   await sql?.query(
     "DELETE FROM throttle_hits WHERE key LIKE 'admissions:%' OR key LIKE 'auth-fail:%' OR key LIKE 'csrf:%' OR key LIKE 'login:%'",
   );
 }
 before(async () => {
+  mailbox = await mkdtemp(join(tmpdir(), 'fluentduo-admissions-'));
   sql = new Pool({ connectionString: migrator });
   await clearTestThrottles();
   const id = randomUUID();
@@ -73,7 +206,14 @@ before(async () => {
   );
   await sql.query("INSERT INTO user_roles(user_id,role) VALUES($1,'admin')", [id]);
   app = await createApplication(
-    new AppConfig({ ...process.env, DATABASE_URL: database, APP_ORIGIN: origin }),
+    new AppConfig({
+      ...process.env,
+      DATABASE_URL: database,
+      APP_ORIGIN: origin,
+      FIRST_CONVERSATION_ENABLED: 'true',
+      SIGNUP_EMAIL_TRANSPORT: 'local',
+      SIGNUP_EMAIL_LOCAL_DIR: mailbox,
+    }),
   );
   await app.listen(0, '127.0.0.1');
   base = (await app.getUrl()) + '/api/v1';
@@ -96,6 +236,7 @@ after(async () => {
   await app?.close();
   await clearTestThrottles();
   await sql?.end();
+  if (mailbox) await rm(mailbox, { recursive: true });
 });
 
 test('public admission checks CSRF, validates input and never exposes application lists', async () => {

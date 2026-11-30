@@ -120,7 +120,7 @@ export class DashboardService {
           'lessons_today',jsonb_build_object('count',(SELECT COUNT(*) FROM today),'items',COALESCE((SELECT jsonb_agg(row_to_json(q) ORDER BY starts_at,id) FROM (SELECT * FROM today ORDER BY starts_at,id LIMIT 12) q),'[]')),
           'overdue_lessons',jsonb_build_object('count',(SELECT COUNT(*) FROM overdue),'items',COALESCE((SELECT jsonb_agg(row_to_json(q) ORDER BY ends_at,id) FROM (SELECT * FROM overdue ORDER BY ends_at,id LIMIT 6) q),'[]')),
           'pending_payments',jsonb_build_object('count',(SELECT COUNT(*) FROM payments),'items',COALESCE((SELECT jsonb_agg(row_to_json(q) ORDER BY created_at,id) FROM (SELECT * FROM payments ORDER BY created_at,id LIMIT 6) q),'[]')),
-          'admissions',jsonb_build_object('pending',(SELECT COUNT(*) FROM admission_requests WHERE status='pending'),'needs_information',(SELECT COUNT(*) FROM admission_requests WHERE status='needs_information')),
+          'admissions',jsonb_build_object('pending',(SELECT COUNT(*) FROM admission_requests WHERE status='pending' AND email_verification_expires_at IS NULL),'needs_information',(SELECT COUNT(*) FROM admission_requests WHERE status='needs_information')),
           'low_credits',jsonb_build_object('count',(SELECT COUNT(*) FROM low),'items',COALESCE((SELECT jsonb_agg(row_to_json(q) ORDER BY available,enrollment_id) FROM (SELECT * FROM low ORDER BY available,enrollment_id LIMIT 6) q),'[]'))
         ) AS data`,
         [

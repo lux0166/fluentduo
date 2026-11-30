@@ -2,10 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { expect, test } from '@playwright/test';
-import { required } from './learning-fixture';
-import { changePassword, login, secret } from './personalized-flow';
+import { activateSignup, secret } from './personalized-flow';
 
-test('approved learner can skip, resume Listening, and submit a labeled demo Speaking sample before enrollment', async ({
+test('email-verified learner can skip, resume Listening, and submit a labeled demo Speaking sample before enrollment', async ({
   browser,
   baseURL,
 }) => {
@@ -21,7 +20,6 @@ test('approved learner can skip, resume Listening, and submit a labeled demo Spe
     baseURL: origin.origin,
     viewport: { width: 390, height: 844 },
   });
-  const adminContext = await browser.newContext({ baseURL: origin.origin });
   try {
     await learnerContext.addInitScript(() => {
       // Supply an audio stream without depending on a physical microphone.
@@ -36,15 +34,14 @@ test('approved learner can skip, resume Listening, and submit a labeled demo Spe
       };
     });
     const learner = await learnerContext.newPage();
-    const admin = await adminContext.newPage();
     const suffix = randomUUID().slice(0, 8);
     const name = 'Học viên đánh giá ' + suffix;
     const email = 'quick-check-' + suffix + '@example.invalid';
-    const temporary = required('DEMO_PASSWORD');
-    const password = temporary + '-quick-check';
+    const password = randomUUID();
     await learner.goto('/dang-ky');
     await learner.getByLabel('Họ và tên *', { exact: true }).fill(name);
     await learner.getByLabel('Email liên hệ *', { exact: true }).fill(email);
+    await secret(learner, 'Mật khẩu *', password);
     await learner
       .getByLabel('Bạn muốn cải thiện điều gì? *', { exact: true })
       .fill('Mình muốn thuyết trình ở công sở.');
@@ -54,22 +51,7 @@ test('approved learner can skip, resume Listening, and submit a labeled demo Spe
     await learner.getByRole('checkbox').check();
     await learner.getByRole('button', { name: 'Gửi đăng ký', exact: true }).click();
     await expect(learner.getByRole('heading', { name: 'Đã nhận đăng ký của bạn' })).toBeVisible();
-    const bootstrap = required('BOOTSTRAP_ADMIN_PASSWORD');
-    await login(admin, required('BOOTSTRAP_ADMIN_EMAIL'), bootstrap);
-    await changePassword(admin, bootstrap, temporary);
-    await admin.goto('/admin/dang-ky');
-    await admin
-      .getByRole('article', { name: 'Hồ sơ ' + name, exact: true })
-      .getByRole('button', { name: 'Xem xét hồ sơ' })
-      .click();
-    const review = admin.getByRole('dialog');
-    await review.getByLabel('Kết quả xét duyệt').selectOption('accepted');
-    await review.getByLabel('Ghi chú xét duyệt').fill('Đã xác minh trong môi trường kiểm thử.');
-    await secret(admin, 'Mật khẩu tạm', temporary);
-    await review.getByRole('button', { name: 'Xác nhận và cấp tài khoản' }).click();
-    await expect(review).not.toBeVisible();
-    await login(learner, email, temporary);
-    await changePassword(learner, temporary, password);
+    await activateSignup(learner, password);
     await learner.getByRole('radio', { name: 'Công việc' }).check();
     await learner.getByRole('button', { name: 'Tiếp tục', exact: true }).click();
     await learner.getByRole('radio', { name: 'Thuyết trình' }).check();
@@ -169,6 +151,6 @@ test('approved learner can skip, resume Listening, and submit a labeled demo Spe
     await expect(learner.getByText('Nói chưa đánh giá.', { exact: true })).toBeVisible();
     await expect(learner.getByText('1 / 2', { exact: true })).toBeVisible();
   } finally {
-    await Promise.all([learnerContext.close(), adminContext.close()]);
+    await learnerContext.close();
   }
 });

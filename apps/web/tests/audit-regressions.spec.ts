@@ -599,6 +599,8 @@ for (const [path, submit] of [
     if (path === '/tro-thanh-giao-vien') {
       await page.locator('#specialties').fill('Business English');
       await page.locator('#experience_years').fill('3');
+    } else {
+      await page.locator('#password').fill(crypto.randomUUID());
     }
     await page.locator('#consent').check();
     await page.getByRole('button', { name: submit, exact: true }).click();

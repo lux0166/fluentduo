@@ -109,16 +109,10 @@ export class UserService {
             throw new AppError(403, 'PRIVILEGE_ESCALATION');
           }
         }
-        await this.users.create(
-          tx,
-          userId,
-          input.email,
-          input.display_name,
-          hash,
-          input.roles,
-          requestedAdminRoleIds,
-          actor.id,
-        );
+        await this.users.create(tx, userId, input.email, input.display_name, hash, input.roles, {
+          adminRoleIds: requestedAdminRoleIds,
+          assignedBy: actor.id,
+        });
         await createRoleProfiles(tx, userId, input.roles);
         await appendAudit(tx, actor, 'user_created', 'user', userId, {
           roles: input.roles.join(','),
