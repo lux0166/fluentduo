@@ -1,11 +1,10 @@
 import { useEffect, useState } from 'react';
-import type { FormEvent, ReactNode } from 'react';
-import { Link, useNavigate } from 'react-router';
+import type { ReactNode } from 'react';
+import { Link } from 'react-router';
 import {
   IconAlertCircle,
   IconAlertTriangle,
   IconArrowRight,
-  IconArrowUp,
   IconArrowUpRight,
   IconCalendar,
   IconChartBar,
@@ -15,8 +14,6 @@ import {
   IconClock,
   IconMap2,
   IconMessageChatbot,
-  IconMicrophone,
-  IconPlus,
   IconRefresh,
   IconTargetArrow,
   IconWallet,
@@ -51,7 +48,19 @@ import { Card } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Empty, LoadState, Notice } from './ui';
-import { LearnerAsidePortal } from './components/shell/learner-fleet-aside';
+import {
+  LearnerAsidePortal,
+  LearnerCoachComposer,
+  LearnerCoachInlineReplies,
+  LearnerTourTriggerButton,
+  useLearnerAside,
+} from './components/shell/learner-fleet-aside';
+import {
+  buildContextualPrompts,
+  generateCoachReply,
+  type CoachReply,
+  type CoachSnapshot,
+} from './components/shell/learner-coach-engine';
 import { StudentDailyPlan } from './student-daily-plan';
 
 export type RecommendationsResponse = Output<'/api/v1/ai-practice/recommendations'>;
@@ -758,7 +767,7 @@ export function LearnerDashboard({
   scheduleHref: string;
   billingHref: string;
 }) {
-  const navigate = useNavigate();
+  const asideCtx = useLearnerAside();
   const isXl = useIsXl();
   const [perfTab, setPerfTab] = useState<'skills' | 'schedule'>('skills');
   const [trackerTab, setTrackerTab] = useState<
@@ -768,16 +777,12 @@ export function LearnerDashboard({
   const [selectedMetricKey, setSelectedMetricKey] = useState<string>('speaking');
   const [expandedTrackerId, setExpandedTrackerId] = useState<string | null>(null);
   const [coachDraft, setCoachDraft] = useState('');
+  const [coachReplies, setCoachReplies] = useState<CoachReply[]>([]);
+  const [dismissedCoachActions, setDismissedCoachActions] = useState<ReadonlySet<string>>(
+    new Set(),
+  );
 
   const convoBaseHref = buildWithEnrollment('/student/tu-luyen', enrollment) + '&che-do=tro-chuyen';
-
-  function handleCoachSend(ev: FormEvent) {
-    ev.preventDefault();
-    const q = coachDraft.trim();
-    const target = q ? convoBaseHref + '&chu-de=' + encodeURIComponent(q) : convoBaseHref;
-    setCoachDraft('');
-    void navigate(target);
-  }
 
   const progress = progressLoad.result.state === 'ready' ? progressLoad.result.data : null;
   const recs = recsLoad.result.state === 'ready' ? recsLoad.result.data : null;
@@ -1656,8 +1661,92 @@ export function LearnerDashboard({
                 </div>
               </div>
 
-              {/* Quick action shortcuts */}
+              {/* Live Inline AI Coach Replies & Contextual Prompts */}
+              <LearnerCoachInlineReplies
+                replies={coachReplies}
+                dismissedActionIds={dismissedCoachActions}
+                onDismissAction={(id) =>
+                  setDismissedCoachActions((prev) => {
+                    const next = new Set(prev);
+                    next.add(id);
+                    return next;
+                  })
+                }
+                onClearReplies={() => setCoachReplies([])}
+              />
+
               <div className="flex flex-col border-t border-border pt-2">
+                {buildContextualPrompts({
+                  pathname: '/student',
+                  enrollmentId: enrollment.id,
+                  dueReviewCount,
+                  dailyUsed: recs?.daily_used ?? 0,
+                  dailyLimit: recs?.daily_limit ?? 10,
+                  completedStages: 0,
+                  totalStages: todayData.plan?.items.length ?? 0,
+                  topRec: topRec
+                    ? {
+                        skill: topRec.skill,
+                        topicTitle: topRec.topic_title,
+                        rationale: topRec.rationale,
+                      }
+                    : undefined,
+                  weakestSkill: weakestEntry
+                    ? {
+                        skill: weakestEntry.skill,
+                        latestScore:
+                          progress?.skills?.find((s) => s.skill === weakestEntry.skill)?.latest ??
+                          null,
+                        scaleMax: scale.scale_max,
+                      }
+                    : undefined,
+                }).map((prompt) => {
+                  const snapshot: CoachSnapshot = {
+                    pathname: '/student',
+                    enrollmentId: enrollment.id,
+                    dueReviewCount,
+                    dailyUsed: recs?.daily_used ?? 0,
+                    dailyLimit: recs?.daily_limit ?? 10,
+                    completedStages: 0,
+                    totalStages: todayData.plan?.items.length ?? 0,
+                    topRec: topRec
+                      ? {
+                          skill: topRec.skill,
+                          topicTitle: topRec.topic_title,
+                          rationale: topRec.rationale,
+                        }
+                      : undefined,
+                    weakestSkill: weakestEntry
+                      ? {
+                          skill: weakestEntry.skill,
+                          latestScore:
+                            progress?.skills?.find((s) => s.skill === weakestEntry.skill)?.latest ??
+                            null,
+                          scaleMax: scale.scale_max,
+                        }
+                      : undefined,
+                  };
+                  return (
+                    <button
+                      key={prompt.label}
+                      type="button"
+                      onClick={() => {
+                        const reply = generateCoachReply(prompt.query, snapshot);
+                        setCoachTab('coach');
+                        setCoachReplies((prev) => [reply, ...prev].slice(0, 4));
+                      }}
+                      className="inline-flex min-h-11 w-full cursor-pointer items-center gap-2 rounded-lg px-2 text-left text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <IconArrowRight
+                        size={14}
+                        stroke={1.75}
+                        className="shrink-0"
+                        aria-hidden="true"
+                      />
+                      <span className="truncate">{prompt.label}</span>
+                    </button>
+                  );
+                })}
                 {(
                   [
                     ['Bảng học Kanban', buildWithEnrollment('/student/bang-hoc', enrollment)],
@@ -1676,6 +1765,11 @@ export function LearnerDashboard({
                   </Link>
                 ))}
               </div>
+              {asideCtx?.openTour && (
+                <div className="flex shrink-0 justify-start pt-0.5">
+                  <LearnerTourTriggerButton onOpenTour={asideCtx.openTour} />
+                </div>
+              )}
             </TabsContent>
 
             <TabsContent
@@ -1724,44 +1818,42 @@ export function LearnerDashboard({
             </TabsContent>
           </Tabs>
 
-          <form
-            onSubmit={handleCoachSend}
-            className="mt-auto rounded-[16px] border border-border bg-[color:var(--learner-surface-card)] p-2.5"
-          >
-            <label htmlFor="dashboard-fleet-coach-input" className="sr-only">
-              Hỏi Gia sư AI
-            </label>
-            <input
-              id="dashboard-fleet-coach-input"
-              type="text"
-              value={coachDraft}
-              onChange={(event) => setCoachDraft(event.target.value)}
-              placeholder="Hỏi Gia sư AI điều gì..."
-              className="min-h-9 w-full border-0 bg-transparent px-1 text-xs text-foreground outline-none placeholder:text-muted-foreground"
-            />
-            <div className="mt-2 flex items-center justify-between gap-2">
-              <Button variant="outline" size="icon" className="rounded-full" asChild>
-                <Link to={convoBaseHref} aria-label="Tạo hội thoại mới">
-                  <IconPlus aria-hidden="true" />
-                </Link>
-              </Button>
-              <div className="flex items-center gap-1.5">
-                <Button variant="outline" size="icon" className="rounded-full" asChild>
-                  <Link to={convoBaseHref} aria-label="Thu giọng nói AI">
-                    <IconMicrophone aria-hidden="true" />
-                  </Link>
-                </Button>
-                <Button
-                  type="submit"
-                  size="icon"
-                  className="rounded-full"
-                  aria-label="Đặt câu hỏi cho Gia sư AI"
-                >
-                  <IconArrowUp aria-hidden="true" />
-                </Button>
-              </div>
-            </div>
-          </form>
+          <LearnerCoachComposer
+            inputId="dashboard-fleet-coach-input"
+            value={coachDraft}
+            onChange={setCoachDraft}
+            convoBaseHref={convoBaseHref}
+            onSubmitQuery={(query) => {
+              const snapshot: CoachSnapshot = {
+                pathname: '/student',
+                enrollmentId: enrollment.id,
+                dueReviewCount,
+                dailyUsed: recs?.daily_used ?? 0,
+                dailyLimit: recs?.daily_limit ?? 10,
+                completedStages: 0,
+                totalStages: todayData.plan?.items.length ?? 0,
+                topRec: topRec
+                  ? {
+                      skill: topRec.skill,
+                      topicTitle: topRec.topic_title,
+                      rationale: topRec.rationale,
+                    }
+                  : undefined,
+                weakestSkill: weakestEntry
+                  ? {
+                      skill: weakestEntry.skill,
+                      latestScore:
+                        progress?.skills?.find((s) => s.skill === weakestEntry.skill)?.latest ??
+                        null,
+                      scaleMax: scale.scale_max,
+                    }
+                  : undefined,
+              };
+              const reply = generateCoachReply(query, snapshot);
+              setCoachTab('coach');
+              setCoachReplies((prev) => [reply, ...prev].slice(0, 4));
+            }}
+          />
         </Card>
       </LearnerAsidePortal>
     </div>
