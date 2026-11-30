@@ -1036,6 +1036,12 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
                             )}
                           </div>
                         )}
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                          <span role="note" data-testid="ai-safety-note">
+                            Không nhập mật khẩu, số CMND/CCCD, số thẻ ngân hàng hoặc thông tin nhạy
+                            cảm vào bài luyện AI.
+                          </span>
+                        </div>
                       </form>
                     </CardContent>
                   </Card>
