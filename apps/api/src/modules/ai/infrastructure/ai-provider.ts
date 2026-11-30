@@ -671,6 +671,7 @@ export interface ListeningAudioSynthesisResult {
 }
 
 export interface StructuredJsonRequest<TOutput> extends StructuredJsonTransportParams {
+  maxRetries?: number | undefined;
   authorizeAudioDispatch?: (tx: SqlClient) => Promise<void>;
   fixtureOutput: () => TOutput | Promise<TOutput>;
   validate: (
@@ -1370,6 +1371,7 @@ export class LiveOpenAiCompatibleAdapter implements AiProviderAdapter {
       timeoutMs: this.timeoutMs,
       fetchFn: this.fetchFn,
       dnsLookup: this.dnsLookup,
+      maxRetries: 0,
       prompt,
     });
     const checked = validateAiStructuredOutput(
@@ -1410,6 +1412,7 @@ export class LiveGeminiRestAdapter implements AiProviderAdapter {
       timeoutMs: this.timeoutMs,
       fetchFn: this.fetchFn,
       dnsLookup: this.dnsLookup,
+      maxRetries: 0,
       prompt,
     });
     const checked = validateAiStructuredOutput(
@@ -1622,6 +1625,7 @@ export class AiProviderRegistry {
             fetchFn: fetchImpl,
             dnsLookup: this.dnsLookup,
             dispatch,
+            maxRetries: request.maxRetries,
             prompt: request,
           })
         : await executeOpenAiStructuredJson({
@@ -1632,6 +1636,7 @@ export class AiProviderRegistry {
             fetchFn: fetchImpl,
             dnsLookup: this.dnsLookup,
             dispatch,
+            maxRetries: request.maxRetries,
             prompt: request,
           });
 

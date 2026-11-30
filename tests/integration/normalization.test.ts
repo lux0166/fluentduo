@@ -171,7 +171,7 @@ async function snapshot(db: Client, normalized: boolean) {
           normalized && oldName === 'submissions'
             ? " - 'attempt_no' - 'revision_request_id' - 'revision_instructions' - 'revision_due_at'"
             : normalized && oldName === 'lessons'
-              ? " - 'lesson_kind' - 'rescheduled_from_id' - 'reschedule_count' - 'series_id'"
+              ? " - 'lesson_kind' - 'rescheduled_from_id' - 'reschedule_count' - 'series_id' - 'cancelled_by'"
               : normalized && oldName === 'assignments'
                 ? " - 'focus_skill'"
                 : ''
