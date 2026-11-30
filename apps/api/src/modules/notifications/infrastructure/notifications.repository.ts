@@ -1,6 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import type { SqlClient } from '../../../shared/database/database';
 
+export type NotificationCategory = 'lesson_reminder' | 'spaced_review' | 'alert' | 'general';
+
 export interface Notification {
   id: string;
   lesson_id: string | null;
@@ -11,13 +13,34 @@ export interface Notification {
   delivered_at: Date | null;
   read_at: Date | null;
   created_at: string;
+  category: NotificationCategory;
+}
+interface NotificationRow extends Omit<Notification, 'category'> {
+  dedupe_key: string;
+}
+export function deriveNotificationCategory(
+  dedupeKey: string,
+  lessonId: string | null,
+): NotificationCategory {
+  if (dedupeKey.includes(':spaced_24h:')) return 'spaced_review';
+  if (
+    dedupeKey.includes(':low_fit_alert:') ||
+    dedupeKey.includes(':rescheduled:') ||
+    dedupeKey.includes(':cancel') ||
+    dedupeKey.includes(':overdue') ||
+    dedupeKey.includes(':alert')
+  ) {
+    return 'alert';
+  }
+  if (dedupeKey.includes(':reminder:') || lessonId !== null) return 'lesson_reminder';
+  return 'general';
 }
 export interface DueNotification {
   id: string;
   lesson_id: string | null;
   dedupe_key: string;
 }
-const COLUMNS = `id,lesson_id,title,body,due_at,status,delivered_at,read_at,to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at`;
+const COLUMNS = `id,lesson_id,dedupe_key,title,body,due_at,status,delivered_at,read_at,to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at`;
 @Injectable()
 export class NotificationsRepository {
   async countUnread(sql: SqlClient, userId: string) {
@@ -32,13 +55,15 @@ export class NotificationsRepository {
     userId: string,
     limit: number,
     cursor: { id: string; created_at: string } | null,
-  ) {
-    return (
-      await sql.query<Notification>(
-        `SELECT ${COLUMNS} FROM notifications WHERE user_id=$1 AND status IN ('delivered','read') AND ($2::timestamptz IS NULL OR (created_at,id)<($2,$3::uuid)) ORDER BY created_at DESC,id DESC LIMIT $4`,
-        [userId, cursor?.created_at ?? null, cursor?.id ?? null, limit],
-      )
-    ).rows;
+  ): Promise<Notification[]> {
+    const { rows } = await sql.query<NotificationRow>(
+      `SELECT ${COLUMNS} FROM notifications WHERE user_id=$1 AND status IN ('delivered','read') AND ($2::timestamptz IS NULL OR (created_at,id)<($2,$3::uuid)) ORDER BY created_at DESC,id DESC LIMIT $4`,
+      [userId, cursor?.created_at ?? null, cursor?.id ?? null, limit],
+    );
+    return rows.map(({ dedupe_key, ...rest }) => ({
+      ...rest,
+      category: deriveNotificationCategory(dedupe_key, rest.lesson_id),
+    }));
   }
   async markRead(sql: SqlClient, userId: string, id: string, now: Date) {
     return (

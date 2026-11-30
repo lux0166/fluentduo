@@ -26,7 +26,20 @@ const PHASE_LABELS: Record<StudySummary['roadmap']['phase'], string> = {
   closed: 'Hồ sơ đã kết thúc',
 };
 
-export function StudentDailyPlan({ enrollment }: { enrollment: Enrollment }) {
+export function StudentDailyPlan({
+  enrollment,
+  summaryLoad,
+}: {
+  enrollment: Enrollment;
+  summaryLoad?: ReturnType<typeof useLoad<StudySummary | null>> | undefined;
+}) {
+  if (summaryLoad) {
+    return <StudentDailyPlanContent result={summaryLoad.result} reload={summaryLoad.reload} />;
+  }
+  return <StudentDailyPlanFetcher enrollment={enrollment} />;
+}
+
+function StudentDailyPlanFetcher({ enrollment }: { enrollment: Enrollment }) {
   const { result, reload } = useLoad(
     `daily-plan:${enrollment.id}:${enrollment.status}:${enrollment.onboarding_status}`,
     async (signal) => {
@@ -44,6 +57,16 @@ export function StudentDailyPlan({ enrollment }: { enrollment: Enrollment }) {
     },
   );
 
+  return <StudentDailyPlanContent result={result} reload={reload} />;
+}
+
+function StudentDailyPlanContent({
+  result,
+  reload,
+}: {
+  result: ReturnType<typeof useLoad<StudySummary | null>>['result'];
+  reload: () => void;
+}) {
   if (result.state === 'loading') {
     return (
       <p className="muted" style={{ marginTop: 12, marginBottom: 0 }}>

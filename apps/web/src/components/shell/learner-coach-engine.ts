@@ -1,4 +1,5 @@
-import { skillNames, type Skill } from '@/assessment-data';
+import { request, type Output } from '../../api';
+import { type Skill } from '../../assessment-data';
 
 export type CoachRouteContext =
   | 'dashboard'
@@ -15,7 +16,7 @@ export interface CoachSnapshot {
   enrollmentId?: string | undefined;
   dueReviewCount: number;
   dailyUsed: number;
-  dailyLimit: number;
+  dailyLimit: number | null;
   completedStages: number;
   totalStages: number;
   topRec?: { skill: Skill; topicTitle: string; rationale: string } | undefined;
@@ -40,17 +41,7 @@ export interface CoachReply {
   actionCard?: CoachActionCard;
 }
 
-function appendQuery(base: string, enrollmentId?: string, extra?: string): string {
-  const params: string[] = [];
-  if (enrollmentId) {
-    params.push(`ho-so=${encodeURIComponent(enrollmentId)}`);
-  }
-  if (extra) {
-    params.push(extra);
-  }
-  if (params.length === 0) return base;
-  return `${base}${base.includes('?') ? '&' : '?'}${params.join('&')}`;
-}
+export type CoachAskResponse = Output<'/api/v1/ai-practice/coach-ask', 'post', 200>;
 
 export function detectCoachRouteContext(pathname: string): CoachRouteContext {
   const clean = (pathname.split(/[?#]/)[0] ?? '').replace(/\/+$/, '');
@@ -168,137 +159,46 @@ export function buildContextualPrompts(
   }
 }
 
-export function generateCoachReply(query: string, snapshot: CoachSnapshot): CoachReply {
-  const cleanQuery = query.trim() || 'Hôm nay nên bắt đầu luyện từ đâu?';
-  const normalized = cleanQuery
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase();
-
-  const convoTo = appendQuery('/student/tu-luyen', snapshot.enrollmentId, 'che-do=tro-chuyen');
-  const reviewTo = appendQuery(
-    '/student/on-tap',
-    snapshot.enrollmentId,
-    snapshot.dueReviewCount > 0 ? 'den-han=1' : undefined,
-  );
-  const roadmapTo = appendQuery('/student/lo-trinh', snapshot.enrollmentId);
-  const dailyRemaining =
-    snapshot.dailyLimit > 0 ? Math.max(0, snapshot.dailyLimit - snapshot.dailyUsed) : 0;
-
-  if (/fsrs|on tap|so tu|tu vung|the/.test(normalized)) {
-    const answer =
-      snapshot.dueReviewCount > 0
-        ? `Hiện có ${snapshot.dueReviewCount} thẻ FSRS đến hạn ôn hôm nay. Bạn nên vào Sổ từ giải quyết hết các thẻ đến hạn trước khi vào lớp để tránh trượt nhịp ghi nhớ.`
-        : 'Hiện chưa có thẻ FSRS nào quá hạn. Bạn vẫn có thể mở Sổ từ để thêm thẻ mới hoặc ôn củng cố các cụm từ đã lưu.';
-    return {
-      id: `reply-fsrs-${Date.now()}`,
-      question: cleanQuery,
-      thoughtSummary: 'Đã đối chiếu hàng đợi FSRS',
-      answer,
-      actionCard: {
-        title:
-          snapshot.dueReviewCount > 0
-            ? `Ôn ngay ${snapshot.dueReviewCount} thẻ đến hạn`
-            : 'Mở Sổ từ FSRS',
-        badge: snapshot.dueReviewCount > 0 ? `${snapshot.dueReviewCount} thẻ` : 'FSRS-6',
-        detail: 'Chế độ lật thẻ, trắc nghiệm và điền khuyết giúp giữ trí nhớ bền theo lịch FSRS.',
-        primaryLabel: 'Áp dụng',
-        primaryTo: reviewTo,
-        secondaryLabel: 'Nói 1-1 với AI',
-        secondaryTo: convoTo,
-      },
-    };
-  }
-
-  if (/lo trinh|chang|kanban|tien do|muc tieu/.test(normalized)) {
-    const progressText =
-      snapshot.totalStages > 0
-        ? `Bạn đã hoàn thành ${snapshot.completedStages}/${snapshot.totalStages} chặng trong lộ trình cá nhân hóa`
-        : 'Hồ sơ hiện chưa ghi nhận chặng mục tiêu đã chốt';
-    const quotaText =
-      snapshot.dailyLimit > 0
-        ? `Hôm nay bạn còn ${dailyRemaining}/${snapshot.dailyLimit} lượt Tự luyện AI và ${snapshot.dueReviewCount} thẻ FSRS đến hạn.`
-        : `Hiện có ${snapshot.dueReviewCount} thẻ FSRS cần chú ý.`;
-    return {
-      id: `reply-roadmap-${Date.now()}`,
-      question: cleanQuery,
-      thoughtSummary: 'Đã kiểm tra tiến độ lộ trình',
-      answer: `${progressText}. ${quotaText}`,
-      actionCard: {
-        title: snapshot.totalStages > 0 ? 'Tiếp tục chặng lộ trình' : 'Xem lộ trình & Kanban',
-        badge:
-          snapshot.totalStages > 0
-            ? `${snapshot.completedStages}/${snapshot.totalStages} chặng`
-            : 'Lộ trình',
-        detail: 'Mở bản đồ lộ trình hoặc bảng Kanban để xử lý từng mục tiêu học.',
-        primaryLabel: 'Áp dụng',
-        primaryTo: roadmapTo,
-        secondaryLabel: 'Bảng Kanban',
-        secondaryTo: appendQuery('/student/bang-hoc', snapshot.enrollmentId),
-      },
-    };
-  }
-
-  if (/lich hoc|buoi hoc|giao vien|chuan bi/.test(normalized)) {
-    return {
-      id: `reply-schedule-${Date.now()}`,
-      question: cleanQuery,
-      thoughtSummary: 'Đã rà soát lịch học & bài tập',
-      answer:
-        snapshot.dueReviewCount > 0
-          ? `Trước buổi học 1-1, bạn nên ôn nhanh ${snapshot.dueReviewCount} thẻ FSRS đến hạn và chạy một lượt Nói 1-1 ngắn 2 phút để khởi động phản xạ.`
-          : 'Trước buổi học 1-1, hãy xem trước mục tiêu buổi học trong Lịch học và khởi động nhanh 1 lượt Nói 1-1 với Gia sư AI.',
-      actionCard: {
-        title: 'Kiểm tra lịch & khởi động 2 phút',
-        badge: 'Lịch 1-1',
-        detail: 'Xem danh sách buổi học sắp tới hoặc vào phòng luyện Nói 1-1 ngay.',
-        primaryLabel: 'Áp dụng',
-        primaryTo: appendQuery('/student/lich-hoc', snapshot.enrollmentId),
-        secondaryLabel: 'Nói 1-1 với AI',
-        secondaryTo: convoTo,
-      },
-    };
-  }
-
-  const targetSkill: Skill = snapshot.weakestSkill?.skill ?? snapshot.topRec?.skill ?? 'speaking';
-  const skillLabel = skillNames[targetSkill] ?? targetSkill;
-  const practiceTarget = appendQuery(
-    '/student/tu-luyen',
-    snapshot.enrollmentId,
-    `ky-nang=${encodeURIComponent(targetSkill)}${
-      snapshot.topRec?.topicTitle ? `&chu-de=${encodeURIComponent(snapshot.topRec.topicTitle)}` : ''
-    }`,
-  );
-
-  const weakestDetail =
-    snapshot.weakestSkill &&
-    snapshot.weakestSkill.latestScore != null &&
-    snapshot.weakestSkill.scaleMax != null
-      ? `Kỹ năng ${skillLabel} đang ở mức ${snapshot.weakestSkill.latestScore}/${snapshot.weakestSkill.scaleMax}, là điểm nên ưu tiên kéo lên trước.`
-      : snapshot.topRec
-        ? `Gợi ý ưu tiên là ${skillLabel}: "${snapshot.topRec.topicTitle}" (${snapshot.topRec.rationale}).`
-        : `Bạn có thể bắt đầu bằng một phiên ngắn kỹ năng ${skillLabel} (nghe, nói, đọc hoặc viết) hoặc ôn thẻ FSRS để kích hoạt nhịp học.`;
-
+export function mapCoachAskResponse(res: CoachAskResponse): CoachReply {
+  const card = res.action_card;
   return {
-    id: `reply-skill-${Date.now()}`,
-    question: cleanQuery,
-    thoughtSummary: `Đã phân tích ${skillLabel} & FSRS`,
-    answer: `${weakestDetail}${
-      snapshot.dueReviewCount > 0
-        ? ` Ngoài ra đang có ${snapshot.dueReviewCount} thẻ FSRS đến hạn.`
-        : ''
-    }`,
-    actionCard: {
-      title: snapshot.topRec?.topicTitle ?? `Luyện kỹ năng ${skillLabel}`,
-      badge: skillLabel,
-      detail:
-        snapshot.dailyLimit > 0
-          ? `Đã dùng ${snapshot.dailyUsed}/${snapshot.dailyLimit} lượt AI hôm nay · ${snapshot.dueReviewCount} thẻ đến hạn.`
-          : 'Mở bài luyện phù hợp ngay hoặc chuyển sang hội thoại Nói 1-1.',
-      primaryLabel: 'Áp dụng',
-      primaryTo: practiceTarget,
-      secondaryLabel: 'Nói 1-1 với AI',
-      secondaryTo: convoTo,
-    },
+    id: res.id,
+    question: res.question,
+    thoughtSummary: res.thought_summary,
+    answer: res.answer,
+    ...(card
+      ? {
+          actionCard: {
+            title: card.title,
+            badge: card.badge,
+            detail: card.detail,
+            primaryLabel: card.primary_label,
+            primaryTo: card.primary_to,
+            ...(card.secondary_label && card.secondary_to
+              ? {
+                  secondaryLabel: card.secondary_label,
+                  secondaryTo: card.secondary_to,
+                }
+              : {}),
+          },
+        }
+      : {}),
   };
+}
+
+export async function askLearnerCoach(input: {
+  enrollmentId: string;
+  question: string;
+  pathname: string;
+}): Promise<CoachReply> {
+  const res = await request<CoachAskResponse>('/ai-practice/coach-ask', {
+    method: 'POST',
+    timeoutMs: 65_000,
+    body: {
+      enrollment_id: input.enrollmentId,
+      question: input.question.trim(),
+      route_context: detectCoachRouteContext(input.pathname),
+    },
+  });
+  return mapCoachAskResponse(res);
 }

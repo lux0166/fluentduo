@@ -451,6 +451,13 @@ export const progressOutput = z
     assignments: z.object({ assigned: count, submitted: count, reviewed: count }).strict(),
   })
   .strict();
+export const NOTIFICATION_CATEGORIES = [
+  'lesson_reminder',
+  'spaced_review',
+  'alert',
+  'general',
+] as const;
+
 export const notificationOutput = z
   .object({
     id,
@@ -462,6 +469,7 @@ export const notificationOutput = z
     delivered_at: instant.nullable(),
     read_at: instant.nullable(),
     created_at: instant,
+    category: z.enum(NOTIFICATION_CATEGORIES).optional(),
   })
   .strict();
 export const auditOutput = z

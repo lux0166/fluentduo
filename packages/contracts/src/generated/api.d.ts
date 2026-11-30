@@ -1880,6 +1880,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/ai-practice/coach-ask": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["AiPracticeController_askCoach"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/ai-practice/sessions": {
         parameters: {
             query?: never;
@@ -15023,6 +15039,67 @@ export interface operations {
             503: components["responses"]["Problem"];
         };
     };
+    AiPracticeController_askCoach: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    enrollment_id: string;
+                    question: string;
+                    /**
+                     * @default other
+                     * @enum {string}
+                     */
+                    route_context?: "dashboard" | "schedule" | "roadmap" | "assignments" | "competency" | "review" | "practice" | "other";
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: string;
+                        question: string;
+                        thought_summary: string;
+                        answer: string;
+                        /** @enum {string} */
+                        provider_name: "deterministic_fixture" | "openai_compatible" | "gemini_rest";
+                        model_name: string;
+                        action_card: {
+                            title: string;
+                            badge: string;
+                            detail: string;
+                            primary_label: string;
+                            primary_to: string;
+                            secondary_label: string | null;
+                            secondary_to: string | null;
+                        } | null;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
     AiPracticeController_listSessions: {
         parameters: {
             query?: {
@@ -19383,6 +19460,8 @@ export interface operations {
                             read_at: string | null;
                             /** Format: date-time */
                             created_at: string;
+                            /** @enum {string} */
+                            category?: "lesson_reminder" | "spaced_review" | "alert" | "general";
                         }[];
                         next_cursor: string | null;
                         unread_count?: number;

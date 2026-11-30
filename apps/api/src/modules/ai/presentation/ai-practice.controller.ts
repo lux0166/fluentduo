@@ -21,6 +21,8 @@ import type { AuthRequest } from '../../../shared/authorization/actor';
 import { AppConfig } from '../../../shared/config/app-config';
 import { Idempotent } from '../../../shared/http/idempotent.decorator';
 import {
+  coachAskInput,
+  coachAskOutput,
   createPracticeAttemptInput,
   createPracticeSessionInput,
   createReviewCardInput,
@@ -74,6 +76,14 @@ export class AiPracticeController {
   studySummary(@Req() req: AuthRequest, @Query() query: unknown) {
     const parsed = parse(studySummaryQuery, query);
     return this.practice.getStudySummary(actorFrom(req), parsed.enrollment_id);
+  }
+
+  @Post('coach-ask')
+  @HttpCode(200)
+  @ApiInput(coachAskInput)
+  @ApiOutput(coachAskOutput, 200)
+  askCoach(@Req() req: AuthRequest, @Body() body: unknown) {
+    return this.practice.askCoach(actorFrom(req), parse(coachAskInput, body));
   }
 
   @Post('sessions')
