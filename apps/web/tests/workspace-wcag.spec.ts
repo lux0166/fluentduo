@@ -881,6 +881,24 @@ test('LearnerDashboard interactive tabs, Dot-Matrix, keyboard nav, skip-link, co
   await page.goto('/student');
   await waitForWorkspaceReady(page, 'student', 'Hôm nay');
 
+  // Desktop left-rail must stack above <main> and .learner-tabs-row so rail tooltips are never clipped
+  const railStacking = await page.evaluate(() => {
+    const parseZ = (selector: string) => {
+      const el = document.querySelector(selector);
+      if (!el) return NaN;
+      const raw = getComputedStyle(el).zIndex;
+      return raw === 'auto' ? 0 : Number.parseInt(raw, 10);
+    };
+    return {
+      rail: parseZ('aside.learner-fleet-rail'),
+      main: parseZ('main#main'),
+      tabs: parseZ('.learner-tabs-row'),
+    };
+  });
+  expect(railStacking.rail).toBeGreaterThan(railStacking.main);
+  expect(railStacking.rail).toBeGreaterThan(railStacking.tabs);
+  expect(railStacking.rail).toBeLessThan(50);
+
   // Skip-link moves focus to #main
   const skipLink = page.getByRole('link', { name: 'Đến nội dung chính', exact: true });
   await skipLink.focus();
