@@ -20777,6 +20777,11 @@ export interface operations {
                                 reserved: number;
                             }[];
                         };
+                        visible_sections?: {
+                            billing: boolean;
+                            scheduling: boolean;
+                            admissions: boolean;
+                        };
                     };
                 };
             };

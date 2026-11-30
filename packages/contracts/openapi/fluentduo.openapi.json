@@ -69540,6 +69540,26 @@
                         "items"
                       ],
                       "additionalProperties": false
+                    },
+                    "visible_sections": {
+                      "type": "object",
+                      "properties": {
+                        "billing": {
+                          "type": "boolean"
+                        },
+                        "scheduling": {
+                          "type": "boolean"
+                        },
+                        "admissions": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "billing",
+                        "scheduling",
+                        "admissions"
+                      ],
+                      "additionalProperties": false
                     }
                   },
                   "required": [
