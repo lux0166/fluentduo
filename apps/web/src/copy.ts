@@ -187,7 +187,8 @@ const errors: Record<string, string> = {
     'Hồ sơ cần hoàn tất buổi đánh giá đầu vào và công bố lộ trình trước khi mở chế độ tự luyện cá nhân hóa. Bạn có thể dùng chế độ Khởi động chẩn đoán.',
   MAX_ATTEMPTS_REACHED:
     'Phiên luyện tập này đã đạt tối đa 3 lần thử. Hãy tạo phiên luyện tập mới để tiếp tục.',
-  RATE_LIMITED:
+  RATE_LIMITED: 'Bạn thao tác quá nhanh. Hãy đợi một lát rồi thử lại.',
+  AI_DAILY_LIMIT:
     'Bạn đã đạt giới hạn lượt tự luyện AI trong ngày hôm nay. Vui lòng quay lại vào ngày mai.',
   AUDIO_MODE_DISABLED:
     'Máy chủ hiện đang ở chế độ âm thanh trình duyệt (AI_AUDIO_MODE=browser_only).',
