@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import type { z } from 'zod';
 import { Database } from '../../shared/database/database';
 import type { Transaction } from '../../shared/database/database';
@@ -15,6 +15,7 @@ import { cancelLessonReminders, deliverNotification } from '../notifications/not
 import { LessonNotesService } from '../learning/learning.public';
 import { AvailabilityRepository } from './availability.repository';
 import { LessonRepository } from './lesson.repository';
+import { MeetingLinkService } from './meeting-link.service';
 import { canManageLesson, lessonFor } from './scheduling.public';
 import { cancellationKind, checkCompletionTime } from './scheduling.policy';
 import type {
@@ -36,6 +37,7 @@ export class LessonStateService {
     @Inject(AvailabilityRepository) private readonly availabilities: AvailabilityRepository,
     @Inject(LessonRepository) private readonly lessons: LessonRepository,
     @Inject(LessonNotesService) private readonly notes: LessonNotesService,
+    @Optional() @Inject(MeetingLinkService) private readonly meetingLinks?: MeetingLinkService,
   ) {}
   private async lock(
     tx: Transaction,
@@ -49,7 +51,7 @@ export class LessonStateService {
     await this.availabilities.lock(tx, ref.availability_id);
     return lessonFor(tx, actor, id, permission, true);
   }
-  cancel(actor: Actor, id: string, input: z.infer<typeof cancellationInput>, key: unknown) {
+  async cancel(actor: Actor, id: string, input: z.infer<typeof cancellationInput>, key: unknown) {
     if (
       !isAdminWithPermission(actor, 'scheduling.manage') &&
       !actor.roles.includes('teacher') &&
@@ -57,7 +59,10 @@ export class LessonStateService {
     ) {
       throw new AppError(403, 'FORBIDDEN');
     }
-    return this.idem.execute(
+    const postCommit: { cancelledProviderEventId: string | null } = {
+      cancelledProviderEventId: null,
+    };
+    const result = await this.idem.execute(
       actor,
       `POST /lessons/${id}/cancellations`,
       key,
@@ -69,6 +74,7 @@ export class LessonStateService {
         const center = canManageLesson(actor, row);
         const isStudent = actor.roles.includes('student') && row.student_id === actor.id;
         if (!center && !isStudent) throw new AppError(404, 'NOT_FOUND');
+        postCommit.cancelledProviderEventId = await this.lessons.providerEventId(tx, row.id);
         const now = this.clock.now();
         const kind = cancellationKind(
           !center,
@@ -118,6 +124,10 @@ export class LessonStateService {
         await this.lock(tx, actor, id);
       },
     );
+    if (postCommit.cancelledProviderEventId && this.meetingLinks) {
+      await this.meetingLinks.deleteProviderEvent(postCommit.cancelledProviderEventId);
+    }
+    return result;
   }
   complete(actor: Actor, id: string, input: z.infer<typeof completionInput>, key: unknown) {
     if (!isAdminWithPermission(actor, 'scheduling.manage') && !actor.roles.includes('teacher')) {

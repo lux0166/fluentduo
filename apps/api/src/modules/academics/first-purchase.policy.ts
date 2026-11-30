@@ -24,14 +24,21 @@ export function checkFirstPurchaseBooking(
   enrollment: Enrollment,
   teacherId: string,
   meetingUrl: string | null,
+  autoProvisionMeeting = false,
 ) {
   if (!purchase?.mentor_required) return;
   if (teacherId !== enrollment.mentor_id) throw new AppError(409, 'FIRST_LESSON_REQUIRES_MENTOR');
   if (!purchase.paid) throw new AppError(409, 'INSUFFICIENT_CREDITS');
-  if (!meetingUrl) throw new AppError(409, 'FIRST_LESSON_MEETING_REQUIRED');
+  if (!meetingUrl && !autoProvisionMeeting)
+    throw new AppError(409, 'FIRST_LESSON_MEETING_REQUIRED');
 }
 
-export async function requireFirstPurchaseTeacher(sql: SqlClient, teacherId: string, lock = false) {
+export async function requireFirstPurchaseTeacher(
+  sql: SqlClient,
+  teacherId: string,
+  lock = false,
+  autoProvisionMeeting = false,
+) {
   const teacher = (
     await sql.query<{ default_meeting_url: string | null }>(
       `SELECT p.default_meeting_url FROM users u JOIN teacher_profiles p ON p.user_id=u.id WHERE u.id=$1
@@ -41,7 +48,9 @@ export async function requireFirstPurchaseTeacher(sql: SqlClient, teacherId: str
     )
   ).rows[0];
   if (!teacher) throw new AppError(409, 'TEACHER_UNAVAILABLE');
-  if (!teacher.default_meeting_url) throw new AppError(409, 'FIRST_LESSON_MEETING_REQUIRED');
+  if (!teacher.default_meeting_url && !autoProvisionMeeting) {
+    throw new AppError(409, 'FIRST_LESSON_MEETING_REQUIRED');
+  }
 }
 
 export async function requireFirstPurchaseSlots(
@@ -72,11 +81,12 @@ export async function checkFirstPurchaseOrder(
   now: Date,
   purchase: Awaited<ReturnType<typeof firstPurchaseBooking>>,
   creating = false,
+  autoProvisionMeeting = false,
 ) {
   if (!purchase || purchase.paid) return false;
   if (enrollment.status !== 'active') throw new AppError(409, 'INVALID_STATE');
   if (creating) await checkFirstPurchaseSelectionChange(sql, enrollment.id, now);
-  await requireFirstPurchaseTeacher(sql, enrollment.mentor_id, creating);
+  await requireFirstPurchaseTeacher(sql, enrollment.mentor_id, creating, autoProvisionMeeting);
   await requireFirstPurchaseSlots(
     sql,
     availability,

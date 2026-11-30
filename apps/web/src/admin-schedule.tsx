@@ -39,6 +39,7 @@ import {
   weekStart,
 } from './dates';
 import { historyRange } from './history-data';
+import { meetingLinkLabel } from './learner-schedule-utils';
 import { LessonBooking } from './lesson-booking';
 import { MeetingForm } from './lesson-meeting';
 import {
@@ -396,6 +397,8 @@ export function AdminSchedule() {
                     'Học viên';
                   const detailHref =
                     '/admin/buoi-hoc/' + lesson.id + (params.size ? '?' + params.toString() : '');
+                  const meetingLink =
+                    lesson.status === 'scheduled' ? safeHttpsUrl(lesson.meeting_url) : null;
                   return (
                     <TableRow key={lesson.id}>
                       <TableCell>
@@ -431,9 +434,33 @@ export function AdminSchedule() {
                         </Badge>
                       </TableCell>
                       <TableCell className="text-right">
-                        <Button asChild variant="outline" size="sm">
-                          <Link to={detailHref}>Xem buổi học</Link>
-                        </Button>
+                        <div className="flex flex-wrap items-center justify-end gap-2">
+                          {meetingLink && (
+                            <>
+                              <Button asChild variant="outline" size="sm">
+                                <a
+                                  href={meetingLink.href}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  title={meetingLink.href}
+                                  aria-describedby={'admin-sched-meet-new-tab-' + lesson.id}
+                                >
+                                  <IconExternalLink data-icon="inline-start" />
+                                  {meetingLinkLabel(meetingLink.host)}
+                                </a>
+                              </Button>
+                              <span
+                                id={'admin-sched-meet-new-tab-' + lesson.id}
+                                className="sr-only"
+                              >
+                                Mở trong tab mới
+                              </span>
+                            </>
+                          )}
+                          <Button asChild variant="outline" size="sm">
+                            <Link to={detailHref}>Xem buổi học</Link>
+                          </Button>
+                        </div>
                       </TableCell>
                     </TableRow>
                   );

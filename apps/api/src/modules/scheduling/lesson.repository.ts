@@ -77,6 +77,64 @@ export class LessonRepository {
     ]);
     return this.projection(tx, row.id);
   }
+  async lessonParticipants(
+    tx: SqlClient,
+    lessonId: string,
+  ): Promise<{
+    teacherName: string;
+    teacherEmail: string;
+    studentName: string;
+    studentEmail: string;
+    courseTitle: string | null;
+  }> {
+    return required(
+      (
+        await tx.query<{
+          teacherName: string;
+          teacherEmail: string;
+          studentName: string;
+          studentEmail: string;
+          courseTitle: string | null;
+        }>(
+          `SELECT t.display_name AS "teacherName",
+                  t.email AS "teacherEmail",
+                  s.display_name AS "studentName",
+                  s.email AS "studentEmail",
+                  e.course_title_snapshot AS "courseTitle"
+           FROM lesson_details l
+           JOIN enrollments e ON e.id = l.enrollment_id
+           JOIN users t ON t.id = l.teacher_id
+           JOIN users s ON s.id = l.student_id
+           WHERE l.id = $1`,
+          [lessonId],
+        )
+      ).rows[0],
+    );
+  }
+  async providerEventId(tx: SqlClient, lessonId: string): Promise<string | null> {
+    return (
+      (
+        await tx.query<{ meeting_provider_event_id: string | null }>(
+          'SELECT meeting_provider_event_id FROM lessons WHERE id=$1',
+          [lessonId],
+        )
+      ).rows[0]?.meeting_provider_event_id ?? null
+    );
+  }
+  async attachProvisionedMeeting(
+    tx: SqlClient,
+    lessonId: string,
+    meetingUrl: string,
+    providerEventId: string | null,
+  ): Promise<Lesson> {
+    await tx.query(
+      `UPDATE lessons
+       SET meeting_url=$2, meeting_provider_event_id=$3
+       WHERE id=$1 AND status='scheduled'`,
+      [lessonId, meetingUrl, providerEventId],
+    );
+    return this.projection(tx, lessonId);
+  }
   async activeUserWithRole(tx: SqlClient, id: string, role: Role): Promise<boolean> {
     return (
       (

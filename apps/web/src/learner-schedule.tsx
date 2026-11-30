@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { Link } from 'react-router';
 import {
   IconArrowRight,
@@ -9,6 +9,7 @@ import {
   IconChevronLeft,
   IconChevronRight,
   IconCircleCheck,
+  IconExternalLink,
   IconList,
   IconMoon,
   IconMoonStars,
@@ -29,6 +30,7 @@ import {
   formatStudyDuration,
   formatWeekHeading,
   lessonPeriod,
+  meetingLinkLabel,
   teacherInitials,
   TIMETABLE_PERIODS,
   type TimetableModel,
@@ -300,36 +302,65 @@ function TimetableLessonBlock({
   teacherName?: string | undefined;
   href: string;
 }) {
+  const newTabHintId = useId();
+  const meetingLink = lesson.status === 'scheduled' ? safeHttpsUrl(lesson.meeting_url) : null;
+  const meetLabel = meetingLink ? meetingLinkLabel(meetingLink.host) : null;
   return (
-    <Link
-      to={href}
+    <div
       className={cn(
-        'group flex min-h-22 min-w-0 flex-col justify-between gap-1.5 rounded-xl border p-1.5 text-left transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 xl:p-2.5',
+        'group flex min-h-22 min-w-0 flex-col justify-between gap-1.5 rounded-xl border p-1.5 text-left transition-colors duration-150 xl:p-2.5',
         lessonSurfaceClasses(lesson.status),
       )}
     >
-      <span className="sr-only">{fullDay(lesson.starts_at)} · </span>
-      <div className="flex min-w-0 flex-col gap-1">
-        <div className="flex items-center justify-between gap-1">
-          <span
-            className={cn(
-              'whitespace-nowrap text-[11px] font-bold tracking-tight tabular-nums xl:text-xs',
-              lessonTimeTextClass(lesson.status),
-            )}
-          >
-            {timeRange(lesson.starts_at, lesson.ends_at)}
+      <Link
+        to={href}
+        className="flex min-w-0 flex-1 flex-col justify-between gap-1.5 rounded-md text-left focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+      >
+        <span className="sr-only">{fullDay(lesson.starts_at)} · </span>
+        <div className="flex min-w-0 flex-col gap-1">
+          <div className="flex items-center justify-between gap-1">
+            <span
+              className={cn(
+                'whitespace-nowrap text-[11px] font-bold tracking-tight tabular-nums xl:text-xs',
+                lessonTimeTextClass(lesson.status),
+              )}
+            >
+              {timeRange(lesson.starts_at, lesson.ends_at)}
+            </span>
+            <LessonReadinessCue lesson={lesson} />
+          </div>
+          <span className="line-clamp-2 text-xs font-semibold leading-snug text-foreground">
+            {teacherName ?? 'Tiếng Anh 1–1'}
           </span>
-          <LessonReadinessCue lesson={lesson} />
         </div>
-        <span className="line-clamp-2 text-xs font-semibold leading-snug text-foreground">
-          {teacherName ?? 'Tiếng Anh 1–1'}
-        </span>
-      </div>
-      <div className="flex min-w-0 flex-wrap items-center gap-1 pt-0.5">
-        <CompactStatusBadge status={lesson.status} compact />
-        <LessonMetadataBadges lesson={lesson} compact />
-      </div>
-    </Link>
+        <div className="flex min-w-0 flex-wrap items-center gap-1 pt-0.5">
+          <CompactStatusBadge status={lesson.status} compact />
+          <LessonMetadataBadges lesson={lesson} compact />
+        </div>
+      </Link>
+      {meetingLink && meetLabel && (
+        <>
+          <a
+            href={meetingLink.href}
+            target="_blank"
+            rel="noopener noreferrer"
+            title={meetingLink.href}
+            aria-label={`Vào ${meetLabel} lúc ${timeRange(lesson.starts_at, lesson.ends_at)}`}
+            aria-describedby={newTabHintId}
+            className="inline-flex min-w-0 items-center justify-between gap-1 rounded-lg border border-status-info-border/70 bg-card/90 px-2 py-1 text-[11px] font-semibold text-status-info-fg transition-colors hover:bg-card focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+          >
+            <span className="inline-flex min-w-0 items-center gap-1 truncate">
+              <IconVideo size={13} stroke={2} aria-hidden="true" className="shrink-0" />
+              <span className="truncate">{meetLabel}</span>
+            </span>
+            <IconExternalLink size={12} stroke={1.9} aria-hidden="true" className="shrink-0" />
+          </a>
+          <span id={newTabHintId} className="sr-only">
+            Mở trong tab mới
+          </span>
+        </>
+      )}
+    </div>
   );
 }
 
@@ -726,45 +757,71 @@ function MobileWeekStripTimetable({
                   {dayLessons.map((lesson) => {
                     const teacherName = teacherNames.get(lesson.teacher_id);
                     const period = TIMETABLE_PERIODS[lessonPeriod(lesson.starts_at)];
+                    const meetingLink =
+                      lesson.status === 'scheduled' ? safeHttpsUrl(lesson.meeting_url) : null;
+                    const meetLabel = meetingLink ? meetingLinkLabel(meetingLink.host) : null;
                     return (
-                      <Link
+                      <div
                         key={lesson.id}
-                        to={lessonDetailHref(lesson.id, enrollment, weekParam)}
                         className={cn(
-                          'flex min-h-16 items-center justify-between gap-3 rounded-xl border p-3 transition-colors focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
+                          'flex flex-col gap-2 rounded-xl border p-3 transition-colors',
                           lessonSurfaceClasses(lesson.status),
                         )}
                       >
-                        <div className="flex min-w-0 flex-1 flex-col gap-1">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span
-                              className={cn(
-                                'text-sm font-bold tabular-nums',
-                                lessonTimeTextClass(lesson.status),
-                              )}
+                        <Link
+                          to={lessonDetailHref(lesson.id, enrollment, weekParam)}
+                          className="flex min-h-14 items-center justify-between gap-3 rounded-lg focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                        >
+                          <div className="flex min-w-0 flex-1 flex-col gap-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span
+                                className={cn(
+                                  'text-sm font-bold tabular-nums',
+                                  lessonTimeTextClass(lesson.status),
+                                )}
+                              >
+                                {timeRange(lesson.starts_at, lesson.ends_at)}
+                              </span>
+                              <span className="text-xs font-medium text-muted-foreground">
+                                {period.label}
+                              </span>
+                              <LessonReadinessCue lesson={lesson} />
+                            </div>
+                            <span className="line-clamp-2 text-sm font-semibold leading-snug text-foreground">
+                              {teacherName ? 'Tiếng Anh 1–1 với ' + teacherName : 'Tiếng Anh 1–1'}
+                            </span>
+                            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                              <CompactStatusBadge status={lesson.status} compact />
+                              <LessonMetadataBadges lesson={lesson} compact />
+                            </div>
+                          </div>
+                          <IconChevronRight
+                            size={18}
+                            stroke={1.75}
+                            className="shrink-0 text-muted-foreground"
+                            aria-hidden="true"
+                          />
+                        </Link>
+                        {meetingLink && meetLabel && (
+                          <>
+                            <a
+                              href={meetingLink.href}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              title={meetingLink.href}
+                              aria-describedby={'mobile-meet-new-tab-' + lesson.id}
+                              className="inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-lg border border-status-info-border bg-card px-3 py-2 text-xs font-semibold text-status-info-fg transition-colors hover:bg-accent focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                             >
-                              {timeRange(lesson.starts_at, lesson.ends_at)}
+                              <IconVideo size={15} stroke={2} aria-hidden="true" />
+                              <span>Vào {meetLabel}</span>
+                              <IconExternalLink size={14} stroke={1.9} aria-hidden="true" />
+                            </a>
+                            <span id={'mobile-meet-new-tab-' + lesson.id} className="sr-only">
+                              Mở trong tab mới
                             </span>
-                            <span className="text-xs font-medium text-muted-foreground">
-                              {period.label}
-                            </span>
-                            <LessonReadinessCue lesson={lesson} />
-                          </div>
-                          <span className="line-clamp-2 text-sm font-semibold leading-snug text-foreground">
-                            {teacherName ? 'Tiếng Anh 1–1 với ' + teacherName : 'Tiếng Anh 1–1'}
-                          </span>
-                          <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                            <CompactStatusBadge status={lesson.status} compact />
-                            <LessonMetadataBadges lesson={lesson} compact />
-                          </div>
-                        </div>
-                        <IconChevronRight
-                          size={18}
-                          stroke={1.75}
-                          className="shrink-0 text-muted-foreground"
-                          aria-hidden="true"
-                        />
-                      </Link>
+                          </>
+                        )}
+                      </div>
                     );
                   })}
                 </div>
@@ -819,6 +876,9 @@ function ScheduleAgendaList({
               {dayLessons.map((lesson) => {
                 const teacherName = teacherNames.get(lesson.teacher_id);
                 const period = TIMETABLE_PERIODS[lessonPeriod(lesson.starts_at)];
+                const meetingLink =
+                  lesson.status === 'scheduled' ? safeHttpsUrl(lesson.meeting_url) : null;
+                const meetLabel = meetingLink ? meetingLinkLabel(meetingLink.host) : null;
                 return (
                   <div
                     key={lesson.id}
@@ -853,6 +913,25 @@ function ScheduleAgendaList({
                     <div className="flex flex-wrap items-center gap-2">
                       <CompactStatusBadge status={lesson.status} compact={false} />
                       <LessonMetadataBadges lesson={lesson} />
+                      {meetingLink && meetLabel && (
+                        <>
+                          <a
+                            href={meetingLink.href}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            title={meetingLink.href}
+                            aria-describedby={'agenda-meet-new-tab-' + lesson.id}
+                            className="fleet-pill-btn inline-flex min-h-11 min-w-11 items-center gap-1.5"
+                          >
+                            <IconVideo size={15} stroke={1.9} aria-hidden="true" />
+                            <span>Vào {meetLabel}</span>
+                            <IconExternalLink size={14} stroke={1.9} aria-hidden="true" />
+                          </a>
+                          <span id={'agenda-meet-new-tab-' + lesson.id} className="sr-only">
+                            Mở trong tab mới
+                          </span>
+                        </>
+                      )}
                       <Link
                         to={buildWithEnrollment('/student/tu-luyen', enrollment)}
                         className="fleet-pill-btn"

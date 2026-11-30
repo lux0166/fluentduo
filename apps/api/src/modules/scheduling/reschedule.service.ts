@@ -1,8 +1,9 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import type { z } from 'zod';
 import type { Actor } from '../../shared/authorization/actor';
 import { isAdminWithPermission } from '../../shared/authorization/actor';
 import { Clock } from '../../shared/clock/clock';
+import { Database } from '../../shared/database/database';
 import { AppError, checkVersion, required } from '../../shared/errors/app-error';
 import { Idempotency } from '../../shared/idempotency/idempotency';
 import { lockEnrollmentWithoutRoleCheck } from '../academics/academics.public';
@@ -20,6 +21,8 @@ import {
 import { AvailabilityRepository } from './availability.repository';
 import type { Availability } from './availability.repository';
 import { LessonRepository } from './lesson.repository';
+import { MeetingLinkService } from './meeting-link.service';
+import type { LessonMeetingContext } from './meeting-link.service';
 import type { rescheduleInput } from './scheduling.dto';
 import {
   checkAvailabilitySlot,
@@ -36,9 +39,11 @@ export class RescheduleService {
     @Inject(Clock) private readonly clock: Clock,
     @Inject(AvailabilityRepository) private readonly availabilities: AvailabilityRepository,
     @Inject(LessonRepository) private readonly lessons: LessonRepository,
+    @Optional() @Inject(Database) private readonly db?: Database,
+    @Optional() @Inject(MeetingLinkService) private readonly meetingLinks?: MeetingLinkService,
   ) {}
 
-  reschedule(actor: Actor, id: string, input: z.infer<typeof rescheduleInput>, key: unknown) {
+  async reschedule(actor: Actor, id: string, input: z.infer<typeof rescheduleInput>, key: unknown) {
     if (
       !isAdminWithPermission(actor, 'scheduling.manage') &&
       !actor.roles.includes('student') &&
@@ -46,9 +51,17 @@ export class RescheduleService {
     ) {
       throw new AppError(403, 'FORBIDDEN');
     }
-    return this.idem.execute(
+    const postCommit: {
+      oldProviderEventId: string | null;
+      context: LessonMeetingContext | null;
+    } = {
+      oldProviderEventId: null,
+      context: null,
+    };
+    const scope = `POST /lessons/${id}/reschedules`;
+    const result = await this.idem.execute(
       actor,
-      `POST /lessons/${id}/reschedules`,
+      scope,
       key,
       input,
       async (tx) => {
@@ -104,11 +117,24 @@ export class RescheduleService {
           tx,
           targetAvailability.teacher_id,
         );
+        const mode = this.meetingLinks?.mode() ?? 'manual';
         const meetingUrl =
-          purchase?.mentor_required && oldLesson.teacher_id === targetAvailability.teacher_id
-            ? (oldLesson.meeting_url ?? defaultMeetingUrl)
-            : defaultMeetingUrl;
-        checkFirstPurchaseBooking(purchase, enrollment, targetAvailability.teacher_id, meetingUrl);
+          mode === 'google_meet_sandbox' && this.meetingLinks
+            ? this.meetingLinks.resolveInTransactionUrl(defaultMeetingUrl)
+            : mode === 'google_calendar'
+              ? defaultMeetingUrl
+              : purchase?.mentor_required && oldLesson.teacher_id === targetAvailability.teacher_id
+                ? (oldLesson.meeting_url ?? defaultMeetingUrl)
+                : defaultMeetingUrl;
+        checkFirstPurchaseBooking(
+          purchase,
+          enrollment,
+          targetAvailability.teacher_id,
+          meetingUrl,
+          this.meetingLinks?.isAutoProvisionEnabled() ?? false,
+        );
+
+        postCommit.oldProviderEventId = await this.lessons.providerEventId(tx, oldLesson.id);
 
         // Release old reservation first so guard_credit_movement succeeds even at available=0, reserved=1.
         const cancelledOld = await this.lessons.cancel(tx, oldLesson, input.reason, 'release', now);
@@ -193,6 +219,15 @@ export class RescheduleService {
           reason: input.reason,
           version: newLesson.version,
         });
+        if (this.meetingLinks?.mode() === 'google_calendar') {
+          const participants = await this.lessons.lessonParticipants(tx, newLesson.id);
+          postCommit.context = {
+            lessonId: newLesson.id,
+            startsAt: new Date(newLesson.starts_at),
+            endsAt: new Date(newLesson.ends_at),
+            ...participants,
+          };
+        }
         return { status: 201, body: { ...newLesson, credits } };
       },
       async (tx) => {
@@ -207,5 +242,30 @@ export class RescheduleService {
         await lockEnrollmentWithoutRoleCheck(tx, ref.enrollment_id);
       },
     );
+    if (postCommit.oldProviderEventId && this.meetingLinks) {
+      await this.meetingLinks.deleteProviderEvent(postCommit.oldProviderEventId);
+    }
+    if (postCommit.context && this.meetingLinks && this.db) {
+      const ctx = postCommit.context;
+      const provisioned = await this.meetingLinks.provisionForBookedLesson(ctx);
+      if (provisioned) {
+        const updatedBody = await this.db.transaction(async (tx) => {
+          const updatedLesson = await this.lessons.attachProvisionedMeeting(
+            tx,
+            ctx.lessonId,
+            provisioned.meetingUrl,
+            provisioned.providerEventId,
+          );
+          const payload = {
+            ...updatedLesson,
+            credits: (result.body as { credits: unknown }).credits,
+          };
+          await this.idem.updateResponseBody(tx, actor, scope, key, result.status, payload);
+          return payload;
+        });
+        return { status: result.status, body: updatedBody };
+      }
+    }
+    return result;
   }
 }

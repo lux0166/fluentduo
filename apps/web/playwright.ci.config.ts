@@ -20,6 +20,7 @@ export default defineConfig(baseConfig, {
     '**/teacher-phase1-ops.spec.ts',
     '**/teacher-phase2-roster-grading.spec.ts',
     '**/teacher-phase3-live-workbench.spec.ts',
+    '**/timetable-meeting-link.spec.ts',
     '**/today-states.spec.ts',
     '**/workspace-wcag.spec.ts',
   ],

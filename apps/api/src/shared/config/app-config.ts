@@ -166,6 +166,35 @@ const envSchema = z
         .refine((value) => !value.startsWith('REPLACE_'), 'Replace example key')
         .optional(),
     ),
+    MEETING_LINK_PROVIDER: z
+      .enum(['manual', 'google_calendar', 'google_meet_sandbox'])
+      .default('manual'),
+    GOOGLE_CALENDAR_CLIENT_ID: emptyToUndefined(
+      z
+        .string()
+        .trim()
+        .min(1)
+        .refine((value) => !value.startsWith('REPLACE_'), 'Replace example client id')
+        .optional(),
+    ),
+    GOOGLE_CALENDAR_CLIENT_SECRET: emptyToUndefined(
+      z
+        .string()
+        .trim()
+        .min(1)
+        .refine((value) => !value.startsWith('REPLACE_'), 'Replace example client secret')
+        .optional(),
+    ),
+    GOOGLE_CALENDAR_REFRESH_TOKEN: emptyToUndefined(
+      z
+        .string()
+        .trim()
+        .min(1)
+        .refine((value) => !value.startsWith('REPLACE_'), 'Replace example refresh token')
+        .optional(),
+    ),
+    GOOGLE_CALENDAR_ID: z.string().trim().min(1).max(255).default('primary'),
+    GOOGLE_CALENDAR_TIMEOUT_MS: z.coerce.number().int().min(1000).max(30000).default(8000),
   })
   .superRefine((data, ctx) => {
     if (data.SIGNUP_EMAIL_TRANSPORT === 'resend') {
@@ -240,6 +269,42 @@ const envSchema = z
         path: ['AI_API_KEY'],
         message: 'AI_API_KEY is required when AI_EXECUTION_MODE=live',
       });
+    }
+    if (data.NODE_ENV === 'production' && data.MEETING_LINK_PROVIDER === 'google_meet_sandbox') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['MEETING_LINK_PROVIDER'],
+        message: 'MEETING_LINK_PROVIDER cannot be google_meet_sandbox in production',
+      });
+    }
+    if (data.MEETING_LINK_PROVIDER === 'google_calendar') {
+      for (const key of [
+        'GOOGLE_CALENDAR_CLIENT_ID',
+        'GOOGLE_CALENDAR_CLIENT_SECRET',
+        'GOOGLE_CALENDAR_REFRESH_TOKEN',
+      ] as const) {
+        if (!data[key]) {
+          ctx.addIssue({
+            code: 'custom',
+            path: [key],
+            message:
+              'Google Calendar OAuth configuration required when MEETING_LINK_PROVIDER=google_calendar',
+          });
+        }
+      }
+    }
+    if (data.MEETING_LINK_PROVIDER !== 'manual') {
+      const hosts = data.MEETING_HOSTS.split(',')
+        .map((v) => v.trim().toLowerCase())
+        .filter(Boolean);
+      if (!hosts.includes('meet.google.com')) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['MEETING_HOSTS'],
+          message:
+            'MEETING_HOSTS must include meet.google.com when automatic Meet provisioning is enabled',
+        });
+      }
     }
   });
 
