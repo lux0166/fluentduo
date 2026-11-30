@@ -949,17 +949,34 @@ test('LearnerDashboard interactive tabs, Dot-Matrix, keyboard nav, skip-link, co
     coachRegion.getByText('Mở rộng ý Part 3 rõ ràng với ví dụ cụ thể', { exact: true }),
   ).toBeVisible();
 
-  // Animated Aurora backdrop pauses when reduced motion is active and starts running when user turns motion on
+  // Animated Aurora backdrop pauses when reduced motion is active and starts running when user turns motion on;
+  // when in fallback (software WebGL / context loss), canvas is hidden and stays fallback across re-renders
   const auroraContainer = page.locator('.learner-aurora-backdrop .aurora-container');
+  const auroraCanvas = page.locator('.learner-aurora-backdrop canvas.aurora-canvas');
   await expect(auroraContainer).toBeVisible();
   await expect(auroraContainer).toHaveAttribute('data-aurora-state', /^(paused|fallback)$/);
+  if ((await auroraContainer.getAttribute('data-aurora-state')) === 'fallback') {
+    await expect(auroraCanvas).toHaveCSS('display', 'none');
+  }
   await accountTrigger.click();
   await page.getByLabel('Chuyển động giao diện').selectOption('on');
   await page.keyboard.press('Escape');
   await expect(auroraContainer).toHaveAttribute('data-aurora-state', /^(running|fallback)$/);
+  if ((await auroraContainer.getAttribute('data-aurora-state')) === 'fallback') {
+    await expect(auroraCanvas).toHaveCSS('display', 'none');
+  } else {
+    await auroraCanvas.evaluate((el) =>
+      el.dispatchEvent(new Event('webglcontextlost', { cancelable: true })),
+    );
+    await expect(auroraContainer).toHaveAttribute('data-aurora-state', 'fallback');
+    await expect(auroraCanvas).toHaveCSS('display', 'none');
+  }
   await accountTrigger.click();
   await page.getByLabel('Chuyển động giao diện').selectOption('system');
   await page.keyboard.press('Escape');
+  if ((await auroraContainer.getAttribute('data-aurora-state')) === 'fallback') {
+    await expect(auroraCanvas).toHaveCSS('display', 'none');
+  }
 
   // prefers-contrast: more disables Aurora backdrop & radial background image on learner shell and increases border contrast
   await page.emulateMedia({ contrast: 'more' });
