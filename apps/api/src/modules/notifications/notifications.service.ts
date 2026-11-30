@@ -1,11 +1,14 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import type { OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import type { Actor } from '../../shared/authorization/actor';
+import { AppConfig } from '../../shared/config/app-config';
 import { Database } from '../../shared/database/database';
 import { Pagination } from '../../shared/database/pagination';
 import { Clock } from '../../shared/clock/clock';
 import { AppError } from '../../shared/errors/app-error';
 import { NotificationsRepository } from './infrastructure/notifications.repository';
+import { deliverNotificationEmail } from './notification-email';
+import type { NotificationEmailMessage } from './notification-email';
 
 const DELIVERY_BATCH_SIZE = 100;
 const DELIVERY_INTERVAL_MS = 60_000;
@@ -19,6 +22,7 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
     @Inject(Clock) private readonly clock: Clock,
     @Inject(Pagination) private readonly pagination: Pagination,
     @Inject(NotificationsRepository) private readonly repo: NotificationsRepository,
+    @Optional() @Inject(AppConfig) private readonly config?: AppConfig,
   ) {}
   onModuleInit(): void {
     this.timer = setInterval(() => {
@@ -59,7 +63,10 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
       throw new AppError(404, 'NOT_FOUND');
   }
   async deliverDue(): Promise<{ delivered: number; cancelled: number }> {
-    return this.db.transaction(async (tx) => {
+    const emailEnv =
+      this.config && this.config.env.SIGNUP_EMAIL_TRANSPORT !== 'disabled' ? this.config.env : null;
+    const outboundEmails: NotificationEmailMessage[] = [];
+    const summary = await this.db.transaction(async (tx) => {
       const now = this.clock.now();
       const candidates = await this.repo.candidates(tx, now, DELIVERY_BATCH_SIZE);
       candidates.sort(
@@ -69,6 +76,13 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
       );
       let delivered = 0;
       let cancelled = 0;
+      const deliveredReminders: Array<{
+        id: string;
+        user_id: string;
+        dedupe_key: string;
+        title: string;
+        body: string;
+      }> = [];
       for (const candidate of candidates) {
         // Lesson is locked before its notification, matching cancellation's lock order.
         const lesson = candidate.lesson_id
@@ -78,13 +92,15 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
         const claimed = await this.repo.claim(tx, candidate.id, now);
         if (!claimed) continue;
         const isSpaced24h = claimed.dedupe_key.includes(':spaced_24h:');
-        const isLowFitAlert = claimed.dedupe_key.includes(':low_fit_alert:');
+        const isQualityAlert =
+          claimed.dedupe_key.includes(':low_fit_alert:') ||
+          claimed.dedupe_key.includes(':low_quality_alert:');
         const shouldCancel = isSpaced24h
           ? !lesson ||
             lesson.status !== 'completed' ||
             lesson.enrollment_status === 'paused' ||
             lesson.enrollment_status === 'closed'
-          : isLowFitAlert
+          : isQualityAlert
             ? false
             : Boolean(
                 lesson &&
@@ -96,9 +112,41 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
         } else {
           await this.repo.deliver(tx, claimed.id, now);
           delivered++;
+          if (emailEnv && claimed.dedupe_key.includes(':reminder:')) {
+            deliveredReminders.push({
+              id: claimed.id,
+              user_id: claimed.user_id,
+              dedupe_key: claimed.dedupe_key,
+              title: claimed.title,
+              body: claimed.body,
+            });
+          }
+        }
+      }
+      if (emailEnv && deliveredReminders.length > 0) {
+        const emailsByUserId = await this.repo.recipientEmails(
+          tx,
+          deliveredReminders.map((item) => item.user_id),
+        );
+        for (const item of deliveredReminders) {
+          const to = emailsByUserId.get(item.user_id);
+          if (!to) continue;
+          outboundEmails.push({
+            notificationId: item.id,
+            dedupeKey: item.dedupe_key,
+            to,
+            subject: item.title,
+            text: item.body,
+          });
         }
       }
       return { delivered, cancelled };
     });
+    if (emailEnv && outboundEmails.length > 0) {
+      for (const message of outboundEmails) {
+        await deliverNotificationEmail(emailEnv, message);
+      }
+    }
+    return summary;
   }
 }

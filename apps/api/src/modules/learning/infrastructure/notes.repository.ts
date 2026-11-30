@@ -95,11 +95,15 @@ export class NotesRepository {
       [lessonId, summary, strengths, improvements, now],
     );
     if (errorItems !== undefined) {
-      await sql.query('DELETE FROM lesson_error_items WHERE lesson_id=$1', [lessonId]);
       for (const [index, item] of errorItems.entries()) {
         await sql.query(
           `INSERT INTO lesson_error_items(id,lesson_id,sequence_no,category,learner_expression,corrected_expression,explanation)
-           VALUES($1,$2,$3,$4,$5,$6,$7)`,
+           VALUES($1,$2,$3,$4,$5,$6,$7)
+           ON CONFLICT (lesson_id, sequence_no) DO UPDATE SET
+             category=EXCLUDED.category,
+             learner_expression=EXCLUDED.learner_expression,
+             corrected_expression=EXCLUDED.corrected_expression,
+             explanation=EXCLUDED.explanation`,
           [
             randomUUID(),
             lessonId,
@@ -111,16 +115,26 @@ export class NotesRepository {
           ],
         );
       }
+      await sql.query('DELETE FROM lesson_error_items WHERE lesson_id=$1 AND sequence_no>$2', [
+        lessonId,
+        errorItems.length,
+      ]);
     }
     if (takeaways !== undefined) {
-      await sql.query('DELETE FROM lesson_takeaways WHERE lesson_id=$1', [lessonId]);
       for (const [index, item] of takeaways.entries()) {
         await sql.query(
           `INSERT INTO lesson_takeaways(id,lesson_id,sequence_no,phrase,usage_note)
-           VALUES($1,$2,$3,$4,$5)`,
+           VALUES($1,$2,$3,$4,$5)
+           ON CONFLICT (lesson_id, sequence_no) DO UPDATE SET
+             phrase=EXCLUDED.phrase,
+             usage_note=EXCLUDED.usage_note`,
           [randomUUID(), lessonId, index + 1, item.phrase, item.usage_note],
         );
       }
+      await sql.query('DELETE FROM lesson_takeaways WHERE lesson_id=$1 AND sequence_no>$2', [
+        lessonId,
+        takeaways.length,
+      ]);
     }
     const note = await this.find(sql, lessonId);
     if (!note) throw new Error('Missing lesson note after write');

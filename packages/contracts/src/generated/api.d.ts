@@ -10941,6 +10941,12 @@ export interface operations {
                         prior_completed_count: number;
                         /** @enum {string|null} */
                         suggested_mode: "pace_delay" | "skill_gap" | "accelerated" | null;
+                        learning_pace?: {
+                            on_time_completed: number;
+                            late_completed: number;
+                            /** @enum {string} */
+                            status: "fast" | "on_track" | "slow" | "insufficient_data";
+                        };
                     };
                 };
             };
@@ -11259,6 +11265,12 @@ export interface operations {
                                 prior_completed_count: number;
                                 /** @enum {string|null} */
                                 suggested_mode: "pace_delay" | "skill_gap" | "accelerated" | null;
+                                learning_pace?: {
+                                    on_time_completed: number;
+                                    late_completed: number;
+                                    /** @enum {string} */
+                                    status: "fast" | "on_track" | "slow" | "insufficient_data";
+                                };
                             };
                         } | null;
                         latest_assessment: {
