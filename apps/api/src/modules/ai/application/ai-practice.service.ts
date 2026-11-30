@@ -740,7 +740,7 @@ export class AiPracticeService {
           this.repo.countStudentConversationsSince(tx, actor.id, dayStart),
         ]);
         if (sessionUsed + convUsed >= effective.learner_daily_limit) {
-          throw new AppError(429, 'RATE_LIMITED');
+          throw new AppError(429, 'AI_DAILY_LIMIT');
         }
 
         const difficultyBand =

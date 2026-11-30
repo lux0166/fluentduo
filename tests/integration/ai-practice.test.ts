@@ -708,7 +708,7 @@ test('enforces daily learner rate limit (429), AI_ENABLED=false (503), and live 
         { enrollment_id: enrollmentId, skill: 'reading', mode: 'skill_practice' },
         randomUUID(),
       ),
-      errCode('RATE_LIMITED'),
+      errCode('AI_DAILY_LIMIT'),
     );
   } finally {
     await limitedHarness.close();

@@ -199,7 +199,7 @@ export class AiConversationService {
         this.repo.countStudentConversationsSince(tx, actor.id, dayStart),
       ]);
       if (sessionUsed + convUsed >= this.config.env.AI_LEARNER_DAILY_LIMIT) {
-        throw new AppError(429, 'RATE_LIMITED');
+        throw new AppError(429, 'AI_DAILY_LIMIT');
       }
 
       const snapshot = (await this.knowledgeGraph?.loadAiSnapshot(tx, enrollment.id, now)) ?? null;
@@ -270,7 +270,7 @@ export class AiConversationService {
           this.repo.countStudentConversationsSince(tx, actor.id, dayStart),
         ]);
         if (sessionUsed + convUsed >= this.config.env.AI_LEARNER_DAILY_LIMIT) {
-          throw new AppError(429, 'RATE_LIMITED');
+          throw new AppError(429, 'AI_DAILY_LIMIT');
         }
 
         const convId = randomUUID();

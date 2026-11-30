@@ -881,6 +881,24 @@ test('LearnerDashboard interactive tabs, Dot-Matrix, keyboard nav, skip-link, co
   await page.goto('/student');
   await waitForWorkspaceReady(page, 'student', 'Hôm nay');
 
+  // Desktop left-rail must stack above <main> and .learner-tabs-row so rail tooltips are never clipped
+  const railStacking = await page.evaluate(() => {
+    const parseZ = (selector: string) => {
+      const el = document.querySelector(selector);
+      if (!el) return NaN;
+      const raw = getComputedStyle(el).zIndex;
+      return raw === 'auto' ? 0 : Number.parseInt(raw, 10);
+    };
+    return {
+      rail: parseZ('aside.learner-fleet-rail'),
+      main: parseZ('main#main'),
+      tabs: parseZ('.learner-tabs-row'),
+    };
+  });
+  expect(railStacking.rail).toBeGreaterThan(railStacking.main);
+  expect(railStacking.rail).toBeGreaterThan(railStacking.tabs);
+  expect(railStacking.rail).toBeLessThan(50);
+
   // Skip-link moves focus to #main
   const skipLink = page.getByRole('link', { name: 'Đến nội dung chính', exact: true });
   await skipLink.focus();
@@ -949,17 +967,35 @@ test('LearnerDashboard interactive tabs, Dot-Matrix, keyboard nav, skip-link, co
     coachRegion.getByText('Mở rộng ý Part 3 rõ ràng với ví dụ cụ thể', { exact: true }),
   ).toBeVisible();
 
-  // Animated Aurora backdrop pauses when reduced motion is active and starts running when user turns motion on
+  // Animated Aurora backdrop pauses when reduced motion is active and starts running when user turns motion on;
+  // when in fallback (software WebGL / context loss), canvas is hidden and stays fallback across re-renders
   const auroraContainer = page.locator('.learner-aurora-backdrop .aurora-container');
+  const auroraCanvas = page.locator('.learner-aurora-backdrop canvas.aurora-canvas');
   await expect(auroraContainer).toBeVisible();
   await expect(auroraContainer).toHaveAttribute('data-aurora-state', /^(paused|fallback)$/);
+  const initialAuroraState = await auroraContainer.getAttribute('data-aurora-state');
+  if (initialAuroraState === 'fallback') {
+    await expect(auroraCanvas).toHaveCSS('display', 'none');
+  }
   await accountTrigger.click();
   await page.getByLabel('Chuyển động giao diện').selectOption('on');
   await page.keyboard.press('Escape');
-  await expect(auroraContainer).toHaveAttribute('data-aurora-state', /^(running|fallback)$/);
+  if (initialAuroraState === 'fallback') {
+    await expect(auroraContainer).toHaveAttribute('data-aurora-state', 'fallback');
+    await expect(auroraCanvas).toHaveCSS('display', 'none');
+  } else {
+    await expect(auroraContainer).toHaveAttribute('data-aurora-state', 'running');
+    await auroraCanvas.evaluate((el) =>
+      el.dispatchEvent(new Event('webglcontextlost', { cancelable: true })),
+    );
+    await expect(auroraContainer).toHaveAttribute('data-aurora-state', 'fallback');
+    await expect(auroraCanvas).toHaveCSS('display', 'none');
+  }
   await accountTrigger.click();
   await page.getByLabel('Chuyển động giao diện').selectOption('system');
   await page.keyboard.press('Escape');
+  await expect(auroraContainer).toHaveAttribute('data-aurora-state', 'fallback');
+  await expect(auroraCanvas).toHaveCSS('display', 'none');
 
   // prefers-contrast: more disables Aurora backdrop & radial background image on learner shell and increases border contrast
   await page.emulateMedia({ contrast: 'more' });
@@ -5990,12 +6026,29 @@ test('Learner Detail Headers, Fleet Notifications, and Fleet Settings pass respo
   await page.goto('/student/ho-so');
   await expect(page.getByTestId('learner-settings-page')).toBeVisible();
   await expect(page.getByTestId('student-ai-consent-settings')).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Đổi mật khẩu' })).toBeVisible();
+  const profileChangePwdLink = page
+    .locator('section.student-profile')
+    .getByRole('link', { name: 'Đổi mật khẩu', exact: true });
+  const appearanceCard = page.getByTestId('learner-settings-appearance');
+  const appearanceChangePwdLink = appearanceCard.getByRole('link', {
+    name: 'Đổi mật khẩu',
+    exact: true,
+  });
+  await expect(profileChangePwdLink).toBeVisible();
+  await expect(profileChangePwdLink).toHaveAttribute('href', '/doi-mat-khau');
+  await expect(appearanceChangePwdLink).toBeVisible();
+  await expect(appearanceChangePwdLink).toHaveAttribute('href', '/doi-mat-khau');
   await page.screenshot({ path: resolve(folder, 'student-profile-1440.png') });
   await page.getByTestId('settings-tab-appearance').click();
   await page.getByTestId('settings-theme-mode-dark').click();
   await expect(page.locator('html')).toHaveAttribute('data-learner-theme', 'dark');
   await page.getByTestId('settings-theme-mode-light').click();
+  await appearanceChangePwdLink.click();
+  await expect(page).toHaveURL(/\/doi-mat-khau$/);
+  const backLink = page.getByRole('link', { name: 'Quay lại', exact: true });
+  await expect(backLink).toHaveAttribute('href', '/student/ho-so');
+  await backLink.click();
+  await expect(page).toHaveURL(/\/student\/ho-so$/);
 
   // Check overflow & touch targets at 320px and 1440px on /student/ho-so and /student/thong-bao
   for (const routePath of ['/student/ho-so', '/student/thong-bao']) {
@@ -6021,4 +6074,64 @@ test('Learner Detail Headers, Fleet Notifications, and Fleet Settings pass respo
       expect(metrics.smallControls, `sub-44px controls on ${routePath} at ${width}px`).toEqual([]);
     }
   }
+});
+
+test('Learner Aurora switches permanently to hidden fallback when runtime webglcontextlost fires', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const origGetContext = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (
+      this: HTMLCanvasElement,
+      type: string,
+      ...rest: unknown[]
+    ) {
+      if (type === 'webgl2') {
+        const attrs =
+          rest[0] && typeof rest[0] === 'object' ? (rest[0] as Record<string, unknown>) : {};
+        return origGetContext.call(this, type, { ...attrs, failIfMajorPerformanceCaveat: false });
+      }
+      return origGetContext.call(this, type, ...rest);
+    } as typeof origGetContext;
+
+    if (typeof WebGL2RenderingContext !== 'undefined') {
+      const origGetParameter = WebGL2RenderingContext.prototype.getParameter;
+      WebGL2RenderingContext.prototype.getParameter = function (pname: number) {
+        if (pname === 0x9246 || pname === this.RENDERER) {
+          return 'ANGLE (Test Hardware GPU)';
+        }
+        return origGetParameter.call(this, pname);
+      };
+    }
+  });
+
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await mockApi(page, 'student');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/student');
+  await waitForWorkspaceReady(page, 'student', 'Hôm nay');
+
+  const auroraContainer = page.locator('.learner-aurora-backdrop .aurora-container');
+  const auroraCanvas = page.locator('.learner-aurora-backdrop canvas.aurora-canvas');
+  await expect(auroraContainer).toHaveAttribute('data-aurora-state', 'running');
+  await expect(auroraCanvas).toHaveCSS('display', 'block');
+
+  await auroraCanvas.evaluate((el) => {
+    el.dispatchEvent(new Event('webglcontextlost', { cancelable: true }));
+  });
+  await expect(auroraContainer).toHaveAttribute('data-aurora-state', 'fallback');
+  await expect(auroraCanvas).toHaveCSS('display', 'none');
+
+  // Re-renders (motion preference toggle), pointer events, and viewport resizes must keep fallback
+  const accountTrigger = page.getByLabel('Tài khoản ' + users.student.display_name, {
+    exact: true,
+  });
+  await accountTrigger.click();
+  await page.getByLabel('Chuyển động giao diện').selectOption('off');
+  await page.keyboard.press('Escape');
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.mouse.move(400, 300);
+
+  await expect(auroraContainer).toHaveAttribute('data-aurora-state', 'fallback');
+  await expect(auroraCanvas).toHaveCSS('display', 'none');
 });
