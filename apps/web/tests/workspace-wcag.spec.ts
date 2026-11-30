@@ -973,16 +973,18 @@ test('LearnerDashboard interactive tabs, Dot-Matrix, keyboard nav, skip-link, co
   const auroraCanvas = page.locator('.learner-aurora-backdrop canvas.aurora-canvas');
   await expect(auroraContainer).toBeVisible();
   await expect(auroraContainer).toHaveAttribute('data-aurora-state', /^(paused|fallback)$/);
-  if ((await auroraContainer.getAttribute('data-aurora-state')) === 'fallback') {
+  const initialAuroraState = await auroraContainer.getAttribute('data-aurora-state');
+  if (initialAuroraState === 'fallback') {
     await expect(auroraCanvas).toHaveCSS('display', 'none');
   }
   await accountTrigger.click();
   await page.getByLabel('Chuyển động giao diện').selectOption('on');
   await page.keyboard.press('Escape');
-  await expect(auroraContainer).toHaveAttribute('data-aurora-state', /^(running|fallback)$/);
-  if ((await auroraContainer.getAttribute('data-aurora-state')) === 'fallback') {
+  if (initialAuroraState === 'fallback') {
+    await expect(auroraContainer).toHaveAttribute('data-aurora-state', 'fallback');
     await expect(auroraCanvas).toHaveCSS('display', 'none');
   } else {
+    await expect(auroraContainer).toHaveAttribute('data-aurora-state', 'running');
     await auroraCanvas.evaluate((el) =>
       el.dispatchEvent(new Event('webglcontextlost', { cancelable: true })),
     );
@@ -992,9 +994,8 @@ test('LearnerDashboard interactive tabs, Dot-Matrix, keyboard nav, skip-link, co
   await accountTrigger.click();
   await page.getByLabel('Chuyển động giao diện').selectOption('system');
   await page.keyboard.press('Escape');
-  if ((await auroraContainer.getAttribute('data-aurora-state')) === 'fallback') {
-    await expect(auroraCanvas).toHaveCSS('display', 'none');
-  }
+  await expect(auroraContainer).toHaveAttribute('data-aurora-state', 'fallback');
+  await expect(auroraCanvas).toHaveCSS('display', 'none');
 
   // prefers-contrast: more disables Aurora backdrop & radial background image on learner shell and increases border contrast
   await page.emulateMedia({ contrast: 'more' });
@@ -6073,4 +6074,64 @@ test('Learner Detail Headers, Fleet Notifications, and Fleet Settings pass respo
       expect(metrics.smallControls, `sub-44px controls on ${routePath} at ${width}px`).toEqual([]);
     }
   }
+});
+
+test('Learner Aurora switches permanently to hidden fallback when runtime webglcontextlost fires', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const origGetContext = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (
+      this: HTMLCanvasElement,
+      type: string,
+      ...rest: unknown[]
+    ) {
+      if (type === 'webgl2') {
+        const attrs =
+          rest[0] && typeof rest[0] === 'object' ? (rest[0] as Record<string, unknown>) : {};
+        return origGetContext.call(this, type, { ...attrs, failIfMajorPerformanceCaveat: false });
+      }
+      return origGetContext.call(this, type, ...rest);
+    } as typeof origGetContext;
+
+    if (typeof WebGL2RenderingContext !== 'undefined') {
+      const origGetParameter = WebGL2RenderingContext.prototype.getParameter;
+      WebGL2RenderingContext.prototype.getParameter = function (pname: number) {
+        if (pname === 0x9246 || pname === this.RENDERER) {
+          return 'ANGLE (Test Hardware GPU)';
+        }
+        return origGetParameter.call(this, pname);
+      };
+    }
+  });
+
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await mockApi(page, 'student');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/student');
+  await waitForWorkspaceReady(page, 'student', 'Hôm nay');
+
+  const auroraContainer = page.locator('.learner-aurora-backdrop .aurora-container');
+  const auroraCanvas = page.locator('.learner-aurora-backdrop canvas.aurora-canvas');
+  await expect(auroraContainer).toHaveAttribute('data-aurora-state', 'running');
+  await expect(auroraCanvas).toHaveCSS('display', 'block');
+
+  await auroraCanvas.evaluate((el) => {
+    el.dispatchEvent(new Event('webglcontextlost', { cancelable: true }));
+  });
+  await expect(auroraContainer).toHaveAttribute('data-aurora-state', 'fallback');
+  await expect(auroraCanvas).toHaveCSS('display', 'none');
+
+  // Re-renders (motion preference toggle), pointer events, and viewport resizes must keep fallback
+  const accountTrigger = page.getByLabel('Tài khoản ' + users.student.display_name, {
+    exact: true,
+  });
+  await accountTrigger.click();
+  await page.getByLabel('Chuyển động giao diện').selectOption('off');
+  await page.keyboard.press('Escape');
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.mouse.move(400, 300);
+
+  await expect(auroraContainer).toHaveAttribute('data-aurora-state', 'fallback');
+  await expect(auroraCanvas).toHaveCSS('display', 'none');
 });
