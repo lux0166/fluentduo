@@ -1,6 +1,7 @@
 import { AppError } from '../../shared/errors/app-error';
 export const HOUR_MS = 60 * 60 * 1000;
 export const LESSON_MS = HOUR_MS;
+export const NO_SHOW_GRACE_MS = 15 * 60 * 1000;
 export const MIN_ADVANCE_MS = 2 * HOUR_MS;
 export const MAX_ADVANCE_MS = 30 * 24 * HOUR_MS;
 export const REFUND_NOTICE_MS = 12 * HOUR_MS;
@@ -85,6 +86,16 @@ export function cancellationKind(
   if (delta >= REFUND_NOTICE_MS) return 'release';
   if (!acceptLate) throw new AppError(409, 'POLICY_CONFIRMATION_REQUIRED');
   return 'consume';
+}
+export function checkCompletionTime(
+  attendance: 'attended' | 'no_show',
+  startsAt: Date,
+  endsAt: Date,
+  now: Date,
+): void {
+  const earliest =
+    attendance === 'no_show' ? new Date(startsAt.getTime() + NO_SHOW_GRACE_MS) : endsAt;
+  if (now < earliest) throw new AppError(409, 'TOO_EARLY');
 }
 export function checkRescheduleAllowed(input: {
   isStaff: boolean;

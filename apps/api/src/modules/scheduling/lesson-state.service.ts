@@ -16,7 +16,7 @@ import { LessonNotesService } from '../learning/learning.public';
 import { AvailabilityRepository } from './availability.repository';
 import { LessonRepository } from './lesson.repository';
 import { canManageLesson, lessonFor } from './scheduling.public';
-import { cancellationKind } from './scheduling.policy';
+import { cancellationKind, checkCompletionTime } from './scheduling.policy';
 import type {
   bulkMeetingLinkInput,
   cancellationInput,
@@ -120,18 +120,20 @@ export class LessonStateService {
     );
   }
   complete(actor: Actor, id: string, input: z.infer<typeof completionInput>, key: unknown) {
-    requireRole(actor, 'teacher');
+    if (!isAdminWithPermission(actor, 'scheduling.manage') && !actor.roles.includes('teacher')) {
+      throw new AppError(403, 'FORBIDDEN');
+    }
     return this.idem.execute(
       actor,
       `POST /lessons/${id}/completions`,
       key,
       input,
       async (tx) => {
-        const row = await this.lock(tx, actor, id, 'teach');
+        const row = await this.lock(tx, actor, id, 'manage');
         checkVersion(row.version, input.version);
         if (row.status !== 'scheduled') throw new AppError(409, 'INVALID_STATE');
         const now = this.clock.now();
-        if (now < new Date(row.ends_at)) throw new AppError(409, 'TOO_EARLY');
+        checkCompletionTime(input.attendance, new Date(row.starts_at), new Date(row.ends_at), now);
         const updated = await this.lessons.complete(tx, row, input.attendance, now);
         const credits = await settleCredit(tx, actor, row.enrollment_id, row.id, 'consume');
         await cancelLessonReminders(
@@ -162,7 +164,13 @@ export class LessonStateService {
         return { status: 200, body: { ...updated, credits } };
       },
       async (tx) => {
-        await this.lock(tx, actor, id, 'teach');
+        if (
+          !isAdminWithPermission(actor, 'scheduling.manage') &&
+          !actor.roles.includes('teacher')
+        ) {
+          throw new AppError(403, 'FORBIDDEN');
+        }
+        await this.lock(tx, actor, id, 'manage');
       },
     );
   }
