@@ -14,13 +14,23 @@ export const courseInput = z
   .strict();
 export const coursePatch = z
   .object({
+    title: text(200).optional(),
+    package_units: z.number().int().min(1).max(1000).optional(),
+    price_vnd: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
     onboarding_policy: onboardingPolicyInput.optional(),
     active: z.boolean().optional(),
     version,
     reason: text(1000),
   })
   .strict()
-  .refine((v) => v.onboarding_policy !== undefined || v.active !== undefined);
+  .refine(
+    (v) =>
+      v.title !== undefined ||
+      v.package_units !== undefined ||
+      v.price_vnd !== undefined ||
+      v.onboarding_policy !== undefined ||
+      v.active !== undefined,
+  );
 export const courseQuery = pageInput
   .extend({ status: z.enum(['active', 'inactive']).optional(), q: text(120).optional() })
   .strict();

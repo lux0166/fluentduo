@@ -234,6 +234,9 @@ function CourseEditDialogBody({
   onConflict: () => void;
   onBusyChange: (busy: boolean) => void;
 }) {
+  const [title, setTitle] = useState(course.title);
+  const [packageUnits, setPackageUnits] = useState(String(course.package_units));
+  const [priceVnd, setPriceVnd] = useState(String(course.price_vnd));
   const [policy, setPolicy] = useState<Course['onboarding_policy']>(course.onboarding_policy);
   const [active, setActive] = useState(course.active);
   const [reason, setReason] = useState('');
@@ -247,14 +250,38 @@ function CourseEditDialogBody({
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const invalid: Record<string, string> = {};
-    if (policy === course.onboarding_policy && active === course.active) {
-      invalid.onboarding_policy = 'Chọn chính sách đầu vào hoặc trạng thái khác hiện tại.';
+    const trimmedTitle = title.trim();
+    const unitsNum = Number(packageUnits.trim());
+    const priceNum = Number(priceVnd.trim());
+    if (!trimmedTitle || trimmedTitle.length > 200) {
+      invalid.title = FIELD_COPY.title;
+    }
+    if (!/^\d+$/.test(packageUnits.trim()) || unitsNum < 1 || unitsNum > 1000) {
+      invalid.package_units = FIELD_COPY.package_units;
+    }
+    if (!/^\d+$/.test(priceVnd.trim()) || !Number.isSafeInteger(priceNum) || priceNum < 0) {
+      invalid.price_vnd = FIELD_COPY.price_vnd;
+    }
+    const titleChanged = trimmedTitle !== course.title;
+    const unitsChanged = unitsNum !== course.package_units;
+    const priceChanged = priceNum !== course.price_vnd;
+    if (
+      !titleChanged &&
+      !unitsChanged &&
+      !priceChanged &&
+      policy === course.onboarding_policy &&
+      active === course.active
+    ) {
+      invalid.onboarding_policy = 'Thay đổi ít nhất một thông tin khóa học trước khi lưu.';
     }
     if (!reason.trim() || reason.trim().length > 1000) {
       invalid.reason = 'Nhập lý do thay đổi từ 1 đến 1.000 ký tự.';
     }
     setErrors(invalid);
     focusField('course-edit-', {
+      ...(invalid.title && { title: invalid.title }),
+      ...(invalid.package_units && { units: invalid.package_units }),
+      ...(invalid.price_vnd && { price: invalid.price_vnd }),
       ...(invalid.onboarding_policy && { policy: invalid.onboarding_policy }),
       ...(invalid.reason && { reason: invalid.reason }),
     });
@@ -263,6 +290,9 @@ function CourseEditDialogBody({
     const body: Input<'/api/v1/courses/{id}', 'patch'> = {
       version: course.version,
       reason: reason.trim(),
+      ...(titleChanged ? { title: trimmedTitle } : {}),
+      ...(unitsChanged ? { package_units: unitsNum } : {}),
+      ...(priceChanged ? { price_vnd: priceNum } : {}),
       ...(policy !== course.onboarding_policy ? { onboarding_policy: policy } : {}),
       ...(active !== course.active ? { active } : {}),
     };
@@ -293,11 +323,54 @@ function CourseEditDialogBody({
 
       <form noValidate onSubmit={handleSubmit} className="flex min-w-0 flex-col gap-4">
         <FieldGroup className="gap-3.5">
+          <Field data-invalid={errors.title ? true : undefined}>
+            <FieldLabel htmlFor="course-edit-title">Tên khóa học</FieldLabel>
+            <TextInput
+              id="course-edit-title"
+              autoFocus
+              maxLength={200}
+              value={title}
+              onChange={(event) => setTitle(event.target.value)}
+              disabled={action.busy}
+            />
+            {errors.title && <FieldError>{errors.title}</FieldError>}
+          </Field>
+
+          <div className="grid gap-3.5 sm:grid-cols-2">
+            <Field data-invalid={errors.package_units ? true : undefined}>
+              <FieldLabel htmlFor="course-edit-units">Số buổi gói</FieldLabel>
+              <TextInput
+                id="course-edit-units"
+                type="number"
+                min={1}
+                max={1000}
+                step={1}
+                value={packageUnits}
+                onChange={(event) => setPackageUnits(event.target.value)}
+                disabled={action.busy}
+              />
+              {errors.package_units && <FieldError>{errors.package_units}</FieldError>}
+            </Field>
+
+            <Field data-invalid={errors.price_vnd ? true : undefined}>
+              <FieldLabel htmlFor="course-edit-price">Học phí gói (VND)</FieldLabel>
+              <TextInput
+                id="course-edit-price"
+                type="number"
+                min={0}
+                step={1000}
+                value={priceVnd}
+                onChange={(event) => setPriceVnd(event.target.value)}
+                disabled={action.busy}
+              />
+              {errors.price_vnd && <FieldError>{errors.price_vnd}</FieldError>}
+            </Field>
+          </div>
+
           <Field data-invalid={errors.onboarding_policy ? true : undefined}>
             <FieldLabel htmlFor="course-edit-policy">Chính sách đầu vào</FieldLabel>
             <AdminSelect
               id="course-edit-policy"
-              autoFocus
               value={policy}
               onChange={(event) => setPolicy(event.target.value as Course['onboarding_policy'])}
               disabled={action.busy}

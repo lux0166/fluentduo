@@ -3061,6 +3061,21 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "package_units": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1000
+                  },
+                  "price_vnd": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
                   "onboarding_policy": {
                     "type": "string",
                     "enum": [
@@ -6984,6 +6999,9 @@
                     "can_cancel": {
                       "type": "boolean"
                     },
+                    "sandbox_checkout_available": {
+                      "type": "boolean"
+                    },
                     "payment_id": {
                       "nullable": true,
                       "type": "string",
@@ -7203,6 +7221,9 @@
                           "can_cancel": {
                             "type": "boolean"
                           },
+                          "sandbox_checkout_available": {
+                            "type": "boolean"
+                          },
                           "payment_id": {
                             "nullable": true,
                             "type": "string",
@@ -7394,6 +7415,9 @@
                       ]
                     },
                     "can_cancel": {
+                      "type": "boolean"
+                    },
+                    "sandbox_checkout_available": {
                       "type": "boolean"
                     },
                     "payment_id": {
@@ -7623,6 +7647,9 @@
                     "can_cancel": {
                       "type": "boolean"
                     },
+                    "sandbox_checkout_available": {
+                      "type": "boolean"
+                    },
                     "payment_id": {
                       "nullable": true,
                       "type": "string",
@@ -7730,6 +7757,318 @@
         ]
       }
     },
+    "/api/v1/payment-orders/{id}/demo-checkout": {
+      "post": {
+        "operationId": "PaymentOrdersController_demoCheckout",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 64,
+              "maxLength": 64
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "version": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 2147483647
+                  },
+                  "card_number": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 32
+                  },
+                  "cardholder_name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80
+                  },
+                  "expiry": {
+                    "type": "string",
+                    "pattern": "^(0[1-9]|1[0-2])\\/\\d{2}$"
+                  },
+                  "cvv": {
+                    "type": "string",
+                    "pattern": "^\\d{3}$"
+                  }
+                },
+                "required": [
+                  "version",
+                  "card_number",
+                  "cardholder_name",
+                  "expiry",
+                  "cvv"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "order": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "enrollment_id": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "created_by": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "provider": {
+                          "type": "string"
+                        },
+                        "order_code": {
+                          "type": "string"
+                        },
+                        "bank_bin": {
+                          "type": "string"
+                        },
+                        "account_number": {
+                          "type": "string"
+                        },
+                        "account_name": {
+                          "type": "string"
+                        },
+                        "amount_vnd": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "credit_units": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "pending",
+                            "paid",
+                            "expired",
+                            "cancelled"
+                          ]
+                        },
+                        "can_cancel": {
+                          "type": "boolean"
+                        },
+                        "sandbox_checkout_available": {
+                          "type": "boolean"
+                        },
+                        "payment_id": {
+                          "nullable": true,
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "qr_payload": {
+                          "type": "string"
+                        },
+                        "transfer_content": {
+                          "type": "string"
+                        },
+                        "expires_at": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                        },
+                        "paid_at": {
+                          "nullable": true,
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                        },
+                        "cancelled_at": {
+                          "nullable": true,
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                        },
+                        "version": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 2147483647
+                        },
+                        "created_at": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "enrollment_id",
+                        "created_by",
+                        "provider",
+                        "order_code",
+                        "bank_bin",
+                        "account_number",
+                        "account_name",
+                        "amount_vnd",
+                        "credit_units",
+                        "status",
+                        "payment_id",
+                        "qr_payload",
+                        "transfer_content",
+                        "expires_at",
+                        "paid_at",
+                        "cancelled_at",
+                        "version",
+                        "created_at"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "webhook_event": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "received",
+                            "matched",
+                            "needs_review",
+                            "reconciled",
+                            "ignored"
+                          ]
+                        },
+                        "duplicate": {
+                          "type": "boolean"
+                        },
+                        "order_id": {
+                          "nullable": true,
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "payment_id": {
+                          "nullable": true,
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "exception_code": {
+                          "nullable": true,
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "status",
+                        "duplicate",
+                        "order_id",
+                        "payment_id",
+                        "exception_code"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "scenario": {
+                      "type": "string",
+                      "enum": [
+                        "approved",
+                        "amount_mismatch"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "order",
+                    "webhook_event",
+                    "scenario"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "429": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "Billing"
+        ]
+      }
+    },
     "/api/v1/billing/webhooks/{provider}": {
       "post": {
         "operationId": "WebhookReconciliationController_receive",
@@ -7747,9 +8086,17 @@
             }
           },
           {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "x-webhook-signature",
             "in": "header",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "string"
             }
@@ -13021,6 +13368,16 @@
           },
           {
             "name": "teacher_id",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "enrollment_id",
             "required": false,
             "in": "query",
             "schema": {
@@ -28211,6 +28568,36 @@
                         "accelerated",
                         null
                       ]
+                    },
+                    "learning_pace": {
+                      "type": "object",
+                      "properties": {
+                        "on_time_completed": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "late_completed": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "fast",
+                            "on_track",
+                            "slow",
+                            "insufficient_data"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "on_time_completed",
+                        "late_completed",
+                        "status"
+                      ],
+                      "additionalProperties": false
                     }
                   },
                   "required": [
@@ -29263,6 +29650,36 @@
                                 "accelerated",
                                 null
                               ]
+                            },
+                            "learning_pace": {
+                              "type": "object",
+                              "properties": {
+                                "on_time_completed": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "late_completed": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "status": {
+                                  "type": "string",
+                                  "enum": [
+                                    "fast",
+                                    "on_track",
+                                    "slow",
+                                    "insufficient_data"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "on_time_completed",
+                                "late_completed",
+                                "status"
+                              ],
+                              "additionalProperties": false
                             }
                           },
                           "required": [
@@ -69121,6 +69538,26 @@
                       "required": [
                         "count",
                         "items"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "visible_sections": {
+                      "type": "object",
+                      "properties": {
+                        "billing": {
+                          "type": "boolean"
+                        },
+                        "scheduling": {
+                          "type": "boolean"
+                        },
+                        "admissions": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "billing",
+                        "scheduling",
+                        "admissions"
                       ],
                       "additionalProperties": false
                     }

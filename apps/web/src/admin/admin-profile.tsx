@@ -22,6 +22,7 @@ import { Button } from '@/admin/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/admin/ui/card';
 import { Separator } from '@/admin/ui/separator';
 import { Skeleton } from '@/admin/ui/skeleton';
+import { hasAdminPermission } from './admin-permissions';
 
 /** Pure shadcn/ui Bento profile page for Admin users (/admin/thong-tin). */
 export function AdminProfilePage({
@@ -37,6 +38,7 @@ export function AdminProfilePage({
   );
   const teacher = profile.result.state === 'ready' ? profile.result.data : undefined;
   const secondaryRoles = user.roles.filter((item) => item !== 'admin');
+  const canManageAiSettings = hasAdminPermission(user, 'ai.settings.manage');
 
   return (
     <div className="flex min-w-0 flex-col gap-5">
@@ -190,7 +192,9 @@ export function AdminProfilePage({
                 Truy cập nhanh
               </CardTitle>
               <CardDescription className="text-xs">
-                Mở nhanh thông báo cá nhân và cấu hình hệ thống AI.
+                {canManageAiSettings
+                  ? 'Mở nhanh thông báo cá nhân và cấu hình hệ thống AI.'
+                  : 'Mở nhanh thông báo cá nhân.'}
               </CardDescription>
             </CardHeader>
             <CardContent className="flex flex-col gap-2.5 px-4 sm:px-5">
@@ -215,26 +219,28 @@ export function AdminProfilePage({
                 />
               </Link>
 
-              <Link
-                to="/admin/tac-vu-ai/cau-hinh"
-                className="flex min-w-0 items-center justify-between gap-3 rounded-lg border border-border bg-card px-3 py-2.5 text-sm font-medium text-foreground transition-colors hover:bg-accent"
-              >
-                <span className="flex min-w-0 items-center gap-2.5">
-                  <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
-                    <IconSparkles className="size-4" aria-hidden="true" />
-                  </span>
-                  <span className="min-w-0">
-                    <span className="block truncate font-medium">Cấu hình AI</span>
-                    <span className="block truncate text-xs font-normal text-muted-foreground">
-                      Nhà cung cấp, mô hình &amp; hạn mức
+              {canManageAiSettings && (
+                <Link
+                  to="/admin/tac-vu-ai/cau-hinh"
+                  className="flex min-w-0 items-center justify-between gap-3 rounded-lg border border-border bg-card px-3 py-2.5 text-sm font-medium text-foreground transition-colors hover:bg-accent"
+                >
+                  <span className="flex min-w-0 items-center gap-2.5">
+                    <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
+                      <IconSparkles className="size-4" aria-hidden="true" />
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block truncate font-medium">Cấu hình AI</span>
+                      <span className="block truncate text-xs font-normal text-muted-foreground">
+                        Nhà cung cấp, mô hình &amp; hạn mức
+                      </span>
                     </span>
                   </span>
-                </span>
-                <IconArrowRight
-                  className="size-4 shrink-0 text-muted-foreground"
-                  aria-hidden="true"
-                />
-              </Link>
+                  <IconArrowRight
+                    className="size-4 shrink-0 text-muted-foreground"
+                    aria-hidden="true"
+                  />
+                </Link>
+              )}
             </CardContent>
           </Card>
         </div>

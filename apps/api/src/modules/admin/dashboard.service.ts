@@ -18,14 +18,29 @@ export class DashboardService {
     return this.db.transaction(async (tx) => {
       // Hold permission rows through the read. A blocked account or removed role
       // observed after the session guard must not expose a center-wide report.
-      const permission = await tx.query(
-        `SELECT u.id FROM users u JOIN user_roles r ON r.user_id=u.id
+      const permission = await tx.query<{
+        id: string;
+        can_view_billing?: boolean;
+        can_view_scheduling?: boolean;
+        can_view_admissions?: boolean;
+      }>(
+        `SELECT u.id,
+          EXISTS(SELECT 1 FROM user_admin_roles uar JOIN admin_role_permissions arp ON arp.role_id=uar.role_id WHERE uar.user_id=u.id AND arp.permission='billing.view') AS can_view_billing,
+          EXISTS(SELECT 1 FROM user_admin_roles uar JOIN admin_role_permissions arp ON arp.role_id=uar.role_id WHERE uar.user_id=u.id AND arp.permission='scheduling.view') AS can_view_scheduling,
+          EXISTS(SELECT 1 FROM user_admin_roles uar JOIN admin_role_permissions arp ON arp.role_id=uar.role_id WHERE uar.user_id=u.id AND arp.permission='admissions.view') AS can_view_admissions
+        FROM users u JOIN user_roles r ON r.user_id=u.id
         WHERE u.id=$1 AND u.status='active' AND NOT u.must_change_password AND r.role='admin'
           AND EXISTS(SELECT 1 FROM user_admin_roles uar JOIN admin_role_permissions arp ON arp.role_id=uar.role_id WHERE uar.user_id=u.id AND arp.permission='dashboard.view')
         FOR SHARE OF u, r`,
         [actor.id],
       );
-      if (!permission.rows.length) throw new AppError(403, 'FORBIDDEN');
+      const granted = permission.rows[0];
+      if (!granted) throw new AppError(403, 'FORBIDDEN');
+      const canViewBilling = granted.can_view_billing ?? actor.permissions.includes('billing.view');
+      const canViewScheduling =
+        granted.can_view_scheduling ?? actor.permissions.includes('scheduling.view');
+      const canViewAdmissions =
+        granted.can_view_admissions ?? actor.permissions.includes('admissions.view');
       const now = this.clock.now(),
         window = dashboardWindow(input, now),
         prev = previousDashboardWindow(input);
@@ -135,7 +150,7 @@ export class DashboardService {
           prev.to,
         ],
       );
-      return dashboardOutput.parse({
+      const parsed = dashboardOutput.parse({
         ...result.rows[0]?.data,
         as_of: now.toISOString(),
         today: window.today,
@@ -143,7 +158,43 @@ export class DashboardService {
         to: input.to,
         from_instant: window.from_instant,
         to_exclusive: window.to_exclusive,
+        visible_sections: {
+          billing: canViewBilling,
+          scheduling: canViewScheduling,
+          admissions: canViewAdmissions,
+        },
       });
+      return {
+        ...parsed,
+        receipts: canViewBilling ? parsed.receipts : { amount_vnd: 0, count: 0 },
+        refunds: canViewBilling ? parsed.refunds : { amount_vnd: 0, count: 0 },
+        previous_period: canViewBilling
+          ? parsed.previous_period
+          : {
+              from: parsed.previous_period.from,
+              to: parsed.previous_period.to,
+              receipts: { amount_vnd: 0, count: 0 },
+              refunds: { amount_vnd: 0, count: 0 },
+            },
+        bank_exceptions: canViewBilling ? parsed.bank_exceptions : 0,
+        pending_refunds: canViewBilling ? parsed.pending_refunds : { count: 0, items: [] },
+        pending_payments: canViewBilling ? parsed.pending_payments : { count: 0, items: [] },
+        low_credits: canViewBilling ? parsed.low_credits : { count: 0, items: [] },
+        lessons_today: canViewScheduling ? parsed.lessons_today : { count: 0, items: [] },
+        overdue_lessons: canViewScheduling ? parsed.overdue_lessons : { count: 0, items: [] },
+        lessons_summary: canViewScheduling
+          ? parsed.lessons_summary
+          : { completed: 0, scheduled: 0, no_show: 0, cancelled: 0 },
+        admissions: canViewAdmissions ? parsed.admissions : { pending: 0, needs_information: 0 },
+        series: parsed.series.map((point) => ({
+          ...point,
+          receipts_vnd: canViewBilling ? point.receipts_vnd : 0,
+          refunds_vnd: canViewBilling ? point.refunds_vnd : 0,
+          lessons_completed: canViewScheduling ? point.lessons_completed : 0,
+          lessons_scheduled: canViewScheduling ? point.lessons_scheduled : 0,
+          lessons_no_show: canViewScheduling ? point.lessons_no_show : 0,
+        })),
+      };
     });
   }
 }

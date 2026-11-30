@@ -4,6 +4,7 @@ import { Database } from '../../../shared/database/database';
 import type { Transaction } from '../../../shared/database/database';
 import { Clock } from '../../../shared/clock/clock';
 import { AppError, checkVersion, required } from '../../../shared/errors/app-error';
+import { syncLessonNoteReviewCards } from '../../ai/infrastructure/review-card-sync';
 import { lessonFor } from '../../scheduling/scheduling.public';
 import type { Lesson } from '../../scheduling/scheduling.public';
 import { appendAudit } from '../../audit/audit.public';
@@ -46,16 +47,23 @@ export class LessonNotesService {
         throw new AppError(409, 'INVALID_STATE');
       const current = await this.notes.find(tx, lessonId, true);
       checkVersion(current?.version ?? 0, input.version);
+      const now = this.clock.now();
       const note = await this.notes.put(
         tx,
         lessonId,
         input.summary,
         input.strengths,
         input.improvements,
-        this.clock.now(),
+        now,
         input.error_items ?? [],
         input.takeaways ?? [],
       );
+      if (
+        enrollment.status === 'active' &&
+        (note.error_items.length > 0 || note.takeaways.length > 0)
+      ) {
+        await syncLessonNoteReviewCards(tx, lesson.enrollment_id, lesson.student_id, now);
+      }
       if (lesson.status === 'completed') {
         if (note.error_items.length > 0 || note.takeaways.length > 0)
           await scheduleSpacedReview(tx, lesson);

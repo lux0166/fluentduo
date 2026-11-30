@@ -2,17 +2,56 @@ import { randomUUID } from 'node:crypto';
 import type { SqlClient } from '../../shared/database/database';
 import type { Lesson } from '../scheduling/scheduling.public';
 
-const DAY_MS = 24 * 60 * 60 * 1000;
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
+const VN_LESSON_TIME_FORMAT = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Asia/Ho_Chi_Minh',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: false,
+});
+
+export function formatVietnamLessonTime(startsAt: Date | string): string {
+  const date = startsAt instanceof Date ? startsAt : new Date(startsAt);
+  const parts = new Map(
+    VN_LESSON_TIME_FORMAT.formatToParts(date).map((part) => [part.type, part.value]),
+  );
+  const hour = parts.get('hour') ?? '00';
+  const minute = parts.get('minute') ?? '00';
+  const day = parts.get('day') ?? '01';
+  const month = parts.get('month') ?? '01';
+  const year = parts.get('year') ?? '1970';
+  return `${hour}:${minute} ${day}/${month}/${year} (GMT+7)`;
+}
 
 export async function scheduleLessonReminders(
   tx: SqlClient,
   lesson: Lesson,
   now: Date,
 ): Promise<void> {
-  const due = new Date(
-    Math.max(now.getTime(), new Date(lesson.starts_at).getTime() - 60 * 60 * 1000),
-  );
-  for (const userId of [lesson.student_id, lesson.teacher_id])
+  const startsAtMs = new Date(lesson.starts_at).getTime();
+  const formattedTime = formatVietnamLessonTime(lesson.starts_at);
+  const due60m = new Date(Math.max(now.getTime(), startsAtMs - HOUR_MS));
+  const due24hMs = startsAtMs - DAY_MS;
+  const schedule24h = due24hMs > now.getTime();
+  for (const userId of [lesson.student_id, lesson.teacher_id]) {
+    if (schedule24h) {
+      await tx.query(
+        `INSERT INTO notifications(id,user_id,lesson_id,dedupe_key,title,body,due_at) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(dedupe_key) DO NOTHING`,
+        [
+          randomUUID(),
+          userId,
+          lesson.id,
+          `lesson:${lesson.id}:reminder:24h:${userId}`,
+          'Nhắc lịch học (trước 24 giờ)',
+          `Bạn có một buổi học sau 24 giờ nữa, bắt đầu lúc ${formattedTime}.`,
+          new Date(due24hMs),
+        ],
+      );
+    }
     await tx.query(
       `INSERT INTO notifications(id,user_id,lesson_id,dedupe_key,title,body,due_at) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(dedupe_key) DO NOTHING`,
       [
@@ -21,10 +60,11 @@ export async function scheduleLessonReminders(
         lesson.id,
         `lesson:${lesson.id}:reminder:${userId}`,
         'Nhắc lịch học',
-        'Bạn có một buổi học sắp bắt đầu.',
-        due,
+        `Bạn có một buổi học sắp bắt đầu lúc ${formattedTime}.`,
+        due60m,
       ],
     );
+  }
 }
 export async function scheduleSpacedReview(tx: SqlClient, lesson: Lesson): Promise<void> {
   if (lesson.status !== 'completed' || !lesson.ended_at) return;
@@ -114,6 +154,33 @@ export async function sendLowFitAlerts(
     dedupePrefix: `lesson:${lesson.id}:low_fit_alert`,
     title: 'Cảnh báo mức độ phù hợp nội dung thấp',
     body: `Một buổi học vừa nhận đánh giá mức độ phù hợp nội dung ${contentFit}/5. Vui lòng kiểm tra chất lượng buổi học.`,
+    now,
+  });
+}
+
+export async function sendLowQualityAlerts(
+  tx: SqlClient,
+  lesson: Lesson,
+  scores: { satisfaction: number; contentFit: number },
+  now: Date,
+): Promise<void> {
+  const lowFit = scores.contentFit <= 2;
+  const lowSatisfaction = scores.satisfaction <= 2;
+  if (!lowFit && !lowSatisfaction) return;
+  const title =
+    lowFit && lowSatisfaction
+      ? 'Cảnh báo chất lượng buổi học thấp'
+      : lowFit
+        ? 'Cảnh báo mức độ phù hợp nội dung thấp'
+        : 'Cảnh báo mức độ hài lòng buổi học thấp';
+  const details: string[] = [];
+  if (lowSatisfaction) details.push(`mức độ hài lòng ${scores.satisfaction}/5`);
+  if (lowFit) details.push(`mức độ phù hợp nội dung ${scores.contentFit}/5`);
+  await deliverAdminNotification(tx, {
+    lessonId: lesson.id,
+    dedupePrefix: `lesson:${lesson.id}:low_quality_alert`,
+    title,
+    body: `Một buổi học vừa nhận đánh giá ${details.join(' và ')}. Vui lòng kiểm tra chất lượng buổi học.`,
     now,
   });
 }

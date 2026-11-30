@@ -1,3 +1,5 @@
+import { hasAdminPermission, type PermissionAwareUser } from './admin-permissions';
+
 export type DashboardPeriodMoneySummary = {
   amount_vnd: number;
   count: number;
@@ -94,7 +96,45 @@ export type DashboardData = {
       reserved: number;
     }>;
   };
+  visible_sections?: {
+    billing: boolean;
+    scheduling: boolean;
+    admissions: boolean;
+  };
 };
+
+export type DashboardVisibility = {
+  billing: boolean;
+  scheduling: boolean;
+  admissions: boolean;
+};
+
+/** Resolves which dashboard domains the current admin is authorized to see. */
+export function resolveDashboardVisibility(
+  data: Pick<DashboardData, 'visible_sections'>,
+  user?: PermissionAwareUser | null,
+): DashboardVisibility {
+  return {
+    billing:
+      (data.visible_sections?.billing ?? true) &&
+      (user ? hasAdminPermission(user, 'billing.view') : true),
+    scheduling:
+      (data.visible_sections?.scheduling ?? true) &&
+      (user ? hasAdminPermission(user, 'scheduling.view') : true),
+    admissions:
+      (data.visible_sections?.admissions ?? true) &&
+      (user ? hasAdminPermission(user, 'admissions.view') : true),
+  };
+}
+
+/** Deduplicates lessons that are both overdue and scheduled today when totalling queue counts. */
+export function countUniqueQueueLessons(
+  data: Pick<DashboardData, 'overdue_lessons' | 'lessons_today'>,
+): number {
+  const overdueIds = new Set(data.overdue_lessons.items.map((lesson) => lesson.id));
+  const overlap = data.lessons_today.items.filter((lesson) => overdueIds.has(lesson.id)).length;
+  return Math.max(0, data.overdue_lessons.count + data.lessons_today.count - overlap);
+}
 
 const DAY_MS = 86_400_000;
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
