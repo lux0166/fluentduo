@@ -4,13 +4,13 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import type { User } from '../src/api';
-import { AdminPermissionsProvider } from '../src/admin/admin-permissions';
+import { AdminPermissionsProvider, type AdminPermission } from '../src/admin/admin-permissions';
 import { AdminProfilePage } from '../src/admin/admin-profile';
 import { DashboardKpiStrip } from '../src/admin/dashboard-kpi-strip';
 import { DashboardWorkQueue } from '../src/admin/dashboard-work-queue';
 import type { DashboardData } from '../src/admin/dashboard-utils';
 
-function makeUser(permissions: readonly string[]): User {
+function makeUser(permissions: readonly AdminPermission[]): User {
   return {
     id: '11111111-1111-4111-8111-111111111111',
     email: 'admin@example.invalid',
