@@ -211,6 +211,13 @@ const envSchema = z
             'BILLING_WEBHOOK_SECRET (at least 32 non-sandbox characters) is required in production',
         });
       }
+      if (data.AI_EXECUTION_MODE === 'fixture') {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['AI_EXECUTION_MODE'],
+          message: 'AI_EXECUTION_MODE cannot be fixture in production',
+        });
+      }
     }
     if (
       data.BILLING_WEBHOOK_PROVIDER === 'vietqr_sepay' &&
@@ -239,7 +246,15 @@ const envSchema = z
 export class AppConfig {
   readonly env: z.infer<typeof envSchema>;
   constructor(input: NodeJS.ProcessEnv = process.env) {
-    const result = envSchema.safeParse(input);
+    const rawAiMode =
+      typeof input.AI_EXECUTION_MODE === 'string' && input.AI_EXECUTION_MODE.trim() === ''
+        ? undefined
+        : input.AI_EXECUTION_MODE;
+    const normalizedInput: NodeJS.ProcessEnv =
+      input.NODE_ENV === 'production' && rawAiMode === undefined
+        ? { ...input, AI_EXECUTION_MODE: 'disabled' }
+        : input;
+    const result = envSchema.safeParse(normalizedInput);
     if (!result.success) {
       throw new Error(
         `Invalid configuration keys: ${result.error.issues.map((i) => i.path.join('.')).join(', ')}`,

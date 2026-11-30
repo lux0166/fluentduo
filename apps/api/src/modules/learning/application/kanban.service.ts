@@ -9,6 +9,7 @@ import type { SqlClient } from '../../../shared/database/database';
 import { AppError, checkVersion, required } from '../../../shared/errors/app-error';
 import { Idempotency } from '../../../shared/idempotency/idempotency';
 import { enrollmentFor } from '../../academics/academics.public';
+import { AiSettingsService } from '../../ai/application/ai-settings.service';
 import { KnowledgeGraphService } from '../../ai/application/knowledge-graph.service';
 import {
   buildRecommendationsList,
@@ -75,9 +76,16 @@ export class KanbanService {
     @Optional()
     @Inject(KnowledgeGraphService)
     private readonly knowledgeGraph?: KnowledgeGraphService,
+    @Optional()
+    @Inject(AiSettingsService)
+    private readonly settings?: AiSettingsService,
   ) {}
 
   private isAiEnabled(): boolean {
+    if (this.settings) {
+      const cfg = this.settings.getEffectiveSync();
+      return cfg.ai_enabled && cfg.execution_mode !== 'disabled';
+    }
     if (this.providers) return this.providers.isEnabled();
     if (this.config) {
       return this.config.env.AI_ENABLED && this.config.env.AI_EXECUTION_MODE !== 'disabled';
@@ -86,12 +94,33 @@ export class KanbanService {
   }
 
   private aiConsentDefaultAllowed(): boolean {
+    if (this.settings) {
+      return this.settings.getEffectiveSync().consent_default === 'allowed';
+    }
     return (this.config?.env.AI_CONSENT_DEFAULT ?? 'allowed') === 'allowed';
+  }
+
+  private async resolveAiRuntime(): Promise<{
+    aiEnabled: boolean;
+    consentDefaultAllowed: boolean;
+  }> {
+    if (this.settings) {
+      const cfg = await this.settings.getEffective();
+      return {
+        aiEnabled: cfg.ai_enabled && cfg.execution_mode !== 'disabled',
+        consentDefaultAllowed: cfg.consent_default === 'allowed',
+      };
+    }
+    return {
+      aiEnabled: this.isAiEnabled(),
+      consentDefaultAllowed: this.aiConsentDefaultAllowed(),
+    };
   }
 
   private resolveAiAvailability(
     enrollmentStatus: 'active' | 'paused' | 'closed',
     aiConsentAllowed: boolean,
+    aiEnabled = this.isAiEnabled(),
   ): { ai_ready: boolean; ai_block_reason: AiBlockReason | null } {
     if (enrollmentStatus === 'closed') {
       return { ai_ready: false, ai_block_reason: 'enrollment_closed' };
@@ -99,7 +128,7 @@ export class KanbanService {
     if (enrollmentStatus === 'paused') {
       return { ai_ready: false, ai_block_reason: 'enrollment_paused' };
     }
-    if (!this.isAiEnabled()) {
+    if (!aiEnabled) {
       return { ai_ready: false, ai_block_reason: 'ai_disabled' };
     }
     if (!aiConsentAllowed) {
@@ -262,17 +291,22 @@ export class KanbanService {
     actor: Actor,
     enrollmentId: string,
     includeArchived: boolean,
+    aiRuntime?: { aiEnabled: boolean; consentDefaultAllowed: boolean },
   ): Promise<KanbanBoardView> {
+    const runtime = aiRuntime ?? (await this.resolveAiRuntime());
     const enrollment = required(await this.repo.findEnrollmentContext(sql, enrollmentId));
     const isStudentOwner = actor.roles.includes('student') && actor.id === enrollment.student_id;
     const canEdit = isStudentOwner && enrollment.status !== 'closed';
     const now = this.clock.now();
+    const consentDefaultAllowed = this.settings
+      ? (await this.settings.resolveConsentDefault(sql)) === 'allowed'
+      : runtime.consentDefaultAllowed;
 
     const [rows, archivedCount, planContext, aiConsentAllowed] = await Promise.all([
       this.repo.listCardsForEnrollment(sql, enrollmentId, includeArchived),
       this.repo.countArchivedCards(sql, enrollmentId),
       this.repo.findPublishedPlanContext(sql, enrollmentId),
-      this.repo.findAiConsentAllowed(sql, enrollmentId, this.aiConsentDefaultAllowed()),
+      this.repo.findAiConsentAllowed(sql, enrollmentId, consentDefaultAllowed),
     ]);
 
     const cards = await this.hydrateCards(sql, enrollment, rows, canEdit, now);
@@ -303,6 +337,7 @@ export class KanbanService {
     const { ai_ready, ai_block_reason } = this.resolveAiAvailability(
       enrollment.status,
       aiConsentAllowed,
+      runtime.aiEnabled,
     );
 
     return {
@@ -351,6 +386,7 @@ export class KanbanService {
     ) {
       throw new AppError(403, 'FORBIDDEN');
     }
+    const aiRuntime = await this.resolveAiRuntime();
     const initial = await this.db.transaction(async (tx) => {
       await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
       const authEnrollment = await enrollmentFor(tx, actor, enrollmentId, 'academics_read', false);
@@ -385,7 +421,7 @@ export class KanbanService {
       }
       return {
         needsBackfill: false as const,
-        board: await this.loadBoardView(tx, actor, enrollmentId, includeArchived),
+        board: await this.loadBoardView(tx, actor, enrollmentId, includeArchived, aiRuntime),
       };
     });
 
@@ -401,7 +437,7 @@ export class KanbanService {
       for (const assignmentId of initial.missingAssignmentIds) {
         await this.syncEnrollmentAssignment(tx, enrollmentId, assignmentId);
       }
-      return this.loadBoardView(tx, actor, enrollmentId, includeArchived);
+      return this.loadBoardView(tx, actor, enrollmentId, includeArchived, aiRuntime);
     });
   }
 
@@ -932,6 +968,7 @@ export class KanbanService {
 
   async syncAi(actor: Actor, enrollmentId: string): Promise<KanbanBoardView> {
     requireRole(actor, 'student');
+    const aiRuntime = await this.resolveAiRuntime();
     return this.db.transaction(async (tx) => {
       const authEnrollment = await enrollmentFor(tx, actor, enrollmentId, 'read', true);
       if (authEnrollment.student_id !== actor.id) {
@@ -944,13 +981,16 @@ export class KanbanService {
       if (enrollment.status !== 'active') {
         throw new AppError(409, 'INVALID_STATE');
       }
-      if (!this.isAiEnabled()) {
+      if (!aiRuntime.aiEnabled) {
         throw new AppError(503, 'AI_DISABLED');
       }
+      const consentDefaultAllowed = this.settings
+        ? (await this.settings.resolveConsentDefault(tx)) === 'allowed'
+        : aiRuntime.consentDefaultAllowed;
       const aiConsentAllowed = await this.repo.findAiConsentAllowed(
         tx,
         enrollmentId,
-        this.aiConsentDefaultAllowed(),
+        consentDefaultAllowed,
       );
       if (!aiConsentAllowed) {
         throw new AppError(409, 'AI_CONSENT_REQUIRED');
@@ -1120,7 +1160,7 @@ export class KanbanService {
         version: createdCount,
       });
 
-      return this.loadBoardView(tx, actor, enrollmentId, false);
+      return this.loadBoardView(tx, actor, enrollmentId, false, aiRuntime);
     });
   }
 
