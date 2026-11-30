@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent, useState, type FormEvent } from 'react';
 import { IconCheck, IconCopy, IconQrcode, IconRefresh } from '@tabler/icons-react';
 import { ApiError, collectPages, request, timeoutSignal, useAction, useLoad } from '../../api';
 import type { Enrollment, Output } from '../../api';
+import { DemoCardCheckoutPanel } from '../../billing-demo-checkout';
 import { VietQrSvg } from '../../billing-orders';
 import { bankNameFromBin, billingErrorMessage, formatVnd } from '../../billing-types';
 import type { PaymentOrder, PaymentOrderStatus } from '../../billing-types';
@@ -431,6 +432,34 @@ export function AdminVietQrCard({
                         </dd>
                       </div>
                     </dl>
+
+                    {canManageBilling &&
+                      activeOrder.status === 'pending' &&
+                      activeOrder.sandbox_checkout_available === true && (
+                        <DemoCardCheckoutPanel
+                          order={activeOrder}
+                          onSettled={(res) => {
+                            setPolledOrders((previous) => ({
+                              ...previous,
+                              [res.order.id]: res.order,
+                            }));
+                            setSelectedId(res.order.id);
+                            if (res.scenario === 'approved') {
+                              setNotice(
+                                `Thanh toán thẻ demo thành công cho lệnh ${res.order.order_code} — đã tự động cộng ${res.order.credit_units} buổi học.`,
+                              );
+                            } else {
+                              setNotice(
+                                `Đã gửi giao dịch demo lệch số tiền (${res.webhook_event.exception_code ?? 'AMOUNT_MISMATCH'}) vào Hộp thư đối soát Admin.`,
+                              );
+                            }
+                            onOrdersChanged?.();
+                            onOrderPaid?.();
+                            reload();
+                          }}
+                          onErrorRefresh={reload}
+                        />
+                      )}
 
                     {canManageBilling &&
                       activeOrder.status === 'pending' &&

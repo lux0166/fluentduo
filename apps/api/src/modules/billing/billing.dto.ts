@@ -72,6 +72,7 @@ export const paymentOrderOutput = z
     credit_units: count,
     status: paymentOrderStatusSchema,
     can_cancel: z.boolean().optional(),
+    sandbox_checkout_available: z.boolean().optional(),
     payment_id: id.nullable(),
     qr_payload: z.string(),
     transfer_content: z.string(),
@@ -80,6 +81,22 @@ export const paymentOrderOutput = z
     cancelled_at: instant.nullable(),
     version,
     created_at: instant,
+  })
+  .strict();
+
+export const demoCardCheckoutInput = z
+  .object({
+    version,
+    card_number: text(32),
+    cardholder_name: text(80),
+    expiry: z
+      .string()
+      .trim()
+      .regex(/^(0[1-9]|1[0-2])\/\d{2}$/),
+    cvv: z
+      .string()
+      .trim()
+      .regex(/^\d{3}$/),
   })
   .strict();
 
@@ -132,6 +149,13 @@ export const webhookReceiptOutput = z
     order_id: id.nullable(),
     payment_id: id.nullable(),
     exception_code: z.string().nullable(),
+  })
+  .strict();
+export const demoCardCheckoutOutput = z
+  .object({
+    order: paymentOrderOutput,
+    webhook_event: webhookReceiptOutput,
+    scenario: z.enum(['approved', 'amount_mismatch']),
   })
   .strict();
 export const webhookEventOutput = z
