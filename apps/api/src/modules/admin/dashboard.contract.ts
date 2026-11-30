@@ -140,6 +140,14 @@ export const dashboardOutput = z
         .strict(),
       6,
     ),
+    visible_sections: z
+      .object({
+        billing: z.boolean(),
+        scheduling: z.boolean(),
+        admissions: z.boolean(),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 export type Dashboard = z.infer<typeof dashboardOutput>;

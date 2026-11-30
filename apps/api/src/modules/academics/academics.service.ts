@@ -103,7 +103,14 @@ export class AcademicsService {
       return updated;
     });
   }
-  courses(input: z.infer<typeof courseQuery>) {
+  courses(actor: Actor, input: z.infer<typeof courseQuery>) {
+    const canViewAllCourses = isAdminWithAnyPermission(actor, 'academics.view', 'academics.manage');
+    if (!canViewAllCourses) {
+      if (input.status === 'inactive' || (input.status as string | undefined) === 'all') {
+        throw new AppError(403, 'FORBIDDEN');
+      }
+      return this.repo.courses({ ...input, status: 'active' });
+    }
     return this.repo.courses(input);
   }
   async createEnrollment(actor: Actor, input: z.infer<typeof enrollmentInput>) {

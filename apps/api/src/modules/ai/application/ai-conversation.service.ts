@@ -51,6 +51,8 @@ import type {
 import { AiPracticeRepository } from '../infrastructure/ai-practice.repository';
 import { AiProviderException, AiProviderRegistry } from '../infrastructure/ai-provider';
 import type { ParsedAudioAttemptPayload } from '../infrastructure/audio-upload';
+import { AiSettingsService, appConfigToResolved } from './ai-settings.service';
+import type { ResolvedAiConfig } from './ai-settings.service';
 import { KnowledgeGraphService } from './knowledge-graph.service';
 
 const VN_DATE_FORMAT = new Intl.DateTimeFormat('en-CA', {
@@ -134,8 +136,21 @@ export class AiConversationService {
     @Optional()
     @Inject(KnowledgeGraphService)
     private readonly knowledgeGraph?: KnowledgeGraphService,
+    @Optional()
+    @Inject(AiSettingsService)
+    private readonly settings?: AiSettingsService,
   ) {
     this.ttsThrottle = new Throttle(throttleStore, TTS_USER_LIMIT_PER_HOUR, TTS_WINDOW_MS);
+  }
+
+  private async effectiveConfig(): Promise<ResolvedAiConfig> {
+    return this.settings ? this.settings.getEffective() : appConfigToResolved(this.config);
+  }
+
+  private isAiEnabled(cfg: ResolvedAiConfig): boolean {
+    return this.settings
+      ? cfg.ai_enabled && cfg.execution_mode !== 'disabled'
+      : this.providers.isEnabled();
   }
 
   private mapProviderError(error: unknown): never {
@@ -168,7 +183,8 @@ export class AiConversationService {
     if (replay) {
       return { status: replay.status, body: replay.body as ConversationView };
     }
-    if (!this.providers.isEnabled()) {
+    const aiCfg = await this.effectiveConfig();
+    if (!this.isAiEnabled(aiCfg)) {
       throw new AppError(503, 'AI_DISABLED');
     }
 
@@ -187,7 +203,10 @@ export class AiConversationService {
       }
       await requireFirstPurchasePayment(tx, enrollment.id);
       const consent = await this.practiceRepo.findAiConsent(tx, enrollment.id);
-      const allowed = consent ? consent.allowed : this.config.env.AI_CONSENT_DEFAULT === 'allowed';
+      const consentDefault = this.settings
+        ? await this.settings.resolveConsentDefault(tx)
+        : aiCfg.consent_default;
+      const allowed = consent ? consent.allowed : consentDefault === 'allowed';
       if (!allowed) {
         throw new AppError(409, 'AI_CONSENT_REQUIRED');
       }
@@ -198,7 +217,7 @@ export class AiConversationService {
         this.practiceRepo.countStudentSessionsSince(tx, actor.id, dayStart),
         this.repo.countStudentConversationsSince(tx, actor.id, dayStart),
       ]);
-      if (sessionUsed + convUsed >= this.config.env.AI_LEARNER_DAILY_LIMIT) {
+      if (sessionUsed + convUsed >= aiCfg.learner_daily_limit) {
         throw new AppError(429, 'AI_DAILY_LIMIT');
       }
 
@@ -255,9 +274,10 @@ export class AiConversationService {
         }
         await requireFirstPurchasePayment(tx, enrollment.id);
         const consent = await this.practiceRepo.findAiConsent(tx, enrollment.id, 'share');
-        const allowed = consent
-          ? consent.allowed
-          : this.config.env.AI_CONSENT_DEFAULT === 'allowed';
+        const consentDefault = this.settings
+          ? await this.settings.resolveConsentDefault(tx)
+          : aiCfg.consent_default;
+        const allowed = consent ? consent.allowed : consentDefault === 'allowed';
         if (!allowed) {
           throw new AppError(409, 'AI_CONSENT_REQUIRED');
         }
@@ -269,7 +289,7 @@ export class AiConversationService {
           this.practiceRepo.countStudentSessionsSince(tx, actor.id, dayStart),
           this.repo.countStudentConversationsSince(tx, actor.id, dayStart),
         ]);
-        if (sessionUsed + convUsed >= this.config.env.AI_LEARNER_DAILY_LIMIT) {
+        if (sessionUsed + convUsed >= aiCfg.learner_daily_limit) {
           throw new AppError(429, 'AI_DAILY_LIMIT');
         }
 
@@ -382,10 +402,11 @@ export class AiConversationService {
     requireProviderAudio: boolean,
   ) {
     requireRole(actor, 'student');
-    if (!this.providers.isEnabled()) {
+    const aiCfg = await this.effectiveConfig();
+    if (!this.isAiEnabled(aiCfg)) {
       throw new AppError(503, 'AI_DISABLED');
     }
-    if (requireProviderAudio && this.config.env.AI_AUDIO_MODE !== 'provider_audio') {
+    if (requireProviderAudio && aiCfg.audio_mode !== 'provider_audio') {
       throw new AppError(422, 'AUDIO_UPLOAD_DISABLED');
     }
 
@@ -399,7 +420,10 @@ export class AiConversationService {
         throw new AppError(409, 'INVALID_STATE');
       }
       const consent = await this.practiceRepo.findAiConsent(tx, conv.enrollment_id);
-      const allowed = consent ? consent.allowed : this.config.env.AI_CONSENT_DEFAULT === 'allowed';
+      const consentDefault = this.settings
+        ? await this.settings.resolveConsentDefault(tx)
+        : aiCfg.consent_default;
+      const allowed = consent ? consent.allowed : consentDefault === 'allowed';
       if (!allowed) {
         throw new AppError(409, 'AI_CONSENT_REQUIRED');
       }
@@ -458,13 +482,14 @@ export class AiConversationService {
     idempotencyKey: unknown,
   ): Promise<{ status: number; body: ConversationView }> {
     requireRole(actor, 'student');
-    if (this.config.env.AI_AUDIO_MODE !== 'provider_audio') {
+    const aiCfg = await this.effectiveConfig();
+    if (aiCfg.audio_mode !== 'provider_audio') {
       throw new AppError(422, 'AUDIO_UPLOAD_DISABLED');
     }
     const inspected = validateAudioAttemptPayload({
       buffer: audioPayload.buffer,
       mimeType: audioPayload.mimeType,
-      maxAudioBytes: this.config.env.AI_MAX_AUDIO_BYTES,
+      maxAudioBytes: aiCfg.max_audio_bytes,
       maxDurationSeconds: 120,
     });
     const cleanTranscript = audioPayload.transcriptText
@@ -578,9 +603,10 @@ export class AiConversationService {
           throw new AppError(409, 'INVALID_STATE');
         }
         const consent = await this.practiceRepo.findAiConsent(tx, conv.enrollment_id, 'share');
-        const allowed = consent
-          ? consent.allowed
-          : this.config.env.AI_CONSENT_DEFAULT === 'allowed';
+        const consentDefault = this.settings
+          ? await this.settings.resolveConsentDefault(tx)
+          : this.config.env.AI_CONSENT_DEFAULT;
+        const allowed = consent ? consent.allowed : consentDefault === 'allowed';
         if (!allowed) {
           throw new AppError(409, 'AI_CONSENT_REQUIRED');
         }
@@ -644,10 +670,11 @@ export class AiConversationService {
     turnId: string,
   ): Promise<ConversationAudioView> {
     requireRole(actor, 'student');
-    if (!this.providers.isEnabled()) {
+    const aiCfg = await this.effectiveConfig();
+    if (!this.isAiEnabled(aiCfg)) {
       throw new AppError(503, 'AI_DISABLED');
     }
-    if (this.config.env.AI_AUDIO_MODE !== 'provider_audio') {
+    if (aiCfg.audio_mode !== 'provider_audio') {
       throw new AppError(422, 'AUDIO_UPLOAD_DISABLED');
     }
 
@@ -658,7 +685,10 @@ export class AiConversationService {
         throw new AppError(404, 'NOT_FOUND');
       }
       const consent = await this.practiceRepo.findAiConsent(tx, conv.enrollment_id);
-      const allowed = consent ? consent.allowed : this.config.env.AI_CONSENT_DEFAULT === 'allowed';
+      const consentDefault = this.settings
+        ? await this.settings.resolveConsentDefault(tx)
+        : aiCfg.consent_default;
+      const allowed = consent ? consent.allowed : consentDefault === 'allowed';
       if (!allowed) {
         throw new AppError(409, 'AI_CONSENT_REQUIRED');
       }
@@ -754,7 +784,8 @@ export class AiConversationService {
     if (replay) {
       return { status: replay.status, body: replay.body as ConversationView };
     }
-    if (!this.providers.isEnabled()) {
+    const aiCfg = await this.effectiveConfig();
+    if (!this.isAiEnabled(aiCfg)) {
       throw new AppError(503, 'AI_DISABLED');
     }
 
@@ -770,9 +801,10 @@ export class AiConversationService {
       const turns = (await this.repo.listTurns(tx, [conv.id])).get(conv.id) ?? [];
       if (turns.some((t) => t.speaker === 'student')) {
         const consent = await this.practiceRepo.findAiConsent(tx, conv.enrollment_id);
-        const allowed = consent
-          ? consent.allowed
-          : this.config.env.AI_CONSENT_DEFAULT === 'allowed';
+        const consentDefault = this.settings
+          ? await this.settings.resolveConsentDefault(tx)
+          : aiCfg.consent_default;
+        const allowed = consent ? consent.allowed : consentDefault === 'allowed';
         if (!allowed) {
           throw new AppError(409, 'AI_CONSENT_REQUIRED');
         }
@@ -845,9 +877,10 @@ export class AiConversationService {
         }
         if (hasStudentTurns) {
           const consent = await this.practiceRepo.findAiConsent(tx, conv.enrollment_id, 'share');
-          const allowed = consent
-            ? consent.allowed
-            : this.config.env.AI_CONSENT_DEFAULT === 'allowed';
+          const consentDefault = this.settings
+            ? await this.settings.resolveConsentDefault(tx)
+            : aiCfg.consent_default;
+          const allowed = consent ? consent.allowed : consentDefault === 'allowed';
           if (!allowed) {
             throw new AppError(409, 'AI_CONSENT_REQUIRED');
           }
