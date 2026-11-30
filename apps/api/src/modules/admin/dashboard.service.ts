@@ -18,21 +18,29 @@ export class DashboardService {
     return this.db.transaction(async (tx) => {
       // Hold permission rows through the read. A blocked account or removed role
       // observed after the session guard must not expose a center-wide report.
-      const permission = await tx.query<{ id: string; permission: string }>(
-        `SELECT u.id, arp.permission
-        FROM users u
-        JOIN user_roles r ON r.user_id=u.id
-        JOIN user_admin_roles uar ON uar.user_id=u.id
-        JOIN admin_role_permissions arp ON arp.role_id=uar.role_id
+      const permission = await tx.query<{
+        id: string;
+        can_view_billing?: boolean;
+        can_view_scheduling?: boolean;
+        can_view_admissions?: boolean;
+      }>(
+        `SELECT u.id,
+          EXISTS(SELECT 1 FROM user_admin_roles uar JOIN admin_role_permissions arp ON arp.role_id=uar.role_id WHERE uar.user_id=u.id AND arp.permission='billing.view') AS can_view_billing,
+          EXISTS(SELECT 1 FROM user_admin_roles uar JOIN admin_role_permissions arp ON arp.role_id=uar.role_id WHERE uar.user_id=u.id AND arp.permission='scheduling.view') AS can_view_scheduling,
+          EXISTS(SELECT 1 FROM user_admin_roles uar JOIN admin_role_permissions arp ON arp.role_id=uar.role_id WHERE uar.user_id=u.id AND arp.permission='admissions.view') AS can_view_admissions
+        FROM users u JOIN user_roles r ON r.user_id=u.id
         WHERE u.id=$1 AND u.status='active' AND NOT u.must_change_password AND r.role='admin'
+          AND EXISTS(SELECT 1 FROM user_admin_roles uar JOIN admin_role_permissions arp ON arp.role_id=uar.role_id WHERE uar.user_id=u.id AND arp.permission='dashboard.view')
         FOR SHARE OF u, r`,
         [actor.id],
       );
-      const granted = new Set(permission.rows.map((row) => row.permission));
-      if (!granted.has('dashboard.view')) throw new AppError(403, 'FORBIDDEN');
-      const canViewBilling = granted.has('billing.view');
-      const canViewScheduling = granted.has('scheduling.view');
-      const canViewAdmissions = granted.has('admissions.view');
+      const granted = permission.rows[0];
+      if (!granted) throw new AppError(403, 'FORBIDDEN');
+      const canViewBilling = granted.can_view_billing ?? actor.permissions.includes('billing.view');
+      const canViewScheduling =
+        granted.can_view_scheduling ?? actor.permissions.includes('scheduling.view');
+      const canViewAdmissions =
+        granted.can_view_admissions ?? actor.permissions.includes('admissions.view');
       const now = this.clock.now(),
         window = dashboardWindow(input, now),
         prev = previousDashboardWindow(input);

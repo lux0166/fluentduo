@@ -2,7 +2,14 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { AcademicsService } from '../../apps/api/src/modules/academics/academics.service';
+import type { AcademicsRepository } from '../../apps/api/src/modules/academics/academics.repository';
 import { DashboardService } from '../../apps/api/src/modules/admin/dashboard.service';
+import { PasswordHasher } from '../../apps/api/src/modules/identity/application/password-hasher';
+import { UserService } from '../../apps/api/src/modules/identity/application/user.service';
+import type { RbacRepository } from '../../apps/api/src/modules/identity/infrastructure/rbac.repository';
+import type { SessionRepository } from '../../apps/api/src/modules/identity/infrastructure/session.repository';
+import type { UserRepository } from '../../apps/api/src/modules/identity/infrastructure/user.repository';
 import { AiConversationService } from '../../apps/api/src/modules/ai/application/ai-conversation.service';
 import {
   appConfigToResolved,
@@ -157,12 +164,19 @@ function makeDashboardService(dbPermissions: readonly AdminPermission[]) {
   const tx = {
     query: async (sql: string) => {
       if (sql.includes('FOR SHARE OF u, r')) {
+        if (!dbPermissions.includes('dashboard.view')) {
+          return { rows: [], rowCount: 0 };
+        }
         return {
-          rows: dbPermissions.map((permission) => ({
-            id: '11111111-1111-4111-8111-111111111111',
-            permission,
-          })),
-          rowCount: dbPermissions.length,
+          rows: [
+            {
+              id: '11111111-1111-4111-8111-111111111111',
+              can_view_billing: dbPermissions.includes('billing.view'),
+              can_view_scheduling: dbPermissions.includes('scheduling.view'),
+              can_view_admissions: dbPermissions.includes('admissions.view'),
+            },
+          ],
+          rowCount: 1,
         };
       }
       return { rows: [{ data: structuredClone(raw) }], rowCount: 1 };
@@ -593,4 +607,183 @@ test('F1.2: KanbanService enforces DB AiSettingsService for ai_enabled and conse
         err instanceof AppError && err.status === 409 && err.code === 'AI_CONSENT_REQUIRED',
     );
   }
+});
+
+// =============================================================================
+// F1.3 — Course Visibility Scope & Role-Removal Cleanup
+// =============================================================================
+
+test('F1.3: AcademicsService.courses rejects status=inactive/all for non-academics actors and defaults omitted status to active', async () => {
+  const capturedInputs: Array<{ status?: string | undefined; limit: number }> = [];
+  const repo = {
+    courses: async (input: { status?: string | undefined; limit: number }) => {
+      capturedInputs.push(input);
+      return { items: [], next_cursor: null };
+    },
+  } as unknown as AcademicsRepository;
+
+  const service = new AcademicsService({} as Database, repo);
+  const callCourses = (actor: Actor, input: { limit: number; status?: string }) =>
+    (
+      service.courses as unknown as (
+        actor: Actor,
+        input: { limit: number; status?: string },
+      ) => Promise<unknown>
+    )(actor, input);
+
+  const student = makeStudentActor();
+  const teacher: Actor = {
+    ...student,
+    id: '88888888-8888-4888-8888-888888888881',
+    roles: ['teacher'],
+  };
+  const billingAdmin = makeAdminActor(['dashboard.view', 'billing.view']);
+  const academicsAdmin = makeAdminActor(['academics.view']);
+
+  for (const restricted of [student, teacher, billingAdmin]) {
+    await assert.rejects(
+      async () => callCourses(restricted, { limit: 20, status: 'inactive' }),
+      (err: unknown) => err instanceof AppError && err.status === 403 && err.code === 'FORBIDDEN',
+    );
+    await assert.rejects(
+      async () => callCourses(restricted, { limit: 20, status: 'all' }),
+      (err: unknown) => err instanceof AppError && err.status === 403 && err.code === 'FORBIDDEN',
+    );
+  }
+
+  capturedInputs.length = 0;
+  await callCourses(student, { limit: 20 });
+  assert.equal(capturedInputs[0]?.status, 'active');
+
+  capturedInputs.length = 0;
+  await callCourses(academicsAdmin, { limit: 20, status: 'inactive' });
+  await callCourses(academicsAdmin, { limit: 20 });
+  assert.equal(capturedInputs[0]?.status, 'inactive');
+  assert.equal(capturedInputs[1]?.status, undefined);
+});
+
+test('F1.3: UserService.updateRoles cancels future scheduled lessons and deletes unbooked future availabilities when teacher/student role is removed', async () => {
+  const targetUserId = '99999999-9999-4999-8999-999999999991';
+  const lessonId = '99999999-9999-4999-8999-999999999992';
+  const enrollmentId = '99999999-9999-4999-8999-999999999993';
+  const bookedAvailabilityId = '99999999-9999-4999-8999-999999999994';
+  const unbookedAvailabilityId = '99999999-9999-4999-8999-999999999995';
+
+  async function runRoleRemoval(nextRoles: Array<'teacher' | 'student'>) {
+    const queries: Array<{ sql: string; params: readonly unknown[] }> = [];
+    const fakeTx = {
+      query: async (sql: string, params: readonly unknown[] = []) => {
+        queries.push({ sql, params });
+        if (sql.includes('FROM lesson_details') && sql.includes('SELECT enrollment_id')) {
+          return {
+            rows: [{ enrollment_id: enrollmentId, availability_id: bookedAvailabilityId }],
+            rowCount: 1,
+          };
+        }
+        if (sql.includes('FROM lessons l JOIN lesson_details d')) {
+          return {
+            rows: [{ id: lessonId, enrollment_id: enrollmentId, version: 1 }],
+            rowCount: 1,
+          };
+        }
+        if (sql.includes('SELECT id FROM teacher_availabilities') && sql.includes('NOT EXISTS')) {
+          return { rows: [{ id: unbookedAvailabilityId }], rowCount: 1 };
+        }
+        if (sql.includes('DELETE FROM teacher_availabilities')) {
+          return { rows: [{ id: unbookedAvailabilityId }], rowCount: 1 };
+        }
+        if (sql.includes('FROM credit_entries')) {
+          return { rows: [{ available: 1, reserved: 1 }], rowCount: 1 };
+        }
+        return { rows: [], rowCount: 0 };
+      },
+    } as unknown as Transaction;
+
+    const db = {
+      transaction: async <T>(work: (tx: Transaction) => Promise<T>) => work(fakeTx),
+    } as unknown as Database;
+
+    const lockedUser = {
+      id: targetUserId,
+      email: 'dual@example.invalid',
+      display_name: 'Dual Role',
+      roles: ['teacher', 'student'] as Array<'teacher' | 'student'>,
+      admin_roles: [],
+      permissions: [] as AdminPermission[],
+      status: 'active' as const,
+      must_change_password: false,
+      version: 1,
+      created_at: new Date('2026-10-01T00:00:00.000Z'),
+    };
+
+    const usersRepo = {
+      lock: async () => lockedUser,
+      replaceRoles: async () => undefined,
+      find: async () => ({ ...lockedUser, roles: nextRoles, version: 2 }),
+      hasOtherActiveSuperAdmin: async () => true,
+    } as unknown as UserRepository;
+
+    const service = new UserService(
+      db,
+      usersRepo,
+      {} as SessionRepository,
+      new PasswordHasher(),
+      new FixedClock(new Date('2026-10-24T05:00:00.000Z')),
+      new Pagination(makeTestAiConfig()),
+      {} as RbacRepository,
+    );
+
+    const admin = makeAdminActor(ADMIN_PERMISSIONS);
+    await service.updateRoles(admin, targetUserId, {
+      version: 1,
+      roles: nextRoles,
+      reason: 'Role transition cleanup test',
+    });
+    return queries;
+  }
+
+  // Case 1: Removing 'teacher' (keeping 'student') cancels teacher lessons & deletes future unbooked availabilities
+  const teacherRemovedQueries = await runRoleRemoval(['student']);
+  assert.ok(
+    teacherRemovedQueries.some(
+      (q) => q.sql.includes("UPDATE lessons SET status='cancelled'") && q.params.includes(lessonId),
+    ),
+    'Expected future scheduled teacher lesson to be cancelled',
+  );
+  assert.ok(
+    teacherRemovedQueries.some(
+      (q) =>
+        q.sql.includes('FROM lesson_details') &&
+        q.sql.includes('teacher_id=$1') &&
+        !q.sql.includes('student_id=$1'),
+    ),
+    'Expected lesson lookup to target only teacher_id when only teacher role is removed',
+  );
+  assert.ok(
+    teacherRemovedQueries.some((q) => q.sql.includes('DELETE FROM teacher_availabilities')),
+    'Expected future unbooked teacher_availabilities to be deleted when teacher role is removed',
+  );
+
+  // Case 2: Removing 'student' (keeping 'teacher') cancels student lessons & does NOT delete availabilities
+  const studentRemovedQueries = await runRoleRemoval(['teacher']);
+  assert.ok(
+    studentRemovedQueries.some(
+      (q) => q.sql.includes("UPDATE lessons SET status='cancelled'") && q.params.includes(lessonId),
+    ),
+    'Expected future scheduled student lesson to be cancelled',
+  );
+  assert.ok(
+    studentRemovedQueries.some(
+      (q) =>
+        q.sql.includes('FROM lesson_details') &&
+        q.sql.includes('student_id=$1') &&
+        !q.sql.includes('teacher_id=$1'),
+    ),
+    'Expected lesson lookup to target only student_id when only student role is removed',
+  );
+  assert.equal(
+    studentRemovedQueries.some((q) => q.sql.includes('DELETE FROM teacher_availabilities')),
+    false,
+    'Should not delete teacher_availabilities when teacher role is retained',
+  );
 });
