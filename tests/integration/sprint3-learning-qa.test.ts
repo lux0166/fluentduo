@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { after, before, test } from 'node:test';
 import { AcademicsService } from '../../apps/api/src/modules/academics/academics.service';
 import { BillingService } from '../../apps/api/src/modules/billing/billing.service';
+import { stageSummaryOutput } from '../../apps/api/src/modules/learning/presentation/stage-progress.contract';
 import { AvailabilityService } from '../../apps/api/src/modules/scheduling/availability.service';
 import { objectBody, testApp, valueId } from '../helpers/test-app';
 
@@ -228,4 +229,238 @@ test('F3.1: editing lesson notes preserves item UUIDs, avoids FSRS card duplicat
     [f.enrollment.id],
   );
   assert.equal(cardsAfterPut3.rows.length, 5);
+});
+
+test('F3.2: late stage completion does not suggest accelerated, skill_gap preserves parent goal_requirement on last step, and hasSkillGap traverses lineage with required_attainment check', async () => {
+  const f = await seedEnrollmentAndLesson('2026-11-01T00:00:00Z', '2026-11-01T08:00:00Z');
+
+  // Create plan with 3 stages:
+  // stage 1 (listening): target 2026-11-02 (will complete LATE on 2026-11-04)
+  // stage 2 (reading): goal_requirement required_attainment='with_support' (with_support evidence must NOT trigger skill_gap!)
+  // stage 3 (speaking): goal_requirement required_attainment='independent', min_evidence_count=2 (with_support MUST trigger skill_gap, and survive 1:1 pace_delay lineage!)
+  const planRes = await f.m.request(
+    'POST',
+    `/api/v1/enrollments/${f.enrollment.id}/learning-plans`,
+    {
+      goal: 'F3.2 pace and lineage test',
+      base_plan_id: null,
+      base_version: 0,
+      items: [
+        {
+          skill: 'listening',
+          objective: 'Stage 1 listening',
+          target_score: 70,
+          target_date: '2026-11-02',
+        },
+        {
+          skill: 'reading',
+          objective: 'Stage 2 reading with support',
+          target_score: 75,
+          target_date: '2026-11-20',
+          goal_requirement: { min_evidence_count: 1, required_attainment: 'with_support' },
+        },
+        {
+          skill: 'speaking',
+          objective: 'Stage 3 speaking independent',
+          target_score: 80,
+          target_date: '2026-11-25',
+          goal_requirement: { min_evidence_count: 2, required_attainment: 'independent' },
+        },
+      ],
+    },
+  );
+  assert.equal(planRes.status, 201, JSON.stringify(planRes.body));
+  const planId = valueId(planRes.body);
+  const planItems = (planRes.body as { items: Array<{ id: string }> }).items;
+  const [stage1, stage2, stage3] = planItems;
+  assert.ok(stage1 && stage2 && stage3);
+
+  assert.equal(
+    (
+      await f.m.request(
+        'POST',
+        `/api/v1/learning-plans/${planId}/publications`,
+        { version: 1 },
+        { 'Idempotency-Key': randomUUID() },
+      )
+    ).status,
+    200,
+  );
+
+  // Link lesson to stage2 & stage3, then complete lesson on 2026-11-04 (2 days AFTER stage 1 target_date 2026-11-02!)
+  assert.equal(
+    (
+      await f.m.request('PUT', `/api/v1/lessons/${f.lessonId}/learning-goals`, {
+        version: 1,
+        item_ids: [stage2.id, stage3.id],
+      })
+    ).status,
+    200,
+  );
+  ctx.clock.instant = new Date('2026-11-04T05:00:00Z');
+  const mLate = await ctx.client(f.mentor);
+  assert.equal(
+    (
+      await mLate.request(
+        'POST',
+        `/api/v1/lessons/${f.lessonId}/completions`,
+        { attendance: 'attended', summary: 'Completed lesson on Nov 4', version: 2 },
+        { 'Idempotency-Key': randomUUID() },
+      )
+    ).status,
+    200,
+  );
+
+  // Complete stage 1 LATE (Nov 4 > Nov 2). Remaining stages (Nov 20, Nov 25) are NOT overdue.
+  assert.equal(
+    (
+      await mLate.request('PUT', `/api/v1/learning-plans/${planId}/stage-progress/${stage1.id}`, {
+        status: 'completed',
+        reason: 'Completed 2 days late',
+        version: 0,
+      })
+    ).status,
+    200,
+  );
+  const afterLateComplete = await mLate.request(
+    'GET',
+    `/api/v1/learning-plans/${planId}/stage-progress`,
+  );
+  assert.equal(afterLateComplete.status, 200);
+  const parsedLate = stageSummaryOutput.parse(afterLateComplete.body);
+  assert.equal(
+    parsedLate.suggested_mode,
+    null,
+    'Late completion must NOT falsely suggest accelerated',
+  );
+  assert.deepEqual(parsedLate.learning_pace, {
+    on_time_completed: 0,
+    late_completed: 1,
+    status: 'slow',
+  });
+
+  // Record with_support evidence on stage 2 (whose required_attainment IS 'with_support') -> must NOT flag skill_gap!
+  assert.equal(
+    (
+      await mLate.request(
+        'POST',
+        `/api/v1/learning-plan-items/${stage2.id}/evidence`,
+        {
+          source_kind: 'lesson',
+          source_id: f.lessonId,
+          source_version: 1,
+          attainment: 'with_support',
+          comment: 'Met with_support requirement',
+        },
+        { 'Idempotency-Key': randomUUID() },
+      )
+    ).status,
+    201,
+  );
+  const afterSupportMet = stageSummaryOutput.parse(
+    (await mLate.request('GET', `/api/v1/learning-plans/${planId}/stage-progress`)).body,
+  );
+  assert.equal(
+    afterSupportMet.suggested_mode,
+    null,
+    'with_support evidence on a stage requiring with_support must NOT trigger skill_gap',
+  );
+
+  // Record with_support evidence on stage 3 (whose required_attainment is 'independent') -> MUST trigger skill_gap!
+  assert.equal(
+    (
+      await mLate.request(
+        'POST',
+        `/api/v1/learning-plan-items/${stage3.id}/evidence`,
+        {
+          source_kind: 'lesson',
+          source_id: f.lessonId,
+          source_version: 1,
+          attainment: 'with_support',
+          comment: 'Still needs support for independent speaking goal',
+        },
+        { 'Idempotency-Key': randomUUID() },
+      )
+    ).status,
+    201,
+  );
+  const afterSupportGap = stageSummaryOutput.parse(
+    (await mLate.request('GET', `/api/v1/learning-plans/${planId}/stage-progress`)).body,
+  );
+  assert.equal(afterSupportGap.suggested_mode, 'skill_gap');
+
+  // Adapt via pace_delay (1:1 lineage) -> publish rev 2 -> hasSkillGap MUST traverse learning_item_lineage!
+  const delayDraftRes = await mLate.request(
+    'POST',
+    `/api/v1/learning-plans/${planId}/adaptations`,
+    {
+      mode: 'pace_delay',
+      base_plan_id: planId,
+      base_version: 2,
+      shift_days: 7,
+      reason: 'Shift remaining milestones by 1 week',
+    },
+    { 'Idempotency-Key': randomUUID() },
+  );
+  assert.equal(delayDraftRes.status, 201, JSON.stringify(delayDraftRes.body));
+  const rev2 = delayDraftRes.body as {
+    id: string;
+    version: number;
+    items: Array<{ id: string; skill: string; goal_requirement: unknown }>;
+  };
+  assert.equal(
+    (
+      await mLate.request(
+        'POST',
+        `/api/v1/learning-plans/${rev2.id}/publications`,
+        { version: rev2.version },
+        { 'Idempotency-Key': randomUUID() },
+      )
+    ).status,
+    200,
+  );
+  const rev2Progress = stageSummaryOutput.parse(
+    (await mLate.request('GET', `/api/v1/learning-plans/${rev2.id}/stage-progress`)).body,
+  );
+  assert.equal(
+    rev2Progress.suggested_mode,
+    'skill_gap',
+    'hasSkillGap must traverse learning_item_lineage across 1:1 plan revisions',
+  );
+
+  // Now split rev2's speaking item via skill_gap -> last remedial step MUST preserve goal_requirement!
+  const rev2Speaking = rev2.items.find((i) => i.skill === 'speaking');
+  assert.ok(rev2Speaking);
+  const splitRes = await mLate.request(
+    'POST',
+    `/api/v1/learning-plans/${rev2.id}/adaptations`,
+    {
+      mode: 'skill_gap',
+      base_plan_id: rev2.id,
+      base_version: rev2.version + 1,
+      split_item_id: rev2Speaking.id,
+      remedial_steps: [
+        { objective: 'Remedial 1: outline', target_score: 72, target_date: '2026-12-01' },
+        {
+          objective: 'Remedial 2: independent delivery',
+          target_score: 80,
+          target_date: '2026-12-05',
+        },
+      ],
+      shift_days: 0,
+      reason: 'Break down speaking goal',
+    },
+    { 'Idempotency-Key': randomUUID() },
+  );
+  assert.equal(splitRes.status, 201, JSON.stringify(splitRes.body));
+  const rev3 = splitRes.body as {
+    items: Array<{ objective: string; goal_requirement: unknown }>;
+  };
+  const rem1 = rev3.items.find((i) => i.objective === 'Remedial 1: outline');
+  const rem2 = rev3.items.find((i) => i.objective === 'Remedial 2: independent delivery');
+  assert.equal(rem1?.goal_requirement, null);
+  assert.deepEqual(rem2?.goal_requirement, {
+    min_evidence_count: 2,
+    required_attainment: 'independent',
+  });
 });

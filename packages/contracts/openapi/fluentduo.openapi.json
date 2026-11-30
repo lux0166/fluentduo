@@ -28211,6 +28211,36 @@
                         "accelerated",
                         null
                       ]
+                    },
+                    "learning_pace": {
+                      "type": "object",
+                      "properties": {
+                        "on_time_completed": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "late_completed": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "fast",
+                            "on_track",
+                            "slow",
+                            "insufficient_data"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "on_time_completed",
+                        "late_completed",
+                        "status"
+                      ],
+                      "additionalProperties": false
                     }
                   },
                   "required": [
@@ -29263,6 +29293,36 @@
                                 "accelerated",
                                 null
                               ]
+                            },
+                            "learning_pace": {
+                              "type": "object",
+                              "properties": {
+                                "on_time_completed": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "late_completed": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "status": {
+                                  "type": "string",
+                                  "enum": [
+                                    "fast",
+                                    "on_track",
+                                    "slow",
+                                    "insufficient_data"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "on_time_completed",
+                                "late_completed",
+                                "status"
+                              ],
+                              "additionalProperties": false
                             }
                           },
                           "required": [
