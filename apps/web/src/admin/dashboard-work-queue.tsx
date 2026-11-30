@@ -188,21 +188,23 @@ export function DashboardWorkQueue({ data }: { data: DashboardData }) {
               </TableHeader>
               <TableBody>
                 {visibleRows.map((row) => (
-                  <TableRow key={row.key}>
-                    <TableCell>
+                  <TableRow key={row.key} className="rounded-[10px]">
+                    <TableCell className="p-4">
                       <Badge variant={row.badgeVariant}>{row.kindLabel}</Badge>
                     </TableCell>
-                    <TableCell className="font-medium">{row.subject}</TableCell>
-                    <TableCell className="text-muted-foreground tabular-nums">
+                    <TableCell className="p-4 text-[14px] leading-[16px] font-medium">
+                      {row.subject}
+                    </TableCell>
+                    <TableCell className="p-4 text-[13px] leading-[16px] font-medium text-muted-foreground tabular-nums">
                       {row.detail}
                     </TableCell>
-                    <TableCell className="text-xs text-muted-foreground">
+                    <TableCell className="p-4 text-[13px] leading-[16px] font-medium text-muted-foreground">
                       {row.statusLabel}
                     </TableCell>
-                    <TableCell className="text-right">
+                    <TableCell className="p-4 text-right">
                       <Link
                         to={row.actionTo}
-                        className="text-xs font-normal text-foreground underline-offset-4 hover:underline"
+                        className="text-[13px] leading-[16px] font-medium text-foreground underline-offset-4 hover:underline"
                       >
                         {row.actionLabel}
                       </Link>
