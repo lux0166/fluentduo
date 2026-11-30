@@ -5,6 +5,7 @@ import { readFile, mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { activateSignup } from './personalized-flow';
 
 test.describe.configure({ mode: 'serial' });
 const suffix = randomUUID().slice(0, 8);
@@ -152,7 +153,7 @@ test('course validation preserves input and handles duplicate codes and server f
   await expect(form.getByLabel('Học phí (VND)', { exact: true })).toHaveValue('1800000');
 });
 
-test('approved student gets one enrollment despite a lost response, then teacher and student see payment updates', async ({
+test('an email-verified student gets one enrollment despite a lost response, then teacher and student see payment updates', async ({
   page,
   browser,
   baseURL,
@@ -162,10 +163,12 @@ test('approved student gets one enrollment despite a lost response, then teacher
   const student = await context.newPage();
   const teacherContext = await browser.newContext({ baseURL });
   const teacher = await teacherContext.newPage();
+  const studentPassword = randomUUID();
   try {
     await student.goto('/dang-ky');
     await student.getByLabel('Họ và tên *', { exact: true }).fill(studentName);
     await student.getByLabel('Email liên hệ *', { exact: true }).fill(studentEmail);
+    await student.getByLabel('Mật khẩu *', { exact: true }).fill(studentPassword);
     await student
       .getByLabel('Bạn muốn cải thiện điều gì? *', { exact: true })
       .fill('Trình bày công việc bằng tiếng Anh.');
@@ -177,21 +180,14 @@ test('approved student gets one enrollment despite a lost response, then teacher
     await expect(
       student.getByRole('heading', { name: 'Đã nhận đăng ký của bạn', exact: true }),
     ).toBeVisible();
+    await activateSignup(student, studentPassword);
+    const learner = (await (await student.request.get('/api/v1/auth/me')).json()) as { id: string };
+    studentId = learner.id;
     await signIn(page);
-    await page.goto('/admin/dang-ky');
-    const card = page.getByRole('article', { name: 'Hồ sơ ' + studentName, exact: true });
-    await card.getByRole('button', { name: 'Xem xét hồ sơ' }).click();
-    const review = page.getByRole('dialog');
-    await review.getByLabel('Kết quả xét duyệt').selectOption('accepted');
-    await review.getByLabel('Ghi chú xét duyệt').fill('Đã trao đổi mục tiêu và giờ học.');
-    await review.getByLabel('Mật khẩu tạm', { exact: true }).fill(required('DEMO_PASSWORD'));
-    await review.getByRole('button', { name: 'Xác nhận và cấp tài khoản' }).click();
-    await expect(review).not.toBeVisible();
-    await page.getByRole('link', { name: 'Tạo hồ sơ học', exact: true }).click();
+    await page.goto('/admin/ho-so-moi?hoc-vien=' + studentId);
     await expect(page.getByRole('heading', { name: 'Tạo hồ sơ học', exact: true })).toBeVisible();
     await expect(page.getByLabel('Học viên', { exact: true })).toContainText(studentEmail);
-    studentId = await page.getByLabel('Học viên', { exact: true }).inputValue();
-    expect(studentId).toBeTruthy();
+    await expect(page.getByLabel('Học viên', { exact: true })).toHaveValue(studentId);
     await page.getByLabel('Khóa học', { exact: true }).selectOption(courseId);
     await page.getByLabel('Giáo viên phụ trách', { exact: true }).selectOption(teacherId);
     let posts = 0;
@@ -233,13 +229,10 @@ test('approved student gets one enrollment despite a lost response, then teacher
       package_units_snapshot: 6,
       agreed_price_vnd: 1800000,
     });
-    await signIn(student, studentEmail);
-    await expect(student.getByRole('heading', { name: 'Đổi mật khẩu', exact: true })).toBeVisible();
-    await student.getByLabel('Mật khẩu hiện tại', { exact: true }).fill(required('DEMO_PASSWORD'));
-    await student
-      .getByLabel('Mật khẩu mới', { exact: true })
-      .fill(required('DEMO_PASSWORD') + 'A1');
-    await student.getByRole('button', { name: 'Lưu mật khẩu', exact: true }).click();
+    await student.goto('/student');
+    if (process.env.FIRST_CONVERSATION_ENABLED === 'true') {
+      await student.getByRole('button', { name: 'Lưu và làm sau', exact: true }).click();
+    }
     await expect(student.getByRole('heading', { name: 'Hôm nay', exact: true })).toBeVisible();
     await expect(
       student.getByRole('region', { name: 'Số buổi học' }).locator('.balance-main dd'),
@@ -247,7 +240,7 @@ test('approved student gets one enrollment despite a lost response, then teacher
     await signIn(teacher, 'lan@example.invalid');
     await teacher.goto('/teacher/hoc-vien?ho-so=' + enrollmentId);
     await expect(
-      teacher.getByText(studentName + ' · ' + courseTitle, { exact: true }),
+      teacher.getByRole('paragraph').filter({ hasText: studentName + ' · ' + courseTitle }),
     ).toBeVisible();
     const teacherRows = (await (await teacher.request.get('/api/v1/enrollments')).json()) as {
       items: Record<string, unknown>[];

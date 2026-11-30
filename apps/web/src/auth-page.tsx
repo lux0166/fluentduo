@@ -55,7 +55,7 @@ export function AuthPage({
             ? user?.must_change_password
               ? 'Hãy tạo mật khẩu mới để tiếp tục vào FluentDuo.'
               : 'Nhập mật khẩu hiện tại và chọn mật khẩu mới cho tài khoản của bạn.'
-            : 'Dùng email và mật khẩu FluentDuo đã cung cấp.'}
+            : 'Dùng email và mật khẩu tài khoản FluentDuo của bạn.'}
         </p>
         {expired && (
           <Notice error>Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại để tiếp tục.</Notice>
@@ -204,6 +204,9 @@ export function AuthPage({
                 Đăng ký đánh giá đầu vào
               </Link>
             </p>
+            <Link className="public-inline-link auth-back" to="/xac-minh-email">
+              Gửi lại email xác minh
+            </Link>
           </>
         )}
         <Link className="public-inline-link auth-back" to="/">

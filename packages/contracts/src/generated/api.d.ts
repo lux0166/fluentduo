@@ -2280,6 +2280,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admissions/verify-email": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["AdmissionsController_activate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admissions/verification-emails": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["AdmissionsController_resend"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admissions/{id}/decisions": {
         parameters: {
             query?: never;
@@ -19607,6 +19639,7 @@ export interface operations {
                             review_note: string | null;
                             /** Format: uuid */
                             user_id: string | null;
+                            has_applicant_password: boolean;
                             version: number;
                             /** Format: date-time */
                             created_at: string;
@@ -19651,6 +19684,7 @@ export interface operations {
                     consent: true;
                     /** @enum {string} */
                     kind: "student";
+                    password?: string;
                 } | {
                     display_name: string;
                     /** Format: email */
@@ -19694,6 +19728,84 @@ export interface operations {
             503: components["responses"]["Problem"];
         };
     };
+    AdmissionsController_activate: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    token: string;
+                    password: string;
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: email */
+                        email: string;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    AdmissionsController_resend: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: email */
+                    email: string;
+                    password: string;
+                };
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
     AdmissionsController_decide: {
         parameters: {
             query?: never;
@@ -19713,6 +19825,13 @@ export interface operations {
                     version: number;
                     note: string;
                     temporary_password: string;
+                } | {
+                    /** @enum {string} */
+                    status: "accepted";
+                    version: number;
+                    note: string;
+                    /** @enum {boolean} */
+                    email_verified: true;
                 } | {
                     /** @enum {string} */
                     status: "needs_information" | "rejected";
@@ -19745,6 +19864,7 @@ export interface operations {
                         review_note: string | null;
                         /** Format: uuid */
                         user_id: string | null;
+                        has_applicant_password: boolean;
                         version: number;
                         /** Format: date-time */
                         created_at: string;

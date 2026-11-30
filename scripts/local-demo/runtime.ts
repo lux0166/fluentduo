@@ -112,7 +112,13 @@ export async function prepareRun(
     });
     await appendFile(
       run.envFile,
-      'LOCAL_DEMO_CONTROL_KEY=' + randomBytes(32).toString('hex') + '\n',
+      'LOCAL_DEMO_CONTROL_KEY=' +
+        randomBytes(32).toString('hex') +
+        '\n' +
+        'SIGNUP_EMAIL_TRANSPORT=local\n' +
+        'SIGNUP_EMAIL_LOCAL_DIR=' +
+        resolve(directory, 'signup-mail') +
+        '\n',
     );
     const configuration = parseEnv(await readFile(run.envFile, 'utf8'));
     const childEnv = { ...env, ...configuration };

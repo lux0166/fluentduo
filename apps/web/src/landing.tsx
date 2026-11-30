@@ -18,7 +18,7 @@ const faqs = [
     id: 'tai-khoan-sau-dang-ky',
     question: 'Sau khi đăng ký, tôi cần làm gì?',
     answer:
-      'FluentDuo liên hệ qua email bạn cung cấp để trao đổi về đánh giá đầu vào. Bạn nhận tài khoản khi đăng ký được duyệt và đổi mật khẩu trong lần đăng nhập đầu tiên.',
+      'FluentDuo gửi email xác minh sau khi bạn đăng ký. Mở liên kết và nhập mật khẩu đã đặt để kích hoạt tài khoản và bắt đầu.',
   },
   {
     id: 'giao-vien',

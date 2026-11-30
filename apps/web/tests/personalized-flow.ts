@@ -1,4 +1,4 @@
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { basename, dirname, resolve } from 'node:path';
 import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
@@ -30,6 +30,33 @@ export async function changePassword(page: Page, before: string, after: string) 
   const response = page.waitForResponse((res) => res.url().endsWith('/auth/password-changes'));
   await page.getByRole('button', { name: 'Lưu mật khẩu', exact: true }).click();
   expect((await response).status()).toBe(204);
+}
+export async function openSignupEmail(page: Page, receiptCode?: string) {
+  const id = receiptCode ?? (await page.locator('.registration-receipt code').innerText());
+  if (!/^[a-f0-9-]{36}$/.test(id)) throw new Error('Expected a local signup receipt');
+  const email = JSON.parse(
+    await readFile(resolve(required('SIGNUP_EMAIL_LOCAL_DIR'), id + '.json'), 'utf8'),
+  ) as { link: string };
+  const target = new URL(email.link);
+  if (
+    target.origin !== required('APP_ORIGIN') ||
+    !['localhost', '127.0.0.1'].includes(target.hostname) ||
+    target.pathname !== '/xac-minh-email' ||
+    !target.hash.startsWith('#token=')
+  )
+    throw new Error('Expected a local verification link');
+  await page.goto(email.link).catch(() => {
+    throw new Error('Could not open the local verification link');
+  });
+}
+export async function activateSignup(page: Page, password: string, receiptCode?: string) {
+  await openSignupEmail(page, receiptCode);
+  await confirmSignup(page, password);
+}
+export async function confirmSignup(page: Page, password: string) {
+  await secret(page, 'Mật khẩu', password);
+  await page.getByRole('button', { name: 'Xác minh và bắt đầu', exact: true }).click();
+  await expect(page).toHaveURL(/\/student(?:\/|$)/);
 }
 export async function get<T>(page: Page, path: string): Promise<T> {
   const response = await page.request.get('/api/v1' + path);

@@ -104,15 +104,20 @@ export class UserRepository {
     name: string,
     hash: string,
     roles: readonly Role[],
-    adminRoleIds: readonly string[] = [],
-    assignedBy: string | null = null,
+    {
+      adminRoleIds = [],
+      assignedBy = null,
+      mustChangePassword = true,
+    }: {
+      adminRoleIds?: readonly string[];
+      assignedBy?: string | null;
+      mustChangePassword?: boolean;
+    } = {},
   ): Promise<void> {
-    await tx.query(`INSERT INTO users(id,email,display_name,password_hash) VALUES($1,$2,$3,$4)`, [
-      userId,
-      email,
-      name,
-      hash,
-    ]);
+    await tx.query(
+      `INSERT INTO users(id,email,display_name,password_hash,must_change_password) VALUES($1,$2,$3,$4,$5)`,
+      [userId, email, name, hash, mustChangePassword],
+    );
     if (roles.includes('admin') && adminRoleIds.length > 0) {
       await tx.query(
         'INSERT INTO user_admin_roles(user_id,role_id,assigned_by) SELECT $1,r,$3 FROM unnest($2::uuid[]) AS r ON CONFLICT DO NOTHING',

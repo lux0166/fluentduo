@@ -63,6 +63,14 @@ const errors: Record<string, string> = {
   ADMISSION_ALREADY_PENDING:
     'Email này đã có hồ sơ đang chờ xử lý. Hãy chờ phản hồi hoặc liên hệ trung tâm.',
   ADMISSION_CLOSED: 'Hồ sơ đã được xử lý. Hãy tải lại danh sách để xem kết quả.',
+  ADMISSION_EMAIL_VERIFICATION_REQUIRED: 'Hãy xác minh email trước khi duyệt hồ sơ.',
+  ADMISSION_TEMP_PASSWORD_REQUIRED: 'Hãy nhập mật khẩu tạm cho hồ sơ này.',
+  SIGNUP_EMAIL_VERIFICATION_PENDING: 'Học viên đang chờ xác minh email.',
+  SIGNUP_EMAIL_UNAVAILABLE: 'Chưa gửi được email xác minh. Hãy thử lại sau ít phút.',
+  SIGNUP_VERIFICATION_EXPIRED: 'Liên kết xác minh đã hết hạn. Hãy yêu cầu gửi lại email.',
+  SIGNUP_VERIFICATION_INVALID:
+    'Liên kết xác minh không hợp lệ hoặc đã dùng. Hãy đăng nhập hoặc yêu cầu gửi lại email.',
+  SIGNUP_VERIFICATION_PASSWORD_INVALID: 'Mật khẩu chưa đúng. Hãy nhập mật khẩu đã đặt khi đăng ký.',
   IDEMPOTENCY_KEY_REUSED: 'Nội dung gửi lại đã thay đổi. Hãy kiểm tra thông tin rồi gửi lại.',
   IDEMPOTENCY_MISMATCH: 'Nội dung gửi lại đã thay đổi. Hãy kiểm tra thông tin rồi gửi lại.',
   INVALID_CREDENTIALS: 'Email hoặc mật khẩu chưa đúng. Hãy kiểm tra và thử lại.',
