@@ -134,6 +134,14 @@ export function vietnamMonthWindow(month?: string, now = new Date()) {
   return { month: resolved, startIso, endIso };
 }
 
+export function computeEstimatedPayoutVnd(
+  taughtHours: number,
+  hourlyRateVnd: number | null,
+): number | null {
+  if (hourlyRateVnd === null || !Number.isFinite(hourlyRateVnd) || hourlyRateVnd < 0) return null;
+  return Math.round(taughtHours * hourlyRateVnd);
+}
+
 export const teachingSummaryQuery = z
   .object({
     month: z
@@ -155,6 +163,27 @@ export const teachingSummaryOutput = z
     no_show_lessons: count,
     cancelled_lessons: count,
     completed_missing_notes: count,
+    hourly_rate_vnd: count.optional(),
+    estimated_payout_vnd: count.optional(),
+  })
+  .strict();
+
+export const adminPayrollSummaryItem = z
+  .object({
+    teacher_id: id,
+    display_name: z.string(),
+    completed_lessons: count,
+    taught_hours: z.number().nonnegative().max(Number.MAX_SAFE_INTEGER),
+    hourly_rate_vnd: count.nullable(),
+    estimated_payout_vnd: count.nullable(),
+  })
+  .strict();
+
+export const adminPayrollSummaryOutput = z
+  .object({
+    month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/),
+    timezone: z.literal('Asia/Ho_Chi_Minh'),
+    items: z.array(adminPayrollSummaryItem),
   })
   .strict();
 
@@ -309,6 +338,8 @@ export const gradingQueueOutput = z
 
 export type TeacherDashboard = z.infer<typeof teacherDashboardOutput>;
 export type TeachingSummary = z.infer<typeof teachingSummaryOutput>;
+export type AdminPayrollSummaryItem = z.infer<typeof adminPayrollSummaryItem>;
+export type AdminPayrollSummary = z.infer<typeof adminPayrollSummaryOutput>;
 export type RosterRiskFlag = z.infer<typeof rosterRiskFlag>;
 export type TeacherRosterItem = z.infer<typeof teacherRosterItem>;
 export type TeacherRoster = z.infer<typeof teacherRosterOutput>;

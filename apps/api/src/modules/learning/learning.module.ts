@@ -44,7 +44,10 @@ import { TeacherDashboardController } from './presentation/teacher-dashboard.con
 import { TeacherDashboardService } from './application/teacher-dashboard.service';
 import { TeacherSnippetsController } from './presentation/teacher-snippets.controller';
 import { TeacherSnippetsService } from './application/teacher-snippets.service';
-import { TeacherWorkspaceController } from './presentation/teacher-workspace.controller';
+import {
+  AdminPayrollController,
+  TeacherWorkspaceController,
+} from './presentation/teacher-workspace.controller';
 
 export const LEARNING_CONTROLLERS = [
   LearningCyclesController,
@@ -63,6 +66,7 @@ export const LEARNING_CONTROLLERS = [
   TeacherDashboardController,
   TeacherSnippetsController,
   TeacherWorkspaceController,
+  AdminPayrollController,
 ];
 export const LEARNING_PROVIDERS = [
   SubmissionCyclesService,

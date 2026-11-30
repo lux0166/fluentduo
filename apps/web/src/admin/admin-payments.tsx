@@ -21,7 +21,7 @@ import {
   useLoad,
 } from '../api';
 import type { Enrollment, Input, Output, Payment } from '../api';
-import { formatVnd } from '../billing-types';
+import { formatVnd, paymentMethodLabel } from '../billing-types';
 import { copy, errorCode, errorMessage } from '../copy';
 import { useCursorHistory } from '../cursor-history';
 import { fullDay } from '../dates';
@@ -95,10 +95,14 @@ function PaymentFormDialog({
 }) {
   const action = useAction();
   const [referenceError, setReferenceError] = useState('');
+  const [method, setMethod] = useState<'cash' | 'bank_transfer' | 'complimentary'>('bank_transfer');
+  const [amountInput, setAmountInput] = useState('');
 
   useEffect(() => {
     if (!open) {
       setReferenceError('');
+      setMethod('bank_transfer');
+      setAmountInput('');
       action.clearError();
     }
   }, [open, action]);
@@ -113,9 +117,9 @@ function PaymentFormDialog({
     }
     const body: Input<'/api/v1/payment-records'> = {
       enrollment_id: enrollment.id,
-      amount_vnd: Number(fields.get('amount')),
+      amount_vnd: method === 'complimentary' ? 0 : Number(fields.get('amount')),
       credit_units: Number(fields.get('credits')),
-      method: fields.get('method') === 'cash' ? 'cash' : 'bank_transfer',
+      method,
       reference,
     };
     void action.run(
@@ -154,9 +158,12 @@ function PaymentFormDialog({
                   id="payment-amount"
                   name="amount"
                   type="number"
-                  min={1}
-                  max={Number.MAX_SAFE_INTEGER}
+                  min={method === 'complimentary' ? 0 : 1}
+                  max={method === 'complimentary' ? 0 : Number.MAX_SAFE_INTEGER}
                   step={1}
+                  value={method === 'complimentary' ? '0' : amountInput}
+                  readOnly={method === 'complimentary'}
+                  onChange={(event) => setAmountInput(event.target.value)}
                   required
                 />
               </Field>
@@ -176,9 +183,19 @@ function PaymentFormDialog({
 
             <Field>
               <FieldLabel htmlFor="payment-method">Phương thức</FieldLabel>
-              <AdminSelect id="payment-method" name="method" defaultValue="bank_transfer">
+              <AdminSelect
+                id="payment-method"
+                name="method"
+                value={method}
+                onChange={(event) => {
+                  const next = event.target.value as 'cash' | 'bank_transfer' | 'complimentary';
+                  setMethod(next);
+                  if (next === 'complimentary') setAmountInput('0');
+                }}
+              >
                 <option value="cash">Tiền mặt</option>
                 <option value="bank_transfer">Chuyển khoản</option>
+                <option value="complimentary">Tặng / Miễn phí (0 VND)</option>
               </AdminSelect>
             </Field>
 
@@ -477,7 +494,7 @@ export function AdminPaymentsHub({
                                     {payment.reference}
                                   </div>
                                   <div className="text-xs text-muted-foreground">
-                                    {payment.method === 'cash' ? 'Tiền mặt' : 'Chuyển khoản'} ·{' '}
+                                    {paymentMethodLabel(payment.method)} ·{' '}
                                     {fullDay(payment.created_at)}
                                   </div>
                                 </TableCell>
@@ -834,6 +851,9 @@ export function AdminPaymentsPage() {
           </Button>
           <Button asChild variant="outline" size="sm">
             <Link to="/admin/thanh-toan/doi-soat">Đối soát chuyển khoản</Link>
+          </Button>
+          <Button asChild variant="outline" size="sm">
+            <Link to="/admin/thanh-toan/cong-giang-vien">Thù lao giảng viên</Link>
           </Button>
           {current &&
             canManageBilling &&

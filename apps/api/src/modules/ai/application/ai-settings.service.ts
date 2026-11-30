@@ -59,6 +59,7 @@ export interface ResolvedAiConfig {
   max_input_chars: number;
   max_audio_bytes: number;
   audio_mode: AudioMode;
+  audio_model?: string | null;
   consent_default: AiConsentDefault;
   tts_model: string | null;
   tts_voice: string | null;
@@ -88,6 +89,7 @@ export function appConfigToResolved(config: AppConfig): ResolvedAiConfig {
     max_input_chars: env.AI_MAX_INPUT_CHARS,
     max_audio_bytes: env.AI_MAX_AUDIO_BYTES,
     audio_mode: env.AI_AUDIO_MODE,
+    ...(env.AI_AUDIO_MODEL ? { audio_model: env.AI_AUDIO_MODEL } : {}),
     consent_default: env.AI_CONSENT_DEFAULT,
     tts_model: env.AI_TTS_MODEL ?? null,
     tts_voice: env.AI_TTS_VOICE ?? null,

@@ -117,6 +117,7 @@ const envSchema = z
         .optional(),
     ),
     BILLING_ORDER_TTL_MINUTES: z.coerce.number().int().min(5).max(1440).default(30),
+    BILLING_WORKER_INTERVAL_MS: z.coerce.number().int().min(0).max(3600000).default(60000),
 
     FIRST_CONVERSATION_ENABLED: booleanEnv('false'),
     FIRST_CONVERSATION_ASSESSMENT_ENABLED: booleanEnv('false'),
@@ -149,6 +150,7 @@ const envSchema = z
     AI_MAX_INPUT_CHARS: z.coerce.number().int().min(500).max(50000).default(12000),
     AI_MAX_AUDIO_BYTES: z.coerce.number().int().min(102400).max(20971520).default(5242880),
     AI_AUDIO_MODE: z.enum(['browser_only', 'provider_audio']).default('browser_only'),
+    AI_AUDIO_MODEL: emptyToUndefined(z.string().trim().min(1).max(120).optional()),
     AI_CONSENT_DEFAULT: z.enum(['allowed', 'required']).default('allowed'),
     AI_TTS_MODEL: emptyToUndefined(z.string().trim().min(1).max(120).optional()),
     AI_TTS_VOICE: emptyToUndefined(z.string().trim().min(1).max(60).optional()),
@@ -158,7 +160,7 @@ const envSchema = z
         .refine(isSafeOutboundHttpsUrl, 'Safe public HTTPS URL without credentials required')
         .optional(),
     ),
-    AI_TIMEOUT_MS: z.coerce.number().int().min(1000).max(60000).default(8000),
+    AI_TIMEOUT_MS: z.coerce.number().int().min(1000).max(120000).default(8000),
     AI_SETTINGS_ENCRYPTION_KEY: emptyToUndefined(
       z
         .string()

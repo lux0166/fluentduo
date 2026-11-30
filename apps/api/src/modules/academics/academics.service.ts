@@ -27,6 +27,7 @@ import {
 } from './first-purchase.policy';
 import { AvailabilityRepository } from '../scheduling/availability.repository';
 import type {
+  adminTeacherProfilePatch,
   courseInput,
   coursePatch,
   courseQuery,
@@ -256,5 +257,34 @@ export class AcademicsService {
       Boolean(input.first_purchase) &&
       (this.config?.env.MEETING_LINK_PROVIDER ?? 'manual') === 'manual';
     return this.repo.teachers({ ...input, requireDefaultMeetingUrl });
+  }
+  adminTeacherProfile(actor: Actor, teacherId: string) {
+    requireAnyPermission(
+      actor,
+      'users.view',
+      'users.manage',
+      'academics.view',
+      'academics.manage',
+      'billing.view',
+      'billing.manage',
+    );
+    return this.repo.adminTeacherProfile(this.db, teacherId);
+  }
+  patchAdminTeacherProfile(
+    actor: Actor,
+    teacherId: string,
+    input: z.infer<typeof adminTeacherProfilePatch>,
+  ) {
+    requireAnyPermission(actor, 'users.manage', 'academics.manage');
+    return this.db.transaction(async (tx) => {
+      const row = await this.repo.adminTeacherProfile(tx, teacherId, true);
+      checkVersion(row.version, input.version);
+      const updated = await this.repo.updateAdminTeacherProfile(tx, teacherId, input);
+      await appendAudit(tx, actor, 'teacher_profile.updated', 'teacher_profile', teacherId, {
+        previous_version: row.version,
+        version: updated.version,
+      });
+      return updated;
+    });
   }
 }

@@ -11,6 +11,8 @@ import { appendAudit } from '../audit/audit.public';
 import { ENROLLMENT_COLUMNS, ONBOARDING_STATUS_SQL } from './academics.public';
 import type { Enrollment, OnboardingPolicy } from './academics.public';
 import type {
+  adminTeacherProfilePatch,
+  CEFR_LEVELS,
   courseInput,
   coursePatch,
   courseQuery,
@@ -18,7 +20,11 @@ import type {
   enrollmentPatch,
   enrollmentQuery,
   studentPatch,
+  STUDY_SKILLS,
 } from './academics.dto';
+
+export type CefrTarget = (typeof CEFR_LEVELS)[number];
+export type StudySkill = (typeof STUDY_SKILLS)[number];
 
 interface Course {
   id: string;
@@ -38,6 +44,9 @@ interface Profile {
   target_description: string;
   timezone: string;
   weekly_study_goal_days: number;
+  cefr_target: CefrTarget | null;
+  target_deadline: string | null;
+  preferred_skills: StudySkill[];
   version: number;
 }
 export interface TeacherProfile {
@@ -47,6 +56,12 @@ export interface TeacherProfile {
   timezone: string;
   default_meeting_url: string | null;
   version: number;
+}
+export interface AdminTeacherProfile extends TeacherProfile {
+  specialties: string;
+  experience_years: number;
+  profile_url: string | null;
+  hourly_rate_vnd: number | null;
 }
 const COURSE_COLUMNS =
   'id,code,title,package_units,price_vnd,onboarding_policy,active,version,created_at';
@@ -321,7 +336,7 @@ export class AcademicsRepository {
     const row = required(
       (
         await sql.query<Profile>(
-          `SELECT p.user_id,u.display_name,p.contact,p.target_description,p.timezone,p.weekly_study_goal_days,p.version FROM student_profiles p JOIN users u ON u.id=p.user_id WHERE p.user_id=$1${lock ? ' FOR UPDATE OF p' : ''}`,
+          `SELECT p.user_id,u.display_name,p.contact,p.target_description,p.timezone,p.weekly_study_goal_days,p.cefr_target,to_char(p.target_deadline,'YYYY-MM-DD') AS target_deadline,p.preferred_skills,p.version FROM student_profiles p JOIN users u ON u.id=p.user_id WHERE p.user_id=$1${lock ? ' FOR UPDATE OF p' : ''}`,
           [studentId],
         )
       ).rows[0],
@@ -330,7 +345,12 @@ export class AcademicsRepository {
     // are available to substitutes through the time-scoped teaching context only.
     if (!canAdminRead && !owner) {
       row.contact = null;
-      if (!mentor) row.target_description = '';
+      if (!mentor) {
+        row.target_description = '';
+        row.cefr_target = null;
+        row.target_deadline = null;
+        row.preferred_skills = [];
+      }
     }
     return row;
   }
@@ -352,6 +372,9 @@ export class AcademicsRepository {
        SET contact=CASE WHEN $2 THEN $3 ELSE contact END,
            target_description=COALESCE($4,target_description),
            weekly_study_goal_days=COALESCE($5,weekly_study_goal_days),
+           cefr_target=CASE WHEN $6 THEN $7 ELSE cefr_target END,
+           target_deadline=CASE WHEN $8 THEN $9::date ELSE target_deadline END,
+           preferred_skills=COALESCE($10,preferred_skills),
            version=version+1
        WHERE user_id=$1`,
       [
@@ -360,6 +383,11 @@ export class AcademicsRepository {
         input.contact ?? null,
         input.target_description ?? null,
         input.weekly_study_goal_days ?? null,
+        Object.hasOwn(input, 'cefr_target'),
+        input.cefr_target ?? null,
+        Object.hasOwn(input, 'target_deadline'),
+        input.target_deadline ?? null,
+        input.preferred_skills ?? null,
       ],
     );
     await appendAudit(tx, actor, 'student.profile_updated', 'student', studentId);
@@ -391,6 +419,57 @@ export class AcademicsRepository {
       [teacherId, defaultMeetingUrl],
     );
     return this.teacherProfile(tx, teacherId);
+  }
+  async adminTeacherProfile(
+    sql: SqlClient,
+    teacherId: string,
+    lock = false,
+  ): Promise<AdminTeacherProfile> {
+    const row = required(
+      (
+        await sql.query<AdminTeacherProfile & { hourly_rate_vnd_raw?: string | number | null }>(
+          `SELECT p.user_id,u.display_name,p.bio,p.specialties,p.experience_years,p.profile_url,
+                  CASE WHEN p.hourly_rate_vnd IS NULL THEN NULL ELSE p.hourly_rate_vnd::bigint END AS hourly_rate_vnd,
+                  p.timezone,p.default_meeting_url,p.version
+           FROM teacher_profiles p
+           JOIN users u ON u.id=p.user_id
+           WHERE p.user_id=$1
+             AND EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role='teacher')${lock ? ' FOR UPDATE OF p' : ''}`,
+          [teacherId],
+        )
+      ).rows[0],
+    );
+    return {
+      ...row,
+      hourly_rate_vnd: row.hourly_rate_vnd === null ? null : Number(row.hourly_rate_vnd),
+    };
+  }
+  async updateAdminTeacherProfile(
+    tx: SqlClient,
+    teacherId: string,
+    input: z.infer<typeof adminTeacherProfilePatch>,
+  ): Promise<AdminTeacherProfile> {
+    await tx.query(
+      `UPDATE teacher_profiles
+       SET bio=COALESCE($2,bio),
+           specialties=COALESCE($3,specialties),
+           experience_years=COALESCE($4,experience_years),
+           profile_url=CASE WHEN $5 THEN $6 ELSE profile_url END,
+           hourly_rate_vnd=CASE WHEN $7 THEN $8::bigint ELSE hourly_rate_vnd END,
+           version=version+1
+       WHERE user_id=$1`,
+      [
+        teacherId,
+        input.bio ?? null,
+        input.specialties ?? null,
+        input.experience_years ?? null,
+        Object.hasOwn(input, 'profile_url'),
+        input.profile_url ?? null,
+        Object.hasOwn(input, 'hourly_rate_vnd'),
+        input.hourly_rate_vnd ?? null,
+      ],
+    );
+    return this.adminTeacherProfile(tx, teacherId);
   }
   async teachers(input: {
     limit: number;

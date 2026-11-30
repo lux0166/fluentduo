@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { IconClock } from '@tabler/icons-react';
 import { request, useLoad } from './api';
 import type { Output } from './api';
+import { formatVnd } from './billing-types';
 import { dateKey } from './dates';
 import { Field, LoadState } from './ui';
 
@@ -90,6 +91,16 @@ export function TeacherMonthlySummary() {
                 <dt>Hoàn thành thiếu tổng kết</dt>
                 <dd>{summary.completed_missing_notes}</dd>
               </div>
+              {summary.hourly_rate_vnd !== undefined && (
+                <div className="monthly-summary-card">
+                  <dt>Thù lao tạm tính ({formatVnd(summary.hourly_rate_vnd)}/giờ)</dt>
+                  <dd>
+                    {summary.estimated_payout_vnd !== undefined
+                      ? formatVnd(summary.estimated_payout_vnd)
+                      : '—'}
+                  </dd>
+                </div>
+              )}
             </dl>
             {(summary.overdue_unconfirmed_lessons > 0 ||
               summary.no_show_lessons > 0 ||

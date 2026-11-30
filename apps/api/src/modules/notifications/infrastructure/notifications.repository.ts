@@ -130,4 +130,48 @@ export class NotificationsRepository {
       [id],
     );
   }
+  async enqueueDueReassessmentReminders(sql: SqlClient, today: string, now: Date): Promise<number> {
+    const res = await sql.query(
+      `WITH due_targets AS (
+         SELECT c.id AS checkpoint_id,
+                e.mentor_id AS user_id,
+                u.display_name AS student_name,
+                c.reason
+         FROM reassessment_checkpoints c
+         JOIN enrollments e ON e.id = c.enrollment_id
+         JOIN users u ON u.id = e.student_id
+         JOIN users m ON m.id = e.mentor_id
+         LEFT JOIN reassessment_checkpoint_outcomes o ON o.checkpoint_id = c.id
+         LEFT JOIN reassessment_checkpoint_cancellations x ON x.checkpoint_id = c.id
+         LEFT JOIN LATERAL (
+           SELECT COUNT(*)::int AS total_completed
+           FROM lessons l
+           WHERE l.enrollment_id = c.enrollment_id AND l.status = 'completed'
+         ) lc ON TRUE
+         WHERE e.status = 'active'
+           AND e.student_id <> e.mentor_id
+           AND m.status = 'active'
+           AND o.assessment_id IS NULL
+           AND x.reason IS NULL
+           AND (
+             (c.trigger_kind = 'date' AND to_char(c.due_date, 'YYYY-MM-DD') <= $1)
+             OR (
+               c.trigger_kind = 'completed_lessons'
+               AND COALESCE(lc.total_completed, 0) - c.baseline_completed_count >= c.completed_lessons
+             )
+           )
+       )
+       INSERT INTO notifications (id, user_id, dedupe_key, title, body, due_at)
+       SELECT gen_random_uuid(),
+              user_id,
+              'reassessment:' || checkpoint_id || ':due:' || user_id,
+              'Đến hạn đánh giá lại: ' || student_name,
+              'Mốc đánh giá lại cho học viên ' || student_name || ' đã đến hạn (' || reason || ').',
+              $2
+       FROM due_targets
+       ON CONFLICT (dedupe_key) DO NOTHING`,
+      [today, now],
+    );
+    return res.rowCount ?? 0;
+  }
 }

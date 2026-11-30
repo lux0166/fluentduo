@@ -30,6 +30,8 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/
 import { Input } from '@/admin/ui/input';
 import { Label } from '@/admin/ui/label';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/admin/ui/table';
+import { Tabs, TabsList, TabsTrigger } from '@/admin/ui/tabs';
+import { AdminQualityInboxTab, AdminQualityOverviewTab } from './admin-quality-tabs';
 import { AdminSelect } from './admin-select';
 
 type Report = Output<'/api/v1/reports/teaching-quality'>;
@@ -57,6 +59,7 @@ const LESSON_STAT_ITEMS = [
 export function AdminTeachingQuality({ user }: { user: User }) {
   const [params, setParams] = useSearchParams();
   const [defaults] = useState(defaultHistoryRange);
+  const activeTab = (params.get('tab') ?? 'teacher') as 'teacher' | 'overview' | 'inbox';
   const selected = params.get('giao-vien') ?? '';
   const from = params.get('tu') ?? defaults.from;
   const to = params.get('den') ?? defaults.to;
@@ -103,173 +106,207 @@ export function AdminTeachingQuality({ user }: { user: User }) {
 
   return (
     <div className="flex flex-col gap-5">
-      <div className="flex flex-col gap-1">
-        <h1 className="text-2xl font-semibold tracking-tight">Chất lượng giảng dạy</h1>
-        <p className="text-sm text-muted-foreground">
-          Xem kết quả buổi học và phản hồi theo giáo viên, trong khoảng ngày bạn chọn.
-        </p>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div className="flex flex-col gap-1">
+          <h1 className="text-2xl font-semibold tracking-tight">Chất lượng giảng dạy</h1>
+          <p className="text-sm text-muted-foreground">
+            Xem kết quả buổi học, so sánh đội ngũ giảng viên và phản hồi sau buổi học.
+          </p>
+        </div>
+        <Tabs
+          value={activeTab}
+          onValueChange={(next) => {
+            const updated = new URLSearchParams(params);
+            updated.set('tab', next);
+            setParams(updated);
+          }}
+        >
+          <TabsList className="h-auto flex-wrap">
+            <TabsTrigger value="teacher">Theo giảng viên</TabsTrigger>
+            <TabsTrigger value="overview">So sánh đội ngũ</TabsTrigger>
+            <TabsTrigger value="inbox">Hộp thư phản hồi</TabsTrigger>
+          </TabsList>
+        </Tabs>
       </div>
 
-      <Card aria-label="Bộ lọc báo cáo" className="gap-4 py-4">
-        <CardContent className="px-4">
-          {teachers.result.state !== 'ready' ? (
-            <LoadState
-              {...(teachers.result.state === 'error' && {
-                message: teachers.result.message,
-                retry: teachers.reload,
-              })}
-            />
-          ) : (
-            <form
-              noValidate
-              {...visibility}
-              className="flex flex-col gap-4"
-              onSubmit={(event) => {
-                event.preventDefault();
-                const invalid: Record<string, string> = {};
-                const checked = historyRange(values.from, values.to, 90);
-                if (!values.teacher) invalid.teacher = 'Chọn giáo viên để xem báo cáo.';
-                if (!values.from) invalid.from = 'Chọn ngày bắt đầu.';
-                if (!values.to) invalid.to = 'Chọn ngày kết thúc.';
-                else if (checked.error && !invalid.from) invalid.to = checked.error;
+      {activeTab === 'overview' ? (
+        <AdminQualityOverviewTab
+          from={from}
+          to={to}
+          onSelectTeacher={(teacherId) =>
+            setParams({ tab: 'teacher', 'giao-vien': teacherId, tu: from, den: to })
+          }
+        />
+      ) : activeTab === 'inbox' ? (
+        <AdminQualityInboxTab />
+      ) : (
+        <>
+          <Card aria-label="Bộ lọc báo cáo" className="gap-4 py-4">
+            <CardContent className="px-4">
+              {teachers.result.state !== 'ready' ? (
+                <LoadState
+                  {...(teachers.result.state === 'error' && {
+                    message: teachers.result.message,
+                    retry: teachers.reload,
+                  })}
+                />
+              ) : (
+                <form
+                  noValidate
+                  {...visibility}
+                  className="flex flex-col gap-4"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    const invalid: Record<string, string> = {};
+                    const checked = historyRange(values.from, values.to, 90);
+                    if (!values.teacher) invalid.teacher = 'Chọn giáo viên để xem báo cáo.';
+                    if (!values.from) invalid.from = 'Chọn ngày bắt đầu.';
+                    if (!values.to) invalid.to = 'Chọn ngày kết thúc.';
+                    else if (checked.error && !invalid.from) invalid.to = checked.error;
 
-                setErrors(invalid);
-                focusField('quality-', invalid);
-                if (Object.keys(invalid).length) return;
+                    setErrors(invalid);
+                    focusField('quality-', invalid);
+                    if (Object.keys(invalid).length) return;
 
-                returnFocus.current = true;
-                const next = { 'giao-vien': values.teacher, tu: values.from, den: values.to };
-                if (values.teacher === selected && values.from === from && values.to === to) {
-                  reload();
-                } else {
-                  setParams(next);
-                }
-              }}
-            >
-              <div className="grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                <div className="flex min-w-0 flex-col gap-1.5 sm:col-span-2">
-                  <Label
-                    htmlFor="quality-teacher"
-                    className="text-xs font-medium text-muted-foreground"
-                  >
-                    Giáo viên
-                  </Label>
-                  <AdminSelect
-                    id="quality-teacher"
-                    value={values.teacher}
-                    onChange={(event) => setValues({ ...values, teacher: event.target.value })}
-                    aria-invalid={Boolean(errors.teacher)}
-                    aria-describedby={errors.teacher ? 'quality-teacher-error' : undefined}
-                  >
-                    <option value="">Chọn giáo viên</option>
-                    {values.teacher &&
-                      !teachers.result.data.some((row) => row.id === values.teacher) && (
-                        <option value={values.teacher}>Giáo viên trong đường dẫn</option>
-                      )}
-                    {teachers.result.data.map((row) => (
-                      <option key={row.id} value={row.id}>
-                        {row.display_name}
-                        {row.status === 'blocked' ? ' · Tài khoản đã khóa' : ''}
-                      </option>
-                    ))}
-                  </AdminSelect>
-                  {errors.teacher && (
-                    <p id="quality-teacher-error" role="alert" className="text-xs text-destructive">
-                      {errors.teacher}
-                    </p>
-                  )}
-                </div>
-
-                {(['from', 'to'] as const).map((name) => (
-                  <div key={name} className="flex min-w-0 flex-col gap-1.5">
-                    <Label
-                      htmlFor={'quality-' + name}
-                      className="text-xs font-medium text-muted-foreground"
-                    >
-                      {name === 'from' ? 'Từ ngày' : 'Đến ngày'}
-                    </Label>
-                    <Input
-                      id={'quality-' + name}
-                      type="date"
-                      value={values[name]}
-                      onChange={(event) => setValues({ ...values, [name]: event.target.value })}
-                      aria-invalid={Boolean(errors[name])}
-                      aria-describedby={errors[name] ? 'quality-' + name + '-error' : undefined}
-                    />
-                    {errors[name] && (
-                      <p
-                        id={'quality-' + name + '-error'}
-                        role="alert"
-                        className="text-xs text-destructive"
+                    returnFocus.current = true;
+                    const next = { 'giao-vien': values.teacher, tu: values.from, den: values.to };
+                    if (values.teacher === selected && values.from === from && values.to === to) {
+                      reload();
+                    } else {
+                      setParams(next);
+                    }
+                  }}
+                >
+                  <div className="grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                    <div className="flex min-w-0 flex-col gap-1.5 sm:col-span-2">
+                      <Label
+                        htmlFor="quality-teacher"
+                        className="text-xs font-medium text-muted-foreground"
                       >
-                        {errors[name]}
-                      </p>
-                    )}
+                        Giáo viên
+                      </Label>
+                      <AdminSelect
+                        id="quality-teacher"
+                        value={values.teacher}
+                        onChange={(event) => setValues({ ...values, teacher: event.target.value })}
+                        aria-invalid={Boolean(errors.teacher)}
+                        aria-describedby={errors.teacher ? 'quality-teacher-error' : undefined}
+                      >
+                        <option value="">Chọn giáo viên</option>
+                        {values.teacher &&
+                          !teachers.result.data.some((row) => row.id === values.teacher) && (
+                            <option value={values.teacher}>Giáo viên trong đường dẫn</option>
+                          )}
+                        {teachers.result.data.map((row) => (
+                          <option key={row.id} value={row.id}>
+                            {row.display_name}
+                            {row.status === 'blocked' ? ' · Tài khoản đã khóa' : ''}
+                          </option>
+                        ))}
+                      </AdminSelect>
+                      {errors.teacher && (
+                        <p
+                          id="quality-teacher-error"
+                          role="alert"
+                          className="text-xs text-destructive"
+                        >
+                          {errors.teacher}
+                        </p>
+                      )}
+                    </div>
+
+                    {(['from', 'to'] as const).map((name) => (
+                      <div key={name} className="flex min-w-0 flex-col gap-1.5">
+                        <Label
+                          htmlFor={'quality-' + name}
+                          className="text-xs font-medium text-muted-foreground"
+                        >
+                          {name === 'from' ? 'Từ ngày' : 'Đến ngày'}
+                        </Label>
+                        <Input
+                          id={'quality-' + name}
+                          type="date"
+                          value={values[name]}
+                          onChange={(event) => setValues({ ...values, [name]: event.target.value })}
+                          aria-invalid={Boolean(errors[name])}
+                          aria-describedby={errors[name] ? 'quality-' + name + '-error' : undefined}
+                        />
+                        {errors[name] && (
+                          <p
+                            id={'quality-' + name + '-error'}
+                            role="alert"
+                            className="text-xs text-destructive"
+                          >
+                            {errors[name]}
+                          </p>
+                        )}
+                      </div>
+                    ))}
                   </div>
-                ))}
-              </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <p className="text-xs text-muted-foreground">
-                  Tối đa 90 ngày, tính cả ngày bắt đầu và kết thúc. Giờ Việt Nam.
-                </p>
-                <Button type="submit" size="sm" disabled={result.state === 'loading'}>
-                  <IconSearch data-icon="inline-start" />
-                  {result.state === 'loading' ? 'Đang tải…' : 'Xem báo cáo'}
-                </Button>
-              </div>
-            </form>
-          )}
-        </CardContent>
-      </Card>
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <p className="text-xs text-muted-foreground">
+                      Tối đa 90 ngày, tính cả ngày bắt đầu và kết thúc. Giờ Việt Nam.
+                    </p>
+                    <Button type="submit" size="sm" disabled={result.state === 'loading'}>
+                      <IconSearch data-icon="inline-start" />
+                      {result.state === 'loading' ? 'Đang tải…' : 'Xem báo cáo'}
+                    </Button>
+                  </div>
+                </form>
+              )}
+            </CardContent>
+          </Card>
 
-      <section
-        aria-labelledby="quality-result-title"
-        className="flex flex-col gap-4"
-        {...visibility}
-      >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2
-            id="quality-result-title"
-            ref={target}
-            tabIndex={-1}
-            className="text-lg font-semibold tracking-tight outline-none"
+          <section
+            aria-labelledby="quality-result-title"
+            className="flex flex-col gap-4"
+            {...visibility}
           >
-            Kết quả báo cáo
-          </h2>
-        </div>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2
+                id="quality-result-title"
+                ref={target}
+                tabIndex={-1}
+                className="text-lg font-semibold tracking-tight outline-none"
+              >
+                Kết quả báo cáo
+              </h2>
+            </div>
 
-        {range.error ? (
-          <Empty className="border bg-card py-10">
-            <EmptyHeader>
-              <EmptyTitle className="text-base font-medium">Khoảng ngày chưa hợp lệ</EmptyTitle>
-              <EmptyDescription>{range.error}</EmptyDescription>
-            </EmptyHeader>
-          </Empty>
-        ) : !selected ? (
-          <Empty className="border bg-card py-10">
-            <EmptyHeader>
-              <EmptyMedia variant="icon">
-                <IconSearch />
-              </EmptyMedia>
-              <EmptyTitle className="text-base font-medium">Chưa chọn báo cáo</EmptyTitle>
-              <EmptyDescription>Chọn giáo viên và khoảng ngày để xem báo cáo.</EmptyDescription>
-            </EmptyHeader>
-          </Empty>
-        ) : result.state !== 'ready' ? (
-          <LoadState
-            {...(result.state === 'error' && {
-              message: result.message,
-              retry: () => {
-                returnFocus.current = true;
-                reload();
-              },
-            })}
-          />
-        ) : (
-          result.data && <ReportContent report={result.data} name={chosen?.display_name} />
-        )}
-      </section>
+            {range.error ? (
+              <Empty className="border bg-card py-10">
+                <EmptyHeader>
+                  <EmptyTitle className="text-base font-medium">Khoảng ngày chưa hợp lệ</EmptyTitle>
+                  <EmptyDescription>{range.error}</EmptyDescription>
+                </EmptyHeader>
+              </Empty>
+            ) : !selected ? (
+              <Empty className="border bg-card py-10">
+                <EmptyHeader>
+                  <EmptyMedia variant="icon">
+                    <IconSearch />
+                  </EmptyMedia>
+                  <EmptyTitle className="text-base font-medium">Chưa chọn báo cáo</EmptyTitle>
+                  <EmptyDescription>Chọn giáo viên và khoảng ngày để xem báo cáo.</EmptyDescription>
+                </EmptyHeader>
+              </Empty>
+            ) : result.state !== 'ready' ? (
+              <LoadState
+                {...(result.state === 'error' && {
+                  message: result.message,
+                  retry: () => {
+                    returnFocus.current = true;
+                    reload();
+                  },
+                })}
+              />
+            ) : (
+              result.data && <ReportContent report={result.data} name={chosen?.display_name} />
+            )}
+          </section>
+        </>
+      )}
     </div>
   );
 }
@@ -453,7 +490,7 @@ function ReportContent({ report, name }: { report: Report; name: string | undefi
             </TableHeader>
             <TableBody>
               <TableRow>
-                <TableCell className="font-medium">Tỷ lệ buổi đã học</TableCell>
+                <TableCell className="font-medium">Tỷ lệ buổi đã học (chung)</TableCell>
                 <TableCell className="tabular-nums">{completionText}</TableCell>
                 <TableCell>
                   <Badge variant={report.completion_rate !== null ? 'success' : 'secondary'}>
@@ -461,7 +498,24 @@ function ReportContent({ report, name }: { report: Report; name: string | undefi
                   </Badge>
                 </TableCell>
                 <TableCell className="text-muted-foreground">
-                  Tính trên buổi đã học, vắng và đã hủy.
+                  Tính trên buổi đã học, vắng và toàn bộ buổi đã hủy (
+                  {numberFormat.format(report.student_cancelled ?? 0)} buổi do học viên hủy).
+                </TableCell>
+              </TableRow>
+              <TableRow>
+                <TableCell className="font-medium">Tỷ lệ hoàn thành GV</TableCell>
+                <TableCell className="tabular-nums">
+                  {report.teacher_completion_rate == null
+                    ? 'Chưa có dữ liệu'
+                    : percentFormat.format(report.teacher_completion_rate)}
+                </TableCell>
+                <TableCell>
+                  <Badge variant={report.teacher_completion_rate != null ? 'success' : 'secondary'}>
+                    {report.teacher_completion_rate != null ? 'Có dữ liệu' : 'Chưa có dữ liệu'}
+                  </Badge>
+                </TableCell>
+                <TableCell className="text-muted-foreground">
+                  Loại trừ các buổi do học viên chủ động hủy khỏi mẫu số của giảng viên.
                 </TableCell>
               </TableRow>
               <TableRow>

@@ -27,6 +27,22 @@ const messages = {
   weekly_study_goal_days: 'Chọn mục tiêu từ 1 đến 7 ngày mỗi tuần.',
 };
 
+const CEFR_OPTIONS = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'] as const;
+const SKILL_OPTIONS = [
+  { id: 'speaking', label: 'Nói (Speaking)' },
+  { id: 'listening', label: 'Nghe (Listening)' },
+  { id: 'reading', label: 'Đọc (Reading)' },
+  { id: 'writing', label: 'Viết (Writing)' },
+  { id: 'vocabulary', label: 'Từ vựng' },
+] as const;
+
+type CefrValue = (typeof CEFR_OPTIONS)[number];
+type SkillValue = (typeof SKILL_OPTIONS)[number]['id'];
+
+function skillLabel(skill: string): string {
+  return SKILL_OPTIONS.find((item) => item.id === skill)?.label ?? skill;
+}
+
 export function StudentProfileDetails({
   profile,
   showContact,
@@ -35,6 +51,7 @@ export function StudentProfileDetails({
   showContact: boolean;
 }) {
   const goalDays = profile.weekly_study_goal_days ?? 4;
+  const preferredSkills = profile.preferred_skills ?? [];
   return (
     <dl className="detail-list divide-y divide-border text-sm">
       {showContact && (
@@ -49,6 +66,22 @@ export function StudentProfileDetails({
         <dt className="text-muted-foreground">Mục tiêu học</dt>
         <dd className="whitespace-pre-wrap font-medium text-foreground">
           {profile.target_description || 'Chưa ghi mục tiêu học.'}
+        </dd>
+      </div>
+      <div className="grid grid-cols-1 gap-1 py-3 first:pt-0 sm:grid-cols-[160px_1fr]">
+        <dt className="text-muted-foreground">Trình độ CEFR mục tiêu</dt>
+        <dd className="font-medium text-foreground">{profile.cefr_target ?? 'Chưa chọn'}</dd>
+      </div>
+      <div className="grid grid-cols-1 gap-1 py-3 first:pt-0 sm:grid-cols-[160px_1fr]">
+        <dt className="text-muted-foreground">Hạn hoàn thành</dt>
+        <dd className="font-medium text-foreground tabular-nums">
+          {profile.target_deadline ?? 'Chưa đặt hạn'}
+        </dd>
+      </div>
+      <div className="grid grid-cols-1 gap-1 py-3 first:pt-0 sm:grid-cols-[160px_1fr]">
+        <dt className="text-muted-foreground">Kỹ năng ưu tiên</dt>
+        <dd className="font-medium text-foreground">
+          {preferredSkills.length > 0 ? preferredSkills.map(skillLabel).join(', ') : 'Chưa chọn'}
         </dd>
       </div>
       <div className="grid grid-cols-1 gap-1 py-3 first:pt-0 last:pb-0 sm:grid-cols-[160px_1fr]">
@@ -176,6 +209,9 @@ function ProfileEdit({
     contact: profile.contact ?? '',
     target_description: profile.target_description,
     weekly_study_goal_days: profile.weekly_study_goal_days ?? 4,
+    cefr_target: (profile.cefr_target ?? '') as CefrValue | '',
+    target_deadline: profile.target_deadline ?? '',
+    preferred_skills: (profile.preferred_skills ?? []) as SkillValue[],
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [choice, setChoice] = useState('');
@@ -202,7 +238,12 @@ function ProfileEdit({
       (body.target_description === undefined ||
         row.target_description === body.target_description) &&
       (body.weekly_study_goal_days === undefined ||
-        (row.weekly_study_goal_days ?? 4) === body.weekly_study_goal_days),
+        (row.weekly_study_goal_days ?? 4) === body.weekly_study_goal_days) &&
+      (!Object.hasOwn(body, 'cefr_target') || (row.cefr_target ?? null) === body.cefr_target) &&
+      (!Object.hasOwn(body, 'target_deadline') ||
+        (row.target_deadline ?? null) === body.target_deadline) &&
+      (body.preferred_skills === undefined ||
+        JSON.stringify(row.preferred_skills ?? []) === JSON.stringify(body.preferred_skills)),
     saved,
     current,
   });
@@ -223,6 +264,9 @@ function ProfileEdit({
         contact: edit.latest.contact ?? '',
         target_description: edit.latest.target_description,
         weekly_study_goal_days: edit.latest.weekly_study_goal_days ?? 4,
+        cefr_target: (edit.latest.cefr_target ?? '') as CefrValue | '',
+        target_deadline: edit.latest.target_deadline ?? '',
+        preferred_skills: (edit.latest.preferred_skills ?? []) as SkillValue[],
       });
     setErrors({});
     edit.resolve();
@@ -255,6 +299,14 @@ function ProfileEdit({
           const contact = values.contact.trim() || null,
             target = values.target_description.trim();
           const baseGoalDays = baseline.weekly_study_goal_days ?? 4;
+          const nextCefr = values.cefr_target || null;
+          const nextDeadline = values.target_deadline.trim() || null;
+          const baseCefr = baseline.cefr_target ?? null;
+          const baseDeadline = baseline.target_deadline ?? null;
+          const baseSkills = baseline.preferred_skills ?? [];
+          const skillsChanged =
+            JSON.stringify([...values.preferred_skills].sort()) !==
+            JSON.stringify([...baseSkills].sort());
           const invalid: Record<string, string> = {};
           if (values.contact.trim().length > 300) invalid.contact = messages.contact;
           if (target.length > 2000) invalid.target_description = messages.target_description;
@@ -268,7 +320,10 @@ function ProfileEdit({
           if (
             contact === baseline.contact &&
             target === baseline.target_description &&
-            values.weekly_study_goal_days === baseGoalDays
+            values.weekly_study_goal_days === baseGoalDays &&
+            nextCefr === baseCefr &&
+            nextDeadline === baseDeadline &&
+            !skillsChanged
           )
             invalid.target_description =
               'Thông tin chưa thay đổi. Sửa nội dung cần cập nhật hoặc đóng form.';
@@ -282,6 +337,9 @@ function ProfileEdit({
             ...(values.weekly_study_goal_days !== baseGoalDays && {
               weekly_study_goal_days: values.weekly_study_goal_days,
             }),
+            ...(nextCefr !== baseCefr && { cefr_target: nextCefr }),
+            ...(nextDeadline !== baseDeadline && { target_deadline: nextDeadline }),
+            ...(skillsChanged && { preferred_skills: values.preferred_skills }),
           };
           setChoice('');
           void edit.submit(body, (error) => {
@@ -329,6 +387,57 @@ function ProfileEdit({
               (errors.target_description ? ' profile-target_description-error' : '')
             }
           />
+        </Field>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field id="profile-cefr_target" label="Trình độ CEFR mục tiêu">
+            <select
+              id="profile-cefr_target"
+              disabled={locked}
+              value={values.cefr_target}
+              onChange={(event) =>
+                setValues({ ...values, cefr_target: event.target.value as CefrValue | '' })
+              }
+            >
+              <option value="">Chưa chọn</option>
+              {CEFR_OPTIONS.map((level) => (
+                <option key={level} value={level}>
+                  {level}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field id="profile-target_deadline" label="Hạn hoàn thành mục tiêu">
+            <input
+              id="profile-target_deadline"
+              type="date"
+              disabled={locked}
+              value={values.target_deadline}
+              onChange={(event) => setValues({ ...values, target_deadline: event.target.value })}
+            />
+          </Field>
+        </div>
+        <Field id="profile-preferred_skills" label="Kỹ năng ưu tiên">
+          <div className="flex flex-wrap gap-3">
+            {SKILL_OPTIONS.map((skill) => {
+              const checked = values.preferred_skills.includes(skill.id);
+              return (
+                <label key={skill.id} className="inline-flex items-center gap-1.5 text-sm">
+                  <input
+                    type="checkbox"
+                    disabled={locked}
+                    checked={checked}
+                    onChange={(event) => {
+                      const next = event.target.checked
+                        ? [...values.preferred_skills, skill.id]
+                        : values.preferred_skills.filter((s) => s !== skill.id);
+                      setValues({ ...values, preferred_skills: next });
+                    }}
+                  />
+                  <span>{skill.label}</span>
+                </label>
+              );
+            })}
+          </div>
         </Field>
         <Field
           id="profile-weekly_study_goal_days"

@@ -1,10 +1,20 @@
 import { Body, Controller, Get, Inject, Param, Post, Query, Req } from '@nestjs/common';
 import { ApiCookieAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { ApiInput, ApiOutput, ApiQueryInput, id, parse } from '../../../bootstrap/input';
+import { pageOf } from '../../../bootstrap/output-schemas';
 import { actorFrom } from '../../../shared/authorization/actor';
 import type { AuthRequest } from '../../../shared/authorization/actor';
 import { QualityService } from '../application/quality.service';
-import { feedbackInput, feedbackOutput, qualityOutput, qualityQuery } from './quality.contract';
+import {
+  feedbackInput,
+  feedbackOutput,
+  qualityFeedbackInboxItem,
+  qualityFeedbackInboxQuery,
+  qualityOutput,
+  qualityOverviewOutput,
+  qualityOverviewQuery,
+  qualityQuery,
+} from './quality.contract';
 @ApiCookieAuth()
 @ApiTags('Teaching quality')
 @Controller()
@@ -30,5 +40,23 @@ export class QualityController {
   @ApiOutput(qualityOutput)
   report(@Req() req: AuthRequest, @Query() query: unknown) {
     return this.quality.report(actorFrom(req), parse(qualityQuery, query));
+  }
+  @Get('reports/teaching-quality/overview')
+  @ApiOperation({
+    description: 'Admin multi-teacher quality comparison across all active teachers.',
+  })
+  @ApiQueryInput(qualityOverviewQuery)
+  @ApiOutput(qualityOverviewOutput)
+  overview(@Req() req: AuthRequest, @Query() query: unknown) {
+    return this.quality.overview(actorFrom(req), parse(qualityOverviewQuery, query));
+  }
+  @Get('reports/teaching-quality/feedback')
+  @ApiOperation({
+    description: 'Admin-only paginated lesson feedback inbox with rating and date filters.',
+  })
+  @ApiQueryInput(qualityFeedbackInboxQuery)
+  @ApiOutput(pageOf(qualityFeedbackInboxItem))
+  feedbackInbox(@Req() req: AuthRequest, @Query() query: unknown) {
+    return this.quality.feedbackInbox(actorFrom(req), parse(qualityFeedbackInboxQuery, query));
   }
 }

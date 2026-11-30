@@ -16,6 +16,7 @@ export default defineConfig(baseConfig, {
     '**/public-design.spec.ts',
     '**/quality-period.spec.ts',
     '**/remaining-workflows.spec.ts',
+    '**/sprint5-7-ui.spec.ts',
     '**/teacher-workspace.spec.ts',
     '**/teacher-phase1-ops.spec.ts',
     '**/teacher-phase2-roster-grading.spec.ts',

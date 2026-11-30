@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import {
   isAdminWithAnyPermission,
   isAdminWithPermission,
@@ -7,24 +7,44 @@ import {
 } from '../../../shared/authorization/actor';
 import type { Actor } from '../../../shared/authorization/actor';
 import { Database } from '../../../shared/database/database';
+import { Pagination } from '../../../shared/database/pagination';
 import { Clock } from '../../../shared/clock/clock';
 import { AppError, required } from '../../../shared/errors/app-error';
 import { lessonFor } from '../../scheduling/scheduling.public';
 import { appendAudit } from '../../audit/audit.public';
 import { sendLowQualityAlerts } from '../../notifications/notifications.public';
 import { QualityRepository } from '../infrastructure/quality.repository';
-import type { FeedbackInput, QualityQuery } from '../presentation/quality.contract';
+import type {
+  FeedbackInput,
+  QualityFeedbackInboxQuery,
+  QualityOverviewQuery,
+  QualityQuery,
+} from '../presentation/quality.contract';
 const DAY_MS = 24 * 60 * 60 * 1000;
 const FEEDBACK_WINDOW_DAYS = 30;
 const FEEDBACK_WINDOW_MS = FEEDBACK_WINDOW_DAYS * DAY_MS;
 const MAX_REPORT_WINDOW_DAYS = 90;
 const MINIMUM_FEEDBACK_COUNT = 3;
+
+/** Teacher completion rate excluding learner-initiated cancellations. */
+export function computeTeacherCompletionRate(counts: {
+  completed: number;
+  no_show: number;
+  cancelled: number;
+  student_cancelled: number;
+}): number | null {
+  const nonStudentCancelled = Math.max(0, counts.cancelled - counts.student_cancelled);
+  const denom = counts.completed + counts.no_show + nonStudentCancelled;
+  return denom > 0 ? counts.completed / denom : null;
+}
+
 @Injectable()
 export class QualityService {
   constructor(
     @Inject(Database) private readonly db: Database,
     @Inject(Clock) private readonly clock: Clock,
     @Inject(QualityRepository) private readonly repo: QualityRepository,
+    @Optional() @Inject(Pagination) private readonly pages?: Pagination,
   ) {}
   async getFeedback(actor: Actor, lessonId: string) {
     const canAdminRead = isAdminWithAnyPermission(
@@ -132,7 +152,8 @@ export class QualityService {
         ),
       );
     });
-    const { completed, no_show, cancelled, pending_overdue, feedback_count } = totals;
+    const { completed, no_show, cancelled, student_cancelled, pending_overdue, feedback_count } =
+      totals;
     const resolved = completed + no_show + cancelled;
     const insufficient =
       (admin ? feedback_count : totals.feedback_students) < MINIMUM_FEEDBACK_COUNT;
@@ -144,12 +165,90 @@ export class QualityService {
       as_of: now,
       minimum_feedback_count: MINIMUM_FEEDBACK_COUNT,
       lessons: { completed, no_show, cancelled, pending_overdue },
+      student_cancelled,
       completion_rate: resolved ? completed / resolved : null,
+      teacher_completion_rate: computeTeacherCompletionRate({
+        completed,
+        no_show,
+        cancelled,
+        student_cancelled,
+      }),
       feedback_count: showFeedbackCount ? feedback_count : null,
       feedback_rate: showFeedbackCount && completed ? feedback_count / completed : null,
       average_satisfaction: insufficient ? null : totals.average_satisfaction,
       average_content_fit: insufficient ? null : totals.average_content_fit,
       insufficient_data: insufficient,
+    };
+  }
+  async overview(actor: Actor, input: QualityOverviewQuery) {
+    requirePermission(actor, 'quality.view');
+    const from = new Date(input.from).getTime();
+    const to = new Date(input.to).getTime();
+    if (to <= from || to - from > MAX_REPORT_WINDOW_DAYS * DAY_MS) {
+      throw new AppError(422, 'INVALID_REPORT_WINDOW');
+    }
+    const now = this.clock.now();
+    const fromIso = new Date(from).toISOString();
+    const toIso = new Date(to).toISOString();
+    const rows = await this.db.transaction(async (tx) => {
+      await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+      return this.repo.overview(tx, fromIso, toIso, now);
+    });
+    return {
+      from: fromIso,
+      to: toIso,
+      as_of: now,
+      minimum_feedback_count: MINIMUM_FEEDBACK_COUNT,
+      items: rows.map((row) => {
+        const resolved = row.completed + row.no_show + row.cancelled;
+        const insufficient = row.feedback_count < MINIMUM_FEEDBACK_COUNT;
+        return {
+          teacher_id: row.teacher_id,
+          display_name: row.display_name,
+          completed: row.completed,
+          no_show: row.no_show,
+          cancelled: row.cancelled,
+          student_cancelled: row.student_cancelled,
+          pending_overdue: row.pending_overdue,
+          completion_rate: resolved ? row.completed / resolved : null,
+          teacher_completion_rate: computeTeacherCompletionRate(row),
+          feedback_count: row.feedback_count,
+          feedback_rate: row.completed ? row.feedback_count / row.completed : null,
+          average_satisfaction: insufficient ? null : row.average_satisfaction,
+          average_content_fit: insufficient ? null : row.average_content_fit,
+          insufficient_data: insufficient,
+        };
+      }),
+    };
+  }
+  async feedbackInbox(actor: Actor, input: QualityFeedbackInboxQuery) {
+    requirePermission(actor, 'quality.view');
+    if (!this.pages) throw new Error('Pagination provider is required');
+    const scope = `quality-feedback:${input.teacher_id ?? ''}:${input.max_rating ?? ''}:${input.from ?? ''}:${input.to ?? ''}`;
+    const cursor = this.pages.read(input.cursor, scope);
+    const rows = await this.repo.feedbackInbox(this.db, {
+      teacherId: input.teacher_id,
+      maxRating: input.max_rating,
+      from: input.from,
+      to: input.to,
+      cursorCreatedAt: cursor?.created_at ?? null,
+      cursorId: cursor?.id ?? null,
+      limit: input.limit + 1,
+    });
+    const page = this.pages.page(rows, input.limit, scope);
+    return {
+      ...page,
+      items: page.items.map((item) => ({
+        lesson_id: item.lesson_id,
+        teacher_id: item.teacher_id,
+        teacher_name: item.teacher_name,
+        student_id: item.student_id,
+        student_name: item.student_name,
+        satisfaction: item.satisfaction,
+        content_fit: item.content_fit,
+        comment: item.comment,
+        created_at: item.created_at,
+      })),
     };
   }
 }

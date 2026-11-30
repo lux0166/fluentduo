@@ -46,6 +46,11 @@ export class PlansController {
   create(@Req() req: AuthRequest, @Param('id') enrollmentId: string, @Body() body: unknown) {
     return this.plans.create(actorFrom(req), parse(id, enrollmentId), parse(planInput, body));
   }
+  @Post('enrollments/:id/plans/starter-draft')
+  @ApiOutput(planOutput, 201)
+  createStarterDraft(@Req() req: AuthRequest, @Param('id') enrollmentId: string) {
+    return this.plans.createStarterDraft(actorFrom(req), parse(id, enrollmentId));
+  }
   @Patch('learning-plans/:id')
   @ApiInput(planEdit)
   @ApiOutput(planOutput)

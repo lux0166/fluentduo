@@ -1,4 +1,5 @@
 import { useId, useState } from 'react';
+import { Link } from 'react-router';
 import { request, useAction, useLoad } from './api';
 import type { Input, Output } from './api';
 import { assessmentSkills, skillNames } from './assessment-data';
@@ -357,7 +358,7 @@ export function LessonVocabPushPanel({
                   <div className="lesson-vocab-badges">
                     <span className="pill">{skillNames[card.skill]}</span>
                     <span className="pill">{CATEGORY_LABELS[card.category]}</span>
-                    <span className="pill">Hộp {card.leitner_box}/5</span>
+                    <span className="pill">Mức nhớ FSRS {card.leitner_box}/5</span>
                   </div>
                 </div>
                 <p>{card.answer_back}</p>
@@ -367,6 +368,63 @@ export function LessonVocabPushPanel({
           </ul>
         )}
       </div>
+    </section>
+  );
+}
+
+export function StudentLessonVocabList({
+  lessonId,
+  revision,
+}: {
+  lessonId: string;
+  revision: number;
+}) {
+  const titleId = useId();
+  const { result, reload } = useLoad(
+    `${lessonId}:student-vocab-cards:${revision}`,
+    (signal) =>
+      request<VocabListResponse>(`/lessons/${encodeURIComponent(lessonId)}/vocab-cards`, {
+        signal,
+      }),
+    { retainOnReload: true },
+  );
+  const items: VocabCard[] = result.state === 'ready' ? (result.data.items ?? []) : [];
+
+  return (
+    <section className="panel section-gap" aria-labelledby={titleId}>
+      <div className="panel-heading">
+        <div>
+          <h2 id={titleId}>Từ vựng và cấu trúc từ buổi học</h2>
+          <p className="muted">
+            Các thẻ giáo viên đã đẩy vào Sổ Active Recall của bạn từ buổi học này.
+          </p>
+        </div>
+        <Link className="button secondary" to="/student/luyen-tu">
+          Ôn tập trong Sổ Active Recall
+        </Link>
+      </div>
+      {result.state !== 'ready' ? (
+        <LoadState {...(result.state === 'error' && { message: result.message, retry: reload })} />
+      ) : items.length === 0 ? (
+        <Empty>Chưa có thẻ từ vựng nào được đẩy từ buổi học này.</Empty>
+      ) : (
+        <ul className="lesson-structured-list" data-testid="student-lesson-vocab-list">
+          {items.map((card) => (
+            <li key={card.id}>
+              <div className="lesson-structured-head">
+                <strong>{card.prompt_front}</strong>
+                <div className="lesson-vocab-badges">
+                  <span className="pill">{skillNames[card.skill]}</span>
+                  <span className="pill">{CATEGORY_LABELS[card.category]}</span>
+                  <span className="pill">Mức nhớ FSRS {card.leitner_box}/5</span>
+                </div>
+              </div>
+              <p>{card.answer_back}</p>
+              {card.example_sentence && <p className="muted">Ví dụ: “{card.example_sentence}”</p>}
+            </li>
+          ))}
+        </ul>
+      )}
     </section>
   );
 }

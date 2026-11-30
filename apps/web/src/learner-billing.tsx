@@ -873,8 +873,12 @@ export function LearnerBillingConsole({
                                 {formatVnd(record.amount_vnd)} · {record.credit_units} buổi
                               </strong>
                               <span className="block text-xs text-muted-foreground tabular-nums">
-                                {record.method === 'cash' ? 'Tiền mặt' : 'Chuyển khoản'} ·{' '}
-                                {calendarDate(record.created_at)}
+                                {record.method === 'cash'
+                                  ? 'Tiền mặt'
+                                  : record.method === 'complimentary'
+                                    ? 'Tặng / Miễn phí'
+                                    : 'Chuyển khoản'}{' '}
+                                · {calendarDate(record.created_at)}
                               </span>
                               <span className="block truncate font-mono text-xs text-muted-foreground">
                                 {record.reference}

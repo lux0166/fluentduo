@@ -137,7 +137,14 @@ export class RescheduleService {
         postCommit.oldProviderEventId = await this.lessons.providerEventId(tx, oldLesson.id);
 
         // Release old reservation first so guard_credit_movement succeeds even at available=0, reserved=1.
-        const cancelledOld = await this.lessons.cancel(tx, oldLesson, input.reason, 'release', now);
+        const cancelledOld = await this.lessons.cancel(
+          tx,
+          oldLesson,
+          input.reason,
+          'release',
+          now,
+          actor.id,
+        );
         await settleCredit(tx, actor, enrollment.id, oldLesson.id, 'release');
         await cancelLessonReminders(tx, oldLesson.id);
 

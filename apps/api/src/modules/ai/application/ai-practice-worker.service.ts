@@ -271,6 +271,7 @@ export class AiPracticeWorkerService implements OnModuleInit, OnModuleDestroy {
       generated = await this.providers.generateStructuredJson({
         ...promptMessages,
         temperature: 0.3,
+        maxRetries: 0,
         fixtureOutput: () => buildFixturePracticePrompt(context),
         validate: (raw) =>
           validatePracticePromptOutput(
@@ -435,6 +436,7 @@ export class AiPracticeWorkerService implements OnModuleInit, OnModuleDestroy {
           ...promptMessages,
           ...(audioInput && { audioInput }),
           temperature: 0.2,
+          maxRetries: 0,
           fixtureOutput: () =>
             buildFixtureSpeakingAttemptFeedback({
               transcriptText: rawTranscript,
@@ -611,6 +613,7 @@ export class AiPracticeWorkerService implements OnModuleInit, OnModuleDestroy {
       graded = await this.providers.generateStructuredJson({
         ...promptMessages,
         temperature: 0.2,
+        maxRetries: 0,
         fixtureOutput: () =>
           buildFixtureWritingAttemptFeedback({
             essayText,

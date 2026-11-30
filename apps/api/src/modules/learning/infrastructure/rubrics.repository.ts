@@ -107,4 +107,15 @@ export class RubricsRepository {
     }
     return map;
   }
+
+  async approve(sql: SqlClient, version: string): Promise<RubricDefinition | null> {
+    const res = await sql.query(
+      `UPDATE rubric_definitions
+       SET review_status = 'approved'
+       WHERE version = $1 AND review_status = 'pending_specialist_review'`,
+      [version],
+    );
+    if (res.rowCount !== 1) return null;
+    return this.find(sql, version);
+  }
 }

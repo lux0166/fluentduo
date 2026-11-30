@@ -47,7 +47,7 @@ export interface CreditLot {
   amount_vnd: number;
   lot_source: 'confirmed_payment' | 'legacy_unreconciled';
   payment_reference: string;
-  payment_method: 'cash' | 'bank_transfer';
+  payment_method: 'cash' | 'bank_transfer' | 'complimentary';
   confirmation_source: 'manual_admin' | 'webhook_auto' | 'reconcile_admin';
   payment_version: number;
   created_at: string;
@@ -135,6 +135,16 @@ const vndFormatter = new Intl.NumberFormat('vi-VN', { style: 'currency', currenc
 
 export function formatVnd(amount: number): string {
   return vndFormatter.format(amount);
+}
+
+const PAYMENT_METHOD_LABELS = {
+  cash: 'Tiền mặt',
+  bank_transfer: 'Chuyển khoản',
+  complimentary: 'Tặng / Miễn phí',
+} as const;
+
+export function paymentMethodLabel(method: 'cash' | 'bank_transfer' | 'complimentary'): string {
+  return PAYMENT_METHOD_LABELS[method] ?? method;
 }
 
 const BANK_NAMES: Record<string, string> = {

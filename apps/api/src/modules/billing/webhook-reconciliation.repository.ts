@@ -439,7 +439,7 @@ export class WebhookReconciliationRepository {
         enrollment_id: string;
         amount_vnd: number;
         credit_units: number;
-        method: 'cash' | 'bank_transfer';
+        method: 'cash' | 'bank_transfer' | 'complimentary';
         reference: string;
         status: 'pending' | 'confirmed' | 'voided';
         confirmation_source: 'manual_admin' | 'webhook_auto' | 'reconcile_admin';

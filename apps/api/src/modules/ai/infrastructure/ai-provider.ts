@@ -56,6 +56,96 @@ function isRetryableHttpStatus(status: number): boolean {
   return status === 408 || status === 429 || status >= 500;
 }
 
+const DEFAULT_AI_MAX_RETRIES = 2;
+const DEFAULT_AI_RETRY_DELAY_MS = 100;
+
+function sleepMs(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+export function buildGeminiGenerateContentUrl(baseUrl: string, model: string): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(baseUrl);
+  } catch {
+    throw new AiProviderException(
+      'AI_PROVIDER_ERROR',
+      'Live AI endpoint must be a safe public HTTPS URL resolving to public addresses',
+      false,
+    );
+  }
+  const basePath = parsed.pathname === '/' ? '' : parsed.pathname.replace(/\/+$/, '');
+  const endpoint = new URL(parsed.origin);
+  endpoint.pathname = `${basePath}/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+  return endpoint.href;
+}
+
+async function performAiProviderFetchWithRetry(params: {
+  providerLabel: string;
+  httpStatusLabel: string;
+  url: string;
+  init: RequestInit;
+  fetchFn: FetchLike;
+  dnsLookup?: DnsLookupLike | undefined;
+  timeoutMs: number;
+  dispatch?: OutboundDispatch | undefined;
+  maxRetries?: number | undefined;
+  retryDelayMs?: number | undefined;
+}): Promise<Response> {
+  // Dispatch hooks acquire a single-use audio/quota lock; do not retry blindly when dispatch is attached.
+  const maxRetries = params.dispatch ? 0 : Math.max(0, params.maxRetries ?? DEFAULT_AI_MAX_RETRIES);
+  const baseDelayMs = Math.max(0, params.retryDelayMs ?? DEFAULT_AI_RETRY_DELAY_MS);
+
+  for (let attempt = 0; ; attempt += 1) {
+    let mappedError: AiProviderException | null = null;
+    try {
+      const response = await performSafeRuntimeFetch(params.url, params.init, {
+        fetchFn: params.fetchFn,
+        dnsLookup: params.dnsLookup,
+        timeoutMs: params.timeoutMs,
+        dispatch: params.dispatch,
+      });
+      if (response.ok) {
+        return response;
+      }
+      mappedError = new AiProviderException(
+        'AI_PROVIDER_ERROR',
+        `${params.httpStatusLabel} returned HTTP ${response.status}`,
+        isRetryableHttpStatus(response.status),
+      );
+    } catch (error) {
+      if (error instanceof AiProviderException) {
+        mappedError = error;
+      } else if (isAbortOrTimeoutError(error)) {
+        mappedError = new AiProviderException(
+          'AI_PROVIDER_TIMEOUT',
+          `${params.providerLabel} request timed out`,
+          true,
+        );
+      } else if (isRedirectError(error)) {
+        mappedError = new AiProviderException(
+          'AI_PROVIDER_ERROR',
+          `${params.providerLabel} redirect rejected`,
+          false,
+        );
+      } else {
+        mappedError = new AiProviderException(
+          'AI_PROVIDER_ERROR',
+          `${params.providerLabel} network request failed`,
+          true,
+        );
+      }
+    }
+
+    if (!mappedError.retryable || attempt >= maxRetries) {
+      throw mappedError;
+    }
+    if (baseDelayMs > 0) {
+      await sleepMs(baseDelayMs * (attempt + 1));
+    }
+  }
+}
+
 export interface AiProviderAdapter {
   readonly provider: AiProviderName;
   readonly model: string;
@@ -581,6 +671,7 @@ export interface ListeningAudioSynthesisResult {
 }
 
 export interface StructuredJsonRequest<TOutput> extends StructuredJsonTransportParams {
+  maxRetries?: number | undefined;
   authorizeAudioDispatch?: (tx: SqlClient) => Promise<void>;
   fixtureOutput: () => TOutput | Promise<TOutput>;
   validate: (
@@ -617,6 +708,8 @@ export async function executeOpenAiStructuredJson(params: {
   fetchFn: FetchLike;
   dnsLookup?: DnsLookupLike | undefined;
   dispatch?: OutboundDispatch | undefined;
+  maxRetries?: number | undefined;
+  retryDelayMs?: number | undefined;
   prompt: StructuredJsonTransportParams;
 }): Promise<{ parsedContent: unknown; usage: AiUsageMetrics }> {
   const startedAt = Date.now();
@@ -643,70 +736,40 @@ export async function executeOpenAiStructuredJson(params: {
     ];
   }
 
-  let response: Response;
-  try {
-    response = await performSafeRuntimeFetch(
-      params.apiUrl,
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${params.apiKey}`,
-        },
-        body: JSON.stringify({
-          model: params.model,
-          temperature: params.prompt.temperature ?? 0.2,
-          messages: [
-            { role: 'system', content: params.prompt.system },
-            { role: 'user', content: userContent },
-          ],
-          response_format: {
-            type: 'json_schema',
-            json_schema: {
-              name: params.prompt.schemaName,
-              strict: true,
-              schema: params.prompt.jsonSchema,
-            },
+  const response = await performAiProviderFetchWithRetry({
+    providerLabel: 'Live AI provider',
+    httpStatusLabel: 'Live AI provider',
+    url: params.apiUrl,
+    init: {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${params.apiKey}`,
+      },
+      body: JSON.stringify({
+        model: params.model,
+        temperature: params.prompt.temperature ?? 0.2,
+        messages: [
+          { role: 'system', content: params.prompt.system },
+          { role: 'user', content: userContent },
+        ],
+        response_format: {
+          type: 'json_schema',
+          json_schema: {
+            name: params.prompt.schemaName,
+            strict: true,
+            schema: params.prompt.jsonSchema,
           },
-        }),
-      },
-      {
-        fetchFn: params.fetchFn,
-        dnsLookup: params.dnsLookup,
-        timeoutMs: params.timeoutMs,
-        dispatch: params.dispatch,
-      },
-    );
-  } catch (error) {
-    if (error instanceof AiProviderException) throw error;
-    if (isAbortOrTimeoutError(error)) {
-      throw new AiProviderException(
-        'AI_PROVIDER_TIMEOUT',
-        'Live AI provider request timed out',
-        true,
-      );
-    }
-    if (isRedirectError(error)) {
-      throw new AiProviderException(
-        'AI_PROVIDER_ERROR',
-        'Live AI provider redirect rejected',
-        false,
-      );
-    }
-    throw new AiProviderException(
-      'AI_PROVIDER_ERROR',
-      'Live AI provider network request failed',
-      true,
-    );
-  }
-
-  if (!response.ok) {
-    throw new AiProviderException(
-      'AI_PROVIDER_ERROR',
-      `Live AI provider returned HTTP ${response.status}`,
-      isRetryableHttpStatus(response.status),
-    );
-  }
+        },
+      }),
+    },
+    fetchFn: params.fetchFn,
+    dnsLookup: params.dnsLookup,
+    timeoutMs: params.timeoutMs,
+    dispatch: params.dispatch,
+    maxRetries: params.maxRetries,
+    retryDelayMs: params.retryDelayMs,
+  });
 
   const body = await readJsonResponseWithLimit(
     response,
@@ -770,22 +833,11 @@ export async function executeGeminiStructuredJson(params: {
   fetchFn: FetchLike;
   dnsLookup?: DnsLookupLike | undefined;
   dispatch?: OutboundDispatch | undefined;
+  maxRetries?: number | undefined;
+  retryDelayMs?: number | undefined;
   prompt: StructuredJsonTransportParams;
 }): Promise<{ parsedContent: unknown; usage: AiUsageMetrics }> {
-  let baseOrigin: string;
-  try {
-    baseOrigin = new URL(params.baseUrl).origin;
-  } catch {
-    throw new AiProviderException(
-      'AI_PROVIDER_ERROR',
-      'Live AI endpoint must be a safe public HTTPS URL resolving to public addresses',
-      false,
-    );
-  }
-  const endpoint = new URL(
-    `/v1beta/models/${encodeURIComponent(params.model)}:generateContent`,
-    baseOrigin,
-  );
+  const endpointUrl = buildGeminiGenerateContentUrl(params.baseUrl, params.model);
   const startedAt = Date.now();
   const userParts: Array<Record<string, unknown>> = [{ text: params.prompt.user }];
   if (params.prompt.audioInput) {
@@ -797,51 +849,33 @@ export async function executeGeminiStructuredJson(params: {
     });
   }
 
-  let response: Response;
-  try {
-    response = await performSafeRuntimeFetch(
-      endpoint.href,
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-goog-api-key': params.apiKey,
+  const response = await performAiProviderFetchWithRetry({
+    providerLabel: 'Live Gemini',
+    httpStatusLabel: 'Live Gemini provider',
+    url: endpointUrl,
+    init: {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': params.apiKey,
+      },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: params.prompt.system }] },
+        contents: [{ role: 'user', parts: userParts }],
+        generationConfig: {
+          temperature: params.prompt.temperature ?? 0.2,
+          responseMimeType: 'application/json',
+          responseSchema: toGeminiSchema(params.prompt.jsonSchema),
         },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: params.prompt.system }] },
-          contents: [{ role: 'user', parts: userParts }],
-          generationConfig: {
-            temperature: params.prompt.temperature ?? 0.2,
-            responseMimeType: 'application/json',
-            responseSchema: toGeminiSchema(params.prompt.jsonSchema),
-          },
-        }),
-      },
-      {
-        fetchFn: params.fetchFn,
-        dnsLookup: params.dnsLookup,
-        timeoutMs: params.timeoutMs,
-        dispatch: params.dispatch,
-      },
-    );
-  } catch (error) {
-    if (error instanceof AiProviderException) throw error;
-    if (isAbortOrTimeoutError(error)) {
-      throw new AiProviderException('AI_PROVIDER_TIMEOUT', 'Live Gemini request timed out', true);
-    }
-    if (isRedirectError(error)) {
-      throw new AiProviderException('AI_PROVIDER_ERROR', 'Live Gemini redirect rejected', false);
-    }
-    throw new AiProviderException('AI_PROVIDER_ERROR', 'Live Gemini network request failed', true);
-  }
-
-  if (!response.ok) {
-    throw new AiProviderException(
-      'AI_PROVIDER_ERROR',
-      `Live Gemini provider returned HTTP ${response.status}`,
-      isRetryableHttpStatus(response.status),
-    );
-  }
+      }),
+    },
+    fetchFn: params.fetchFn,
+    dnsLookup: params.dnsLookup,
+    timeoutMs: params.timeoutMs,
+    dispatch: params.dispatch,
+    maxRetries: params.maxRetries,
+    retryDelayMs: params.retryDelayMs,
+  });
 
   const body = await readJsonResponseWithLimit(
     response,
@@ -957,10 +991,10 @@ export async function executeGeminiTtsAudio(params: {
       false,
     );
   }
-  const endpoint = new URL(
+  const endpointUrl = new URL(
     `/v1beta/models/${encodeURIComponent(params.model)}:generateContent`,
     baseOrigin,
-  );
+  ).href;
 
   const speakers = uniqueSpeakerLabels(params.segments);
   const useMultiSpeaker = speakers.length === 2;
@@ -1011,7 +1045,7 @@ export async function executeGeminiTtsAudio(params: {
   let response: Response;
   try {
     response = await performSafeRuntimeFetch(
-      endpoint.href,
+      endpointUrl,
       {
         method: 'POST',
         headers: {
@@ -1337,6 +1371,7 @@ export class LiveOpenAiCompatibleAdapter implements AiProviderAdapter {
       timeoutMs: this.timeoutMs,
       fetchFn: this.fetchFn,
       dnsLookup: this.dnsLookup,
+      maxRetries: 0,
       prompt,
     });
     const checked = validateAiStructuredOutput(
@@ -1377,6 +1412,7 @@ export class LiveGeminiRestAdapter implements AiProviderAdapter {
       timeoutMs: this.timeoutMs,
       fetchFn: this.fetchFn,
       dnsLookup: this.dnsLookup,
+      maxRetries: 0,
       prompt,
     });
     const checked = validateAiStructuredOutput(
@@ -1540,7 +1576,7 @@ export class AiProviderRegistry {
       throw new AiProviderException('AI_DISABLED', 'AI execution is disabled');
     }
     const mode = cfg.execution_mode;
-    const model = cfg.model;
+    const model = request.audioInput ? (cfg.audio_model ?? cfg.model) : cfg.model;
     if (mode === 'fixture') {
       const usage: AiUsageMetrics = {
         input_tokens: Math.max(20, Math.ceil((request.system.length + request.user.length) / 4)),
@@ -1589,6 +1625,7 @@ export class AiProviderRegistry {
             fetchFn: fetchImpl,
             dnsLookup: this.dnsLookup,
             dispatch,
+            maxRetries: request.maxRetries,
             prompt: request,
           })
         : await executeOpenAiStructuredJson({
@@ -1599,6 +1636,7 @@ export class AiProviderRegistry {
             fetchFn: fetchImpl,
             dnsLookup: this.dnsLookup,
             dispatch,
+            maxRetries: request.maxRetries,
             prompt: request,
           });
 
