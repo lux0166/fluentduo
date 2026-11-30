@@ -5990,12 +5990,29 @@ test('Learner Detail Headers, Fleet Notifications, and Fleet Settings pass respo
   await page.goto('/student/ho-so');
   await expect(page.getByTestId('learner-settings-page')).toBeVisible();
   await expect(page.getByTestId('student-ai-consent-settings')).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Đổi mật khẩu' })).toBeVisible();
+  const profileChangePwdLink = page
+    .locator('section.student-profile')
+    .getByRole('link', { name: 'Đổi mật khẩu', exact: true });
+  const appearanceCard = page.getByTestId('learner-settings-appearance');
+  const appearanceChangePwdLink = appearanceCard.getByRole('link', {
+    name: 'Đổi mật khẩu',
+    exact: true,
+  });
+  await expect(profileChangePwdLink).toBeVisible();
+  await expect(profileChangePwdLink).toHaveAttribute('href', '/doi-mat-khau');
+  await expect(appearanceChangePwdLink).toBeVisible();
+  await expect(appearanceChangePwdLink).toHaveAttribute('href', '/doi-mat-khau');
   await page.screenshot({ path: resolve(folder, 'student-profile-1440.png') });
   await page.getByTestId('settings-tab-appearance').click();
   await page.getByTestId('settings-theme-mode-dark').click();
   await expect(page.locator('html')).toHaveAttribute('data-learner-theme', 'dark');
   await page.getByTestId('settings-theme-mode-light').click();
+  await appearanceChangePwdLink.click();
+  await expect(page).toHaveURL(/\/doi-mat-khau$/);
+  const backLink = page.getByRole('link', { name: 'Quay lại', exact: true });
+  await expect(backLink).toHaveAttribute('href', '/student/ho-so');
+  await backLink.click();
+  await expect(page).toHaveURL(/\/student\/ho-so$/);
 
   // Check overflow & touch targets at 320px and 1440px on /student/ho-so and /student/thong-bao
   for (const routePath of ['/student/ho-so', '/student/thong-bao']) {
