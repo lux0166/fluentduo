@@ -96,12 +96,12 @@ export function buildContextualPrompts(
     case 'assignments':
       return [
         {
-          label: 'Ưu tiên nộp bài tập nào trước?',
-          query: 'Hôm nay tôi nên xử lý bài tập hoặc kỹ năng nào trước?',
+          label: 'Ưu tiên làm kỹ năng nào trước?',
+          query: 'Hôm nay tôi nên xử lý kỹ năng hoặc bài tập nào trước?',
         },
         {
-          label: 'Cải thiện tiêu chí dễ mất điểm khi làm bài',
-          query: 'Điểm yếu nào cần lưu ý trước khi nộp bài tập?',
+          label: 'Cải thiện tiêu chí dễ mất điểm',
+          query: 'Điểm yếu nào cần lưu ý để tăng điểm kỹ năng hiện tại?',
         },
         { label: dueText, query: dueText },
       ];

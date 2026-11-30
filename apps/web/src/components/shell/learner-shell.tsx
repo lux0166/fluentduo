@@ -469,18 +469,18 @@ function LearnerShellInner({
               className="shell-header shell-header-modern sticky top-0 z-30 border-b border-border bg-card shadow-[0_1px_2px_rgb(20_21_20_/_0.04)]"
               data-role="student"
             >
-              <div className="mx-auto flex h-16 w-full max-w-[1400px] items-center justify-between gap-1.5 px-3 sm:px-6">
+              <div className="mx-auto flex h-16 w-full max-w-[1400px] items-center justify-between gap-1 px-2.5 sm:gap-1.5 sm:px-6">
                 <Link
-                  className="brand-link inline-flex min-h-11 shrink-0 items-center rounded-lg focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                  className="brand-link inline-flex min-h-11 min-w-0 shrink items-center rounded-lg focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                   to="/student"
                   aria-label="FluentDuo"
                 >
-                  <span className="inline-flex [&_img]:max-w-[116px] sm:[&_img]:max-w-[144px]">
+                  <span className="inline-flex [&_img]:max-w-[84px] min-[380px]:[&_img]:max-w-[116px] sm:[&_img]:max-w-[144px]">
                     {activeWordmark}
                   </span>
                 </Link>
 
-                <div className="shell-actions flex shrink-0 items-center gap-1 sm:gap-2">
+                <div className="shell-actions flex shrink-0 items-center gap-0.5 sm:gap-2">
                   <button
                     ref={!isDesktop ? searchButtonRef : undefined}
                     type="button"

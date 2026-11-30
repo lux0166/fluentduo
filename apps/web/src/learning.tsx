@@ -563,7 +563,7 @@ export function AssignmentDetail({
       : [];
   const assignmentTabs = [
     { id: 'all', label: 'Tất cả' },
-    { id: 'task', label: 'Yêu cầu & Nộp bài' },
+    { id: 'task', label: 'Đề bài & Thực hiện' },
     { id: 'history', label: 'Lịch sử nộp' },
     { id: 'goals', label: 'Mục tiêu' },
   ] as const;

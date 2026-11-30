@@ -276,7 +276,7 @@ export function LearnerDashboardInsightsView({
               const y2 = TARGET_Y[flow.targetSkill];
               const isSelected = activeFlow?.id === flow.id;
               const strokeWidth = Math.max(3, Math.min(18, Math.round(flow.percent * 0.35)));
-              const d = `M 164 ${y1} C 310 ${y1}, 330 ${y2}, 476 ${y2}`;
+              const d = `M 194 ${y1} C 324 ${y1}, 344 ${y2}, 476 ${y2}`;
               return (
                 <path
                   key={flow.id}
@@ -303,7 +303,7 @@ export function LearnerDashboardInsightsView({
                   <rect
                     x={8}
                     y={y - 18}
-                    width={156}
+                    width={186}
                     height={36}
                     rx={12}
                     fill="var(--card)"
