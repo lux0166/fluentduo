@@ -13,6 +13,7 @@ import { AccountReset } from './account-reset';
 import { AccountCreate } from './account-create';
 import { Empty, Heading, keepFocusedControlVisible, LoadState, useFormFocusVisibility } from './ui';
 import { AdminAccountRolesDialog } from '@/admin/admin-account-roles-dialog';
+import { AdminTeacherProfileSection } from '@/admin/admin-teacher-profile';
 import { hasAdminPermission, isPermissionSubset } from '@/admin/admin-permissions';
 import { AdminAccountsSubnav } from '@/admin/admin-roles';
 import { AdminSelect } from '@/admin/admin-select';
@@ -236,6 +237,10 @@ function AccountDetails({
               {actor.id === row.id && <p>Đây là tài khoản bạn đang dùng.</p>}
               {!canManageRbac && <p>Vai trò được gán khi tạo tài khoản.</p>}
             </div>
+
+            {row.roles.includes('teacher') && (
+              <AdminTeacherProfileSection teacherId={row.id} canManage={canMutateTarget} />
+            )}
 
             {(canMutateTarget || canManageRbac) && (
               <div className="flex flex-wrap gap-2 pt-1">

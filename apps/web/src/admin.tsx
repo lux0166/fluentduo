@@ -28,6 +28,7 @@ import {
 import type { AccountsProps } from './accounts-data';
 import { AdminBillingQueue } from './billing-records';
 import { AdminPaymentsPage } from './admin/admin-payments';
+import { AdminPayrollPage } from './admin/payments/admin-payroll-card';
 import { AdminReconciliationCard } from './admin/payments/admin-payments-reconciliation';
 import { AdminEnrollmentsPage } from './admin/admin-enrollments';
 
@@ -216,6 +217,13 @@ export function AdminArea(props: AccountsProps) {
         element={guard(
           ['billing.view', 'billing.manage', 'billing.refunds.approve'],
           <AdminBillingQueue />,
+        )}
+      />
+      <Route
+        path="thanh-toan/cong-giang-vien"
+        element={guard(
+          ['billing.view', 'billing.manage', 'academics.view', 'academics.manage'],
+          <AdminPayrollPage />,
         )}
       />
       <Route

@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Actor } from '../../../shared/authorization/actor';
-import { requireRole } from '../../../shared/authorization/actor';
+import { requireAnyPermission, requireRole } from '../../../shared/authorization/actor';
 import { Clock } from '../../../shared/clock/clock';
 import { Database } from '../../../shared/database/database';
 import type { SqlClient } from '../../../shared/database/database';
@@ -8,6 +8,8 @@ import { AppError } from '../../../shared/errors/app-error';
 import { ONBOARDING_STATUS_SQL } from '../../academics/academics.public';
 import type { OnboardingPolicy, OnboardingStatus } from '../../academics/onboarding.policy';
 import {
+  adminPayrollSummaryOutput,
+  computeEstimatedPayoutVnd,
   gradingQueueOutput,
   teacherDashboardOutput,
   teacherDashboardWindow,
@@ -16,6 +18,7 @@ import {
   vietnamMonthWindow,
 } from '../presentation/teacher-dashboard.contract';
 import type {
+  AdminPayrollSummary,
   GradingQueueItem,
   GradingQueueOutput,
   GradingQueueQuery,
@@ -250,7 +253,14 @@ export class TeacherDashboardService {
       const window = vietnamMonthWindow(input.month, now);
 
       const row = (
-        await tx.query<Omit<TeachingSummary, 'month' | 'timezone'>>(
+        await tx.query<
+          Omit<
+            TeachingSummary,
+            'month' | 'timezone' | 'hourly_rate_vnd' | 'estimated_payout_vnd'
+          > & {
+            hourly_rate_vnd: string | number | null;
+          }
+        >(
           `SELECT
             COUNT(*) FILTER (WHERE l.status = 'completed')::int AS completed_lessons,
             ROUND((COUNT(*) FILTER (WHERE l.status = 'completed') * 1.0)::numeric, 1)::float8 AS taught_hours,
@@ -259,7 +269,8 @@ export class TeacherDashboardService {
             COUNT(*) FILTER (WHERE l.status = 'scheduled' AND l.ends_at < $4::timestamptz)::int AS overdue_unconfirmed_lessons,
             COUNT(*) FILTER (WHERE l.status = 'no_show')::int AS no_show_lessons,
             COUNT(*) FILTER (WHERE l.status = 'cancelled')::int AS cancelled_lessons,
-            COUNT(*) FILTER (WHERE l.status = 'completed' AND n.lesson_id IS NULL)::int AS completed_missing_notes
+            COUNT(*) FILTER (WHERE l.status = 'completed' AND n.lesson_id IS NULL)::int AS completed_missing_notes,
+            (SELECT tp.hourly_rate_vnd::bigint FROM teacher_profiles tp WHERE tp.user_id = $1) AS hourly_rate_vnd
            FROM lesson_details l
            LEFT JOIN lesson_notes n ON n.lesson_id = l.id
            WHERE l.teacher_id = $1
@@ -270,10 +281,106 @@ export class TeacherDashboardService {
         )
       ).rows[0];
 
+      const hourlyRateVnd =
+        row && row.hourly_rate_vnd !== null && row.hourly_rate_vnd !== undefined
+          ? Number(row.hourly_rate_vnd)
+          : null;
+      const estimatedPayoutVnd = row
+        ? computeEstimatedPayoutVnd(row.taught_hours, hourlyRateVnd)
+        : null;
+      const counts = row
+        ? {
+            completed_lessons: row.completed_lessons,
+            taught_hours: row.taught_hours,
+            upcoming_scheduled_lessons: row.upcoming_scheduled_lessons,
+            upcoming_booked_hours: row.upcoming_booked_hours,
+            overdue_unconfirmed_lessons: row.overdue_unconfirmed_lessons,
+            no_show_lessons: row.no_show_lessons,
+            cancelled_lessons: row.cancelled_lessons,
+            completed_missing_notes: row.completed_missing_notes,
+          }
+        : {
+            completed_lessons: 0,
+            taught_hours: 0,
+            upcoming_scheduled_lessons: 0,
+            upcoming_booked_hours: 0,
+            overdue_unconfirmed_lessons: 0,
+            no_show_lessons: 0,
+            cancelled_lessons: 0,
+            completed_missing_notes: 0,
+          };
+
       return teachingSummaryOutput.parse({
         month: window.month,
         timezone: 'Asia/Ho_Chi_Minh',
-        ...row,
+        ...counts,
+        ...(hourlyRateVnd !== null && { hourly_rate_vnd: hourlyRateVnd }),
+        ...(estimatedPayoutVnd !== null && { estimated_payout_vnd: estimatedPayoutVnd }),
+      });
+    });
+  }
+
+  async adminPayrollSummary(
+    actor: Actor,
+    input: { month?: string | undefined },
+  ): Promise<AdminPayrollSummary> {
+    requireAnyPermission(
+      actor,
+      'billing.view',
+      'billing.manage',
+      'academics.view',
+      'academics.manage',
+    );
+    return this.db.transaction(async (tx) => {
+      await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+      const now = this.clock.now();
+      const window = vietnamMonthWindow(input.month, now);
+      const rows = (
+        await tx.query<{
+          teacher_id: string;
+          display_name: string;
+          completed_lessons: number;
+          taught_hours: number;
+          hourly_rate_vnd: string | number | null;
+        }>(
+          `SELECT
+             u.id AS teacher_id,
+             u.display_name,
+             COUNT(l.id) FILTER (WHERE l.status = 'completed')::int AS completed_lessons,
+             ROUND((COUNT(l.id) FILTER (WHERE l.status = 'completed') * 1.0)::numeric, 1)::float8 AS taught_hours,
+             tp.hourly_rate_vnd::bigint AS hourly_rate_vnd
+           FROM teacher_profiles tp
+           JOIN users u ON u.id = tp.user_id
+           LEFT JOIN lesson_details l
+             ON l.teacher_id = u.id
+            AND l.student_id <> u.id
+            AND l.starts_at >= $1::timestamptz
+            AND l.starts_at < $2::timestamptz
+           WHERE u.status = 'active'
+             AND EXISTS (SELECT 1 FROM user_roles r WHERE r.user_id = u.id AND r.role = 'teacher')
+           GROUP BY u.id, u.display_name, tp.hourly_rate_vnd
+           ORDER BY u.display_name ASC, u.id ASC`,
+          [window.startIso, window.endIso],
+        )
+      ).rows;
+
+      return adminPayrollSummaryOutput.parse({
+        month: window.month,
+        timezone: 'Asia/Ho_Chi_Minh',
+        items: rows.map((row) => {
+          const hourlyRateVnd =
+            row.hourly_rate_vnd === null || row.hourly_rate_vnd === undefined
+              ? null
+              : Number(row.hourly_rate_vnd);
+          return {
+            teacher_id: row.teacher_id,
+            display_name: row.display_name,
+            completed_lessons: row.completed_lessons,
+            taught_hours: row.taught_hours,
+            hourly_rate_vnd: hourlyRateVnd,
+            estimated_payout_vnd: computeEstimatedPayoutVnd(row.taught_hours, hourlyRateVnd),
+          };
+        }),
       });
     });
   }

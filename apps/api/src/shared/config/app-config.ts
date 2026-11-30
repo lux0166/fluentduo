@@ -117,6 +117,7 @@ const envSchema = z
         .optional(),
     ),
     BILLING_ORDER_TTL_MINUTES: z.coerce.number().int().min(5).max(1440).default(30),
+    BILLING_WORKER_INTERVAL_MS: z.coerce.number().int().min(0).max(3600000).default(60000),
 
     FIRST_CONVERSATION_ENABLED: booleanEnv('false'),
     FIRST_CONVERSATION_ASSESSMENT_ENABLED: booleanEnv('false'),

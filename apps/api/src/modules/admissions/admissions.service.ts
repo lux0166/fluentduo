@@ -43,7 +43,10 @@ type Submission = Pick<Admission, 'id' | 'status' | 'email'> & {
   email_verification_expires_at: Date | null;
 };
 type Activation = Submission &
-  Pick<Admission, 'kind' | 'display_name' | 'motivation' | 'specialties'>;
+  Pick<
+    Admission,
+    'kind' | 'display_name' | 'motivation' | 'specialties' | 'experience_years' | 'profile_url'
+  >;
 
 function isExistingUserEmail(error: unknown) {
   return (
@@ -291,7 +294,16 @@ export class AdmissionsService {
 
   private async createAccount(
     tx: SqlClient,
-    application: Pick<Admission, 'kind' | 'email' | 'display_name' | 'motivation' | 'specialties'>,
+    application: Pick<
+      Admission,
+      | 'kind'
+      | 'email'
+      | 'display_name'
+      | 'motivation'
+      | 'specialties'
+      | 'experience_years'
+      | 'profile_url'
+    >,
     hash: string,
     mustChangePassword: boolean,
   ) {
@@ -302,10 +314,16 @@ export class AdmissionsService {
     });
     await createRoleProfiles(tx, userId, roles);
     if (application.kind === 'tutor') {
-      await tx.query('UPDATE teacher_profiles SET bio=$2 WHERE user_id=$1', [
-        userId,
-        application.specialties,
-      ]);
+      await tx.query(
+        'UPDATE teacher_profiles SET bio=$2,specialties=$3,experience_years=$4,profile_url=$5 WHERE user_id=$1',
+        [
+          userId,
+          application.specialties ?? '',
+          application.specialties ?? '',
+          application.experience_years ?? 0,
+          application.profile_url ?? null,
+        ],
+      );
     } else {
       await tx.query(
         'UPDATE student_profiles SET contact=$2,target_description=$3 WHERE user_id=$1',

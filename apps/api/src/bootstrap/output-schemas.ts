@@ -61,6 +61,11 @@ export const studentOutput = z
     target_description: z.string(),
     timezone: z.string(),
     weekly_study_goal_days: z.number().int().min(1).max(7),
+    cefr_target: z.enum(['A1', 'A2', 'B1', 'B2', 'C1', 'C2']).nullable().optional(),
+    target_deadline: z.iso.date().nullable().optional(),
+    preferred_skills: z
+      .array(z.enum(['speaking', 'listening', 'reading', 'writing', 'vocabulary']))
+      .optional(),
     version,
   })
   .strict();
@@ -78,6 +83,20 @@ export const teacherProfileOutput = z
     user_id: id,
     display_name: z.string(),
     bio: z.string(),
+    timezone: z.string(),
+    default_meeting_url: z.string().nullable(),
+    version,
+  })
+  .strict();
+export const adminTeacherProfileOutput = z
+  .object({
+    user_id: id,
+    display_name: z.string(),
+    bio: z.string(),
+    specialties: z.string(),
+    experience_years: count,
+    profile_url: z.string().nullable(),
+    hourly_rate_vnd: money.nullable(),
     timezone: z.string(),
     default_meeting_url: z.string().nullable(),
     version,
@@ -250,7 +269,7 @@ export const paymentOutput = z
     enrollment_id: id,
     amount_vnd: money,
     credit_units: count,
-    method: z.enum(['cash', 'bank_transfer']),
+    method: z.enum(['cash', 'bank_transfer', 'complimentary']),
     reference: z.string(),
     status: z.enum(['pending', 'confirmed', 'voided']),
     confirmed_by: id.nullable(),

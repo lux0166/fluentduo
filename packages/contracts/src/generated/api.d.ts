@@ -335,6 +335,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/teachers/{id}/profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["AcademicsController_adminTeacherProfile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["AcademicsController_patchAdminTeacherProfile"];
+        trace?: never;
+    };
     "/api/v1/student/enrollment-request": {
         parameters: {
             query?: never;
@@ -1792,6 +1808,23 @@ export interface paths {
         };
         /** @description FIFO grading queue of pending unreviewed submissions owned by the authenticated teacher, ordered oldest-first. */
         get: operations["TeacherWorkspaceController_gradingQueue"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/payroll/teaching-summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Monthly Vietnam-time teaching hours, configured hourly rate, and estimated payout across active teachers. */
+        get: operations["AdminPayrollController_teachingSummary"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3746,6 +3779,11 @@ export interface operations {
                         target_description: string;
                         timezone: string;
                         weekly_study_goal_days: number;
+                        /** @enum {string|null} */
+                        cefr_target?: "A1" | "A2" | "B1" | "B2" | "C1" | "C2" | null;
+                        /** Format: date */
+                        target_deadline?: string | null;
+                        preferred_skills?: ("speaking" | "listening" | "reading" | "writing" | "vocabulary")[];
                         version: number;
                     };
                 };
@@ -3779,6 +3817,11 @@ export interface operations {
                     contact?: string | null;
                     target_description?: string;
                     weekly_study_goal_days?: number;
+                    /** @enum {string|null} */
+                    cefr_target?: "A1" | "A2" | "B1" | "B2" | "C1" | "C2" | null;
+                    /** Format: date */
+                    target_deadline?: string | null;
+                    preferred_skills?: ("speaking" | "listening" | "reading" | "writing" | "vocabulary")[];
                     version: number;
                 };
             };
@@ -3797,6 +3840,11 @@ export interface operations {
                         target_description: string;
                         timezone: string;
                         weekly_study_goal_days: number;
+                        /** @enum {string|null} */
+                        cefr_target?: "A1" | "A2" | "B1" | "B2" | "C1" | "C2" | null;
+                        /** Format: date */
+                        target_deadline?: string | null;
+                        preferred_skills?: ("speaking" | "listening" | "reading" | "writing" | "vocabulary")[];
                         version: number;
                     };
                 };
@@ -3925,6 +3973,105 @@ export interface operations {
                             created_at: string;
                         }[];
                         next_cursor: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    AcademicsController_adminTeacherProfile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        user_id: string;
+                        display_name: string;
+                        bio: string;
+                        specialties: string;
+                        experience_years: number;
+                        profile_url: string | null;
+                        hourly_rate_vnd: number | null;
+                        timezone: string;
+                        default_meeting_url: string | null;
+                        version: number;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    AcademicsController_patchAdminTeacherProfile: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    bio?: string;
+                    specialties?: string;
+                    experience_years?: number;
+                    profile_url?: string | "" | (null);
+                    hourly_rate_vnd?: number | null;
+                    version: number;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        user_id: string;
+                        display_name: string;
+                        bio: string;
+                        specialties: string;
+                        experience_years: number;
+                        profile_url: string | null;
+                        hourly_rate_vnd: number | null;
+                        timezone: string;
+                        default_meeting_url: string | null;
+                        version: number;
                     };
                 };
             };
@@ -4310,7 +4457,7 @@ export interface operations {
                             amount_vnd: number;
                             credit_units: number;
                             /** @enum {string} */
-                            method: "cash" | "bank_transfer";
+                            method: "cash" | "bank_transfer" | "complimentary";
                             reference: string;
                             /** @enum {string} */
                             status: "pending" | "confirmed" | "voided";
@@ -4359,7 +4506,7 @@ export interface operations {
                     amount_vnd: number;
                     credit_units: number;
                     /** @enum {string} */
-                    method: "cash" | "bank_transfer";
+                    method: "cash" | "bank_transfer" | "complimentary";
                     reference: string;
                 };
             };
@@ -4378,7 +4525,7 @@ export interface operations {
                         amount_vnd: number;
                         credit_units: number;
                         /** @enum {string} */
-                        method: "cash" | "bank_transfer";
+                        method: "cash" | "bank_transfer" | "complimentary";
                         reference: string;
                         /** @enum {string} */
                         status: "pending" | "confirmed" | "voided";
@@ -4438,7 +4585,7 @@ export interface operations {
                         amount_vnd: number;
                         credit_units: number;
                         /** @enum {string} */
-                        method: "cash" | "bank_transfer";
+                        method: "cash" | "bank_transfer" | "complimentary";
                         reference: string;
                         /** @enum {string} */
                         status: "pending" | "confirmed" | "voided";
@@ -4503,7 +4650,7 @@ export interface operations {
                         amount_vnd: number;
                         credit_units: number;
                         /** @enum {string} */
-                        method: "cash" | "bank_transfer";
+                        method: "cash" | "bank_transfer" | "complimentary";
                         reference: string;
                         /** @enum {string} */
                         status: "pending" | "confirmed" | "voided";
@@ -5243,7 +5390,7 @@ export interface operations {
                         lot_source: "confirmed_payment" | "legacy_unreconciled";
                         payment_reference: string;
                         /** @enum {string} */
-                        payment_method: "cash" | "bank_transfer";
+                        payment_method: "cash" | "bank_transfer" | "complimentary";
                         /** @enum {string} */
                         confirmation_source: "manual_admin" | "webhook_auto" | "reconcile_admin";
                         payment_version: number;
@@ -5308,7 +5455,7 @@ export interface operations {
                             lot_source: "confirmed_payment" | "legacy_unreconciled";
                             payment_reference: string;
                             /** @enum {string} */
-                            payment_method: "cash" | "bank_transfer";
+                            payment_method: "cash" | "bank_transfer" | "complimentary";
                             /** @enum {string} */
                             confirmation_source: "manual_admin" | "webhook_auto" | "reconcile_admin";
                             payment_version: number;
@@ -12959,6 +13106,8 @@ export interface operations {
                         no_show_lessons: number;
                         cancelled_lessons: number;
                         completed_missing_notes: number;
+                        hourly_rate_vnd?: number;
+                        estimated_payout_vnd?: number;
                     };
                 };
             };
@@ -13020,6 +13169,50 @@ export interface operations {
                             answer_text: string;
                             answer_url: string | null;
                             can_review: boolean;
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    AdminPayrollController_teachingSummary: {
+        parameters: {
+            query?: {
+                month?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        month: string;
+                        /** @enum {string} */
+                        timezone: "Asia/Ho_Chi_Minh";
+                        items: {
+                            /** Format: uuid */
+                            teacher_id: string;
+                            display_name: string;
+                            completed_lessons: number;
+                            taught_hours: number;
+                            hourly_rate_vnd: number | null;
+                            estimated_payout_vnd: number | null;
                         }[];
                     };
                 };

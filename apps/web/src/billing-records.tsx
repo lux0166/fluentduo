@@ -2,7 +2,7 @@ import { IconArrowLeft } from '@tabler/icons-react';
 import { Link, useSearchParams } from 'react-router';
 import { listPath, request, useLoad } from './api';
 import type { Output, Payment } from './api';
-import { formatVnd } from './billing-types';
+import { formatVnd, paymentMethodLabel } from './billing-types';
 import { usePageCursor } from './cursor-history';
 import { calendarDate, timeLabel } from './dates';
 import { Empty, LoadState, PageControls } from './ui';
@@ -257,8 +257,7 @@ export function StudentPaymentRecords({
                 {formatVnd(record.amount_vnd)} · {record.credit_units} buổi
               </strong>
               <span>
-                {record.method === 'cash' ? 'Tiền mặt' : 'Chuyển khoản'} ·{' '}
-                {calendarDate(record.created_at)}
+                {paymentMethodLabel(record.method)} · {calendarDate(record.created_at)}
               </span>
               <span>{record.reference}</span>
             </div>

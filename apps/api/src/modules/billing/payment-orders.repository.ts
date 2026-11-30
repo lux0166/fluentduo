@@ -211,4 +211,14 @@ export class PaymentOrdersRepository {
       )
     ).rows;
   }
+
+  async expireStaleOrders(sql: SqlClient, now: Date): Promise<number> {
+    const result = await sql.query(
+      `UPDATE payment_orders
+       SET status = 'expired', version = version + 1
+       WHERE status = 'pending' AND expires_at <= $1`,
+      [now],
+    );
+    return result.rowCount ?? 0;
+  }
 }

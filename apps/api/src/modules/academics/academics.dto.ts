@@ -70,6 +70,9 @@ export const enrollmentPatch = z
   .refine(
     (v) => v.status !== undefined || v.mentor_id !== undefined || v.onboarding_policy !== undefined,
   );
+export const CEFR_LEVELS = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'] as const;
+export const STUDY_SKILLS = ['speaking', 'listening', 'reading', 'writing', 'vocabulary'] as const;
+
 export const studentPatch = z
   .object({
     contact: z
@@ -81,6 +84,13 @@ export const studentPatch = z
       .optional(),
     target_description: z.string().trim().max(2000).optional(),
     weekly_study_goal_days: z.number().int().min(1).max(7).optional(),
+    cefr_target: z.enum(CEFR_LEVELS).nullable().optional(),
+    target_deadline: z.iso.date().nullable().optional(),
+    preferred_skills: z
+      .array(z.enum(STUDY_SKILLS))
+      .max(5)
+      .transform((skills) => [...new Set(skills)])
+      .optional(),
     version,
   })
   .strict()
@@ -88,7 +98,10 @@ export const studentPatch = z
     (v) =>
       v.contact !== undefined ||
       v.target_description !== undefined ||
-      v.weekly_study_goal_days !== undefined,
+      v.weekly_study_goal_days !== undefined ||
+      v.cefr_target !== undefined ||
+      v.target_deadline !== undefined ||
+      v.preferred_skills !== undefined,
   );
 export const teacherProfilePatch = z
   .object({
@@ -99,3 +112,32 @@ export const teacherProfilePatch = z
     version,
   })
   .strict();
+
+export const adminTeacherProfilePatch = z
+  .object({
+    bio: z.string().trim().max(2000).optional(),
+    specialties: z.string().trim().max(500).optional(),
+    experience_years: z.number().int().min(0).max(60).optional(),
+    profile_url: z
+      .union([
+        z
+          .url()
+          .max(2048)
+          .refine((value) => value.startsWith('https://'), 'HTTPS URL required'),
+        z.literal(''),
+      ])
+      .transform((value) => (value === '' ? null : value))
+      .nullable()
+      .optional(),
+    hourly_rate_vnd: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).nullable().optional(),
+    version,
+  })
+  .strict()
+  .refine(
+    (v) =>
+      v.bio !== undefined ||
+      v.specialties !== undefined ||
+      v.experience_years !== undefined ||
+      v.profile_url !== undefined ||
+      v.hourly_rate_vnd !== undefined,
+  );

@@ -18,6 +18,7 @@ import { actorFrom } from '../../shared/authorization/actor';
 import type { AuthRequest } from '../../shared/authorization/actor';
 import { Idempotent } from '../../shared/http/idempotent.decorator';
 import {
+  adminTeacherProfileOutput,
   pageOf,
   courseOutput,
   enrollmentOutput,
@@ -28,6 +29,7 @@ import {
 } from '../../bootstrap/output-schemas';
 import { AcademicsService } from './academics.service';
 import {
+  adminTeacherProfilePatch,
   courseInput,
   coursePatch,
   courseQuery,
@@ -134,5 +136,20 @@ export class AcademicsController {
     @Query() q: unknown,
   ) {
     return this.service.teachers(parse(teacherQuery, q));
+  }
+  @Get('admin/teachers/:id/profile')
+  @ApiOutput(adminTeacherProfileOutput)
+  adminTeacherProfile(@Req() r: AuthRequest, @Param('id') raw: string) {
+    return this.service.adminTeacherProfile(actorFrom(r), parse(id, raw));
+  }
+  @Patch('admin/teachers/:id/profile')
+  @ApiInput(adminTeacherProfilePatch)
+  @ApiOutput(adminTeacherProfileOutput)
+  patchAdminTeacherProfile(@Req() r: AuthRequest, @Param('id') raw: string, @Body() b: unknown) {
+    return this.service.patchAdminTeacherProfile(
+      actorFrom(r),
+      parse(id, raw),
+      parse(adminTeacherProfilePatch, b),
+    );
   }
 }
