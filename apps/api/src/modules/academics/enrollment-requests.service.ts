@@ -105,7 +105,12 @@ export class EnrollmentRequestsService {
     if (studentId === selection.mentor_id) throw new AppError(422, 'SELF_MENTORING_NOT_ALLOWED');
     if (!(await this.availableCourse(sql, selection.course_id)))
       throw new AppError(409, 'ENROLLMENT_COURSE_UNAVAILABLE');
-    await requireFirstPurchaseTeacher(sql, selection.mentor_id);
+    await requireFirstPurchaseTeacher(
+      sql,
+      selection.mentor_id,
+      false,
+      this.config.env.MEETING_LINK_PROVIDER !== 'manual',
+    );
     await requireFirstPurchaseSlots(
       sql,
       this.availability,

@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import type { z } from 'zod';
 import type { Actor } from '../../shared/authorization/actor';
 import { isAdminWithPermission } from '../../shared/authorization/actor';
@@ -23,6 +23,8 @@ import {
 } from '../notifications/notifications.public';
 import { AvailabilityRepository } from './availability.repository';
 import { LessonRepository } from './lesson.repository';
+import { MeetingLinkService } from './meeting-link.service';
+import type { LessonMeetingContext } from './meeting-link.service';
 import {
   bookingWindow,
   checkAvailabilitySlot,
@@ -41,6 +43,7 @@ export class BookingService {
     @Inject(AvailabilityRepository) private readonly availabilities: AvailabilityRepository,
     @Inject(LessonRepository) private readonly lessons: LessonRepository,
     @Inject(Database) private readonly db: Database,
+    @Optional() @Inject(MeetingLinkService) private readonly meetingLinks?: MeetingLinkService,
   ) {}
   async options(actor: Actor, enrollmentId: string, teacherId: string) {
     if (!isAdminWithPermission(actor, 'scheduling.manage') && !actor.roles.includes('student')) {
@@ -72,7 +75,13 @@ export class BookingService {
         const meetingUrl = purchase?.mentor_required
           ? await this.lessons.teacherDefaultMeetingUrl(tx, teacherId)
           : null;
-        checkFirstPurchaseBooking(purchase, enrollment, teacherId, meetingUrl);
+        checkFirstPurchaseBooking(
+          purchase,
+          enrollment,
+          teacherId,
+          meetingUrl,
+          this.meetingLinks?.isAutoProvisionEnabled() ?? false,
+        );
       } catch (error) {
         if (!(error instanceof AppError)) throw error;
         eligibilityBlock = error.code;
@@ -97,11 +106,12 @@ export class BookingService {
       };
     });
   }
-  book(actor: Actor, input: z.infer<typeof bookingInput>, key: unknown) {
+  async book(actor: Actor, input: z.infer<typeof bookingInput>, key: unknown) {
     if (!isAdminWithPermission(actor, 'scheduling.manage') && !actor.roles.includes('student')) {
       throw new AppError(403, 'FORBIDDEN');
     }
-    return this.idem.execute(
+    const postCommit: { context: LessonMeetingContext | null } = { context: null };
+    const result = await this.idem.execute(
       actor,
       'POST /lessons',
       key,
@@ -135,11 +145,15 @@ export class BookingService {
           tx,
           availability.teacher_id,
         );
+        const initialMeetingUrl = this.meetingLinks
+          ? this.meetingLinks.resolveInTransactionUrl(defaultMeetingUrl)
+          : defaultMeetingUrl;
         checkFirstPurchaseBooking(
           await firstPurchaseBooking(tx, enrollment.id),
           enrollment,
           availability.teacher_id,
-          defaultMeetingUrl,
+          initialMeetingUrl,
+          this.meetingLinks?.isAutoProvisionEnabled() ?? false,
         );
         const lesson = await this.lessons.create(
           tx,
@@ -147,7 +161,7 @@ export class BookingService {
           availability.id,
           start,
           lessonKind,
-          defaultMeetingUrl,
+          initialMeetingUrl,
         );
         const credits = await reserveCredit(tx, actor, enrollment.id, lesson.id);
         await scheduleLessonReminders(tx, lesson, now);
@@ -174,6 +188,15 @@ export class BookingService {
         await appendAudit(tx, actor, 'lesson.booked', 'lesson', lesson.id, {
           version: lesson.version,
         });
+        if (this.meetingLinks?.mode() === 'google_calendar') {
+          const participants = await this.lessons.lessonParticipants(tx, lesson.id);
+          postCommit.context = {
+            lessonId: lesson.id,
+            startsAt: new Date(lesson.starts_at),
+            endsAt: new Date(lesson.ends_at),
+            ...participants,
+          };
+        }
         return { status: 201, body: { ...lesson, credits } };
       },
       async (tx) => {
@@ -186,5 +209,34 @@ export class BookingService {
         await enrollmentFor(tx, actor, input.enrollment_id, 'book', true);
       },
     );
+    if (postCommit.context && this.meetingLinks) {
+      const ctx = postCommit.context;
+      const provisioned = await this.meetingLinks.provisionForBookedLesson(ctx);
+      if (provisioned) {
+        const updatedBody = await this.db.transaction(async (tx) => {
+          const updatedLesson = await this.lessons.attachProvisionedMeeting(
+            tx,
+            ctx.lessonId,
+            provisioned.meetingUrl,
+            provisioned.providerEventId,
+          );
+          const payload = {
+            ...updatedLesson,
+            credits: (result.body as { credits: unknown }).credits,
+          };
+          await this.idem.updateResponseBody(
+            tx,
+            actor,
+            'POST /lessons',
+            key,
+            result.status,
+            payload,
+          );
+          return payload;
+        });
+        return { status: result.status, body: updatedBody };
+      }
+    }
+    return result;
   }
 }

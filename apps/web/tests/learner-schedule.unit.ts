@@ -7,6 +7,7 @@ import {
   formatStudyDuration,
   formatWeekHeading,
   lessonPeriod,
+  meetingLinkLabel,
   parseScheduleWeek,
   teacherInitials,
   vietnamHour,
@@ -235,4 +236,12 @@ test('buildTimetableModel excludes no_show and cancelled from studyMinutes and i
   assert.equal(model.counts.no_show, 1);
   assert.equal(model.counts.cancelled, 1);
   assert.equal(model.counts.studyMinutes, 60);
+});
+
+test('meetingLinkLabel classifies meet.google.com, zoom.us, and unknown hosts cleanly', () => {
+  assert.equal(meetingLinkLabel('meet.google.com'), 'Google Meet');
+  assert.equal(meetingLinkLabel('MEET.GOOGLE.COM'), 'Google Meet');
+  assert.equal(meetingLinkLabel('zoom.us'), 'Zoom');
+  assert.equal(meetingLinkLabel('us02web.zoom.us'), 'Zoom');
+  assert.equal(meetingLinkLabel('teams.microsoft.com'), 'Phòng học');
 });

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import type { z } from 'zod';
 import type { Actor } from '../../shared/authorization/actor';
 import { isAdminWithPermission } from '../../shared/authorization/actor';
@@ -21,6 +21,8 @@ import {
 import { AvailabilityRepository } from './availability.repository';
 import type { Availability } from './availability.repository';
 import { LessonRepository } from './lesson.repository';
+import { MeetingLinkService } from './meeting-link.service';
+import type { LessonMeetingContext } from './meeting-link.service';
 import type { seriesBookInput, seriesPreviewInput } from './scheduling.dto';
 import {
   buildWeeklySeriesDates,
@@ -45,6 +47,7 @@ export class LessonSeriesService {
     @Inject(Clock) private readonly clock: Clock,
     @Inject(AvailabilityRepository) private readonly availabilities: AvailabilityRepository,
     @Inject(LessonRepository) private readonly lessons: LessonRepository,
+    @Optional() @Inject(MeetingLinkService) private readonly meetingLinks?: MeetingLinkService,
   ) {}
 
   async preview(actor: Actor, input: z.input<typeof seriesPreviewInput>) {
@@ -69,6 +72,7 @@ export class LessonSeriesService {
         purchase?.mentor_required
           ? await this.lessons.teacherDefaultMeetingUrl(tx, input.teacher_id)
           : null,
+        this.meetingLinks?.isAutoProvisionEnabled() ?? false,
       );
       if (enrollment.student_id === input.teacher_id)
         throw new AppError(422, 'SELF_BOOKING_NOT_ALLOWED');
@@ -167,11 +171,12 @@ export class LessonSeriesService {
     };
   }
 
-  book(actor: Actor, input: z.infer<typeof seriesBookInput>, key: unknown) {
+  async book(actor: Actor, input: z.infer<typeof seriesBookInput>, key: unknown) {
     if (!isAdminWithPermission(actor, 'scheduling.manage') && !actor.roles.includes('student')) {
       throw new AppError(403, 'FORBIDDEN');
     }
-    return this.idem.execute(
+    let freshContexts: LessonMeetingContext[] = [];
+    const result = await this.idem.execute(
       actor,
       'POST /lesson-series',
       key,
@@ -187,6 +192,7 @@ export class LessonSeriesService {
           enrollment,
           input.teacher_id,
           defaultMeetingUrl,
+          this.meetingLinks?.isAutoProvisionEnabled() ?? false,
         );
 
         if (enrollment.student_id === input.teacher_id)
@@ -252,13 +258,16 @@ export class LessonSeriesService {
 
         const lessonIds: string[] = [];
         for (const item of sortedItems) {
+          const itemMeetingUrl = this.meetingLinks
+            ? this.meetingLinks.resolveInTransactionUrl(defaultMeetingUrl)
+            : defaultMeetingUrl;
           const created = await this.lessons.create(
             tx,
             enrollment.id,
             item.availability_id,
             new Date(item.starts_at),
             'regular',
-            defaultMeetingUrl,
+            itemMeetingUrl,
           );
           await reserveCredit(tx, actor, enrollment.id, created.id);
           await tx.query(
@@ -297,6 +306,15 @@ export class LessonSeriesService {
         await appendAudit(tx, actor, 'lesson_series.booked', 'booking_series', seriesId, {
           version: 1,
         });
+        if (this.meetingLinks?.mode() === 'google_calendar' && lessons[0]) {
+          const participants = await this.lessons.lessonParticipants(tx, lessons[0].id);
+          freshContexts = lessons.map((lesson) => ({
+            lessonId: lesson.id,
+            startsAt: new Date(lesson.starts_at),
+            endsAt: new Date(lesson.ends_at),
+            ...participants,
+          }));
+        }
         return {
           status: 201,
           body: {
@@ -322,5 +340,52 @@ export class LessonSeriesService {
         await enrollmentFor(tx, actor, input.enrollment_id, 'book', true);
       },
     );
+    if (freshContexts.length > 0 && this.meetingLinks) {
+      const updates: Array<{
+        lessonId: string;
+        meetingUrl: string;
+        providerEventId: string | null;
+      }> = [];
+      for (const ctx of freshContexts) {
+        const provisioned = await this.meetingLinks.provisionForBookedLesson(ctx);
+        if (provisioned) {
+          updates.push({
+            lessonId: ctx.lessonId,
+            meetingUrl: provisioned.meetingUrl,
+            providerEventId: provisioned.providerEventId,
+          });
+        }
+      }
+      if (updates.length > 0) {
+        const updateMap = new Map<string, Lesson>();
+        const updatedBody = await this.db.transaction(async (tx) => {
+          for (const upd of updates) {
+            updateMap.set(
+              upd.lessonId,
+              await this.lessons.attachProvisionedMeeting(
+                tx,
+                upd.lessonId,
+                upd.meetingUrl,
+                upd.providerEventId,
+              ),
+            );
+          }
+          const prev = result.body as Record<string, unknown> & { lessons: Lesson[] };
+          const nextLessons = prev.lessons.map((lesson) => updateMap.get(lesson.id) ?? lesson);
+          const payload = { ...prev, lessons: nextLessons };
+          await this.idem.updateResponseBody(
+            tx,
+            actor,
+            'POST /lesson-series',
+            key,
+            result.status,
+            payload,
+          );
+          return payload;
+        });
+        return { status: result.status, body: updatedBody };
+      }
+    }
+    return result;
   }
 }

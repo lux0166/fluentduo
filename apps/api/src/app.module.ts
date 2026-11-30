@@ -35,6 +35,7 @@ import { BookingService } from './modules/scheduling/booking.service';
 import { LessonSeriesService } from './modules/scheduling/lesson-series.service';
 import { LessonStateService } from './modules/scheduling/lesson-state.service';
 import { LessonQueryService } from './modules/scheduling/lesson-query.service';
+import { MeetingLinkService } from './modules/scheduling/meeting-link.service';
 import { RescheduleService } from './modules/scheduling/reschedule.service';
 import { LEARNING_CONTROLLERS, LEARNING_PROVIDERS } from './modules/learning/learning.module';
 import { NotificationsController } from './modules/notifications/notifications.controller';
@@ -101,6 +102,7 @@ export class AppModule {
         AvailabilityService,
         AvailabilityRepository,
         LessonRepository,
+        MeetingLinkService,
         BookingService,
         RescheduleService,
         LessonSeriesService,

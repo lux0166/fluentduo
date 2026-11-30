@@ -120,6 +120,8 @@ export class PaymentOrdersService {
         enrollment,
         this.clock.now(),
         purchase,
+        false,
+        this.config.env.MEETING_LINK_PROVIDER !== 'manual',
       );
       return {
         ...limits,
@@ -162,6 +164,7 @@ export class PaymentOrdersService {
           now,
           await firstPurchaseBooking(tx, enrollment.id),
           true,
+          this.config.env.MEETING_LINK_PROVIDER !== 'manual',
         );
         const amountVnd = computeOrderAmountVnd(
           enrollment.agreed_price_vnd,
