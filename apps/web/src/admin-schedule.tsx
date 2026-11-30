@@ -96,6 +96,9 @@ async function scheduleStudentName(id: string, signal: AbortSignal) {
   }
 }
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const NO_SHOW_GRACE_MS = 15 * 60 * 1000;
+
 export function AdminSchedule() {
   const adminUser = useAdminUser();
   const canManageScheduling =
@@ -104,10 +107,12 @@ export function AdminSchedule() {
   const week = params.get('tuan') ?? dateKey();
   const start = historyRange(week, week, 1).error ? weekStart() : weekStart(week);
   const teacherId = params.get('giao-vien') ?? '';
+  const rawEnrollmentId = params.get('ho-so') ?? '';
+  const enrollmentId = UUID_RE.test(rawEnrollmentId) ? rawEnrollmentId : '';
   const selectedStatus = statuses.find((status) => status === params.get('trang-thai'));
   const teachers = useLoad('admin-schedule-teachers', staffTeachers);
   const { result, reload } = useLoad(
-    JSON.stringify([start, teacherId, selectedStatus]),
+    JSON.stringify([start, teacherId, selectedStatus, enrollmentId]),
     async (signal) => {
       const lessons = await collectPages<Lesson>(
         '/lessons',
@@ -116,6 +121,7 @@ export function AdminSchedule() {
           to: midnight(shiftDay(start, 7)),
           ...(selectedStatus && { status: selectedStatus }),
           ...(teacherId && { teacher_id: teacherId }),
+          ...(enrollmentId && { enrollment_id: enrollmentId }),
         },
         signal,
       );
@@ -336,6 +342,21 @@ export function AdminSchedule() {
               </AdminSelect>
             </div>
           </div>
+
+          {enrollmentId && (
+            <div
+              data-testid="admin-schedule-enrollment-filter"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs"
+            >
+              <span className="text-muted-foreground">
+                Đang lọc theo hồ sơ học{' '}
+                <span className="font-mono font-medium text-foreground">{enrollmentId}</span>
+              </span>
+              <Button type="button" variant="outline" size="sm" onClick={() => change('ho-so', '')}>
+                Xem tất cả hồ sơ
+              </Button>
+            </div>
+          )}
         </CardHeader>
 
         <CardContent className={lessons?.length ? 'p-0' : 'p-4'}>
@@ -591,8 +612,12 @@ function AdminLessonDetail({ id, actor }: { id: string; actor: User }) {
   const [updated, setUpdated] = useState<Lesson>();
   const [meeting, setMeeting] = useState(false);
   const [message, setMessage] = useState('');
-  const [dialog, setDialog] = useState<'cancel' | 'reschedule'>();
+  const [dialog, setDialog] = useState<'cancel' | 'reschedule' | 'complete'>();
   const [reason, setReason] = useState('');
+  const [completionAttendance, setCompletionAttendance] = useState<'attended' | 'no_show'>(
+    'attended',
+  );
+  const [completionSummary, setCompletionSummary] = useState('');
   const [scheduleMessage, setScheduleMessage] = useState('');
   const refresh = useAction();
   const scheduleAction = useAction();
@@ -627,9 +652,29 @@ function AdminLessonDetail({ id, actor }: { id: string; actor: User }) {
     void refresh.run(async () => setUpdated(await request<Lesson>('/lessons/' + id)));
   }
 
-  function openScheduleDialog(kind: 'cancel' | 'reschedule') {
+  function preserveDetailMetadata(previous: Lesson, next: Lesson): Lesson {
+    return preserveLessonFlags(previous, {
+      ...next,
+      ...(previous.teacher_display_name && !next.teacher_display_name
+        ? { teacher_display_name: previous.teacher_display_name }
+        : {}),
+      ...(previous.student_display_name && !next.student_display_name
+        ? { student_display_name: previous.student_display_name }
+        : {}),
+      ...(previous.course_title_snapshot && !next.course_title_snapshot
+        ? { course_title_snapshot: previous.course_title_snapshot }
+        : {}),
+    });
+  }
+
+  function openScheduleDialog(
+    kind: 'cancel' | 'reschedule' | 'complete',
+    defaultAttendance?: 'attended' | 'no_show',
+  ) {
     scheduleAction.clearError();
     setReason('');
+    setCompletionSummary('');
+    if (defaultAttendance) setCompletionAttendance(defaultAttendance);
     setScheduleMessage('');
     setDialog(kind);
   }
@@ -651,7 +696,21 @@ function AdminLessonDetail({ id, actor }: { id: string; actor: User }) {
   const studentName =
     lesson.student_display_name ??
     (profile.result.state === 'ready' ? profile.result.data : 'Học viên');
-  const teacherName = lesson.teacher_display_name ?? 'Giáo viên phụ trách';
+  const teacherName = lesson.teacher_display_name ?? 'Chưa rõ';
+  const nowMs = Date.now();
+  const endsMs = Date.parse(lesson.ends_at);
+  const startsMs = Date.parse(lesson.starts_at);
+  const canMarkAttended =
+    canManageScheduling &&
+    lesson.status === 'scheduled' &&
+    !Number.isNaN(endsMs) &&
+    nowMs >= endsMs;
+  const canMarkNoShow =
+    canManageScheduling &&
+    lesson.status === 'scheduled' &&
+    !Number.isNaN(startsMs) &&
+    nowMs >= startsMs + NO_SHOW_GRACE_MS;
+  const canCompleteLesson = canMarkAttended || canMarkNoShow;
   const actionDisabled = refresh.busy || Boolean(refresh.error);
   const schedule = lesson.actions;
   const meetingLink = lesson.status === 'scheduled' ? safeHttpsUrl(lesson.meeting_url) : null;
@@ -813,10 +872,22 @@ function AdminLessonDetail({ id, actor }: { id: string; actor: User }) {
             )}
 
             {canManageScheduling &&
-            schedule &&
-            (schedule.can_reschedule || schedule.cancellation) ? (
+            ((schedule && (schedule.can_reschedule || schedule.cancellation)) ||
+              canCompleteLesson) ? (
               <div className="flex flex-wrap items-center gap-2">
-                {schedule.can_reschedule && (
+                {canCompleteLesson && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={actionDisabled}
+                    onClick={() =>
+                      openScheduleDialog('complete', canMarkAttended ? 'attended' : 'no_show')
+                    }
+                  >
+                    Ghi nhận kết thúc
+                  </Button>
+                )}
+                {schedule?.can_reschedule && (
                   <Button
                     type="button"
                     variant="outline"
@@ -827,7 +898,7 @@ function AdminLessonDetail({ id, actor }: { id: string; actor: User }) {
                     Đổi giờ học
                   </Button>
                 )}
-                {schedule.cancellation && (
+                {schedule?.cancellation && (
                   <Button
                     type="button"
                     variant="outline"
@@ -886,7 +957,7 @@ function AdminLessonDetail({ id, actor }: { id: string; actor: User }) {
                       { method: 'POST', body },
                       true,
                     );
-                    setUpdated(preserveLessonFlags(lesson, next));
+                    setUpdated(preserveDetailMetadata(lesson, next));
                     setDialog(undefined);
                     setScheduleMessage(
                       next.cancellation_policy === 'refundable'
@@ -949,6 +1020,111 @@ function AdminLessonDetail({ id, actor }: { id: string; actor: User }) {
         </DialogContent>
       </Dialog>
 
+      <Dialog
+        open={dialog === 'complete' && canCompleteLesson}
+        onOpenChange={(next) => !next && !scheduleAction.busy && setDialog(undefined)}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Ghi nhận kết thúc buổi học</DialogTitle>
+            <DialogDescription>
+              Ghi nhận hoàn thành hoặc vắng mặt cho buổi học này (tính 1 buổi đã sử dụng, không hoàn
+              lại buổi).
+            </DialogDescription>
+          </DialogHeader>
+
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (!completionSummary.trim()) return;
+              void scheduleAction.run(
+                async () => {
+                  const body: Input<'/api/v1/lessons/{id}/completions'> = {
+                    attendance: completionAttendance,
+                    summary: completionSummary.trim(),
+                    version: lesson.version,
+                  };
+                  const next = await scheduleAction.send<Lesson>(
+                    '/lessons/' + lesson.id + '/completions',
+                    { method: 'POST', body },
+                    true,
+                  );
+                  setUpdated(preserveDetailMetadata(lesson, { ...next, has_notes: true }));
+                  setDialog(undefined);
+                  setScheduleMessage(
+                    completionAttendance === 'attended'
+                      ? 'Đã ghi nhận buổi học hoàn thành.'
+                      : 'Đã ghi nhận học viên vắng mặt.',
+                  );
+                  notesLoad.reload();
+                  requestAnimationFrame(() =>
+                    scheduleHeadingRef.current?.focus({ preventScroll: true }),
+                  );
+                },
+                (error) => {
+                  if (['VERSION_CONFLICT', 'INVALID_STATE'].includes(errorCode(error))) {
+                    reportScheduleChange();
+                    return '';
+                  }
+                  return errorMessage(error);
+                },
+              );
+            }}
+          >
+            <FieldGroup className="gap-4">
+              <Field>
+                <FieldLabel htmlFor="admin-complete-attendance">Tình trạng tham gia</FieldLabel>
+                <AdminSelect
+                  id="admin-complete-attendance"
+                  value={completionAttendance}
+                  disabled={scheduleAction.busy}
+                  onChange={(event) =>
+                    setCompletionAttendance(event.target.value as 'attended' | 'no_show')
+                  }
+                >
+                  {canMarkAttended && <option value="attended">Đã học</option>}
+                  <option value="no_show">Vắng mặt</option>
+                </AdminSelect>
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="admin-complete-summary">
+                  Tổng kết / ghi chú xác nhận
+                </FieldLabel>
+                <Textarea
+                  id="admin-complete-summary"
+                  rows={4}
+                  maxLength={5000}
+                  required
+                  value={completionSummary}
+                  disabled={scheduleAction.busy}
+                  onChange={(event) => setCompletionSummary(event.target.value)}
+                />
+              </Field>
+
+              {scheduleAction.error && (
+                <Alert variant="destructive">
+                  <AlertDescription>{scheduleAction.error}</AlertDescription>
+                </Alert>
+              )}
+
+              <DialogFooter>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={scheduleAction.busy}
+                  onClick={() => setDialog(undefined)}
+                >
+                  Quay lại
+                </Button>
+                <Button type="submit" disabled={scheduleAction.busy || !completionSummary.trim()}>
+                  {scheduleAction.busy ? 'Đang lưu…' : 'Xác nhận kết thúc'}
+                </Button>
+              </DialogFooter>
+            </FieldGroup>
+          </form>
+        </DialogContent>
+      </Dialog>
+
       {dialog === 'reschedule' && schedule?.can_reschedule && (
         <RescheduleModal
           lesson={lesson}
@@ -973,7 +1149,7 @@ function AdminLessonDetail({ id, actor }: { id: string; actor: User }) {
           }}
           saved={(row, confirmation) => {
             setUpdated(
-              preserveLessonFlags(lesson, {
+              preserveDetailMetadata(lesson, {
                 ...row,
                 ...(lesson.actions && { actions: lesson.actions }),
               }),

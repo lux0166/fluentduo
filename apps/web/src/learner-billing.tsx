@@ -716,6 +716,23 @@ export function LearnerBillingConsole({
                   )}
                   <VietQrCard
                     order={inlineOrder}
+                    onDemoSettled={(res) => {
+                      setPolledOrders((previous) => ({ ...previous, [res.order.id]: res.order }));
+                      setSelectedInlineId(res.order.id);
+                      if (res.scenario === 'approved') {
+                        setOrderNotice(
+                          `Thanh toán thẻ demo thành công cho lệnh ${res.order.order_code} — đã tự động cộng ${res.order.credit_units} buổi học.`,
+                        );
+                        ordersLoad.reload();
+                        onBillingChanged();
+                      } else {
+                        setOrderNotice(
+                          `Đã gửi giao dịch demo lệch số tiền (${res.webhook_event.exception_code ?? 'AMOUNT_MISMATCH'}) vào Hộp thư đối soát Admin để kiểm thử xử lý ngoại lệ.`,
+                        );
+                        ordersLoad.reload();
+                      }
+                    }}
+                    onDemoRefresh={ordersLoad.reload}
                     {...(inlineOrder.can_cancel && {
                       onCancel: () => {
                         cancelOrderAction.clearError();

@@ -21,7 +21,11 @@ import type {
   webhookReceiptOutput,
   webhookResolutionInput,
 } from './billing.dto';
-import { extractDistinctOrderCodes, verifyWebhookSignature } from './payment.policy';
+import {
+  extractDistinctOrderCodes,
+  verifySePayApiKey,
+  verifyWebhookSignature,
+} from './payment.policy';
 import { WebhookReconciliationRepository } from './webhook-reconciliation.repository';
 import type { CreditLotRow, WebhookEventRow } from './webhook-reconciliation.repository';
 
@@ -82,6 +86,7 @@ export class WebhookReconciliationService {
     provider: string,
     rawBody: Buffer,
     signatureHeader: string | string[] | undefined,
+    authorizationHeader?: string | string[] | undefined,
   ): 'live_hmac' | 'sandbox_fixture' {
     const isProduction = this.config.env.NODE_ENV === 'production';
     if (
@@ -100,6 +105,16 @@ export class WebhookReconciliationService {
     const secret =
       configuredSecret ??
       (!isProduction && provider === 'vietqr_sandbox' ? SANDBOX_WEBHOOK_FALLBACK_SECRET : '');
+    if (
+      provider === 'vietqr_sepay' &&
+      signatureHeader === undefined &&
+      authorizationHeader !== undefined
+    ) {
+      if (!verifySePayApiKey(authorizationHeader, secret)) {
+        throw new AppError(401, 'INVALID_WEBHOOK_SIGNATURE');
+      }
+      return 'live_hmac';
+    }
     if (!verifyWebhookSignature(rawBody, signatureHeader, secret)) {
       throw new AppError(401, 'INVALID_WEBHOOK_SIGNATURE');
     }
@@ -133,104 +148,132 @@ export class WebhookReconciliationService {
     return toReceiptDto(processed, false);
   }
 
-  async reconcileEvent(eventId: string, skipLocked = true): Promise<WebhookEventRow> {
-    return this.db.transaction(async (tx) => {
-      const locked = await this.repo.lockReceivedForWorker(tx, eventId, skipLocked);
-      if (!locked) {
-        return required(await this.repo.findById(tx, eventId, false));
-      }
-      if (locked.status !== 'received') {
-        return locked;
-      }
-      const event = locked;
-
-      const direction = readStringField(event.raw_payload, 'transfer_direction');
-      const currency = readStringField(event.raw_payload, 'currency').toUpperCase();
-      if (direction !== 'in') {
-        return this.repo.markNeedsReview(tx, event.id, null, 'DIRECTION_NOT_IN');
-      }
-      if (currency !== 'VND') {
-        return this.repo.markNeedsReview(tx, event.id, null, 'CURRENCY_MISMATCH');
-      }
-      if (event.account_number !== this.config.env.BILLING_BANK_ACCOUNT) {
-        return this.repo.markNeedsReview(tx, event.id, null, 'ACCOUNT_MISMATCH');
-      }
-
-      const codes = extractDistinctOrderCodes(event.transfer_content);
-      if (codes.length === 0) {
-        return this.repo.markNeedsReview(tx, event.id, null, 'ORDER_CODE_NOT_FOUND');
-      }
-      if (codes.length > 1) {
-        return this.repo.markNeedsReview(tx, event.id, null, 'AMBIGUOUS_ORDER_CODE');
-      }
-
-      const orderCode = codes[0];
-      if (!orderCode) {
-        return this.repo.markNeedsReview(tx, event.id, null, 'ORDER_CODE_NOT_FOUND');
-      }
-
-      const orderRef = await this.repo.findOrderRefByCode(tx, orderCode);
-      if (!orderRef) {
-        return this.repo.markNeedsReview(tx, event.id, null, 'ORDER_CODE_NOT_FOUND');
-      }
-
-      const enrollment = await this.repo.lockEnrollmentStatus(tx, orderRef.enrollment_id);
-      if (!enrollment) {
-        return this.repo.markNeedsReview(tx, event.id, orderRef.id, 'ENROLLMENT_NOT_FOUND');
-      }
-      const order = await this.repo.findOrderByIdForUpdate(tx, orderRef.id);
-      if (!order) {
-        return this.repo.markNeedsReview(tx, event.id, null, 'ORDER_CODE_NOT_FOUND');
-      }
-      if (order.status === 'paid') {
-        return this.repo.markNeedsReview(tx, event.id, order.id, 'ORDER_ALREADY_PAID');
-      }
-      if (await firstPurchaseOrderMentorChanged(tx, order.id)) {
-        return this.repo.markNeedsReview(tx, event.id, order.id, 'MENTOR_CHANGED');
-      }
-      if (order.status !== 'pending') {
-        return this.repo.markNeedsReview(
-          tx,
-          event.id,
-          order.id,
-          order.status === 'expired' ? 'ORDER_EXPIRED' : 'ORDER_NOT_PENDING',
-        );
-      }
-      if (Date.parse(event.occurred_at) > order.expires_at.getTime()) {
-        return this.repo.markNeedsReview(tx, event.id, order.id, 'ORDER_EXPIRED');
-      }
-      if (enrollment.status === 'closed') {
-        return this.repo.markNeedsReview(tx, event.id, order.id, 'ENROLLMENT_CLOSED');
-      }
-      if (event.amount_vnd !== order.amount_vnd) {
-        return this.repo.markNeedsReview(tx, event.id, order.id, 'AMOUNT_MISMATCH');
-      }
-
-      const now = this.clock.now();
-      const paymentId = await this.repo.createConfirmedPaymentAndGrant(tx, {
-        enrollment_id: order.enrollment_id,
-        amount_vnd: order.amount_vnd,
-        credit_units: order.credit_units,
-        reference: `WEBHOOK:${event.provider}:${event.provider_tx_id}`,
-        confirmation_source: 'webhook_auto',
-        confirmed_by: null,
-        confirmed_at: now,
-      });
-      await this.repo.markOrderPaid(tx, order.id, paymentId, now);
-      const matched = await this.repo.markWebhookMatched(tx, event.id, order.id, paymentId);
-      await appendAudit(tx, null, 'payment.webhook_matched', 'payment', paymentId, {
-        status: 'confirmed',
-        version: 1,
-      });
-      await this.notifyConfirmedPayment(
-        tx,
-        order.enrollment_id,
-        paymentId,
-        order.credit_units,
-        now,
-      );
-      return matched;
+  async receiveWebhookInTx(
+    tx: SqlClient,
+    provider: string,
+    verificationMode: 'live_hmac' | 'sandbox_fixture',
+    input: z.infer<typeof webhookPayloadInput>,
+    rawObject: Record<string, unknown>,
+  ): Promise<WebhookReceiptDto> {
+    const inbox = await this.repo.insertInboxEvent(tx, {
+      provider,
+      account_number: input.account_number,
+      provider_tx_id: input.provider_tx_id,
+      amount_vnd: input.amount_vnd,
+      transfer_content: input.transfer_content,
+      occurred_at: input.occurred_at,
+      raw_payload: rawObject,
+      verification_mode: verificationMode,
     });
+    if (!inbox.inserted) {
+      if (inbox.event.status === 'received') {
+        const reconciled = await this.reconcileEventInTx(tx, inbox.event.id, false);
+        return toReceiptDto(reconciled, true);
+      }
+      return toReceiptDto(inbox.event, true);
+    }
+    const processed = await this.reconcileEventInTx(tx, inbox.event.id, false);
+    return toReceiptDto(processed, false);
+  }
+
+  async reconcileEvent(eventId: string, skipLocked = true): Promise<WebhookEventRow> {
+    return this.db.transaction((tx) => this.reconcileEventInTx(tx, eventId, skipLocked));
+  }
+
+  private async reconcileEventInTx(
+    tx: SqlClient,
+    eventId: string,
+    skipLocked: boolean,
+  ): Promise<WebhookEventRow> {
+    const locked = await this.repo.lockReceivedForWorker(tx, eventId, skipLocked);
+    if (!locked) {
+      return required(await this.repo.findById(tx, eventId, false));
+    }
+    if (locked.status !== 'received') {
+      return locked;
+    }
+    const event = locked;
+
+    const direction = readStringField(event.raw_payload, 'transfer_direction');
+    const currency = readStringField(event.raw_payload, 'currency').toUpperCase();
+    if (direction !== 'in') {
+      return this.repo.markNeedsReview(tx, event.id, null, 'DIRECTION_NOT_IN');
+    }
+    if (currency !== 'VND') {
+      return this.repo.markNeedsReview(tx, event.id, null, 'CURRENCY_MISMATCH');
+    }
+    if (event.account_number !== this.config.env.BILLING_BANK_ACCOUNT) {
+      return this.repo.markNeedsReview(tx, event.id, null, 'ACCOUNT_MISMATCH');
+    }
+
+    const codes = extractDistinctOrderCodes(event.transfer_content);
+    if (codes.length === 0) {
+      return this.repo.markNeedsReview(tx, event.id, null, 'ORDER_CODE_NOT_FOUND');
+    }
+    if (codes.length > 1) {
+      return this.repo.markNeedsReview(tx, event.id, null, 'AMBIGUOUS_ORDER_CODE');
+    }
+
+    const orderCode = codes[0];
+    if (!orderCode) {
+      return this.repo.markNeedsReview(tx, event.id, null, 'ORDER_CODE_NOT_FOUND');
+    }
+
+    const orderRef = await this.repo.findOrderRefByCode(tx, orderCode);
+    if (!orderRef) {
+      return this.repo.markNeedsReview(tx, event.id, null, 'ORDER_CODE_NOT_FOUND');
+    }
+
+    const enrollment = await this.repo.lockEnrollmentStatus(tx, orderRef.enrollment_id);
+    if (!enrollment) {
+      return this.repo.markNeedsReview(tx, event.id, orderRef.id, 'ENROLLMENT_NOT_FOUND');
+    }
+    const order = await this.repo.findOrderByIdForUpdate(tx, orderRef.id);
+    if (!order) {
+      return this.repo.markNeedsReview(tx, event.id, null, 'ORDER_CODE_NOT_FOUND');
+    }
+    if (order.status === 'paid') {
+      return this.repo.markNeedsReview(tx, event.id, order.id, 'ORDER_ALREADY_PAID');
+    }
+    if (await firstPurchaseOrderMentorChanged(tx, order.id)) {
+      return this.repo.markNeedsReview(tx, event.id, order.id, 'MENTOR_CHANGED');
+    }
+    if (order.status !== 'pending') {
+      return this.repo.markNeedsReview(
+        tx,
+        event.id,
+        order.id,
+        order.status === 'expired' ? 'ORDER_EXPIRED' : 'ORDER_NOT_PENDING',
+      );
+    }
+    if (Date.parse(event.occurred_at) > order.expires_at.getTime()) {
+      return this.repo.markNeedsReview(tx, event.id, order.id, 'ORDER_EXPIRED');
+    }
+    if (enrollment.status === 'closed') {
+      return this.repo.markNeedsReview(tx, event.id, order.id, 'ENROLLMENT_CLOSED');
+    }
+    if (event.amount_vnd !== order.amount_vnd) {
+      return this.repo.markNeedsReview(tx, event.id, order.id, 'AMOUNT_MISMATCH');
+    }
+
+    const now = this.clock.now();
+    const paymentId = await this.repo.createConfirmedPaymentAndGrant(tx, {
+      enrollment_id: order.enrollment_id,
+      amount_vnd: order.amount_vnd,
+      credit_units: order.credit_units,
+      reference: `WEBHOOK:${event.provider}:${event.provider_tx_id}`,
+      confirmation_source: 'webhook_auto',
+      confirmed_by: null,
+      confirmed_at: now,
+    });
+    await this.repo.markOrderPaid(tx, order.id, paymentId, now);
+    const matched = await this.repo.markWebhookMatched(tx, event.id, order.id, paymentId);
+    await appendAudit(tx, null, 'payment.webhook_matched', 'payment', paymentId, {
+      status: 'confirmed',
+      version: 1,
+    });
+    await this.notifyConfirmedPayment(tx, order.enrollment_id, paymentId, order.credit_units, now);
+    return matched;
   }
 
   async listEvents(actor: Actor, input: z.infer<typeof webhookEventQuery>) {

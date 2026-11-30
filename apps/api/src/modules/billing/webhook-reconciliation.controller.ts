@@ -35,17 +35,8 @@ import {
   webhookReceiptOutput,
   webhookResolutionInput,
 } from './billing.dto';
+import { normalizeWebhookPayload } from './payment.policy';
 import { WebhookReconciliationService } from './webhook-reconciliation.service';
-
-function extractRawPayload(
-  body: unknown,
-  fallback: Record<string, unknown>,
-): Record<string, unknown> {
-  if (typeof body !== 'object' || body === null || Array.isArray(body)) {
-    return fallback;
-  }
-  return Object.fromEntries(Object.entries(body));
-}
 
 @ApiTags('Billing')
 @Controller()
@@ -65,7 +56,12 @@ export class WebhookReconciliationController {
   @HttpCode(200)
   @ApiHeader({
     name: 'x-webhook-signature',
-    required: true,
+    required: false,
+    schema: { type: 'string' },
+  })
+  @ApiHeader({
+    name: 'authorization',
+    required: false,
     schema: { type: 'string' },
   })
   @ApiInput(webhookPayloadInput)
@@ -74,15 +70,20 @@ export class WebhookReconciliationController {
     @Param('provider') provider: string,
     @Req() req: RawBodyRequest<Request>,
     @Headers('x-webhook-signature') signature: string | string[] | undefined,
+    @Headers('authorization') authorization: string | string[] | undefined,
     @Body() body: unknown,
   ) {
     const ip = req.ip ?? 'unknown';
     await this.webhookRequests.hit(`webhook:ip:${ip}`, this.clock.now().getTime());
     const rawBody = req.rawBody ?? Buffer.from(JSON.stringify(body ?? null));
-    const verificationMode = this.service.authenticateWebhook(provider, rawBody, signature);
-    const parsed = parse(webhookPayloadInput, body);
-    const rawObject = extractRawPayload(body, { ...parsed });
-    return this.service.receiveWebhook(provider, verificationMode, parsed, rawObject);
+    const verificationMode = this.service.authenticateWebhook(
+      provider,
+      rawBody,
+      signature,
+      authorization,
+    );
+    const { input, rawObject } = normalizeWebhookPayload(provider, body);
+    return this.service.receiveWebhook(provider, verificationMode, input, rawObject);
   }
 
   @Get('billing/webhook-events')

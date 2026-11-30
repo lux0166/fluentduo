@@ -19,6 +19,8 @@ import { actorFrom } from '../../shared/authorization/actor';
 import type { AuthRequest } from '../../shared/authorization/actor';
 import { Idempotent } from '../../shared/http/idempotent.decorator';
 import {
+  demoCardCheckoutInput,
+  demoCardCheckoutOutput,
   paymentOrderCancelInput,
   paymentOrderInput,
   paymentOrderOutput,
@@ -90,6 +92,28 @@ export class PaymentOrdersController {
         actorFrom(req),
         parse(id, rawId),
         parse(paymentOrderCancelInput, body),
+        key,
+      )
+    ).body;
+  }
+
+  @Post('payment-orders/:id/demo-checkout')
+  @ApiParam({ name: 'id', required: true, schema: { type: 'string', format: 'uuid' } })
+  @Idempotent()
+  @HttpCode(200)
+  @ApiInput(demoCardCheckoutInput)
+  @ApiOutput(demoCardCheckoutOutput)
+  async demoCheckout(
+    @Req() req: AuthRequest,
+    @Param('id') rawId: string,
+    @Body() body: unknown,
+    @Headers('idempotency-key') key: unknown,
+  ) {
+    return (
+      await this.service.demoCheckout(
+        actorFrom(req),
+        parse(id, rawId),
+        parse(demoCardCheckoutInput, body),
         key,
       )
     ).body;
