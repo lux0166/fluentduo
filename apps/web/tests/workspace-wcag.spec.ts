@@ -5167,11 +5167,15 @@ test('Learner Fleet shell shows floating 3-capsule sidebar, official FluentDuo l
   );
 
   await page.setViewportSize({ width: 390, height: 844 });
-  expect(
-    await page.evaluate(
-      () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
-    ),
-  ).toBe(true);
+  await expect
+    .poll(
+      () =>
+        page.evaluate(
+          () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+        ),
+      { timeout: 2000 },
+    )
+    .toBe(true);
 
   // Switch back to Light Mode cleanly
   await page.getByTestId('learner-theme-toggle').click();
@@ -6252,6 +6256,10 @@ test('Learner Detail Headers, Fleet Notifications, and Fleet Settings pass respo
     await page.goto(routePath);
     for (const width of [1440, 1024, 768, 390, 320]) {
       await page.setViewportSize({ width, height: 844 });
+      await page.evaluate(
+        () =>
+          new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))),
+      );
       const metrics = await page.evaluate(() => {
         const vw = document.documentElement.clientWidth;
         const overflow = document.documentElement.scrollWidth > vw;
