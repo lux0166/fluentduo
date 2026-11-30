@@ -7,6 +7,8 @@ import {
 import { summarizeStages } from '../../apps/api/src/modules/learning/domain/stage-progress';
 import type { StageRow } from '../../apps/api/src/modules/learning/domain/stage-model';
 import type { StoredPlanItem } from '../../apps/api/src/modules/learning/infrastructure/plans.repository';
+import { deriveNotificationCategory } from '../../apps/api/src/modules/notifications/infrastructure/notifications.repository';
+import { formatVietnamLessonTime } from '../../apps/api/src/modules/notifications/notifications.public';
 
 function makeStage(
   overrides: Partial<StageRow> & Pick<StageRow, 'item_id' | 'sequence_no'>,
@@ -225,4 +227,25 @@ test('F3.2: buildAdaptedItems(skill_gap) preserves parent goal_requirement on th
     min_evidence_count: 1,
     required_attainment: 'with_support',
   });
+});
+
+test('F3.3: deriveNotificationCategory classifies low_quality_alert as alert and 24h reminders as lesson_reminder', () => {
+  assert.equal(
+    deriveNotificationCategory(
+      'lesson:00000000-0000-4000-8000-000000000001:low_quality_alert:00000000-0000-4000-8000-000000000002',
+      '00000000-0000-4000-8000-000000000001',
+    ),
+    'alert',
+  );
+  assert.equal(
+    deriveNotificationCategory(
+      'lesson:00000000-0000-4000-8000-000000000001:reminder:24h:00000000-0000-4000-8000-000000000002',
+      '00000000-0000-4000-8000-000000000001',
+    ),
+    'lesson_reminder',
+  );
+  assert.equal(
+    formatVietnamLessonTime(new Date('2026-10-25T18:30:00Z')),
+    '01:30 26/10/2026 (GMT+7)',
+  );
 });

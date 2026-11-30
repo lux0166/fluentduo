@@ -1,10 +1,17 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { AcademicsService } from '../../apps/api/src/modules/academics/academics.service';
 import { BillingService } from '../../apps/api/src/modules/billing/billing.service';
 import { stageSummaryOutput } from '../../apps/api/src/modules/learning/presentation/stage-progress.contract';
+import { NotificationsRepository } from '../../apps/api/src/modules/notifications/infrastructure/notifications.repository';
+import { NotificationsService } from '../../apps/api/src/modules/notifications/notifications.service';
 import { AvailabilityService } from '../../apps/api/src/modules/scheduling/availability.service';
+import { AppConfig } from '../../apps/api/src/shared/config/app-config';
+import { Pagination } from '../../apps/api/src/shared/database/pagination';
 import { objectBody, testApp, valueId } from '../helpers/test-app';
 
 let ctx: Awaited<ReturnType<typeof testApp>>;
@@ -463,4 +470,270 @@ test('F3.2: late stage completion does not suggest accelerated, skill_gap preser
     min_evidence_count: 2,
     required_attainment: 'independent',
   });
+});
+
+test('F3.3: low satisfaction <= 2 triggers admin quality alerts without leaking raw comment', async () => {
+  const f = await seedEnrollmentAndLesson('2026-11-10T00:00:00Z', '2026-11-10T08:00:00Z');
+  const blockedAdmin = await ctx.actor('admin');
+  await ctx.fixtures.query("UPDATE users SET status='blocked' WHERE id=$1", [blockedAdmin.id]);
+
+  // Complete lesson
+  ctx.clock.instant = new Date('2026-11-10T09:30:00Z');
+  const mAfter = await ctx.client(f.mentor);
+  const sAfter = await ctx.client(f.student);
+  const aAfter = await ctx.client(f.admin);
+  assert.equal(
+    (
+      await mAfter.request(
+        'POST',
+        `/api/v1/lessons/${f.lessonId}/completions`,
+        { attendance: 'attended', summary: 'Completed F3.3 feedback lesson', version: 1 },
+        { 'Idempotency-Key': randomUUID() },
+      )
+    ).status,
+    200,
+  );
+
+  // Submit low satisfaction (2) with high content_fit (5) -> MUST alert active admins!
+  assert.equal(
+    (
+      await sAfter.request('POST', `/api/v1/lessons/${f.lessonId}/feedback`, {
+        satisfaction: 2,
+        content_fit: 5,
+        comment: 'Secret raw learner complaint that must never leak',
+      })
+    ).status,
+    201,
+  );
+
+  const adminNotifsRes = await aAfter.request('GET', '/api/v1/notifications?limit=50');
+  assert.equal(adminNotifsRes.status, 200);
+  const adminNotifs = (
+    adminNotifsRes.body as {
+      items: Array<{ lesson_id: string | null; title: string; body: string; category: string }>;
+    }
+  ).items;
+  const qualityAlert = adminNotifs.find((item) => item.lesson_id === f.lessonId);
+  assert.ok(qualityAlert, 'Expected active admin quality alert for satisfaction <= 2');
+  assert.equal(qualityAlert.category, 'alert');
+  assert.ok(qualityAlert.body.includes('2/5'));
+  assert.ok(
+    !qualityAlert.body.includes('Secret raw learner complaint'),
+    'Quality alert must not leak raw student comment',
+  );
+
+  const blockedCount = await ctx.fixtures.query<{ count: number }>(
+    'SELECT COUNT(*)::int AS count FROM notifications WHERE user_id=$1 AND lesson_id=$2',
+    [blockedAdmin.id, f.lessonId],
+  );
+  assert.equal(blockedCount.rows[0]?.count, 0);
+});
+
+test('F3.3: scheduleLessonReminders creates rich VN-time 24h + 60m reminders, cancels both cleanly, and delivers optional local outbound emails', async () => {
+  // Book lesson > 24h ahead: starts 2026-11-15T08:00:00Z = 15:00 15/11/2026 (GMT+7)
+  const f = await seedEnrollmentAndLesson('2026-11-12T00:00:00Z', '2026-11-15T08:00:00Z');
+
+  const reminders = (
+    await ctx.fixtures.query<{
+      user_id: string;
+      dedupe_key: string;
+      title: string;
+      body: string;
+      due_at: Date;
+      status: string;
+    }>(
+      `SELECT user_id, dedupe_key, title, body, due_at, status
+       FROM notifications
+       WHERE lesson_id=$1 AND dedupe_key LIKE $2
+       ORDER BY dedupe_key`,
+      [f.lessonId, `lesson:${f.lessonId}:reminder:%`],
+    )
+  ).rows;
+
+  // 24h + 60m reminders for both student and teacher = 4 pending rows
+  assert.equal(
+    reminders.length,
+    4,
+    `Expected 4 reminder rows (24h + 60m for student & teacher), got ${reminders.length}`,
+  );
+  const rem24h = reminders.filter((r) => r.dedupe_key.includes(':reminder:24h:'));
+  const rem60m = reminders.filter((r) => !r.dedupe_key.includes(':reminder:24h:'));
+  assert.equal(rem24h.length, 2);
+  assert.equal(rem60m.length, 2);
+  for (const r of rem24h) {
+    assert.equal(r.due_at.toISOString(), '2026-11-14T08:00:00.000Z');
+    assert.ok(
+      r.body.includes('15:00') && r.body.includes('15/11/2026'),
+      `24h reminder body must include VN date/time, got: ${r.body}`,
+    );
+  }
+  for (const r of rem60m) {
+    assert.equal(r.due_at.toISOString(), '2026-11-15T07:00:00.000Z');
+    assert.ok(
+      r.body.includes('15:00') && r.body.includes('15/11/2026'),
+      `60m reminder body must include VN date/time, got: ${r.body}`,
+    );
+  }
+
+  // Book a second lesson < 24h ahead (5h ahead) -> ONLY 60m reminders (2 rows), no stale 24h reminder
+  const shortStart = '2026-11-12T05:00:00Z';
+  const shortEnd = '2026-11-12T06:00:00Z';
+  const shortAvail = await ctx.app.get(AvailabilityService).create(f.mentor, {
+    teacher_id: f.mentor.id,
+    starts_at: shortStart,
+    ends_at: shortEnd,
+  });
+  const shortBooked = await f.s.request(
+    'POST',
+    '/api/v1/lessons',
+    {
+      enrollment_id: f.enrollment.id,
+      availability_id: shortAvail.id,
+      starts_at: shortStart,
+    },
+    { 'Idempotency-Key': randomUUID() },
+  );
+  assert.equal(shortBooked.status, 201);
+  const shortLessonId = valueId(shortBooked.body);
+  const shortReminders = (
+    await ctx.fixtures.query<{ dedupe_key: string }>(
+      `SELECT dedupe_key FROM notifications WHERE lesson_id=$1 AND dedupe_key LIKE $2`,
+      [shortLessonId, `lesson:${shortLessonId}:reminder:%`],
+    )
+  ).rows;
+  assert.equal(shortReminders.length, 2);
+  assert.ok(shortReminders.every((r) => !r.dedupe_key.includes(':reminder:24h:')));
+
+  // Test local-file outbound email delivery when SIGNUP_EMAIL_TRANSPORT='local'
+  const mailDir = await mkdtemp(join(tmpdir(), 'fluentduo-s3-mail-'));
+  const brokenMailPath = join(mailDir, 'not-a-directory');
+  await writeFile(brokenMailPath, 'occupied-file');
+  try {
+    const localConfig = new AppConfig({
+      ...process.env,
+      NODE_ENV: 'test',
+      APP_HOST: '127.0.0.1',
+      APP_ORIGIN: 'https://127.0.0.1:8443',
+      DATABASE_URL: process.env.TEST_DATABASE_URL,
+      CSRF_SECRET: randomUUID() + randomUUID(),
+      SIGNUP_EMAIL_TRANSPORT: 'local',
+      SIGNUP_EMAIL_LOCAL_DIR: mailDir,
+    });
+    const localNotifications = new NotificationsService(
+      ctx.db,
+      ctx.clock,
+      new Pagination(localConfig),
+      new NotificationsRepository(),
+      localConfig,
+    );
+
+    // Advance clock to 24h before f.lessonId -> deliver 24h reminders + write local email files
+    ctx.clock.instant = new Date('2026-11-14T08:00:00Z');
+    const batch = await localNotifications.deliverDue();
+    assert.ok(batch.delivered >= 2, `Expected >=2 delivered 24h reminders, got ${batch.delivered}`);
+
+    const files = (await readdir(mailDir)).filter((name) => name.endsWith('.json'));
+    assert.ok(files.length >= 2, `Expected >=2 local reminder email files, got ${files.length}`);
+    const parsedEmails = await Promise.all(
+      files.map(
+        async (file) =>
+          JSON.parse(await readFile(join(mailDir, file), 'utf8')) as {
+            dedupe_key: string;
+            to: string;
+            subject: string;
+            text: string;
+          },
+      ),
+    );
+    const lessonEmails = parsedEmails.filter((m) =>
+      m.dedupe_key.startsWith(`lesson:${f.lessonId}:reminder:24h:`),
+    );
+    assert.equal(lessonEmails.length, 2, 'Expected 24h reminder emails for student and teacher');
+    const recipients = new Set(lessonEmails.map((m) => m.to));
+    assert.ok(recipients.has(f.student.email), 'Student reminder email must be dispatched');
+    assert.ok(recipients.has(f.mentor.email), 'Teacher reminder email must be dispatched');
+    assert.ok(
+      lessonEmails.every((m) => m.text.includes('15:00') && m.text.includes('15/11/2026')),
+      'Email text must include formatted VN lesson date/time',
+    );
+
+    // Fault tolerance: failing outbound email must NEVER fail DB notification delivery!
+    const brokenConfig = new AppConfig({
+      ...process.env,
+      NODE_ENV: 'test',
+      APP_HOST: '127.0.0.1',
+      APP_ORIGIN: 'https://127.0.0.1:8443',
+      DATABASE_URL: process.env.TEST_DATABASE_URL,
+      CSRF_SECRET: randomUUID() + randomUUID(),
+      SIGNUP_EMAIL_TRANSPORT: 'local',
+      SIGNUP_EMAIL_LOCAL_DIR: brokenMailPath,
+    });
+    const brokenNotifications = new NotificationsService(
+      ctx.db,
+      ctx.clock,
+      new Pagination(brokenConfig),
+      new NotificationsRepository(),
+      brokenConfig,
+    );
+    ctx.clock.instant = new Date('2026-11-15T07:00:00Z');
+    const batch60m = await brokenNotifications.deliverDue();
+    assert.ok(
+      batch60m.delivered >= 2,
+      `60m DB delivery must succeed even when email transport fails, got ${batch60m.delivered}`,
+    );
+    const deliveredForLesson = await ctx.fixtures.query<{ status: string }>(
+      `SELECT status FROM notifications WHERE lesson_id=$1 AND dedupe_key LIKE $2`,
+      [f.lessonId, `lesson:${f.lessonId}:reminder:%`],
+    );
+    assert.equal(deliveredForLesson.rows.length, 4);
+    assert.ok(
+      deliveredForLesson.rows.every((row) => row.status === 'delivered'),
+      'All 24h and 60m reminders for the lesson must be marked delivered even when email transport fails',
+    );
+  } finally {
+    await rm(mailDir, { recursive: true, force: true });
+  }
+
+  // Book another >24h lesson and cancel it -> BOTH 24h & 60m reminders must be cancelled cleanly
+  ctx.clock.instant = new Date('2026-11-16T00:00:00Z');
+  const sCancel = await ctx.client(f.student);
+  const cancelStart = '2026-11-19T08:00:00Z';
+  const cancelEnd = '2026-11-19T09:00:00Z';
+  const cancelAvail = await ctx.app.get(AvailabilityService).create(f.mentor, {
+    teacher_id: f.mentor.id,
+    starts_at: cancelStart,
+    ends_at: cancelEnd,
+  });
+  const cancelBooked = await sCancel.request(
+    'POST',
+    '/api/v1/lessons',
+    {
+      enrollment_id: f.enrollment.id,
+      availability_id: cancelAvail.id,
+      starts_at: cancelStart,
+    },
+    { 'Idempotency-Key': randomUUID() },
+  );
+  assert.equal(cancelBooked.status, 201);
+  const cancelLessonId = valueId(cancelBooked.body);
+  assert.equal(
+    (
+      await sCancel.request(
+        'POST',
+        `/api/v1/lessons/${cancelLessonId}/cancellations`,
+        { version: 1, reason: 'Cancel to test 24h+60m cleanup' },
+        { 'Idempotency-Key': randomUUID() },
+      )
+    ).status,
+    200,
+  );
+  const remainingPending = await ctx.fixtures.query<{ id: string }>(
+    `SELECT id FROM notifications WHERE lesson_id=$1 AND status='pending'`,
+    [cancelLessonId],
+  );
+  assert.equal(
+    remainingPending.rows.length,
+    0,
+    'Cancelling lesson must cancel both 24h and 60m reminders',
+  );
 });
