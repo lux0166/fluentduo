@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
   IconCalendar,
@@ -14,12 +14,13 @@ import {
 } from '@tabler/icons-react';
 import { Link, NavLink, useLocation, useSearchParams } from 'react-router';
 import { Aurora } from '@/components/ui/aurora';
-import { Input } from '@/components/ui/input';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { applyLearnerThemeToDocument, useLearnerTheme } from '@/learner-theme';
 import { cn } from '@/lib/utils';
 import { useMotion } from '@/motion';
 import { AccountDropdown } from './account-dropdown';
+import { LearnerCommandPalette } from './learner-command-palette';
+import { shouldIgnoreGlobalShortcut } from './learner-command-utils';
+import { LearnerGuidedTour } from './learner-guided-tour';
 import {
   LearnerAsideProvider,
   LearnerDefaultCoachPanel,
@@ -216,6 +217,9 @@ function LearnerShellInner({
   brandFull,
   brandFullDark,
   brandCompact,
+  tourOpen,
+  onOpenTour,
+  onCloseTour,
   children,
 }: {
   name: string;
@@ -225,6 +229,9 @@ function LearnerShellInner({
   brandFull: ReactNode;
   brandFullDark?: ReactNode | undefined;
   brandCompact: ReactNode;
+  tourOpen: boolean;
+  onOpenTour: () => void;
+  onCloseTour: () => void;
   children: ReactNode;
 }) {
   const { pathname } = useLocation();
@@ -236,6 +243,8 @@ function LearnerShellInner({
   const asideCtx = useLearnerAside();
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const searchButtonRef = useRef<HTMLButtonElement>(null);
+  const lastTriggerRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     applyLearnerThemeToDocument(theme);
@@ -246,19 +255,32 @@ function LearnerShellInner({
     setSearchOpen(false);
   }, [pathname]);
 
+  useEffect(() => {
+    if (searchParams.get('huong-dan') === '1') {
+      onOpenTour();
+    }
+  }, [searchParams, onOpenTour]);
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
+      if (event.key.toLowerCase() !== 'k') return;
+      if (shouldIgnoreGlobalShortcut(event.target)) return;
+      event.preventDefault();
+      const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      lastTriggerRef.current = searchButtonRef.current ?? active;
+      setSearchOpen((prev) => !prev);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
+
   const activeWordmark = theme === 'dark' && brandFullDark ? brandFullDark : brandFull;
   const themeLabel = theme === 'dark' ? 'Chuyển chế độ Sáng' : 'Chuyển chế độ Tối';
   const themeTip = theme === 'dark' ? 'Chế độ Sáng' : 'Chế độ Tối';
   const ThemeIcon = theme === 'dark' ? IconSun : IconMoon;
   const folderTabs = buildFolderTabs(pathname, searchParams);
   const enrollmentId = searchParams.get('ho-so');
-  const qLower = searchQuery.trim().toLowerCase();
-  const filteredDestinations = QUICK_DESTINATIONS.filter(
-    (item) =>
-      !qLower ||
-      item.label.toLowerCase().includes(qLower) ||
-      item.tag.toLowerCase().includes(qLower),
-  );
   const setAsideHost = asideCtx?.setAsideHost;
   const hasCustomAside = asideCtx?.hasCustomAside ?? false;
 
@@ -308,57 +330,22 @@ function LearnerShellInner({
                 {brandCompact}
               </Link>
 
-              <Popover open={searchOpen} onOpenChange={setSearchOpen}>
-                <PopoverTrigger asChild>
-                  <button
-                    type="button"
-                    data-testid="learner-quick-search"
-                    data-tip="Tìm nhanh bài học"
-                    aria-label="Tìm nhanh bài học"
-                    className="learner-rail-btn inline-flex size-11 min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                  >
-                    <IconSearch size={19} stroke={1.75} aria-hidden="true" />
-                  </button>
-                </PopoverTrigger>
-                <PopoverContent
-                  workspaceShell="learner"
-                  side="right"
-                  align="start"
-                  sideOffset={10}
-                  className="w-72 p-3"
-                >
-                  <div className="flex flex-col gap-2.5">
-                    <label
-                      htmlFor="learner-quick-search-input"
-                      className="text-xs font-semibold text-foreground"
-                    >
-                      Đi nhanh tới màn hình học
-                    </label>
-                    <Input
-                      id="learner-quick-search-input"
-                      type="text"
-                      value={searchQuery}
-                      onChange={(ev) => setSearchQuery(ev.target.value)}
-                      placeholder="Gõ Kanban, Knowledge Graph, Nghe..."
-                    />
-                    <div className="flex max-h-64 flex-col gap-1 overflow-y-auto">
-                      {filteredDestinations.map((dest) => (
-                        <Link
-                          key={dest.to}
-                          to={appendEnrollmentQuery(dest.to, enrollmentId)}
-                          onClick={() => setSearchOpen(false)}
-                          className="flex min-h-11 items-center justify-between gap-2 rounded-xl px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring"
-                        >
-                          <span className="truncate">{dest.label}</span>
-                          <span className="shrink-0 rounded-full bg-learner-accent-soft px-2 py-0.5 text-[0.6875rem] font-semibold text-[color:var(--learner-accent-ink)]">
-                            {dest.tag}
-                          </span>
-                        </Link>
-                      ))}
-                    </div>
-                  </div>
-                </PopoverContent>
-              </Popover>
+              <button
+                ref={searchButtonRef}
+                type="button"
+                data-testid="learner-quick-search"
+                data-tip="Tìm nhanh bài học (Ctrl+K)"
+                aria-label="Tìm nhanh bài học"
+                aria-haspopup="dialog"
+                aria-expanded={searchOpen}
+                onClick={() => {
+                  lastTriggerRef.current = searchButtonRef.current;
+                  setSearchOpen(true);
+                }}
+                className="learner-rail-btn inline-flex size-11 min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              >
+                <IconSearch size={19} stroke={1.75} aria-hidden="true" />
+              </button>
             </div>
 
             <nav
@@ -482,18 +469,33 @@ function LearnerShellInner({
               className="shell-header shell-header-modern sticky top-0 z-30 border-b border-border bg-card shadow-[0_1px_2px_rgb(20_21_20_/_0.04)]"
               data-role="student"
             >
-              <div className="mx-auto flex h-16 w-full max-w-[1400px] items-center justify-between gap-1.5 px-3 sm:px-6">
+              <div className="mx-auto flex h-16 w-full max-w-[1400px] items-center justify-between gap-1 px-2.5 sm:gap-1.5 sm:px-6">
                 <Link
-                  className="brand-link inline-flex min-h-11 shrink-0 items-center rounded-lg focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                  className="brand-link inline-flex min-h-11 min-w-0 shrink items-center rounded-lg focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                   to="/student"
                   aria-label="FluentDuo"
                 >
-                  <span className="inline-flex [&_img]:max-w-[116px] sm:[&_img]:max-w-[144px]">
+                  <span className="inline-flex [&_img]:max-w-[84px] min-[380px]:[&_img]:max-w-[116px] sm:[&_img]:max-w-[144px]">
                     {activeWordmark}
                   </span>
                 </Link>
 
-                <div className="shell-actions flex shrink-0 items-center gap-1 sm:gap-2">
+                <div className="shell-actions flex shrink-0 items-center gap-0.5 sm:gap-2">
+                  <button
+                    ref={!isDesktop ? searchButtonRef : undefined}
+                    type="button"
+                    data-testid="learner-quick-search"
+                    aria-label="Tìm nhanh bài học"
+                    aria-haspopup="dialog"
+                    aria-expanded={searchOpen}
+                    onClick={() => {
+                      lastTriggerRef.current = searchButtonRef.current;
+                      setSearchOpen(true);
+                    }}
+                    className="inline-flex size-11 min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                  >
+                    <IconSearch size={18} stroke={1.75} aria-hidden="true" />
+                  </button>
                   <button
                     type="button"
                     data-testid="learner-theme-toggle"
@@ -585,6 +587,18 @@ function LearnerShellInner({
           })}
         </nav>
       )}
+
+      <LearnerCommandPalette
+        open={searchOpen}
+        onOpenChange={setSearchOpen}
+        enrollmentId={enrollmentId}
+        destinations={QUICK_DESTINATIONS}
+        query={searchQuery}
+        onQueryChange={setSearchQuery}
+        returnFocusTo={lastTriggerRef.current}
+      />
+
+      <LearnerGuidedTour open={tourOpen} onClose={onCloseTour} />
     </div>
   );
 }
@@ -599,9 +613,18 @@ export function LearnerShell(props: {
   brandCompact: ReactNode;
   children: ReactNode;
 }) {
+  const [tourOpen, setTourOpen] = useState(false);
+  const openTour = useCallback(() => setTourOpen(true), []);
+  const closeTour = useCallback(() => setTourOpen(false), []);
+
   return (
-    <LearnerAsideProvider>
-      <LearnerShellInner {...props} />
+    <LearnerAsideProvider onOpenTour={openTour}>
+      <LearnerShellInner
+        {...props}
+        tourOpen={tourOpen}
+        onOpenTour={openTour}
+        onCloseTour={closeTour}
+      />
     </LearnerAsideProvider>
   );
 }

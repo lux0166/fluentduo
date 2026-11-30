@@ -5638,3 +5638,387 @@ test('Learner Fleet 4-skill Learning Canvases (Nghe, Noi, Doc, Viet) render 2-co
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({ path: resolve(folder, 'student-practice-writing-1440.png') });
 });
+
+test('Learner Fleet Ctrl+K palette, 3-mode theme, contextual AI coach, dictation fallback, and opt-in guided tour', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await mockApi(page, 'student');
+  await page.route('**/api/v1/**', async (route) => {
+    const path = new URL(route.request().url()).pathname.replace(/^\/api\/v1/, '');
+    if (path === '/ai-practice/recommendations') {
+      return route.fulfill({
+        json: {
+          enrollment_id: enrollmentId,
+          practice_access: 'full',
+          ai_enabled: true,
+          execution_mode: 'live',
+          daily_used: 2,
+          daily_limit: 10,
+          audio_mode: 'browser_only',
+          resolved_rubric: {
+            version: 'internal-v1',
+            title: 'Thang năng lực FluentDuo 100 điểm',
+            scale_min: 0,
+            scale_max: 100,
+            scale_step: 1,
+            unit_label: 'điểm',
+            aggregation_rule: 'direct_skill',
+            review_status: 'approved',
+            active: true,
+            criteria: [],
+          },
+          due_review_count: 3,
+          mastered_review_count: 4,
+          weakest_skills: [{ skill: 'writing', average_score: 71 }],
+          active_goals: [],
+          recent_errors: [],
+          recent_takeaways: [],
+          recommendations: [
+            {
+              skill: 'speaking',
+              topic_title: 'Phỏng vấn IT 2 phút',
+              rationale: 'Chèn thêm 1 lượt thu âm 2 phút trước buổi học 19:00.',
+            },
+          ],
+        },
+      });
+    }
+    await route.fallback();
+  });
+
+  const folder = resolve(import.meta.dirname, '../../../.data/shadcn-visual');
+  await mkdir(folder, { recursive: true });
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/student');
+  await waitForWorkspaceReady(page, 'student', 'Hôm nay');
+
+  // Guided Tour MUST remain closed by default on first visit
+  await expect(page.getByTestId('learner-guided-tour')).toHaveCount(0);
+
+  // Ctrl+K opens Command Palette with Cần chú ý ngay section
+  await page.keyboard.press('Control+k');
+  const palette = page.getByTestId('learner-command-palette');
+  await expect(palette).toBeVisible();
+  await expect(palette.getByText('Cần chú ý ngay', { exact: true })).toBeVisible();
+  await page.screenshot({ path: resolve(folder, 'student-command-palette-1440.png') });
+  await page.keyboard.press('Escape');
+  await expect(palette).toHaveCount(0);
+
+  // Typing Ctrl+K inside composer input must NOT hijack focus
+  const coachInput = page.locator('#dashboard-fleet-coach-input');
+  await coachInput.fill('Ôn FSRS hôm nay thế nào?');
+  await coachInput.press('Control+k');
+  await expect(page.getByTestId('learner-command-palette')).toHaveCount(0);
+  await expect(coachInput).toHaveValue('Ôn FSRS hôm nay thế nào?');
+
+  // Submitting inline renders structured answer + Áp dụng linking to /student/on-tap
+  await coachInput.press('Enter');
+  const liveReplies = page.getByTestId('learner-coach-live-replies');
+  await expect(liveReplies).toBeVisible();
+  await expect(liveReplies.getByRole('link', { name: 'Áp dụng' }).first()).toHaveAttribute(
+    'href',
+    /\/student\/on-tap/,
+  );
+
+  // Dictation fallback when SpeechRecognition is unavailable
+  await page.evaluate(() => {
+    delete (window as unknown as { SpeechRecognition?: unknown }).SpeechRecognition;
+    delete (window as unknown as { webkitSpeechRecognition?: unknown }).webkitSpeechRecognition;
+  });
+  await page.getByTestId('learner-coach-mic-btn').click();
+  await expect(page.getByTestId('learner-coach-mic-fallback')).toBeVisible();
+  await page.screenshot({ path: resolve(folder, 'student-coach-live-1440.png') });
+
+  // 3-mode theme selector inside AccountDropdown + AA contrast in dark mode
+  await page.getByRole('button', { name: /Tài khoản Nguyễn Minh Anh/ }).click();
+  await page.getByTestId('learner-theme-mode-dark').click();
+  await expect(page.locator('html')).toHaveAttribute('data-learner-theme', 'dark');
+  expect(
+    await contrastRatio(page.locator('.learner-fleet-rail nav.nav-dock a[aria-current="page"]')),
+  ).toBeGreaterThanOrEqual(4.5);
+  await page.getByTestId('learner-theme-mode-system').click();
+  await page.getByTestId('learner-theme-mode-light').click();
+  await expect(page.locator('html')).toHaveAttribute('data-learner-theme', 'light');
+  await page.keyboard.press('Escape');
+
+  // Opt-in Spotlight Guided Tour (4 steps + localStorage persistence)
+  await page.getByTestId('learner-tour-trigger').click();
+  const tourDialog = page.getByTestId('learner-guided-tour');
+  await expect(tourDialog).toBeVisible();
+  await page.screenshot({ path: resolve(folder, 'student-tour-1440.png') });
+  await page.getByTestId('learner-tour-next').click();
+  await page.getByTestId('learner-tour-next').click();
+  await page.getByTestId('learner-tour-next').click();
+  await page.getByTestId('learner-tour-finish').click();
+  await expect(tourDialog).toHaveCount(0);
+  expect(await page.evaluate(() => localStorage.getItem('fluentduo:learner-tour-seen'))).toBe('1');
+
+  // Verify LearnerDefaultCoachPanel Mở Sổ từ link navigates to /student/on-tap
+  await page.goto('/student/lo-trinh');
+  const defaultCoach = page.getByRole('region', { name: 'Gia sư AI' });
+  await expect(defaultCoach).toBeVisible();
+  await defaultCoach.getByRole('tab', { name: /Gợi ý/ }).click();
+  await expect(defaultCoach.getByRole('link', { name: 'Mở Sổ từ' })).toHaveAttribute(
+    'href',
+    /\/student\/on-tap/,
+  );
+});
+
+test('Learner Dashboard Throughput, Insights Sankey, and Tracker toggles pass responsive and WCAG checks', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await mockApi(page, 'student');
+  await page.route('**/api/v1/**', async (route) => {
+    const path = new URL(route.request().url()).pathname.replace(/^\/api\/v1/, '');
+    if (path === '/ai-practice/recommendations') {
+      return route.fulfill({
+        json: {
+          enrollment_id: enrollmentId,
+          practice_access: 'full',
+          ai_enabled: true,
+          execution_mode: 'live',
+          daily_used: 3,
+          daily_limit: 10,
+          audio_mode: 'browser_only',
+          resolved_rubric: {
+            version: 'internal-v1',
+            title: 'Thang năng lực FluentDuo 100 điểm',
+            scale_min: 0,
+            scale_max: 100,
+            scale_step: 1,
+            unit_label: 'điểm',
+            aggregation_rule: 'direct_skill',
+            review_status: 'approved',
+            active: true,
+            criteria: [],
+          },
+          due_review_count: 4,
+          mastered_review_count: 5,
+          weakest_skills: [{ skill: 'writing', average_score: 71 }],
+          active_goals: [],
+          recent_errors: [],
+          recent_takeaways: [],
+          recommendations: [],
+        },
+      });
+    }
+    await route.fallback();
+  });
+
+  const folder = resolve(import.meta.dirname, '../../../.data/shadcn-visual');
+  await mkdir(folder, { recursive: true });
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/student');
+  await waitForWorkspaceReady(page, 'student', 'Hôm nay');
+
+  // Tracker agenda + expand toggles
+  await page.getByTestId('tracker-mode-agenda').click();
+  await expect(page.getByTestId('tracker-agenda-view')).toBeVisible();
+  await page.getByTestId('tracker-expand-btn').click();
+  await expect(page.getByTestId('tracker-expand-btn')).toHaveAttribute('aria-expanded', 'true');
+  await page.getByTestId('tracker-mode-list').click();
+
+  // Switch Tổng quan -> Nhịp độ -> Phân tích
+  await page.getByTestId('dashboard-view-throughput').click();
+  await expect(page.getByTestId('learner-dashboard-throughput')).toBeVisible();
+
+  await page.getByTestId('dashboard-view-insights').click();
+  const insights = page.getByTestId('learner-dashboard-insights');
+  await expect(insights).toBeVisible();
+  await expect(insights.getByTestId('learner-sankey-detail')).toBeVisible();
+  await page.screenshot({ path: resolve(folder, 'student-dashboard-insights-1440.png') });
+
+  // Verify zero overflow & 44px touch targets on 5 viewports in Insights view
+  for (const width of [1440, 1024, 768, 390, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    const metrics = await page.evaluate(() => {
+      const vw = document.documentElement.clientWidth;
+      const overflow = document.documentElement.scrollWidth > vw;
+      const badControls = Array.from(
+        document.querySelectorAll(
+          '[data-testid^="dashboard-view-"], [data-testid="learner-dashboard-insights"] button, [data-testid="learner-dashboard-insights"] a[href]',
+        ),
+      )
+        .filter((el) => {
+          const r = el.getBoundingClientRect();
+          return r.width > 0 && r.height > 0 && (r.width < 43.5 || r.height < 43.5);
+        })
+        .map((el) => (el.textContent || '').trim());
+      return { overflow, badControls };
+    });
+    expect(metrics.overflow, `dashboard insights overflow at ${width}px`).toBe(false);
+    expect(metrics.badControls, `dashboard insights sub-44px at ${width}px`).toEqual([]);
+  }
+});
+
+test('Learner Detail Headers, Fleet Notifications, and Fleet Settings pass responsive and WCAG checks', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await mockApi(page, 'student');
+
+  const secondAssignmentId = '00000000-0000-4000-8000-000000000109';
+  const secondLessonId = '00000000-0000-4000-8000-000000000110';
+  const primaryAssignment = {
+    id: assignmentId,
+    enrollment_id: enrollmentId,
+    title: 'IELTS Writing Task 2 — Remote Work',
+    instructions: 'Viết bài luận 250 từ phân tích ưu nhược điểm làm việc từ xa.',
+    due_at: '2026-10-27T11:00:00Z',
+    action_due_at: '2026-10-27T11:00:00Z',
+    submission_state: 'not_submitted',
+    focus_skill: 'writing',
+    created_at: '2026-10-22T00:00:00Z',
+  };
+  const siblingAssignment = {
+    ...primaryAssignment,
+    id: secondAssignmentId,
+    title: 'Speaking Part 3 — Team Handoffs',
+    focus_skill: 'speaking',
+  };
+  const secondLesson = {
+    ...sampleLesson,
+    id: secondLessonId,
+    starts_at: '2026-10-29T12:00:00Z',
+    ends_at: '2026-10-29T13:00:00Z',
+  };
+
+  await page.route('**/api/v1/**', async (route) => {
+    const path = new URL(route.request().url()).pathname.replace(/^\/api\/v1/, '');
+    if (path === '/assignments') {
+      return route.fulfill({
+        json: { items: [primaryAssignment, siblingAssignment], next_cursor: null },
+      });
+    }
+    if (path === `/assignments/${assignmentId}`) {
+      return route.fulfill({ json: primaryAssignment });
+    }
+    if (path === `/assignments/${secondAssignmentId}`) {
+      return route.fulfill({ json: siblingAssignment });
+    }
+    if (path === '/lessons') {
+      return route.fulfill({ json: { items: [sampleLesson, secondLesson], next_cursor: null } });
+    }
+    if (path === `/lessons/${lessonId}`) {
+      return route.fulfill({ json: sampleLesson });
+    }
+    if (path === `/lessons/${secondLessonId}`) {
+      return route.fulfill({ json: secondLesson });
+    }
+    if (path === '/notifications') {
+      return route.fulfill({
+        json: {
+          items: [
+            {
+              id: '00000000-0000-4000-8000-000000000501',
+              user_id: studentId,
+              event_type: 'lesson_cancelled',
+              title: 'Buổi học tối nay vừa đổi giờ',
+              body: 'Giáo viên đã cập nhật lịch học sang 20:00 để phù hợp múi giờ.',
+              status: 'delivered',
+              due_at: '2026-10-25T10:00:00Z',
+              delivered_at: '2026-10-25T10:01:00Z',
+              read_at: null,
+              lesson_id: lessonId,
+            },
+            {
+              id: '00000000-0000-4000-8000-000000000502',
+              user_id: studentId,
+              event_type: 'lesson_reminder',
+              title: 'Sắp đến giờ học 1-1',
+              body: 'Chuẩn bị trước 5 phút trước khi vào lớp cùng cô Thu Lan.',
+              status: 'delivered',
+              due_at: '2026-10-26T12:30:00Z',
+              delivered_at: '2026-10-26T12:30:00Z',
+              read_at: null,
+              lesson_id: lessonId,
+            },
+            {
+              id: '00000000-0000-4000-8000-000000000503',
+              user_id: studentId,
+              event_type: 'plan_published',
+              title: 'Cập nhật lộ trình học tập',
+              body: 'Giáo viên đã thêm mục tiêu luyện Nói Part 3 mới.',
+              status: 'read',
+              due_at: '2026-10-20T09:00:00Z',
+              delivered_at: '2026-10-20T09:00:00Z',
+              read_at: '2026-10-20T09:15:00Z',
+              lesson_id: null,
+            },
+          ],
+          next_cursor: null,
+        },
+      });
+    }
+    await route.fallback();
+  });
+
+  const folder = resolve(import.meta.dirname, '../../../.data/shadcn-visual');
+  await mkdir(folder, { recursive: true });
+
+  // 1. Assignment Detail Header
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`/student/bai-tap/${assignmentId}`);
+  const asgHeader = page.getByTestId('learner-detail-header');
+  await expect(asgHeader).toBeVisible();
+  await expect(asgHeader.getByTestId('learner-detail-switcher')).toBeVisible();
+  await page.screenshot({ path: resolve(folder, 'student-assignment-detail-1440.png') });
+  await asgHeader.getByTestId('detail-pill-tab-task').click();
+  await expect(page.getByText('Yêu cầu bài tập', { exact: true })).toBeVisible();
+
+  // 2. Lesson Detail Header
+  await page.goto(`/student/lich-hoc/${lessonId}`);
+  const lessonHeader = page.getByTestId('learner-detail-header');
+  await expect(lessonHeader).toBeVisible();
+  await expect(lessonHeader.getByTestId('learner-detail-switcher')).toBeVisible();
+  await page.screenshot({ path: resolve(folder, 'student-lesson-detail-1440.png') });
+
+  // 3. Notifications / Alerts
+  await page.goto('/student/thong-bao');
+  await expect(page.getByTestId('notifications-filter-all')).toBeVisible();
+  await expect(page.getByTestId('notifications-filter-unread')).toContainText('Chưa đọc · 2');
+  await expect(page.getByTestId('notifications-filter-read')).toContainText('Đã đọc · 1');
+  await page.screenshot({ path: resolve(folder, 'student-notifications-1440.png') });
+  await page.getByTestId('notifications-filter-unread').click();
+  await expect(page.locator('[data-status="read"]')).toHaveCount(0);
+
+  // 4. Settings / Ho so
+  await page.goto('/student/ho-so');
+  await expect(page.getByTestId('learner-settings-page')).toBeVisible();
+  await expect(page.getByTestId('student-ai-consent-settings')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Đổi mật khẩu' })).toBeVisible();
+  await page.screenshot({ path: resolve(folder, 'student-profile-1440.png') });
+  await page.getByTestId('settings-tab-appearance').click();
+  await page.getByTestId('settings-theme-mode-dark').click();
+  await expect(page.locator('html')).toHaveAttribute('data-learner-theme', 'dark');
+  await page.getByTestId('settings-theme-mode-light').click();
+
+  // Check overflow & touch targets at 320px and 1440px on /student/ho-so and /student/thong-bao
+  for (const routePath of ['/student/ho-so', '/student/thong-bao']) {
+    await page.goto(routePath);
+    for (const width of [1440, 1024, 768, 390, 320]) {
+      await page.setViewportSize({ width, height: 844 });
+      const metrics = await page.evaluate(() => {
+        const vw = document.documentElement.clientWidth;
+        const overflow = document.documentElement.scrollWidth > vw;
+        const smallControls = Array.from(
+          document.querySelectorAll(
+            '[data-workspace-shell] main button, [data-workspace-shell] main a[href]',
+          ),
+        )
+          .filter((el) => {
+            const r = el.getBoundingClientRect();
+            return r.width > 0 && r.height > 0 && (r.width < 43.5 || r.height < 43.5);
+          })
+          .map((el) => (el.textContent || el.getAttribute('aria-label') || '').trim());
+        return { overflow, smallControls };
+      });
+      expect(metrics.overflow, `overflow on ${routePath} at ${width}px`).toBe(false);
+      expect(metrics.smallControls, `sub-44px controls on ${routePath} at ${width}px`).toEqual([]);
+    }
+  }
+});
