@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { id, instant } from '../../../bootstrap/input';
+import { id, instant, pageInput } from '../../../bootstrap/input';
 const rating = z.number().int().min(1).max(5);
 export const feedbackInput = z
   .object({
@@ -25,6 +25,20 @@ export const qualityQuery = z
     role: z.enum(['admin', 'teacher', 'student']).optional(),
   })
   .strict();
+export const qualityOverviewQuery = z
+  .object({
+    from: instant,
+    to: instant,
+  })
+  .strict();
+export const qualityFeedbackInboxQuery = pageInput
+  .extend({
+    teacher_id: id.optional(),
+    max_rating: z.coerce.number().int().min(1).max(5).optional(),
+    from: instant.optional(),
+    to: instant.optional(),
+  })
+  .strict();
 export const qualityOutput = z
   .object({
     teacher_id: id,
@@ -40,7 +54,9 @@ export const qualityOutput = z
         pending_overdue: z.number().int().nonnegative(),
       })
       .strict(),
+    student_cancelled: z.number().int().nonnegative().optional(),
     completion_rate: z.number().min(0).max(1).nullable(),
+    teacher_completion_rate: z.number().min(0).max(1).nullable().optional(),
     feedback_count: z.number().int().nonnegative().nullable(),
     feedback_rate: z.number().min(0).max(1).nullable(),
     average_satisfaction: z.number().min(1).max(5).nullable(),
@@ -48,5 +64,47 @@ export const qualityOutput = z
     insufficient_data: z.boolean(),
   })
   .strict();
+export const qualityOverviewItem = z
+  .object({
+    teacher_id: id,
+    display_name: z.string(),
+    completed: z.number().int().nonnegative(),
+    no_show: z.number().int().nonnegative(),
+    cancelled: z.number().int().nonnegative(),
+    student_cancelled: z.number().int().nonnegative(),
+    pending_overdue: z.number().int().nonnegative(),
+    completion_rate: z.number().min(0).max(1).nullable(),
+    teacher_completion_rate: z.number().min(0).max(1).nullable(),
+    feedback_count: z.number().int().nonnegative().nullable(),
+    feedback_rate: z.number().min(0).max(1).nullable(),
+    average_satisfaction: z.number().min(1).max(5).nullable(),
+    average_content_fit: z.number().min(1).max(5).nullable(),
+    insufficient_data: z.boolean(),
+  })
+  .strict();
+export const qualityOverviewOutput = z
+  .object({
+    from: instant,
+    to: instant,
+    as_of: instant,
+    minimum_feedback_count: z.literal(3),
+    items: z.array(qualityOverviewItem),
+  })
+  .strict();
+export const qualityFeedbackInboxItem = z
+  .object({
+    lesson_id: id,
+    teacher_id: id,
+    teacher_name: z.string(),
+    student_id: id,
+    student_name: z.string(),
+    satisfaction: rating,
+    content_fit: rating,
+    comment: z.string(),
+    created_at: instant,
+  })
+  .strict();
 export type FeedbackInput = z.infer<typeof feedbackInput>;
 export type QualityQuery = z.infer<typeof qualityQuery>;
+export type QualityOverviewQuery = z.infer<typeof qualityOverviewQuery>;
+export type QualityFeedbackInboxQuery = z.infer<typeof qualityFeedbackInboxQuery>;

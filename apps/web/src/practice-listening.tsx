@@ -258,6 +258,7 @@ export function PracticeListeningWorkspace({
   const allAnswered = prompt.questions.length > 0 && answeredCount === prompt.questions.length;
 
   const revealedAudioScript = viewedFeedback?.audio_script ?? prompt.audio_script ?? null;
+  const canViewTranscriptTab = Boolean(revealedAudioScript || hasSucceededAttempt);
 
   async function startServerAudioPlayback(startSegmentIndex = 0) {
     if (!prompt || serverAudioLoading) return;
@@ -831,19 +832,21 @@ export function PracticeListeningWorkspace({
                 <button
                   type="button"
                   className="fleet-segmented-btn"
-                  aria-pressed={rightView === 'questions'}
+                  aria-pressed={!canViewTranscriptTab || rightView === 'questions'}
                   onClick={() => setRightView('questions')}
                 >
                   Trả lời
                 </button>
-                <button
-                  type="button"
-                  className="fleet-segmented-btn"
-                  aria-pressed={rightView === 'transcript'}
-                  onClick={() => setRightView('transcript')}
-                >
-                  Transcript
-                </button>
+                {canViewTranscriptTab && (
+                  <button
+                    type="button"
+                    className="fleet-segmented-btn"
+                    aria-pressed={rightView === 'transcript'}
+                    onClick={() => setRightView('transcript')}
+                  >
+                    Transcript
+                  </button>
+                )}
               </div>
             </div>
 
@@ -862,6 +865,7 @@ export function PracticeListeningWorkspace({
                 <p className="practice-passage-text">{revealedAudioScript}</p>
               </article>
             ) : (
+              canViewTranscriptTab &&
               rightView === 'transcript' && (
                 <p className="m-0 rounded-xl border border-dashed border-border bg-muted/30 p-3 text-xs leading-relaxed text-muted-foreground">
                   Lời thoại nguyên văn (transcript) và đáp án các câu chưa đúng đang được ẩn trong
@@ -871,7 +875,7 @@ export function PracticeListeningWorkspace({
               )
             )}
 
-            {(rightView === 'questions' || !revealedAudioScript) && (
+            {(!canViewTranscriptTab || rightView === 'questions' || !revealedAudioScript) && (
               <form className="practice-question-list" onSubmit={handleSubmit}>
                 {prompt.questions.map((question, idx) => {
                   const selected = answers[question.question_id];

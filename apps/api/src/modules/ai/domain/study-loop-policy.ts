@@ -461,7 +461,7 @@ export function buildDailyStudyPlan(input: {
         input.dueReviewCount > 0
           ? `Ôn tập ${input.dueReviewCount} thẻ từ & lỗi đến hạn`
           : `Đã ôn ${input.reviewedTodayCount} thẻ trong sổ từ hôm nay`,
-      detail: 'Kết hợp nghe mẫu, điền từ hoặc gõ đáp án để đẩy thẻ lên hộp Leitner cao hơn.',
+      detail: 'Kết hợp nghe mẫu, điền từ hoặc gõ đáp án để đẩy thẻ lên giai đoạn ôn FSRS cao hơn.',
       estimated_minutes:
         input.dueReviewCount > 0
           ? Math.min(8, Math.max(3, Math.ceil(input.dueReviewCount / 2)))

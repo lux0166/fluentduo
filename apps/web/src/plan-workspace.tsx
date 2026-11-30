@@ -185,9 +185,33 @@ export function TeacherPlans({
             {writable && (
               <div className="flex flex-wrap gap-2">
                 {!latest ? (
-                  <Button type="button" onClick={() => start(null, false)}>
-                    Tạo lộ trình
-                  </Button>
+                  <>
+                    <Button type="button" onClick={() => start(null, false)}>
+                      Tạo lộ trình
+                    </Button>
+                    {result.data.assessment?.status === 'published' && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={action.busy}
+                        onClick={() => {
+                          setMessage('');
+                          void action.run(async () => {
+                            const draft = await action.send<Plan>(
+                              `/enrollments/${encodeURIComponent(enrollment.id)}/plans/starter-draft`,
+                              { method: 'POST' },
+                            );
+                            choose(draft.id);
+                            setMessage('Đã tạo bản nháp lộ trình gợi ý từ kết quả đánh giá.');
+                            returnFocus.current = true;
+                            reload();
+                          });
+                        }}
+                      >
+                        {action.busy ? 'Đang tạo gợi ý…' : 'Tạo gợi ý từ đánh giá'}
+                      </Button>
+                    )}
+                  </>
                 ) : current?.status === 'draft' ? (
                   <>
                     <Button type="button" variant="outline" onClick={() => start(current, true)}>

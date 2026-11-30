@@ -8,12 +8,27 @@ const money = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 export const paymentInput = z
   .object({
     enrollment_id: id,
-    amount_vnd: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER),
+    amount_vnd: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
     credit_units: z.number().int().min(1).max(1000),
-    method: z.enum(['cash', 'bank_transfer']),
+    method: z.enum(['cash', 'bank_transfer', 'complimentary']),
     reference: text(200),
   })
-  .strict();
+  .strict()
+  .superRefine((value, ctx) => {
+    if (value.method === 'complimentary' && value.amount_vnd !== 0) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['amount_vnd'],
+        message: 'Giao dịch tặng / miễn phí phải có số tiền bằng 0 VND.',
+      });
+    } else if (value.method !== 'complimentary' && value.amount_vnd < 1) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['amount_vnd'],
+        message: 'Số tiền thanh toán phải lớn hơn 0 VND.',
+      });
+    }
+  });
 export const paymentAction = z.object({ version, reason: text(1000) }).strict();
 export const paymentQuery = pageInput
   .extend({
@@ -202,7 +217,7 @@ export const creditLotOutput = z
     amount_vnd: money,
     lot_source: z.enum(['confirmed_payment', 'legacy_unreconciled']),
     payment_reference: z.string(),
-    payment_method: z.enum(['cash', 'bank_transfer']),
+    payment_method: z.enum(['cash', 'bank_transfer', 'complimentary']),
     confirmation_source: z.enum(['manual_admin', 'webhook_auto', 'reconcile_admin']),
     payment_version: version,
     created_at: instant,

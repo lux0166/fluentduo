@@ -5,6 +5,7 @@ import { actorFrom } from '../../../shared/authorization/actor';
 import type { AuthRequest } from '../../../shared/authorization/actor';
 import { TeacherDashboardService } from '../application/teacher-dashboard.service';
 import {
+  adminPayrollSummaryOutput,
   gradingQueueOutput,
   gradingQueueQuery,
   teacherRosterOutput,
@@ -50,5 +51,25 @@ export class TeacherWorkspaceController {
   @ApiOutput(gradingQueueOutput)
   gradingQueue(@Req() req: AuthRequest, @Query() query: unknown) {
     return this.dashboard.gradingQueue(actorFrom(req), parse(gradingQueueQuery, query));
+  }
+}
+
+@ApiCookieAuth()
+@ApiTags('Admin billing')
+@Controller('admin/payroll')
+export class AdminPayrollController {
+  constructor(
+    @Inject(TeacherDashboardService) private readonly dashboard: TeacherDashboardService,
+  ) {}
+
+  @Get('teaching-summary')
+  @ApiOperation({
+    description:
+      'Monthly Vietnam-time teaching hours, configured hourly rate, and estimated payout across active teachers.',
+  })
+  @ApiQueryInput(teachingSummaryQuery)
+  @ApiOutput(adminPayrollSummaryOutput)
+  teachingSummary(@Req() req: AuthRequest, @Query() query: unknown) {
+    return this.dashboard.adminPayrollSummary(actorFrom(req), parse(teachingSummaryQuery, query));
   }
 }

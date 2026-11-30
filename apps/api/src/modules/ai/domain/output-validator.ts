@@ -58,13 +58,18 @@ export function isValidRubricStepScore(
   if (!Number.isFinite(score) || !Number.isFinite(scaleMin) || !Number.isFinite(scaleMax)) {
     return false;
   }
-  const scoreH = Math.round(score * 100);
-  const minH = Math.round(scaleMin * 100);
-  const maxH = Math.round(scaleMax * 100);
-  const stepH = Math.round(step * 100);
-  if (Math.abs(score * 100 - scoreH) > 1e-4) return false;
-  if (scoreH < minH || scoreH > maxH || stepH <= 0) return false;
-  return (scoreH - minH) % stepH === 0;
+  const tolerance = Math.min(0.01, Math.max(1e-6, step * 0.25));
+  if (score < scaleMin - tolerance || score > scaleMax + tolerance || step <= 0) {
+    return false;
+  }
+  const clamped = Math.min(scaleMax, Math.max(scaleMin, score));
+  const stepIndex = Math.round((clamped - scaleMin) / step);
+  const nearest = scaleMin + stepIndex * step;
+  return (
+    nearest >= scaleMin - 1e-9 &&
+    nearest <= scaleMax + 1e-9 &&
+    Math.abs(clamped - nearest) <= tolerance
+  );
 }
 
 export function computeAggregatedWritingScores(
