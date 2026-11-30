@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
   IconCalendar,
@@ -20,6 +20,7 @@ import { useMotion } from '@/motion';
 import { AccountDropdown } from './account-dropdown';
 import { LearnerCommandPalette } from './learner-command-palette';
 import { shouldIgnoreGlobalShortcut } from './learner-command-utils';
+import { LearnerGuidedTour } from './learner-guided-tour';
 import {
   LearnerAsideProvider,
   LearnerDefaultCoachPanel,
@@ -216,6 +217,9 @@ function LearnerShellInner({
   brandFull,
   brandFullDark,
   brandCompact,
+  tourOpen,
+  onOpenTour,
+  onCloseTour,
   children,
 }: {
   name: string;
@@ -225,6 +229,9 @@ function LearnerShellInner({
   brandFull: ReactNode;
   brandFullDark?: ReactNode | undefined;
   brandCompact: ReactNode;
+  tourOpen: boolean;
+  onOpenTour: () => void;
+  onCloseTour: () => void;
   children: ReactNode;
 }) {
   const { pathname } = useLocation();
@@ -247,6 +254,12 @@ function LearnerShellInner({
   useEffect(() => {
     setSearchOpen(false);
   }, [pathname]);
+
+  useEffect(() => {
+    if (searchParams.get('huong-dan') === '1') {
+      onOpenTour();
+    }
+  }, [searchParams, onOpenTour]);
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -584,6 +597,8 @@ function LearnerShellInner({
         onQueryChange={setSearchQuery}
         returnFocusTo={lastTriggerRef.current}
       />
+
+      <LearnerGuidedTour open={tourOpen} onClose={onCloseTour} />
     </div>
   );
 }
@@ -598,9 +613,18 @@ export function LearnerShell(props: {
   brandCompact: ReactNode;
   children: ReactNode;
 }) {
+  const [tourOpen, setTourOpen] = useState(false);
+  const openTour = useCallback(() => setTourOpen(true), []);
+  const closeTour = useCallback(() => setTourOpen(false), []);
+
   return (
-    <LearnerAsideProvider>
-      <LearnerShellInner {...props} />
+    <LearnerAsideProvider onOpenTour={openTour}>
+      <LearnerShellInner
+        {...props}
+        tourOpen={tourOpen}
+        onOpenTour={openTour}
+        onCloseTour={closeTour}
+      />
     </LearnerAsideProvider>
   );
 }
