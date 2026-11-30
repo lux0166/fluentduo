@@ -78,11 +78,16 @@ export function suggestedAdaptationMode(input: {
   completed: number;
   overdue: number;
   hasSkillGap: boolean;
+  onTimeCompleted?: number | undefined;
+  lateCompleted?: number | undefined;
 }): AdaptationMode | null {
   if (input.total === 0 || input.completed === input.total) return null;
   if (input.overdue > 0) return 'pace_delay';
   if (input.hasSkillGap) return 'skill_gap';
-  if (input.completed > 0) return 'accelerated';
+  const hasExplicitPace = input.onTimeCompleted !== undefined || input.lateCompleted !== undefined;
+  const onTime = hasExplicitPace ? (input.onTimeCompleted ?? 0) : input.completed;
+  const late = hasExplicitPace ? (input.lateCompleted ?? 0) : 0;
+  if (input.completed > 0 && onTime > 0 && late === 0) return 'accelerated';
   return null;
 }
 
@@ -130,7 +135,7 @@ export function buildAdaptedItems(
     const items: PlanItem[] = [];
     for (const item of remaining) {
       if (item.id === target.id) {
-        for (const step of steps) {
+        for (const [stepIndex, step] of steps.entries()) {
           validateTargetScore(step.target_score, rubric);
           items.push({
             source_item_id: target.id,
@@ -138,7 +143,8 @@ export function buildAdaptedItems(
             objective: step.objective,
             target_score: step.target_score,
             target_date: step.target_date,
-            goal_requirement: null,
+            goal_requirement:
+              stepIndex === steps.length - 1 ? (target.goal_requirement ?? null) : null,
           });
         }
         continue;

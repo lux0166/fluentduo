@@ -30,6 +30,14 @@ export const stageProgressOutput = z
     version: z.number().int().min(0),
   })
   .strict();
+export const learningPaceStatus = z.enum(['fast', 'on_track', 'slow', 'insufficient_data']);
+export const learningPaceOutput = z
+  .object({
+    on_time_completed: z.number().int().nonnegative(),
+    late_completed: z.number().int().nonnegative(),
+    status: learningPaceStatus,
+  })
+  .strict();
 export const stageSummaryOutput = z
   .object({
     plan_id: id,
@@ -60,6 +68,7 @@ export const stageSummaryOutput = z
     recommendation: z.enum(['review_pace', 'continue_plan', 'review_goals']),
     prior_completed_count: z.number().int().nonnegative(),
     suggested_mode: adaptationMode.nullable(),
+    learning_pace: learningPaceOutput.optional(),
   })
   .strict();
 export const adaptationInput = z

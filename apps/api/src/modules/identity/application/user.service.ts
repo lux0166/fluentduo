@@ -72,6 +72,95 @@ export class UserService {
     return resolved.permissions;
   }
 
+  private async cancelFutureScheduledLessons(
+    tx: SqlClient,
+    actor: Actor,
+    userId: string,
+    now: Date,
+    scope: { asTeacher: boolean; asStudent: boolean },
+    reason: string,
+  ): Promise<void> {
+    if (!scope.asTeacher && !scope.asStudent) return;
+    const roleCondition =
+      scope.asTeacher && scope.asStudent
+        ? '(teacher_id=$1 OR student_id=$1)'
+        : scope.asTeacher
+          ? 'teacher_id=$1'
+          : 'student_id=$1';
+    const candidates = (
+      await tx.query<{ enrollment_id: string; availability_id: string }>(
+        `SELECT enrollment_id,availability_id FROM lesson_details WHERE ${roleCondition} AND status='scheduled' AND starts_at>$2 ORDER BY enrollment_id,availability_id,id`,
+        [userId, now],
+      )
+    ).rows;
+    if (!candidates.length) return;
+    const enrollmentIds = [...new Set(candidates.map((row) => row.enrollment_id))].sort();
+    const availabilityIds = [...new Set(candidates.map((row) => row.availability_id))].sort();
+    await tx.query('SELECT id FROM enrollments WHERE id=ANY($1::uuid[]) ORDER BY id FOR UPDATE', [
+      enrollmentIds,
+    ]);
+    await tx.query(
+      'SELECT id FROM teacher_availabilities WHERE id=ANY($1::uuid[]) ORDER BY id FOR UPDATE',
+      [availabilityIds],
+    );
+    const detailRoleCondition =
+      scope.asTeacher && scope.asStudent
+        ? '(d.teacher_id=$1 OR d.student_id=$1)'
+        : scope.asTeacher
+          ? 'd.teacher_id=$1'
+          : 'd.student_id=$1';
+    const lessons = (
+      await tx.query<{ id: string; enrollment_id: string; version: number }>(
+        `SELECT l.id,l.enrollment_id,l.version FROM lessons l JOIN lesson_details d ON d.id=l.id WHERE ${detailRoleCondition} AND l.status='scheduled' AND l.starts_at>$2 ORDER BY l.id FOR UPDATE OF l`,
+        [userId, now],
+      )
+    ).rows;
+    for (const lesson of lessons) {
+      await tx.query(
+        `UPDATE lessons SET status='cancelled',cancellation_policy='refundable',cancellation_reason=$2,cancelled_at=$3,version=version+1 WHERE id=$1`,
+        [lesson.id, reason, now],
+      );
+      await settleCredit(tx, actor, lesson.enrollment_id, lesson.id, 'release');
+      await cancelLessonReminders(tx, lesson.id);
+      await appendAudit(tx, actor, 'lesson.cancelled', 'lesson', lesson.id, {
+        previous_version: lesson.version,
+        version: lesson.version + 1,
+        reason,
+        policy: 'refundable',
+      });
+    }
+  }
+
+  private async deleteFutureUnbookedAvailabilities(
+    tx: SqlClient,
+    actor: Actor,
+    teacherId: string,
+    now: Date,
+  ): Promise<void> {
+    const locked = (
+      await tx.query<{ id: string }>(
+        `SELECT id FROM teacher_availabilities a
+        WHERE a.teacher_id=$1 AND a.starts_at>$2
+          AND NOT EXISTS (SELECT 1 FROM lessons l WHERE l.availability_id=a.id)
+        ORDER BY a.id FOR UPDATE`,
+        [teacherId, now],
+      )
+    ).rows;
+    if (!locked.length) return;
+    const deleted = (
+      await tx.query<{ id: string }>(
+        `DELETE FROM teacher_availabilities a
+        WHERE a.id=ANY($1::uuid[])
+          AND NOT EXISTS (SELECT 1 FROM lessons l WHERE l.availability_id=a.id)
+        RETURNING a.id`,
+        [locked.map((row) => row.id)],
+      )
+    ).rows;
+    for (const row of deleted) {
+      await appendAudit(tx, actor, 'availability.deleted', 'availability', row.id);
+    }
+  }
+
   async create(actor: Actor, input: CreateUserInput) {
     requirePermission(actor, 'users.manage');
     const includesAdmin = input.roles.includes('admin');
@@ -160,44 +249,14 @@ export class UserService {
       if (status === 'blocked') {
         const now = this.clock.now();
         await this.sessions.revokeForUser(tx, userId, now);
-        const candidates = (
-          await tx.query<{ enrollment_id: string; availability_id: string }>(
-            `SELECT enrollment_id,availability_id FROM lesson_details WHERE (teacher_id=$1 OR student_id=$1) AND status='scheduled' AND starts_at>$2 ORDER BY enrollment_id,availability_id,id`,
-            [userId, now],
-          )
-        ).rows;
-        if (candidates.length) {
-          const enrollmentIds = [...new Set(candidates.map((row) => row.enrollment_id))].sort();
-          const availabilityIds = [...new Set(candidates.map((row) => row.availability_id))].sort();
-          await tx.query(
-            'SELECT id FROM enrollments WHERE id=ANY($1::uuid[]) ORDER BY id FOR UPDATE',
-            [enrollmentIds],
-          );
-          await tx.query(
-            'SELECT id FROM teacher_availabilities WHERE id=ANY($1::uuid[]) ORDER BY id FOR UPDATE',
-            [availabilityIds],
-          );
-          const lessons = (
-            await tx.query<{ id: string; enrollment_id: string; version: number }>(
-              `SELECT l.id,l.enrollment_id,l.version FROM lessons l JOIN lesson_details d ON d.id=l.id WHERE (d.teacher_id=$1 OR d.student_id=$1) AND l.status='scheduled' AND l.starts_at>$2 ORDER BY l.id FOR UPDATE OF l`,
-              [userId, now],
-            )
-          ).rows;
-          for (const lesson of lessons) {
-            await tx.query(
-              `UPDATE lessons SET status='cancelled',cancellation_policy='refundable',cancellation_reason=$2,cancelled_at=$3,version=version+1 WHERE id=$1`,
-              [lesson.id, 'Account blocked', now],
-            );
-            await settleCredit(tx, actor, lesson.enrollment_id, lesson.id, 'release');
-            await cancelLessonReminders(tx, lesson.id);
-            await appendAudit(tx, actor, 'lesson.cancelled', 'lesson', lesson.id, {
-              previous_version: lesson.version,
-              version: lesson.version + 1,
-              reason: 'Account blocked',
-              policy: 'refundable',
-            });
-          }
-        }
+        await this.cancelFutureScheduledLessons(
+          tx,
+          actor,
+          userId,
+          now,
+          { asTeacher: true, asStudent: true },
+          'Account blocked',
+        );
       }
       await appendAudit(tx, actor, 'user_updated', 'user', userId, { status });
       return {
@@ -261,8 +320,24 @@ export class UserService {
       ) {
         throw new AppError(409, 'LAST_ACTIVE_ADMIN');
       }
+      const teacherRemoved = user.roles.includes('teacher') && !effectiveRoles.includes('teacher');
+      const studentRemoved = user.roles.includes('student') && !effectiveRoles.includes('student');
       await this.users.replaceRoles(tx, userId, effectiveRoles, effectiveAdminRoleIds, actor.id);
       await createRoleProfiles(tx, userId, effectiveRoles);
+      if (teacherRemoved || studentRemoved) {
+        const now = this.clock.now();
+        await this.cancelFutureScheduledLessons(
+          tx,
+          actor,
+          userId,
+          now,
+          { asTeacher: teacherRemoved, asStudent: studentRemoved },
+          'Role removed',
+        );
+        if (teacherRemoved) {
+          await this.deleteFutureUnbookedAvailabilities(tx, actor, userId, now);
+        }
+      }
       await appendAudit(tx, actor, 'user.roles_updated', 'user', userId, {
         roles: effectiveRoles.join(','),
         reason: input.reason,

@@ -543,6 +543,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/payment-orders/{id}/demo-checkout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["PaymentOrdersController_demoCheckout"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/billing/webhooks/{provider}": {
         parameters: {
             query?: never;
@@ -3401,6 +3417,9 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
+                    title?: string;
+                    package_units?: number;
+                    price_vnd?: number;
                     /** @enum {string} */
                     onboarding_policy?: "flexible" | "diagnostic_required";
                     active?: boolean;
@@ -4657,6 +4676,7 @@ export interface operations {
                             /** @enum {string} */
                             status: "pending" | "paid" | "expired" | "cancelled";
                             can_cancel?: boolean;
+                            sandbox_checkout_available?: boolean;
                             /** Format: uuid */
                             payment_id: string | null;
                             qr_payload: string;
@@ -4729,6 +4749,7 @@ export interface operations {
                         /** @enum {string} */
                         status: "pending" | "paid" | "expired" | "cancelled";
                         can_cancel?: boolean;
+                        sandbox_checkout_available?: boolean;
                         /** Format: uuid */
                         payment_id: string | null;
                         qr_payload: string;
@@ -4790,6 +4811,7 @@ export interface operations {
                         /** @enum {string} */
                         status: "pending" | "paid" | "expired" | "cancelled";
                         can_cancel?: boolean;
+                        sandbox_checkout_available?: boolean;
                         /** Format: uuid */
                         payment_id: string | null;
                         qr_payload: string;
@@ -4861,6 +4883,7 @@ export interface operations {
                         /** @enum {string} */
                         status: "pending" | "paid" | "expired" | "cancelled";
                         can_cancel?: boolean;
+                        sandbox_checkout_available?: boolean;
                         /** Format: uuid */
                         payment_id: string | null;
                         qr_payload: string;
@@ -4889,11 +4912,103 @@ export interface operations {
             503: components["responses"]["Problem"];
         };
     };
-    WebhookReconciliationController_receive: {
+    PaymentOrdersController_demoCheckout: {
         parameters: {
             query?: never;
             header: {
-                "x-webhook-signature": string;
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    version: number;
+                    card_number: string;
+                    cardholder_name: string;
+                    expiry: string;
+                    cvv: string;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        order: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            enrollment_id: string;
+                            /** Format: uuid */
+                            created_by: string;
+                            provider: string;
+                            order_code: string;
+                            bank_bin: string;
+                            account_number: string;
+                            account_name: string;
+                            amount_vnd: number;
+                            credit_units: number;
+                            /** @enum {string} */
+                            status: "pending" | "paid" | "expired" | "cancelled";
+                            can_cancel?: boolean;
+                            sandbox_checkout_available?: boolean;
+                            /** Format: uuid */
+                            payment_id: string | null;
+                            qr_payload: string;
+                            transfer_content: string;
+                            /** Format: date-time */
+                            expires_at: string;
+                            /** Format: date-time */
+                            paid_at: string | null;
+                            /** Format: date-time */
+                            cancelled_at: string | null;
+                            version: number;
+                            /** Format: date-time */
+                            created_at: string;
+                        };
+                        webhook_event: {
+                            /** Format: uuid */
+                            id: string;
+                            /** @enum {string} */
+                            status: "received" | "matched" | "needs_review" | "reconciled" | "ignored";
+                            duplicate: boolean;
+                            /** Format: uuid */
+                            order_id: string | null;
+                            /** Format: uuid */
+                            payment_id: string | null;
+                            exception_code: string | null;
+                        };
+                        /** @enum {string} */
+                        scenario: "approved" | "amount_mismatch";
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    WebhookReconciliationController_receive: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+                "x-webhook-signature"?: string;
             };
             path: {
                 provider: "vietqr_sepay" | "vietqr_sandbox";
@@ -6421,6 +6536,7 @@ export interface operations {
                 from: string;
                 to: string;
                 teacher_id?: string;
+                enrollment_id?: string;
                 status?: "scheduled" | "completed" | "no_show" | "cancelled";
             };
             header?: never;
@@ -10825,6 +10941,12 @@ export interface operations {
                         prior_completed_count: number;
                         /** @enum {string|null} */
                         suggested_mode: "pace_delay" | "skill_gap" | "accelerated" | null;
+                        learning_pace?: {
+                            on_time_completed: number;
+                            late_completed: number;
+                            /** @enum {string} */
+                            status: "fast" | "on_track" | "slow" | "insufficient_data";
+                        };
                     };
                 };
             };
@@ -11143,6 +11265,12 @@ export interface operations {
                                 prior_completed_count: number;
                                 /** @enum {string|null} */
                                 suggested_mode: "pace_delay" | "skill_gap" | "accelerated" | null;
+                                learning_pace?: {
+                                    on_time_completed: number;
+                                    late_completed: number;
+                                    /** @enum {string} */
+                                    status: "fast" | "on_track" | "slow" | "insufficient_data";
+                                };
                             };
                         } | null;
                         latest_assessment: {
@@ -20648,6 +20776,11 @@ export interface operations {
                                 available: number;
                                 reserved: number;
                             }[];
+                        };
+                        visible_sections?: {
+                            billing: boolean;
+                            scheduling: boolean;
+                            admissions: boolean;
                         };
                     };
                 };

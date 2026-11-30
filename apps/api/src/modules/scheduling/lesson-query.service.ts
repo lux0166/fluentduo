@@ -59,6 +59,11 @@ export class LessonQueryService {
           [lesson.enrollment_id],
         )
       ).rows[0];
+      const teacherRow = (
+        await tx.query<{ display_name: string }>('SELECT display_name FROM users WHERE id=$1', [
+          lesson.teacher_id,
+        ])
+      ).rows[0];
       let cancelMode: 'release' | 'consume' | null = null;
       let rescheduleBlock: string | null = null;
       const mentorRequired =
@@ -99,6 +104,9 @@ export class LessonQueryService {
         ...(enrollment?.course_title_snapshot && {
           course_title_snapshot: enrollment.course_title_snapshot,
         }),
+        ...(teacherRow?.display_name && {
+          teacher_display_name: teacherRow.display_name,
+        }),
         actions: {
           cancellation: cancelMode,
           can_reschedule: scheduled && (staff || student) && rescheduleBlock === null,
@@ -119,7 +127,7 @@ export class LessonQueryService {
       end = new Date(input.to);
     if (end <= start || end.getTime() - start.getTime() > MAX_ADVANCE_MS)
       throw new AppError(422, 'INVALID_TIME_RANGE');
-    const scope = `lessons:${actor.id}:${input.from}:${input.to}:${input.status ?? ''}${input.teacher_id ? ':' + input.teacher_id : ''}`;
+    const scope = `lessons:${actor.id}:${input.from}:${input.to}:${input.status ?? ''}${input.teacher_id ? ':' + input.teacher_id : ''}${input.enrollment_id ? ':e:' + input.enrollment_id : ''}`;
     const c = this.pages.read(input.cursor, scope);
     const columns = LESSON_COLUMNS.split(',')
       .map((column) =>
@@ -146,8 +154,8 @@ export class LessonQueryService {
          JOIN enrollments e ON e.id=l.enrollment_id
          JOIN users s ON s.id=l.student_id
          JOIN users t ON t.id=l.teacher_id
-         WHERE ($1 OR (l.teacher_id=$2 AND $3) OR (l.student_id=$2 AND $4)) AND l.starts_at<$6 AND l.ends_at>$5 AND ($7::text IS NULL OR l.status=$7) AND ($8::timestamptz IS NULL OR (l.created_at,l.id)<($8::timestamptz,$9::uuid)) AND ($10::uuid IS NULL OR l.teacher_id=$10)
-         ORDER BY l.created_at DESC,l.id DESC LIMIT $11`,
+         WHERE ($1 OR (l.teacher_id=$2 AND $3) OR (l.student_id=$2 AND $4)) AND l.starts_at<$6 AND l.ends_at>$5 AND ($7::text IS NULL OR l.status=$7) AND ($8::timestamptz IS NULL OR (l.created_at,l.id)<($8::timestamptz,$9::uuid)) AND ($10::uuid IS NULL OR l.teacher_id=$10) AND ($11::uuid IS NULL OR l.enrollment_id=$11)
+         ORDER BY l.created_at DESC,l.id DESC LIMIT $12`,
         [
           admin,
           actor.id,
@@ -159,6 +167,7 @@ export class LessonQueryService {
           c?.created_at ?? null,
           c?.id ?? null,
           input.teacher_id ?? null,
+          input.enrollment_id ?? null,
           input.limit + 1,
         ],
       )

@@ -64,9 +64,10 @@ export class AcademicsController {
     return this.service.patchCourse(actorFrom(r), parse(id, raw), parse(coursePatch, body));
   }
   @Get('courses') @ApiQueryInput(courseQuery) @ApiOutput(pageOf(courseOutput)) courses(
+    @Req() r: AuthRequest,
     @Query() q: unknown,
   ) {
-    return this.service.courses(parse(courseQuery, q));
+    return this.service.courses(actorFrom(r), parse(courseQuery, q));
   }
   @Post('enrollments')
   @Idempotent()

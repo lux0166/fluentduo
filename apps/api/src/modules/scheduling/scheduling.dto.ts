@@ -111,6 +111,7 @@ export const lessonQuery = pageInput
     from: instant,
     to: instant,
     teacher_id: id.optional(),
+    enrollment_id: id.optional(),
     status: z.enum(['scheduled', 'completed', 'no_show', 'cancelled']).optional(),
   })
   .strict();

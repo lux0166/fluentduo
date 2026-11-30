@@ -1,4 +1,5 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import type { z } from 'zod';
 import type { Actor } from '../../shared/authorization/actor';
 import { isAdminWithAnyPermission, isAdminWithPermission } from '../../shared/authorization/actor';
@@ -13,6 +14,7 @@ import { checkFirstPurchaseOrder, firstPurchaseBooking } from '../academics/firs
 import { appendAudit } from '../audit/audit.public';
 import { AvailabilityRepository } from '../scheduling/availability.repository';
 import type {
+  demoCardCheckoutInput,
   paymentOrderCancelInput,
   paymentOrderInput,
   paymentOrderOutput,
@@ -22,11 +24,13 @@ import {
   buildVietQrPayload,
   computeOrderAmountVnd,
   DEFAULT_PAYMENT_ORDER_UNITS,
+  evaluateDemoCardPayment,
   MAX_PAYMENT_ORDER_UNITS,
   MIN_PAYMENT_ORDER_UNITS,
 } from './payment.policy';
 import { PaymentOrdersRepository } from './payment-orders.repository';
 import type { PaymentOrderRow } from './payment-orders.repository';
+import { WebhookReconciliationService } from './webhook-reconciliation.service';
 
 export type PaymentOrderDto = z.infer<typeof paymentOrderOutput>;
 
@@ -37,10 +41,18 @@ export function canCancelPaymentOrder(actor: Actor, enrollmentStudentId: string)
   );
 }
 
-export function toPaymentOrderDto(row: PaymentOrderRow, canCancel = true): PaymentOrderDto {
+export function toPaymentOrderDto(
+  row: PaymentOrderRow,
+  canCancel = true,
+  sandboxCheckoutEnabled?: boolean,
+): PaymentOrderDto {
   return {
     ...row,
     can_cancel: row.status === 'pending' && canCancel,
+    ...(sandboxCheckoutEnabled !== undefined && {
+      sandbox_checkout_available:
+        row.status === 'pending' && row.provider === 'vietqr_sandbox' && sandboxCheckoutEnabled,
+    }),
     qr_payload: buildVietQrPayload({
       bankBin: row.bank_bin,
       accountNumber: row.account_number,
@@ -60,9 +72,20 @@ export class PaymentOrdersService {
     @Inject(Clock) private readonly clock: Clock,
     @Inject(AppConfig) private readonly config: AppConfig,
     @Inject(PaymentOrdersRepository) private readonly repo: PaymentOrdersRepository,
+    @Optional()
     @Inject(AvailabilityRepository)
     private readonly availability: AvailabilityRepository = new AvailabilityRepository(),
+    @Optional()
+    @Inject(WebhookReconciliationService)
+    private readonly webhooks?: WebhookReconciliationService,
   ) {}
+
+  private isSandboxCheckoutEnabled(): boolean {
+    return (
+      this.config.env.NODE_ENV !== 'production' &&
+      this.config.env.BILLING_WEBHOOK_PROVIDER === 'vietqr_sandbox'
+    );
+  }
 
   async quote(actor: Actor, enrollmentId: string, units?: number) {
     if (
@@ -170,7 +193,10 @@ export class PaymentOrdersService {
           status: row.status,
           version: row.version,
         });
-        return { status: 201, body: toPaymentOrderDto(row) };
+        return {
+          status: 201,
+          body: toPaymentOrderDto(row, true, this.isSandboxCheckoutEnabled()),
+        };
       },
       async (tx) => {
         const canManageReplay = isAdminWithPermission(actor, 'billing.manage');
@@ -214,7 +240,11 @@ export class PaymentOrdersService {
       });
       return this.pages.page(
         rows.map(({ enrollment_student_id, ...row }) =>
-          toPaymentOrderDto(row, canCancelPaymentOrder(actor, enrollment_student_id)),
+          toPaymentOrderDto(
+            row,
+            canCancelPaymentOrder(actor, enrollment_student_id),
+            this.isSandboxCheckoutEnabled(),
+          ),
         ),
         input.limit,
         scope,
@@ -238,7 +268,11 @@ export class PaymentOrdersService {
       await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
       const row = required(await this.repo.findById(tx, orderId, this.clock.now(), false));
       const enrollment = await enrollmentFor(tx, actor, row.enrollment_id, 'billing');
-      return toPaymentOrderDto(row, canCancelPaymentOrder(actor, enrollment.student_id));
+      return toPaymentOrderDto(
+        row,
+        canCancelPaymentOrder(actor, enrollment.student_id),
+        this.isSandboxCheckoutEnabled(),
+      );
     });
   }
 
@@ -275,9 +309,121 @@ export class PaymentOrdersService {
           reason: input.reason,
           version: updated.version,
         });
-        return { status: 200, body: toPaymentOrderDto(updated) };
+        return {
+          status: 200,
+          body: toPaymentOrderDto(updated, true, this.isSandboxCheckoutEnabled()),
+        };
       },
       async (tx) => {
+        const canManageReplay = isAdminWithPermission(actor, 'billing.manage');
+        if (!canManageReplay && !actor.roles.includes('student')) {
+          throw new AppError(403, 'FORBIDDEN');
+        }
+        const enrollmentId = await this.repo.findEnrollmentId(tx, orderId);
+        const enrollment = await enrollmentFor(tx, actor, enrollmentId, 'billing', true);
+        if (!canManageReplay && enrollment.student_id !== actor.id) {
+          throw new AppError(404, 'NOT_FOUND');
+        }
+      },
+    );
+  }
+
+  demoCheckout(
+    actor: Actor,
+    orderId: string,
+    input: z.infer<typeof demoCardCheckoutInput>,
+    key: unknown,
+  ) {
+    if (!this.isSandboxCheckoutEnabled() || !this.webhooks) {
+      throw new AppError(404, 'NOT_FOUND');
+    }
+    const webhooks = this.webhooks;
+    const canManage = isAdminWithPermission(actor, 'billing.manage');
+    if (!canManage && !actor.roles.includes('student')) {
+      throw new AppError(403, 'FORBIDDEN');
+    }
+    return this.idem.execute(
+      actor,
+      `POST /payment-orders/${orderId}/demo-checkout`,
+      key,
+      input,
+      async (tx) => {
+        const enrollmentId = await this.repo.findEnrollmentId(tx, orderId);
+        const enrollment = await enrollmentFor(tx, actor, enrollmentId, 'billing', true);
+        if (!canManage && enrollment.student_id !== actor.id) {
+          throw new AppError(404, 'NOT_FOUND');
+        }
+        const now = this.clock.now();
+        const order = required(await this.repo.findById(tx, orderId, now, true));
+        checkVersion(order.version, input.version);
+        if (order.status !== 'pending') {
+          throw new AppError(409, 'INVALID_STATE');
+        }
+        if (order.provider !== 'vietqr_sandbox') {
+          throw new AppError(404, 'NOT_FOUND');
+        }
+        const evaluated = evaluateDemoCardPayment(
+          {
+            cardNumber: input.card_number,
+            cardholderName: input.cardholder_name,
+            expiry: input.expiry,
+            cvv: input.cvv,
+          },
+          now,
+        );
+        if (evaluated.outcome === 'declined') {
+          throw new AppError(422, 'DEMO_CARD_DECLINED');
+        }
+        const amountVnd =
+          evaluated.outcome === 'amount_mismatch'
+            ? order.amount_vnd > 1000
+              ? order.amount_vnd - 1000
+              : order.amount_vnd + 1000
+            : order.amount_vnd;
+        const providerTxId = `DEMO-${order.order_code}-${randomUUID().slice(0, 8).toUpperCase()}`;
+        const webhookInput = {
+          provider_tx_id: providerTxId,
+          account_number: order.account_number,
+          transfer_direction: 'in' as const,
+          currency: 'VND',
+          amount_vnd: amountVnd,
+          transfer_content: `DEMO CARD ${order.order_code}`,
+          occurred_at: now.toISOString(),
+        };
+        const receipt = await webhooks.receiveWebhookInTx(
+          tx,
+          'vietqr_sandbox',
+          'sandbox_fixture',
+          webhookInput,
+          {
+            ...webhookInput,
+            demo_card_last4: evaluated.last4,
+            demo_scenario: evaluated.outcome,
+          },
+        );
+        const updated = required(await this.repo.findById(tx, orderId, now, false));
+        await appendAudit(tx, actor, 'payment_order.demo_checkout', 'payment_order', order.id, {
+          status: updated.status,
+          version: updated.version,
+          mode: evaluated.outcome,
+        });
+        return {
+          status: 200,
+          body: {
+            order: toPaymentOrderDto(
+              updated,
+              canCancelPaymentOrder(actor, enrollment.student_id),
+              this.isSandboxCheckoutEnabled(),
+            ),
+            webhook_event: receipt,
+            scenario: evaluated.outcome,
+          },
+        };
+      },
+      async (tx) => {
+        if (!this.isSandboxCheckoutEnabled()) {
+          throw new AppError(404, 'NOT_FOUND');
+        }
         const canManageReplay = isAdminWithPermission(actor, 'billing.manage');
         if (!canManageReplay && !actor.roles.includes('student')) {
           throw new AppError(403, 'FORBIDDEN');

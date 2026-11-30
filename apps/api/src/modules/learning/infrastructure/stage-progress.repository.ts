@@ -80,7 +80,25 @@ export class StageProgressRepository {
   async summaryContext(sql: SqlClient, enrollmentId: string, planId: string, revision: number) {
     const row = (
       await sql.query<{ prior_completed_count: number; has_skill_gap: boolean }>(
-        `SELECT
+        `WITH RECURSIVE plan_items AS (
+          SELECT i.id AS root_item_id, i.id AS item_id
+          FROM learning_plan_items i
+          WHERE i.plan_id = $3
+          UNION
+          SELECT pi.root_item_id, l.source_item_id AS item_id
+          FROM plan_items pi
+          JOIN learning_item_lineage l ON l.item_id = pi.item_id
+          WHERE NOT EXISTS (
+            SELECT 1
+            FROM learning_item_lineage sibling_l
+            JOIN learning_plan_items sibling_i ON sibling_i.id = sibling_l.item_id
+            JOIN learning_plan_items cur_i ON cur_i.id = pi.item_id
+            WHERE sibling_l.source_item_id = l.source_item_id
+              AND sibling_i.plan_id = cur_i.plan_id
+              AND sibling_l.item_id <> pi.item_id
+          )
+        )
+        SELECT
           (
             SELECT COUNT(*)::int
             FROM learning_stage_progress sp
@@ -95,16 +113,24 @@ export class StageProgressRepository {
             SELECT 1
             FROM learning_plan_items i
             LEFT JOIN learning_stage_progress sp ON sp.item_id = i.id
+            LEFT JOIN learning_goal_requirements r ON r.item_id = i.id
             JOIN LATERAL (
               SELECT e.attainment
-              FROM learning_goal_evidence e
-              WHERE e.item_id = i.id
+              FROM plan_items pi
+              JOIN learning_goal_evidence e ON e.item_id = pi.item_id
+              WHERE pi.root_item_id = i.id
               ORDER BY e.created_at DESC, e.id DESC
               LIMIT 1
             ) latest_ev ON true
             WHERE i.plan_id = $3
               AND COALESCE(sp.status, 'not_started') <> 'completed'
-              AND latest_ev.attainment IN ('needs_practice', 'with_support')
+              AND (
+                latest_ev.attainment = 'needs_practice'
+                OR (
+                  latest_ev.attainment = 'with_support'
+                  AND COALESCE(r.required_attainment, 'independent') = 'independent'
+                )
+              )
           ) AS has_skill_gap`,
         [enrollmentId, revision, planId],
       )

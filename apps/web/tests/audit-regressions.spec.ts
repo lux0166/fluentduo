@@ -1258,3 +1258,454 @@ test('admin command palette searches users and admissions by display_name and em
   await palette.getByText('Trần Bảo An', { exact: true }).click();
   await expect(page).toHaveURL('/admin/dang-ky?q=baoan%40example.invalid');
 });
+
+test('F2.2: student sandbox demo card checkout settles pending VietQR order on /student/hoc-phi', async ({
+  page,
+}) => {
+  const orderId = id(201);
+  const pendingOrder = {
+    id: orderId,
+    enrollment_id: enrollment.id,
+    created_by: student.id,
+    provider: 'vietqr_sandbox',
+    order_code: 'FDS2STUDENT01',
+    bank_bin: '970422',
+    account_number: '0000123456789',
+    account_name: 'FLUENTDUO',
+    amount_vnd: 600000,
+    credit_units: 2,
+    status: 'pending',
+    can_cancel: true,
+    sandbox_checkout_available: true,
+    payment_id: null,
+    qr_payload:
+      '00020101021238570010A00000072701270006970422011300001234567890208QRIBFTTA530370454066000005802VN62170813FDS2STUDENT0163041A2B',
+    transfer_content: 'FDS2STUDENT01',
+    expires_at: '2027-01-01T00:00:00Z',
+    paid_at: null,
+    cancelled_at: null,
+    version: 1,
+    created_at: timestamp,
+  };
+  let paid = false;
+  let submittedBody: Record<string, unknown> | undefined;
+
+  await page.route('**/api/v1/**', async (route) => {
+    const req = route.request();
+    const url = new URL(req.url());
+    const path = url.pathname;
+    if (path.endsWith('/auth/me')) return route.fulfill({ json: student });
+    if (path.endsWith('/auth/csrf')) return route.fulfill({ json: { csrf_token: 'test' } });
+    if (path.endsWith('/enrollments'))
+      return route.fulfill({ json: { ...empty, items: [enrollment] } });
+    if (path.endsWith('/enrollments/' + enrollment.id)) return route.fulfill({ json: enrollment });
+    if (path.endsWith('/payment-order-quote')) {
+      return route.fulfill({
+        json: {
+          available: true,
+          can_choose_credit_units: true,
+          blocked_code: null,
+          amount_vnd: 600000,
+          credit_units: 2,
+          min_credit_units: 1,
+          max_credit_units: 1000,
+        },
+      });
+    }
+    if (path.endsWith('/payment-orders/' + orderId + '/demo-checkout') && req.method() === 'POST') {
+      submittedBody = req.postDataJSON();
+      paid = true;
+      return route.fulfill({
+        status: 200,
+        json: {
+          order: {
+            ...pendingOrder,
+            status: 'paid',
+            can_cancel: false,
+            sandbox_checkout_available: false,
+            payment_id: id(202),
+            paid_at: timestamp,
+            version: 2,
+          },
+          webhook_event: {
+            id: id(203),
+            status: 'matched',
+            duplicate: false,
+            order_id: orderId,
+            payment_id: id(202),
+            exception_code: null,
+          },
+          scenario: 'approved',
+        },
+      });
+    }
+    if (path.endsWith('/payment-orders')) {
+      return route.fulfill({
+        json: {
+          ...empty,
+          items: [
+            paid
+              ? {
+                  ...pendingOrder,
+                  status: 'paid',
+                  can_cancel: false,
+                  sandbox_checkout_available: false,
+                  payment_id: id(202),
+                  paid_at: timestamp,
+                  version: 2,
+                }
+              : pendingOrder,
+          ],
+        },
+      });
+    }
+    if (path.endsWith('/credit-ledger')) {
+      return route.fulfill({
+        json: {
+          ...empty,
+          totals: { available: paid ? 2 : 0, reserved: 0, consumed: 0 },
+          detailed_totals: {
+            available: paid ? 2 : 0,
+            lesson_reserved: 0,
+            refund_held: 0,
+            consumed: 0,
+            refunded: 0,
+          },
+        },
+      });
+    }
+    if (path.endsWith('/credit-lots')) {
+      return route.fulfill({
+        json: {
+          enrollment_id: enrollment.id,
+          legacy_blocked: false,
+          blocking_payment_ids: [],
+          balance: {
+            available: paid ? 2 : 0,
+            lesson_reserved: 0,
+            refund_held: 0,
+            consumed: 0,
+            refunded: 0,
+          },
+          lots: [],
+        },
+      });
+    }
+    if (path.endsWith('/refund-quote')) {
+      return route.fulfill({
+        json: {
+          enrollment_id: enrollment.id,
+          requested_units: 0,
+          max_refundable_units: 0,
+          amount_vnd: 0,
+          legacy_blocked: false,
+          blocking_payment_ids: [],
+          balance: {
+            available: paid ? 2 : 0,
+            lesson_reserved: 0,
+            refund_held: 0,
+            consumed: 0,
+            refunded: 0,
+          },
+          allocations: [],
+        },
+      });
+    }
+    if (path.endsWith('/payment-records') || path.endsWith('/refund-requests'))
+      return route.fulfill({ json: empty });
+    if (path.endsWith('/notifications/unread-count'))
+      return route.fulfill({ json: { unread_count: 0 } });
+    return route.fulfill({ status: 404, json: { code: 'NOT_FOUND' } });
+  });
+
+  await page.goto('/student/hoc-phi?ho-so=' + enrollment.id);
+  const demoPanel = page.getByTestId('demo-card-checkout');
+  await expect(demoPanel).toBeVisible();
+  await demoPanel.getByRole('button', { name: /Thẻ thành công/ }).click();
+  await demoPanel.getByRole('button', { name: /Thanh toán thử/ }).click();
+
+  await expect.poll(() => submittedBody?.card_number).toBe('4242 4242 4242 4242');
+  await expect(
+    page.getByText(/Thanh toán thẻ demo thành công cho lệnh FDS2STUDENT01/),
+  ).toBeVisible();
+  await expect(page.getByTestId('vietqr-card')).toContainText('Đã thanh toán');
+});
+
+test('F2.2: admin sandbox demo card checkout settles pending order on /admin/thanh-toan', async ({
+  page,
+}) => {
+  const orderId = id(211);
+  const pendingOrder = {
+    id: orderId,
+    enrollment_id: enrollment.id,
+    created_by: student.id,
+    provider: 'vietqr_sandbox',
+    order_code: 'FDS2ADMIN001',
+    bank_bin: '970422',
+    account_number: '0000123456789',
+    account_name: 'FLUENTDUO',
+    amount_vnd: 600000,
+    credit_units: 2,
+    status: 'pending',
+    can_cancel: true,
+    sandbox_checkout_available: true,
+    payment_id: null,
+    qr_payload:
+      '00020101021238570010A00000072701270006970422011300001234567890208QRIBFTTA530370454066000005802VN62160812FDS2ADMIN0016304ABCD',
+    transfer_content: 'FDS2ADMIN001',
+    expires_at: '2027-01-01T00:00:00Z',
+    paid_at: null,
+    cancelled_at: null,
+    version: 1,
+    created_at: timestamp,
+  };
+  let settled = false;
+
+  await page.route('**/api/v1/**', async (route) => {
+    const req = route.request();
+    const url = new URL(req.url());
+    const path = url.pathname;
+    if (path.endsWith('/auth/me'))
+      return route.fulfill({
+        json: { ...student, roles: ['admin'], permissions: ['billing.manage', 'billing.view'] },
+      });
+    if (path.endsWith('/auth/csrf')) return route.fulfill({ json: { csrf_token: 'test' } });
+    if (path.endsWith('/enrollments'))
+      return route.fulfill({ json: { ...empty, items: [enrollment] } });
+    if (path.endsWith('/enrollments/' + enrollment.id)) return route.fulfill({ json: enrollment });
+    if (path.endsWith('/students/' + student.id)) return route.fulfill({ json: student });
+    if (path.endsWith('/payment-order-quote')) {
+      return route.fulfill({
+        json: {
+          available: true,
+          can_choose_credit_units: true,
+          blocked_code: null,
+          amount_vnd: 600000,
+          credit_units: 2,
+          min_credit_units: 1,
+          max_credit_units: 1000,
+        },
+      });
+    }
+    if (path.endsWith('/payment-orders/' + orderId + '/demo-checkout') && req.method() === 'POST') {
+      settled = true;
+      return route.fulfill({
+        status: 200,
+        json: {
+          order: {
+            ...pendingOrder,
+            status: 'paid',
+            can_cancel: false,
+            sandbox_checkout_available: false,
+            payment_id: id(212),
+            paid_at: timestamp,
+            version: 2,
+          },
+          webhook_event: {
+            id: id(213),
+            status: 'matched',
+            duplicate: false,
+            order_id: orderId,
+            payment_id: id(212),
+            exception_code: null,
+          },
+          scenario: 'approved',
+        },
+      });
+    }
+    if (path.endsWith('/payment-orders')) {
+      return route.fulfill({
+        json: {
+          ...empty,
+          items: [
+            settled
+              ? {
+                  ...pendingOrder,
+                  status: 'paid',
+                  can_cancel: false,
+                  sandbox_checkout_available: false,
+                  payment_id: id(212),
+                  paid_at: timestamp,
+                  version: 2,
+                }
+              : pendingOrder,
+          ],
+        },
+      });
+    }
+    if (path.endsWith('/credit-ledger')) {
+      return route.fulfill({
+        json: { ...empty, totals: { available: 0, reserved: 0, consumed: 0 } },
+      });
+    }
+    if (path.endsWith('/credit-lots')) {
+      return route.fulfill({
+        json: {
+          enrollment_id: enrollment.id,
+          legacy_blocked: false,
+          blocking_payment_ids: [],
+          balance: {
+            available: settled ? 2 : 0,
+            lesson_reserved: 0,
+            refund_held: 0,
+            consumed: 0,
+            refunded: 0,
+          },
+          lots: [],
+        },
+      });
+    }
+    if (path.endsWith('/refund-quote')) {
+      return route.fulfill({
+        json: {
+          enrollment_id: enrollment.id,
+          requested_units: 0,
+          max_refundable_units: 0,
+          amount_vnd: 0,
+          legacy_blocked: false,
+          blocking_payment_ids: [],
+          balance: {
+            available: settled ? 2 : 0,
+            lesson_reserved: 0,
+            refund_held: 0,
+            consumed: 0,
+            refunded: 0,
+          },
+          allocations: [],
+        },
+      });
+    }
+    if (
+      path.endsWith('/payment-records') ||
+      path.endsWith('/billing/webhook-events') ||
+      path.endsWith('/refund-requests')
+    )
+      return route.fulfill({ json: empty });
+    return route.fulfill({ status: 404, json: { code: 'NOT_FOUND' } });
+  });
+
+  await page.goto('/admin/thanh-toan?ho-so=' + enrollment.id);
+  const demoPanel = page.getByTestId('demo-card-checkout');
+  await expect(demoPanel).toBeVisible();
+  await demoPanel.getByRole('button', { name: /Thẻ thành công/ }).click();
+  await demoPanel.getByRole('button', { name: /Thanh toán thử/ }).click();
+
+  await expect(
+    page.getByText(/Thanh toán thẻ demo thành công cho lệnh FDS2ADMIN001/),
+  ).toBeVisible();
+  await expect(page.getByTestId('vietqr-card')).toContainText('Đã thanh toán');
+});
+
+test('F2.3: admin schedule reads ?ho-so= into enrollment_id filter and lesson detail renders teacher_display_name with overdue completion', async ({
+  page,
+}) => {
+  const lessonId = id(221);
+  const teacherId = id(222);
+  let capturedEnrollmentFilter: string | null = null;
+  let completionPayload: Record<string, unknown> | undefined;
+  let completed = false;
+
+  const lessonDetail = () => ({
+    id: lessonId,
+    enrollment_id: enrollment.id,
+    student_id: student.id,
+    teacher_id: teacherId,
+    availability_id: id(223),
+    starts_at: '2026-01-10T08:00:00Z',
+    ends_at: '2026-01-10T09:00:00Z',
+    status: completed ? 'completed' : 'scheduled',
+    lesson_kind: 'regular',
+    meeting_url: null,
+    cancellation_policy: null,
+    cancellation_reason: null,
+    cancelled_at: null,
+    ended_at: completed ? timestamp : null,
+    version: completed ? 2 : 1,
+    created_at: timestamp,
+    rescheduled_from_id: null,
+    reschedule_count: 0,
+    series_id: null,
+    has_notes: completed,
+    has_feedback: false,
+    course_title_snapshot: 'Tiếng Anh giao tiếp',
+    student_display_name: 'Minh',
+    teacher_display_name: 'Cô Lan Phương',
+    actions: {
+      cancellation: completed ? null : 'release',
+      can_reschedule: !completed,
+      reschedule_block: null,
+      reschedule_limit: null,
+      reschedule_notice_hours: null,
+      reschedule_teacher_id: null,
+      can_edit_meeting: !completed,
+      reason_max_length: 1000,
+      earliest_slot: timestamp,
+      latest_slot: '2027-01-01T00:00:00Z',
+    },
+  });
+
+  await page.route('**/api/v1/**', async (route) => {
+    const req = route.request();
+    const url = new URL(req.url());
+    const path = url.pathname;
+    if (path.endsWith('/auth/me'))
+      return route.fulfill({
+        json: {
+          ...student,
+          roles: ['admin'],
+          permissions: ['scheduling.view', 'scheduling.manage'],
+        },
+      });
+    if (path.endsWith('/auth/csrf')) return route.fulfill({ json: { csrf_token: 'test' } });
+    if (path.endsWith('/users')) return route.fulfill({ json: empty });
+    if (path.endsWith('/lessons')) {
+      capturedEnrollmentFilter = url.searchParams.get('enrollment_id');
+      return route.fulfill({ json: { ...empty, items: [lessonDetail()] } });
+    }
+    if (path.endsWith('/lessons/' + lessonId)) return route.fulfill({ json: lessonDetail() });
+    if (path.endsWith('/lessons/' + lessonId + '/completions') && req.method() === 'POST') {
+      completionPayload = req.postDataJSON();
+      completed = true;
+      return route.fulfill({
+        status: 200,
+        json: { ...lessonDetail(), credits: { available: 1, reserved: 0, consumed: 1 } },
+      });
+    }
+    if (path.endsWith('/lessons/' + lessonId + '/notes')) {
+      return route.fulfill({
+        json: {
+          lesson_id: lessonId,
+          summary: String(completionPayload?.summary ?? ''),
+          strengths: '',
+          improvements: '',
+          error_items: [],
+          takeaways: [],
+          version: 1,
+          updated_at: timestamp,
+        },
+      });
+    }
+    return route.fulfill({ status: 404, json: { code: 'NOT_FOUND' } });
+  });
+
+  await page.goto('/admin/lich-hoc?ho-so=' + enrollment.id);
+  await expect.poll(() => capturedEnrollmentFilter).toBe(enrollment.id);
+  await expect(page.getByTestId('admin-schedule-enrollment-filter')).toContainText(enrollment.id);
+
+  await page.goto('/admin/buoi-hoc/' + lessonId);
+  await expect(page.getByText('Cô Lan Phương')).toBeVisible();
+  await expect(page.getByText('Giáo viên phụ trách')).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Ghi nhận kết thúc' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Ghi nhận kết thúc buổi học' });
+  await dialog.getByLabel('Tổng kết / ghi chú xác nhận').fill('Quản trị chốt buổi quá hạn');
+  await dialog.getByRole('button', { name: 'Xác nhận kết thúc' }).click();
+  await expect
+    .poll(() => completionPayload)
+    .toEqual({
+      attendance: 'attended',
+      summary: 'Quản trị chốt buổi quá hạn',
+      version: 1,
+    });
+  await expect(page.getByText('Đã ghi nhận buổi học hoàn thành.')).toBeVisible();
+});
