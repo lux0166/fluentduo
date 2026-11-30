@@ -9,6 +9,7 @@ import {
   requireRole,
 } from '../../shared/authorization/actor';
 import { AppConfig } from '../../shared/config/app-config';
+import { Clock } from '../../shared/clock/clock';
 import { Database } from '../../shared/database/database';
 import { AppError, checkVersion } from '../../shared/errors/app-error';
 import { Idempotency } from '../../shared/idempotency/idempotency';
@@ -17,6 +18,12 @@ import { appendAudit } from '../audit/audit.public';
 import { enrollmentFor } from './academics.public';
 import type { Enrollment } from './academics.public';
 import { AcademicsRepository } from './academics.repository';
+import {
+  checkFirstPurchaseSelectionChange,
+  firstPurchaseBooking,
+  requireFirstPurchaseSlots,
+} from './first-purchase.policy';
+import { AvailabilityRepository } from '../scheduling/availability.repository';
 import type {
   courseInput,
   coursePatch,
@@ -73,6 +80,9 @@ export class AcademicsService {
     @Inject(AcademicsRepository) private readonly repo: AcademicsRepository,
     @Inject(Idempotency) private readonly idem?: Idempotency,
     @Inject(AppConfig) private readonly config?: AppConfig,
+    @Inject(Clock) private readonly clock?: Clock,
+    @Inject(AvailabilityRepository)
+    private readonly availability: AvailabilityRepository = new AvailabilityRepository(),
   ) {}
   async createCourse(actor: Actor, input: z.input<typeof courseInput>) {
     requirePermission(actor, 'academics.manage');
@@ -152,13 +162,26 @@ export class AcademicsService {
       checkVersion(row.version, input.version);
       if (input.status === 'closed' && (await this.repo.hasOutstandingLessons(tx, id)))
         throw new AppError(409, 'ACTIVE_LESSONS');
+      const now = this.clock?.now() ?? new Date();
+      const nextMentor = input.mentor_id !== row.mentor_id ? input.mentor_id : undefined;
+      if (input.status === 'closed' || nextMentor)
+        await checkFirstPurchaseSelectionChange(tx, id, now);
       if (input.mentor_id && input.mentor_id === row.student_id)
         throw new AppError(422, 'SELF_MENTORING_NOT_ALLOWED');
       if (input.mentor_id && !(await this.repo.isActiveTeacher(tx, input.mentor_id)))
         throw new AppError(404, 'NOT_FOUND');
+      const purchase = nextMentor ? await firstPurchaseBooking(tx, id) : undefined;
+      if (purchase?.paid && !input.learner_consented_to_mentor_change)
+        throw new AppError(409, 'MENTOR_CHANGE_CONSENT_REQUIRED');
+      if (nextMentor && purchase?.mentor_required) {
+        if (await this.repo.hasOutstandingLessons(tx, id))
+          throw new AppError(409, 'FIRST_LESSON_ALREADY_BOOKED');
+        await requireFirstPurchaseSlots(tx, this.availability, row.student_id, nextMentor, now);
+      }
       const updated = await this.repo.updateEnrollment(tx, id, input);
       await appendAudit(tx, actor, 'enrollment.updated', 'enrollment', id, {
         reason: input.reason,
+        ...(purchase?.paid && { learner_consented_to_mentor_change: true }),
       });
       const student = await this.repo.student(tx, actor, updated.student_id);
       const credits_available = await this.repo.creditsAvailable(tx, updated.id);

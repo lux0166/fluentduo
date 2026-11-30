@@ -789,13 +789,13 @@ async function setupStudyLoopRoutes(
   });
 }
 
-test('student Today shows streak, weekly dots, guided steps isolated from .task-link, and 6-tab dock', async ({
+test('student Today shows streak, weekly dots, guided steps isolated from .task-link, and 7-item dock', async ({
   page,
 }) => {
   await setupStudyLoopRoutes(page);
   await page.goto('/student?ho-so=' + enrollment.id);
 
-  await expect(page.locator('nav.nav-dock a')).toHaveCount(6);
+  await expect(page.locator('nav.nav-dock a')).toHaveCount(7);
   const dailyPlan = page.getByTestId('student-daily-plan');
   await expect(dailyPlan).toBeVisible();
   await expect(dailyPlan.getByText(/3 ngày liên tiếp/)).toBeVisible();

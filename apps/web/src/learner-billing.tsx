@@ -83,11 +83,13 @@ export function LearnerBillingConsole({
   creditsLoad,
   revision,
   onBillingChanged,
+  firstPurchase,
 }: {
   enrollment: Enrollment;
   creditsLoad: ReturnType<typeof useLoad<CreditLedgerSnapshot>>;
   revision: number;
   onBillingChanged: () => void;
+  firstPurchase?: { mentor_name: string } | undefined;
 }) {
   // VietQR state
   const [units, setUnits] = useState<string>();
@@ -270,7 +272,7 @@ export function LearnerBillingConsole({
 
   function handleCreateOrder(event: React.FormEvent) {
     event.preventDefault();
-    if (!quote?.available) return;
+    if (!quote?.available || (firstPurchase && pendingOrder)) return;
     setOrderNotice('');
     void createOrderAction.run(
       async () => {
@@ -590,6 +592,12 @@ export function LearnerBillingConsole({
 
               {orderNotice && <Notice>{orderNotice}</Notice>}
               {createOrderAction.error && <Notice error>{createOrderAction.error}</Notice>}
+              {firstPurchase && (
+                <p className="text-sm">
+                  Giáo viên phụ trách <strong>{firstPurchase.mentor_name}</strong>. Bạn có thể đặt
+                  lịch sau khi thanh toán được xác nhận.
+                </p>
+              )}
 
               {defaults.result.state !== 'ready' ? (
                 <LoadState
@@ -666,11 +674,20 @@ export function LearnerBillingConsole({
                           </span>
                         )}
                       </div>
+                      {initialQuote?.qr_valid_minutes && (
+                        <span className="text-xs text-muted-foreground">
+                          Mã có hiệu lực {initialQuote.qr_valid_minutes} phút kể từ lúc tạo.
+                        </span>
+                      )}
                     </div>
                     <Button
                       type="submit"
                       className="rounded-full"
-                      disabled={createOrderAction.busy || !quote?.available}
+                      disabled={
+                        createOrderAction.busy ||
+                        !quote?.available ||
+                        Boolean(firstPurchase && pendingOrder)
+                      }
                     >
                       <IconQrcode data-icon="inline-start" aria-hidden="true" />
                       <span>

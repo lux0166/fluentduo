@@ -773,6 +773,10 @@ test('practice filters reset cursors while preserving the open session', async (
     .poll(() => queries.at(-1))
     .toEqual({ skill: 'listening', status: 'ready', cursor: null });
   await expect(history.getByRole('button', { name: 'Đang mở' })).toBeVisible();
+  await page
+    .getByRole('navigation', { name: 'Chọn khu vực tự luyện' })
+    .getByRole('button', { name: 'Sổ từ' })
+    .click();
   const deck = page.getByTestId('practice-review-deck');
   await deck.getByLabel('Kỹ năng của thẻ').selectOption('reading');
   await deck.getByLabel('Trạng thái thẻ').selectOption('mastered');

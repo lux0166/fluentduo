@@ -2,9 +2,9 @@ import { useState } from 'react';
 import { Link } from 'react-router';
 import {
   IconAlertTriangle,
-  IconChevronRight,
+  IconArrowUpRight,
+  IconChevronDown,
   IconCircleCheck,
-  IconClipboardText,
   IconClock,
   IconMessageChatbot,
   IconRefresh,
@@ -37,91 +37,135 @@ function withEnrollment(path: string, enrollment: Enrollment) {
 function AssignmentRowCard({
   assignment,
   enrollment,
+  expanded,
+  onToggle,
 }: {
   assignment: Assignment;
   enrollment: Enrollment;
+  expanded: boolean;
+  onToggle: () => void;
 }) {
   const bucket = classifyAssignmentBucket(assignment);
   const dueCue = formatAssignmentDueCue(assignment);
   const skill = assignment.focus_skill;
-  const skillTheme = skill ? LEARNER_SKILL_META[skill] : null;
   const isUrgent = bucket === 'overdue' || bucket === 'revision';
+  const detailHref = withEnrollment('/student/bai-tap/' + assignment.id, enrollment);
+  const practiceHref =
+    withEnrollment('/student/tu-luyen', enrollment) +
+    (skill ? '&ky-nang=' + encodeURIComponent(skill) : '');
 
   return (
-    <Link
-      to={withEnrollment('/student/bai-tap/' + assignment.id, enrollment)}
+    <div
       className={cn(
-        'task-link group flex flex-col gap-3 rounded-2xl border bg-card p-3.5 transition-colors hover:bg-muted/25 focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 sm:flex-row sm:items-center sm:justify-between sm:p-4',
-        bucket === 'overdue'
-          ? 'border-status-danger-border/85'
-          : bucket === 'revision'
-            ? 'border-status-warning-border/90'
-            : 'border-border/80',
+        'fleet-row-wrap flex flex-col gap-2.5 transition-colors',
+        bucket === 'overdue' && 'border-status-danger-border/85',
+        bucket === 'revision' && 'border-status-warning-border/90',
       )}
     >
-      <div className="flex min-w-0 flex-1 items-start gap-3">
-        <span
-          aria-hidden="true"
-          className={cn(
-            'flex size-11 shrink-0 items-center justify-center rounded-xl border',
-            skillTheme ? skillTheme.chipClass : 'border-border/80 bg-muted/50 text-foreground',
-          )}
-        >
-          {skill ? (
-            renderSkillIcon(skill, 18)
-          ) : (
-            <IconClipboardText size={18} stroke={1.75} aria-hidden="true" />
-          )}
-        </span>
+      <div className="fleet-tracker-row">
+        <div className="fleet-route-cell min-w-0">
+          <span className="fleet-route-dots" aria-hidden="true">
+            <span className={cn('fleet-dot-solid', isUrgent && 'warn')} />
+            <span className="fleet-dot-stem" />
+            <span className="fleet-dot-hollow" />
+          </span>
 
-        <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="truncate text-sm font-semibold text-foreground">
-              {assignment.title}
-            </span>
-            {skill && (
-              <Badge variant="outline" className="text-[11px]">
-                {skillNames[skill]}
-              </Badge>
-            )}
-          </div>
+          <div className="flex min-w-0 flex-1 flex-col gap-1">
+            <Link
+              to={detailHref}
+              className="task-link inline-flex min-h-11 max-w-full items-center text-sm font-semibold text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+            >
+              <span className="truncate">{assignment.title}</span>
+            </Link>
 
-          <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground tabular-nums">
-            <span>{assignmentDeadline(assignment)}</span>
-            {isUrgent || bucket === 'todo' ? (
-              <span
-                className={cn(
-                  'inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-medium',
-                  dueCue.tone === 'danger'
-                    ? 'border-status-danger-border bg-status-danger-bg text-status-danger-fg'
-                    : dueCue.tone === 'warning'
-                      ? 'border-status-warning-border bg-status-warning-bg text-status-warning-fg'
-                      : 'border-border/80 bg-muted/45 text-muted-foreground',
-                )}
-              >
-                {dueCue.text}
-              </span>
-            ) : null}
+            <div className="flex flex-wrap items-center gap-1.5">
+              {skill && (
+                <Badge variant="outline" className="text-[11px]">
+                  {skillNames[skill]}
+                </Badge>
+              )}
+              {(isUrgent || bucket === 'todo') && (
+                <span
+                  className={cn(
+                    'inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-medium',
+                    dueCue.tone === 'danger'
+                      ? 'border-status-danger-border bg-status-danger-bg text-status-danger-fg'
+                      : dueCue.tone === 'warning'
+                        ? 'border-status-warning-border bg-status-warning-bg text-status-warning-fg'
+                        : 'border-border/80 bg-muted/45 text-muted-foreground',
+                  )}
+                >
+                  {dueCue.text}
+                </span>
+              )}
+            </div>
           </div>
+        </div>
+
+        <div className="min-w-0 text-xs">
+          <div className="font-medium text-foreground">
+            {skill ? skillNames[skill] : 'Tổng hợp'}
+          </div>
+          <div className="truncate text-muted-foreground">{enrollment.course_title_snapshot}</div>
+        </div>
+
+        <div className="text-xs text-muted-foreground tabular-nums">
+          {assignmentDeadline(assignment)}
+        </div>
+
+        <div className="flex items-center">
+          <AssignmentState assignment={assignment} />
+        </div>
+
+        <div className="flex items-center justify-end gap-1.5">
+          <button
+            type="button"
+            className="fleet-circle-btn"
+            aria-expanded={expanded}
+            aria-label={'Xem chi tiết · ' + assignment.title}
+            onClick={onToggle}
+          >
+            <IconChevronDown
+              size={16}
+              stroke={1.75}
+              className={cn('transition-transform', expanded && 'rotate-180')}
+              aria-hidden="true"
+            />
+          </button>
+          <Link
+            to={detailHref}
+            className="fleet-circle-btn"
+            aria-label={'Mở bài tập · ' + assignment.title}
+          >
+            <IconArrowUpRight size={16} stroke={1.75} aria-hidden="true" />
+          </Link>
         </div>
       </div>
 
-      <div className="flex items-center justify-between gap-2 sm:shrink-0 sm:justify-end">
-        <AssignmentState assignment={assignment} />
-        <IconChevronRight
-          size={17}
-          stroke={1.75}
-          className="shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5"
-          aria-hidden="true"
-        />
-      </div>
-    </Link>
+      {expanded && (
+        <div className="flex flex-col gap-3 border-t border-border/70 pt-3 sm:flex-row sm:items-center sm:justify-between">
+          <p className="min-w-0 flex-1 text-xs leading-relaxed text-muted-foreground">
+            {assignment.instructions?.trim() ||
+              'Mở trang chi tiết để nộp bài và xem hướng dẫn đầy đủ.'}
+          </p>
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            <Link to={detailHref} className="fleet-pill-btn">
+              Xem chi tiết
+            </Link>
+            <Link to={practiceHref} className="fleet-pill-btn learner-btn-yellow">
+              {skill ? `Mở Learning Canvas ${skillNames[skill]}` : 'Mở Tự luyện AI'}
+            </Link>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
 
 export function LearnerAssignmentsView({ enrollment }: { enrollment: Enrollment }) {
   const [statusFilter, setStatusFilter] = useState<AssignmentStatusFilter>('all');
   const [skillFilter, setSkillFilter] = useState<Skill | ''>('');
+  const [expandedId, setExpandedId] = useState<string | null>(null);
 
   const { result, reload } = useLoad(enrollment.id, (signal) =>
     collectPages<Assignment>('/assignments', { enrollment_id: enrollment.id }, signal),
@@ -159,7 +203,7 @@ export function LearnerAssignmentsView({ enrollment }: { enrollment: Enrollment 
               role="group"
               aria-label="Tổng quan bài tập"
             >
-              <div className="flex flex-col justify-between gap-2 rounded-2xl border border-border/80 bg-card p-4 shadow-2xs">
+              <div className="flex flex-col justify-between gap-2 rounded-2xl border border-border bg-[color:var(--learner-surface-card)] p-4 shadow-none">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-medium text-muted-foreground">Cần hoàn thành</span>
                   <IconClock
@@ -181,7 +225,7 @@ export function LearnerAssignmentsView({ enrollment }: { enrollment: Enrollment 
                 </div>
               </div>
 
-              <div className="flex flex-col justify-between gap-2 rounded-2xl border border-border/80 bg-card p-4 shadow-2xs">
+              <div className="flex flex-col justify-between gap-2 rounded-2xl border border-border bg-[color:var(--learner-surface-card)] p-4 shadow-none">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-medium text-muted-foreground">
                     Cần sửa / Chờ chấm
@@ -203,7 +247,7 @@ export function LearnerAssignmentsView({ enrollment }: { enrollment: Enrollment 
                 </div>
               </div>
 
-              <div className="flex flex-col justify-between gap-2 rounded-2xl border border-border/80 bg-card p-4 shadow-2xs">
+              <div className="flex flex-col justify-between gap-2 rounded-2xl border border-border bg-[color:var(--learner-surface-card)] p-4 shadow-none">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-medium text-muted-foreground">Đã chấm</span>
                   <IconCircleCheck
@@ -228,7 +272,7 @@ export function LearnerAssignmentsView({ enrollment }: { enrollment: Enrollment 
           <Card
             role="region"
             aria-label="Danh sách bài tập"
-            className="overflow-hidden rounded-3xl border-border/80 bg-card shadow-xs"
+            className="overflow-hidden rounded-3xl border-border bg-[color:var(--learner-surface-card)] shadow-none"
           >
             <CardContent className="flex flex-col gap-4 p-5 sm:p-6">
               {assignments.length > 0 && (
@@ -348,6 +392,10 @@ export function LearnerAssignmentsView({ enrollment }: { enrollment: Enrollment 
                       key={assignment.id}
                       assignment={assignment}
                       enrollment={enrollment}
+                      expanded={expandedId === assignment.id}
+                      onToggle={() =>
+                        setExpandedId((prev) => (prev === assignment.id ? null : assignment.id))
+                      }
                     />
                   ))}
                 </div>

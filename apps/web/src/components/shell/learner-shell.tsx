@@ -1,54 +1,225 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
   IconCalendar,
+  IconCards,
   IconChartBar,
   IconClipboardText,
   IconHome,
   IconMap2,
   IconMessageChatbot,
+  IconMoon,
+  IconSearch,
+  IconSun,
 } from '@tabler/icons-react';
-import { Link, NavLink, useLocation } from 'react-router';
+import { Link, NavLink, useLocation, useSearchParams } from 'react-router';
 import { Aurora } from '@/components/ui/aurora';
+import { applyLearnerThemeToDocument, useLearnerTheme } from '@/learner-theme';
 import { cn } from '@/lib/utils';
 import { useMotion } from '@/motion';
 import { AccountDropdown } from './account-dropdown';
+import { LearnerCommandPalette } from './learner-command-palette';
+import { shouldIgnoreGlobalShortcut } from './learner-command-utils';
+import { LearnerGuidedTour } from './learner-guided-tour';
+import {
+  LearnerAsideProvider,
+  LearnerDefaultCoachPanel,
+  useLearnerAside,
+} from './learner-fleet-aside';
 import { NotificationBellLink } from './notification-bell-link';
 
-const LEARNER_AURORA_STOPS = ['#ffedd5', '#fafaf9', '#fef3c7'] as const;
+const LEARNER_AURORA_STOPS = ['#e0f5f2', '#f2f4f0', '#fef3c7'] as const;
 
-const learnerNavigation = [
+const learnerDesktopNavigation = [
   ['/student', 'Hôm nay', IconHome],
   ['/student/lich-hoc', 'Lịch học', IconCalendar],
   ['/student/lo-trinh', 'Lộ trình', IconMap2],
   ['/student/bai-tap', 'Bài tập', IconClipboardText],
   ['/student/nang-luc', 'Năng lực', IconChartBar],
+  ['/student/on-tap', 'Ôn tập', IconCards],
   ['/student/tu-luyen', 'Tự luyện AI', IconMessageChatbot],
 ] as const;
 
-const DESKTOP_QUERY = '(min-width: 768px)';
+const learnerMobileNavigation = [
+  ['/student', 'Hôm nay', IconHome],
+  ['/student/lich-hoc', 'Lịch học', IconCalendar],
+  ['/student/lo-trinh', 'Lộ trình', IconMap2],
+  ['/student/nang-luc', 'Năng lực', IconChartBar],
+  ['/student/on-tap', 'Ôn tập', IconCards],
+  ['/student/tu-luyen', 'Tự luyện AI', IconMessageChatbot],
+] as const;
 
-function useIsDesktop() {
-  const [desktop, setDesktop] = useState(() =>
-    typeof window === 'undefined' ? true : window.matchMedia(DESKTOP_QUERY).matches,
+const QUICK_DESTINATIONS = [
+  { label: 'Tổng quan hôm nay', tag: 'Hôm nay', to: '/student' },
+  { label: 'Lộ trình cá nhân hóa', tag: 'Lộ trình', to: '/student/lo-trinh' },
+  { label: 'Bảng học Kanban', tag: 'Kanban', to: '/student/bang-hoc' },
+  { label: 'Bài tập 4 kỹ năng', tag: 'Bài tập', to: '/student/bai-tap' },
+  { label: 'Năng lực & Bản đồ tri thức', tag: 'Knowledge Graph', to: '/student/nang-luc' },
+  { label: 'Lịch học 1-1', tag: 'Lịch học', to: '/student/lich-hoc' },
+  { label: 'Ôn tập thẻ FSRS', tag: 'Ôn tập', to: '/student/on-tap' },
+  { label: 'Tiến bộ học tập', tag: 'Tiến bộ', to: '/student/tien-bo' },
+  { label: 'Lịch sử buổi học', tag: 'Nhật ký', to: '/student/lich-su-hoc' },
+  { label: 'Tự luyện Nghe (Listening)', tag: 'Nghe', to: '/student/tu-luyen?ky-nang=listening' },
+  { label: 'Tự luyện Nói (Speaking)', tag: 'Nói', to: '/student/tu-luyen?ky-nang=speaking' },
+  { label: 'Tự luyện Đọc (Reading)', tag: 'Đọc', to: '/student/tu-luyen?ky-nang=reading' },
+  { label: 'Tự luyện Viết (Writing)', tag: 'Viết', to: '/student/tu-luyen?ky-nang=writing' },
+  { label: 'Nói 1-1 với Gia sư AI', tag: 'AI Coach', to: '/student/tu-luyen?che-do=tro-chuyen' },
+  { label: 'Học phí & VietQR', tag: 'Học phí', to: '/student/hoc-phi' },
+] as const;
+
+const DESKTOP_QUERY = '(min-width: 768px)';
+const XL_QUERY = '(min-width: 1280px)';
+
+function useMediaMatch(query: string) {
+  const [matches, setMatches] = useState(() =>
+    typeof window === 'undefined' ? true : window.matchMedia(query).matches,
   );
   useEffect(() => {
-    const media = window.matchMedia(DESKTOP_QUERY);
-    const sync = () => setDesktop(media.matches);
+    const media = window.matchMedia(query);
+    const sync = () => setMatches(media.matches);
     sync();
     media.addEventListener('change', sync);
     return () => media.removeEventListener('change', sync);
-  }, []);
-  return desktop;
+  }, [query]);
+  return matches;
 }
 
-export function LearnerShell({
+interface FolderTabItem {
+  label: string;
+  to: string;
+  active: boolean;
+}
+
+function appendEnrollmentQuery(target: string, enrollmentId: string | null): string {
+  if (!enrollmentId) return target;
+  return target + (target.includes('?') ? '&' : '?') + 'ho-so=' + encodeURIComponent(enrollmentId);
+}
+
+function buildFolderTabs(pathname: string, searchParams: URLSearchParams): FolderTabItem[] {
+  const enrollmentId = searchParams.get('ho-so');
+  const link = (path: string) => appendEnrollmentQuery(path, enrollmentId);
+
+  if (pathname.startsWith('/student/tu-luyen')) {
+    const rawSkill = searchParams.get('ky-nang');
+    const skill =
+      rawSkill === 'writing' || rawSkill === 'listening' || rawSkill === 'speaking'
+        ? rawSkill
+        : 'reading';
+    const base = '/student/tu-luyen';
+    return [
+      { label: 'Nghe', to: link(`${base}?ky-nang=listening`), active: skill === 'listening' },
+      { label: 'Nói', to: link(`${base}?ky-nang=speaking`), active: skill === 'speaking' },
+      { label: 'Đọc', to: link(`${base}?ky-nang=reading`), active: skill === 'reading' },
+      { label: 'Viết', to: link(`${base}?ky-nang=writing`), active: skill === 'writing' },
+    ];
+  }
+
+  if (pathname.startsWith('/student/on-tap')) {
+    return [
+      { label: 'Ôn tập FSRS', to: link('/student/on-tap'), active: pathname === '/student/on-tap' },
+      {
+        label: 'Bảng học',
+        to: link('/student/bang-hoc'),
+        active: pathname === '/student/bang-hoc',
+      },
+      { label: 'Tiến bộ', to: link('/student/tien-bo'), active: pathname === '/student/tien-bo' },
+      {
+        label: 'Lịch sử',
+        to: link('/student/lich-su-hoc'),
+        active: pathname === '/student/lich-su-hoc',
+      },
+    ];
+  }
+
+  if (
+    pathname.startsWith('/student/nang-luc') ||
+    pathname.startsWith('/student/tien-bo') ||
+    pathname.startsWith('/student/lich-su-hoc')
+  ) {
+    return [
+      {
+        label: 'Năng lực',
+        to: link('/student/nang-luc'),
+        active: pathname === '/student/nang-luc',
+      },
+      { label: 'Tiến bộ', to: link('/student/tien-bo'), active: pathname === '/student/tien-bo' },
+      {
+        label: 'Lịch sử',
+        to: link('/student/lich-su-hoc'),
+        active: pathname === '/student/lich-su-hoc',
+      },
+      {
+        label: 'Bảng học',
+        to: link('/student/bang-hoc'),
+        active: pathname === '/student/bang-hoc',
+      },
+    ];
+  }
+
+  if (pathname.startsWith('/student/lich-hoc') || pathname.startsWith('/student/hoc-phi')) {
+    return [
+      {
+        label: 'Lịch học',
+        to: link('/student/lich-hoc'),
+        active: pathname.startsWith('/student/lich-hoc'),
+      },
+      {
+        label: 'Học phí',
+        to: link('/student/hoc-phi'),
+        active: pathname.startsWith('/student/hoc-phi'),
+      },
+      {
+        label: 'Bảng học',
+        to: link('/student/bang-hoc'),
+        active: pathname === '/student/bang-hoc',
+      },
+    ];
+  }
+
+  if (pathname.startsWith('/student/ho-so') || pathname.startsWith('/student/thong-bao')) {
+    return [
+      { label: 'Tổng quan', to: link('/student'), active: pathname === '/student' },
+      { label: 'Hồ sơ', to: '/student/ho-so', active: pathname.startsWith('/student/ho-so') },
+      {
+        label: 'Thông báo',
+        to: '/student/thong-bao',
+        active: pathname.startsWith('/student/thong-bao'),
+      },
+    ];
+  }
+
+  return [
+    { label: 'Tổng quan', to: link('/student'), active: pathname === '/student' },
+    { label: 'Lộ trình', to: link('/student/lo-trinh'), active: pathname === '/student/lo-trinh' },
+    { label: 'Bảng học', to: link('/student/bang-hoc'), active: pathname === '/student/bang-hoc' },
+    {
+      label: 'Bài tập',
+      to: link('/student/bai-tap'),
+      active: pathname.startsWith('/student/bai-tap'),
+    },
+  ];
+}
+
+function getInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'HV';
+  if (parts.length === 1) return (parts[0]?.slice(0, 2) ?? 'HV').toUpperCase();
+  const a = parts[parts.length - 2]?.charAt(0) ?? '';
+  const b = parts[parts.length - 1]?.charAt(0) ?? '';
+  return (a + b).toUpperCase() || 'HV';
+}
+
+function LearnerShellInner({
   name,
   userId,
   unreadCount,
   account,
   brandFull,
+  brandFullDark,
   brandCompact,
+  tourOpen,
+  onOpenTour,
+  onCloseTour,
   children,
 }: {
   name: string;
@@ -56,21 +227,72 @@ export function LearnerShell({
   unreadCount?: number | undefined;
   account: ReactNode;
   brandFull: ReactNode;
+  brandFullDark?: ReactNode | undefined;
   brandCompact: ReactNode;
+  tourOpen: boolean;
+  onOpenTour: () => void;
+  onCloseTour: () => void;
   children: ReactNode;
 }) {
   const { pathname } = useLocation();
-  const isDesktop = useIsDesktop();
+  const [searchParams] = useSearchParams();
+  const isDesktop = useMediaMatch(DESKTOP_QUERY);
+  const isXl = useMediaMatch(XL_QUERY);
   const { reduced } = useMotion();
+  const { theme, toggleTheme } = useLearnerTheme();
+  const asideCtx = useLearnerAside();
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const searchButtonRef = useRef<HTMLButtonElement>(null);
+  const lastTriggerRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    applyLearnerThemeToDocument(theme);
+    return () => applyLearnerThemeToDocument(null);
+  }, [theme]);
+
+  useEffect(() => {
+    setSearchOpen(false);
+  }, [pathname]);
+
+  useEffect(() => {
+    if (searchParams.get('huong-dan') === '1') {
+      onOpenTour();
+    }
+  }, [searchParams, onOpenTour]);
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
+      if (event.key.toLowerCase() !== 'k') return;
+      if (shouldIgnoreGlobalShortcut(event.target)) return;
+      event.preventDefault();
+      const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      lastTriggerRef.current = searchButtonRef.current ?? active;
+      setSearchOpen((prev) => !prev);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
+
+  const activeWordmark = theme === 'dark' && brandFullDark ? brandFullDark : brandFull;
+  const themeLabel = theme === 'dark' ? 'Chuyển chế độ Sáng' : 'Chuyển chế độ Tối';
+  const themeTip = theme === 'dark' ? 'Chế độ Sáng' : 'Chế độ Tối';
+  const ThemeIcon = theme === 'dark' ? IconSun : IconMoon;
+  const folderTabs = buildFolderTabs(pathname, searchParams);
+  const enrollmentId = searchParams.get('ho-so');
+  const setAsideHost = asideCtx?.setAsideHost;
+  const hasCustomAside = asideCtx?.hasCustomAside ?? false;
 
   return (
     <div
       data-workspace-shell="learner"
       data-role="student"
+      data-learner-theme={theme}
       className="relative min-h-screen bg-background text-foreground"
     >
       <div
-        className="learner-aurora-backdrop pointer-events-none absolute inset-x-0 top-16 z-0 h-[600px] opacity-85"
+        className="learner-aurora-backdrop pointer-events-none absolute inset-x-0 top-16 z-0 h-[600px] opacity-80"
         aria-hidden="true"
       >
         <Aurora
@@ -79,7 +301,7 @@ export function LearnerShell({
           blend={0.55}
           height={0.4}
           speed={0.8}
-          glow={0.65}
+          glow={0.55}
           brightness={1.02}
           paused={reduced}
         />
@@ -92,29 +314,46 @@ export function LearnerShell({
         Đến nội dung chính
       </a>
 
-      <header
-        className="shell-header shell-header-modern sticky top-0 z-30 border-b border-border/80 bg-card shadow-[0_1px_2px_rgb(28_25_23_/_0.03)]"
-        data-role="student"
-      >
-        <div className="mx-auto flex h-16 w-full max-w-[1400px] items-center justify-between gap-2 px-3 sm:px-6">
-          <Link
-            className="brand-link inline-flex min-h-11 shrink-0 items-center rounded-lg focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-            to="/student"
-            aria-label="FluentDuo"
+      <div className="relative z-10 mx-auto max-w-[1440px] md:grid md:grid-cols-[60px_minmax(0,1fr)] md:items-start md:gap-3 md:px-3 md:py-3 xl:grid-cols-[60px_minmax(0,1fr)_344px]">
+        {isDesktop && (
+          <aside
+            className="learner-fleet-rail sticky top-3 flex h-[calc(100dvh-24px)] flex-col items-center justify-between gap-2 py-0.5"
+            aria-label="Thanh điều hướng nổi"
           >
-            <span className="inline-flex md:hidden xl:inline-flex [&_img]:max-w-[144px]">
-              {brandFull}
-            </span>
-            <span className="hidden md:inline-flex xl:hidden">{brandCompact}</span>
-          </Link>
+            <div className="learner-rail-capsule">
+              <Link
+                to="/student"
+                data-tip="Trang chủ FluentDuo"
+                aria-label="FluentDuo"
+                className="learner-rail-btn inline-flex size-11 min-h-11 min-w-11 items-center justify-center rounded-full text-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              >
+                {brandCompact}
+              </Link>
 
-          {isDesktop && (
+              <button
+                ref={searchButtonRef}
+                type="button"
+                data-testid="learner-quick-search"
+                data-tip="Tìm nhanh bài học (Ctrl+K)"
+                aria-label="Tìm nhanh bài học"
+                aria-haspopup="dialog"
+                aria-expanded={searchOpen}
+                onClick={() => {
+                  lastTriggerRef.current = searchButtonRef.current;
+                  setSearchOpen(true);
+                }}
+                className="learner-rail-btn inline-flex size-11 min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              >
+                <IconSearch size={19} stroke={1.75} aria-hidden="true" />
+              </button>
+            </div>
+
             <nav
-              className="nav-dock flex items-center gap-0.5 rounded-full border border-border bg-muted p-1"
+              className="nav-dock learner-rail-capsule"
               data-role="student"
               aria-label="Điều hướng chính"
             >
-              {learnerNavigation.map(([to, title, Icon]) => {
+              {learnerDesktopNavigation.map(([to, title, Icon]) => {
                 const grouped =
                   to === '/student/lo-trinh' &&
                   ['/student/bang-hoc', '/student/tien-bo', '/student/lich-su-hoc'].includes(
@@ -122,84 +361,214 @@ export function LearnerShell({
                   );
                 const content = (
                   <>
-                    <Icon size={17} stroke={1.75} aria-hidden="true" />
-                    <span>{title}</span>
+                    <Icon size={19} stroke={1.75} aria-hidden="true" />
+                    <span className="sr-only">{title}</span>
                   </>
                 );
                 const baseClass =
-                  'inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-full px-2.5 text-xs font-semibold whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 xl:px-3.5 xl:text-sm';
+                  'learner-rail-btn inline-flex size-11 min-h-11 min-w-11 items-center justify-center rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2';
+                const activeClass =
+                  'bg-learner-accent-soft text-[color:var(--learner-accent-ink)] shadow-xs';
+                const idleClass = 'text-muted-foreground hover:bg-muted hover:text-foreground';
                 return grouped ? (
                   <Link
                     key={to}
-                    to={to}
+                    to={appendEnrollmentQuery(to, enrollmentId)}
+                    data-tip={title}
+                    aria-label={title}
                     aria-current="page"
-                    className={cn(
-                      baseClass,
-                      'bg-card text-primary shadow-xs ring-1 ring-border/70',
-                    )}
+                    className={cn(baseClass, activeClass)}
                   >
                     {content}
                   </Link>
                 ) : (
                   <NavLink
                     key={to}
-                    to={to}
+                    to={appendEnrollmentQuery(to, enrollmentId)}
                     end={to === '/student'}
-                    className={({ isActive }) =>
-                      cn(
-                        baseClass,
-                        isActive
-                          ? 'bg-card text-primary shadow-xs ring-1 ring-border/70'
-                          : 'text-muted-foreground hover:bg-card/80 hover:text-foreground',
-                      )
-                    }
+                    data-tip={title}
+                    aria-label={title}
+                    className={({ isActive }) => cn(baseClass, isActive ? activeClass : idleClass)}
                   >
                     {content}
                   </NavLink>
                 );
               })}
             </nav>
+
+            <div className="learner-rail-capsule">
+              <button
+                type="button"
+                data-testid="learner-theme-toggle"
+                data-tip={themeTip}
+                aria-label={themeLabel}
+                onClick={toggleTheme}
+                className="learner-rail-btn inline-flex size-11 min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              >
+                <ThemeIcon size={19} stroke={1.75} aria-hidden="true" />
+              </button>
+              <Link
+                to="/student/ho-so"
+                data-tip={name}
+                aria-label={'Hồ sơ ' + name}
+                className="learner-rail-btn inline-flex size-11 min-h-11 min-w-11 items-center justify-center rounded-full border border-learner-highlight-border bg-learner-highlight text-xs font-bold text-learner-highlight-foreground shadow-xs transition-transform hover:scale-[1.03] focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              >
+                {getInitials(name)}
+              </Link>
+            </div>
+          </aside>
+        )}
+
+        <div className="flex min-w-0 flex-col">
+          {isDesktop ? (
+            <div className="learner-tabs-row">
+              <nav className="learner-folder-tabs" aria-label="Thẻ phân khu">
+                {folderTabs.map((tab) => (
+                  <Link
+                    key={tab.to + tab.label}
+                    to={tab.to}
+                    aria-current={tab.active ? 'page' : undefined}
+                    className="learner-folder-tab"
+                  >
+                    {tab.label}
+                  </Link>
+                ))}
+              </nav>
+
+              <header
+                className="shell-header shell-header-modern flex shrink-0 items-center gap-1.5 pb-1"
+                data-role="student"
+              >
+                <Link
+                  className="brand-link inline-flex min-h-11 shrink-0 items-center rounded-lg px-1 focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                  to="/student"
+                  aria-label="FluentDuo"
+                >
+                  <span className="inline-flex [&_img]:max-w-[104px] lg:[&_img]:max-w-[132px]">
+                    {activeWordmark}
+                  </span>
+                </Link>
+                <div className="shell-actions flex shrink-0 items-center gap-1">
+                  <NotificationBellLink
+                    to="/student/thong-bao"
+                    userId={userId}
+                    unreadCount={unreadCount}
+                  />
+                  <AccountDropdown
+                    compact
+                    name={name}
+                    role="student"
+                    account={account}
+                    metaBreakpoint="xl"
+                  />
+                </div>
+              </header>
+            </div>
+          ) : (
+            <header
+              className="shell-header shell-header-modern sticky top-0 z-30 border-b border-border bg-card shadow-[0_1px_2px_rgb(20_21_20_/_0.04)]"
+              data-role="student"
+            >
+              <div className="mx-auto flex h-16 w-full max-w-[1400px] items-center justify-between gap-1 px-2.5 sm:gap-1.5 sm:px-6">
+                <Link
+                  className="brand-link inline-flex min-h-11 min-w-0 shrink items-center rounded-lg focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                  to="/student"
+                  aria-label="FluentDuo"
+                >
+                  <span className="inline-flex [&_img]:max-w-[84px] min-[380px]:[&_img]:max-w-[116px] sm:[&_img]:max-w-[144px]">
+                    {activeWordmark}
+                  </span>
+                </Link>
+
+                <div className="shell-actions flex shrink-0 items-center gap-0.5 sm:gap-2">
+                  <button
+                    ref={!isDesktop ? searchButtonRef : undefined}
+                    type="button"
+                    data-testid="learner-quick-search"
+                    aria-label="Tìm nhanh bài học"
+                    aria-haspopup="dialog"
+                    aria-expanded={searchOpen}
+                    onClick={() => {
+                      lastTriggerRef.current = searchButtonRef.current;
+                      setSearchOpen(true);
+                    }}
+                    className="inline-flex size-11 min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                  >
+                    <IconSearch size={18} stroke={1.75} aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="learner-theme-toggle"
+                    aria-label={themeLabel}
+                    onClick={toggleTheme}
+                    className="inline-flex size-11 min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                  >
+                    <ThemeIcon size={18} stroke={1.75} aria-hidden="true" />
+                  </button>
+                  <NotificationBellLink
+                    to="/student/thong-bao"
+                    userId={userId}
+                    unreadCount={unreadCount}
+                  />
+                  <AccountDropdown
+                    name={name}
+                    role="student"
+                    account={account}
+                    metaBreakpoint="xl"
+                  />
+                </div>
+              </div>
+            </header>
           )}
 
-          <div className="shell-actions flex shrink-0 items-center gap-2">
-            <NotificationBellLink
-              to="/student/thong-bao"
-              userId={userId}
-              unreadCount={unreadCount}
-            />
-            <AccountDropdown name={name} role="student" account={account} metaBreakpoint="xl" />
-          </div>
+          <main
+            className="learner-fleet-main-panel relative z-10 mx-auto w-full min-w-0 max-w-[1400px] px-3 pt-5 pb-28 sm:px-6 md:max-w-none md:p-5 lg:p-6 focus:outline-none"
+            id="main"
+            tabIndex={-1}
+          >
+            {children}
+          </main>
         </div>
-      </header>
 
-      <main
-        className="relative z-10 mx-auto w-full max-w-[1400px] px-3 pt-6 pb-28 sm:px-6 md:pt-8 md:pb-14 focus:outline-none"
-        id="main"
-        tabIndex={-1}
-      >
-        {children}
-      </main>
+        {isXl && (
+          <aside
+            className="sticky top-3 flex h-[calc(100dvh-24px)] min-h-0 flex-col"
+            aria-label="Cột trợ lý Gia sư AI"
+          >
+            <div
+              ref={setAsideHost}
+              className={cn('min-h-0 flex-1 flex-col', hasCustomAside ? 'flex' : 'hidden')}
+            />
+            {!hasCustomAside && <LearnerDefaultCoachPanel />}
+          </aside>
+        )}
+      </div>
 
       {!isDesktop && (
         <nav
-          className="nav-dock fixed right-1.5 bottom-2 left-1.5 z-30 flex items-stretch gap-0.5 rounded-2xl border border-border bg-card p-1 shadow-lg"
+          className="nav-dock fixed right-1.5 bottom-2 left-1.5 z-30 flex items-stretch gap-0.5 rounded-full border border-border bg-card p-1 shadow-lg"
           style={{ bottom: 'max(8px, env(safe-area-inset-bottom))' }}
           data-role="student"
           aria-label="Điều hướng chính"
         >
-          {learnerNavigation.map(([to, title, Icon]) => {
+          {learnerMobileNavigation.map(([to, title, Icon]) => {
             const grouped =
               to === '/student/lo-trinh' &&
-              ['/student/bang-hoc', '/student/tien-bo', '/student/lich-su-hoc'].includes(pathname);
+              (pathname.startsWith('/student/bai-tap') ||
+                ['/student/bang-hoc', '/student/tien-bo', '/student/lich-su-hoc'].includes(
+                  pathname,
+                ));
             const shortTitle = title === 'Tự luyện AI' ? 'AI' : title;
             const baseClass =
-              'flex min-h-12 min-w-[44px] flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-0.5 py-1 text-[0.6875rem] font-semibold leading-tight text-center transition-colors focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring';
+              'flex min-h-12 min-w-[44px] flex-1 flex-col items-center justify-center gap-0.5 rounded-full px-0.5 py-1 text-[0.6875rem] font-semibold leading-tight text-center transition-colors focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring';
+            const activeClass = 'bg-learner-accent-soft text-[color:var(--learner-accent-ink)]';
+            const idleClass = 'text-muted-foreground hover:bg-accent hover:text-foreground';
             return grouped ? (
               <Link
                 key={to}
-                to={to}
+                to={appendEnrollmentQuery(to, enrollmentId)}
                 aria-current="page"
-                className={cn(baseClass, 'bg-learner-accent-soft text-primary')}
+                className={cn(baseClass, activeClass)}
               >
                 <Icon size={18} stroke={1.75} aria-hidden="true" />
                 <span>{shortTitle}</span>
@@ -207,16 +576,9 @@ export function LearnerShell({
             ) : (
               <NavLink
                 key={to}
-                to={to}
+                to={appendEnrollmentQuery(to, enrollmentId)}
                 end={to === '/student'}
-                className={({ isActive }) =>
-                  cn(
-                    baseClass,
-                    isActive
-                      ? 'bg-learner-accent-soft text-primary'
-                      : 'text-muted-foreground hover:bg-accent hover:text-foreground',
-                  )
-                }
+                className={({ isActive }) => cn(baseClass, isActive ? activeClass : idleClass)}
               >
                 <Icon size={18} stroke={1.75} aria-hidden="true" />
                 <span>{shortTitle}</span>
@@ -225,6 +587,44 @@ export function LearnerShell({
           })}
         </nav>
       )}
+
+      <LearnerCommandPalette
+        open={searchOpen}
+        onOpenChange={setSearchOpen}
+        enrollmentId={enrollmentId}
+        destinations={QUICK_DESTINATIONS}
+        query={searchQuery}
+        onQueryChange={setSearchQuery}
+        returnFocusTo={lastTriggerRef.current}
+      />
+
+      <LearnerGuidedTour open={tourOpen} onClose={onCloseTour} />
     </div>
+  );
+}
+
+export function LearnerShell(props: {
+  name: string;
+  userId?: string | undefined;
+  unreadCount?: number | undefined;
+  account: ReactNode;
+  brandFull: ReactNode;
+  brandFullDark?: ReactNode | undefined;
+  brandCompact: ReactNode;
+  children: ReactNode;
+}) {
+  const [tourOpen, setTourOpen] = useState(false);
+  const openTour = useCallback(() => setTourOpen(true), []);
+  const closeTour = useCallback(() => setTourOpen(false), []);
+
+  return (
+    <LearnerAsideProvider onOpenTour={openTour}>
+      <LearnerShellInner
+        {...props}
+        tourOpen={tourOpen}
+        onOpenTour={openTour}
+        onCloseTour={closeTour}
+      />
+    </LearnerAsideProvider>
   );
 }

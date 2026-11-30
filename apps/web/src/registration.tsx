@@ -12,7 +12,7 @@ import type { Input, Output } from './api';
 import { errorMessage } from './copy';
 import { serverFields, validEmail } from './setup-forms';
 import { Field, Notice } from './ui';
-import { LandingNavigation } from './landing';
+import { PublicPage } from './public-page';
 import './registration.css';
 
 type Kind = 'student' | 'tutor';
@@ -59,331 +59,343 @@ export function Registration({ kind }: { kind: Kind }) {
   }
 
   return (
-    <div className="landing registration-page">
-      <a className="skip-link" href="#registration-main">
-        Đến nội dung chính
-      </a>
-      <LandingNavigation />
-      <main id="registration-main" className="registration-layout" tabIndex={-1}>
-        <aside className="registration-intro">
-          <Link className="text-link" to="/">
-            <IconArrowLeft size={17} aria-hidden="true" />
-            Về trang giới thiệu
+    <PublicPage
+      id="registration-main"
+      layout="registration-layout"
+      navigation="home"
+      footer={
+        <footer className="shell registration-footer">
+          <span>© {new Date().getFullYear()} FluentDuo</span>
+          <Link className="journey-text-link" to={tutor ? '/dang-ky' : '/tro-thanh-giao-vien'}>
+            {tutor ? 'Đăng ký học' : 'Trở thành giáo viên'}
+            <IconArrowRight size={16} aria-hidden="true" />
           </Link>
-          <p className="lp-eyebrow">{tutor ? 'Dành cho giáo viên' : 'Dành cho học viên mới'}</p>
-          <h1>{title}</h1>
-          <p>
-            {tutor
-              ? 'Gửi chuyên môn, kinh nghiệm và lịch có thể dạy. FluentDuo sẽ xem hồ sơ và liên hệ qua email bạn cung cấp.'
-              : 'Ghi mục tiêu và giờ có thể học. FluentDuo sẽ liên hệ qua email để trao đổi về đánh giá đầu vào.'}
-          </p>
-        </aside>
-        <section className="registration-card" aria-labelledby="registration-title">
-          {receipt ? (
-            <div className="registration-success">
-              <span className="registration-success-icon">
-                <IconCheck size={30} aria-hidden="true" />
-              </span>
-              <p className="lp-eyebrow">Chờ xem xét</p>
-              <h2 id="registration-title" ref={success} tabIndex={-1}>
-                {tutor ? 'Đã nhận hồ sơ của bạn' : 'Đã nhận đăng ký của bạn'}
-              </h2>
-              <p>
-                {tutor
-                  ? 'FluentDuo sẽ xem hồ sơ và liên hệ qua email bạn đã điền. Bạn nhận tài khoản giáo viên sau khi hồ sơ được duyệt.'
-                  : 'FluentDuo sẽ liên hệ qua email bạn đã điền để thống nhất cách đánh giá và thời gian phù hợp.'}
-              </p>
-              <div className="registration-receipt">
-                <span>Mã hồ sơ</span>
-                <code>{receipt.receipt_code}</code>
-                <button
-                  type="button"
-                  className="button secondary"
-                  onClick={async () => {
-                    try {
-                      await navigator.clipboard.writeText(receipt.receipt_code);
-                      setCopyStatus('Đã sao chép mã hồ sơ.');
-                    } catch {
-                      setCopyStatus('Hãy chọn mã hồ sơ ở trên và sao chép thủ công.');
-                    }
-                  }}
-                >
-                  Sao chép mã hồ sơ
-                </button>
-                <small role="status">{copyStatus}</small>
-              </div>
-              <p className="muted">
-                Dùng mã này khi trao đổi về hồ sơ qua email FluentDuo gửi cho bạn.
-              </p>
-              <Link className="button primary" to="/">
-                Về trang giới thiệu
-                <IconArrowRight size={18} aria-hidden="true" />
-              </Link>
-            </div>
-          ) : (
-            <>
-              <h2 id="registration-title">
-                {tutor ? 'Trở thành giáo viên' : 'Đăng ký đánh giá đầu vào'}
-              </h2>
-              <p className="registration-description">Các trường có dấu * là bắt buộc.</p>
-              <form
-                ref={formRef}
-                noValidate
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  const form = event.currentTarget;
-                  const values = new FormData(form);
-                  const value = (name: string) => String(values.get(name) ?? '').trim();
-                  const found: Record<string, string> = {};
-                  for (const [name, label] of [
-                    ['display_name', 'họ và tên'],
-                    ['email', 'email'],
-                    ['motivation', tutor ? 'cách giảng dạy' : 'mục tiêu học'],
-                    ['availability', tutor ? 'thời gian có thể dạy' : 'thời gian có thể học'],
-                    ...(tutor ? [['specialties', 'chuyên môn']] : []),
-                  ]) {
-                    if (name && !value(name)) found[name] = 'Hãy nhập ' + label + '.';
-                  }
-                  if (value('email') && !validEmail(value('email')))
-                    found.email = 'Nhập email đúng định dạng, ví dụ ten@example.com.';
-                  if (
-                    tutor &&
-                    (!value('experience_years') ||
-                      !Number.isInteger(Number(value('experience_years'))) ||
-                      Number(value('experience_years')) < 0 ||
-                      Number(value('experience_years')) > 60)
-                  )
-                    found.experience_years =
-                      'Nhập số năm từ 0 đến 60. Chưa có kinh nghiệm, hãy nhập 0.';
-                  if (tutor && value('profile_url')) {
-                    try {
-                      const url = new URL(value('profile_url'));
-                      if (url.protocol !== 'https:' || url.username || url.password)
-                        throw new Error();
-                    } catch {
-                      found.profile_url =
-                        'Dùng đường dẫn HTTPS đầy đủ đến hồ sơ hoặc tài liệu của bạn.';
-                    }
-                  }
-                  if (!values.has('consent'))
-                    found.consent = 'Hãy xác nhận đồng ý lưu thông tin và liên hệ về hồ sơ.';
-                  setErrors(found);
-                  if (Object.keys(found).length) {
-                    form.querySelector<HTMLElement>('#' + Object.keys(found)[0])?.focus();
-                    return;
-                  }
-                  const base = {
-                    display_name: value('display_name'),
-                    email: value('email').toLowerCase(),
-                    motivation: value('motivation'),
-                    availability: value('availability'),
-                    consent: true as const,
-                  };
-                  const body: Input<'/api/v1/admissions'> = tutor
-                    ? {
-                        ...base,
-                        kind: 'tutor',
-                        specialties: value('specialties'),
-                        experience_years: Number(value('experience_years')),
-                        ...(value('profile_url') && { profile_url: value('profile_url') }),
-                      }
-                    : { ...base, kind: 'student' };
-                  void action.run(
-                    async () =>
-                      setReceipt(
-                        await action.send<Receipt>('/admissions', { method: 'POST', body }, true),
-                      ),
-                    (caught) => {
-                      const fields = serverFields(caught, fieldMessages);
-                      if (Object.keys(fields).length) {
-                        fieldToFocus.current = Object.keys(fields)[0] ?? '';
-                        setErrors(fields);
-                        return '';
-                      }
-                      return errorMessage(caught);
-                    },
-                  );
-                }}
-              >
-                <fieldset disabled={action.busy}>
-                  <div className="registration-fields">
-                    <Field id="display_name" label="Họ và tên *" error={errors.display_name ?? ''}>
-                      <input
-                        {...input('display_name')}
-                        autoComplete="name"
-                        maxLength={120}
-                        required
-                      />
-                    </Field>
-                    <Field
-                      id="email"
-                      label="Email liên hệ *"
-                      help="FluentDuo dùng email này để trao đổi về hồ sơ."
-                      error={errors.email ?? ''}
-                    >
-                      <input
-                        {...input('email')}
-                        type="email"
-                        autoComplete="email"
-                        maxLength={254}
-                        required
-                      />
-                    </Field>
-                    {tutor && (
-                      <div className="form-grid">
-                        <Field
-                          id="specialties"
-                          label="Chuyên môn giảng dạy *"
-                          error={errors.specialties ?? ''}
-                          help="Ví dụ: giao tiếp công sở, luyện phát âm."
-                        >
-                          <input {...input('specialties')} maxLength={500} required />
-                        </Field>
-                        <Field
-                          id="experience_years"
-                          label="Số năm kinh nghiệm *"
-                          error={errors.experience_years ?? ''}
-                          help="Chưa có kinh nghiệm, hãy nhập 0."
-                        >
-                          <input
-                            {...input('experience_years')}
-                            type="number"
-                            inputMode="numeric"
-                            min={0}
-                            max={60}
-                            step={1}
-                            required
-                          />
-                        </Field>
-                      </div>
-                    )}
-                    <Field
-                      id="motivation"
-                      label={
-                        tutor
-                          ? 'Cách bạn dạy và theo dõi học viên *'
-                          : 'Bạn muốn cải thiện điều gì? *'
-                      }
-                      help={
-                        tutor
-                          ? 'Ghi cách bạn chuẩn bị bài, giao bài tập và nhận xét bài làm.'
-                          : 'Ví dụ: trình bày ý kiến trong cuộc họp hoặc giao tiếp hằng ngày.'
-                      }
-                      error={errors.motivation ?? ''}
-                    >
-                      <textarea {...input('motivation')} rows={4} maxLength={2000} required />
-                    </Field>
-                    <Field
-                      id="availability"
-                      label={tutor ? 'Thời gian có thể dạy *' : 'Thời gian có thể học *'}
-                      help="Ví dụ: thứ Ba và thứ Năm, 19:00–20:00 (giờ Việt Nam)."
-                      error={errors.availability ?? ''}
-                    >
-                      <textarea {...input('availability')} rows={2} maxLength={500} required />
-                    </Field>
-                    {tutor && (
-                      <Field
-                        id="profile_url"
-                        label="Đường dẫn CV hoặc hồ sơ giảng dạy (không bắt buộc)"
-                        help="Liên kết cần bắt đầu bằng https:// và cho phép người nhận xem tài liệu."
-                        error={errors.profile_url ?? ''}
-                      >
-                        <input {...input('profile_url')} type="url" maxLength={2000} />
-                      </Field>
-                    )}
-                    <fieldset
-                      aria-describedby={errors.consent ? 'consent-error' : undefined}
-                      className="field"
-                    >
-                      <legend>Đồng ý sử dụng thông tin *</legend>
-                      <div className="registration-consent">
-                        <input
-                          {...input('consent')}
-                          type="checkbox"
-                          required
-                          aria-invalid={Boolean(errors.consent)}
-                          aria-describedby={errors.consent ? 'consent-error' : undefined}
-                        />
-                        <label htmlFor="consent">
-                          {`Tôi đồng ý để FluentDuo lưu thông tin đã cung cấp và liên hệ về ${
-                            tutor ? 'hồ sơ ứng tuyển' : 'đăng ký đánh giá đầu vào'
-                          }.`}
-                        </label>
-                      </div>
-                      {errors.consent && (
-                        <small className="field-error" id="consent-error" role="alert">
-                          {errors.consent}
-                        </small>
-                      )}
-                    </fieldset>
-                  </div>
-                  {action.error && (
-                    <Notice error>
-                      {action.error} Thông tin bạn nhập vẫn được giữ trên trang.
-                    </Notice>
-                  )}
-                  <button className="button primary registration-submit" disabled={action.busy}>
-                    {action.busy ? 'Đang gửi…' : tutor ? 'Gửi hồ sơ ứng tuyển' : 'Gửi đăng ký'}
-                    <IconArrowRight size={19} aria-hidden="true" />
-                  </button>
-                </fieldset>
-              </form>
-              <p className="registration-signin">
-                Đã có tài khoản?{' '}
-                <Link className="text-link" to="/dang-nhap">
-                  Đăng nhập
-                </Link>
-              </p>
-            </>
-          )}
-        </section>
-        <aside className="registration-details" aria-label="Sau khi gửi đăng ký">
-          <ol className="registration-steps" aria-label="Các bước tiếp theo">
-            {(tutor
-              ? [
-                  ['Gửi hồ sơ', 'Trình bày kinh nghiệm, chuyên môn và giờ có thể dạy.'],
-                  ['Xem xét hồ sơ', 'FluentDuo xem thông tin và liên hệ nếu cần trao đổi thêm.'],
-                  ['Nhận tài khoản', 'Bạn nhận tài khoản giáo viên sau khi hồ sơ được duyệt.'],
-                ]
-              : [
-                  ['Điền thông tin', 'Cho biết mục tiêu, email và giờ có thể học.'],
-                  [
-                    'Trao đổi nhu cầu',
-                    'FluentDuo liên hệ qua email để trao đổi về đánh giá đầu vào.',
-                  ],
-                  ['Nhận tài khoản', 'Bạn nhận tài khoản học viên khi đăng ký được duyệt.'],
-                ]
-            ).map(([heading, description], index) => (
-              <li key={heading}>
-                <span aria-hidden="true">0{index + 1}</span>
-                <div>
-                  <h2>{heading}</h2>
-                  <p>{description}</p>
-                </div>
-              </li>
-            ))}
-          </ol>
-          <div className="registration-aside-note">
-            {tutor ? (
-              <IconSchool size={23} aria-hidden="true" />
-            ) : (
-              <IconClipboardCheck size={23} aria-hidden="true" />
-            )}
+        </footer>
+      }
+    >
+      <div className="registration-intro">
+        <Link className="journey-text-link" to="/">
+          <IconArrowLeft size={17} aria-hidden="true" />
+          Về trang giới thiệu
+        </Link>
+        <h1 className="public-title">{title}</h1>
+        <p>
+          {tutor
+            ? 'Gửi chuyên môn, kinh nghiệm và lịch có thể dạy. FluentDuo sẽ xem hồ sơ và liên hệ qua email bạn cung cấp.'
+            : 'Ghi mục tiêu và giờ có thể học. FluentDuo sẽ liên hệ qua email để trao đổi về đánh giá đầu vào.'}
+        </p>
+      </div>
+      <section className="registration-card" aria-labelledby="registration-title">
+        {receipt ? (
+          <div className="registration-success">
+            <span className="registration-success-icon">
+              <IconCheck size={30} aria-hidden="true" />
+            </span>
+            <h2 id="registration-title" ref={success} tabIndex={-1}>
+              {tutor ? 'Đã nhận hồ sơ của bạn' : 'Đã nhận đăng ký của bạn'}
+            </h2>
             <p>
               {tutor
-                ? 'Hồ sơ cần được duyệt trước khi bạn nhận lớp.'
-                : 'Gửi đăng ký chưa phát sinh học phí. Giáo viên ghi nhận kết quả đánh giá trước khi lên lộ trình.'}
+                ? 'FluentDuo sẽ xem hồ sơ và liên hệ qua email bạn đã điền. Bạn nhận tài khoản giáo viên sau khi hồ sơ được duyệt.'
+                : 'FluentDuo sẽ liên hệ qua email bạn đã điền để thống nhất cách đánh giá và thời gian phù hợp.'}
             </p>
+            <div className="registration-receipt">
+              <span>Mã hồ sơ</span>
+              <code>{receipt.receipt_code}</code>
+              <button
+                type="button"
+                className="journey-button button-outline"
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(receipt.receipt_code);
+                    setCopyStatus('Đã sao chép mã hồ sơ.');
+                  } catch {
+                    setCopyStatus('Hãy chọn mã hồ sơ ở trên và sao chép thủ công.');
+                  }
+                }}
+              >
+                Sao chép mã hồ sơ
+              </button>
+              <small role="status">{copyStatus}</small>
+            </div>
+            <p className="muted">
+              Dùng mã này khi trao đổi về hồ sơ qua email FluentDuo gửi cho bạn.
+            </p>
+            <Link className="journey-button button-primary" to="/">
+              Về trang giới thiệu
+              <IconArrowRight size={18} aria-hidden="true" />
+            </Link>
           </div>
-        </aside>
-      </main>
-      <footer className="registration-footer">
-        © {new Date().getFullYear()} FluentDuo{' '}
-        <Link to={tutor ? '/dang-ky' : '/tro-thanh-giao-vien'}>
-          {tutor ? 'Đăng ký học' : 'Trở thành giáo viên'}
-          <IconArrowRight size={16} aria-hidden="true" />
-        </Link>
-      </footer>
-    </div>
+        ) : (
+          <>
+            <h2 id="registration-title">
+              {tutor ? 'Trở thành giáo viên' : 'Đăng ký đánh giá đầu vào'}
+            </h2>
+            <p className="registration-description">Các trường có dấu * là bắt buộc.</p>
+            <form
+              ref={formRef}
+              noValidate
+              onSubmit={(event) => {
+                event.preventDefault();
+                const form = event.currentTarget;
+                const values = new FormData(form);
+                const value = (name: string) => String(values.get(name) ?? '').trim();
+                const found: Record<string, string> = {};
+                for (const [name, label] of [
+                  ['display_name', 'họ và tên'],
+                  ['email', 'email'],
+                  ['motivation', tutor ? 'cách giảng dạy' : 'mục tiêu học'],
+                  ['availability', tutor ? 'thời gian có thể dạy' : 'thời gian có thể học'],
+                  ...(tutor ? [['specialties', 'chuyên môn']] : []),
+                ]) {
+                  if (name && !value(name)) found[name] = 'Hãy nhập ' + label + '.';
+                }
+                if (value('email') && !validEmail(value('email')))
+                  found.email = 'Nhập email đúng định dạng, ví dụ ten@example.com.';
+                if (
+                  tutor &&
+                  (!value('experience_years') ||
+                    !Number.isInteger(Number(value('experience_years'))) ||
+                    Number(value('experience_years')) < 0 ||
+                    Number(value('experience_years')) > 60)
+                )
+                  found.experience_years =
+                    'Nhập số năm từ 0 đến 60. Chưa có kinh nghiệm, hãy nhập 0.';
+                if (tutor && value('profile_url')) {
+                  try {
+                    const url = new URL(value('profile_url'));
+                    if (url.protocol !== 'https:' || url.username || url.password)
+                      throw new Error();
+                  } catch {
+                    found.profile_url =
+                      'Dùng đường dẫn HTTPS đầy đủ đến hồ sơ hoặc tài liệu của bạn.';
+                  }
+                }
+                if (!values.has('consent'))
+                  found.consent = 'Hãy xác nhận đồng ý lưu thông tin và liên hệ về hồ sơ.';
+                setErrors(found);
+                if (Object.keys(found).length) {
+                  form.querySelector<HTMLElement>('#' + Object.keys(found)[0])?.focus();
+                  return;
+                }
+                const base = {
+                  display_name: value('display_name'),
+                  email: value('email').toLowerCase(),
+                  motivation: value('motivation'),
+                  availability: value('availability'),
+                  consent: true as const,
+                };
+                const body: Input<'/api/v1/admissions'> = tutor
+                  ? {
+                      ...base,
+                      kind: 'tutor',
+                      specialties: value('specialties'),
+                      experience_years: Number(value('experience_years')),
+                      ...(value('profile_url') && { profile_url: value('profile_url') }),
+                    }
+                  : { ...base, kind: 'student' };
+                void action.run(
+                  async () =>
+                    setReceipt(
+                      await action.send<Receipt>('/admissions', { method: 'POST', body }, true),
+                    ),
+                  (caught) => {
+                    const fields = serverFields(caught, fieldMessages);
+                    if (Object.keys(fields).length) {
+                      fieldToFocus.current = Object.keys(fields)[0] ?? '';
+                      setErrors(fields);
+                      return '';
+                    }
+                    return errorMessage(caught);
+                  },
+                );
+              }}
+            >
+              <fieldset disabled={action.busy}>
+                <div className="registration-fields">
+                  <Field id="display_name" label="Họ và tên *" error={errors.display_name ?? ''}>
+                    <input
+                      {...input('display_name')}
+                      autoComplete="name"
+                      maxLength={120}
+                      required
+                    />
+                  </Field>
+                  <Field
+                    id="email"
+                    label="Email liên hệ *"
+                    help="FluentDuo dùng email này để trao đổi về hồ sơ."
+                    error={errors.email ?? ''}
+                  >
+                    <input
+                      {...input('email')}
+                      type="email"
+                      autoComplete="email"
+                      maxLength={254}
+                      required
+                    />
+                  </Field>
+                  {tutor && (
+                    <div className="form-grid">
+                      <Field
+                        id="specialties"
+                        label="Chuyên môn giảng dạy *"
+                        error={errors.specialties ?? ''}
+                        help="Ví dụ: giao tiếp công sở, luyện phát âm."
+                      >
+                        <input {...input('specialties')} maxLength={500} required />
+                      </Field>
+                      <Field
+                        id="experience_years"
+                        label="Số năm kinh nghiệm *"
+                        error={errors.experience_years ?? ''}
+                        help="Chưa có kinh nghiệm, hãy nhập 0."
+                      >
+                        <input
+                          {...input('experience_years')}
+                          type="number"
+                          inputMode="numeric"
+                          min={0}
+                          max={60}
+                          step={1}
+                          required
+                        />
+                      </Field>
+                    </div>
+                  )}
+                  <Field
+                    id="motivation"
+                    label={
+                      tutor
+                        ? 'Cách bạn dạy và theo dõi học viên *'
+                        : 'Bạn muốn cải thiện điều gì? *'
+                    }
+                    help={
+                      tutor
+                        ? 'Ghi cách bạn chuẩn bị bài, giao bài tập và nhận xét bài làm.'
+                        : 'Ví dụ: trình bày ý kiến trong cuộc họp hoặc giao tiếp hằng ngày.'
+                    }
+                    error={errors.motivation ?? ''}
+                  >
+                    <textarea {...input('motivation')} rows={4} maxLength={2000} required />
+                  </Field>
+                  <Field
+                    id="availability"
+                    label={tutor ? 'Thời gian có thể dạy *' : 'Thời gian có thể học *'}
+                    help="Ví dụ: thứ Ba và thứ Năm, 19:00–20:00 (giờ Việt Nam)."
+                    error={errors.availability ?? ''}
+                  >
+                    <textarea {...input('availability')} rows={2} maxLength={500} required />
+                  </Field>
+                  {tutor && (
+                    <Field
+                      id="profile_url"
+                      label="Đường dẫn CV hoặc hồ sơ giảng dạy (không bắt buộc)"
+                      help="Liên kết cần bắt đầu bằng https:// và cho phép người nhận xem tài liệu."
+                      error={errors.profile_url ?? ''}
+                    >
+                      <input {...input('profile_url')} type="url" maxLength={2000} />
+                    </Field>
+                  )}
+                  <fieldset
+                    aria-describedby={errors.consent ? 'consent-error' : undefined}
+                    className="field"
+                  >
+                    <legend>Đồng ý sử dụng thông tin *</legend>
+                    <div className="registration-consent">
+                      <input
+                        {...input('consent')}
+                        type="checkbox"
+                        required
+                        aria-invalid={Boolean(errors.consent)}
+                        aria-describedby={errors.consent ? 'consent-error' : undefined}
+                      />
+                      <label htmlFor="consent">
+                        {`Tôi đồng ý để FluentDuo lưu thông tin đã cung cấp và liên hệ về ${
+                          tutor ? 'hồ sơ ứng tuyển' : 'đăng ký đánh giá đầu vào'
+                        }.`}
+                      </label>
+                    </div>
+                    {errors.consent && (
+                      <small className="field-error" id="consent-error" role="alert">
+                        {errors.consent}
+                      </small>
+                    )}
+                  </fieldset>
+                </div>
+                {action.error && (
+                  <Notice error>{action.error} Thông tin bạn nhập vẫn được giữ trên trang.</Notice>
+                )}
+                <button
+                  className="journey-button button-primary registration-submit"
+                  disabled={action.busy}
+                >
+                  {action.busy ? 'Đang gửi…' : tutor ? 'Gửi hồ sơ ứng tuyển' : 'Gửi đăng ký'}
+                  <IconArrowRight size={19} aria-hidden="true" />
+                </button>
+              </fieldset>
+            </form>
+            <p className="registration-signin">
+              Đã có tài khoản?{' '}
+              <Link className="public-inline-link" to="/dang-nhap">
+                Đăng nhập
+              </Link>
+            </p>
+          </>
+        )}
+      </section>
+      <aside className="registration-details" aria-label="Sau khi gửi đăng ký">
+        <img
+          className="registration-photo"
+          src={
+            tutor
+              ? '/images/landing-journey/video-lesson.webp'
+              : '/images/landing-journey/learner-notes.webp'
+          }
+          alt=""
+          width={tutor ? 1180 : 1040}
+          height={tutor ? 800 : 1120}
+          loading="lazy"
+          decoding="async"
+        />
+        <ol className="registration-steps" aria-label="Các bước tiếp theo">
+          {(tutor
+            ? [
+                ['Gửi hồ sơ', 'Trình bày kinh nghiệm, chuyên môn và giờ có thể dạy.'],
+                ['Xem xét hồ sơ', 'FluentDuo xem thông tin và liên hệ nếu cần trao đổi thêm.'],
+                ['Nhận tài khoản', 'Bạn nhận tài khoản giáo viên sau khi hồ sơ được duyệt.'],
+              ]
+            : [
+                ['Điền thông tin', 'Cho biết mục tiêu, email và giờ có thể học.'],
+                [
+                  'Trao đổi nhu cầu',
+                  'FluentDuo liên hệ qua email để trao đổi về đánh giá đầu vào.',
+                ],
+                ['Nhận tài khoản', 'Bạn nhận tài khoản học viên khi đăng ký được duyệt.'],
+              ]
+          ).map(([heading, description], index) => (
+            <li key={heading}>
+              <span aria-hidden="true">0{index + 1}</span>
+              <div>
+                <h2>{heading}</h2>
+                <p>{description}</p>
+              </div>
+            </li>
+          ))}
+        </ol>
+        <div className="registration-aside-note">
+          {tutor ? (
+            <IconSchool size={23} aria-hidden="true" />
+          ) : (
+            <IconClipboardCheck size={23} aria-hidden="true" />
+          )}
+          <p>
+            {tutor
+              ? 'Hồ sơ cần được duyệt trước khi bạn nhận lớp.'
+              : 'Gửi đăng ký chưa phát sinh học phí. Giáo viên ghi nhận kết quả đánh giá trước khi lên lộ trình.'}
+          </p>
+        </div>
+      </aside>
+    </PublicPage>
   );
 }

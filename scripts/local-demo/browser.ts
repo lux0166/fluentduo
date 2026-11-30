@@ -197,10 +197,24 @@ export async function runBrowserSuite(suite: 'capstone' | 'all', env: NodeJS.Pro
     for (const spec of specs) {
       let started: Awaited<ReturnType<typeof startRun>> | undefined;
       try {
-        const run = await prepareRun('qa', env, buildSource);
+        const groupEnv =
+          spec === 'quick-check.spec.ts'
+            ? {
+                ...env,
+                FIRST_CONVERSATION_ENABLED: 'true',
+                FIRST_CONVERSATION_ASSESSMENT_ENABLED: 'true',
+              }
+            : spec === 'first-conversation.spec.ts'
+              ? {
+                  ...env,
+                  FIRST_CONVERSATION_ENABLED: 'true',
+                  FIRST_CONVERSATION_ASSESSMENT_ENABLED: 'false',
+                }
+              : env;
+        const run = await prepareRun('qa', groupEnv, buildSource);
         buildSource ??= run;
         if (interrupted) throw new DemoFailure('The browser suite was cancelled.', 130);
-        started = await startRun(run, env);
+        started = await startRun(run, groupEnv);
         console.log(
           JSON.stringify({ operation: 'browser_group_started', spec, run_id: run.runId }),
         );

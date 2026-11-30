@@ -19,13 +19,16 @@ import {
 import { collectPages, request, safeHttpsUrl, useAction, useLoad } from './api';
 import type { Assignment, Enrollment, Input, Lesson, Output, Plan, User } from './api';
 import { copy, errorCode, errorMessage } from './copy';
-import { fullDay, midnight, shiftDay, weekStart } from './dates';
+import { fullDay, midnight, shiftDay, timeRange, weekStart } from './dates';
 import { EnrollmentArea, loadTeachers } from './enrollments';
 import { loadScheduleLimits } from './availability-data';
 import { latestAssessment, loadAssessments } from './assessment-data';
 import { preserveLessonFlags } from './lesson-flags';
 import { LearningLinks } from './learning-links';
 import { LearnerAssignmentsView } from './learner-assignments';
+import { FirstConversationEntry } from './first-conversation-entry';
+import { FirstPurchaseEntry, FirstPurchasePage, loadFirstPurchase } from './first-purchase';
+import { LearnerDetailHeader } from './components/shell/learner-detail-header';
 import type { RecommendationsResponse } from './learner-dashboard';
 import { parseScheduleWeek } from './learner-schedule-utils';
 import { findBaselineAssessment } from './learner-charts-utils';
@@ -52,7 +55,10 @@ import {
   TextLink,
 } from './ui';
 
-const aiPracticeDescription = 'Ôn tập FSRS và luyện 4 kỹ năng.';
+const aiPracticeDescription = 'Tự luyện Nghe, Nói, Đọc, Viết cùng AI.';
+const LearnerReviewWorkspace = lazy(() =>
+  import('./learner-review').then((m) => ({ default: m.LearnerReviewWorkspace })),
+);
 
 const AssignmentDetail = lazy(() =>
   import('./learning').then((m) => ({ default: m.AssignmentDetail })),
@@ -401,6 +407,7 @@ function StudentLessonDetail({ id, user }: { id: string; user: User }) {
   const [late, setLate] = useState(false);
   const [reason, setReason] = useState('');
   const [confirmation, setConfirmation] = useState('');
+  const [activeTab, setActiveTab] = useState<'all' | 'overview' | 'notes' | 'feedback'>('all');
   const [params] = useSearchParams();
   const action = useAction();
   useEffect(() => {
@@ -408,6 +415,7 @@ function StudentLessonDetail({ id, user }: { id: string; user: User }) {
     setUpdated(undefined);
     setCancel(false);
     setRescheduling(false);
+    setActiveTab('all');
     setConfirmation(state?.confirmation ?? '');
   }, [id, location.state]);
   const { result, reload } = useLoad(id, async (signal) => {
@@ -415,9 +423,24 @@ function StudentLessonDetail({ id, user }: { id: string; user: User }) {
       request<Lesson>('/lessons/' + encodeURIComponent(id), { signal }),
       loadTeachers(signal).catch(() => []),
     ]);
+    const centerMs = Date.parse(lesson.starts_at);
+    const siblings = Number.isFinite(centerMs)
+      ? await lessonList(
+          signal,
+          new Date(centerMs - 14 * 86400_000).toISOString(),
+          new Date(centerMs + 14 * 86400_000).toISOString(),
+        )
+          .then((items) =>
+            items
+              .filter((row) => row.enrollment_id === lesson.enrollment_id)
+              .sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at)),
+          )
+          .catch(() => [] as Lesson[])
+      : ([] as Lesson[]);
     return {
       lesson,
       teacherName: teachers.find((teacher) => teacher.id === lesson.teacher_id)?.display_name,
+      siblings,
     };
   });
   if (result.state !== 'ready')
@@ -447,146 +470,187 @@ function StudentLessonDetail({ id, user }: { id: string; user: User }) {
     });
   }
 
+  const backHref = '/student/lich-hoc?' + params.toString();
+  const siblingList = result.data.siblings.some((item) => item.id === lesson.id)
+    ? result.data.siblings
+    : [lesson, ...result.data.siblings];
+  const lessonSwitchOptions = siblingList.map((item) => ({
+    id: item.id,
+    label: `${fullDay(item.starts_at)} · ${timeRange(item.starts_at, item.ends_at)}`,
+    to:
+      '/student/lich-hoc/' +
+      encodeURIComponent(item.id) +
+      (params.toString() ? '?' + params.toString() : ''),
+  }));
+  const lessonTabs = [
+    { id: 'all', label: 'Tất cả' },
+    { id: 'overview', label: 'Tổng quan' },
+    { id: 'notes', label: 'Nội dung & Ghi chú' },
+    { id: 'feedback', label: 'Phản hồi & Số buổi' },
+  ] as const;
+
   return (
-    <>
-      <div className="mb-2">
-        <TextLink direction="back" to={'/student/lich-hoc?' + params.toString()}>
+    <div className="flex flex-col gap-5">
+      <div>
+        <TextLink direction="back" to={backHref}>
           Về lịch học
         </TextLink>
       </div>
+      <LearnerDetailHeader
+        kindLabel="Buổi học 1-1"
+        currentTitle={`${fullDay(lesson.starts_at)} · ${timeRange(lesson.starts_at, lesson.ends_at)}`}
+        currentId={lesson.id}
+        switchOptions={lessonSwitchOptions}
+        tabs={lessonTabs}
+        activeTab={activeTab}
+        onTabChange={(next) => setActiveTab(next as 'all' | 'overview' | 'notes' | 'feedback')}
+        backTo={backHref}
+        backLabel="Đóng chi tiết buổi học"
+      />
       <Heading title="Chi tiết buổi học" />
       {confirmation && <Notice>{confirmation}</Notice>}
       {action.error && !cancel && <Notice error>{action.error}</Notice>}
-      <Card>
-        <CardContent className="flex flex-col gap-4 pt-5">
-          <LessonRow
-            lesson={lesson}
-            name={teacherName ? 'Tiếng Anh 1–1 với ' + teacherName : 'Tiếng Anh 1–1'}
-          >
-            {lesson.lesson_kind === 'diagnostic' && (
-              <Badge variant="info" className="pill">
-                Đánh giá đầu vào
-              </Badge>
-            )}
-            {lesson.reschedule_count > 0 && (
-              <Badge variant="secondary" className="pill">
-                Đã đổi lịch ({lesson.reschedule_count}
-                {policy?.reschedule_limit != null ? '/' + policy.reschedule_limit : ''})
-              </Badge>
-            )}
-            {lesson.series_id && (
-              <Badge variant="secondary" className="pill">
-                Lịch hàng tuần
-              </Badge>
-            )}
-          </LessonRow>
-          <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
-            {(() => {
-              const meetingLink =
-                lesson.status === 'scheduled' ? safeHttpsUrl(lesson.meeting_url) : null;
-              return (
-                meetingLink && (
-                  <>
-                    <Button asChild>
-                      <a
-                        href={meetingLink.href}
-                        title={meetingLink.host}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        aria-describedby={newTabHintId}
-                      >
-                        <IconExternalLink
-                          data-icon="inline-start"
-                          stroke={1.75}
-                          aria-hidden="true"
-                        />
-                        Mở liên kết buổi học
-                      </a>
-                    </Button>
-                    <span id={newTabHintId} className="sr-only">
-                      Mở trong tab mới
-                    </span>
-                    <span className="text-xs text-muted-foreground">({meetingLink.host})</span>
-                  </>
-                )
-              );
-            })()}
-            {!safeHttpsUrl(lesson.meeting_url) && lesson.status === 'scheduled' && (
+      {(activeTab === 'all' || activeTab === 'overview') && (
+        <Card>
+          <CardContent className="flex flex-col gap-4 pt-5">
+            <LessonRow
+              lesson={lesson}
+              name={teacherName ? 'Tiếng Anh 1–1 với ' + teacherName : 'Tiếng Anh 1–1'}
+            >
+              {lesson.lesson_kind === 'diagnostic' && (
+                <Badge variant="info" className="pill">
+                  Đánh giá đầu vào
+                </Badge>
+              )}
+              {lesson.reschedule_count > 0 && (
+                <Badge variant="secondary" className="pill">
+                  Đã đổi lịch ({lesson.reschedule_count}
+                  {policy?.reschedule_limit != null ? '/' + policy.reschedule_limit : ''})
+                </Badge>
+              )}
+              {lesson.series_id && (
+                <Badge variant="secondary" className="pill">
+                  Lịch hàng tuần
+                </Badge>
+              )}
+            </LessonRow>
+            <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
+              {(() => {
+                const meetingLink =
+                  lesson.status === 'scheduled' ? safeHttpsUrl(lesson.meeting_url) : null;
+                return (
+                  meetingLink && (
+                    <>
+                      <Button asChild>
+                        <a
+                          href={meetingLink.href}
+                          title={meetingLink.host}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          aria-describedby={newTabHintId}
+                        >
+                          <IconExternalLink
+                            data-icon="inline-start"
+                            stroke={1.75}
+                            aria-hidden="true"
+                          />
+                          Mở liên kết buổi học
+                        </a>
+                      </Button>
+                      <span id={newTabHintId} className="sr-only">
+                        Mở trong tab mới
+                      </span>
+                      <span className="text-xs text-muted-foreground">({meetingLink.host})</span>
+                    </>
+                  )
+                );
+              })()}
+              {!safeHttpsUrl(lesson.meeting_url) && lesson.status === 'scheduled' && (
+                <p className="text-sm text-muted-foreground">
+                  Giáo viên chưa thêm liên kết cho buổi học này.
+                </p>
+              )}
+              {canReschedule && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={action.busy}
+                  onClick={() => openScheduleAction('reschedule')}
+                >
+                  Đổi giờ học
+                </Button>
+              )}
+              {policy?.cancellation && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={action.busy}
+                  onClick={() => openScheduleAction('cancel')}
+                >
+                  Hủy buổi học
+                </Button>
+              )}
+            </div>
+            {lesson.rescheduled_from_id && (
               <p className="text-sm text-muted-foreground">
-                Giáo viên chưa thêm liên kết cho buổi học này.
+                Buổi này được đổi từ buổi trước đó.{' '}
+                <Link
+                  className="font-medium text-foreground underline underline-offset-4"
+                  to={
+                    '/student/lich-hoc/' +
+                    lesson.rescheduled_from_id +
+                    (params.toString() ? '?' + params.toString() : '')
+                  }
+                >
+                  Xem buổi trước
+                </Link>
               </p>
             )}
-            {canReschedule && (
-              <Button
-                type="button"
-                variant="outline"
-                disabled={action.busy}
-                onClick={() => openScheduleAction('reschedule')}
-              >
-                Đổi giờ học
-              </Button>
+            {policy?.reschedule_block === 'RESCHEDULE_LIMIT_REACHED' && (
+              <p className="text-sm text-muted-foreground">
+                Đã đạt giới hạn đổi giờ tối đa ({policy.reschedule_limit} lần) cho chuỗi buổi học
+                này.
+              </p>
             )}
-            {policy?.cancellation && (
-              <Button
-                type="button"
-                variant="outline"
-                disabled={action.busy}
-                onClick={() => openScheduleAction('cancel')}
-              >
-                Hủy buổi học
-              </Button>
+            {policy?.reschedule_block === 'RESCHEDULE_WINDOW_CLOSED' && (
+              <p className="text-sm text-muted-foreground">
+                Cần đổi giờ trước giờ bắt đầu ít nhất {policy.reschedule_notice_hours} giờ.
+                {policy.cancellation && ' Bạn vẫn có thể hủy buổi học nếu cần.'}
+              </p>
             )}
-          </div>
-          {lesson.rescheduled_from_id && (
-            <p className="text-sm text-muted-foreground">
-              Buổi này được đổi từ buổi trước đó.{' '}
-              <Link
-                className="font-medium text-foreground underline underline-offset-4"
-                to={
-                  '/student/lich-hoc/' +
-                  lesson.rescheduled_from_id +
-                  (params.toString() ? '?' + params.toString() : '')
-                }
-              >
-                Xem buổi trước
-              </Link>
-            </p>
-          )}
-          {policy?.reschedule_block === 'RESCHEDULE_LIMIT_REACHED' && (
-            <p className="text-sm text-muted-foreground">
-              Đã đạt giới hạn đổi giờ tối đa ({policy.reschedule_limit} lần) cho chuỗi buổi học này.
-            </p>
-          )}
-          {policy?.reschedule_block === 'RESCHEDULE_WINDOW_CLOSED' && (
-            <p className="text-sm text-muted-foreground">
-              Cần đổi giờ trước giờ bắt đầu ít nhất {policy.reschedule_notice_hours} giờ.
-              {policy.cancellation && ' Bạn vẫn có thể hủy buổi học nếu cần.'}
-            </p>
-          )}
-        </CardContent>
-      </Card>
-      <LessonAgendaPanel lesson={lesson} revision={lesson.version} />
-      <ActivityGoals kind="lesson" id={lesson.id} revision={lesson.version} />
-      <LessonNotes
-        key={id}
-        lessonId={id}
-        canEdit={false}
-        revision={lesson.version}
-        hasNotes={lesson.has_notes}
-        studentEnrollmentId={
-          user.roles.includes('student') && user.id === lesson.student_id
-            ? lesson.enrollment_id
-            : undefined
-        }
-      />
-      {(user.id === lesson.student_id || user.roles.includes('admin')) && (
-        <LessonFeedback
-          key={id + ':feedback'}
-          lesson={lesson}
-          canSubmit={user.id === lesson.student_id && user.roles.includes('student')}
-        />
+          </CardContent>
+        </Card>
       )}
-      <LessonCredits enrollmentId={lesson.enrollment_id} revision={lesson.version} />
+      {(activeTab === 'all' || activeTab === 'notes') && (
+        <>
+          <LessonAgendaPanel lesson={lesson} revision={lesson.version} />
+          <ActivityGoals kind="lesson" id={lesson.id} revision={lesson.version} />
+          <LessonNotes
+            key={id}
+            lessonId={id}
+            canEdit={false}
+            revision={lesson.version}
+            hasNotes={lesson.has_notes}
+            studentEnrollmentId={
+              user.roles.includes('student') && user.id === lesson.student_id
+                ? lesson.enrollment_id
+                : undefined
+            }
+          />
+        </>
+      )}
+      {(activeTab === 'all' || activeTab === 'feedback') && (
+        <>
+          {(user.id === lesson.student_id || user.roles.includes('admin')) && (
+            <LessonFeedback
+              key={id + ':feedback'}
+              lesson={lesson}
+              canSubmit={user.id === lesson.student_id && user.roles.includes('student')}
+            />
+          )}
+          <LessonCredits enrollmentId={lesson.enrollment_id} revision={lesson.version} />
+        </>
+      )}
       {cancel && (
         <Modal title="Hủy buổi học" busy={action.busy} close={() => setCancel(false)}>
           <p className="text-sm text-muted-foreground">
@@ -684,7 +748,7 @@ function StudentLessonDetail({ id, user }: { id: string; user: User }) {
           }}
         />
       )}
-    </>
+    </div>
   );
 }
 
@@ -808,8 +872,17 @@ function StudentBilling({ enrollment }: { enrollment: Enrollment }) {
     ledger(enrollment.id, signal),
   );
   const { result, reload } = creditsLoad;
+  const purchase = useLoad(
+    enrollment.id + ':billing-first-purchase:' + revision,
+    loadFirstPurchase,
+  );
+  const firstPurchase =
+    purchase.result.state === 'ready' &&
+    purchase.result.data.request?.enrollment_id === enrollment.id
+      ? purchase.result.data
+      : undefined;
   const bookingLabel =
-    result.state === 'ready'
+    result.state === 'ready' && firstPurchase?.paid !== false
       ? bookingActionLabel(enrollment, result.data.totals.available)
       : undefined;
   function handleRefreshAll() {
@@ -843,6 +916,9 @@ function StudentBilling({ enrollment }: { enrollment: Enrollment }) {
         creditsLoad={creditsLoad}
         revision={revision}
         onBillingChanged={handleRefreshAll}
+        firstPurchase={
+          firstPurchase?.request && !firstPurchase.paid ? firstPurchase.request : undefined
+        }
       />
     </>
   );
@@ -853,6 +929,7 @@ export function StudentArea({ user }: { user: User }) {
   return (
     <Suspense fallback={<LoadState />}>
       <Routes>
+        <Route path="mua-buoi-dau" element={<FirstPurchasePage userId={user.id} />} />
         <Route
           path="hoc-phi"
           element={
@@ -915,15 +992,19 @@ export function StudentArea({ user }: { user: User }) {
         <Route
           index
           element={
-            <EnrollmentArea
-              scope="student:today"
-              heading={{
-                title: 'Hôm nay',
-                description: 'Buổi học sắp tới, bài tập cần nộp và số buổi còn lại.',
-              }}
-            >
-              {(enrollment) => <Today enrollment={enrollment} />}
-            </EnrollmentArea>
+            <>
+              <FirstConversationEntry userId={user.id} />
+              <FirstPurchaseEntry scope={user.id} />
+              <EnrollmentArea
+                scope="student:today"
+                heading={{
+                  title: 'Hôm nay',
+                  description: 'Buổi học sắp tới, bài tập cần nộp và số buổi còn lại.',
+                }}
+              >
+                {(enrollment) => <Today enrollment={enrollment} />}
+              </EnrollmentArea>
+            </>
           }
         />
         <Route
@@ -1016,6 +1097,23 @@ export function StudentArea({ user }: { user: User }) {
           path="bai-tap/:id"
           element={
             <AssignmentDetail role="student" back={'/student/bai-tap?' + params.toString()} />
+          }
+        />
+        <Route
+          path="on-tap"
+          element={
+            <EnrollmentArea
+              scope="student:review"
+              heading={{
+                title: 'Ôn tập FSRS',
+                description: 'Ôn tập từ vựng và sửa lỗi lặp lại theo lịch FSRS.',
+              }}
+              resetParamsOnEnrollmentChange={['ky-nang', 'muc-tieu', 'den-han', 'xem']}
+            >
+              {(enrollment) => (
+                <LearnerReviewWorkspace key={enrollment.id} enrollment={enrollment} />
+              )}
+            </EnrollmentArea>
           }
         />
         <Route

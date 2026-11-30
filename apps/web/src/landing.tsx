@@ -1,25 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router';
-import {
-  IconArrowDownRight,
-  IconArrowRight,
-  IconChevronDown,
-  IconClock,
-  IconMenu2,
-  IconX,
-} from '@tabler/icons-react';
-import { Brand } from './ui';
-import { LearningRoadmap } from './learning-roadmap';
-import { MotionSettings } from './motion-settings';
+import { useEffect, useLayoutEffect, useRef } from 'react';
+import { Link, useLocation } from 'react-router';
+import { PublicHeader } from './public-header';
 import { useLandingMotion } from './landing-motion';
-import './landing.css';
-import './landing-refresh.css';
+import { JourneyRoadmap } from './landing-journey-roadmap';
+import { JourneyLesson } from './landing-journey-lesson';
+import { JourneyAssessmentLink } from './landing-journey-links';
+import './landing-journey.css';
 
-const mainAction = 'Đăng ký đánh giá đầu vào';
-const navItems = [
-  ['#lo-trinh', 'Cách học'],
-  ['#cau-hoi', 'Câu hỏi thường gặp'],
-] as const;
 const faqs = [
   {
     id: 'danh-gia-dau-vao',
@@ -65,222 +52,267 @@ const faqs = [
   },
 ] as const;
 
-function LoginLink() {
+function JourneyTagline() {
   return (
-    <Link className="lp-button lp-primary" to="/dang-ky">
-      {mainAction}
-      <IconArrowRight size={19} aria-hidden="true" />
-    </Link>
+    <section className="interlude" aria-label="Bài luyện theo mục tiêu và thời gian">
+      <div className="shell interlude-layout">
+        <p className="interlude-statement">
+          <span className="tagline-line">Mục tiêu của bạn dẫn đường.</span>{' '}
+          <span className="tagline-line">Bài luyện vừa với thời gian bạn có.</span>
+        </p>
+      </div>
+    </section>
   );
 }
 
-export function LandingNavigation() {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
-  const [open, setOpen] = useState(false);
-  function close() {
-    dialog.current?.close();
-    setOpen(false);
-  }
-  function selectAnchor() {
-    close();
-  }
+function JourneyFaq() {
   return (
-    <header className="lp-header">
-      <Link to="/" className="lp-brand" aria-label="FluentDuo, trang giới thiệu">
-        <Brand />
-      </Link>
-      <nav className="lp-desktop-nav" aria-label="Điều hướng trang giới thiệu">
-        {navItems.map(([href, text]) => (
-          <a key={href} href={'/' + href}>
-            {text}
-          </a>
-        ))}
-        <Link to="/tro-thanh-giao-vien">Trở thành giáo viên</Link>
-      </nav>
-      <div className="lp-header-actions">
-        <Link className="lp-nav-login" to="/dang-nhap">
-          Đăng nhập
-          <IconArrowRight size={17} aria-hidden="true" />
-        </Link>
-        <MotionSettings compact />
-      </div>
-      <button
-        ref={trigger}
-        type="button"
-        className="lp-menu-button"
-        aria-label="Mở menu"
-        aria-controls="landing-menu"
-        aria-expanded={open}
-        onClick={() => {
-          dialog.current?.showModal();
-          setOpen(true);
-        }}
-      >
-        <IconMenu2 size={23} />
-      </button>
-      <dialog
-        ref={dialog}
-        id="landing-menu"
-        className="lp-menu"
-        aria-label="Menu điều hướng"
-        onClose={() => {
-          setOpen(false);
-          trigger.current?.focus({ preventScroll: true });
-        }}
-        onClick={(event) => {
-          if (event.target === event.currentTarget) close();
-        }}
-      >
-        <div className="lp-menu-top">
-          <Brand />
-          <button type="button" className="lp-menu-close" aria-label="Đóng menu" onClick={close}>
-            <IconX size={23} />
-          </button>
-        </div>
-        <nav aria-label="Điều hướng mobile">
-          {navItems.map(([href, text]) => (
-            <a key={href} href={'/' + href} onClick={selectAnchor}>
-              {text}
-              <IconArrowDownRight size={24} aria-hidden="true" />
-            </a>
+    <section className="faq" id="cau-hoi" aria-labelledby="faq-title">
+      <div className="shell faq-layout">
+        <h2 className="section-title" id="faq-title">
+          Câu hỏi thường gặp.
+        </h2>
+        <div className="faq-list">
+          {faqs.map(({ id, question, answer }) => (
+            <details key={id} id={id}>
+              <summary>
+                {question}
+                <span aria-hidden="true" className="disclosure-icon"></span>
+              </summary>
+              <p>{answer}</p>
+            </details>
           ))}
-          <Link to="/tro-thanh-giao-vien" onClick={close}>
-            Trở thành giáo viên
-            <IconArrowRight size={24} aria-hidden="true" />
-          </Link>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function JourneyFooter() {
+  return (
+    <footer className="site-footer scene-dark" data-brand-section="dark">
+      <div className="shell footer-layout">
+        <a className="footer-brand" href="#top" aria-label="FluentDuo, về đầu trang">
+          <img
+            src="/brand/fluentduo-wordmark-white.svg"
+            width={184}
+            height={68}
+            alt="FluentDuo"
+            loading="lazy"
+          />
+        </a>
+        <nav aria-label="Điều hướng cuối trang">
+          <a href="#lo-trinh">Lộ trình</a>
+          <a href="#cau-hoi">Câu hỏi</a>
+          <Link to="/tro-thanh-giao-vien">Trở thành giáo viên</Link>
+          <Link to="/dang-nhap">Đăng nhập</Link>
         </nav>
-        <LoginLink />
-        <MotionSettings />
-      </dialog>
-    </header>
+        <div className="footer-meta">
+          <a href="/photo-credits.html">Nguồn ảnh và giấy phép</a>
+          <span>© {new Date().getFullYear()} FluentDuo</span>
+        </div>
+      </div>
+    </footer>
   );
 }
 
 export function Landing() {
+  const { hash } = useLocation();
   const root = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    // Direct fragment links can arrive before React has mounted the target section.
+    document.getElementById(hash.slice(1))?.scrollIntoView({ block: 'start', behavior: 'instant' });
+  }, [hash]);
   useLandingMotion(root);
   useEffect(() => {
     document.title = 'FluentDuo · Tiếng Anh trực tuyến cùng giáo viên';
-    document.documentElement.dataset.radius = 'round';
-    document.documentElement.dataset.buttons = 'pill';
-    return () => {
-      delete document.documentElement.dataset.radius;
-      delete document.documentElement.dataset.buttons;
-    };
   }, []);
+
   return (
-    <div className="landing" ref={root}>
-      <a className="skip-link" href="#landing-main">
+    <div id="top" className="fd-public fd-journey" ref={root}>
+      <a className="journey-skip-link" href="#landing-main">
         Đến nội dung chính
       </a>
-      <LandingNavigation />
+      <PublicHeader navigation="local" />
       <main id="landing-main" tabIndex={-1}>
-        <section className="lp-hero lp-hero-cinema" data-enter aria-labelledby="landing-title">
-          <div className="lp-wrap lp-hero-content">
-            <div>
-              <div className="lp-hero-copy">
-                <p className="lp-eyebrow">Tiếng Anh trực tuyến · Học 1–1 cùng giáo viên</p>
-                <h1 id="landing-title">
-                  Diễn đạt rõ ý
-                  <br />
-                  <span className="lp-heading-soft">bằng tiếng Anh</span>
-                </h1>
-                <p className="lp-lead">
-                  Giáo viên lên lộ trình theo trình độ và mục tiêu của bạn, rồi điều chỉnh qua bài
-                  làm và kết quả từng buổi học.
-                </p>
-                <div className="lp-actions">
-                  <LoginLink />
-                  <a href="#lo-trinh" className="lp-button lp-secondary">
-                    Xem cách học
-                    <IconArrowDownRight size={19} aria-hidden="true" />
-                  </a>
-                </div>
-                <p className="lp-hero-fact">
-                  Gửi đăng ký chưa phát sinh học phí. FluentDuo sẽ gửi email để hẹn đánh giá.
-                </p>
-                <div className="lp-hero-fact">
-                  <IconClock size={19} aria-hidden="true" />
-                  <span>Mỗi buổi học 60 phút</span>
-                </div>
-              </div>
-              <div className="lp-hero-visual">
-                <img
-                  src="/images/lesson-pair.jpg"
-                  alt="Hai người đang trao đổi qua cuộc gọi video trên máy tính, bên cạnh sổ ghi chép."
-                  width={1800}
-                  height={1200}
-                  fetchPriority="high"
-                />
-              </div>
+        <section className="hero" aria-labelledby="hero-title">
+          <div className="shell hero-layout">
+            <div className="hero-copy">
+              <p className="hero-kicker">Tiếng Anh 1 kèm 1</p>
+              <h1 className="display" id="hero-title">
+                Mỗi người <span>một hành trình.</span>
+              </h1>
+              <p className="hero-description">
+                Giáo viên lên lộ trình theo trình độ, mục&nbsp;tiêu và thời gian bạn có.
+              </p>
+              <JourneyAssessmentLink />
+              <p className="hero-fact">Gửi đăng ký chưa phát sinh học phí.</p>
             </div>
+            <figure className="hero-media">
+              <picture>
+                <source
+                  media="(max-width: 720px)"
+                  srcSet="/images/landing-journey/learner-notes-mobile.webp"
+                />
+                <img
+                  src="/images/landing-journey/learner-notes.webp"
+                  width={1040}
+                  height={1120}
+                  alt="Người đeo tai nghe ghi chép trong sổ tay"
+                  fetchPriority="high"
+                  decoding="async"
+                />
+              </picture>
+              <figcaption className="hero-feedback">
+                <p>Góp ý trong buổi học mẫu</p>
+                <p className="feedback-sentence" lang="en">
+                  I <del>design</del>{' '}
+                  <ins>
+                    designed
+                    <span
+                      className="correction-underline"
+                      data-journey-cue="correction"
+                      aria-hidden="true"
+                    />
+                  </ins>{' '}
+                  the onboarding guide.
+                </p>
+                <p>Dùng thì quá khứ để kể việc đã làm.</p>
+              </figcaption>
+            </figure>
           </div>
         </section>
 
-        <LearningRoadmap />
+        <section
+          className="context scene-dark"
+          id="cach-hoc"
+          aria-labelledby="context-title"
+          data-brand-section="dark"
+        >
+          <div className="shell">
+            <h2 className="section-title" id="context-title">
+              Hiểu bạn, trước khi dạy bạn.
+            </h2>
+            <div className="context-layout">
+              <figure className="context-quote">
+                <blockquote>
+                  “Tôi sắp phỏng vấn. Ngày thường học được 20 phút, ngày bận chỉ có 5 phút.”
+                </blockquote>
+                <figcaption>Tình huống minh họa</figcaption>
+              </figure>
+              <svg
+                className="context-thread"
+                data-journey-cue="context"
+                viewBox="0 0 140 150"
+                preserveAspectRatio="none"
+                aria-hidden="true"
+              >
+                <path d="M0 75 H33 C79 75 63 25 109 25 H140 M0 75 H140 M33 75 C79 75 63 125 109 125 H140" />
+              </svg>
+              <dl className="context-map">
+                <div>
+                  <dt>Mục tiêu</dt>
+                  <dd>Luyện phỏng vấn</dd>
+                </div>
+                <div>
+                  <dt>Thời gian học</dt>
+                  <dd>20 phút, hoặc 5 phút ngày bận</dd>
+                </div>
+                <div>
+                  <dt>Ngày phỏng vấn</dt>
+                  <dd>Cần xác nhận</dd>
+                </div>
+              </dl>
+            </div>
+            <ol className="context-steps" aria-label="Thứ tự tìm hiểu và đánh giá">
+              <li>Xác nhận hoàn cảnh</li>
+              <li>Kiểm tra đầu vào</li>
+              <li>Đề xuất lộ trình</li>
+            </ol>
+            <p className="context-assessment">Giáo viên ghi nhận kết quả nghe, nói, đọc và viết.</p>
+          </div>
+        </section>
+
+        <JourneyRoadmap />
+        <JourneyTagline />
+        <JourneyLesson />
+
+        <section className="progress" id="tien-bo" aria-labelledby="progress-title">
+          <div className="shell">
+            <div className="section-intro">
+              <h2 className="section-title" id="progress-title">
+                Tiến bộ có thể nhìn thấy.
+              </h2>
+              <p>
+                Nhìn lại những gì bạn đã nói được, điều cần luyện thêm và cách bạn làm ở lần tiếp
+                theo.
+              </p>
+            </div>
+            <figure className="progress-figure">
+              <figcaption>Ví dụ minh họa · Giới thiệu một dự án</figcaption>
+              <svg
+                className="progress-thread"
+                data-journey-cue="progress"
+                viewBox="0 0 1000 148"
+                preserveAspectRatio="none"
+                aria-hidden="true"
+              >
+                <path className="progress-start" d="M 4,72 H 344" />
+                <path
+                  className="progress-next"
+                  d="M 344,72 H 476 C 540,72 558,14 506,14 C 457,14 464,72 529,72 H 1000"
+                />
+              </svg>
+              <ol className="progress-list">
+                <li>
+                  <h3>Có gợi ý</h3>
+                  <p>Giới thiệu được dự án khi có mẫu câu trước mặt.</p>
+                </li>
+                <li>
+                  <h3>Luyện lại</h3>
+                  <p>Thử dùng thì quá khứ để kể rõ phần việc đã làm.</p>
+                </li>
+                <li>
+                  <h3>Tự trình bày</h3>
+                  <p>Kể về vai trò của mình và trả lời một câu hỏi tiếp nối.</p>
+                </li>
+              </ol>
+            </figure>
+          </div>
+        </section>
+
+        <JourneyFaq />
 
         <section
-          id="cau-hoi"
-          className="lp-section lp-faq"
-          aria-labelledby="faq-title"
-          tabIndex={-1}
+          className="finale scene-dark"
+          aria-labelledby="finale-title"
+          data-brand-section="dark"
         >
-          <div className="lp-wrap lp-faq-grid">
-            <div>
-              <h2 id="faq-title" data-reveal>
-                Câu hỏi thường gặp
+          <div className="shell finale-layout">
+            <div className="finale-copy">
+              <h2 className="display" id="finale-title">
+                Bắt đầu từ
+                <br /> chính bạn<span>.</span>
               </h2>
+              <p>
+                Gửi mục tiêu và thông tin liên hệ. FluentDuo sẽ trao đổi với bạn qua email để sắp
+                xếp đánh giá đầu vào.
+              </p>
+              <JourneyAssessmentLink light />
             </div>
-            <div className="lp-faq-list">
-              {faqs.map(({ id, question, answer }) => (
-                <details key={id} id={id}>
-                  <summary>
-                    {question}
-                    <IconChevronDown size={21} aria-hidden="true" />
-                  </summary>
-                  <p>{answer}</p>
-                </details>
-              ))}
-            </div>
+            <svg className="finale-thread" viewBox="0 0 480 355" aria-hidden="true">
+              <path
+                className="finale-secondary-path"
+                d="M8 304 H106 C192 304 161 182 253 182 H462"
+              />
+              <path d="M8 304 H106 C231 304 138 65 282 65 H442" />
+              <circle cx="442" cy="65" r="18" className="node-ring" />
+              <circle cx="442" cy="65" r="6" className="node-solid" />
+            </svg>
           </div>
         </section>
       </main>
-      <footer className="lp-footer" aria-labelledby="closing-title">
-        <div className="lp-wrap">
-          <div className="lp-closing">
-            <h2 id="closing-title" data-reveal>
-              Bắt đầu bằng đánh giá đầu vào.
-            </h2>
-            <p>
-              Gửi mục tiêu và thông tin liên hệ. FluentDuo sẽ trao đổi với bạn qua email để sắp xếp
-              đánh giá đầu vào.
-            </p>
-            <LoginLink />
-          </div>
-          <div className="lp-footer-main">
-            <Link to="/" aria-label="FluentDuo, trang giới thiệu">
-              <Brand />
-            </Link>
-            <nav aria-label="Điều hướng cuối trang">
-              {navItems.map(([href, text]) => (
-                <a key={href} href={href}>
-                  {text}
-                </a>
-              ))}
-              <Link to="/tro-thanh-giao-vien">Trở thành giáo viên</Link>
-            </nav>
-            <Link to="/dang-nhap">
-              Đăng nhập
-              <IconArrowRight size={16} aria-hidden="true" />
-            </Link>
-          </div>
-          <div className="lp-footer-bottom">
-            <span>© {new Date().getFullYear()} FluentDuo</span>
-            <a href="/photo-credits.html">Nguồn ảnh và giấy phép</a>
-          </div>
-        </div>
-      </footer>
+      <JourneyFooter />
     </div>
   );
 }

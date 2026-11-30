@@ -1,0 +1,101 @@
+import type { SqlClient } from '../../shared/database/database';
+import { AppError } from '../../shared/errors/app-error';
+import type { Enrollment } from './academics.public';
+import type { AvailabilityRepository } from '../scheduling/availability.repository';
+import { bookingWindow, LESSON_MS } from '../scheduling/scheduling.policy';
+
+export async function firstPurchaseBooking(sql: SqlClient, enrollmentId: string) {
+  const result = await sql.query<{ mentor_required: boolean; paid: boolean }>(
+    `SELECT NOT EXISTS (SELECT 1 FROM lessons l WHERE l.enrollment_id=r.enrollment_id AND l.status='completed') AS mentor_required,
+       EXISTS (SELECT 1 FROM payment_records p WHERE p.enrollment_id=r.enrollment_id AND p.status='confirmed' AND p.credit_units>0) AS paid
+     FROM enrollment_requests r WHERE r.enrollment_id=$1 AND r.status='approved'`,
+    [enrollmentId],
+  );
+  return result.rows[0];
+}
+
+export function checkFirstPurchaseBooking(
+  purchase: Awaited<ReturnType<typeof firstPurchaseBooking>>,
+  enrollment: Enrollment,
+  teacherId: string,
+) {
+  if (!purchase?.mentor_required) return;
+  if (teacherId !== enrollment.mentor_id) throw new AppError(409, 'FIRST_LESSON_REQUIRES_MENTOR');
+  if (!purchase.paid) throw new AppError(409, 'INSUFFICIENT_CREDITS');
+}
+
+export async function requireFirstPurchaseSlots(
+  sql: SqlClient,
+  availability: AvailabilityRepository,
+  studentId: string,
+  teacherId: string,
+  now: Date,
+) {
+  const { earliest, latest } = bookingWindow(now);
+  const slots = await availability.slots(
+    sql,
+    studentId,
+    teacherId,
+    earliest,
+    new Date(latest.getTime() + LESSON_MS),
+    earliest,
+    latest,
+    null,
+  );
+  if (!slots.length) throw new AppError(409, 'ENROLLMENT_NO_TEACHER_SLOTS');
+}
+
+export async function checkFirstPurchaseOrder(
+  sql: SqlClient,
+  availability: AvailabilityRepository,
+  enrollment: Enrollment,
+  now: Date,
+  creating = false,
+) {
+  const purchase = await firstPurchaseBooking(sql, enrollment.id);
+  if (!purchase || purchase.paid) return false;
+  if (enrollment.status !== 'active') throw new AppError(409, 'INVALID_STATE');
+  if (creating) await checkFirstPurchaseSelectionChange(sql, enrollment.id, now);
+  const teacher = await sql.query(
+    `SELECT 1 FROM users u JOIN teacher_profiles t ON t.user_id=u.id WHERE u.id=$1
+     AND u.status='active' AND EXISTS (SELECT 1 FROM user_roles WHERE user_id=u.id AND role='teacher')`,
+    [enrollment.mentor_id],
+  );
+  if (!teacher.rowCount) throw new AppError(409, 'TEACHER_UNAVAILABLE');
+  await requireFirstPurchaseSlots(
+    sql,
+    availability,
+    enrollment.student_id,
+    enrollment.mentor_id,
+    now,
+  );
+  return true;
+}
+
+export async function firstPurchaseOrderMentorChanged(sql: SqlClient, orderId: string) {
+  const result = await sql.query(
+    `SELECT 1 FROM first_purchase_order_mentors m
+     JOIN payment_orders o ON o.id=m.order_id JOIN enrollments e ON e.id=o.enrollment_id
+     WHERE m.order_id=$1 AND m.mentor_id<>e.mentor_id`,
+    [orderId],
+  );
+  return Boolean(result.rowCount);
+}
+
+export async function checkFirstPurchaseSelectionChange(
+  sql: SqlClient,
+  enrollmentId: string,
+  now: Date,
+) {
+  const result = await sql.query(
+    `SELECT 1 FROM enrollment_requests r WHERE r.enrollment_id=$1 AND EXISTS (
+       SELECT 1 FROM payment_orders o WHERE o.enrollment_id=r.enrollment_id AND (
+         (o.status='pending' AND o.expires_at>$2) OR EXISTS (
+           SELECT 1 FROM payment_webhook_events w WHERE w.order_id=o.id AND w.status='needs_review'
+         )
+       )
+     )`,
+    [enrollmentId, now],
+  );
+  if (result.rowCount) throw new AppError(409, 'FIRST_PURCHASE_PAYMENT_IN_PROGRESS');
+}

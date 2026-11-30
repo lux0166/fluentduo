@@ -20,7 +20,7 @@ export const objectBody = (body: unknown) => z.record(z.string(), z.unknown()).p
 export const valueId = (body: unknown) => z.object({ id: z.uuid() }).parse(body).id;
 export const valueVersion = (body: unknown) =>
   z.object({ version: z.number() }).parse(body).version;
-export async function testApp(databaseEnv = process.env) {
+export async function testApp(databaseEnv = process.env, envOverrides: NodeJS.ProcessEnv = {}) {
   const runtime = databaseEnv.TEST_DATABASE_URL,
     migrator = databaseEnv.TEST_MIGRATOR_DATABASE_URL;
   if (
@@ -33,6 +33,7 @@ export async function testApp(databaseEnv = process.env) {
   const clock = new TestClock();
   const config = new AppConfig({
     ...process.env,
+    ...envOverrides,
     NODE_ENV: 'test',
     DATABASE_URL: runtime,
     APP_ORIGIN: 'https://test.example.invalid',

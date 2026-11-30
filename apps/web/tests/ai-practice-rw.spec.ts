@@ -249,7 +249,7 @@ test('student enters Tự luyện AI via 6th nav tab and /student/lo-trinh CTA, 
         navCount: document.querySelectorAll('nav.nav-dock a').length,
       }));
       expect(overflowCheck.noOverflow, `Horizontal overflow detected at ${width}px`).toBe(true);
-      expect(overflowCheck.navCount).toBe(6);
+      expect(overflowCheck.navCount).toBe(width >= 768 ? 7 : 6);
     }
   } finally {
     for (const context of contexts) {

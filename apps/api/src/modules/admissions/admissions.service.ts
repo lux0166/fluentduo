@@ -2,11 +2,13 @@ import { createHash, randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import type { Actor, Role } from '../../shared/authorization/actor';
 import { requireAnyPermission, requirePermission } from '../../shared/authorization/actor';
+import { AppConfig } from '../../shared/config/app-config';
 import { Database } from '../../shared/database/database';
 import { Pagination } from '../../shared/database/pagination';
 import { AppError, checkVersion, required } from '../../shared/errors/app-error';
 import { appendAudit } from '../audit/audit.public';
 import { createRoleProfiles } from '../academics/academics.public';
+import { inviteFirstConversation } from '../first-conversation/first-conversation.service';
 import { deliverAdminNotification } from '../notifications/notifications.public';
 import { PasswordHasher } from '../identity/application/password-hasher';
 import { UserRepository } from '../identity/infrastructure/user.repository';
@@ -35,6 +37,7 @@ export class AdmissionsService {
     @Inject(Pagination) private readonly pagination: Pagination,
     @Inject(PasswordHasher) private readonly passwords: PasswordHasher,
     @Inject(UserRepository) private readonly users: UserRepository,
+    @Inject(AppConfig) private readonly config: AppConfig,
   ) {}
 
   async submit(input: AdmissionInput, key: string) {
@@ -189,6 +192,9 @@ export class AdmissionsService {
             )
           ).rows[0],
         );
+        if (userId && current.kind === 'student' && this.config.env.FIRST_CONVERSATION_ENABLED) {
+          await inviteFirstConversation(tx, userId, current.id);
+        }
         await appendAudit(tx, actor, 'admission_reviewed', 'admission', admissionId, {
           status: input.status,
           kind: current.kind,

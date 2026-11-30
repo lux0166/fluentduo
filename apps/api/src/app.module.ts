@@ -23,6 +23,8 @@ import { UserRepository } from './modules/identity/infrastructure/user.repositor
 import { AcademicsController } from './modules/academics/academics.controller';
 import { AcademicsService } from './modules/academics/academics.service';
 import { AcademicsRepository } from './modules/academics/academics.repository';
+import { EnrollmentRequestsController } from './modules/academics/enrollment-requests.controller';
+import { EnrollmentRequestsService } from './modules/academics/enrollment-requests.service';
 import { BILLING_CONTROLLERS, BILLING_PROVIDERS } from './modules/billing/billing.module';
 import { AI_CONTROLLERS, AI_PROVIDERS } from './modules/ai/ai.module';
 import { SchedulingController } from './modules/scheduling/scheduling.controller';
@@ -46,6 +48,10 @@ import { LearningHistoryService } from './modules/audit/learning-history.service
 import { LearningHistoryRepository } from './modules/audit/infrastructure/learning-history.repository';
 import { AdmissionsController } from './modules/admissions/admissions.controller';
 import { AdmissionsService } from './modules/admissions/admissions.service';
+import { FirstConversationController } from './modules/first-conversation/first-conversation.controller';
+import { FirstConversationService } from './modules/first-conversation/first-conversation.service';
+import { FirstConversationAssessmentController } from './modules/first-conversation/assessment.controller';
+import { FirstConversationAssessmentService } from './modules/first-conversation/assessment.service';
 import { DashboardController } from './modules/admin/dashboard.controller';
 import { DashboardService } from './modules/admin/dashboard.service';
 
@@ -60,6 +66,7 @@ export class AppModule {
         UserController,
         RbacController,
         AcademicsController,
+        EnrollmentRequestsController,
         ...BILLING_CONTROLLERS,
         SchedulingController,
         ...LEARNING_CONTROLLERS,
@@ -68,6 +75,8 @@ export class AppModule {
         AuditController,
         LearningHistoryController,
         AdmissionsController,
+        FirstConversationController,
+        FirstConversationAssessmentController,
         DashboardController,
       ],
       providers: [
@@ -87,6 +96,7 @@ export class AppModule {
         UserService,
         AcademicsService,
         AcademicsRepository,
+        EnrollmentRequestsService,
         ...BILLING_PROVIDERS,
         AvailabilityService,
         AvailabilityRepository,
@@ -105,6 +115,8 @@ export class AppModule {
         LearningHistoryService,
         LearningHistoryRepository,
         AdmissionsService,
+        FirstConversationService,
+        FirstConversationAssessmentService,
         DashboardService,
         { provide: APP_GUARD, useClass: SessionGuard },
       ],

@@ -174,6 +174,7 @@ function EnrollmentEdit({
   saved: (row: Enrollment) => void;
 }) {
   const [baseline, setBaseline] = useState(enrollment);
+  const [learnerConsentFor, setLearnerConsentFor] = useState<string>();
   const [values, setValues] = useState({
     mentor_id: enrollment.mentor_id,
     status: enrollment.status,
@@ -301,7 +302,12 @@ function EnrollmentEdit({
               version: baseline.version,
               reason: values.reason.trim(),
               ...(operation === 'mentor'
-                ? { mentor_id: values.mentor_id }
+                ? {
+                    mentor_id: values.mentor_id,
+                    ...(learnerConsentFor === values.mentor_id && {
+                      learner_consented_to_mentor_change: true,
+                    }),
+                  }
                 : operation === 'status'
                   ? { status: values.status }
                   : { onboarding_policy: values.onboarding_policy }),
@@ -322,31 +328,47 @@ function EnrollmentEdit({
           }}
         >
           {operation === 'mentor' ? (
-            <Field id="manage-mentor_id" label="Giáo viên phụ trách mới" error={errors.mentor_id}>
-              <NativeSelect
-                id="manage-mentor_id"
-                disabled={locked}
-                value={values.mentor_id}
-                aria-invalid={Boolean(errors.mentor_id)}
-                aria-describedby={errors.mentor_id ? 'manage-mentor_id-error' : undefined}
-                onChange={(event) => setValues({ ...values, mentor_id: event.target.value })}
-              >
-                {!teachers.some(
-                  (row) => row.id === values.mentor_id && row.status === 'active',
-                ) && (
-                  <option value={values.mentor_id} disabled>
-                    Giáo viên hiện không nhận phân công
-                  </option>
-                )}
-                {teachers
-                  .filter((row) => row.status === 'active')
-                  .map((row) => (
-                    <option key={row.id} value={row.id}>
-                      {row.display_name}
+            <>
+              <Field id="manage-mentor_id" label="Giáo viên phụ trách mới" error={errors.mentor_id}>
+                <NativeSelect
+                  id="manage-mentor_id"
+                  disabled={locked}
+                  value={values.mentor_id}
+                  aria-invalid={Boolean(errors.mentor_id)}
+                  aria-describedby={errors.mentor_id ? 'manage-mentor_id-error' : undefined}
+                  onChange={(event) => setValues({ ...values, mentor_id: event.target.value })}
+                >
+                  {!teachers.some(
+                    (row) => row.id === values.mentor_id && row.status === 'active',
+                  ) && (
+                    <option value={values.mentor_id} disabled>
+                      Giáo viên hiện không nhận phân công
                     </option>
-                  ))}
-              </NativeSelect>
-            </Field>
+                  )}
+                  {teachers
+                    .filter((row) => row.status === 'active')
+                    .map((row) => (
+                      <option key={row.id} value={row.id}>
+                        {row.display_name}
+                      </option>
+                    ))}
+                </NativeSelect>
+              </Field>
+              {values.mentor_id !== baseline.mentor_id && (
+                <label className="flex items-start gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    className="mt-1"
+                    disabled={locked}
+                    checked={learnerConsentFor === values.mentor_id}
+                    onChange={(event) =>
+                      setLearnerConsentFor(event.target.checked ? values.mentor_id : undefined)
+                    }
+                  />
+                  Học viên đã đồng ý đổi giáo viên. Cần xác nhận với gói đầu đã thanh toán.
+                </label>
+              )}
+            </>
           ) : operation === 'status' ? (
             <Field id="manage-status" label="Trạng thái mới" error={errors.status}>
               <NativeSelect

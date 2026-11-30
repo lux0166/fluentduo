@@ -66,6 +66,7 @@ export function AdminReconciliationCard({
   const [ignoreTarget, setIgnoreTarget] = useState<WebhookEvent>();
   const [verifyTarget, setVerifyTarget] = useState<CreditLot>();
   const [chosenOrderId, setChosenOrderId] = useState<string>();
+  const [consentRequiredFor, setConsentRequiredFor] = useState<string>();
   const [reason, setReason] = useState('');
   const [notice, setNotice] = useState('');
   const [panelError, setPanelError] = useState('');
@@ -129,13 +130,16 @@ export function AdminReconciliationCard({
     setNotice('');
     setPanelError('');
     setChosenOrderId(undefined);
+    setConsentRequiredFor(undefined);
     setReconcileTarget(event);
   }
 
-  function handleResolve(mode: 'reconcile' | 'ignore', event: FormEvent) {
+  function handleResolve(mode: 'reconcile' | 'ignore', event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const target = mode === 'reconcile' ? reconcileTarget : ignoreTarget;
     if (!target) return;
+    const learnerConsented =
+      mode === 'reconcile' && new FormData(event.currentTarget).has('mentor-consent');
     setNotice('');
     setPanelError('');
     void action.run(
@@ -148,6 +152,7 @@ export function AdminReconciliationCard({
               body: {
                 action: mode,
                 ...(mode === 'reconcile' ? { order_id: selectedOrderId } : {}),
+                ...(learnerConsented && { learner_consented_to_mentor_change: true }),
                 version: target.version,
                 reason: reason.trim(),
               },
@@ -166,6 +171,8 @@ export function AdminReconciliationCard({
           ordersLoad.reload();
           onChanged?.();
         } catch (caught) {
+          if (errorCode(caught) === 'MENTOR_CHANGE_CONSENT_REQUIRED')
+            setConsentRequiredFor(selectedOrderId);
           if (errorCode(caught) === 'VERSION_CONFLICT') {
             setReconcileTarget(undefined);
             setIgnoreTarget(undefined);
@@ -488,6 +495,13 @@ export function AdminReconciliationCard({
                     onChange={(event) => setReason(event.target.value)}
                   />
                 </Field>
+                {(reconcileTarget.exception_code === 'MENTOR_CHANGED' ||
+                  consentRequiredFor === selectedOrderId) && (
+                  <label key={selectedOrderId} className="flex items-start gap-2 text-sm">
+                    <input type="checkbox" name="mentor-consent" required className="mt-1" />
+                    Học viên đã đồng ý dùng khoản thanh toán này với giáo viên phụ trách mới.
+                  </label>
+                )}
 
                 {action.error && (
                   <Alert variant="destructive">

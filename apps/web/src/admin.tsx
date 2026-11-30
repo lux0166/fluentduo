@@ -5,6 +5,7 @@ import type { User } from './api';
 import { AdmissionsAdmin } from './admissions-admin';
 import { Courses } from './courses';
 import { EnrollmentSetup } from './enrollment-setup';
+import { EnrollmentRequestsAdmin } from './admin/enrollment-requests';
 import { LearningProgress } from './learning-progress';
 import { LearningHistory } from './learning-history';
 import { AccountsEntry } from './accounts-entry';
@@ -190,6 +191,10 @@ export function AdminArea(props: AccountsProps) {
       />
       <Route path="khoa-hoc" element={guard(['academics.view', 'academics.manage'], <Courses />)} />
       <Route path="ho-so-moi" element={guard(['academics.manage'], <EnrollmentSetup />)} />
+      <Route
+        path="yeu-cau-ghi-danh"
+        element={guard(['academics.manage'], <EnrollmentRequestsAdmin />)}
+      />
       <Route path="ho-so" element={guard(ENROLLMENT_READ_PERMISSIONS, <AdminEnrollmentsPage />)} />
       <Route index element={<AdminIndex actor={props.actor} />} />
       <Route
