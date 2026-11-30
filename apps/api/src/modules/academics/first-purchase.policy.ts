@@ -14,14 +14,34 @@ export async function firstPurchaseBooking(sql: SqlClient, enrollmentId: string)
   return result.rows[0];
 }
 
+export async function requireFirstPurchasePayment(sql: SqlClient, enrollmentId: string) {
+  const purchase = await firstPurchaseBooking(sql, enrollmentId);
+  if (purchase?.paid === false) throw new AppError(409, 'FIRST_PURCHASE_PAYMENT_REQUIRED');
+}
+
 export function checkFirstPurchaseBooking(
   purchase: Awaited<ReturnType<typeof firstPurchaseBooking>>,
   enrollment: Enrollment,
   teacherId: string,
+  meetingUrl: string | null,
 ) {
   if (!purchase?.mentor_required) return;
   if (teacherId !== enrollment.mentor_id) throw new AppError(409, 'FIRST_LESSON_REQUIRES_MENTOR');
   if (!purchase.paid) throw new AppError(409, 'INSUFFICIENT_CREDITS');
+  if (!meetingUrl) throw new AppError(409, 'FIRST_LESSON_MEETING_REQUIRED');
+}
+
+export async function requireFirstPurchaseTeacher(sql: SqlClient, teacherId: string, lock = false) {
+  const teacher = (
+    await sql.query<{ default_meeting_url: string | null }>(
+      `SELECT p.default_meeting_url FROM users u JOIN teacher_profiles p ON p.user_id=u.id WHERE u.id=$1
+     AND u.status='active' AND EXISTS (SELECT 1 FROM user_roles WHERE user_id=u.id AND role='teacher')
+     ${lock ? 'FOR SHARE OF p' : ''}`,
+      [teacherId],
+    )
+  ).rows[0];
+  if (!teacher) throw new AppError(409, 'TEACHER_UNAVAILABLE');
+  if (!teacher.default_meeting_url) throw new AppError(409, 'FIRST_LESSON_MEETING_REQUIRED');
 }
 
 export async function requireFirstPurchaseSlots(
@@ -50,18 +70,13 @@ export async function checkFirstPurchaseOrder(
   availability: AvailabilityRepository,
   enrollment: Enrollment,
   now: Date,
+  purchase: Awaited<ReturnType<typeof firstPurchaseBooking>>,
   creating = false,
 ) {
-  const purchase = await firstPurchaseBooking(sql, enrollment.id);
   if (!purchase || purchase.paid) return false;
   if (enrollment.status !== 'active') throw new AppError(409, 'INVALID_STATE');
   if (creating) await checkFirstPurchaseSelectionChange(sql, enrollment.id, now);
-  const teacher = await sql.query(
-    `SELECT 1 FROM users u JOIN teacher_profiles t ON t.user_id=u.id WHERE u.id=$1
-     AND u.status='active' AND EXISTS (SELECT 1 FROM user_roles WHERE user_id=u.id AND role='teacher')`,
-    [enrollment.mentor_id],
-  );
-  if (!teacher.rowCount) throw new AppError(409, 'TEACHER_UNAVAILABLE');
+  await requireFirstPurchaseTeacher(sql, enrollment.mentor_id, creating);
   await requireFirstPurchaseSlots(
     sql,
     availability,
@@ -70,6 +85,21 @@ export async function checkFirstPurchaseOrder(
     now,
   );
   return true;
+}
+
+export async function checkFirstPurchaseRoomRemoval(sql: SqlClient, teacherId: string, now: Date) {
+  const result = await sql.query(
+    `SELECT 1 FROM enrollment_requests r JOIN enrollments e ON e.id=r.enrollment_id
+     WHERE r.status='approved' AND e.status IN ('active','paused') AND e.mentor_id=$1
+       AND NOT EXISTS (SELECT 1 FROM lessons l WHERE l.enrollment_id=e.id AND l.status='completed')
+       AND (EXISTS (SELECT 1 FROM payment_records p WHERE p.enrollment_id=e.id AND p.status='confirmed' AND p.credit_units>0)
+         OR EXISTS (SELECT 1 FROM payment_orders o WHERE o.enrollment_id=e.id
+           AND ((o.status='pending' AND o.expires_at>$2) OR EXISTS (
+             SELECT 1 FROM payment_webhook_events w WHERE w.order_id=o.id AND w.status='needs_review'))))
+     LIMIT 1`,
+    [teacherId, now],
+  );
+  if (result.rowCount) throw new AppError(409, 'FIRST_LESSON_MEETING_IN_USE');
 }
 
 export async function firstPurchaseOrderMentorChanged(sql: SqlClient, orderId: string) {

@@ -11,7 +11,7 @@ const learnerPath = '/api/v1/student/enrollment-request';
 const adminPath = '/api/v1/admin/enrollment-requests';
 const write = () => ({ 'idempotency-key': randomUUID() });
 
-test('a first paid lesson requires a reviewed teacher selection and confirmed credits', async (t) => {
+test('self-serve checkout matches the selected package and requires a ready classroom', async (t) => {
   const ctx = await testApp();
   t.after(() => ctx.close());
   const studentActor = await ctx.actor('student');
@@ -21,7 +21,7 @@ test('a first paid lesson requires a reviewed teacher selection and confirmed cr
   const learner = await ctx.client(studentActor);
   const courseId = randomUUID();
   await ctx.fixtures.query(
-    'INSERT INTO courses(id,code,title,package_units,price_vnd) VALUES($1,$2,$3,4,400000)',
+    'INSERT INTO courses(id,code,title,package_units,price_vnd) VALUES($1,$2,$3,6,600000)',
     [courseId, courseId, 'Pilot English'],
   );
   const selection = { course_id: courseId, mentor_id: teacher.id };
@@ -55,23 +55,36 @@ test('a first paid lesson requires a reviewed teacher selection and confirmed cr
      VALUES($1,$2,$5,$6),($3,$4,$5,$6)`,
     [slot, teacher.id, alternateSlot, alternate.id, start, end],
   );
-  const submitKey = write();
-  const created = await learner.request('POST', learnerPath, selection, submitKey);
-  assert.equal(created.status, 201);
-  const retiredRequest = objectBody(created.body);
-  assert.equal(retiredRequest.status, 'pending');
-  assert.equal(retiredRequest.enrollment_id, null);
-  assert.deepEqual(
-    (await learner.request('POST', learnerPath, selection, submitKey)).body,
-    created.body,
+  const missingRoom = await learner.request('POST', learnerPath, selection, write());
+  assert.equal(missingRoom.status, 409);
+  assert.equal(objectBody(missingRoom.body).code, 'FIRST_LESSON_MEETING_REQUIRED');
+  const firstTeacherList = '/api/v1/teachers?first_purchase=true&limit=100';
+  const beforeRoom = (await learner.request('GET', firstTeacherList)).body as {
+    items: { id: string }[];
+  };
+  assert.ok(beforeRoom.items.every((item) => item.id !== teacher.id));
+  const meetingUrl = 'https://meet.google.com/test-room-url';
+  await ctx.fixtures.query(
+    'UPDATE teacher_profiles SET default_meeting_url=$1 WHERE user_id IN ($2,$3)',
+    [meetingUrl, teacher.id, alternate.id],
   );
-  assert.equal((await learner.request('POST', learnerPath, selection, write())).status, 409);
+  const afterRoom = (await learner.request('GET', firstTeacherList)).body as {
+    items: Record<string, unknown>[];
+  };
+  const listedTeacher = afterRoom.items.find((item) => item.id === teacher.id);
+  assert.ok(listedTeacher);
+  assert.equal('default_meeting_url' in listedTeacher, false);
+  const retiredId = randomUUID();
+  await ctx.fixtures.query(
+    'INSERT INTO enrollment_requests(id,student_id,course_id,mentor_id) VALUES($1,$2,$3,$4)',
+    [retiredId, studentActor.id, courseId, teacher.id],
+  );
   await ctx.fixtures.query('UPDATE courses SET active=FALSE,version=version+1 WHERE id=$1', [
     courseId,
   ]);
   const withdrawn = await learner.request(
     'PATCH',
-    learnerPath + '/' + retiredRequest.id,
+    learnerPath + '/' + retiredId,
     {
       action: 'withdraw',
       version: 1,
@@ -87,7 +100,17 @@ test('a first paid lesson requires a reviewed teacher selection and confirmed cr
   await ctx.fixtures.query('UPDATE courses SET active=TRUE,version=version+1 WHERE id=$1', [
     courseId,
   ]);
-  const request = objectBody((await learner.request('POST', learnerPath, selection, write())).body);
+  const submitKey = write();
+  const created = await learner.request('POST', learnerPath, selection, submitKey);
+  assert.equal(created.status, 201);
+  const request = objectBody(created.body);
+  assert.equal(request.status, 'approved');
+  assert.equal(typeof request.enrollment_id, 'string');
+  assert.deepEqual(
+    (await learner.request('POST', learnerPath, selection, submitKey)).body,
+    created.body,
+  );
+  assert.equal((await learner.request('POST', learnerPath, selection, write())).status, 409);
   const reviewPath = `${adminPath}/${request.id}`;
   assert.equal(
     (await learner.request('PATCH', reviewPath, { action: 'approve', version: 1 }, write())).status,
@@ -107,40 +130,20 @@ test('a first paid lesson requires a reviewed teacher selection and confirmed cr
     ).status,
     409,
   );
-  const sentBack = await admin.request(
-    'PATCH',
-    reviewPath,
-    {
-      action: 'needs_change',
-      version: 1,
-      reason: 'Xin xác nhận lại giáo viên.',
-    },
-    write(),
-  );
-  assert.equal(sentBack.status, 200);
-  assert.equal(objectBody(sentBack.body).status, 'needs_change');
-  ctx.config.env.FIRST_PURCHASE_COURSE_ID = undefined;
-  const learnerRequestPath = learnerPath + '/' + request.id;
-  const resubmitted = await learner.request(
-    'PATCH',
-    learnerRequestPath,
-    {
-      ...selection,
-      version: 2,
-    },
-    write(),
-  );
-  assert.equal(resubmitted.status, 200);
-  assert.equal(objectBody(resubmitted.body).status, 'pending');
-  const approved = await admin.request(
-    'PATCH',
-    reviewPath,
-    { action: 'approve', version: 3 },
-    write(),
-  );
-  assert.equal(approved.status, 200);
-  const { enrollment_id: enrollment } = objectBody(approved.body);
-  assert.equal(typeof enrollment, 'string');
+  const { enrollment_id: enrollment } = request;
+  for (const [path, input] of [
+    ['/api/v1/ai-practice/sessions', { skill: 'reading', mode: 'skill_practice' }],
+    ['/api/v1/ai-practice/conversations', {}],
+  ] as const) {
+    const result = await learner.request(
+      'POST',
+      path,
+      { enrollment_id: enrollment, ...input },
+      write(),
+    );
+    assert.equal(result.status, 409);
+    assert.equal(objectBody(result.body).code, 'FIRST_PURCHASE_PAYMENT_REQUIRED');
+  }
   assert.equal(
     (await admin.request('PATCH', reviewPath, { action: 'approve', version: 1 }, write())).status,
     409,
@@ -175,6 +178,13 @@ test('a first paid lesson requires a reviewed teacher selection and confirmed cr
 
   const orderInput = { enrollment_id: enrollment, credit_units: 2 };
   const orderPath = '/api/v1/payment-orders';
+  const defaultQuote = await learner.request(
+    'GET',
+    `/api/v1/enrollments/${enrollment}/payment-order-quote`,
+  );
+  assert.equal(defaultQuote.status, 200);
+  assert.equal(objectBody(defaultQuote.body).credit_units, 6);
+  assert.equal(objectBody(defaultQuote.body).amount_vnd, 600000);
   const checkout = await learner.request(
     'GET',
     `/api/v1/enrollments/${enrollment}/payment-order-quote?credit_units=2`,
@@ -189,6 +199,12 @@ test('a first paid lesson requires a reviewed teacher selection and confirmed cr
   const order = paymentOrderOutput.parse(
     (await learner.request('POST', orderPath, orderInput, orderKey)).body,
   );
+  const mentorBeforePayment = await ctx.client(teacher);
+  const removal = await mentorBeforePayment.request('PATCH', '/api/v1/teachers/me/profile', {
+    default_meeting_url: null,
+    version: 1,
+  });
+  assert.equal(objectBody(removal.body).code, 'FIRST_LESSON_MEETING_IN_USE');
   assert.equal(order.amount_vnd, 200000);
   assert.deepEqual((await learner.request('POST', orderPath, orderInput, orderKey)).body, order);
   assert.equal(
@@ -318,8 +334,19 @@ test('a first paid lesson requires a reviewed teacher selection and confirmed cr
   const waitingToBook = Number(objectBody(paidMetrics.body).paid_without_booking);
   assert.ok(waitingToBook >= 1);
 
+  await ctx.fixtures.query(
+    'UPDATE teacher_profiles SET default_meeting_url=NULL WHERE user_id=$1',
+    [teacher.id],
+  );
+  const noMeeting = await learner.request('POST', '/api/v1/lessons', lesson, write());
+  assert.equal(objectBody(noMeeting.body).code, 'FIRST_LESSON_MEETING_REQUIRED');
+  await ctx.fixtures.query('UPDATE teacher_profiles SET default_meeting_url=$1 WHERE user_id=$2', [
+    meetingUrl,
+    teacher.id,
+  ]);
   const booked = await learner.request('POST', '/api/v1/lessons', lesson, write());
   assert.equal(booked.status, 201, JSON.stringify(booked.body));
+  assert.equal(objectBody(booked.body).meeting_url, meetingUrl);
   const lessonId = objectBody(booked.body).id;
   assert.equal(
     objectBody(
@@ -358,8 +385,8 @@ test('a first paid lesson requires a reviewed teacher selection and confirmed cr
   );
 
   ctx.clock.instant = new Date(end.getTime() + 60_000);
-  const mentor = await ctx.client(teacher);
   const learnerAfter = await ctx.client(studentActor);
+  const mentor = await ctx.client(teacher);
   const completed = await mentor.request(
     'POST',
     `/api/v1/lessons/${lessonId}/completions`,

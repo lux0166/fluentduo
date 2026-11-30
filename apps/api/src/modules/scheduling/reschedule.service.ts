@@ -99,28 +99,29 @@ export class RescheduleService {
           targetAvailability.teacher_id !== enrollment.mentor_id
         )
           throw new AppError(409, 'DIAGNOSTIC_REQUIRES_MENTOR');
-        checkFirstPurchaseBooking(
-          await firstPurchaseBooking(tx, enrollment.id),
-          enrollment,
+        const purchase = await firstPurchaseBooking(tx, enrollment.id);
+        const defaultMeetingUrl = await this.lessons.teacherDefaultMeetingUrl(
+          tx,
           targetAvailability.teacher_id,
         );
+        const meetingUrl =
+          purchase?.mentor_required && oldLesson.teacher_id === targetAvailability.teacher_id
+            ? (oldLesson.meeting_url ?? defaultMeetingUrl)
+            : defaultMeetingUrl;
+        checkFirstPurchaseBooking(purchase, enrollment, targetAvailability.teacher_id, meetingUrl);
 
         // Release old reservation first so guard_credit_movement succeeds even at available=0, reserved=1.
         const cancelledOld = await this.lessons.cancel(tx, oldLesson, input.reason, 'release', now);
         await settleCredit(tx, actor, enrollment.id, oldLesson.id, 'release');
         await cancelLessonReminders(tx, oldLesson.id);
 
-        const defaultMeetingUrl = await this.lessons.teacherDefaultMeetingUrl(
-          tx,
-          targetAvailability.teacher_id,
-        );
         const created = await this.lessons.create(
           tx,
           enrollment.id,
           targetAvailability.id,
           newStart,
           oldLesson.lesson_kind,
-          defaultMeetingUrl,
+          meetingUrl,
         );
         const credits = await reserveCredit(tx, actor, enrollment.id, created.id);
 

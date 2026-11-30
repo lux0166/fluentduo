@@ -69,7 +69,10 @@ export class BookingService {
           mentorId: enrollment.mentor_id,
           teacherId,
         });
-        checkFirstPurchaseBooking(purchase, enrollment, teacherId);
+        const meetingUrl = purchase?.mentor_required
+          ? await this.lessons.teacherDefaultMeetingUrl(tx, teacherId)
+          : null;
+        checkFirstPurchaseBooking(purchase, enrollment, teacherId, meetingUrl);
       } catch (error) {
         if (!(error instanceof AppError)) throw error;
         eligibilityBlock = error.code;
@@ -128,14 +131,15 @@ export class BookingService {
           mentorId: enrollment.mentor_id,
           teacherId: availability.teacher_id,
         });
+        const defaultMeetingUrl = await this.lessons.teacherDefaultMeetingUrl(
+          tx,
+          availability.teacher_id,
+        );
         checkFirstPurchaseBooking(
           await firstPurchaseBooking(tx, enrollment.id),
           enrollment,
           availability.teacher_id,
-        );
-        const defaultMeetingUrl = await this.lessons.teacherDefaultMeetingUrl(
-          tx,
-          availability.teacher_id,
+          defaultMeetingUrl,
         );
         const lesson = await this.lessons.create(
           tx,

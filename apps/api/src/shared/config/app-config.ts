@@ -121,6 +121,10 @@ const envSchema = z
     FIRST_CONVERSATION_ENABLED: booleanEnv('false'),
     FIRST_CONVERSATION_ASSESSMENT_ENABLED: booleanEnv('false'),
     FIRST_PURCHASE_COURSE_ID: emptyToUndefined(z.uuid().optional()),
+    SIGNUP_EMAIL_TRANSPORT: z.enum(['disabled', 'resend', 'local']).default('disabled'),
+    SIGNUP_EMAIL_FROM: emptyToUndefined(z.email().max(254).optional()),
+    SIGNUP_EMAIL_API_KEY: emptyToUndefined(z.string().trim().min(8).optional()),
+    SIGNUP_EMAIL_LOCAL_DIR: emptyToUndefined(z.string().trim().min(1).optional()),
     AI_ENABLED: booleanEnv('true'),
     AI_EXECUTION_MODE: z.enum(['fixture', 'live', 'disabled']).default('fixture'),
     AI_PROVIDER: z
@@ -164,6 +168,29 @@ const envSchema = z
     ),
   })
   .superRefine((data, ctx) => {
+    if (data.SIGNUP_EMAIL_TRANSPORT === 'resend') {
+      for (const key of ['SIGNUP_EMAIL_FROM', 'SIGNUP_EMAIL_API_KEY'] as const) {
+        if (!data[key])
+          ctx.addIssue({
+            code: 'custom',
+            path: [key],
+            message: 'Email transport configuration required',
+          });
+      }
+    }
+    if (
+      data.SIGNUP_EMAIL_TRANSPORT === 'local' &&
+      (data.NODE_ENV === 'production' ||
+        data.APP_HOST !== '127.0.0.1' ||
+        !/^https:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(data.APP_ORIGIN) ||
+        !data.SIGNUP_EMAIL_LOCAL_DIR)
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['SIGNUP_EMAIL_TRANSPORT'],
+        message: 'Local mail requires a loopback development app and an inbox directory',
+      });
+    }
     if (data.NODE_ENV === 'production') {
       if (data.BILLING_WEBHOOK_PROVIDER === 'vietqr_sandbox') {
         ctx.addIssue({

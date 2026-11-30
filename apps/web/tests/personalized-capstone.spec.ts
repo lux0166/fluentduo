@@ -10,6 +10,7 @@ test.use({ actionTimeout: 15_000 });
 
 import {
   secret,
+  activateSignup,
   login,
   changePassword,
   get,
@@ -91,11 +92,12 @@ test('one enrollment preserves handover, revision snapshots, evidence and reasse
     email = 'personalized-' + suffix + '@example.invalid',
     name = 'Trần An ' + suffix;
   const password = required('DEMO_PASSWORD'),
-    learnerPassword = password + '-capstone';
+    learnerPassword = crypto.randomUUID();
   try {
     await student.goto('/dang-ky');
     await student.getByLabel('Họ và tên *', { exact: true }).fill(name);
     await student.getByLabel('Email liên hệ *', { exact: true }).fill(email);
+    await secret(student, 'Mật khẩu *', learnerPassword);
     await student
       .getByLabel('Bạn muốn cải thiện điều gì? *', { exact: true })
       .fill('Trình bày ý kiến và giải thích công việc bằng tiếng Anh.');
@@ -112,21 +114,7 @@ test('one enrollment preserves handover, revision snapshots, evidence and reasse
 
     await login(admin, required('BOOTSTRAP_ADMIN_EMAIL'), required('BOOTSTRAP_ADMIN_PASSWORD'));
     await changePassword(admin, required('BOOTSTRAP_ADMIN_PASSWORD'), password);
-    await admin.goto('/admin/dang-ky');
-    await admin
-      .getByRole('article', { name: 'Hồ sơ ' + name, exact: true })
-      .getByRole('button', { name: 'Xem xét hồ sơ', exact: true })
-      .click();
-    let dialog = admin.getByRole('dialog');
-    await dialog.getByLabel('Kết quả xét duyệt', { exact: true }).selectOption('accepted');
-    await dialog
-      .getByLabel('Ghi chú xét duyệt', { exact: true })
-      .fill('Đã trao đổi mục tiêu và thời gian học.');
-    await secret(admin, 'Mật khẩu tạm', password);
-    await dialog.getByRole('button', { name: 'Xác nhận và cấp tài khoản', exact: true }).click();
-    await expect(dialog).toHaveCount(0);
-    await login(student, email, password);
-    await changePassword(student, password, learnerPassword);
+    await activateSignup(student, learnerPassword);
     await expect(
       student.getByText(
         'Bạn chưa có hồ sơ học. Liên hệ quản trị để xác nhận gói học và giáo viên phụ trách.',
@@ -137,7 +125,7 @@ test('one enrollment preserves handover, revision snapshots, evidence and reasse
     const courseTitle = 'Tiếng Anh công việc ' + suffix;
     await admin.goto('/admin/khoa-hoc');
     await admin.getByRole('button', { name: 'Thêm khóa học', exact: true }).click();
-    dialog = admin.getByRole('dialog');
+    let dialog = admin.getByRole('dialog');
     await dialog.getByLabel('Mã khóa học', { exact: true }).fill('JOURNEY-' + suffix);
     await dialog.getByLabel('Tên khóa học', { exact: true }).fill(courseTitle);
     await dialog.getByLabel('Số buổi', { exact: true }).fill('6');

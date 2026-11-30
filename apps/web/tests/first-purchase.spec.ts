@@ -1,10 +1,8 @@
 import { expect, test } from '@playwright/test';
 import type { Enrollment, Output, User } from '../src/api';
 
-test('the learner previews a mentor, sees review status and can follow the approved checkout', async ({
+test('the learner previews a mentor and goes directly to checkout for the selected package', async ({
   page,
-  browser,
-  baseURL,
 }) => {
   const createdAt = '2026-11-20T00:00:00Z';
   const courseId = '00000000-0000-4000-8000-000000000011';
@@ -29,8 +27,8 @@ test('the learner previews a mentor, sees review status and can follow the appro
     mentor_id: teacherId,
     course_id: courseId,
     course_title_snapshot: 'Tiếng Anh giao tiếp',
-    package_units_snapshot: 4,
-    agreed_price_vnd: 400000,
+    package_units_snapshot: 6,
+    agreed_price_vnd: 600000,
     onboarding_policy_snapshot: 'flexible',
     onboarding_status: 'not_applicable',
     status: 'active',
@@ -39,6 +37,7 @@ test('the learner previews a mentor, sees review status and can follow the appro
   };
   type State = Output<'/api/v1/student/enrollment-request'>;
   let purchase: State = { course_id: courseId, request: null };
+  let firstPurchaseTeacherRequests = 0;
   const pageOf = (items: unknown[]) => ({ items, next_cursor: null });
   const emptyBalance = {
     available: 0,
@@ -71,20 +70,20 @@ test('the learner previews a mentor, sees review status and can follow the appro
             course_name: 'Tiếng Anh giao tiếp',
             mentor_id: teacherId,
             mentor_name: 'An',
-            status: 'pending' as const,
-            enrollment_id: null,
+            status: 'approved' as const,
+            enrollment_id: enrollmentId,
             reason: null,
-            version: 1,
+            version: 2,
             created_at: createdAt,
           };
-          purchase = { ...purchase, request: row };
+          purchase = { ...purchase, request: row, paid: false };
           return route.fulfill({ status: 201, json: row });
         }
         return route.fulfill({ json: purchase });
       case '/api/v1/courses':
         return route.fulfill({
           json: pageOf([
-            { id: courseId, title: 'Tiếng Anh giao tiếp', package_units: 4, price_vnd: 400000 },
+            { id: courseId, title: 'Tiếng Anh giao tiếp', package_units: 6, price_vnd: 600000 },
           ]),
         });
       case '/api/v1/enrollments':
@@ -98,8 +97,8 @@ test('the learner previews a mentor, sees review status and can follow the appro
           json: {
             available: true,
             blocked_code: null,
-            credit_units: 4,
-            amount_vnd: 400000,
+            credit_units: 6,
+            amount_vnd: 600000,
             min_credit_units: 1,
             max_credit_units: 1000,
             can_choose_credit_units: true,
@@ -134,6 +133,7 @@ test('the learner previews a mentor, sees review status and can follow the appro
           },
         });
       case '/api/v1/teachers':
+        if (url.searchParams.get('first_purchase') === 'true') firstPurchaseTeacherRequests += 1;
         return route.fulfill({
           json: pageOf([
             { id: teacherId, display_name: 'An', bio: 'Luyện giao tiếp và thuyết trình' },
@@ -157,76 +157,16 @@ test('the learner previews a mentor, sees review status and can follow the appro
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/student');
   await page.getByRole('link', { name: 'Chọn giáo viên cho gói học' }).click();
-  await expect(page.getByRole('button', { name: 'Gửi yêu cầu ghi danh' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Tiếp tục thanh toán' })).toBeDisabled();
   await page.getByLabel('Giáo viên phụ trách gói học').selectOption(teacherId);
+  expect(firstPurchaseTeacherRequests).toBeGreaterThan(0);
   await expect(page.getByText('Luyện giao tiếp và thuyết trình')).toBeVisible();
   await expect(page.getByText(/Đây là lịch tham khảo/)).toBeVisible();
-  await page.getByRole('button', { name: 'Gửi yêu cầu ghi danh' }).click();
-  await expect(page.getByText('Chờ duyệt ghi danh', { exact: true })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Xem học phí và thanh toán' })).toHaveCount(0);
-
-  const admin = await browser.newPage({ ...(baseURL && { baseURL }) });
-  try {
-    await admin.route('**/api/v1/**', async (route) => {
-      const url = new URL(route.request().url());
-      switch (url.pathname) {
-        case '/api/v1/auth/me':
-          return route.fulfill({
-            json: { ...user, roles: ['admin'], permissions: ['academics.manage'] },
-          });
-        case '/api/v1/auth/csrf':
-          return route.fulfill({ json: { csrf_token: 'test-fixture' } });
-        case '/api/v1/admin/enrollment-requests':
-          return route.fulfill({
-            json: pageOf(purchase.request?.status === 'pending' ? [purchase.request] : []),
-          });
-        case '/api/v1/admin/enrollment-requests/metrics':
-          return route.fulfill({
-            json: {
-              pending: 0,
-              approved: 1,
-              average_approval_minutes: 12,
-              mature_requests: 0,
-              completed_within_14_days: 0,
-              paid: 0,
-              paid_without_booking: 0,
-            },
-          });
-        case '/api/v1/admin/enrollment-requests/' + requestId:
-          expect(route.request().postDataJSON()).toEqual({ action: 'approve', version: 1 });
-          if (!purchase.request) throw new Error('The learner request is missing');
-          purchase = {
-            ...purchase,
-            request: {
-              ...purchase.request,
-              status: 'approved',
-              enrollment_id: enrollmentId,
-              version: 2,
-            },
-            paid: false,
-          };
-          return route.fulfill({ json: purchase.request });
-        default:
-          return route.fulfill({ json: pageOf([]) });
-      }
-    });
-    await admin.goto('/admin/yeu-cau-ghi-danh');
-    await expect(admin.getByText('Giáo viên học viên đã chọn')).toBeVisible();
-    await admin.getByRole('button', { name: 'Duyệt ghi danh', exact: true }).click();
-    await expect(admin.getByText('Đã duyệt ghi danh và tạo hồ sơ học.')).toBeVisible();
-    await expect(admin.getByText('Hoàn thành buổi đầu trong 14 ngày')).toBeVisible();
-  } finally {
-    await admin.close();
-  }
-
-  await page.getByRole('button', { name: 'Cập nhật trạng thái' }).click();
-  await expect(page.getByRole('link', { name: 'Xem học phí và thanh toán' })).toHaveAttribute(
-    'href',
-    '/student/hoc-phi?ho-so=' + enrollmentId,
-  );
-  await page.getByRole('link', { name: 'Xem học phí và thanh toán' }).click();
+  await expect(page.getByText(/6 buổi · 600\.000/)).toBeVisible();
+  await page.getByRole('button', { name: 'Tiếp tục thanh toán' }).click();
+  await expect(page).toHaveURL('/student/hoc-phi?ho-so=' + enrollmentId);
   await expect(page.getByText(/Giáo viên phụ trách An/)).toBeVisible();
-  await expect(page.getByText(/400\.000/)).toBeVisible();
+  await expect(page.getByText(/600\.000/)).toBeVisible();
   await expect(page.getByText('Mã có hiệu lực 30 phút kể từ lúc tạo.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Tạo mã VietQR thanh toán' })).toBeEnabled();
   await expect(page.getByRole('link', { name: 'Đặt buổi học đầu' })).toHaveCount(0);
@@ -237,5 +177,14 @@ test('the learner previews a mentor, sees review status and can follow the appro
   await expect(page.getByRole('link', { name: 'Đặt buổi học đầu' })).toHaveAttribute(
     'href',
     '/student/lich-hoc?ho-so=' + enrollmentId + '&dat=1',
+  );
+  purchase = { ...purchase, paid: false };
+  await page.goto('/student/tu-luyen?ho-so=' + enrollmentId);
+  await expect(
+    page.getByText('Thanh toán gói học đầu tiên để bắt đầu tự luyện với AI.'),
+  ).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Xem học phí và thanh toán' })).toHaveAttribute(
+    'href',
+    '/student/hoc-phi?ho-so=' + enrollmentId,
   );
 });

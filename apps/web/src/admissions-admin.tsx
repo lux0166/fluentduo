@@ -22,6 +22,7 @@ import { Alert, AlertDescription } from '@/admin/ui/alert';
 import { Badge } from '@/admin/ui/badge';
 import { Button } from '@/admin/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/admin/ui/card';
+import { Checkbox } from '@/admin/ui/checkbox';
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/admin/ui/empty';
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/admin/ui/field';
 import { Input as TextInput } from '@/admin/ui/input';
@@ -80,6 +81,7 @@ export function AdmissionsAdmin() {
   }, [query]);
 
   const [selected, setSelected] = useState<Admission>();
+  const applicantSetsPassword = selected?.has_applicant_password === true;
   const [decision, setDecision] = useState<'accepted' | 'needs_information' | 'rejected'>(
     'needs_information',
   );
@@ -130,9 +132,10 @@ export function AdmissionsAdmin() {
     event.preventDefault();
     if (!selected) return;
     const fields = new FormData(event.currentTarget);
+    if (decision === 'accepted' && applicantSetsPassword && !fields.has('email_verified')) return;
     const temporaryPassword = String(fields.get('temporary_password') ?? '');
     setPasswordError('');
-    if (decision === 'accepted' && !validPassword(temporaryPassword)) {
+    if (decision === 'accepted' && !applicantSetsPassword && !validPassword(temporaryPassword)) {
       setPasswordError('Nhập mật khẩu tạm từ 12 đến 128 ký tự, không chỉ gồm khoảng trắng.');
       event.currentTarget.querySelector<HTMLInputElement>('#temporary-password')?.focus();
       return;
@@ -143,7 +146,9 @@ export function AdmissionsAdmin() {
             status: decision,
             version: selected.version,
             note: note.trim(),
-            temporary_password: temporaryPassword,
+            ...(applicantSetsPassword
+              ? { email_verified: true as const }
+              : { temporary_password: temporaryPassword }),
           }
         : { status: decision, version: selected.version, note: note.trim() };
 
@@ -160,7 +165,9 @@ export function AdmissionsAdmin() {
         );
         setMessage(
           decision === 'accepted'
-            ? 'Đã tiếp nhận hồ sơ và cấp tài khoản. Hãy gửi thông tin đăng nhập cho người đăng ký sau khi xác minh email.'
+            ? applicantSetsPassword
+              ? 'Đã tiếp nhận hồ sơ và cấp tài khoản. Học viên có thể đăng nhập bằng mật khẩu đã đặt.'
+              : 'Đã tiếp nhận hồ sơ và cấp tài khoản. Hãy gửi thông tin đăng nhập cho người đăng ký sau khi xác minh email.'
             : decision === 'needs_information'
               ? 'Đã lưu yêu cầu bổ sung. Hãy liên hệ người đăng ký và nêu rõ thông tin còn thiếu.'
               : 'Đã lưu kết quả không tiếp nhận hồ sơ.',
@@ -681,50 +688,72 @@ export function AdmissionsAdmin() {
                             {selected.kind === 'tutor'
                               ? 'Xác nhận sẽ tạo tài khoản giáo viên cho email trên hồ sơ.'
                               : 'Xác nhận sẽ tạo tài khoản học viên. Học viên cần có hồ sơ học, giáo viên phụ trách và số buổi trước khi đặt lịch.'}{' '}
-                            Người dùng phải đổi mật khẩu khi đăng nhập lần đầu.
+                            {applicantSetsPassword
+                              ? 'Học viên dùng mật khẩu đã đặt khi đăng ký.'
+                              : 'Người dùng phải đổi mật khẩu khi đăng nhập lần đầu.'}
                           </AlertDescription>
                         </Alert>
 
-                        <Field data-invalid={passwordError ? true : undefined}>
-                          <FieldLabel htmlFor="temporary-password">Mật khẩu tạm</FieldLabel>
-                          <div className="relative flex items-center">
-                            <TextInput
-                              id="temporary-password"
-                              name="temporary_password"
-                              type={showPassword ? 'text' : 'password'}
-                              autoComplete="new-password"
-                              minLength={12}
-                              maxLength={128}
+                        {applicantSetsPassword ? (
+                          <Field orientation="horizontal">
+                            <Checkbox
+                              id="admission-email-verified"
+                              name="email_verified"
+                              aria-describedby="admission-email-verified-help"
                               required
                               disabled={action.busy}
-                              aria-invalid={Boolean(passwordError)}
-                              aria-describedby={
-                                passwordError
-                                  ? 'temporary-password-error'
-                                  : 'temporary-password-help'
-                              }
-                              onChange={() => setPasswordError('')}
-                              className="pr-10"
                             />
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon-sm"
-                              disabled={action.busy}
-                              onClick={() => setShowPassword((prev) => !prev)}
-                              aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
-                              className="absolute right-1"
-                            >
-                              {showPassword ? <IconEyeOff /> : <IconEye />}
-                            </Button>
-                          </div>
-                          <FieldDescription id="temporary-password-help">
-                            Dùng từ 12 đến 128 ký tự.
-                          </FieldDescription>
-                          {passwordError && (
-                            <FieldError id="temporary-password-error">{passwordError}</FieldError>
-                          )}
-                        </Field>
+                            <div className="flex flex-col gap-1">
+                              <FieldLabel htmlFor="admission-email-verified">
+                                Đã xác minh email của người đăng ký
+                              </FieldLabel>
+                              <FieldDescription id="admission-email-verified-help">
+                                Xác nhận sau khi người đăng ký phản hồi từ email trên hồ sơ.
+                              </FieldDescription>
+                            </div>
+                          </Field>
+                        ) : (
+                          <Field data-invalid={passwordError ? true : undefined}>
+                            <FieldLabel htmlFor="temporary-password">Mật khẩu tạm</FieldLabel>
+                            <div className="relative flex items-center">
+                              <TextInput
+                                id="temporary-password"
+                                name="temporary_password"
+                                type={showPassword ? 'text' : 'password'}
+                                autoComplete="new-password"
+                                minLength={12}
+                                maxLength={128}
+                                required
+                                disabled={action.busy}
+                                aria-invalid={Boolean(passwordError)}
+                                aria-describedby={
+                                  passwordError
+                                    ? 'temporary-password-error'
+                                    : 'temporary-password-help'
+                                }
+                                onChange={() => setPasswordError('')}
+                                className="pr-10"
+                              />
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon-sm"
+                                disabled={action.busy}
+                                onClick={() => setShowPassword((prev) => !prev)}
+                                aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                                className="absolute right-1"
+                              >
+                                {showPassword ? <IconEyeOff /> : <IconEye />}
+                              </Button>
+                            </div>
+                            <FieldDescription id="temporary-password-help">
+                              Dùng từ 12 đến 128 ký tự.
+                            </FieldDescription>
+                            {passwordError && (
+                              <FieldError id="temporary-password-error">{passwordError}</FieldError>
+                            )}
+                          </Field>
+                        )}
                       </>
                     )}
                   </FieldGroup>

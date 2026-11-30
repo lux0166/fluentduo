@@ -3,10 +3,12 @@ import { resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { identityFixture } from './learning-fixture';
+import { confirmSignup, openSignupEmail, secret } from './personalized-flow';
 
 test.describe.configure({ mode: 'serial' });
 const suffix = randomUUID().slice(0, 8);
 const studentEmail = `intake-${suffix}@example.invalid`;
+const studentPassword = randomUUID();
 const tutorEmail = `tutor-${suffix}@example.invalid`;
 let receiptCode = '';
 let adminEmail = '';
@@ -41,6 +43,13 @@ test('student registration survives a lost response and tutor submission waits f
     .getByLabel('Thời gian có thể học *', { exact: true })
     .fill('Thứ Ba và thứ Năm, 19:00–20:00.');
   await page.getByRole('checkbox').check();
+  const passwordInput = page.getByLabel('Mật khẩu *', { exact: true });
+  await expect(passwordInput).toHaveAttribute('type', 'password');
+  await passwordInput.fill('short');
+  await page.getByRole('button', { name: 'Gửi đăng ký', exact: true }).click();
+  await expect(passwordInput).toBeFocused();
+  await expect(page.getByText('Nhập mật khẩu từ 12 đến 128 ký tự.')).toBeVisible();
+  await passwordInput.fill(studentPassword);
   const keys: string[] = [];
   let dropped = false;
   await page.route('**/api/v1/admissions', async (route) => {
@@ -61,6 +70,10 @@ test('student registration survives a lost response and tutor submission waits f
   await page.getByRole('button', { name: 'Gửi đăng ký', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Đã nhận đăng ký của bạn' })).toBeFocused();
   await expect(page.locator('code')).toHaveText(receiptCode);
+  await expect(page.getByRole('link', { name: 'Đến trang đăng nhập' })).toHaveAttribute(
+    'href',
+    '/dang-nhap',
+  );
   expect(keys.length).toBe(2);
   expect(keys[0]).toBeTruthy();
   expect(keys[0]).toBe(keys[1]);
@@ -89,7 +102,7 @@ test('student registration survives a lost response and tutor submission waits f
   ).toBe(403);
 });
 
-test('admin reviews applications, creates restricted accounts once and requires a password change', async ({
+test('learners verify their own email while admin reviews teacher applications', async ({
   page,
   browser,
   baseURL,
@@ -99,44 +112,55 @@ test('admin reviews applications, creates restricted accounts once and requires 
   await signIn(page, adminEmail, password);
   await page.goto('/admin/dang-ky');
   await expect(page.getByRole('heading', { name: 'Hồ sơ đăng ký', exact: true })).toBeVisible();
-  for (const [name, email, role] of [
-    ['Học viên đăng ký ' + suffix, studentEmail, 'student'],
-    ['Giáo viên ứng tuyển ' + suffix, tutorEmail, 'teacher'],
-  ]) {
-    const card = page.getByRole('article', { name: 'Hồ sơ ' + name, exact: true });
-    await expect(card).toHaveCount(1);
-    await card.getByRole('button', { name: 'Xem xét hồ sơ' }).click();
+  const student = page.getByRole('article', {
+    name: 'Hồ sơ Học viên đăng ký ' + suffix,
+    exact: true,
+  });
+  const tutor = page.getByRole('article', {
+    name: 'Hồ sơ Giáo viên ứng tuyển ' + suffix,
+    exact: true,
+  });
+  await expect(tutor).toBeVisible();
+  await expect(student).toHaveCount(0);
+  const context = await browser.newContext({ baseURL: baseURL ?? 'https://localhost:8443' });
+  try {
+    const applicant = await context.newPage();
+    await applicant.goto('/xac-minh-email');
+    await applicant.getByLabel('Email', { exact: true }).fill(studentEmail);
+    await secret(applicant, 'Mật khẩu', studentPassword);
+    await applicant.getByRole('button', { name: 'Gửi lại email', exact: true }).click();
+    await expect(applicant.getByText(/Nếu thông tin khớp/)).toBeVisible();
+    await openSignupEmail(applicant, receiptCode);
+    await secret(applicant, 'Mật khẩu', randomUUID());
+    await applicant.getByRole('button', { name: 'Xác minh và bắt đầu', exact: true }).click();
+    await expect(
+      applicant.getByText('Mật khẩu chưa đúng. Hãy nhập mật khẩu đã đặt khi đăng ký.'),
+    ).toBeVisible();
+    await confirmSignup(applicant, studentPassword);
+    const account = await applicant.request.get('/api/v1/auth/me');
+    expect(account.status()).toBe(200);
+    expect(await account.json()).toMatchObject({ roles: ['student'], must_change_password: false });
+    expect((await applicant.request.get('/api/v1/admissions')).status()).toBe(403);
+
+    await tutor.getByRole('button', { name: 'Xem xét hồ sơ' }).click();
     const dialog = page.getByRole('dialog');
     await dialog.getByLabel('Kết quả xét duyệt').selectOption('accepted');
-    await dialog
-      .getByLabel('Ghi chú xét duyệt')
-      .fill('Đã trao đổi và xác minh thông tin qua kênh liên hệ.');
+    await dialog.getByLabel('Ghi chú xét duyệt').fill('Đã xác minh thông tin giáo viên.');
     await dialog.getByLabel('Mật khẩu tạm', { exact: true }).fill(password);
     await dialog.getByRole('button', { name: 'Xác nhận và cấp tài khoản' }).click();
     await expect(dialog).not.toBeVisible();
     await expect(
       page.getByRole('status').filter({ hasText: 'Đã tiếp nhận hồ sơ và cấp tài khoản' }),
     ).toBeVisible();
-    const context = await browser.newContext({ baseURL: baseURL ?? 'https://localhost:8443' });
-    const applicant = await context.newPage();
-    await signIn(applicant, email ?? '', password);
+    await context.clearCookies();
+    await signIn(applicant, tutorEmail, password);
     await expect(
       applicant.getByRole('heading', { name: 'Đổi mật khẩu', exact: true }),
     ).toBeVisible();
-    const me = (await (await applicant.request.get('/api/v1/auth/me')).json()) as {
-      roles: string[];
-      must_change_password: boolean;
-    };
-    expect(me.roles).toEqual([role]);
-    expect(me.must_change_password).toBe(true);
-    expect((await applicant.request.get('/api/v1/admissions')).status()).toBe(403);
+  } finally {
     await context.close();
   }
   await page.getByLabel('Trạng thái', { exact: true }).selectOption('accepted');
-  const student = page.getByRole('article', {
-    name: 'Hồ sơ Học viên đăng ký ' + suffix,
-    exact: true,
-  });
   await expect(student).toHaveCount(1);
   await expect(page.getByRole('button', { name: 'Xem xét hồ sơ' })).toHaveCount(0);
   const token = (await (await page.request.get('/api/v1/auth/csrf')).json()) as {
@@ -151,7 +175,7 @@ test('admin reviews applications, creates restricted accounts once and requires 
 });
 
 test('supplied brand, forms and login reflow at every required width', async ({ page }) => {
-  for (const route of ['/', '/dang-ky', '/tro-thanh-giao-vien', '/dang-nhap']) {
+  for (const route of ['/', '/dang-ky', '/tro-thanh-giao-vien', '/dang-nhap', '/xac-minh-email']) {
     await page.goto(route);
     await page.evaluate(() => document.fonts.ready);
     for (const width of [1440, 1024, 768, 390, 320]) {
@@ -162,7 +186,7 @@ test('supplied brand, forms and login reflow at every required width', async ({ 
           () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
         ),
       ).toBe(true);
-      const logo = page.locator('.brand-logo').first();
+      const logo = page.getByRole('img', { name: 'FluentDuo', exact: true }).first();
       await expect(logo).toHaveAttribute('src', '/brand/fluentduo-logo.svg');
       await expect(logo).toBeVisible();
       if (route === '/dang-ky' || route === '/tro-thanh-giao-vien') {
@@ -184,11 +208,14 @@ test('supplied brand, forms and login reflow at every required width', async ({ 
       if (route === '/dang-nhap' && width <= 390) {
         await expect(page.getByRole('button', { name: 'Đăng nhập', exact: true })).toBeInViewport();
       }
-      if (route !== '/dang-nhap' && width <= 390) {
-        await page.getByRole('button', { name: 'Mở menu' }).click();
-        await expect(page.getByRole('dialog')).toBeVisible();
+      if (!['/dang-nhap', '/xac-minh-email'].includes(route) && width <= 390) {
+        const menuButton = page.locator('.mobile-menu summary');
+        await menuButton.click();
+        const menu = page.getByRole('navigation', { name: 'Điều hướng trên điện thoại' });
+        await expect(menu).toBeVisible();
         await page.keyboard.press('Escape');
-        await expect(page.getByRole('button', { name: 'Mở menu' })).toBeFocused();
+        await expect(menu).not.toBeVisible();
+        await expect(menuButton).toBeFocused();
       }
       const directory = process.env.FLUENTDUO_WEB_SHOTS;
       if (directory && (width === 1440 || width === 390))

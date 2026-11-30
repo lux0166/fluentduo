@@ -17,7 +17,13 @@ const common = {
   consent: z.literal(true),
 };
 export const admissionInput = z.discriminatedUnion('kind', [
-  z.object({ ...common, kind: z.literal('student') }).strict(),
+  z
+    .object({
+      ...common,
+      kind: z.literal('student'),
+      password: newPassword.meta({ writeOnly: true }).optional(),
+    })
+    .strict(),
   z
     .object({
       ...common,
@@ -36,7 +42,7 @@ export const admissionQuery = pageInput
     q: text(120).optional(),
   })
   .strict();
-export const decisionInput = z.discriminatedUnion('status', [
+export const decisionInput = z.union([
   z
     .object({
       status: z.literal('accepted'),
@@ -46,10 +52,31 @@ export const decisionInput = z.discriminatedUnion('status', [
     })
     .strict(),
   z
+    .object({
+      status: z.literal('accepted'),
+      version,
+      note: text(2000),
+      email_verified: z.literal(true),
+    })
+    .strict(),
+  z
     .object({ status: z.enum(['needs_information', 'rejected']), version, note: text(2000) })
     .strict(),
 ]);
 export const receiptOutput = z.object({ receipt_code: id, status: admissionStatus }).strict();
+export const verifyEmailInput = z
+  .object({
+    token: z
+      .string()
+      .regex(/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\.[a-f0-9]{64}$/)
+      .meta({ writeOnly: true }),
+    password: newPassword.meta({ writeOnly: true }),
+  })
+  .strict();
+export const resendEmailInput = z
+  .object({ email: emailInput, password: newPassword.meta({ writeOnly: true }) })
+  .strict();
+export const verifyEmailOutput = z.object({ email: z.email() }).strict();
 export const admissionOutput = z
   .object({
     id,
@@ -64,6 +91,7 @@ export const admissionOutput = z
     status: admissionStatus,
     review_note: z.string().nullable(),
     user_id: id.nullable(),
+    has_applicant_password: z.boolean(),
     version,
     created_at: z.iso.datetime({ offset: true }),
     reviewed_at: z.iso.datetime({ offset: true }).nullable(),

@@ -51,9 +51,7 @@ test('the public landing works without requesting protected data', async ({ page
   await expect(page.getByRole('heading', { level: 1 })).toContainText('Mỗi người một hành trình.');
   await page.getByRole('link', { name: 'Đăng ký đánh giá đầu vào' }).first().click();
   await expect(page).toHaveURL(/\/dang-ky$/);
-  await expect(
-    page.getByRole('heading', { name: 'Đăng ký đánh giá đầu vào', exact: true }),
-  ).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Đăng ký học viên', exact: true })).toBeVisible();
   await page.getByRole('link', { name: 'Về trang giới thiệu' }).click();
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   expect(errors).toEqual([]);

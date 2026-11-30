@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import { collectPages, request, useAction, useLoad } from './api';
 import type { Output, Slot } from './api';
 import { formatVnd } from './billing-types';
@@ -8,7 +8,6 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './com
 import { NativeSelect } from './components/ui/native-select';
 import type { Course } from './courses';
 import { DAY_MS, fullDay, MAX_BOOKING_DAYS, timeRange } from './dates';
-import { loadTeachers } from './enrollments';
 import { Field, Heading, LoadState, Notice } from './ui';
 
 const statePath = '/student/enrollment-request';
@@ -19,7 +18,7 @@ type EnrollmentRequest = NonNullable<FirstPurchase['request']>;
 const requestLabel: Record<EnrollmentRequest['status'], string> = {
   pending: 'Chờ duyệt ghi danh',
   needs_change: 'Cần chọn lại',
-  approved: 'Đã duyệt ghi danh',
+  approved: 'Sẵn sàng thanh toán',
   withdrawn: 'Đã rút yêu cầu',
 };
 
@@ -70,7 +69,7 @@ function TeacherSelection({
   courseId: string;
   userId: string;
   current: EnrollmentRequest | null;
-  onSaved: () => void;
+  onSaved: (saved: EnrollmentRequest) => void;
   onCancel: () => void;
 }) {
   const [teacherId, chooseTeacher] = useState(current?.mentor_id ?? '');
@@ -78,7 +77,11 @@ function TeacherSelection({
   const options = useLoad('first-purchase-options:' + courseId, async (signal) => {
     const [courses, teachers] = await Promise.all([
       collectPages<Course>('/courses', { status: 'active' }, signal),
-      loadTeachers(signal),
+      collectPages<Output<'/api/v1/teachers'>['items'][number]>(
+        '/teachers',
+        { first_purchase: 'true' },
+        signal,
+      ),
     ]);
     return {
       course: courses.find((course) => course.id === courseId),
@@ -128,7 +131,7 @@ function TeacherSelection({
             event.preventDefault();
             if (!teacher || !slots.length) return;
             void action.run(async () => {
-              await action.send(
+              const saved = await action.send<EnrollmentRequest>(
                 current ? statePath + '/' + current.id : statePath,
                 {
                   method: current ? 'PATCH' : 'POST',
@@ -140,7 +143,7 @@ function TeacherSelection({
                 },
                 true,
               );
-              onSaved();
+              onSaved(saved);
             });
           }}
         >
@@ -162,6 +165,11 @@ function TeacherSelection({
               ))}
             </NativeSelect>
           </Field>
+          {!teachers.length && (
+            <Notice>
+              Hiện chưa có giáo viên sẵn sàng nhận buổi học đầu. Hãy kiểm tra lại sau.
+            </Notice>
+          )}
           {teacher?.bio && <p className="text-sm text-muted-foreground">{teacher.bio}</p>}
           {teacher && (
             <div className="grid gap-2 rounded-md border p-4">
@@ -191,7 +199,7 @@ function TeacherSelection({
           {action.error && <Notice error>{action.error}</Notice>}
           <div className="flex flex-wrap gap-2">
             <Button type="submit" disabled={action.busy || !teacher || !slots.length}>
-              {action.busy ? 'Đang gửi…' : current ? 'Gửi lại để duyệt' : 'Gửi yêu cầu ghi danh'}
+              {action.busy ? 'Đang xác nhận…' : 'Tiếp tục thanh toán'}
             </Button>
             {current && (
               <Button type="button" variant="outline" disabled={action.busy} onClick={onCancel}>
@@ -206,6 +214,7 @@ function TeacherSelection({
 }
 
 export function FirstPurchasePage({ userId }: { userId: string }) {
+  const navigate = useNavigate();
   const { result, reload } = useLoad('first-purchase-page:' + userId, loadFirstPurchase);
   const [editing, setEditing] = useState(false);
   const [confirmWithdraw, setConfirmWithdraw] = useState(false);
@@ -233,7 +242,11 @@ export function FirstPurchasePage({ userId }: { userId: string }) {
           userId={userId}
           current={current}
           onCancel={() => setEditing(false)}
-          onSaved={() => {
+          onSaved={(saved) => {
+            if (saved.enrollment_id) {
+              navigate('/student/hoc-phi?ho-so=' + saved.enrollment_id);
+              return;
+            }
             setEditing(false);
             reload();
           }}
@@ -253,7 +266,7 @@ export function FirstPurchasePage({ userId }: { userId: string }) {
                 ? 'Bạn có thể đặt buổi học đầu tiên với giáo viên phụ trách.'
                 : enrollmentId
                   ? 'Sau khi FluentDuo xác nhận chuyển khoản, bạn có thể chọn giờ học.'
-                  : 'Sau khi FluentDuo duyệt giáo viên và gói học, bạn sẽ nhận được hướng dẫn thanh toán tại đây.'}
+                  : 'Xác nhận giáo viên để mở thanh toán cho gói học này.'}
             </p>
             <div className="flex flex-wrap gap-2">
               {enrollmentId ? (
@@ -270,7 +283,7 @@ export function FirstPurchasePage({ userId }: { userId: string }) {
                 </Button>
               ) : (
                 <Button type="button" onClick={() => setEditing(true)}>
-                  {current.status === 'needs_change' ? 'Chọn lại giáo viên' : 'Đổi giáo viên'}
+                  {current.status === 'needs_change' ? 'Chọn lại giáo viên' : 'Xác nhận giáo viên'}
                 </Button>
               )}
               {!paid && (

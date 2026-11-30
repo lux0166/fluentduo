@@ -1,13 +1,19 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { required } from './learning-fixture';
-import { changePassword, login, secret } from './personalized-flow';
+import { activateSignup, login, secret } from './personalized-flow';
 
-async function register(page: Page, name: string, email: string, motivation: string) {
+async function register(
+  page: Page,
+  name: string,
+  email: string,
+  password: string,
+  motivation: string,
+) {
   await page.goto('/dang-ky');
   await page.getByLabel('Họ và tên *', { exact: true }).fill(name);
   await page.getByLabel('Email liên hệ *', { exact: true }).fill(email);
+  await secret(page, 'Mật khẩu *', password);
   await page.getByLabel('Bạn muốn cải thiện điều gì? *', { exact: true }).fill(motivation);
   await page
     .getByLabel('Thời gian có thể học *', { exact: true })
@@ -15,18 +21,6 @@ async function register(page: Page, name: string, email: string, motivation: str
   await page.getByRole('checkbox').check();
   await page.getByRole('button', { name: 'Gửi đăng ký', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Đã nhận đăng ký của bạn' })).toBeVisible();
-}
-
-async function approve(page: Page, name: string, password: string) {
-  await page.goto('/admin/dang-ky');
-  const application = page.getByRole('article', { name: 'Hồ sơ ' + name, exact: true });
-  await application.getByRole('button', { name: 'Xem xét hồ sơ' }).click();
-  const dialog = page.getByRole('dialog');
-  await dialog.getByLabel('Kết quả xét duyệt').selectOption('accepted');
-  await dialog.getByLabel('Ghi chú xét duyệt').fill('Đã xác minh trong môi trường kiểm thử.');
-  await secret(page, 'Mật khẩu tạm', password);
-  await dialog.getByRole('button', { name: 'Xác nhận và cấp tài khoản' }).click();
-  await expect(dialog).not.toBeVisible();
 }
 
 async function chooseCapacity(page: Page) {
@@ -39,6 +33,15 @@ async function chooseCapacity(page: Page) {
   ).toBeVisible();
 }
 
+async function openProposal(page: Page) {
+  if (process.env.FIRST_CONVERSATION_ASSESSMENT_ENABLED === 'true') {
+    await page.getByRole('link', { name: 'Chọn đánh giá đầu vào' }).click();
+    await page.getByRole('button', { name: 'Xem đề xuất trước, đánh giá sau' }).click();
+  } else {
+    await page.getByRole('button', { name: 'Xem đề xuất của mình' }).click();
+  }
+}
+
 async function expectNoOverflow(page: Page) {
   for (const width of [320, 390, 1440]) {
     await page.setViewportSize({ width, height: 760 });
@@ -49,7 +52,7 @@ async function expectNoOverflow(page: Page) {
   await page.setViewportSize({ width: 320, height: 760 });
 }
 
-test('an approved learner can defer, resume, and complete their first conversation without an enrollment', async ({
+test('an email-verified learner can defer, resume, and complete their first conversation without an enrollment', async ({
   browser,
   baseURL,
 }) => {
@@ -67,27 +70,18 @@ test('an approved learner can defer, resume, and complete their first conversati
     reducedMotion: 'reduce',
   });
   const otherContext = await browser.newContext({ baseURL: origin.origin });
-  const adminContext = await browser.newContext({ baseURL: origin.origin });
   try {
     const applicant = await applicantContext.newPage();
-    const admin = await adminContext.newPage();
     const suffix = randomUUID().slice(0, 8);
     const email = `first-conversation-${suffix}@example.invalid`;
     const name = 'Học viên ' + suffix;
-    const temporary = required('DEMO_PASSWORD');
-    const password = temporary + '-onboarding';
+    const password = randomUUID();
     const motivation = 'Mình muốn trình bày kết quả của một dự án trong cuộc họp.';
 
-    await register(applicant, name, email, motivation);
+    await register(applicant, name, email, password, motivation);
 
-    const bootstrap = required('BOOTSTRAP_ADMIN_PASSWORD');
-    await login(admin, required('BOOTSTRAP_ADMIN_EMAIL'), bootstrap);
-    await changePassword(admin, bootstrap, temporary);
-    await approve(admin, name, temporary);
-
-    await login(applicant, email, temporary);
-    expect((await applicant.request.get('/api/v1/student/first-conversation')).status()).toBe(403);
-    await changePassword(applicant, temporary, password);
+    await activateSignup(applicant, password);
+    expect((await applicant.request.get('/api/v1/student/first-conversation')).status()).toBe(200);
     await expect(applicant).toHaveURL(/\/student\/bat-dau$/);
     await expect(
       applicant.getByRole('heading', { name: 'Bạn muốn làm được điều gì bằng tiếng Anh?' }),
@@ -160,7 +154,7 @@ test('an approved learner can defer, resume, and complete their first conversati
     await expect(applicant.getByText(updatedNote, { exact: true })).toBeVisible();
     await expect(applicant.getByText('2 ngày mỗi tuần, 5 phút mỗi ngày')).toBeVisible();
     await expectNoOverflow(applicant);
-    await applicant.getByRole('button', { name: 'Xem đề xuất của mình' }).click();
+    await openProposal(applicant);
     await expect(applicant.getByRole('heading', { name: 'Tuần đầu của bạn' })).toBeFocused();
     await expect(applicant.getByText('Năng lực chưa đánh giá', { exact: false })).toBeVisible();
     await expect(applicant.getByText('5 phút', { exact: true })).toHaveCount(2);
@@ -181,10 +175,15 @@ test('an approved learner can defer, resume, and complete their first conversati
     const other = await otherContext.newPage();
     const otherEmail = `first-conversation-interview-${suffix}@example.invalid`;
     const otherName = 'Ứng viên ' + suffix;
-    await register(other, otherName, otherEmail, 'Mình muốn tự tin hơn khi phỏng vấn.');
-    await approve(admin, otherName, temporary);
-    await login(other, otherEmail, temporary);
-    await changePassword(other, temporary, password);
+    const otherPassword = randomUUID();
+    await register(
+      other,
+      otherName,
+      otherEmail,
+      otherPassword,
+      'Mình muốn tự tin hơn khi phỏng vấn.',
+    );
+    await activateSignup(other, otherPassword);
     await other.getByRole('radio', { name: 'Công việc' }).check();
     await other.getByRole('button', { name: 'Tiếp tục', exact: true }).click();
     await other.getByRole('radio', { name: 'Phỏng vấn' }).check();
@@ -192,12 +191,12 @@ test('an approved learner can defer, resume, and complete their first conversati
     await other.getByRole('button', { name: 'Tiếp tục', exact: true }).click();
     await chooseCapacity(other);
     await other.getByRole('button', { name: 'Đến tóm tắt' }).click();
-    await other.getByRole('button', { name: 'Xem đề xuất của mình' }).click();
+    await openProposal(other);
     await expect(other.getByText('5 phút', { exact: true })).toHaveCount(2);
     await expect(
       other.getByRole('list', { name: 'Hoạt động được đề xuất' }).getByRole('heading').first(),
     ).toHaveText('Kể về một dự án khi phỏng vấn');
   } finally {
-    await Promise.all([applicantContext.close(), otherContext.close(), adminContext.close()]);
+    await Promise.all([applicantContext.close(), otherContext.close()]);
   }
 });

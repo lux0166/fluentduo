@@ -16,6 +16,7 @@ import type { SqlClient } from '../../../shared/database/database';
 import { Pagination } from '../../../shared/database/pagination';
 import { AppError, checkVersion, required } from '../../../shared/errors/app-error';
 import { Idempotency } from '../../../shared/idempotency/idempotency';
+import { requireFirstPurchasePayment } from '../../academics/first-purchase.policy';
 import { appendAudit } from '../../audit/audit.public';
 import type { RubricCriterion, RubricMetadata, Skill } from '../../learning/learning.public';
 import { summarizeStages } from '../../learning/domain/stage-progress';
@@ -596,6 +597,7 @@ export class AiPracticeService {
         if (enrollment.status !== 'active') {
           throw new AppError(409, 'INVALID_STATE');
         }
+        await requireFirstPurchasePayment(tx, enrollment.id);
         await this.assertEnrollmentAiConsent(tx, enrollment.id, 'share');
 
         if (

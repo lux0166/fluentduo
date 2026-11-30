@@ -599,6 +599,8 @@ for (const [path, submit] of [
     if (path === '/tro-thanh-giao-vien') {
       await page.locator('#specialties').fill('Business English');
       await page.locator('#experience_years').fill('3');
+    } else {
+      await page.locator('#password').fill(crypto.randomUUID());
     }
     await page.locator('#consent').check();
     await page.getByRole('button', { name: submit, exact: true }).click();
@@ -607,6 +609,17 @@ for (const [path, submit] of [
     await expect(email).toHaveValue('fixture@example.invalid');
   });
 }
+
+test('keyboard skip keeps the signup email verification token', async ({ page }) => {
+  await page.goto('/xac-minh-email#token=fixture-invitation');
+  const heading = page.getByRole('heading', { name: 'Xác minh email', exact: true });
+  await expect(heading).toBeVisible();
+  await page.getByRole('link', { name: 'Đến nội dung chính', exact: true }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('main')).toBeFocused();
+  await expect(page).toHaveURL(/#token=fixture-invitation$/);
+  await expect(heading).toBeVisible();
+});
 
 test('admin can reconcile a linked payment order outside the inbox list', async ({ page }) => {
   const linkedId = id(81);

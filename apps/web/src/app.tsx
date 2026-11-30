@@ -35,6 +35,11 @@ export function preloadLanding() {
 const Registration = lazy(() =>
   import('./registration').then((module) => ({ default: module.Registration })),
 );
+const SignupEmailVerification = lazy(() =>
+  import('./signup-email-verification').then((module) => ({
+    default: module.SignupEmailVerification,
+  })),
+);
 const AuthPage = lazy(() => import('./auth-page').then((module) => ({ default: module.AuthPage })));
 const FirstConversationPage = lazy(() =>
   import('./first-conversation').then((module) => ({ default: module.FirstConversationPage })),
@@ -516,7 +521,8 @@ export function App() {
   const returnTo: unknown = authRoute ? state?.returnTo : pathname + search + hash;
   const isLanding = pathname === '/' || pathname === '/index.html';
   const registration = pathname === '/dang-ky' || pathname === '/tro-thanh-giao-vien';
-  const isPublic = isLanding || registration;
+  const signupVerification = pathname === '/xac-minh-email';
+  const isPublic = isLanding || registration || signupVerification;
   const loaded = useLoad(isPublic ? 'session:public' : 'session:private', async (signal) => {
     if (isPublic) return null;
     try {
@@ -559,6 +565,23 @@ export function App() {
       <ChunkErrorBoundary standalone="public">
         <Suspense fallback={routeFallback}>
           <Registration key={pathname} kind={pathname === '/dang-ky' ? 'student' : 'tutor'} />
+        </Suspense>
+      </ChunkErrorBoundary>
+    );
+  if (signupVerification)
+    return (
+      <ChunkErrorBoundary standalone="public">
+        <Suspense fallback={routeFallback}>
+          <SignupEmailVerification
+            key={hash}
+            token={new URLSearchParams(hash.slice(1)).get('token') ?? ''}
+            finished={(next) => {
+              setSession(next);
+              setExpired(false);
+              setAuthNotice('');
+              navigate('/student', { replace: true });
+            }}
+          />
         </Suspense>
       </ChunkErrorBoundary>
     );
