@@ -129,23 +129,12 @@ export function LearnerSettingsPage({ user }: { user: User }) {
                   Đổi mật khẩu định kỳ để bảo vệ hồ sơ học và lịch học cá nhân.
                 </span>
               </div>
-              {activeTab === 'appearance' ? (
-                <Button variant="outline" className="min-h-11 min-w-11 rounded-full" asChild>
-                  <Link to="/doi-mat-khau">
-                    <IconKey data-icon="inline-start" aria-hidden="true" />
-                    <span>Đổi mật khẩu</span>
-                  </Link>
-                </Button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('profile')}
-                  className="inline-flex min-h-11 min-w-11 cursor-pointer items-center gap-1.5 rounded-full border border-border bg-card px-3.5 text-xs font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <IconKey size={14} stroke={1.75} aria-hidden="true" />
-                  <span>Quản lý ở mục Hồ sơ</span>
-                </button>
-              )}
+              <Button variant="outline" className="min-h-11 min-w-11 rounded-full" asChild>
+                <Link to="/doi-mat-khau" state={{ returnTo: '/student/ho-so' }}>
+                  <IconKey data-icon="inline-start" aria-hidden="true" />
+                  <span>Đổi mật khẩu</span>
+                </Link>
+              </Button>
             </div>
           </CardContent>
         </Card>

@@ -174,7 +174,7 @@ export function AuthPage({
             </Field>
           )}
           {action.error && <Notice error>{action.error}</Notice>}
-          <button className="journey-button button-primary" disabled={action.busy}>
+          <button className="journey-button button-primary" type="submit" disabled={action.busy}>
             {action.busy ? 'Đang xử lý…' : change ? 'Lưu mật khẩu' : 'Đăng nhập'}
             <IconArrowRight size={18} aria-hidden="true" />
           </button>

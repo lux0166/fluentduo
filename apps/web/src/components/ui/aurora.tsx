@@ -418,8 +418,10 @@ export function Aurora({
       let raf = 0;
       let last = 0;
       let visible = true;
+      let contextLost = false;
 
       const render = () => {
+        if (contextLost) return;
         const s = settingsRef.current;
         unwrapHues(s.stops.map((value) => toOklch(parse(value)))).forEach((stop, index) =>
           palette.set(stop, index * 3),
@@ -449,7 +451,7 @@ export function Aurora({
 
       const frame = (now: number) => {
         raf = 0;
-        if (!visible || document.hidden) return;
+        if (contextLost || !visible || document.hidden) return;
         const s = settingsRef.current;
         const dt = last ? clamp((now - last) / 1000, 0.0005, 0.05) : 1 / 60;
         last = now;
@@ -479,10 +481,11 @@ export function Aurora({
       };
 
       const wake = () => {
-        if (!raf && visible && !document.hidden) raf = requestAnimationFrame(frame);
+        if (!contextLost && !raf && visible && !document.hidden) raf = requestAnimationFrame(frame);
       };
 
       const resize = () => {
+        if (contextLost) return;
         const s = settingsRef.current;
         const width = Math.max(1, container.clientWidth);
         const heightPx = Math.max(1, container.clientHeight);
@@ -546,6 +549,31 @@ export function Aurora({
         intersection.observe(container);
       }
 
+      const disconnectRuntimeObservers = () => {
+        resizeObserver?.disconnect();
+        if (!resizeObserver) window.removeEventListener('resize', resize);
+        intersection?.disconnect();
+        window.removeEventListener('pointermove', onPointerMove);
+        window.removeEventListener('pointerdown', onPointerMove);
+        window.removeEventListener('pointerup', onPointerUp);
+        window.removeEventListener('pointercancel', onPointerUp);
+        document.documentElement.removeEventListener('pointerleave', onPointerLeave);
+        document.removeEventListener('visibilitychange', onVisibility);
+      };
+
+      const onContextLost = (event: Event) => {
+        event.preventDefault();
+        contextLost = true;
+        if (raf) {
+          cancelAnimationFrame(raf);
+          raf = 0;
+        }
+        wakeRef.current = null;
+        disconnectRuntimeObservers();
+        container.dataset.auroraState = 'fallback';
+      };
+
+      canvas.addEventListener('webglcontextlost', onContextLost);
       window.addEventListener('pointermove', onPointerMove, { passive: true });
       window.addEventListener('pointerdown', onPointerMove, { passive: true });
       window.addEventListener('pointerup', onPointerUp, { passive: true });
@@ -556,6 +584,7 @@ export function Aurora({
 
       let lastDpr = settingsRef.current.dpr;
       wakeRef.current = () => {
+        if (contextLost) return;
         const s = settingsRef.current;
         container.dataset.auroraState = isPaused(s) ? 'paused' : 'running';
         if (s.dpr !== lastDpr) {
@@ -578,17 +607,13 @@ export function Aurora({
       };
 
       return () => {
-        cancelAnimationFrame(raf);
+        if (raf) {
+          cancelAnimationFrame(raf);
+          raf = 0;
+        }
         wakeRef.current = null;
-        resizeObserver?.disconnect();
-        if (!resizeObserver) window.removeEventListener('resize', resize);
-        intersection?.disconnect();
-        window.removeEventListener('pointermove', onPointerMove);
-        window.removeEventListener('pointerdown', onPointerMove);
-        window.removeEventListener('pointerup', onPointerUp);
-        window.removeEventListener('pointercancel', onPointerUp);
-        document.documentElement.removeEventListener('pointerleave', onPointerLeave);
-        document.removeEventListener('visibilitychange', onVisibility);
+        canvas.removeEventListener('webglcontextlost', onContextLost);
+        disconnectRuntimeObservers();
         gl.deleteProgram(program.program);
         gl.deleteBuffer(buffer);
         gl.deleteVertexArray(vao);

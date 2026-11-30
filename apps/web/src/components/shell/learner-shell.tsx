@@ -317,7 +317,7 @@ function LearnerShellInner({
       <div className="relative z-10 mx-auto max-w-[1440px] md:grid md:grid-cols-[60px_minmax(0,1fr)] md:items-start md:gap-3 md:px-3 md:py-3 xl:grid-cols-[60px_minmax(0,1fr)_344px]">
         {isDesktop && (
           <aside
-            className="learner-fleet-rail sticky top-3 flex h-[calc(100dvh-24px)] flex-col items-center justify-between gap-2 py-0.5"
+            className="learner-fleet-rail sticky top-3 z-20 flex h-[calc(100dvh-24px)] flex-col items-center justify-between gap-2 py-0.5"
             aria-label="Thanh điều hướng nổi"
           >
             <div className="learner-rail-capsule">

@@ -47,6 +47,10 @@ test('the responsive login keeps fields, actions and settings usable at all five
     await page.setViewportSize({ width, height: width >= 768 ? 1024 : 844 });
     await expect(page.getByRole('heading', { level: 1, name: 'Đăng nhập' })).toBeVisible();
     await expect(page.getByLabel('Email', { exact: true })).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole('button', { name: 'Đăng nhập', exact: true })).toHaveAttribute(
+      'type',
+      'submit',
+    );
     await expect(page.getByRole('button', { name: 'Đăng nhập', exact: true })).toBeInViewport({
       ratio: 1,
     });
@@ -153,6 +157,10 @@ test('password-change validation, logout and the expired-session notice survive 
     await page.setViewportSize({ width, height: width === 1440 ? 1024 : 844 });
     await expect(page.getByRole('heading', { level: 1, name: 'Đổi mật khẩu' })).toBeVisible();
     await expect(page.getByLabel('Mật khẩu mới', { exact: true })).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole('button', { name: 'Lưu mật khẩu' })).toHaveAttribute(
+      'type',
+      'submit',
+    );
     await expect(page.getByRole('button', { name: 'Lưu mật khẩu' })).toBeInViewport({ ratio: 1 });
   }
   await page.getByLabel('Mật khẩu hiện tại', { exact: true }).fill('not-an-account-password');
