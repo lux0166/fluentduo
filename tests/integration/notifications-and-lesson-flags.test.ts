@@ -410,7 +410,14 @@ test('instant cross-role notifications fire across admission, billing, schedulin
   const ref1Res = await s.request(
     'POST',
     '/api/v1/refund-requests',
-    { enrollment_id: enrollmentId, units: 1, reason: 'Request first refund' },
+    {
+      enrollment_id: enrollmentId,
+      units: 1,
+      reason: 'Request first refund',
+      bank_name: 'Vietcombank',
+      bank_account_number: '0123456789',
+      bank_account_holder: 'NOTIF STUDENT',
+    },
     { 'Idempotency-Key': randomUUID() },
   );
   assert.equal(ref1Res.status, 201);
@@ -441,7 +448,14 @@ test('instant cross-role notifications fire across admission, billing, schedulin
   const ref2Res = await s.request(
     'POST',
     '/api/v1/refund-requests',
-    { enrollment_id: enrollmentId, units: 1, reason: 'Request second refund' },
+    {
+      enrollment_id: enrollmentId,
+      units: 1,
+      reason: 'Request second refund',
+      bank_name: 'Vietcombank',
+      bank_account_number: '0123456789',
+      bank_account_holder: 'NOTIF STUDENT',
+    },
     { 'Idempotency-Key': randomUUID() },
   );
   assert.equal(ref2Res.status, 201);
@@ -938,7 +952,14 @@ test('F02: transactional email outbox enqueues across workflows, read-all clears
       await s.request(
         'POST',
         '/api/v1/refund-requests',
-        { enrollment_id: enrollmentId, units: 1, reason: 'Refund 1' },
+        {
+          enrollment_id: enrollmentId,
+          units: 1,
+          reason: 'Refund 1',
+          bank_name: 'Techcombank',
+          bank_account_number: '190012345678',
+          bank_account_holder: 'F02 OUTBOX STUDENT',
+        },
         { 'Idempotency-Key': randomUUID() },
       )
     ).body,
@@ -970,7 +991,14 @@ test('F02: transactional email outbox enqueues across workflows, read-all clears
       await s.request(
         'POST',
         '/api/v1/refund-requests',
-        { enrollment_id: enrollmentId, units: 1, reason: 'Refund 2' },
+        {
+          enrollment_id: enrollmentId,
+          units: 1,
+          reason: 'Refund 2',
+          bank_name: 'Techcombank',
+          bank_account_number: '190012345678',
+          bank_account_holder: 'F02 OUTBOX STUDENT',
+        },
         { 'Idempotency-Key': randomUUID() },
       )
     ).body,

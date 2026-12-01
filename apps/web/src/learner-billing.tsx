@@ -35,6 +35,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { InfoTip } from '@/components/ui/info-tip';
+import { Input } from '@/components/ui/input';
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group';
 import { Progress } from '@/components/ui/progress';
 import { Separator } from '@/components/ui/separator';
@@ -115,6 +116,9 @@ export function LearnerBillingConsole({
   // Refunds & Lots state
   const [quoteUnitsText, setQuoteUnitsText] = useState('1');
   const [requestReason, setRequestReason] = useState('');
+  const [bankName, setBankName] = useState('');
+  const [bankAccountNumber, setBankAccountNumber] = useState('');
+  const [bankAccountHolder, setBankAccountHolder] = useState('');
   const [cancelRefundTarget, setCancelRefundTarget] = useState<RefundRequest>();
   const [cancelRefundReason, setCancelRefundReason] = useState('');
   const [refundNotice, setRefundNotice] = useState('');
@@ -319,10 +323,16 @@ export function LearnerBillingConsole({
 
   function handleCreateRefund(event: React.FormEvent) {
     event.preventDefault();
+    const trimmedBankName = bankName.trim();
+    const trimmedBankAccount = bankAccountNumber.trim();
+    const trimmedBankHolder = bankAccountHolder.trim();
     if (
       validRefundUnits === null ||
       refundQuoteLoad.result.state !== 'ready' ||
-      !refundQuoteLoad.result.data
+      !refundQuoteLoad.result.data ||
+      !trimmedBankName ||
+      !trimmedBankAccount ||
+      !trimmedBankHolder
     ) {
       return;
     }
@@ -338,11 +348,17 @@ export function LearnerBillingConsole({
               enrollment_id: enrollment.id,
               units: validRefundUnits,
               reason: requestReason.trim(),
+              bank_name: trimmedBankName,
+              bank_account_number: trimmedBankAccount,
+              bank_account_holder: trimmedBankHolder,
             },
           },
           true,
         );
         setRequestReason('');
+        setBankName('');
+        setBankAccountNumber('');
+        setBankAccountHolder('');
         setQuoteUnitsText('1');
         setRefundNotice('Đã tạo yêu cầu hoàn tiền và tạm giữ số buổi tương ứng.');
         onBillingChanged();
@@ -994,6 +1010,20 @@ export function LearnerBillingConsole({
                                 Ghi chú: {refund.review_note}
                               </span>
                             )}
+                            {(refund.bank_name ||
+                              refund.bank_account_number ||
+                              refund.bank_account_holder) && (
+                              <span className="block text-xs text-muted-foreground">
+                                Tài khoản nhận:{' '}
+                                {[
+                                  refund.bank_name,
+                                  refund.bank_account_number,
+                                  refund.bank_account_holder,
+                                ]
+                                  .filter(Boolean)
+                                  .join(' · ')}
+                              </span>
+                            )}
                             {refund.payout_reference && (
                               <span className="block font-mono text-xs text-muted-foreground">
                                 Mã chi trả: {refund.payout_reference}
@@ -1261,6 +1291,45 @@ export function LearnerBillingConsole({
                         </div>
                       )}
 
+                      <Field
+                        id={`refund-bank-name-${enrollment.id}`}
+                        label="Tên ngân hàng nhận hoàn tiền"
+                      >
+                        <Input
+                          id={`refund-bank-name-${enrollment.id}`}
+                          placeholder="Ví dụ: Vietcombank, MB Bank, Techcombank"
+                          value={bankName}
+                          maxLength={120}
+                          required
+                          onChange={(event) => setBankName(event.target.value)}
+                        />
+                      </Field>
+
+                      <Field
+                        id={`refund-bank-account-${enrollment.id}`}
+                        label="Số tài khoản ngân hàng"
+                      >
+                        <Input
+                          id={`refund-bank-account-${enrollment.id}`}
+                          placeholder="Ví dụ: 0123456789"
+                          value={bankAccountNumber}
+                          maxLength={64}
+                          required
+                          onChange={(event) => setBankAccountNumber(event.target.value)}
+                        />
+                      </Field>
+
+                      <Field id={`refund-bank-holder-${enrollment.id}`} label="Tên chủ tài khoản">
+                        <Input
+                          id={`refund-bank-holder-${enrollment.id}`}
+                          placeholder="Ví dụ: NGUYEN VAN A"
+                          value={bankAccountHolder}
+                          maxLength={120}
+                          required
+                          onChange={(event) => setBankAccountHolder(event.target.value)}
+                        />
+                      </Field>
+
                       <Field id={`refund-reason-${enrollment.id}`} label="Lý do hoàn tiền">
                         <Textarea
                           id={`refund-reason-${enrollment.id}`}
@@ -1287,6 +1356,9 @@ export function LearnerBillingConsole({
                           validRefundUnits === null ||
                           refundQuoteLoad.result.state !== 'ready' ||
                           !refundQuoteLoad.result.data ||
+                          !bankName.trim() ||
+                          !bankAccountNumber.trim() ||
+                          !bankAccountHolder.trim() ||
                           !requestReason.trim()
                         }
                       >

@@ -180,6 +180,9 @@ test('VietQR payment order, signed webhook settlement, admin inbox review, legac
     await studentPage.reload();
     await openStudentBilling(studentPage, fixture.enrollmentId);
     await refundsSection.getByLabel('Số buổi muốn hoàn').fill('2');
+    await refundsSection.getByLabel('Tên ngân hàng nhận hoàn tiền').fill('Vietcombank');
+    await refundsSection.getByLabel('Số tài khoản ngân hàng').fill('0123456789');
+    await refundsSection.getByLabel('Tên chủ tài khoản').fill('NGUYEN VAN HOC VIEN');
     await refundsSection.getByLabel('Lý do hoàn tiền').fill('Thay đổi lịch học cá nhân.');
     await refundsSection
       .getByRole('button', { name: 'Gửi yêu cầu hoàn tiền', exact: true })

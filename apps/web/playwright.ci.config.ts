@@ -17,6 +17,7 @@ export default defineConfig(baseConfig, {
     '**/public-design.spec.ts',
     '**/quality-period.spec.ts',
     '**/remaining-workflows.spec.ts',
+    '**/resubmit-and-refund.spec.ts',
     '**/sprint5-7-ui.spec.ts',
     '**/sprint8-audit-fixes.spec.ts',
     '**/teacher-workspace.spec.ts',

@@ -1,5 +1,5 @@
 import { createHash, createHmac, randomUUID } from 'node:crypto';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import type { Actor, Role } from '../../shared/authorization/actor';
 import { requireAnyPermission, requirePermission } from '../../shared/authorization/actor';
 import { AppConfig } from '../../shared/config/app-config';
@@ -8,19 +8,24 @@ import { Database } from '../../shared/database/database';
 import type { SqlClient } from '../../shared/database/database';
 import { Pagination } from '../../shared/database/pagination';
 import { AppError, checkVersion, required } from '../../shared/errors/app-error';
+import type { ValidationIssue } from '../../shared/errors/app-error';
 import { appendAudit } from '../audit/audit.public';
 import { createRoleProfiles } from '../academics/academics.public';
 import { inviteFirstConversation } from '../first-conversation/first-conversation.service';
+import { EmailOutboxService } from '../notifications/email-outbox.service';
+import { enqueueEmailOutboxRow } from '../notifications/infrastructure/email-outbox.repository';
 import { deliverAdminNotification } from '../notifications/notifications.public';
 import { PasswordHasher } from '../identity/application/password-hasher';
 import { UserRepository } from '../identity/infrastructure/user.repository';
-import { sameToken } from '../identity/domain/session-tokens';
+import { hashToken, newToken, sameToken } from '../identity/domain/session-tokens';
 import { deliverSignupEmail } from './signup-email';
 import type {
   Admission,
   AdmissionInput,
   AdmissionQuery,
   DecisionInput,
+  ResubmitInfo,
+  ResubmitInput,
 } from './admissions.schemas';
 
 const columns = `id,kind,display_name,email,motivation,availability,specialties,experience_years,
@@ -35,6 +40,7 @@ function serialize(row: Admission): Admission {
   };
 }
 const VERIFICATION_MS = 60 * 60 * 1000;
+const RESUBMIT_TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const submissionColumns =
   'id,status,email,request_hash,applicant_password_hash,email_verification_expires_at';
 type Submission = Pick<Admission, 'id' | 'status' | 'email'> & {
@@ -47,6 +53,20 @@ type Activation = Submission &
     Admission,
     'kind' | 'display_name' | 'motivation' | 'specialties' | 'experience_years' | 'profile_url'
   >;
+type ResubmitRow = {
+  id: string;
+  kind: 'student' | 'tutor';
+  display_name: string;
+  review_note: string | null;
+  motivation: string;
+  availability: string;
+  specialties: string | null;
+  experience_years: number | null;
+  profile_url: string | null;
+  status: Admission['status'];
+  resubmit_token_hash: string | null;
+  resubmit_expires_at: Date | null;
+};
 
 function isExistingUserEmail(error: unknown) {
   return (
@@ -66,7 +86,43 @@ export class AdmissionsService {
     @Inject(UserRepository) private readonly users: UserRepository,
     @Inject(AppConfig) private readonly config: AppConfig,
     @Inject(Clock) private readonly clock: Clock = new Clock(),
+    @Optional() @Inject(EmailOutboxService) private readonly outbox?: EmailOutboxService,
   ) {}
+
+  private async enqueueDecisionEmail(
+    tx: SqlClient,
+    input: {
+      userId: string | null;
+      toEmail: string;
+      templateKey: string;
+      subject: string;
+      payload: Record<string, unknown>;
+      dedupeKey: string;
+    },
+  ): Promise<void> {
+    if (this.outbox) {
+      await this.outbox.enqueue(tx, {
+        userId: input.userId,
+        toEmail: input.toEmail,
+        templateKey: input.templateKey,
+        subject: input.subject,
+        payload: input.payload,
+        dedupeKey: input.dedupeKey,
+        category: 'booking',
+        bypassPrefs: true,
+      });
+      return;
+    }
+    await enqueueEmailOutboxRow(tx, {
+      userId: input.userId,
+      toEmail: input.toEmail,
+      templateKey: input.templateKey,
+      subject: input.subject,
+      payload: input.payload,
+      dedupeKey: input.dedupeKey,
+      now: this.clock.now(),
+    });
+  }
 
   private async findSubmission(key: string) {
     const result = await this.db.query<Submission>(
@@ -381,19 +437,91 @@ export class AdmissionsService {
           if (!hash) throw new AppError(422, 'ADMISSION_TEMP_PASSWORD_REQUIRED');
           userId = await this.createAccount(tx, current, hash, !current.has_applicant_password);
         }
+        const now = this.clock.now();
+        const rawResubmitToken = input.status === 'needs_information' ? newToken() : null;
+        const resubmitTokenHash = rawResubmitToken ? hashToken(rawResubmitToken) : null;
+        const resubmitExpiresAt = rawResubmitToken
+          ? new Date(now.getTime() + RESUBMIT_TOKEN_TTL_MS)
+          : null;
         const updated = required(
           (
             await tx.query<Admission>(
               `UPDATE admission_requests
           SET status=$2,review_note=$3,user_id=$4,reviewed_by=$5,reviewed_at=CURRENT_TIMESTAMP,version=version+1,
-              applicant_password_hash=CASE WHEN $2 IN ('accepted','rejected') THEN NULL ELSE applicant_password_hash END
+              applicant_password_hash=CASE WHEN $2 IN ('accepted','rejected') THEN NULL ELSE applicant_password_hash END,
+              resubmit_token_hash=$6,resubmit_expires_at=$7
           WHERE id=$1 RETURNING ${columns}`,
-              [admissionId, input.status, input.note, userId, actor.id],
+              [
+                admissionId,
+                input.status,
+                input.note,
+                userId,
+                actor.id,
+                resubmitTokenHash,
+                resubmitExpiresAt,
+              ],
             )
           ).rows[0],
         );
         if (userId && current.kind === 'student' && this.config.env.FIRST_CONVERSATION_ENABLED) {
           await inviteFirstConversation(tx, userId, current.id);
+        }
+        if (input.status === 'accepted') {
+          const loginUrl = new URL('/dang-nhap', this.config.env.APP_ORIGIN).href;
+          const subject = 'Hồ sơ đăng ký FluentDuo đã được duyệt';
+          const body = current.has_applicant_password
+            ? `Hồ sơ của bạn đã được chấp nhận. Bạn có thể đăng nhập vào FluentDuo tại ${loginUrl} bằng email và mật khẩu đã đăng ký.`
+            : `Hồ sơ của bạn đã được chấp nhận. Hãy đăng nhập tại ${loginUrl} bằng mật khẩu tạm được cấp và đổi mật khẩu ở lần đăng nhập đầu tiên.`;
+          await this.enqueueDecisionEmail(tx, {
+            userId,
+            toEmail: updated.email,
+            templateKey: 'admission.accepted',
+            subject,
+            payload: {
+              title: subject,
+              body,
+              action_url: loginUrl,
+              admission_id: updated.id,
+              kind: updated.kind,
+            },
+            dedupeKey: `admission:${updated.id}:decision:v${updated.version}:accepted`,
+          });
+        } else if (input.status === 'rejected') {
+          const subject = 'Kết quả xét duyệt hồ sơ FluentDuo';
+          await this.enqueueDecisionEmail(tx, {
+            userId: null,
+            toEmail: updated.email,
+            templateKey: 'admission.rejected',
+            subject,
+            payload: {
+              title: subject,
+              body: `Rất tiếc, hồ sơ đăng ký của bạn chưa được tiếp nhận. Lý do: ${input.note}`,
+              reason: input.note,
+              admission_id: updated.id,
+              kind: updated.kind,
+            },
+            dedupeKey: `admission:${updated.id}:decision:v${updated.version}:rejected`,
+          });
+        } else if (rawResubmitToken && resubmitExpiresAt) {
+          const resubmitUrl = new URL('/bo-sung-ho-so', this.config.env.APP_ORIGIN);
+          resubmitUrl.hash = new URLSearchParams({ token: rawResubmitToken }).toString();
+          const subject = 'Yêu cầu bổ sung thông tin hồ sơ FluentDuo';
+          await this.enqueueDecisionEmail(tx, {
+            userId: null,
+            toEmail: updated.email,
+            templateKey: 'admission.needs_information',
+            subject,
+            payload: {
+              title: subject,
+              body: `Hồ sơ đăng ký của bạn cần bổ sung thông tin: ${input.note}. Vui lòng hoàn tất trong vòng 7 ngày qua liên kết bên dưới.`,
+              note: input.note,
+              action_url: resubmitUrl.href,
+              admission_id: updated.id,
+              kind: updated.kind,
+              expires_at: resubmitExpiresAt.toISOString(),
+            },
+            dedupeKey: `admission:${updated.id}:decision:v${updated.version}:needs_information`,
+          });
         }
         await appendAudit(tx, actor, 'admission_reviewed', 'admission', admissionId, {
           status: input.status,
@@ -410,5 +538,154 @@ export class AdmissionsService {
       if (isExistingUserEmail(error)) throw new AppError(409, 'EMAIL_EXISTS');
       throw error;
     }
+  }
+
+  private assertValidResubmitRow(
+    row: ResubmitRow | undefined,
+    tokenHash: string,
+    now: Date,
+  ): ResubmitRow & { resubmit_token_hash: string; resubmit_expires_at: Date } {
+    if (
+      !row ||
+      !row.resubmit_token_hash ||
+      !sameToken(row.resubmit_token_hash, tokenHash) ||
+      row.status !== 'needs_information' ||
+      !row.resubmit_expires_at ||
+      row.resubmit_expires_at <= now
+    ) {
+      throw new AppError(422, 'RESUBMIT_TOKEN_INVALID_OR_EXPIRED');
+    }
+    return {
+      ...row,
+      resubmit_token_hash: row.resubmit_token_hash,
+      resubmit_expires_at: row.resubmit_expires_at,
+    };
+  }
+
+  async getResubmission(rawToken: string): Promise<ResubmitInfo> {
+    const tokenHash = hashToken(rawToken);
+    const now = this.clock.now();
+    const row = this.assertValidResubmitRow(
+      (
+        await this.db.query<ResubmitRow>(
+          `SELECT id,kind,display_name,review_note,motivation,availability,specialties,
+                  experience_years,profile_url,status,resubmit_token_hash,resubmit_expires_at
+           FROM admission_requests
+           WHERE resubmit_token_hash=$1`,
+          [tokenHash],
+        )
+      ).rows[0],
+      tokenHash,
+      now,
+    );
+    return {
+      id: row.id,
+      kind: row.kind,
+      display_name: row.display_name,
+      review_note: row.review_note,
+      motivation: row.motivation,
+      availability: row.availability,
+      specialties: row.specialties,
+      experience_years: row.experience_years,
+      profile_url: row.profile_url,
+      expires_at: row.resubmit_expires_at.toISOString(),
+    };
+  }
+
+  async resubmit(input: ResubmitInput) {
+    const tokenHash = hashToken(input.token);
+    const now = this.clock.now();
+    return this.db.transaction(async (tx) => {
+      const row = this.assertValidResubmitRow(
+        (
+          await tx.query<ResubmitRow>(
+            `SELECT id,kind,display_name,review_note,motivation,availability,specialties,
+                    experience_years,profile_url,status,resubmit_token_hash,resubmit_expires_at
+             FROM admission_requests
+             WHERE resubmit_token_hash=$1
+             FOR UPDATE`,
+            [tokenHash],
+          )
+        ).rows[0],
+        tokenHash,
+        now,
+      );
+
+      let specialties: string | null = null;
+      let experienceYears: number | null = null;
+      let profileUrl: string | null = null;
+
+      if (row.kind === 'tutor') {
+        const issues: ValidationIssue[] = [];
+        if (!input.specialties) issues.push({ path: ['specialties'], code: 'TOO_SMALL' });
+        if (input.experience_years === undefined) {
+          issues.push({ path: ['experience_years'], code: 'INVALID_TYPE' });
+        }
+        if (issues.length > 0 || !input.specialties || input.experience_years === undefined) {
+          throw new AppError(422, 'VALIDATION_FAILED', 'VALIDATION_FAILED', issues);
+        }
+        specialties = input.specialties;
+        experienceYears = input.experience_years;
+        profileUrl = input.profile_url === undefined ? row.profile_url : input.profile_url;
+      } else {
+        const issues: ValidationIssue[] = [];
+        if (input.specialties !== undefined) {
+          issues.push({ path: ['specialties'], code: 'INVALID_INPUT' });
+        }
+        if (input.experience_years !== undefined) {
+          issues.push({ path: ['experience_years'], code: 'INVALID_INPUT' });
+        }
+        if (input.profile_url !== undefined && input.profile_url !== null) {
+          issues.push({ path: ['profile_url'], code: 'INVALID_INPUT' });
+        }
+        if (issues.length > 0) {
+          throw new AppError(422, 'VALIDATION_FAILED', 'VALIDATION_FAILED', issues);
+        }
+      }
+
+      const updated = required(
+        (
+          await tx.query<{ id: string; status: Admission['status']; version: number }>(
+            `UPDATE admission_requests
+             SET motivation=$2,
+                 availability=$3,
+                 specialties=$4,
+                 experience_years=$5,
+                 profile_url=$6,
+                 status='pending',
+                 resubmit_token_hash=NULL,
+                 resubmit_expires_at=NULL,
+                 version=version+1
+             WHERE id=$1
+             RETURNING id, status, version`,
+            [
+              row.id,
+              input.motivation,
+              input.availability,
+              specialties,
+              experienceYears,
+              profileUrl,
+            ],
+          )
+        ).rows[0],
+      );
+
+      await deliverAdminNotification(tx, {
+        dedupePrefix: `admission:${row.id}:resubmitted:v${updated.version}`,
+        title:
+          row.kind === 'tutor'
+            ? 'Hồ sơ giáo viên đã được bổ sung'
+            : 'Hồ sơ học viên đã được bổ sung',
+        body: 'Ứng viên vừa bổ sung thông tin hồ sơ và gửi lại để xem xét.',
+        now,
+      });
+      await appendAudit(tx, null, 'admission_resubmitted', 'admission', row.id, {
+        status: updated.status,
+        version: updated.version,
+        kind: row.kind,
+      });
+
+      return { receipt_code: updated.id, status: updated.status };
+    });
   }
 }

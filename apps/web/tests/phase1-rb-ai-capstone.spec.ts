@@ -401,6 +401,11 @@ test('Phase 1 capstone: rubrics, VietQR webhook, lesson lifecycle, AI teacher re
     await studentRefunds.getByLabel('Số buổi muốn hoàn', { exact: true }).fill('2');
     await expect(studentRefunds).toContainText('600.000');
     await studentRefunds
+      .getByLabel('Tên ngân hàng nhận hoàn tiền', { exact: true })
+      .fill('MB Bank');
+    await studentRefunds.getByLabel('Số tài khoản ngân hàng', { exact: true }).fill('9876543210');
+    await studentRefunds.getByLabel('Tên chủ tài khoản', { exact: true }).fill('NGUYEN VAN B');
+    await studentRefunds
       .getByLabel('Lý do hoàn tiền', { exact: true })
       .fill('Hoàn 2 buổi chưa học do đổi kế hoạch.');
     await studentRefunds

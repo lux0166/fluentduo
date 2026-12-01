@@ -65,6 +65,8 @@ const errors: Record<string, string> = {
   ADMISSION_CLOSED: 'Hồ sơ đã được xử lý. Hãy tải lại danh sách để xem kết quả.',
   ADMISSION_EMAIL_VERIFICATION_REQUIRED: 'Hãy xác minh email trước khi duyệt hồ sơ.',
   ADMISSION_TEMP_PASSWORD_REQUIRED: 'Hãy nhập mật khẩu tạm cho hồ sơ này.',
+  RESUBMIT_TOKEN_INVALID_OR_EXPIRED:
+    'Liên kết bổ sung hồ sơ không hợp lệ, đã hết hạn hoặc đã được sử dụng. Hãy liên hệ trung tâm nếu cần hỗ trợ.',
   SIGNUP_EMAIL_VERIFICATION_PENDING: 'Học viên đang chờ xác minh email.',
   SIGNUP_EMAIL_UNAVAILABLE: 'Chưa gửi được email xác minh. Hãy thử lại sau ít phút.',
   SIGNUP_VERIFICATION_EXPIRED: 'Liên kết xác minh đã hết hạn. Hãy yêu cầu gửi lại email.',

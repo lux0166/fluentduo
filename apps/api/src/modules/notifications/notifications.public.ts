@@ -178,12 +178,24 @@ export async function deliverAdminNotification(
     title: string;
     body: string;
     now: Date;
+    permissions?: readonly string[] | undefined;
   },
 ): Promise<void> {
   const admins = (
-    await tx.query<{ id: string }>(
-      `SELECT u.id FROM users u JOIN user_roles r ON r.user_id=u.id WHERE r.role='admin' AND u.status='active' ORDER BY u.id`,
-    )
+    input.permissions && input.permissions.length > 0
+      ? await tx.query<{ id: string }>(
+          `SELECT DISTINCT u.id
+           FROM users u
+           JOIN user_roles r ON r.user_id=u.id
+           JOIN user_admin_roles uar ON uar.user_id=u.id
+           JOIN admin_role_permissions arp ON arp.role_id=uar.role_id
+           WHERE r.role='admin' AND u.status='active' AND arp.permission = ANY($1::text[])
+           ORDER BY u.id`,
+          [input.permissions],
+        )
+      : await tx.query<{ id: string }>(
+          `SELECT u.id FROM users u JOIN user_roles r ON r.user_id=u.id WHERE r.role='admin' AND u.status='active' ORDER BY u.id`,
+        )
   ).rows;
   for (const admin of admins) {
     await deliverNotification(tx, {

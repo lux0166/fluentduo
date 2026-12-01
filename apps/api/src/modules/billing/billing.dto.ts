@@ -271,6 +271,10 @@ export const refundCreateInput = z
     enrollment_id: id,
     units: z.number().int().min(1).max(1000),
     reason: text(2000),
+    bank_bin: text(20).optional(),
+    bank_name: text(120).optional(),
+    bank_account_number: text(64).optional(),
+    bank_account_holder: text(120).optional(),
   })
   .strict();
 export const refundQuery = pageInput
@@ -302,6 +306,10 @@ export const refundRequestOutput = z
     paid_by: id.nullable(),
     paid_at: instant.nullable(),
     payout_reference: z.string().nullable(),
+    bank_bin: z.string().nullable(),
+    bank_name: z.string().nullable(),
+    bank_account_number: z.string().nullable(),
+    bank_account_holder: z.string().nullable(),
     version,
     created_at: instant,
     student_display_name: z.string().optional(),

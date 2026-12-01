@@ -218,7 +218,14 @@ test('GET /api/v1/teacher/roster enforces teacher auth, excludes self-enrollment
   const refundRes = await cRefund.request(
     'POST',
     '/api/v1/refund-requests',
-    { enrollment_id: enrRefund.enrollmentId, units: 3, reason: 'Partial refund request' },
+    {
+      enrollment_id: enrRefund.enrollmentId,
+      units: 3,
+      reason: 'Partial refund request',
+      bank_name: 'MB Bank',
+      bank_account_number: '9988776655',
+      bank_account_holder: 'ROSTER LEARNER',
+    },
     { 'Idempotency-Key': randomUUID() },
   );
   assert.equal(refundRes.status, 201, JSON.stringify(refundRes.body));

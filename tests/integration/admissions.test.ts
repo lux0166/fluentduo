@@ -53,7 +53,7 @@ async function token() {
 async function send(path: string, headers: Record<string, string>, data: unknown) {
   return fetch(base + path, { method: 'POST', headers, body: JSON.stringify(data) });
 }
-async function submit(data = tutor) {
+async function submit(data: Record<string, unknown> = tutor) {
   const response = await send(
     '/admissions',
     { ...(await token()), 'idempotency-key': randomUUID() },
@@ -598,4 +598,209 @@ test('duplicate pending or needs_information admissions for the same kind and em
     studentPayload,
   );
   assert.equal(resFresh.status, 201);
+});
+
+test('admissions decide enqueues outbox emails for all outcomes and supports 7-day single-use resubmission portal', async (t) => {
+  await clearTestThrottles();
+
+  // 1. Accepted & rejected admissions enqueue email_outbox rows with bypassPrefs semantics
+  const acceptEmail = `f06-accept-${suffix}@example.invalid`;
+  const acceptId = await submit({ ...tutor, email: acceptEmail });
+  const tempPassword = 'Temp-Password-' + randomUUID();
+  const acceptRes = await send(`/admissions/${acceptId}/decisions`, admin, {
+    status: 'accepted',
+    version: 1,
+    note: 'Hồ sơ đạt chuẩn giảng dạy.',
+    temporary_password: tempPassword,
+  });
+  assert.equal(acceptRes.status, 201);
+  const acceptOutbox = (
+    await sql.query<{
+      to_email: string;
+      template_key: string;
+      payload_jsonb: Record<string, unknown>;
+    }>(
+      `SELECT to_email, template_key, payload_jsonb
+       FROM email_outbox
+       WHERE to_email=$1 AND template_key='admission.accepted'`,
+      [acceptEmail],
+    )
+  ).rows;
+  assert.equal(acceptOutbox.length, 1);
+  assert.ok(!JSON.stringify(acceptOutbox[0]?.payload_jsonb).includes(tempPassword));
+
+  const rejectEmail = `f06-reject-${suffix}@example.invalid`;
+  const rejectId = await submit({ ...tutor, email: rejectEmail });
+  const rejectReason = 'Chưa đủ chứng chỉ giảng dạy tiếng Anh.';
+  const rejectRes = await send(`/admissions/${rejectId}/decisions`, admin, {
+    status: 'rejected',
+    version: 1,
+    note: rejectReason,
+  });
+  assert.equal(rejectRes.status, 201);
+  const rejectOutbox = (
+    await sql.query<{
+      to_email: string;
+      template_key: string;
+      payload_jsonb: Record<string, unknown>;
+    }>(
+      `SELECT to_email, template_key, payload_jsonb
+       FROM email_outbox
+       WHERE to_email=$1 AND template_key='admission.rejected'`,
+      [rejectEmail],
+    )
+  ).rows;
+  assert.equal(rejectOutbox.length, 1);
+  assert.ok(JSON.stringify(rejectOutbox[0]?.payload_jsonb).includes(rejectReason));
+
+  // 2. needs_information generates 7-day token hash, enqueues /bo-sung-ho-so#token=... email, and allows GET + POST resubmit
+  const resubmitEmail = `f06-resubmit-${suffix}@example.invalid`;
+  const resubmitId = await submit({
+    ...tutor,
+    email: resubmitEmail,
+    profile_url: 'https://portfolio.example.invalid/initial',
+  });
+  const missingNote = 'Vui lòng bổ sung chứng chỉ IELTS và khung giờ tối.';
+  const clock = app.get(Clock);
+  const baseTime = new Date('2026-11-01T10:00:00.000Z');
+  const mockNow = t.mock.method(clock, 'now', () => new Date(baseTime));
+
+  const needsInfoRes = await send(`/admissions/${resubmitId}/decisions`, admin, {
+    status: 'needs_information',
+    version: 1,
+    note: missingNote,
+  });
+  assert.equal(needsInfoRes.status, 201);
+
+  const dbRow = (
+    await sql.query<{
+      resubmit_token_hash: string | null;
+      resubmit_expires_at: Date | null;
+      version: number;
+    }>(
+      'SELECT resubmit_token_hash, resubmit_expires_at, version FROM admission_requests WHERE id=$1',
+      [resubmitId],
+    )
+  ).rows[0];
+  assert.ok(dbRow?.resubmit_token_hash);
+  assert.ok(dbRow?.resubmit_expires_at);
+  const resubmitExpiresAt = dbRow.resubmit_expires_at;
+  assert.equal(resubmitExpiresAt.getTime() - baseTime.getTime(), 7 * 24 * 60 * 60 * 1000);
+
+  const infoOutbox = (
+    await sql.query<{
+      template_key: string;
+      payload_jsonb: { action_url?: string; body?: string };
+    }>(
+      `SELECT template_key, payload_jsonb
+       FROM email_outbox
+       WHERE to_email=$1 AND template_key='admission.needs_information'`,
+      [resubmitEmail],
+    )
+  ).rows;
+  assert.equal(infoOutbox.length, 1);
+  const actionUrl = infoOutbox[0]?.payload_jsonb.action_url;
+  assert.ok(actionUrl, 'Expected action_url in needs_information outbox email');
+  const parsedUrl = new URL(actionUrl);
+  assert.equal(parsedUrl.origin, origin);
+  assert.equal(parsedUrl.pathname, '/bo-sung-ho-so');
+  assert.equal(parsedUrl.search, '');
+  const rawToken = new URLSearchParams(parsedUrl.hash.slice(1)).get('token');
+  assert.ok(rawToken && /^[a-f0-9]{64}$/.test(rawToken));
+  assert.equal(hashToken(rawToken), dbRow.resubmit_token_hash);
+
+  // GET /api/v1/admissions/resubmit returns context without exposing email
+  const getInfo = await fetch(`${base}/admissions/resubmit?token=${rawToken}`);
+  assert.equal(getInfo.status, 200);
+  const infoBody = (await getInfo.json()) as Record<string, unknown>;
+  assert.equal(infoBody.id, resubmitId);
+  assert.equal(infoBody.kind, 'tutor');
+  assert.equal(infoBody.review_note, missingNote);
+  assert.equal('email' in infoBody, false);
+
+  // Header-based token lookup also works cleanly
+  const getViaHeader = await fetch(`${base}/admissions/resubmit`, {
+    headers: { 'x-resubmit-token': rawToken },
+  });
+  assert.equal(getViaHeader.status, 200);
+
+  // Expired token (>7 days) is rejected with 422
+  mockNow.mock.mockImplementation(() => new Date(resubmitExpiresAt.getTime() + 1000));
+  const expiredGet = await fetch(`${base}/admissions/resubmit?token=${rawToken}`);
+  assert.equal(expiredGet.status, 422);
+  assert.equal(
+    ((await expiredGet.json()) as { code: string }).code,
+    'RESUBMIT_TOKEN_INVALID_OR_EXPIRED',
+  );
+
+  const expiredPost = await send('/admissions/resubmit', await token(), {
+    token: rawToken,
+    motivation: 'Updated motivation',
+    availability: 'Updated availability',
+    specialties: 'IELTS Speaking',
+    experience_years: 4,
+  });
+  assert.equal(expiredPost.status, 422);
+
+  // Within window, POST /api/v1/admissions/resubmit updates fields, resets status='pending', bumps version, clears token, notifies admin
+  mockNow.mock.mockImplementation(() => new Date(baseTime.getTime() + 60_000));
+  const submitRes = await send('/admissions/resubmit', await token(), {
+    token: rawToken,
+    motivation: 'Updated motivation with IELTS 8.0 details',
+    availability: 'Mon-Fri evenings 19:00-21:00',
+    specialties: 'IELTS Speaking & Writing',
+    experience_years: 5,
+    profile_url: 'https://portfolio.example.invalid/updated',
+  });
+  assert.equal(submitRes.status, 200);
+  const submitBody = (await submitRes.json()) as { receipt_code: string; status: string };
+  assert.deepEqual(submitBody, { receipt_code: resubmitId, status: 'pending' });
+
+  const afterRow = (
+    await sql.query<{
+      status: string;
+      version: number;
+      motivation: string;
+      availability: string;
+      specialties: string | null;
+      experience_years: number | null;
+      profile_url: string | null;
+      resubmit_token_hash: string | null;
+      resubmit_expires_at: Date | null;
+    }>(
+      `SELECT status, version, motivation, availability, specialties, experience_years, profile_url, resubmit_token_hash, resubmit_expires_at
+       FROM admission_requests WHERE id=$1`,
+      [resubmitId],
+    )
+  ).rows[0];
+  assert.equal(afterRow?.status, 'pending');
+  assert.equal(afterRow?.version, 3);
+  assert.equal(afterRow?.motivation, 'Updated motivation with IELTS 8.0 details');
+  assert.equal(afterRow?.availability, 'Mon-Fri evenings 19:00-21:00');
+  assert.equal(afterRow?.specialties, 'IELTS Speaking & Writing');
+  assert.equal(afterRow?.experience_years, 5);
+  assert.equal(afterRow?.profile_url, 'https://portfolio.example.invalid/updated');
+  assert.equal(afterRow?.resubmit_token_hash, null);
+  assert.equal(afterRow?.resubmit_expires_at, null);
+
+  // Admin notification delivered for resubmission
+  const notifCount = (
+    await sql.query<{ n: number }>(
+      'SELECT COUNT(*)::int AS n FROM notifications WHERE dedupe_key LIKE $1',
+      [`admission:${resubmitId}:resubmitted:%`],
+    )
+  ).rows[0]?.n;
+  assert.ok((notifCount ?? 0) >= 1);
+
+  // Token cannot be reused after resubmission
+  const reuseGet = await fetch(`${base}/admissions/resubmit?token=${rawToken}`);
+  assert.equal(reuseGet.status, 422);
+  const reusePost = await send('/admissions/resubmit', await token(), {
+    token: rawToken,
+    motivation: 'Replay attempt',
+    availability: 'Anytime',
+    specialties: 'IELTS',
+    experience_years: 1,
+  });
+  assert.equal(reusePost.status, 422);
 });

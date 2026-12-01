@@ -420,6 +420,20 @@ export function AdminRefundsCard({
                                 Ghi chú xử lý: {refund.review_note}
                               </span>
                             )}
+                            {(refund.bank_name ||
+                              refund.bank_account_number ||
+                              refund.bank_account_holder) && (
+                              <span className="text-xs text-muted-foreground">
+                                Tài khoản nhận:{' '}
+                                {[
+                                  refund.bank_name,
+                                  refund.bank_account_number,
+                                  refund.bank_account_holder,
+                                ]
+                                  .filter(Boolean)
+                                  .join(' · ')}
+                              </span>
+                            )}
                             {refund.payout_reference && (
                               <span className="text-xs text-muted-foreground">
                                 Mã chi trả: {refund.payout_reference}
@@ -708,16 +722,66 @@ export function AdminRefundsCard({
             <form onSubmit={handleModalSubmit}>
               <FieldGroup className="gap-4">
                 {modal.kind === 'settle' && (
-                  <Field>
-                    <FieldLabel htmlFor="payout-ref-input">Mã giao dịch chi trả</FieldLabel>
-                    <Input
-                      id="payout-ref-input"
-                      value={payoutRef}
-                      maxLength={128}
-                      required
-                      onChange={(event) => setPayoutRef(event.target.value)}
-                    />
-                  </Field>
+                  <>
+                    <div
+                      className="flex flex-col gap-1 rounded-lg border border-border bg-muted/40 p-3 text-xs"
+                      data-testid="refund-settle-bank-info"
+                    >
+                      <span className="font-semibold text-foreground">
+                        Thông tin tài khoản nhận hoàn tiền ({formatVnd(modal.refund.amount_vnd)})
+                      </span>
+                      {modal.refund.bank_name ||
+                      modal.refund.bank_account_number ||
+                      modal.refund.bank_account_holder ? (
+                        <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
+                          {modal.refund.bank_name && (
+                            <>
+                              <dt className="text-muted-foreground">Ngân hàng</dt>
+                              <dd className="font-medium text-foreground">
+                                {modal.refund.bank_name}
+                              </dd>
+                            </>
+                          )}
+                          {modal.refund.bank_account_number && (
+                            <>
+                              <dt className="text-muted-foreground">Số tài khoản</dt>
+                              <dd className="font-mono font-medium text-foreground">
+                                {modal.refund.bank_account_number}
+                              </dd>
+                            </>
+                          )}
+                          {modal.refund.bank_account_holder && (
+                            <>
+                              <dt className="text-muted-foreground">Chủ tài khoản</dt>
+                              <dd className="font-medium text-foreground">
+                                {modal.refund.bank_account_holder}
+                              </dd>
+                            </>
+                          )}
+                          {modal.refund.bank_bin && (
+                            <>
+                              <dt className="text-muted-foreground">Mã BIN</dt>
+                              <dd className="font-mono text-foreground">{modal.refund.bank_bin}</dd>
+                            </>
+                          )}
+                        </dl>
+                      ) : (
+                        <span className="text-muted-foreground">
+                          Yêu cầu này chưa có thông tin tài khoản ngân hàng người nhận.
+                        </span>
+                      )}
+                    </div>
+                    <Field>
+                      <FieldLabel htmlFor="payout-ref-input">Mã giao dịch chi trả</FieldLabel>
+                      <Input
+                        id="payout-ref-input"
+                        value={payoutRef}
+                        maxLength={128}
+                        required
+                        onChange={(event) => setPayoutRef(event.target.value)}
+                      />
+                    </Field>
+                  </>
                 )}
                 <Field>
                   <FieldLabel htmlFor="refund-action-reason">Lý do / Ghi chú</FieldLabel>

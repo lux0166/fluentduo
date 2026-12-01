@@ -451,6 +451,12 @@ test('F1–F3: legacy lot block + verification, FIFO pro-rata refunds, holds, un
   );
 
   // Quote reports legacy_blocked=true; refund creation throws 409 LEGACY_LOT_RECONCILIATION_REQUIRED
+  const studentBank = {
+    bank_bin: '970436',
+    bank_name: 'Vietcombank',
+    bank_account_number: '0123456789',
+    bank_account_holder: 'NGUYEN VAN HOC VIEN',
+  };
   const blockedQuote = refundQuoteOutput.parse(
     (await s.request('GET', `/api/v1/enrollments/${enrollmentId}/refund-quote?units=2`)).body,
   );
@@ -459,7 +465,12 @@ test('F1–F3: legacy lot block + verification, FIFO pro-rata refunds, holds, un
   const blockedReq = await s.request(
     'POST',
     '/api/v1/refund-requests',
-    { enrollment_id: enrollmentId, units: 2, reason: 'Request while legacy blocked' },
+    {
+      enrollment_id: enrollmentId,
+      units: 2,
+      reason: 'Request while legacy blocked',
+      ...studentBank,
+    },
     { 'Idempotency-Key': randomUUID() },
   );
   assert.equal(blockedReq.status, 409);
@@ -505,16 +516,30 @@ test('F1–F3: legacy lot block + verification, FIFO pro-rata refunds, holds, un
   assert.equal(quote4.amount_vnd, 1_400_000);
   assert.equal(quote4.allocations.length, 2);
 
+  // Student refund request without bank payout account fails 422 VALIDATION_FAILED
+  const missingBankRes = await s.request(
+    'POST',
+    '/api/v1/refund-requests',
+    { enrollment_id: enrollmentId, units: 1, reason: 'Missing bank fields' },
+    { 'Idempotency-Key': randomUUID() },
+  );
+  assert.equal(missingBankRes.status, 422, JSON.stringify(missingBankRes.body));
+  assert.equal(z.object({ code: z.string() }).parse(missingBankRes.body).code, 'VALIDATION_FAILED');
+
   // Student submits refund for 2 units from Lot 1 (floor(1,000,000*2/3) = 666,666 VND)
   const r1Res = await s.request(
     'POST',
     '/api/v1/refund-requests',
-    { enrollment_id: enrollmentId, units: 2, reason: 'Schedule change' },
+    { enrollment_id: enrollmentId, units: 2, reason: 'Schedule change', ...studentBank },
     { 'Idempotency-Key': randomUUID() },
   );
   assert.equal(r1Res.status, 201, JSON.stringify(r1Res.body));
   const r1 = refundWithBalanceOutput.parse(r1Res.body);
   assert.equal(r1.amount_vnd, 666_666);
+  assert.equal(r1.bank_bin, studentBank.bank_bin);
+  assert.equal(r1.bank_name, studentBank.bank_name);
+  assert.equal(r1.bank_account_number, studentBank.bank_account_number);
+  assert.equal(r1.bank_account_holder, studentBank.bank_account_holder);
   assert.deepEqual(r1.balance, {
     available: 3,
     lesson_reserved: 0,
@@ -570,6 +595,9 @@ test('F1–F3: legacy lot block + verification, FIFO pro-rata refunds, holds, un
     ).body,
   );
   assert.equal(settled.status, 'paid');
+  assert.equal(settled.bank_name, studentBank.bank_name);
+  assert.equal(settled.bank_account_number, studentBank.bank_account_number);
+  assert.equal(settled.bank_account_holder, studentBank.bank_account_holder);
   assert.deepEqual(settled.balance, {
     available: 3,
     lesson_reserved: 0,
@@ -578,13 +606,38 @@ test('F1–F3: legacy lot block + verification, FIFO pro-rata refunds, holds, un
     refunded: 2,
   });
 
+  // Admin (billing.manage) can still create a refund on behalf of student without bank fields
+  const adminCreatedRes = await a.request(
+    'POST',
+    '/api/v1/refund-requests',
+    { enrollment_id: enrollmentId, units: 1, reason: 'Admin-created refund without bank fields' },
+    { 'Idempotency-Key': randomUUID() },
+  );
+  assert.equal(adminCreatedRes.status, 201, JSON.stringify(adminCreatedRes.body));
+  const adminCreated = refundWithBalanceOutput.parse(adminCreatedRes.body);
+  assert.equal(adminCreated.bank_name, null);
+  assert.equal(adminCreated.bank_account_number, null);
+  assert.equal(adminCreated.bank_account_holder, null);
+  const adminCancelled = await a.request(
+    'POST',
+    `/api/v1/refund-requests/${adminCreated.id}/cancellations`,
+    { version: adminCreated.version, reason: 'Release admin test hold' },
+    { 'Idempotency-Key': randomUUID() },
+  );
+  assert.equal(adminCancelled.status, 200);
+
   // Remaining 1 unit of Lot 1 gives exact 333,334 VND (so 666,666 + 333,334 = 1,000,000 VND!)
   const r2 = refundWithBalanceOutput.parse(
     (
       await s.request(
         'POST',
         '/api/v1/refund-requests',
-        { enrollment_id: enrollmentId, units: 1, reason: 'Remaining unit of lot 1' },
+        {
+          enrollment_id: enrollmentId,
+          units: 1,
+          reason: 'Remaining unit of lot 1',
+          ...studentBank,
+        },
         { 'Idempotency-Key': randomUUID() },
       )
     ).body,
@@ -616,13 +669,13 @@ test('F1–F3: legacy lot block + verification, FIFO pro-rata refunds, holds, un
     s.request(
       'POST',
       '/api/v1/refund-requests',
-      { enrollment_id: enrollmentId, units: 3, reason: 'Race A' },
+      { enrollment_id: enrollmentId, units: 3, reason: 'Race A', ...studentBank },
       { 'Idempotency-Key': randomUUID() },
     ),
     s.request(
       'POST',
       '/api/v1/refund-requests',
-      { enrollment_id: enrollmentId, units: 3, reason: 'Race B' },
+      { enrollment_id: enrollmentId, units: 3, reason: 'Race B', ...studentBank },
       { 'Idempotency-Key': randomUUID() },
     ),
   ]);

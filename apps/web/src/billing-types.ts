@@ -96,6 +96,10 @@ export interface RefundRequest {
   paid_by: string | null;
   paid_at: string | null;
   payout_reference: string | null;
+  bank_bin?: string | null;
+  bank_name?: string | null;
+  bank_account_number?: string | null;
+  bank_account_holder?: string | null;
   version: number;
   created_at: string;
   allocations: RefundAllocation[];

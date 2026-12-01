@@ -166,11 +166,11 @@ export function AdmissionsAdmin() {
         setMessage(
           decision === 'accepted'
             ? applicantSetsPassword
-              ? 'Đã tiếp nhận hồ sơ và cấp tài khoản. Học viên có thể đăng nhập bằng mật khẩu đã đặt.'
-              : 'Đã tiếp nhận hồ sơ và cấp tài khoản. Hãy gửi thông tin đăng nhập cho người đăng ký sau khi xác minh email.'
+              ? 'Đã tiếp nhận hồ sơ, cấp tài khoản và gửi email xác nhận cho người đăng ký.'
+              : 'Đã tiếp nhận hồ sơ, cấp tài khoản và gửi email hướng dẫn đăng nhập cho người đăng ký.'
             : decision === 'needs_information'
-              ? 'Đã lưu yêu cầu bổ sung. Hãy liên hệ người đăng ký và nêu rõ thông tin còn thiếu.'
-              : 'Đã lưu kết quả không tiếp nhận hồ sơ.',
+              ? 'Đã lưu yêu cầu bổ sung và gửi email kèm liên kết bổ sung hồ sơ (hiệu lực 7 ngày) cho người đăng ký.'
+              : 'Đã lưu kết quả không tiếp nhận hồ sơ và gửi email thông báo cho người đăng ký.',
         );
         setSelected(undefined);
         reload();

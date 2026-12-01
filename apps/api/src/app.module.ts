@@ -43,6 +43,7 @@ import { LessonSeriesService } from './modules/scheduling/lesson-series.service'
 import { LessonStateService } from './modules/scheduling/lesson-state.service';
 import { LessonQueryService } from './modules/scheduling/lesson-query.service';
 import { MeetingLinkService } from './modules/scheduling/meeting-link.service';
+import { OverdueLessonEscalationService } from './modules/scheduling/overdue-escalation.service';
 import { RescheduleService } from './modules/scheduling/reschedule.service';
 import { LEARNING_CONTROLLERS, LEARNING_PROVIDERS } from './modules/learning/learning.module';
 import {
@@ -124,6 +125,7 @@ export class AppModule {
         LessonSeriesService,
         LessonStateService,
         LessonQueryService,
+        OverdueLessonEscalationService,
         ...LEARNING_PROVIDERS,
         ...AI_PROVIDERS,
         ...NOTIFICATIONS_PROVIDERS,

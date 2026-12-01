@@ -2636,6 +2636,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admissions/resubmit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["AdmissionsController_getResubmission"];
+        put?: never;
+        post: operations["AdmissionsController_resubmit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admissions/{id}/decisions": {
         parameters: {
             query?: never;
@@ -6013,6 +6029,10 @@ export interface operations {
                             /** Format: date-time */
                             paid_at: string | null;
                             payout_reference: string | null;
+                            bank_bin: string | null;
+                            bank_name: string | null;
+                            bank_account_number: string | null;
+                            bank_account_holder: string | null;
                             version: number;
                             /** Format: date-time */
                             created_at: string;
@@ -6059,6 +6079,10 @@ export interface operations {
                     enrollment_id: string;
                     units: number;
                     reason: string;
+                    bank_bin?: string;
+                    bank_name?: string;
+                    bank_account_number?: string;
+                    bank_account_holder?: string;
                 };
             };
         };
@@ -6090,6 +6114,10 @@ export interface operations {
                         /** Format: date-time */
                         paid_at: string | null;
                         payout_reference: string | null;
+                        bank_bin: string | null;
+                        bank_name: string | null;
+                        bank_account_number: string | null;
+                        bank_account_holder: string | null;
                         version: number;
                         /** Format: date-time */
                         created_at: string;
@@ -6172,6 +6200,10 @@ export interface operations {
                         /** Format: date-time */
                         paid_at: string | null;
                         payout_reference: string | null;
+                        bank_bin: string | null;
+                        bank_name: string | null;
+                        bank_account_number: string | null;
+                        bank_account_holder: string | null;
                         version: number;
                         /** Format: date-time */
                         created_at: string;
@@ -6254,6 +6286,10 @@ export interface operations {
                         /** Format: date-time */
                         paid_at: string | null;
                         payout_reference: string | null;
+                        bank_bin: string | null;
+                        bank_name: string | null;
+                        bank_account_number: string | null;
+                        bank_account_holder: string | null;
                         version: number;
                         /** Format: date-time */
                         created_at: string;
@@ -6335,6 +6371,10 @@ export interface operations {
                         /** Format: date-time */
                         paid_at: string | null;
                         payout_reference: string | null;
+                        bank_bin: string | null;
+                        bank_name: string | null;
+                        bank_account_number: string | null;
+                        bank_account_holder: string | null;
                         version: number;
                         /** Format: date-time */
                         created_at: string;
@@ -6417,6 +6457,10 @@ export interface operations {
                         /** Format: date-time */
                         paid_at: string | null;
                         payout_reference: string | null;
+                        bank_bin: string | null;
+                        bank_name: string | null;
+                        bank_account_number: string | null;
+                        bank_account_holder: string | null;
                         version: number;
                         /** Format: date-time */
                         created_at: string;
@@ -6500,6 +6544,10 @@ export interface operations {
                         /** Format: date-time */
                         paid_at: string | null;
                         payout_reference: string | null;
+                        bank_bin: string | null;
+                        bank_name: string | null;
+                        bank_account_number: string | null;
+                        bank_account_holder: string | null;
                         version: number;
                         /** Format: date-time */
                         created_at: string;
@@ -21409,6 +21457,99 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    AdmissionsController_getResubmission: {
+        parameters: {
+            query?: {
+                token?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** @enum {string} */
+                        kind: "student" | "tutor";
+                        display_name: string;
+                        review_note: string | null;
+                        motivation: string;
+                        availability: string;
+                        specialties: string | null;
+                        experience_years: number | null;
+                        profile_url: string | null;
+                        /** Format: date-time */
+                        expires_at: string;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    AdmissionsController_resubmit: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    token: string;
+                    motivation: string;
+                    availability: string;
+                    specialties?: string;
+                    experience_years?: number;
+                    /** Format: uri */
+                    profile_url?: string | null;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        receipt_code: string;
+                        /** @enum {string} */
+                        status: "pending" | "needs_information" | "accepted" | "rejected";
+                    };
+                };
             };
             400: components["responses"]["Problem"];
             401: components["responses"]["Problem"];

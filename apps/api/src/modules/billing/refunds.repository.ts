@@ -32,6 +32,10 @@ export interface RefundRequestRow {
   paid_by: string | null;
   paid_at: string | null;
   payout_reference: string | null;
+  bank_bin: string | null;
+  bank_name: string | null;
+  bank_account_number: string | null;
+  bank_account_holder: string | null;
   version: number;
   created_at: string;
   student_display_name?: string;
@@ -54,6 +58,10 @@ const REFUND_COLUMNS = `
   r.paid_by,
   ${iso('r.paid_at', 'paid_at')},
   r.payout_reference,
+  r.bank_bin,
+  r.bank_name,
+  r.bank_account_number,
+  r.bank_account_holder,
   r.version,
   ${iso('r.created_at', 'created_at')}
 `;
@@ -126,6 +134,10 @@ export class RefundsRepository {
       units: number;
       amount_vnd: number;
       reason: string;
+      bank_bin: string | null;
+      bank_name: string | null;
+      bank_account_number: string | null;
+      bank_account_holder: string | null;
       created_at: Date;
     },
   ): Promise<RefundRequestRow> {
@@ -133,12 +145,14 @@ export class RefundsRepository {
       (
         await tx.query<RefundRequestRow>(
           `INSERT INTO refund_requests (
-             id, enrollment_id, requested_by, units, amount_vnd, reason, status, created_at
-           ) VALUES ($1,$2,$3,$4,$5,$6,'pending',$7)
+             id, enrollment_id, requested_by, units, amount_vnd, reason,
+             bank_bin, bank_name, bank_account_number, bank_account_holder, status, created_at
+           ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'pending',$11)
            RETURNING
              id, enrollment_id, requested_by, units, amount_vnd, reason, status,
              reviewed_by, ${iso('reviewed_at', 'reviewed_at')}, review_note,
              paid_by, ${iso('paid_at', 'paid_at')}, payout_reference,
+             bank_bin, bank_name, bank_account_number, bank_account_holder,
              version, ${iso('created_at', 'created_at')}`,
           [
             randomUUID(),
@@ -147,6 +161,10 @@ export class RefundsRepository {
             input.units,
             input.amount_vnd,
             input.reason,
+            input.bank_bin,
+            input.bank_name,
+            input.bank_account_number,
+            input.bank_account_holder,
             input.created_at,
           ],
         )

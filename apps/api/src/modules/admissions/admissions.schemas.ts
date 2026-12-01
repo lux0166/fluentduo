@@ -77,6 +77,39 @@ export const resendEmailInput = z
   .object({ email: emailInput, password: newPassword.meta({ writeOnly: true }) })
   .strict();
 export const verifyEmailOutput = z.object({ email: z.email() }).strict();
+export const resubmitTokenHex = z
+  .string()
+  .regex(/^[a-f0-9]{64}$/)
+  .meta({ writeOnly: true });
+export const resubmitGetQuery = z
+  .object({
+    token: resubmitTokenHex.optional(),
+  })
+  .strict();
+export const resubmitInfoOutput = z
+  .object({
+    id,
+    kind: z.enum(['student', 'tutor']),
+    display_name: z.string(),
+    review_note: z.string().nullable(),
+    motivation: z.string(),
+    availability: z.string(),
+    specialties: z.string().nullable(),
+    experience_years: z.number().nullable(),
+    profile_url: z.string().nullable(),
+    expires_at: z.iso.datetime({ offset: true }),
+  })
+  .strict();
+export const resubmitInput = z
+  .object({
+    token: resubmitTokenHex,
+    motivation: text(2000),
+    availability: text(500),
+    specialties: text(500).optional(),
+    experience_years: z.number().int().min(0).max(60).optional(),
+    profile_url: httpsPublicUrl.nullable().optional(),
+  })
+  .strict();
 export const admissionOutput = z
   .object({
     id,
@@ -101,3 +134,5 @@ export type AdmissionInput = z.infer<typeof admissionInput>;
 export type Admission = z.infer<typeof admissionOutput>;
 export type AdmissionQuery = z.infer<typeof admissionQuery>;
 export type DecisionInput = z.infer<typeof decisionInput>;
+export type ResubmitInput = z.infer<typeof resubmitInput>;
+export type ResubmitInfo = z.infer<typeof resubmitInfoOutput>;

@@ -11,6 +11,7 @@ import { Database } from '../../shared/database/database';
 import type { SqlClient } from '../../shared/database/database';
 import { Pagination } from '../../shared/database/pagination';
 import { AppError, checkVersion, required } from '../../shared/errors/app-error';
+import type { ValidationIssue } from '../../shared/errors/app-error';
 import { Idempotency } from '../../shared/idempotency/idempotency';
 import { enrollmentFor, lockEnrollmentWithoutRoleCheck } from '../academics/academics.public';
 import { appendAudit } from '../audit/audit.public';
@@ -174,6 +175,19 @@ export class RefundsService {
     if (!canManage && !actor.roles.includes('student')) {
       throw new AppError(403, 'FORBIDDEN');
     }
+    if (!canManage) {
+      const missing: ValidationIssue[] = [];
+      if (!input.bank_name) missing.push({ path: ['bank_name'], code: 'TOO_SMALL' });
+      if (!input.bank_account_number) {
+        missing.push({ path: ['bank_account_number'], code: 'TOO_SMALL' });
+      }
+      if (!input.bank_account_holder) {
+        missing.push({ path: ['bank_account_holder'], code: 'TOO_SMALL' });
+      }
+      if (missing.length > 0) {
+        throw new AppError(422, 'VALIDATION_FAILED', 'VALIDATION_FAILED', missing);
+      }
+    }
     return this.idem.execute(
       actor,
       'POST /refund-requests',
@@ -204,6 +218,10 @@ export class RefundsService {
           units: input.units,
           amount_vnd: plan.amount_vnd,
           reason: input.reason,
+          bank_bin: input.bank_bin ?? null,
+          bank_name: input.bank_name ?? null,
+          bank_account_number: input.bank_account_number ?? null,
+          bank_account_holder: input.bank_account_holder ?? null,
           created_at: now,
         });
         await this.repo.insertAllocationsAndHoldLots(tx, created.id, plan.allocations);

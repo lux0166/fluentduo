@@ -68,6 +68,9 @@ test('dashboard separates completed refunds by payout date from pending refunds 
         enrollment_id: enrollment,
         units,
         reason: 'Dashboard finance fixture',
+        bank_name: 'Vietcombank',
+        bank_account_number: '0123456789',
+        bank_account_holder: 'DASHBOARD LEARNER',
       },
       key(),
     );

@@ -18,6 +18,7 @@ import { pageOf } from '../../bootstrap/output-schemas';
 import { actorFrom } from '../../shared/authorization/actor';
 import type { AuthRequest } from '../../shared/authorization/actor';
 import { PublicRoute } from '../../shared/authorization/route-metadata';
+import { AppError } from '../../shared/errors/app-error';
 import {
   AUTH_FAILURE_LIMIT,
   AUTH_FAILURE_WINDOW_MS,
@@ -39,6 +40,10 @@ import {
   decisionInput,
   receiptOutput,
   resendEmailInput,
+  resubmitGetQuery,
+  resubmitInfoOutput,
+  resubmitInput,
+  resubmitTokenHex,
   verifyEmailInput,
   verifyEmailOutput,
 } from './admissions.schemas';
@@ -52,6 +57,9 @@ export class AdmissionsController {
   private readonly verificationRequests: Throttle;
   private readonly verificationAttempts: Throttle;
   private readonly resendRequests: Throttle;
+  private readonly resubmitGetRequests: Throttle;
+  private readonly resubmitAttempts: Throttle;
+  private readonly resubmitTokenAttempts: Throttle;
   constructor(
     @Inject(AdmissionsService) private readonly admissions: AdmissionsService,
     @Inject(CsrfService) private readonly csrf: CsrfService,
@@ -64,6 +72,9 @@ export class AdmissionsController {
     this.verificationRequests = new Throttle(store, 30, 15 * 60 * 1000);
     this.verificationAttempts = new Throttle(store, 10, 15 * 60 * 1000);
     this.resendRequests = new Throttle(store, 5, 15 * 60 * 1000);
+    this.resubmitGetRequests = new Throttle(store, 30, 15 * 60 * 1000);
+    this.resubmitAttempts = new Throttle(store, 20, 15 * 60 * 1000);
+    this.resubmitTokenAttempts = new Throttle(store, 10, 15 * 60 * 1000);
   }
 
   @PublicRoute()
@@ -139,6 +150,53 @@ export class AdmissionsController {
     await this.resendRequests.hit(`admissions:resend:ip:${ip}`, now);
     const { email, password } = parse(resendEmailInput, body);
     await this.admissions.resendVerification(email, password);
+  }
+
+  @PublicRoute()
+  @ApiOperation({ security: [] })
+  @Get('resubmit')
+  @ApiQueryInput(resubmitGetQuery)
+  @ApiOutput(resubmitInfoOutput)
+  async getResubmission(
+    @Req() request: AuthRequest,
+    @Query() query: unknown,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    response.setHeader('Cache-Control', 'no-store');
+    const now = this.clock.now().getTime();
+    const ip = request.ip ?? 'unknown';
+    await this.resubmitGetRequests.hit(`admissions:resubmit:get:ip:${ip}`, now);
+    const parsedQuery = resubmitGetQuery.safeParse(query);
+    const headerToken = request.get('x-resubmit-token');
+    const candidateToken = parsedQuery.success
+      ? (parsedQuery.data.token ?? headerToken)
+      : undefined;
+    const validToken = resubmitTokenHex.safeParse(candidateToken);
+    if (!validToken.success) {
+      throw new AppError(422, 'RESUBMIT_TOKEN_INVALID_OR_EXPIRED');
+    }
+    return this.admissions.getResubmission(validToken.data);
+  }
+
+  @PublicRoute()
+  @ApiOperation({ security: [] })
+  @Post('resubmit')
+  @HttpCode(200)
+  @ApiInput(resubmitInput)
+  @ApiOutput(receiptOutput)
+  async resubmit(
+    @Req() request: AuthRequest,
+    @Body() body: unknown,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const { now, ip } = await this.verifyPublicMutation(request, response);
+    await this.resubmitAttempts.hit(`admissions:resubmit:ip:${ip}`, now);
+    const parsed = parse(resubmitInput, body);
+    await this.resubmitTokenAttempts.hit(
+      `admissions:resubmit:token:${hashToken(parsed.token)}`,
+      now,
+    );
+    return this.admissions.resubmit(parsed);
   }
 
   @Get()
