@@ -189,7 +189,10 @@ export class AttachmentsService {
       await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
       const assignment = required(await this.assignments.find(tx, assignmentId));
       const enr = await this.loadEnrollmentMeta(tx, assignment.enrollment_id);
-      if (enr.student_id === actor.id || (actor.id !== assignment.teacher_id && actor.id !== enr.mentor_id)) {
+      if (
+        enr.student_id === actor.id ||
+        (actor.id !== assignment.teacher_id && actor.id !== enr.mentor_id)
+      ) {
         throw new AppError(404, 'NOT_FOUND');
       }
       if (enr.status === 'closed') throw new AppError(409, 'INVALID_STATE');
@@ -238,7 +241,10 @@ export class AttachmentsService {
     return this.db.transaction(async (tx) => {
       const prior = required(await this.assignments.find(tx, assignmentId));
       const enr = await this.loadEnrollmentMeta(tx, prior.enrollment_id, true);
-      if (enr.student_id === actor.id || (actor.id !== prior.teacher_id && actor.id !== enr.mentor_id)) {
+      if (
+        enr.student_id === actor.id ||
+        (actor.id !== prior.teacher_id && actor.id !== enr.mentor_id)
+      ) {
         throw new AppError(404, 'NOT_FOUND');
       }
       if (enr.status === 'closed') throw new AppError(409, 'INVALID_STATE');
@@ -365,7 +371,11 @@ export class AttachmentsService {
       mimeType: row.mime_type,
       fileName: row.file_name,
       sizeBytes: object.sizeBytes,
-      contentDisposition: contentDispositionForAttachment(row.file_name, row.mime_type, forceDownload),
+      contentDisposition: contentDispositionForAttachment(
+        row.file_name,
+        row.mime_type,
+        forceDownload,
+      ),
     };
   }
 

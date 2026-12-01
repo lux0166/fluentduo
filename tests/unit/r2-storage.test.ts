@@ -131,8 +131,7 @@ test('file-policy validates magic bytes, sanitizes filenames, and rejects spoofe
   const docx = validateAttachmentUpload(
     {
       originalName: 'essay.docx',
-      reportedMimeType:
-        'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      reportedMimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
       buffer: Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00]),
     },
     1024 * 1024,
@@ -239,7 +238,8 @@ test('R2StorageService disabled, local, and r2 modes behave correctly', async ()
   const originalFetch = globalThis.fetch;
 
   globalThis.fetch = (async (input, init) => {
-    const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+    const url =
+      typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
     const headers = (init?.headers ?? {}) as Record<string, string>;
     assert.match(headers.Authorization ?? '', /^AWS4-HMAC-SHA256 Credential=r2-access-key\//);
     const method = init?.method ?? 'GET';

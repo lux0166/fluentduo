@@ -27,10 +27,7 @@ export function formatFileSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
-export async function uploadAttachmentFile(
-  path: string,
-  file: File,
-): Promise<LearningAttachment> {
+export async function uploadAttachmentFile(path: string, file: File): Promise<LearningAttachment> {
   const formData = new FormData();
   formData.append('file', file, file.name);
   return requestFormData<LearningAttachment>(path, formData);
@@ -53,7 +50,10 @@ export function StagedFilePicker({
   return (
     <div className="flex flex-col gap-2 rounded-xl border border-dashed border-border/90 bg-muted/20 p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <label htmlFor={inputId} className="flex items-center gap-1.5 text-sm font-medium text-foreground">
+        <label
+          htmlFor={inputId}
+          className="flex items-center gap-1.5 text-sm font-medium text-foreground"
+        >
           <IconPaperclip size={16} aria-hidden="true" />
           <span>{label}</span>
         </label>
@@ -149,9 +149,7 @@ export function AttachmentList({
   );
 
   if (result.state === 'loading') {
-    return (
-      <p className="text-xs text-muted-foreground">Đang tải danh sách tệp đính kèm…</p>
-    );
+    return <p className="text-xs text-muted-foreground">Đang tải danh sách tệp đính kèm…</p>;
   }
 
   if (result.state === 'error') {
@@ -238,7 +236,11 @@ export function AttachmentList({
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex min-w-0 flex-1 items-center gap-2">
-                    <IconFile size={16} aria-hidden="true" className="shrink-0 text-muted-foreground" />
+                    <IconFile
+                      size={16}
+                      aria-hidden="true"
+                      className="shrink-0 text-muted-foreground"
+                    />
                     <span className="truncate text-sm font-medium text-foreground">
                       {item.file_name}
                     </span>
@@ -308,7 +310,12 @@ export function AttachmentList({
                 )}
 
                 {isAudio && (
-                  <audio controls preload="none" src={item.content_url} className="w-full max-w-md" />
+                  <audio
+                    controls
+                    preload="none"
+                    src={item.content_url}
+                    className="w-full max-w-md"
+                  />
                 )}
               </li>
             );

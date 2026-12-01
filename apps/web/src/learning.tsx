@@ -123,7 +123,13 @@ export function AssignForm({
         }}
       >
         <Field id="task-title" label="Tên bài tập">
-          <TextInput id="task-title" name="title" required maxLength={250} disabled={Boolean(createdAssignment)} />
+          <TextInput
+            id="task-title"
+            name="title"
+            required
+            maxLength={250}
+            disabled={Boolean(createdAssignment)}
+          />
         </Field>
         <Field id="task-instructions" label="Yêu cầu">
           <Textarea
@@ -136,7 +142,12 @@ export function AssignForm({
           />
         </Field>
         <Field id="task-focus-skill" label="Kỹ năng trọng tâm (không bắt buộc)">
-          <NativeSelect id="task-focus-skill" name="focus_skill" defaultValue="" disabled={Boolean(createdAssignment)}>
+          <NativeSelect
+            id="task-focus-skill"
+            name="focus_skill"
+            defaultValue=""
+            disabled={Boolean(createdAssignment)}
+          >
             <option value="">Không chọn (tự nhận theo mục tiêu nếu có)</option>
             {assessmentSkills.map((skill) => (
               <option key={skill} value={skill}>
@@ -182,11 +193,7 @@ export function AssignForm({
             {createdAssignment ? 'Đóng' : 'Quay lại'}
           </Button>
           <Button type="submit" disabled={action.busy}>
-            {action.busy
-              ? 'Đang giao…'
-              : createdAssignment
-                ? 'Thử tải lại tệp'
-                : 'Giao bài tập'}
+            {action.busy ? 'Đang giao…' : createdAssignment ? 'Thử tải lại tệp' : 'Giao bài tập'}
           </Button>
         </div>
       </form>

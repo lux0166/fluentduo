@@ -837,9 +837,16 @@ export class AiService {
                 now,
               });
               const createdAssignment = { ...rawCreated, instructions };
-              await appendAudit(tx, actor, 'assignment.created', 'assignment', createdAssignment.id, {
-                version: 1,
-              });
+              await appendAudit(
+                tx,
+                actor,
+                'assignment.created',
+                'assignment',
+                createdAssignment.id,
+                {
+                  version: 1,
+                },
+              );
 
               const appliedPayload: AiAppliedPayload = {
                 title: createdAssignment.title,

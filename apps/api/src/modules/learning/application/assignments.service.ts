@@ -307,7 +307,11 @@ export class AssignmentsService {
         });
         return {
           status: current ? 200 : 201,
-          body: await this.hydrateSubmission({ ...result, answer_text: input.answer_text, content_r2_key: null }),
+          body: await this.hydrateSubmission({
+            ...result,
+            answer_text: input.answer_text,
+            content_r2_key: null,
+          }),
         };
       } catch (error) {
         await this.contentStore?.cleanupKeys([prepared.r2Key]);
@@ -352,7 +356,11 @@ export class AssignmentsService {
           now: this.clock.now(),
         });
         const updated = required(await this.repo.submission(tx, assignment.id));
-        return this.hydrateSubmission({ ...updated, feedback: input.feedback, feedback_r2_key: null });
+        return this.hydrateSubmission({
+          ...updated,
+          feedback: input.feedback,
+          feedback_r2_key: null,
+        });
       } catch (error) {
         await this.contentStore?.cleanupKeys([prepared.r2Key]);
         throw error;

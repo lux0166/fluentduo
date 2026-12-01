@@ -31,9 +31,9 @@ export function stripSubmissionStorageMeta<
   return copy;
 }
 
-export function stripReviewStorageMeta<
-  T extends { feedback_r2_key?: string | null },
->(row: T): Omit<T, 'feedback_r2_key'> {
+export function stripReviewStorageMeta<T extends { feedback_r2_key?: string | null }>(
+  row: T,
+): Omit<T, 'feedback_r2_key'> {
   const copy = { ...row };
   delete copy.feedback_r2_key;
   return copy;
@@ -41,9 +41,7 @@ export function stripReviewStorageMeta<
 
 @Injectable()
 export class AssignmentContentStore {
-  constructor(
-    @Optional() @Inject(R2StorageService) private readonly storage?: R2StorageService,
-  ) {}
+  constructor(@Optional() @Inject(R2StorageService) private readonly storage?: R2StorageService) {}
 
   get isActive(): boolean {
     return Boolean(this.storage?.isEnabled());
@@ -100,7 +98,11 @@ export class AssignmentContentStore {
   }
 
   async hydrateAssignment<
-    T extends { instructions: string; content_r2_key?: string | null; content_sha256?: string | null },
+    T extends {
+      instructions: string;
+      content_r2_key?: string | null;
+      content_sha256?: string | null;
+    },
   >(row: T): Promise<Omit<T, 'content_r2_key' | 'content_sha256'>> {
     const instructions = await this.readTextOrFallback(row.instructions, row.content_r2_key);
     return { ...stripAssignmentStorageMeta(row), instructions };
@@ -114,9 +116,7 @@ export class AssignmentContentStore {
       content_sha256?: string | null;
       feedback_r2_key?: string | null;
     },
-  >(
-    row: T,
-  ): Promise<Omit<T, 'content_r2_key' | 'content_sha256' | 'feedback_r2_key'>> {
+  >(row: T): Promise<Omit<T, 'content_r2_key' | 'content_sha256' | 'feedback_r2_key'>> {
     const [answer_text, feedback] = await Promise.all([
       this.readTextOrFallback(row.answer_text, row.content_r2_key),
       row.feedback === null
@@ -129,15 +129,19 @@ export class AssignmentContentStore {
   }
 
   async hydrateAttempt<
-    T extends { answer_text: string; content_r2_key?: string | null; content_sha256?: string | null },
+    T extends {
+      answer_text: string;
+      content_r2_key?: string | null;
+      content_sha256?: string | null;
+    },
   >(row: T): Promise<Omit<T, 'content_r2_key' | 'content_sha256'>> {
     const answer_text = await this.readTextOrFallback(row.answer_text, row.content_r2_key);
     return { ...stripAssignmentStorageMeta(row), answer_text };
   }
 
-  async hydrateReview<
-    T extends { feedback: string; feedback_r2_key?: string | null },
-  >(row: T): Promise<Omit<T, 'feedback_r2_key'>> {
+  async hydrateReview<T extends { feedback: string; feedback_r2_key?: string | null }>(
+    row: T,
+  ): Promise<Omit<T, 'feedback_r2_key'>> {
     const feedback = await this.readTextOrFallback(row.feedback, row.feedback_r2_key);
     return { ...stripReviewStorageMeta(row), feedback };
   }
