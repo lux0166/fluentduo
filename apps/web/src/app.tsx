@@ -444,6 +444,12 @@ function Workspace({
                     element={<LearnerSettingsPage key={user.id} user={user} />}
                   />
                 )}
+                {role === 'student' && (
+                  <Route
+                    path="/student/thong-tin"
+                    element={<Navigate to="/student/ho-so" replace />}
+                  />
+                )}
                 {role !== 'student' && (
                   <Route
                     path={'/' + role + '/thong-tin'}

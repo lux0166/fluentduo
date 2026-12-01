@@ -178,6 +178,15 @@ export function DemoCardCheckoutPanel({
         ))}
       </div>
 
+      <p
+        role="note"
+        data-testid="demo-cvv-hint"
+        className="m-0 text-xs leading-relaxed text-muted-foreground"
+      >
+        Quy ước CVV test: 123 = thành công cộng buổi ngay · 000 = từ chối giao dịch (422) · 999 = mô
+        phỏng lệch số tiền (đẩy vào hàng đợi đối soát Admin).
+      </p>
+
       {action.error && <Notice error>{action.error}</Notice>}
 
       <form className="grid gap-3 pt-1" onSubmit={handleSubmit}>

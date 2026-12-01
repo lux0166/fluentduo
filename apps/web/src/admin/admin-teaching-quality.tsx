@@ -32,6 +32,7 @@ import { Label } from '@/admin/ui/label';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/admin/ui/table';
 import { Tabs, TabsList, TabsTrigger } from '@/admin/ui/tabs';
 import { AdminQualityInboxTab, AdminQualityOverviewTab } from './admin-quality-tabs';
+import { resolveAdminQualityTab } from './admin-quality-tab';
 import { AdminSelect } from './admin-select';
 
 type Report = Output<'/api/v1/reports/teaching-quality'>;
@@ -59,7 +60,7 @@ const LESSON_STAT_ITEMS = [
 export function AdminTeachingQuality({ user }: { user: User }) {
   const [params, setParams] = useSearchParams();
   const [defaults] = useState(defaultHistoryRange);
-  const activeTab = (params.get('tab') ?? 'teacher') as 'teacher' | 'overview' | 'inbox';
+  const activeTab = resolveAdminQualityTab(params.get('tab'));
   const selected = params.get('giao-vien') ?? '';
   const from = params.get('tu') ?? defaults.from;
   const to = params.get('den') ?? defaults.to;
