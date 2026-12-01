@@ -47,6 +47,16 @@ export interface EnqueueOutboxRowInput {
 
 const OUTBOX_COLUMNS = `id, user_id, to_email, template_key, subject, payload_jsonb, status, attempts, max_attempts, next_attempt_at, last_error, dedupe_key, provider_message_id, sent_at, to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at, to_char(updated_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS updated_at`;
 
+const OUTBOX_ALIAS_COLUMNS = OUTBOX_COLUMNS.split(', ')
+  .map((col) => {
+    const trimmed = col.trim();
+    if (trimmed.startsWith('to_char(')) {
+      return trimmed.replace('created_at', 'o.created_at').replace('updated_at', 'o.updated_at');
+    }
+    return `o.${trimmed}`;
+  })
+  .join(', ');
+
 const PREFERENCE_COLUMNS =
   'user_id, email_booking_enabled, email_billing_enabled, email_learning_enabled, email_marketing_enabled, version, updated_at';
 
@@ -138,20 +148,26 @@ export class EmailOutboxRepository {
            updated_at = $1
        FROM claimed
        WHERE o.id = claimed.id
-       RETURNING ${OUTBOX_COLUMNS.split(', ')
-         .map((col) => {
-           const trimmed = col.trim();
-           if (trimmed.startsWith('to_char(')) {
-             return trimmed
-               .replace('created_at', 'o.created_at')
-               .replace('updated_at', 'o.updated_at');
-           }
-           return `o.${trimmed}`;
-         })
-         .join(', ')}`,
+       RETURNING ${OUTBOX_ALIAS_COLUMNS}`,
       [now, limit],
     );
     return rows;
+  }
+
+  async claimById(sql: SqlClient, id: string, now: Date): Promise<EmailOutboxRow | null> {
+    const { rows } = await sql.query<EmailOutboxRow>(
+      `UPDATE email_outbox o
+       SET status = 'sending',
+           updated_at = $2
+       WHERE o.id = $1
+         AND (
+           (o.status IN ('pending', 'failed') AND o.next_attempt_at <= $2)
+           OR (o.status = 'sending' AND o.updated_at <= $2 - INTERVAL '5 minutes')
+         )
+       RETURNING ${OUTBOX_ALIAS_COLUMNS}`,
+      [id, now],
+    );
+    return rows[0] ?? null;
   }
 
   async markSent(

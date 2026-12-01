@@ -10,6 +10,7 @@ import { AppConfig } from '../../../shared/config/app-config';
 import { Database, type SqlClient } from '../../../shared/database/database';
 import { AppError } from '../../../shared/errors/app-error';
 import { appendAudit } from '../../audit/audit.public';
+import { EmailOutboxService } from '../../notifications/email-outbox.service';
 import { deliverNotificationEmail } from '../../notifications/notification-email';
 import { normalizeIpAddress } from '../domain/device-label';
 import { hashToken, newToken, sameToken } from '../domain/session-tokens';
@@ -30,14 +31,18 @@ export interface PasswordResetEmailPayload {
 }
 
 export interface PasswordResetEmailDispatcher {
-  dispatch(tx: SqlClient, payload: PasswordResetEmailPayload): Promise<void>;
+  dispatch(tx: SqlClient, payload: PasswordResetEmailPayload): Promise<string | null | void>;
+  flushById?(outboxId: string): Promise<void>;
 }
 
 @Injectable()
 export class DefaultPasswordResetEmailDispatcher implements PasswordResetEmailDispatcher {
-  constructor(@Inject(AppConfig) private readonly config: AppConfig) {}
+  constructor(
+    @Inject(AppConfig) private readonly config: AppConfig,
+    @Optional() @Inject(EmailOutboxService) private readonly outbox?: EmailOutboxService,
+  ) {}
 
-  async dispatch(_tx: SqlClient, payload: PasswordResetEmailPayload): Promise<void> {
+  async dispatch(tx: SqlClient, payload: PasswordResetEmailPayload): Promise<string | null> {
     const subject = 'Đặt lại mật khẩu FluentDuo';
     const text = [
       'Bạn vừa yêu cầu đặt lại mật khẩu tài khoản FluentDuo.',
@@ -45,6 +50,24 @@ export class DefaultPasswordResetEmailDispatcher implements PasswordResetEmailDi
       payload.resetUrl,
       'Nếu bạn không thực hiện yêu cầu này, hãy bỏ qua email này.',
     ].join('\n\n');
+    if (this.outbox) {
+      const enqueued = await this.outbox.enqueue(tx, {
+        userId: payload.userId,
+        toEmail: payload.toEmail,
+        templateKey: 'password_reset',
+        subject,
+        payload: {
+          title: subject,
+          text,
+          action_url: payload.resetUrl,
+          expires_minutes: payload.expiresMinutes,
+        },
+        dedupeKey: `password-reset:${payload.tokenId}`,
+        category: 'booking',
+        bypassPrefs: true,
+      });
+      return enqueued.id;
+    }
     await deliverNotificationEmail(this.config.env, {
       notificationId: payload.tokenId,
       dedupeKey: `password-reset:${payload.tokenId}`,
@@ -52,6 +75,13 @@ export class DefaultPasswordResetEmailDispatcher implements PasswordResetEmailDi
       subject,
       text,
     });
+    return null;
+  }
+
+  async flushById(outboxId: string): Promise<void> {
+    if (this.outbox) {
+      await this.outbox.processById(outboxId);
+    }
   }
 }
 
@@ -109,6 +139,7 @@ export class PasswordResetService {
     const expiresAt = new Date(nowMs + PASSWORD_RESET_TOKEN_TTL_MS);
     const resetUrl = this.buildResetUrl(rawToken);
 
+    let dispatchedOutboxId: string | null = null;
     await this.db.transaction(async (tx) => {
       const user = await this.users.lock(tx, candidate.id);
       if (!user || user.status !== 'active') return;
@@ -121,14 +152,19 @@ export class PasswordResetService {
         requestedIp: safeIp,
         createdAt: now,
       });
-      await this.emailDispatcher.dispatch(tx, {
+      const maybeId = await this.emailDispatcher.dispatch(tx, {
         userId: user.id,
         toEmail: user.email,
         resetUrl,
         expiresMinutes: 15,
         tokenId,
       });
+      dispatchedOutboxId = typeof maybeId === 'string' ? maybeId : null;
     });
+
+    if (dispatchedOutboxId && this.emailDispatcher.flushById) {
+      await this.emailDispatcher.flushById(dispatchedOutboxId).catch(() => undefined);
+    }
 
     return { accepted: true };
   }

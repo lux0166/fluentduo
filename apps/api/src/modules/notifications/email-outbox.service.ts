@@ -152,23 +152,19 @@ export class EmailOutboxService implements OnModuleInit, OnModuleDestroy {
     return { id: result.id, enqueued: result.inserted, skippedByPreference: false };
   }
 
-  async processBatch(
-    limit = OUTBOX_BATCH_SIZE,
-  ): Promise<{ claimed: number; sent: number; failed: number; deadLettered: number }> {
-    if (this.destroyed) {
-      return { claimed: 0, sent: 0, failed: 0, deadLettered: 0 };
-    }
+  private resolveSender(): OutboxSender | null {
+    if (this.customSender) return this.customSender;
     const env = this.config?.env;
-    let sender: OutboxSender;
-    if (this.customSender) {
-      sender = this.customSender;
-    } else if (env && env.SIGNUP_EMAIL_TRANSPORT !== 'disabled') {
-      sender = (msg) => sendOutboxEmail(env, msg);
-    } else {
-      return { claimed: 0, sent: 0, failed: 0, deadLettered: 0 };
+    if (env && env.SIGNUP_EMAIL_TRANSPORT !== 'disabled') {
+      return (msg) => sendOutboxEmail(env, msg);
     }
-    const now = this.clock.now();
-    const claimedRows = await this.db.transaction((tx) => this.repo.claimBatch(tx, now, limit));
+    return null;
+  }
+
+  private async deliverClaimedRows(
+    claimedRows: EmailOutboxRow[],
+    sender: OutboxSender,
+  ): Promise<{ claimed: number; sent: number; failed: number; deadLettered: number }> {
     if (claimedRows.length === 0) {
       return { claimed: 0, sent: 0, failed: 0, deadLettered: 0 };
     }
@@ -219,6 +215,36 @@ export class EmailOutboxService implements OnModuleInit, OnModuleDestroy {
     }
 
     return { claimed: claimedRows.length, sent, failed, deadLettered };
+  }
+
+  async processById(
+    id: string,
+  ): Promise<{ claimed: number; sent: number; failed: number; deadLettered: number }> {
+    if (this.destroyed) {
+      return { claimed: 0, sent: 0, failed: 0, deadLettered: 0 };
+    }
+    const sender = this.resolveSender();
+    if (!sender) {
+      return { claimed: 0, sent: 0, failed: 0, deadLettered: 0 };
+    }
+    const now = this.clock.now();
+    const row = await this.db.transaction((tx) => this.repo.claimById(tx, id, now));
+    return this.deliverClaimedRows(row ? [row] : [], sender);
+  }
+
+  async processBatch(
+    limit = OUTBOX_BATCH_SIZE,
+  ): Promise<{ claimed: number; sent: number; failed: number; deadLettered: number }> {
+    if (this.destroyed) {
+      return { claimed: 0, sent: 0, failed: 0, deadLettered: 0 };
+    }
+    const sender = this.resolveSender();
+    if (!sender) {
+      return { claimed: 0, sent: 0, failed: 0, deadLettered: 0 };
+    }
+    const now = this.clock.now();
+    const claimedRows = await this.db.transaction((tx) => this.repo.claimBatch(tx, now, limit));
+    return this.deliverClaimedRows(claimedRows, sender);
   }
 
   async listAdmin(
