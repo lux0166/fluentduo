@@ -8,6 +8,7 @@ import { VIETNAM_TIMEZONE } from './dates';
 import { Badge } from './components/ui/badge';
 import { Button } from './components/ui/button';
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from './components/ui/card';
+import { SessionDevicesCard } from './session-devices-card';
 import { Field, Heading, LoadState, Notice } from './ui';
 
 type TeacherProfile = Output<'/api/v1/teachers/me/profile'>;
@@ -126,6 +127,10 @@ export function StaffProfile({ user, role }: { user: User; role: 'admin' | 'teac
           )}
         </section>
       )}
+
+      <div className="section-gap max-w-2xl">
+        <SessionDevicesCard key={`${user.id}:sessions`} userId={user.id} />
+      </div>
     </>
   );
 }

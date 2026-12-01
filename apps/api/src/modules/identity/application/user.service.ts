@@ -21,6 +21,7 @@ import { createRoleProfiles } from '../../academics/academics.public';
 import { appendAudit } from '../../audit/audit.public';
 import { settleCredit } from '../../billing/billing.public';
 import { cancelLessonReminders } from '../../notifications/notifications.public';
+import { PasswordResetRepository } from '../infrastructure/password-reset.repository';
 import { RbacRepository } from '../infrastructure/rbac.repository';
 import { SessionRepository } from '../infrastructure/session.repository';
 import { safeUser, UserRepository } from '../infrastructure/user.repository';
@@ -56,6 +57,9 @@ export class UserService {
     @Inject(Clock) private readonly clock: Clock,
     @Inject(Pagination) private readonly pagination: Pagination,
     @Optional() @Inject(RbacRepository) private readonly rbac?: RbacRepository,
+    @Optional()
+    @Inject(PasswordResetRepository)
+    private readonly passwordResets?: PasswordResetRepository,
   ) {}
 
   private async resolveAdminRolePermissions(
@@ -248,6 +252,7 @@ export class UserService {
       await this.users.patch(tx, userId, status, name);
       if (status === 'blocked') {
         const now = this.clock.now();
+        await this.passwordResets?.invalidateActiveForUser(tx, userId, now);
         await this.sessions.revokeForUser(tx, userId, now);
         await this.cancelFutureScheduledLessons(
           tx,
@@ -366,8 +371,10 @@ export class UserService {
       if (!isPermissionSubset(user.permissions, actor.permissions)) {
         throw new AppError(403, 'PRIVILEGE_ESCALATION');
       }
+      const now = this.clock.now();
       await this.users.password(tx, userId, hash, true);
-      await this.sessions.revokeForUser(tx, userId, this.clock.now());
+      await this.passwordResets?.invalidateActiveForUser(tx, userId, now);
+      await this.sessions.revokeForUser(tx, userId, now);
       await appendAudit(tx, actor, 'password_reset', 'user', userId, { reason });
     });
   }

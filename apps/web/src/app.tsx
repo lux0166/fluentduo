@@ -41,6 +41,12 @@ const SignupEmailVerification = lazy(() =>
   })),
 );
 const AuthPage = lazy(() => import('./auth-page').then((module) => ({ default: module.AuthPage })));
+const ForgotPasswordPage = lazy(() =>
+  import('./password-reset').then((module) => ({ default: module.ForgotPasswordPage })),
+);
+const ResetPasswordPage = lazy(() =>
+  import('./password-reset').then((module) => ({ default: module.ResetPasswordPage })),
+);
 const FirstConversationPage = lazy(() =>
   import('./first-conversation').then((module) => ({ default: module.FirstConversationPage })),
 );
@@ -528,7 +534,10 @@ export function App() {
   const isLanding = pathname === '/' || pathname === '/index.html';
   const registration = pathname === '/dang-ky' || pathname === '/tro-thanh-giao-vien';
   const signupVerification = pathname === '/xac-minh-email';
-  const isPublic = isLanding || registration || signupVerification;
+  const forgotPassword = pathname === '/quen-mat-khau';
+  const resetPassword = pathname === '/dat-lai-mat-khau';
+  const isPublic =
+    isLanding || registration || signupVerification || forgotPassword || resetPassword;
   const loaded = useLoad(isPublic ? 'session:public' : 'session:private', async (signal) => {
     if (isPublic) return null;
     try {
@@ -588,6 +597,22 @@ export function App() {
               navigate('/student', { replace: true });
             }}
           />
+        </Suspense>
+      </ChunkErrorBoundary>
+    );
+  if (forgotPassword)
+    return (
+      <ChunkErrorBoundary standalone="public">
+        <Suspense fallback={routeFallback}>
+          <ForgotPasswordPage />
+        </Suspense>
+      </ChunkErrorBoundary>
+    );
+  if (resetPassword)
+    return (
+      <ChunkErrorBoundary standalone="public">
+        <Suspense fallback={routeFallback}>
+          <ResetPasswordPage />
         </Suspense>
       </ChunkErrorBoundary>
     );

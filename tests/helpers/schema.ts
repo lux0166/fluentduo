@@ -83,6 +83,7 @@ export const expectedPublicTables = [
   'lesson_series_items',
   'lessons',
   'notifications',
+  'password_reset_tokens',
   'payment_records',
   'schema_migrations',
   'sessions',

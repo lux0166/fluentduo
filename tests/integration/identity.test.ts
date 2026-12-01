@@ -1,6 +1,9 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { Pool } from 'pg';
 import { createApplication, openApiDocument } from '../../apps/api/src/bootstrap/create-app';
@@ -495,5 +498,375 @@ test('changePassword for disabled user rejects without hashing', async () => {
     await fixture.query('DELETE FROM user_roles WHERE user_id=$1', [disabledId]);
     await fixture.query('DELETE FROM users WHERE id=$1', [disabledId]);
     await db.onApplicationShutdown();
+  }
+});
+
+test('F01 self-service password reset and multi-device session management on PostgreSQL', async () => {
+  const localOrigin = 'https://localhost:8443';
+  const mailbox = await mkdtemp(join(tmpdir(), 'fluentduo-f01-mail-'));
+  class MutableClock extends Clock {
+    current = Date.now();
+    override now(): Date {
+      return new Date(this.current);
+    }
+  }
+  const testClock = new MutableClock();
+  const config = new AppConfig({
+    ...process.env,
+    DATABASE_URL: runtimeUrl,
+    APP_ORIGIN: localOrigin,
+    APP_HOST: '127.0.0.1',
+    NODE_ENV: 'test',
+    SIGNUP_EMAIL_TRANSPORT: 'local',
+    SIGNUP_EMAIL_LOCAL_DIR: mailbox,
+  });
+  const f01App = await createApplication(config, testClock);
+  await f01App.listen(0, '127.0.0.1');
+  const f01Base = `${await f01App.getUrl()}/api/v1`;
+
+  const userId = randomUUID();
+  const otherUserId = randomUUID();
+  const mustChangeId = randomUUID();
+  const userEmail = `f01-user-${userId}@example.invalid`;
+  const otherEmail = `f01-other-${otherUserId}@example.invalid`;
+  const mustChangeEmail = `f01-mustchange-${mustChangeId}@example.invalid`;
+  const blockedId = randomUUID();
+  const blockedEmail = `f01-blocked-${blockedId}@example.invalid`;
+  const pwHash = await new PasswordHasher().hash(initialPassword);
+
+  async function localPrelogin() {
+    const res = await fetch(`${f01Base}/auth/csrf`);
+    assert.equal(res.status, 200);
+    const body = csrfOutput.parse(await object(res));
+    return { cookie: cookie(res, 'prelogin_csrf'), csrf: body.csrf_token };
+  }
+
+  async function localLogin(email: string, password: string, userAgent: string): Promise<SignedIn> {
+    const pre = await localPrelogin();
+    const res = await fetch(`${f01Base}/auth/sessions`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        origin: localOrigin,
+        cookie: pre.cookie,
+        'x-csrf-token': pre.csrf,
+        'user-agent': userAgent,
+      },
+      body: JSON.stringify({ email, password }),
+    });
+    assert.equal(res.status, 201);
+    const body = await object(res);
+    return {
+      cookie: cookie(res, 'session'),
+      csrf: string(body.csrf_token),
+      user: body.user as Record<string, unknown>,
+    };
+  }
+
+  async function localCall(
+    session: SignedIn,
+    path: string,
+    method = 'GET',
+    body?: Record<string, unknown>,
+  ) {
+    return fetch(`${f01Base}${path}`, {
+      method,
+      headers: {
+        cookie: session.cookie,
+        origin: localOrigin,
+        'x-csrf-token': session.csrf,
+        'content-type': 'application/json',
+      },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+  }
+
+  try {
+    await fixture.query(
+      `INSERT INTO users(id,email,password_hash,display_name,status,must_change_password) VALUES
+       ($1,$2,$3,'F01 Active User','active',false),
+       ($4,$5,$3,'F01 Other User','active',false),
+       ($6,$7,$3,'F01 Blocked User','blocked',false),
+       ($8,$9,$3,'F01 MustChange User','active',true)`,
+      [
+        userId,
+        userEmail,
+        pwHash,
+        otherUserId,
+        otherEmail,
+        blockedId,
+        blockedEmail,
+        mustChangeId,
+        mustChangeEmail,
+      ],
+    );
+    await fixture.query(
+      `INSERT INTO user_roles(user_id,role) VALUES ($1,'student'),($2,'student'),($3,'student'),($4,'student')`,
+      [userId, otherUserId, blockedId, mustChangeId],
+    );
+
+    // 1. Multi-device session listing and revocation
+    const dev1 = await localLogin(
+      userEmail,
+      initialPassword,
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36',
+    );
+    const dev2 = await localLogin(
+      userEmail,
+      initialPassword,
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 Version/18.1 Mobile/15E148 Safari/604.1',
+    );
+    const dev3 = await localLogin(
+      userEmail,
+      initialPassword,
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_7) Gecko/20100101 Firefox/133.0',
+    );
+    const otherUserSession = await localLogin(
+      otherEmail,
+      initialPassword,
+      'Mozilla/5.0 (X11; Linux x86_64) Gecko/20100101 Firefox/133.0',
+    );
+
+    const listRes = await localCall(dev1, '/auth/sessions');
+    assert.equal(listRes.status, 200);
+    const listBody = (await object(listRes)) as {
+      items: Array<{
+        id: string;
+        device_label: string | null;
+        ip_address: string | null;
+        is_current: boolean;
+      }>;
+    };
+    assert.equal(listBody.items.length, 3);
+    const currentItem = listBody.items.find((item) => item.is_current);
+    assert.ok(currentItem);
+    assert.equal(currentItem.device_label, 'Chrome · Windows');
+    const otherItems = listBody.items.filter((item) => !item.is_current);
+    assert.equal(otherItems.length, 2);
+    assert.deepEqual(otherItems.map((i) => i.device_label).sort(), [
+      'Firefox · macOS',
+      'Safari · iOS',
+    ]);
+
+    // Cannot delete another user's session -> 404
+    const otherListRes = await localCall(otherUserSession, '/auth/sessions');
+    const otherSessionId = ((await object(otherListRes)) as { items: Array<{ id: string }> })
+      .items[0]?.id;
+    assert.ok(otherSessionId);
+    assert.equal((await localCall(dev1, `/auth/sessions/${otherSessionId}`, 'DELETE')).status, 404);
+
+    // Cannot delete current session via :id -> 409
+    assert.equal((await localCall(dev1, `/auth/sessions/${currentItem.id}`, 'DELETE')).status, 409);
+
+    // Delete specific other session (Safari · iOS = dev2) -> 204
+    const safariItem = otherItems.find((i) => i.device_label === 'Safari · iOS');
+    assert.ok(safariItem);
+    assert.equal((await localCall(dev1, `/auth/sessions/${safariItem.id}`, 'DELETE')).status, 204);
+    assert.equal((await localCall(dev2, '/auth/me')).status, 401);
+    assert.equal((await localCall(dev3, '/auth/me')).status, 200);
+
+    // Delete all other sessions -> revokes dev3, keeps dev1
+    assert.equal((await localCall(dev1, '/auth/sessions/others', 'DELETE')).status, 204);
+    assert.equal((await localCall(dev3, '/auth/me')).status, 401);
+    assert.equal((await localCall(dev1, '/auth/me')).status, 200);
+
+    // 2. Blocked user request -> 202 without creating token or email
+    const preBlocked = await localPrelogin();
+    const blockedReq = await fetch(`${f01Base}/auth/password-resets/request`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        origin: localOrigin,
+        cookie: preBlocked.cookie,
+        'x-csrf-token': preBlocked.csrf,
+      },
+      body: JSON.stringify({ email: blockedEmail }),
+    });
+    assert.equal(blockedReq.status, 202);
+    assert.deepEqual(await object(blockedReq), { accepted: true });
+    assert.equal((await readdir(mailbox)).length, 0);
+
+    // 3. Active user request -> email with #token=... -> confirm -> revokes dev1, clears must_change_password, new login works
+    const preReset = await localPrelogin();
+    const reqRes = await fetch(`${f01Base}/auth/password-resets/request`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        origin: localOrigin,
+        cookie: preReset.cookie,
+        'x-csrf-token': preReset.csrf,
+      },
+      body: JSON.stringify({ email: userEmail }),
+    });
+    assert.equal(reqRes.status, 202);
+    assert.deepEqual(await object(reqRes), { accepted: true });
+
+    const mailFiles = (await readdir(mailbox)).filter((f) => f.endsWith('.json'));
+    assert.equal(mailFiles.length, 1);
+    const firstMailFile = mailFiles[0];
+    assert.ok(firstMailFile);
+    const mailJson = JSON.parse(await readFile(join(mailbox, firstMailFile), 'utf8')) as {
+      to: string;
+      text: string;
+    };
+    assert.equal(mailJson.to, userEmail);
+    const match = /https:\/\/localhost:8443\/dat-lai-mat-khau#token=([a-f0-9]{64})/.exec(
+      mailJson.text,
+    );
+    assert.ok(match?.[1], 'Reset email must include /dat-lai-mat-khau#token=<64-hex>');
+    const resetToken = match[1];
+
+    const newPassword = 'f01-reset-new-password-012345';
+    const preConfirm = await localPrelogin();
+    const confirmRes = await fetch(`${f01Base}/auth/password-resets/confirm`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        origin: localOrigin,
+        cookie: preConfirm.cookie,
+        'x-csrf-token': preConfirm.csrf,
+      },
+      body: JSON.stringify({ token: resetToken, new_password: newPassword }),
+    });
+    assert.equal(confirmRes.status, 204);
+
+    // Old session revoked, reuse returns 422, new password login works & clears must_change_password
+    assert.equal((await localCall(dev1, '/auth/me')).status, 401);
+    const reuseRes = await fetch(`${f01Base}/auth/password-resets/confirm`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        origin: localOrigin,
+        cookie: preConfirm.cookie,
+        'x-csrf-token': preConfirm.csrf,
+      },
+      body: JSON.stringify({ token: resetToken, new_password: 'another-password-012345' }),
+    });
+    assert.equal(reuseRes.status, 422);
+    assert.equal((await object(reuseRes)).code, 'RESET_TOKEN_INVALID_OR_EXPIRED');
+
+    const freshSession = await localLogin(userEmail, newPassword, 'Chrome/131.0 Windows');
+    assert.equal(freshSession.user.must_change_password, false);
+
+    // 4. Expired token -> 422
+    const preExp = await localPrelogin();
+    assert.equal(
+      (
+        await fetch(`${f01Base}/auth/password-resets/request`, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            origin: localOrigin,
+            cookie: preExp.cookie,
+            'x-csrf-token': preExp.csrf,
+          },
+          body: JSON.stringify({ email: userEmail }),
+        })
+      ).status,
+      202,
+    );
+    const allMailContents = await Promise.all(
+      (await readdir(mailbox))
+        .filter((f) => f.endsWith('.json'))
+        .map(async (f) => ({
+          name: f,
+          data: JSON.parse(await readFile(join(mailbox, f), 'utf8')) as {
+            to: string;
+            text: string;
+          },
+        })),
+    );
+    const secondUserMail = allMailContents.find(
+      (m) => m.data.to === userEmail && !m.data.text.includes(resetToken),
+    );
+    assert.ok(secondUserMail, 'Expected second reset email for active user');
+    const expMatch = /#token=([a-f0-9]{64})/.exec(secondUserMail.data.text);
+    assert.ok(expMatch?.[1]);
+    testClock.current += 16 * 60 * 1000;
+    const preExpConfirm = await localPrelogin();
+    const expConfirm = await fetch(`${f01Base}/auth/password-resets/confirm`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        origin: localOrigin,
+        cookie: preExpConfirm.cookie,
+        'x-csrf-token': preExpConfirm.csrf,
+      },
+      body: JSON.stringify({ token: expMatch[1], new_password: 'expired-attempt-password-0123' }),
+    });
+    assert.equal(expConfirm.status, 422);
+    assert.equal((await object(expConfirm)).code, 'RESET_TOKEN_INVALID_OR_EXPIRED');
+
+    // 5. Confirm reset clears must_change_password=true
+    const preMc = await localPrelogin();
+    assert.equal(
+      (
+        await fetch(`${f01Base}/auth/password-resets/request`, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            origin: localOrigin,
+            cookie: preMc.cookie,
+            'x-csrf-token': preMc.csrf,
+          },
+          body: JSON.stringify({ email: mustChangeEmail }),
+        })
+      ).status,
+      202,
+    );
+    const mcAllMails = await Promise.all(
+      (await readdir(mailbox))
+        .filter((f) => f.endsWith('.json'))
+        .map(
+          async (f) =>
+            JSON.parse(await readFile(join(mailbox, f), 'utf8')) as { to: string; text: string },
+        ),
+    );
+    const mcMail = mcAllMails.find((m) => m.to === mustChangeEmail);
+    assert.ok(mcMail, 'Expected reset email for mustChange user');
+    const mcToken = /#token=([a-f0-9]{64})/.exec(mcMail.text)?.[1];
+    assert.ok(mcToken);
+    assert.equal(
+      (
+        await fetch(`${f01Base}/auth/password-resets/confirm`, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            origin: localOrigin,
+            cookie: preMc.cookie,
+            'x-csrf-token': preMc.csrf,
+          },
+          body: JSON.stringify({
+            token: mcToken,
+            new_password: 'mustchange-cleared-password-0123',
+          }),
+        })
+      ).status,
+      204,
+    );
+    const mcLogin = await localLogin(
+      mustChangeEmail,
+      'mustchange-cleared-password-0123',
+      'Chrome/131.0 Windows',
+    );
+    assert.equal(mcLogin.user.must_change_password, false);
+  } finally {
+    await f01App.close();
+    await fixture.query('DELETE FROM password_reset_tokens WHERE user_id=ANY($1::uuid[])', [
+      [userId, otherUserId, blockedId, mustChangeId],
+    ]);
+    await fixture.query('DELETE FROM sessions WHERE user_id=ANY($1::uuid[])', [
+      [userId, otherUserId, blockedId, mustChangeId],
+    ]);
+    await fixture.query('DELETE FROM audit_events WHERE actor_id=ANY($1::uuid[])', [
+      [userId, otherUserId, blockedId, mustChangeId],
+    ]);
+    await fixture.query('DELETE FROM user_roles WHERE user_id=ANY($1::uuid[])', [
+      [userId, otherUserId, blockedId, mustChangeId],
+    ]);
+    await fixture.query('DELETE FROM users WHERE id=ANY($1::uuid[])', [
+      [userId, otherUserId, blockedId, mustChangeId],
+    ]);
+    await rm(mailbox, { recursive: true, force: true });
   }
 });

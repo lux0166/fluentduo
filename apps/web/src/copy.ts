@@ -75,6 +75,10 @@ const errors: Record<string, string> = {
   IDEMPOTENCY_MISMATCH: 'Nội dung gửi lại đã thay đổi. Hãy kiểm tra thông tin rồi gửi lại.',
   INVALID_CREDENTIALS: 'Email hoặc mật khẩu chưa đúng. Hãy kiểm tra và thử lại.',
   PASSWORD_UNCHANGED: 'Hãy chọn mật khẩu khác với mật khẩu hiện tại.',
+  RESET_TOKEN_INVALID_OR_EXPIRED:
+    'Liên kết đặt lại mật khẩu không hợp lệ, đã hết hạn hoặc đã được sử dụng. Hãy yêu cầu gửi lại liên kết mới.',
+  CANNOT_REVOKE_CURRENT_SESSION:
+    'Không thể thu hồi phiên hiện tại bằng thao tác này. Hãy dùng nút Đăng xuất.',
   UNAUTHENTICATED: 'Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại để tiếp tục.',
   CSRF_FAILED: 'Chưa xác nhận được thao tác. Hãy thử gửi lại.',
   PASSWORD_CHANGE_REQUIRED: 'Hãy đổi mật khẩu để tiếp tục.',

@@ -8,6 +8,13 @@ export const loginInput = z
 export const passwordChangeInput = z
   .object({ old_password: z.string().min(1).max(128), new_password: newPassword })
   .strict();
+export const passwordResetRequestInput = z.object({ email: emailInput }).strict();
+export const passwordResetConfirmInput = z
+  .object({
+    token: z.string().trim().min(1).max(256),
+    new_password: newPassword,
+  })
+  .strict();
 export const createUserInput = z
   .object({
     email: emailInput,

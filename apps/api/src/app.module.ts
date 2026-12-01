@@ -14,10 +14,16 @@ import { AuthController } from './modules/identity/presentation/auth.controller'
 import { RbacController } from './modules/identity/presentation/rbac.controller';
 import { UserController } from './modules/identity/presentation/user.controller';
 import { PasswordHasher } from './modules/identity/application/password-hasher';
+import {
+  DefaultPasswordResetEmailDispatcher,
+  PASSWORD_RESET_EMAIL_DISPATCHER,
+  PasswordResetService,
+} from './modules/identity/application/password-reset.service';
 import { RbacService } from './modules/identity/application/rbac.service';
 import { SessionService } from './modules/identity/application/session.service';
 import { CsrfService } from './modules/identity/application/csrf.service';
 import { UserService } from './modules/identity/application/user.service';
+import { PasswordResetRepository } from './modules/identity/infrastructure/password-reset.repository';
 import { RbacRepository } from './modules/identity/infrastructure/rbac.repository';
 import { SessionRepository } from './modules/identity/infrastructure/session.repository';
 import { UserRepository } from './modules/identity/infrastructure/user.repository';
@@ -90,6 +96,13 @@ export class AppModule {
         Idempotency,
         R2StorageService,
         PasswordHasher,
+        PasswordResetRepository,
+        DefaultPasswordResetEmailDispatcher,
+        {
+          provide: PASSWORD_RESET_EMAIL_DISPATCHER,
+          useExisting: DefaultPasswordResetEmailDispatcher,
+        },
+        PasswordResetService,
         RbacRepository,
         SessionRepository,
         UserRepository,

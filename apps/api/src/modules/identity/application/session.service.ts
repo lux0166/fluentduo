@@ -7,6 +7,7 @@ import { AppConfig } from '../../../shared/config/app-config';
 import { Database } from '../../../shared/database/database';
 import { AppError, required } from '../../../shared/errors/app-error';
 import { appendAudit } from '../../audit/audit.public';
+import { normalizeIpAddress, parseDeviceLabel } from '../domain/device-label';
 import { LoginThrottle } from '../domain/login-throttle';
 import {
   cookieValue,
@@ -16,6 +17,7 @@ import {
   SESSION_COOKIE,
   sessionCsrfToken,
 } from '../domain/session-tokens';
+import { PasswordResetRepository } from '../infrastructure/password-reset.repository';
 import { SessionRepository } from '../infrastructure/session.repository';
 import { safeUser, UserRepository } from '../infrastructure/user.repository';
 import { PasswordHasher } from './password-hasher';
@@ -33,6 +35,9 @@ export class SessionService {
     @Inject(Clock) private readonly clock: Clock,
     @Inject(AppConfig) private readonly config: AppConfig,
     @Optional() @Inject(ThrottleStore) store: ThrottleStore = new MemoryThrottleStore(),
+    @Optional()
+    @Inject(PasswordResetRepository)
+    private readonly passwordResets?: PasswordResetRepository,
   ) {
     this.loginAttempts = new LoginThrottle(store, 5);
     this.ipAttempts = new LoginThrottle(store, 20);
@@ -48,7 +53,13 @@ export class SessionService {
     if (!tokenHash) return Promise.resolve(undefined);
     return this.sessions.actor(tokenHash, this.clock.now());
   }
-  async login(email: string, password: string, ip: string, previousTokenHash?: string) {
+  async login(
+    email: string,
+    password: string,
+    ip: string,
+    previousTokenHash?: string,
+    userAgent?: string,
+  ) {
     const now = this.clock.now();
     const normalizedEmail = email.trim().toLowerCase();
     const pairKey = `login:pair:${ip}:${hashToken(normalizedEmail)}`;
@@ -70,6 +81,9 @@ export class SessionService {
       const csrfNonce = newToken();
       const csrfToken = sessionCsrfToken(this.config.env.CSRF_SECRET, sessionId, csrfNonce);
       const expires = new Date(now.getTime() + this.config.env.SESSION_HOURS * 60 * 60 * 1000);
+      const safeIp = normalizeIpAddress(ip);
+      const normalizedUa = userAgent?.trim().slice(0, 512) || null;
+      const deviceLabel = parseDeviceLabel(userAgent);
       const loggedIn = await this.db.transaction(async (tx) => {
         const current = required(await this.users.lock(tx, user.id));
         if (current.status !== 'active' || current.password_hash !== user.password_hash)
@@ -85,6 +99,12 @@ export class SessionService {
           now,
           expires,
           csrfNonce,
+          {
+            userAgent: normalizedUa,
+            ipAddress: safeIp,
+            deviceLabel,
+            lastSeenAt: now,
+          },
         );
         return safeUser(current);
       });
@@ -98,6 +118,38 @@ export class SessionService {
   }
   async logout(actor: Actor): Promise<void> {
     await this.sessions.revoke(this.db, actor.session_id, this.clock.now());
+  }
+  async listSessions(actor: Actor) {
+    const rows = await this.sessions.listForUser(actor.id, actor.session_id, this.clock.now());
+    return {
+      items: rows.map((row) => ({
+        id: row.id,
+        device_label: row.device_label,
+        ip_address: row.ip_address,
+        created_at: new Date(row.created_at).toISOString(),
+        last_seen_at: new Date(row.last_seen_at).toISOString(),
+        expires_at: new Date(row.expires_at).toISOString(),
+        is_current: row.is_current,
+      })),
+    };
+  }
+  async revokeSession(actor: Actor, sessionId: string): Promise<void> {
+    if (sessionId === actor.session_id) {
+      throw new AppError(409, 'CANNOT_REVOKE_CURRENT_SESSION');
+    }
+    const now = this.clock.now();
+    await this.db.transaction(async (tx) => {
+      const revoked = await this.sessions.revokeOwned(tx, sessionId, actor.id, now);
+      if (!revoked) throw new AppError(404, 'NOT_FOUND');
+      await appendAudit(tx, actor, 'auth.session_revoked', 'session', sessionId);
+    });
+  }
+  async revokeOtherSessions(actor: Actor): Promise<void> {
+    const now = this.clock.now();
+    await this.db.transaction(async (tx) => {
+      await this.sessions.revokeForUser(tx, actor.id, now, actor.session_id);
+      await appendAudit(tx, actor, 'auth.sessions_revoked_others', 'user', actor.id);
+    });
   }
   async csrf(actor: Actor): Promise<string> {
     if (actor.csrf_nonce) {
@@ -135,6 +187,7 @@ export class SessionService {
     actor: Actor,
     oldPassword: string,
     newPassword: string,
+    metadata?: { ip?: string | undefined; userAgent?: string | undefined },
   ): Promise<{ token: string; expires: Date }> {
     const now = this.clock.now();
     const throttleKey = `pwchange:${actor.id}`;
@@ -160,11 +213,15 @@ export class SessionService {
       const expires = new Date(
         rotatedAt.getTime() + this.config.env.SESSION_HOURS * 60 * 60 * 1000,
       );
+      const safeIp = normalizeIpAddress(metadata?.ip);
+      const normalizedUa = metadata?.userAgent?.trim().slice(0, 512) || null;
+      const deviceLabel = parseDeviceLabel(metadata?.userAgent);
       await this.db.transaction(async (tx) => {
         const current = required(await this.users.lock(tx, actor.id));
         if (current.status !== 'active' || current.password_hash !== before.password_hash)
           throw new AppError(401, 'UNAUTHENTICATED');
         await this.users.password(tx, actor.id, nextHash, false);
+        await this.passwordResets?.invalidateActiveForUser(tx, actor.id, rotatedAt);
         await this.sessions.revokeForUser(tx, actor.id, rotatedAt);
         await this.sessions.create(
           tx,
@@ -175,6 +232,12 @@ export class SessionService {
           rotatedAt,
           expires,
           csrfNonce,
+          {
+            userAgent: normalizedUa,
+            ipAddress: safeIp,
+            deviceLabel,
+            lastSeenAt: rotatedAt,
+          },
         );
         await appendAudit(tx, actor, 'password_changed', 'user', actor.id);
       });

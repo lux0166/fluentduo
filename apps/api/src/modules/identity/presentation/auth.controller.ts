@@ -6,25 +6,36 @@ import {
   HttpCode,
   Inject,
   Optional,
+  Param,
   Post,
   Req,
   Res,
 } from '@nestjs/common';
 import { ApiCookieAuth, ApiNoContentResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
-import { ApiInput, ApiOutput, parse } from '../../../bootstrap/input';
-import { csrfOutput, sessionOutput, userOutput } from '../../../bootstrap/output-schemas';
+import { ApiInput, ApiOutput, id, parse } from '../../../bootstrap/input';
+import {
+  csrfOutput,
+  passwordResetRequestOutput,
+  sessionDeviceListOutput,
+  sessionOutput,
+  userOutput,
+} from '../../../bootstrap/output-schemas';
 import type { AuthRequest } from '../../../shared/authorization/actor';
 import { actorFrom } from '../../../shared/authorization/actor';
 import { AppError } from '../../../shared/errors/app-error';
 import { PasswordFlow, PublicRoute } from '../../../shared/authorization/route-metadata';
 import {
+  AUTH_FAILURE_LIMIT,
+  AUTH_FAILURE_WINDOW_MS,
+  authFailureKey,
   MemoryThrottleStore,
   Throttle,
   ThrottleStore,
 } from '../../../shared/authorization/throttle-store';
 import { Clock } from '../../../shared/clock/clock';
 import { CsrfService } from '../application/csrf.service';
+import { PasswordResetService } from '../application/password-reset.service';
 import { SessionService } from '../application/session.service';
 import {
   PRELOGIN_COOKIE,
@@ -32,20 +43,51 @@ import {
   secureCookieOptions,
   SESSION_COOKIE,
 } from '../domain/session-tokens';
-import { loginInput, passwordChangeInput } from './identity.inputs';
+import {
+  loginInput,
+  passwordChangeInput,
+  passwordResetConfirmInput,
+  passwordResetRequestInput,
+} from './identity.inputs';
 
 @ApiTags('identity')
 @ApiCookieAuth()
 @Controller('auth')
 export class AuthController {
   private readonly csrfRequests: Throttle;
+  private readonly authFailures: Throttle;
   constructor(
     @Inject(SessionService) private readonly sessions: SessionService,
     @Inject(CsrfService) private readonly csrf: CsrfService,
     @Inject(Clock) private readonly clock: Clock,
     @Optional() @Inject(ThrottleStore) store: ThrottleStore = new MemoryThrottleStore(),
+    @Optional()
+    @Inject(PasswordResetService)
+    private readonly passwordResets?: PasswordResetService,
   ) {
     this.csrfRequests = new Throttle(store, 120, 60 * 1000);
+    this.authFailures = new Throttle(store, AUTH_FAILURE_LIMIT, AUTH_FAILURE_WINDOW_MS);
+  }
+  private async verifyPublicMutation(request: AuthRequest, response: Response) {
+    response.setHeader('Cache-Control', 'no-store');
+    this.csrf.verifyOrigin(request);
+    this.csrf.verifyTokenFormat(request);
+    const now = this.clock.now().getTime();
+    const ip = request.ip ?? 'unknown';
+    if (this.sessions.sessionTokenHash(request)) {
+      const failKey = authFailureKey(ip);
+      await this.authFailures.check(failKey, now);
+      const actor = await this.sessions.resolve(request);
+      if (actor) {
+        this.csrf.verifySession(request, actor.csrf_token_hash);
+      } else {
+        await this.authFailures.record(failKey, now);
+        this.csrf.verifyPrelogin(request);
+      }
+    } else {
+      this.csrf.verifyPrelogin(request);
+    }
+    return { ip };
   }
   @PublicRoute()
   @PasswordFlow()
@@ -87,6 +129,7 @@ export class AuthController {
       input.password,
       request.ip ?? 'unknown',
       this.sessions.sessionTokenHash(request),
+      request.get('user-agent'),
     );
     response.cookie(SESSION_COOKIE, result.token, {
       ...secureCookieOptions,
@@ -94,6 +137,11 @@ export class AuthController {
     });
     response.clearCookie(PRELOGIN_COOKIE, { ...secureCookieOptions, sameSite: 'strict' });
     return { user: result.user, csrf_token: result.csrf_token };
+  }
+  @Get('sessions')
+  @ApiOutput(sessionDeviceListOutput)
+  listSessions(@Req() request: AuthRequest) {
+    return this.sessions.listSessions(actorFrom(request));
   }
   @PasswordFlow()
   @Delete('sessions/current')
@@ -105,6 +153,50 @@ export class AuthController {
   ): Promise<void> {
     await this.sessions.logout(actorFrom(request));
     response.clearCookie(SESSION_COOKIE, secureCookieOptions);
+  }
+  @Delete('sessions/others')
+  @HttpCode(204)
+  @ApiNoContentResponse()
+  async revokeOtherSessions(@Req() request: AuthRequest): Promise<void> {
+    await this.sessions.revokeOtherSessions(actorFrom(request));
+  }
+  @Delete('sessions/:id')
+  @HttpCode(204)
+  @ApiNoContentResponse()
+  async revokeSession(@Req() request: AuthRequest, @Param('id') sessionId: unknown): Promise<void> {
+    await this.sessions.revokeSession(actorFrom(request), parse(id, sessionId));
+  }
+  @PublicRoute()
+  @ApiOperation({ security: [] })
+  @Post('password-resets/request')
+  @HttpCode(202)
+  @ApiInput(passwordResetRequestInput)
+  @ApiOutput(passwordResetRequestOutput, 202)
+  async requestPasswordReset(
+    @Req() request: AuthRequest,
+    @Res({ passthrough: true }) response: Response,
+    @Body() body: unknown,
+  ) {
+    if (!this.passwordResets) throw new Error('PasswordResetService is required');
+    const { ip } = await this.verifyPublicMutation(request, response);
+    const input = parse(passwordResetRequestInput, body);
+    return this.passwordResets.requestReset(input.email, ip);
+  }
+  @PublicRoute()
+  @ApiOperation({ security: [] })
+  @Post('password-resets/confirm')
+  @HttpCode(204)
+  @ApiInput(passwordResetConfirmInput)
+  @ApiNoContentResponse()
+  async confirmPasswordReset(
+    @Req() request: AuthRequest,
+    @Res({ passthrough: true }) response: Response,
+    @Body() body: unknown,
+  ): Promise<void> {
+    if (!this.passwordResets) throw new Error('PasswordResetService is required');
+    const { ip } = await this.verifyPublicMutation(request, response);
+    const input = parse(passwordResetConfirmInput, body);
+    await this.passwordResets.confirmReset(input.token, input.new_password, ip);
   }
   @PasswordFlow()
   @Get('me')
@@ -127,6 +219,10 @@ export class AuthController {
       actorFrom(request),
       input.old_password,
       input.new_password,
+      {
+        ip: request.ip ?? 'unknown',
+        userAgent: request.get('user-agent'),
+      },
     );
     response.cookie(SESSION_COOKIE, session.token, {
       ...secureCookieOptions,

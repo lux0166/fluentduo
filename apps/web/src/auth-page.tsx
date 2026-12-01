@@ -196,7 +196,9 @@ export function AuthPage({
         {!change && (
           <>
             <p className="auth-help">
-              Quên mật khẩu? Liên hệ quản trị viên FluentDuo để được cấp mật khẩu tạm.
+              <Link className="public-inline-link" to="/quen-mat-khau">
+                Quên mật khẩu?
+              </Link>
             </p>
             <p className="auth-register">
               Chưa đăng ký học?{' '}

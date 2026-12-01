@@ -6,6 +6,7 @@ import { StudentAiConsentSettings } from './ai-consent';
 import { StudentProfile } from './student-profile';
 import { useLearnerTheme, type LearnerThemePreference } from './learner-theme';
 import { MotionSettings } from './motion-settings';
+import { SessionDevicesCard } from './session-devices-card';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -139,6 +140,8 @@ export function LearnerSettingsPage({ user }: { user: User }) {
           </CardContent>
         </Card>
       )}
+
+      {showAppearance && <SessionDevicesCard key={`${user.id}:sessions`} userId={user.id} />}
     </div>
   );
 }

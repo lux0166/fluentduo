@@ -11,6 +11,7 @@ export default defineConfig(baseConfig, {
     '**/first-purchase.spec.ts',
     '**/landing-motion.spec.ts',
     '**/landing.spec.ts',
+    '**/password-reset.spec.ts',
     '**/learner-kanban.spec.ts',
     '**/learner-study-loop.spec.ts',
     '**/public-design.spec.ts',

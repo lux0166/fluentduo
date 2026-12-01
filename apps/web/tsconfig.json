@@ -3,7 +3,8 @@
   "compilerOptions": {
     "baseUrl": ".",
     "paths": {
-      "@/*": ["./src/*"]
+      "@/*": ["./src/*"],
+      "@fluentduo/contracts": ["../../packages/contracts/src/generated/api.d.ts"]
     },
     "module": "ESNext",
     "moduleResolution": "Bundler",

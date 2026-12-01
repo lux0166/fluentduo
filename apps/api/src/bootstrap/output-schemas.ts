@@ -53,6 +53,23 @@ export const csrfOutput = z.object({ csrf_token: z.string().regex(/^[a-f0-9]{64}
 export const sessionOutput = z
   .object({ user: userOutput, csrf_token: csrfOutput.shape.csrf_token })
   .strict();
+export const passwordResetRequestOutput = z.object({ accepted: z.boolean() }).strict();
+export const sessionDeviceOutput = z
+  .object({
+    id,
+    device_label: z.string().nullable(),
+    ip_address: z.string().nullable(),
+    created_at: instant,
+    last_seen_at: instant,
+    expires_at: instant,
+    is_current: z.boolean(),
+  })
+  .strict();
+export const sessionDeviceListOutput = z
+  .object({
+    items: z.array(sessionDeviceOutput),
+  })
+  .strict();
 export const studentOutput = z
   .object({
     user_id: id,

@@ -22,6 +22,7 @@ import { Button } from '@/admin/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/admin/ui/card';
 import { Separator } from '@/admin/ui/separator';
 import { Skeleton } from '@/admin/ui/skeleton';
+import { SessionDevicesCard } from '../session-devices-card';
 import { hasAdminPermission } from './admin-permissions';
 
 /** Pure shadcn/ui Bento profile page for Admin users (/admin/thong-tin). */
@@ -245,6 +246,8 @@ export function AdminProfilePage({
           </Card>
         </div>
       </div>
+
+      <SessionDevicesCard key={`${user.id}:sessions`} userId={user.id} />
     </div>
   );
 }
