@@ -145,6 +145,7 @@ const envSchema = z
         .optional(),
     ),
     AI_MODEL: z.string().trim().min(1).max(120).default('fluentduo-fixture-v1'),
+    AI_FAST_MODEL: emptyToUndefined(z.string().trim().min(1).max(120).optional()),
     AI_DAILY_USER_LIMIT: z.coerce.number().int().min(1).max(1000).default(30),
     AI_LEARNER_DAILY_LIMIT: z.coerce.number().int().min(1).max(500).default(25),
     AI_MAX_INPUT_CHARS: z.coerce.number().int().min(500).max(50000).default(12000),

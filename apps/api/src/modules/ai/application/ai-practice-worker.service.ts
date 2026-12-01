@@ -270,6 +270,7 @@ export class AiPracticeWorkerService implements OnModuleInit, OnModuleDestroy {
     try {
       generated = await this.providers.generateStructuredJson({
         ...promptMessages,
+        modelTier: 'fast',
         temperature: 0.3,
         maxRetries: 0,
         fixtureOutput: () => buildFixturePracticePrompt(context),

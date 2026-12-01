@@ -245,6 +245,7 @@ export class AiConversationService {
       });
       openingResult = await this.providers.generateStructuredJson({
         ...prompt,
+        modelTier: 'fast',
         temperature: 0.7,
         fixtureOutput: () =>
           buildFixtureConversationOpening({
@@ -568,6 +569,7 @@ export class AiConversationService {
 
       aiResult = await this.providers.generateStructuredJson({
         ...prompt,
+        modelTier: 'fast',
         ...(params.audioInput ? { audioInput: params.audioInput } : {}),
         temperature: 0.65,
         fixtureOutput: () =>
@@ -842,6 +844,7 @@ export class AiConversationService {
         });
         const generated = await this.providers.generateStructuredJson({
           ...prompt,
+          modelTier: 'fast',
           temperature: 0.4,
           fixtureOutput: () =>
             buildFixtureConversationDebrief({

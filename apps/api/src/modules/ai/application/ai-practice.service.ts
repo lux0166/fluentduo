@@ -586,7 +586,7 @@ export class AiPracticeService {
       throw new AppError(503, 'AI_DISABLED');
     }
 
-    await this.db.transaction(async (tx) => {
+    const knowledgeGraphSnapshot = await this.db.transaction(async (tx) => {
       await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
       const enrollment = await this.repo.findEnrollment(tx, input.enrollment_id, 'none');
       if (!enrollment || enrollment.student_id !== actor.id) {
@@ -600,6 +600,9 @@ export class AiPracticeService {
       }
       await requireFirstPurchasePayment(tx, enrollment.id);
       await this.assertEnrollmentAiConsent(tx, enrollment.id, 'none');
+      return this.knowledgeGraph
+        ? await this.knowledgeGraph.loadAiSnapshot(tx, enrollment.id, this.clock.now())
+        : null;
     });
 
     await this.coachThrottle.hit(`ai-coach:user:${actor.id}`, this.clock.now().getTime());
@@ -650,6 +653,7 @@ export class AiPracticeService {
         kind: s.kind,
         status: s.status,
       })),
+      knowledgeGraphSnapshot,
     };
 
     const { system, user } = buildCoachPromptMessages(promptCtx);
@@ -658,6 +662,7 @@ export class AiPracticeService {
       const result = await this.providers.generateStructuredJson({
         system,
         user,
+        modelTier: 'fast',
         schemaName: 'coach_ask_reply',
         jsonSchema: COACH_ASK_JSON_SCHEMA,
         temperature: 0.4,
