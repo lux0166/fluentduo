@@ -582,6 +582,7 @@ test('F01 self-service password reset and multi-device session management on Pos
   }
 
   try {
+    await fixture.query("DELETE FROM throttle_hits WHERE key LIKE 'pwreset:%'");
     await fixture.query(
       `INSERT INTO users(id,email,password_hash,display_name,status,must_change_password) VALUES
        ($1,$2,$3,'F01 Active User','active',false),
@@ -864,6 +865,10 @@ test('F01 self-service password reset and multi-device session management on Pos
     await fixture.query('DELETE FROM user_roles WHERE user_id=ANY($1::uuid[])', [
       [userId, otherUserId, blockedId, mustChangeId],
     ]);
+    await fixture.query('DELETE FROM email_outbox WHERE to_email=ANY($1::text[])', [
+      [userEmail, otherEmail, blockedEmail, mustChangeEmail],
+    ]);
+    await fixture.query("DELETE FROM throttle_hits WHERE key LIKE 'pwreset:%'");
     await fixture.query('DELETE FROM users WHERE id=ANY($1::uuid[])', [
       [userId, otherUserId, blockedId, mustChangeId],
     ]);
