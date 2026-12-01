@@ -43,6 +43,9 @@ export async function testApp(databaseEnv = process.env, envOverrides: NodeJS.Pr
   await app.listen(0, '127.0.0.1');
   const base = await app.getUrl();
   const fixtures = new Pool({ connectionString: migrator, max: 4 });
+  await fixtures.query(
+    "DELETE FROM throttle_hits WHERE key LIKE 'csrf:%' OR key LIKE 'auth-fail:%' OR key LIKE 'login:%'",
+  );
   const db = app.get(Database);
   const password = `Test-${randomUUID()}-aA1`;
   const hash = await new PasswordHasher().hash(password);
