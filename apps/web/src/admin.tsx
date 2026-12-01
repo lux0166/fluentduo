@@ -14,6 +14,7 @@ import { AdminAudit } from './admin-audit';
 import { AdminAcademicSubnav, AdminAcademics, AdminAssignmentDetail } from './admin-academics';
 import { AdminAiJobDetail, AdminAiJobs } from './admin-ai-jobs';
 import { AdminAiSettingsPage } from './admin/admin-ai-settings';
+import { AdminEmailOutboxPage } from './admin/admin-email-outbox';
 import { AdminForbiddenPage } from './admin/admin-forbidden';
 import { hasAnyAdminPermission, type AdminPermission } from './admin/admin-permissions';
 import { AdminRolesPage } from './admin/admin-roles';
@@ -89,6 +90,10 @@ export function AdminArea(props: AccountsProps) {
         element={guard(['rbac.manage'], <AdminRolesPage user={props.actor} />)}
       />
       <Route path="kiem-toan" element={guard(['audit.view'], <AdminAudit />)} />
+      <Route
+        path="email-outbox"
+        element={guard(['audit.view', 'users.manage'], <AdminEmailOutboxPage />)}
+      />
       <Route
         path="danh-gia"
         element={guard(

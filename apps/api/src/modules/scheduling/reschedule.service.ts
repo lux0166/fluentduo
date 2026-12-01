@@ -15,7 +15,7 @@ import { appendAudit } from '../audit/audit.public';
 import { reserveCredit, settleCredit } from '../billing/billing.public';
 import {
   cancelLessonReminders,
-  deliverNotification,
+  deliverNotificationAndEmail,
   scheduleLessonReminders,
 } from '../notifications/notifications.public';
 import { AvailabilityRepository } from './availability.repository';
@@ -186,32 +186,41 @@ export class RescheduleService {
         const newLesson = await this.lessons.find(tx, created.id);
         await scheduleLessonReminders(tx, newLesson, now);
         if (oldLesson.teacher_id !== newLesson.teacher_id && oldLesson.teacher_id !== actor.id) {
-          await deliverNotification(tx, {
+          await deliverNotificationAndEmail(tx, {
             userId: oldLesson.teacher_id,
             lessonId: oldLesson.id,
             dedupeKey: `lesson:${oldLesson.id}:cancelled:${oldLesson.teacher_id}`,
             title: 'Buổi học đã bị hủy',
             body: 'Một buổi học trong lịch dạy của bạn đã được đổi sang giáo viên khác.',
+            templateKey: 'lesson.cancelled',
+            category: 'booking',
+            payload: { starts_at: oldLesson.starts_at },
             now,
           });
         }
         if (actor.id !== newLesson.teacher_id) {
-          await deliverNotification(tx, {
+          await deliverNotificationAndEmail(tx, {
             userId: newLesson.teacher_id,
             lessonId: newLesson.id,
             dedupeKey: `lesson:${newLesson.id}:rescheduled:${newLesson.teacher_id}`,
             title: 'Buổi học đã được đổi lịch',
             body: 'Một buổi học trong lịch dạy của bạn vừa được đổi sang khung giờ mới.',
+            templateKey: 'lesson.rescheduled',
+            category: 'booking',
+            payload: { starts_at: newLesson.starts_at },
             now,
           });
         }
         if (actor.id !== newLesson.student_id) {
-          await deliverNotification(tx, {
+          await deliverNotificationAndEmail(tx, {
             userId: newLesson.student_id,
             lessonId: newLesson.id,
             dedupeKey: `lesson:${newLesson.id}:rescheduled:${newLesson.student_id}`,
             title: 'Buổi học đã được đổi lịch',
             body: 'Một buổi học trong lịch học của bạn vừa được đổi sang khung giờ mới.',
+            templateKey: 'lesson.rescheduled',
+            category: 'booking',
+            payload: { starts_at: newLesson.starts_at },
             now,
           });
         }

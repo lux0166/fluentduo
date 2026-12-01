@@ -508,6 +508,41 @@ export const notificationOutput = z
     category: z.enum(NOTIFICATION_CATEGORIES).optional(),
   })
   .strict();
+export const readAllNotificationsOutput = z
+  .object({
+    updated_count: count,
+  })
+  .strict();
+export const notificationPreferencesOutput = z
+  .object({
+    user_id: id,
+    email_booking_enabled: z.boolean(),
+    email_billing_enabled: z.boolean(),
+    email_learning_enabled: z.boolean(),
+    email_marketing_enabled: z.boolean(),
+    version,
+    updated_at: instant.nullable(),
+  })
+  .strict();
+export const emailOutboxOutput = z
+  .object({
+    id,
+    user_id: id.nullable(),
+    to_email: z.string(),
+    template_key: z.string(),
+    subject: z.string(),
+    status: z.enum(['pending', 'sending', 'sent', 'failed', 'dead_letter']),
+    attempts: count,
+    max_attempts: z.number().int().positive(),
+    next_attempt_at: instant,
+    last_error: z.string().nullable(),
+    dedupe_key: z.string().nullable(),
+    provider_message_id: z.string().nullable(),
+    sent_at: instant.nullable(),
+    created_at: instant,
+    updated_at: instant,
+  })
+  .strict();
 export const auditOutput = z
   .object({
     id,

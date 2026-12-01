@@ -1,6 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import type { SqlClient } from '../../shared/database/database';
 import type { Lesson } from '../scheduling/scheduling.public';
+import {
+  enqueueEmailOutboxRow,
+  isEmailCategoryEnabled,
+  type OutboxEmailCategory,
+} from './infrastructure/email-outbox.repository';
 
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
@@ -114,6 +119,55 @@ export async function deliverNotification(
       input.now,
     ],
   );
+}
+
+export interface NotificationAndEmailInput extends InstantNotification {
+  templateKey: string;
+  category: OutboxEmailCategory;
+  subject?: string | undefined;
+  payload?: Record<string, unknown> | undefined;
+  toEmail?: string | undefined;
+  bypassPrefs?: boolean | undefined;
+}
+
+export async function deliverNotificationAndEmail(
+  tx: SqlClient,
+  input: NotificationAndEmailInput,
+): Promise<void> {
+  await deliverNotification(tx, {
+    userId: input.userId,
+    lessonId: input.lessonId,
+    dedupeKey: input.dedupeKey,
+    title: input.title,
+    body: input.body,
+    now: input.now,
+  });
+  let toEmail = input.toEmail;
+  if (!toEmail) {
+    const userRow = (
+      await tx.query<{ email: string }>('SELECT email FROM users WHERE id=$1', [input.userId])
+    ).rows[0];
+    toEmail = userRow?.email;
+  }
+  if (!toEmail) return;
+  if (!input.bypassPrefs) {
+    const enabled = await isEmailCategoryEnabled(tx, input.userId, input.category);
+    if (!enabled) return;
+  }
+  await enqueueEmailOutboxRow(tx, {
+    userId: input.userId,
+    toEmail,
+    templateKey: input.templateKey,
+    subject: input.subject ?? input.title,
+    payload: {
+      title: input.title,
+      body: input.body,
+      ...(input.lessonId ? { lesson_id: input.lessonId } : {}),
+      ...input.payload,
+    },
+    dedupeKey: `email:${input.dedupeKey}`,
+    now: input.now,
+  });
 }
 
 export async function deliverAdminNotification(

@@ -11,7 +11,11 @@ import { validateMeetingUrl } from '../../shared/validation/meeting-url';
 import { Idempotency } from '../../shared/idempotency/idempotency';
 import { settleCredit } from '../billing/billing.public';
 import { appendAudit } from '../audit/audit.public';
-import { cancelLessonReminders, deliverNotification } from '../notifications/notifications.public';
+import {
+  cancelLessonReminders,
+  deliverNotification,
+  deliverNotificationAndEmail,
+} from '../notifications/notifications.public';
 import { LessonNotesService } from '../learning/learning.public';
 import { AvailabilityRepository } from './availability.repository';
 import { LessonRepository } from './lesson.repository';
@@ -86,22 +90,28 @@ export class LessonStateService {
         const credits = await settleCredit(tx, actor, row.enrollment_id, row.id, kind);
         await cancelLessonReminders(tx, row.id);
         if (actor.id !== row.teacher_id) {
-          await deliverNotification(tx, {
+          await deliverNotificationAndEmail(tx, {
             userId: row.teacher_id,
             lessonId: row.id,
             dedupeKey: `lesson:${row.id}:cancelled:${row.teacher_id}`,
             title: 'Buổi học đã bị hủy',
             body: 'Một buổi học trong lịch dạy của bạn vừa bị hủy.',
+            templateKey: 'lesson.cancelled',
+            category: 'booking',
+            payload: { starts_at: row.starts_at },
             now,
           });
         }
         if (actor.id !== row.student_id) {
-          await deliverNotification(tx, {
+          await deliverNotificationAndEmail(tx, {
             userId: row.student_id,
             lessonId: row.id,
             dedupeKey: `lesson:${row.id}:cancelled:${row.student_id}`,
             title: 'Buổi học đã bị hủy',
             body: 'Một buổi học trong lịch học của bạn vừa bị hủy.',
+            templateKey: 'lesson.cancelled',
+            category: 'booking',
+            payload: { starts_at: row.starts_at },
             now,
           });
         }

@@ -229,6 +229,7 @@ const ADMIN_PATH_PRIORITY: ReadonlyArray<{
   { path: '/admin/tai-khoan', permissions: ['users.view', 'users.manage', 'rbac.manage'] },
   { path: '/admin/tac-vu-ai', permissions: ['ai.view', 'ai.manage', 'ai.settings.manage'] },
   { path: '/admin/kiem-toan', permissions: ['audit.view'] },
+  { path: '/admin/email-outbox', permissions: ['audit.view', 'users.manage'] },
 ];
 
 /**

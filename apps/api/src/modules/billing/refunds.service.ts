@@ -16,7 +16,7 @@ import { enrollmentFor, lockEnrollmentWithoutRoleCheck } from '../academics/acad
 import { appendAudit } from '../audit/audit.public';
 import {
   deliverAdminNotification,
-  deliverNotification,
+  deliverNotificationAndEmail,
 } from '../notifications/notifications.public';
 import type {
   creditLotsOutput,
@@ -364,11 +364,18 @@ export class RefundsService {
           reason: input.reason,
           version: updated.version,
         });
-        await deliverNotification(tx, {
+        await deliverNotificationAndEmail(tx, {
           userId: enrollment.student_id,
           dedupeKey: `refund:${refund.id}:approved:${enrollment.student_id}`,
           title: 'Yêu cầu hoàn buổi đã được duyệt',
           body: 'Yêu cầu hoàn buổi học của bạn đã được phê duyệt và đang chờ chuyển khoản.',
+          templateKey: 'refund.approved',
+          category: 'billing',
+          payload: {
+            refund_id: refund.id,
+            units: refund.units,
+            amount_vnd: refund.amount_vnd,
+          },
           now,
         });
         const balance = await detailedCreditBalance(tx, enrollmentId);
@@ -439,11 +446,14 @@ export class RefundsService {
           reason: input.reason,
           version: updated.version,
         });
-        await deliverNotification(tx, {
+        await deliverNotificationAndEmail(tx, {
           userId: enrollment.student_id,
           dedupeKey: `refund:${refund.id}:rejected:${enrollment.student_id}`,
           title: 'Yêu cầu hoàn buổi bị từ chối',
           body: 'Yêu cầu hoàn buổi học của bạn không được phê duyệt. Số buổi đã được trả lại vào tài khoản.',
+          templateKey: 'refund.rejected',
+          category: 'billing',
+          payload: { refund_id: refund.id, units: refund.units },
           now,
         });
         const balance = await detailedCreditBalance(tx, enrollmentId);
@@ -492,11 +502,18 @@ export class RefundsService {
           reason: input.reason,
           version: updated.version,
         });
-        await deliverNotification(tx, {
+        await deliverNotificationAndEmail(tx, {
           userId: enrollment.student_id,
           dedupeKey: `refund:${refund.id}:paid:${enrollment.student_id}`,
           title: 'Đã hoàn tiền thành công',
           body: 'Khoản hoàn tiền cho yêu cầu hoàn buổi học của bạn đã được thanh toán.',
+          templateKey: 'refund.paid',
+          category: 'billing',
+          payload: {
+            refund_id: refund.id,
+            units: refund.units,
+            amount_vnd: refund.amount_vnd,
+          },
           now,
         });
         const balance = await detailedCreditBalance(tx, enrollmentId);

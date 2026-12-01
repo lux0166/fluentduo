@@ -1,8 +1,15 @@
 import { strict as assert } from 'node:assert';
 import { randomUUID } from 'node:crypto';
+import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { z } from 'zod';
+import { EmailOutboxService } from '../../apps/api/src/modules/notifications/email-outbox.service';
+import { EmailOutboxRepository } from '../../apps/api/src/modules/notifications/infrastructure/email-outbox.repository';
 import type { Actor } from '../../apps/api/src/shared/authorization/actor';
+import { AppConfig } from '../../apps/api/src/shared/config/app-config';
+import { Pagination } from '../../apps/api/src/shared/database/pagination';
 import { testApp, objectBody, valueId } from '../helpers/test-app';
 
 let ctx: Awaited<ReturnType<typeof testApp>>;
@@ -749,4 +756,321 @@ test('rescheduling a lesson to another teacher notifies previous teacher of canc
     `Expected reschedule notification for teacher B: ${JSON.stringify(tBNotifs)}`,
   );
   assert.ok(!tBNotifs.some((n) => n.lesson_id === oldLessonId && n.title === 'Buổi học đã bị hủy'));
+});
+
+test('F02: transactional email outbox enqueues across workflows, read-all clears unread count, preferences use optimistic locking, and admin can filter/retry dead_letter', async () => {
+  ctx.clock.instant = new Date('2026-10-24T00:00:00Z');
+  const suffix = randomUUID().slice(0, 8);
+  const admin = await ctx.actor('admin');
+  const teacher = await ctx.actor('teacher');
+  const student = await ctx.actor('student');
+  const a = await ctx.client(admin);
+  const t = await ctx.client(teacher);
+  const s = await ctx.client(student);
+
+  // 1. Notification preferences GET defaults + optimistic locking PATCH
+  const prefGet = await s.request('GET', '/api/v1/notifications/preferences');
+  assert.equal(prefGet.status, 200, JSON.stringify(prefGet.body));
+  const prefs1 = objectBody(prefGet.body);
+  assert.equal(prefs1.email_booking_enabled, true);
+  assert.equal(prefs1.email_billing_enabled, true);
+  assert.equal(prefs1.email_learning_enabled, true);
+  assert.equal(prefs1.email_marketing_enabled, false);
+  assert.equal(prefs1.version, 1);
+
+  const prefPatchOk = await s.request('PATCH', '/api/v1/notifications/preferences', {
+    email_marketing_enabled: true,
+    version: 1,
+  });
+  assert.equal(prefPatchOk.status, 200, JSON.stringify(prefPatchOk.body));
+  assert.equal(objectBody(prefPatchOk.body).version, 2);
+  assert.equal(objectBody(prefPatchOk.body).email_marketing_enabled, true);
+
+  // Stale version -> 409 VERSION_CONFLICT
+  const prefPatchStale = await s.request('PATCH', '/api/v1/notifications/preferences', {
+    email_booking_enabled: false,
+    version: 1,
+  });
+  assert.equal(prefPatchStale.status, 409);
+
+  // 2. Wire transactional email outbox across payment confirm, book, reschedule, cancel, review, refunds
+  const courseId = valueId(
+    (
+      await a.request('POST', '/api/v1/courses', {
+        code: `F02-${suffix}`,
+        title: 'Outbox Wiring Course',
+        package_units: 6,
+        price_vnd: 1_800_000,
+        onboarding_policy: 'flexible',
+      })
+    ).body,
+  );
+  const enrollmentId = valueId(
+    (
+      await a.request(
+        'POST',
+        '/api/v1/enrollments',
+        { student_id: student.id, mentor_id: teacher.id, course_id: courseId },
+        { 'Idempotency-Key': randomUUID() },
+      )
+    ).body,
+  );
+  const pay = objectBody(
+    (
+      await a.request(
+        'POST',
+        '/api/v1/payment-records',
+        {
+          enrollment_id: enrollmentId,
+          amount_vnd: 1_800_000,
+          credit_units: 6,
+          method: 'cash',
+          reference: `F02-PAY-${suffix}`,
+        },
+        { 'Idempotency-Key': randomUUID() },
+      )
+    ).body,
+  );
+  assert.equal(
+    (
+      await a.request(
+        'POST',
+        `/api/v1/payment-records/${pay.id}/confirmations`,
+        { version: pay.version, reason: 'Confirmed cash' },
+        { 'Idempotency-Key': randomUUID() },
+      )
+    ).status,
+    200,
+  );
+
+  const slot1 = valueId(
+    (
+      await t.request('POST', '/api/v1/teacher-availabilities', {
+        teacher_id: teacher.id,
+        starts_at: '2026-10-25T08:00:00Z',
+        ends_at: '2026-10-25T10:00:00Z',
+      })
+    ).body,
+  );
+  const slot2 = valueId(
+    (
+      await t.request('POST', '/api/v1/teacher-availabilities', {
+        teacher_id: teacher.id,
+        starts_at: '2026-10-26T08:00:00Z',
+        ends_at: '2026-10-26T10:00:00Z',
+      })
+    ).body,
+  );
+  const lesson1Id = valueId(
+    (
+      await s.request(
+        'POST',
+        '/api/v1/lessons',
+        {
+          enrollment_id: enrollmentId,
+          availability_id: slot1,
+          starts_at: '2026-10-25T08:00:00Z',
+        },
+        { 'Idempotency-Key': randomUUID() },
+      )
+    ).body,
+  );
+  const lesson2Id = valueId(
+    (
+      await s.request(
+        'POST',
+        `/api/v1/lessons/${lesson1Id}/reschedules`,
+        {
+          availability_id: slot2,
+          starts_at: '2026-10-26T08:00:00Z',
+          version: 1,
+          reason: 'Move to next day',
+        },
+        { 'Idempotency-Key': randomUUID() },
+      )
+    ).body,
+  );
+  assert.equal(
+    (
+      await s.request(
+        'POST',
+        `/api/v1/lessons/${lesson2Id}/cancellations`,
+        { version: 1, reason: 'Need cancel', accept_late_charge: true },
+        { 'Idempotency-Key': randomUUID() },
+      )
+    ).status,
+    200,
+  );
+
+  const assignId = valueId(
+    (
+      await t.request('POST', '/api/v1/assignments', {
+        enrollment_id: enrollmentId,
+        title: 'F02 Outbox Assignment',
+        instructions: 'Write a short reflection.',
+        due_at: '2026-11-10T00:00:00Z',
+      })
+    ).body,
+  );
+  const subId = valueId(
+    (
+      await s.request('PUT', `/api/v1/assignments/${assignId}/submission`, {
+        answer_text: 'My reflection.',
+        answer_url: null,
+        version: 0,
+      })
+    ).body,
+  );
+  assert.equal(
+    (
+      await t.request('POST', `/api/v1/submissions/${subId}/reviews`, {
+        score: 85,
+        feedback: 'Great work.',
+        version: 1,
+      })
+    ).status,
+    200,
+  );
+
+  // Refunds: approve + settle, and reject
+  const r1Id = valueId(
+    (
+      await s.request(
+        'POST',
+        '/api/v1/refund-requests',
+        { enrollment_id: enrollmentId, units: 1, reason: 'Refund 1' },
+        { 'Idempotency-Key': randomUUID() },
+      )
+    ).body,
+  );
+  assert.equal(
+    (
+      await a.request(
+        'POST',
+        `/api/v1/refund-requests/${r1Id}/approvals`,
+        { version: 1, reason: 'Approve' },
+        { 'Idempotency-Key': randomUUID() },
+      )
+    ).status,
+    200,
+  );
+  assert.equal(
+    (
+      await a.request(
+        'POST',
+        `/api/v1/refund-requests/${r1Id}/settlements`,
+        { version: 2, payout_reference: `F02-REF-${suffix}`, reason: 'Settled' },
+        { 'Idempotency-Key': randomUUID() },
+      )
+    ).status,
+    200,
+  );
+  const r2Id = valueId(
+    (
+      await s.request(
+        'POST',
+        '/api/v1/refund-requests',
+        { enrollment_id: enrollmentId, units: 1, reason: 'Refund 2' },
+        { 'Idempotency-Key': randomUUID() },
+      )
+    ).body,
+  );
+  assert.equal(
+    (
+      await a.request(
+        'POST',
+        `/api/v1/refund-requests/${r2Id}/rejections`,
+        { version: 1, reason: 'Reject' },
+        { 'Idempotency-Key': randomUUID() },
+      )
+    ).status,
+    200,
+  );
+
+  const outboxRows = (
+    await ctx.fixtures.query<{ template_key: string; user_id: string }>(
+      `SELECT template_key, user_id FROM email_outbox WHERE user_id = ANY($1::uuid[])`,
+      [[student.id, teacher.id]],
+    )
+  ).rows;
+  const templates = new Set(outboxRows.map((r) => r.template_key));
+  for (const expectedTemplate of [
+    'payment.confirmed',
+    'lesson.booked',
+    'lesson.rescheduled',
+    'lesson.cancelled',
+    'submission.reviewed',
+    'refund.approved',
+    'refund.paid',
+    'refund.rejected',
+  ]) {
+    assert.ok(templates.has(expectedTemplate), `Missing email_outbox template ${expectedTemplate}`);
+  }
+
+  // 3. POST /api/v1/notifications/read-all resets unread_count to 0
+  const beforeUnread = objectBody(
+    (await s.request('GET', '/api/v1/notifications?limit=1&include_unread=true')).body,
+  );
+  assert.ok(Number(beforeUnread.unread_count) > 0);
+  const readAllRes = await s.request('POST', '/api/v1/notifications/read-all');
+  assert.equal(readAllRes.status, 200, JSON.stringify(readAllRes.body));
+  assert.ok(Number(objectBody(readAllRes.body).updated_count) > 0);
+  const afterUnread = objectBody(
+    (await s.request('GET', '/api/v1/notifications?limit=1&include_unread=true')).body,
+  );
+  assert.equal(afterUnread.unread_count, 0);
+
+  // 4. Admin email-outbox list (filter by status) & retry dead_letter + RBAC checks
+  const dlId = randomUUID();
+  await ctx.fixtures.query(
+    `INSERT INTO email_outbox(id, user_id, to_email, template_key, subject, payload_jsonb, status, attempts, max_attempts, last_error)
+     VALUES ($1, $2, $3, 'payment.confirmed', 'Dead letter test', '{}'::jsonb, 'dead_letter', 5, 5, 'RESEND_HTTP_500')`,
+    [dlId, student.id, student.email],
+  );
+  assert.equal((await s.request('GET', '/api/v1/admin/email-outbox')).status, 403);
+  const listRes = await a.request('GET', '/api/v1/admin/email-outbox?status=dead_letter');
+  assert.equal(listRes.status, 200, JSON.stringify(listRes.body));
+  const dlItems = objectBody(listRes.body).items as Array<{ id: string; status: string }>;
+  assert.ok(dlItems.some((item) => item.id === dlId && item.status === 'dead_letter'));
+
+  const retryRes = await a.request('POST', `/api/v1/admin/email-outbox/${dlId}/retry`);
+  assert.equal(retryRes.status, 200, JSON.stringify(retryRes.body));
+  const retried = objectBody(retryRes.body);
+  assert.equal(retried.status, 'pending');
+  assert.equal(retried.attempts, 0);
+  assert.equal(retried.last_error, null);
+
+  // 5. Verify EmailOutboxService.processBatch delivers pending rows via local dir & respects preferences in DB
+  const mailDir = await mkdtemp(join(tmpdir(), 'fluentduo-f02-outbox-'));
+  try {
+    const localConfig = new AppConfig({
+      ...process.env,
+      NODE_ENV: 'test',
+      APP_HOST: '127.0.0.1',
+      APP_ORIGIN: 'https://127.0.0.1:8443',
+      DATABASE_URL: process.env.TEST_DATABASE_URL,
+      CSRF_SECRET: randomUUID() + randomUUID(),
+      SIGNUP_EMAIL_TRANSPORT: 'local',
+      SIGNUP_EMAIL_LOCAL_DIR: mailDir,
+    });
+    const outboxSvc = new EmailOutboxService(
+      ctx.db,
+      ctx.clock,
+      new Pagination(localConfig),
+      new EmailOutboxRepository(),
+      localConfig,
+    );
+    const batch = await outboxSvc.processBatch();
+    assert.ok(batch.sent >= 1, `Expected >= 1 sent email in batch, got ${JSON.stringify(batch)}`);
+    const files = (await readdir(mailDir)).filter((f) => f.endsWith('.json'));
+    const firstFile = files[0];
+    assert.ok(firstFile);
+    const parsed = JSON.parse(await readFile(join(mailDir, firstFile), 'utf8')) as {
+      outbox_id: string;
+      template_key: string;
+    };
+    assert.ok(parsed.outbox_id && parsed.template_key);
+  } finally {
+    await rm(mailDir, { recursive: true, force: true });
+  }
 });

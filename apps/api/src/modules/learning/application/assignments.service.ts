@@ -10,7 +10,10 @@ import { AppError, checkVersion, required } from '../../../shared/errors/app-err
 import { enrollmentFor } from '../../academics/academics.public';
 import { lessonFor, lessonInEnrollment } from '../../scheduling/scheduling.public';
 import { appendAudit } from '../../audit/audit.public';
-import { deliverNotification } from '../../notifications/notifications.public';
+import {
+  deliverNotification,
+  deliverNotificationAndEmail,
+} from '../../notifications/notifications.public';
 import { AssignmentsRepository } from '../infrastructure/assignments.repository';
 import type { Assignment, Submission } from '../infrastructure/assignments.repository';
 import { SubmissionCyclesRepository } from '../infrastructure/submission-cycles.repository';
@@ -347,12 +350,19 @@ export class AssignmentsService {
           previous_score: current.score,
           new_score: input.score,
         });
-        await deliverNotification(tx, {
+        await deliverNotificationAndEmail(tx, {
           userId: enrollment.student_id,
           lessonId: assignment.lesson_id ?? null,
           dedupeKey: `submission:${id}:reviewed:v${current.version + 1}:${enrollment.student_id}`,
           title: 'Bài tập đã được chấm điểm',
           body: 'Giáo viên đã chấm điểm và gửi nhận xét cho bài làm của bạn.',
+          templateKey: 'submission.reviewed',
+          category: 'learning',
+          payload: {
+            assignment_id: assignment.id,
+            submission_id: id,
+            score: input.score,
+          },
           now: this.clock.now(),
         });
         const updated = required(await this.repo.submission(tx, assignment.id));

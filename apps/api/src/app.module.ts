@@ -45,9 +45,10 @@ import { LessonQueryService } from './modules/scheduling/lesson-query.service';
 import { MeetingLinkService } from './modules/scheduling/meeting-link.service';
 import { RescheduleService } from './modules/scheduling/reschedule.service';
 import { LEARNING_CONTROLLERS, LEARNING_PROVIDERS } from './modules/learning/learning.module';
-import { NotificationsController } from './modules/notifications/notifications.controller';
-import { NotificationsService } from './modules/notifications/notifications.service';
-import { NotificationsRepository } from './modules/notifications/infrastructure/notifications.repository';
+import {
+  NOTIFICATIONS_CONTROLLERS,
+  NOTIFICATIONS_PROVIDERS,
+} from './modules/notifications/notifications.module';
 import { AuditController } from './modules/audit/audit.controller';
 import { AuditService } from './modules/audit/audit.service';
 import { AuditRepository } from './modules/audit/infrastructure/audit.repository';
@@ -79,7 +80,7 @@ export class AppModule {
         SchedulingController,
         ...LEARNING_CONTROLLERS,
         ...AI_CONTROLLERS,
-        NotificationsController,
+        ...NOTIFICATIONS_CONTROLLERS,
         AuditController,
         LearningHistoryController,
         AdmissionsController,
@@ -125,8 +126,7 @@ export class AppModule {
         LessonQueryService,
         ...LEARNING_PROVIDERS,
         ...AI_PROVIDERS,
-        NotificationsService,
-        NotificationsRepository,
+        ...NOTIFICATIONS_PROVIDERS,
         AuditService,
         AuditRepository,
         LearningHistoryService,

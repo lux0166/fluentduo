@@ -3,6 +3,7 @@ import { Link } from 'react-router';
 import { IconDeviceDesktop, IconKey, IconMoon, IconSun } from '@tabler/icons-react';
 import type { User } from './api';
 import { StudentAiConsentSettings } from './ai-consent';
+import { NotificationPreferencesCard } from './notification-preferences-card';
 import { StudentProfile } from './student-profile';
 import { useLearnerTheme, type LearnerThemePreference } from './learner-theme';
 import { MotionSettings } from './motion-settings';
@@ -12,7 +13,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Heading } from './ui';
 
-type SettingsSectionTab = 'all' | 'profile' | 'ai' | 'appearance';
+type SettingsSectionTab = 'all' | 'profile' | 'notifications' | 'ai' | 'appearance';
 
 export function LearnerSettingsPage({ user }: { user: User }) {
   const [activeTab, setActiveTab] = useState<SettingsSectionTab>('all');
@@ -21,6 +22,7 @@ export function LearnerSettingsPage({ user }: { user: User }) {
   const sectionTabs: ReadonlyArray<{ id: SettingsSectionTab; label: string }> = [
     { id: 'all', label: 'Tổng quan' },
     { id: 'profile', label: 'Hồ sơ' },
+    { id: 'notifications', label: 'Thông báo email' },
     { id: 'ai', label: 'Quyền riêng tư AI' },
     { id: 'appearance', label: 'Giao diện & Bảo mật' },
   ];
@@ -36,6 +38,7 @@ export function LearnerSettingsPage({ user }: { user: User }) {
   ];
 
   const showProfile = activeTab === 'all' || activeTab === 'profile';
+  const showNotifications = activeTab === 'all' || activeTab === 'notifications';
   const showAi = activeTab === 'all' || activeTab === 'ai';
   const showAppearance = activeTab === 'all' || activeTab === 'appearance';
 
@@ -74,6 +77,10 @@ export function LearnerSettingsPage({ user }: { user: User }) {
       </div>
 
       {showProfile && <StudentProfile key={user.id} studentId={user.id} />}
+
+      {showNotifications && (
+        <NotificationPreferencesCard key={`${user.id}:email-prefs`} userId={user.id} />
+      )}
 
       {showAi && <StudentAiConsentSettings key={`${user.id}:consent`} studentId={user.id} />}
 

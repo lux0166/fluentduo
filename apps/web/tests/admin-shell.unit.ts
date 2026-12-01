@@ -17,9 +17,9 @@ import {
   isPermissionSubset,
 } from '../src/admin/admin-permissions';
 
-test('admin navigation defines all 5 domain groups and 12 core routes without duplicates', () => {
+test('admin navigation defines all 5 domain groups and 13 core routes without duplicates', () => {
   assert.equal(ADMIN_NAV_GROUPS.length, 5);
-  assert.equal(ADMIN_NAV_ITEMS.length, 12);
+  assert.equal(ADMIN_NAV_ITEMS.length, 13);
   const paths = ADMIN_NAV_ITEMS.map((item) => item.to);
   assert.equal(new Set(paths).size, paths.length);
   assert.equal(ADMIN_MOBILE_DOCK.length, 5);
@@ -101,11 +101,16 @@ test('resolveAdminBreadcrumb resolves grouped labels and sub-page breadcrumbs', 
     pageLabel: 'Vai trò & Phân quyền',
     groupHref: '/admin/tai-khoan',
   });
+  assert.deepEqual(resolveAdminBreadcrumb('/admin/email-outbox'), {
+    groupLabel: 'Hệ thống',
+    pageLabel: 'Hàng đợi Email',
+    groupHref: '/admin/email-outbox',
+  });
 });
 
 test('filterAdminNavGroups and firstAllowedAdminPath enforce RBAC permissions fail-closed', () => {
   const superAdmin = { permissions: [...ADMIN_PERMISSIONS] };
-  assert.equal(filterAdminNavGroups(superAdmin).flatMap((g) => g.items).length, 12);
+  assert.equal(filterAdminNavGroups(superAdmin).flatMap((g) => g.items).length, 13);
   assert.equal(firstAllowedAdminPath(superAdmin), '/admin');
 
   const financeAdmin = {
@@ -133,7 +138,7 @@ test('filterAdminNavGroups and firstAllowedAdminPath enforce RBAC permissions fa
 
   const legacyMockUser = { roles: ['admin'] };
   assert.equal(hasAnyAdminPermission(legacyMockUser, ['dashboard.view']), true);
-  assert.equal(filterAdminNavGroups(legacyMockUser).flatMap((g) => g.items).length, 12);
+  assert.equal(filterAdminNavGroups(legacyMockUser).flatMap((g) => g.items).length, 13);
 
   assert.equal(isPermissionSubset(['billing.view'], ['billing.view', 'billing.manage']), true);
   assert.equal(isPermissionSubset(['rbac.manage'], ['billing.view', 'billing.manage']), false);

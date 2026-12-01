@@ -193,6 +193,16 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
         keywords: ['kiem toan', 'audit', 'nhat ky', 'log', 'lich su'],
         requiredPermissions: ['audit.view'],
       },
+      {
+        id: 'email-outbox',
+        to: '/admin/email-outbox',
+        label: 'Hàng đợi Email',
+        shortLabel: 'Email Outbox',
+        group: 'system',
+        matchPrefixes: ['/admin/email-outbox'],
+        keywords: ['email', 'outbox', 'thu dien tu', 'dead letter', 'retry', 'gui lai'],
+        requiredPermissions: ['audit.view', 'users.manage'],
+      },
     ],
   },
 ];
@@ -347,6 +357,13 @@ export function resolveAdminBreadcrumb(pathname: string, search = ''): AdminBrea
       groupLabel: 'Hệ thống',
       pageLabel: 'Vai trò & Phân quyền',
       groupHref: '/admin/tai-khoan',
+    };
+  }
+  if (normalized === '/admin/email-outbox') {
+    return {
+      groupLabel: 'Hệ thống',
+      pageLabel: 'Hàng đợi Email',
+      groupHref: '/admin/email-outbox',
     };
   }
   if (normalized.startsWith('/admin/tac-vu-ai/')) {

@@ -5,7 +5,9 @@ import { AppConfig } from '../../shared/config/app-config';
 import { Database } from '../../shared/database/database';
 import { Pagination } from '../../shared/database/pagination';
 import { Clock } from '../../shared/clock/clock';
-import { AppError } from '../../shared/errors/app-error';
+import { AppError, checkVersion } from '../../shared/errors/app-error';
+import { appendAudit } from '../audit/audit.public';
+import { EmailOutboxRepository } from './infrastructure/email-outbox.repository';
 import { NotificationsRepository } from './infrastructure/notifications.repository';
 import { deliverNotificationEmail } from './notification-email';
 import type { NotificationEmailMessage } from './notification-email';
@@ -23,6 +25,9 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
     @Inject(Pagination) private readonly pagination: Pagination,
     @Inject(NotificationsRepository) private readonly repo: NotificationsRepository,
     @Optional() @Inject(AppConfig) private readonly config?: AppConfig,
+    @Optional()
+    @Inject(EmailOutboxRepository)
+    private readonly outboxRepo: EmailOutboxRepository = new EmailOutboxRepository(),
   ) {}
   onModuleInit(): void {
     this.timer = setInterval(() => {
@@ -61,6 +66,64 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
   async read(actor: Actor, id: string): Promise<void> {
     if (!(await this.repo.markRead(this.db, actor.id, id, this.clock.now())))
       throw new AppError(404, 'NOT_FOUND');
+  }
+  async readAll(actor: Actor): Promise<{ updated_count: number }> {
+    const updatedCount = await this.repo.markAllRead(this.db, actor.id, this.clock.now());
+    return { updated_count: updatedCount };
+  }
+  async getPreferences(actor: Actor) {
+    const row = await this.outboxRepo.getPreferences(this.db, actor.id);
+    if (!row) {
+      return {
+        user_id: actor.id,
+        email_booking_enabled: true,
+        email_billing_enabled: true,
+        email_learning_enabled: true,
+        email_marketing_enabled: false,
+        version: 1,
+        updated_at: null,
+      };
+    }
+    return row;
+  }
+  async updatePreferences(
+    actor: Actor,
+    input: {
+      email_booking_enabled?: boolean | undefined;
+      email_billing_enabled?: boolean | undefined;
+      email_learning_enabled?: boolean | undefined;
+      email_marketing_enabled?: boolean | undefined;
+      version: number;
+    },
+  ) {
+    return this.db.transaction(async (tx) => {
+      const now = this.clock.now();
+      const current = await this.outboxRepo.ensureAndLockPreferences(tx, actor.id, now);
+      checkVersion(current.version, input.version);
+      const updated = await this.outboxRepo.updatePreferences(
+        tx,
+        actor.id,
+        {
+          email_booking_enabled: input.email_booking_enabled ?? current.email_booking_enabled,
+          email_billing_enabled: input.email_billing_enabled ?? current.email_billing_enabled,
+          email_learning_enabled: input.email_learning_enabled ?? current.email_learning_enabled,
+          email_marketing_enabled: input.email_marketing_enabled ?? current.email_marketing_enabled,
+        },
+        now,
+      );
+      await appendAudit(
+        tx,
+        actor,
+        'notification_preferences.updated',
+        'notification_preferences',
+        actor.id,
+        {
+          previous_version: current.version,
+          version: updated.version,
+        },
+      );
+      return updated;
+    });
   }
   async deliverDue(): Promise<{ delivered: number; cancelled: number }> {
     const emailEnv =

@@ -81,6 +81,15 @@ export class NotificationsRepository {
       ).rowCount === 1
     );
   }
+  async markAllRead(sql: SqlClient, userId: string, now: Date): Promise<number> {
+    const res = await sql.query(
+      `UPDATE notifications
+       SET status='read', read_at=COALESCE(read_at,$2)
+       WHERE user_id=$1 AND status='delivered'`,
+      [userId, now],
+    );
+    return res.rowCount ?? 0;
+  }
   async candidates(sql: SqlClient, now: Date, limit: number) {
     return (
       await sql.query<DueNotification>(

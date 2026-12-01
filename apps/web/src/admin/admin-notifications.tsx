@@ -5,11 +5,13 @@ import {
   IconArrowRight,
   IconBellOff,
   IconCheck,
+  IconChecks,
   IconClock,
   IconRefresh,
 } from '@tabler/icons-react';
 import { listPath, request, useAction, useLoad } from '../api';
 import type { Output, Role, User } from '../api';
+import { notifyUnreadNotificationsChanged } from '../components/shell/notification-bell-link';
 import { errorCode, errorMessage } from '../copy';
 import { useCursorHistory } from '../cursor-history';
 import { fullDay, timeLabel } from '../dates';
@@ -100,6 +102,25 @@ export function AdminNotificationsPage({
     setParams(next ? { sau: next } : {});
   }
 
+  function handleReadAll() {
+    setMarking('read-all');
+    setMessage('');
+    void action.run(
+      async () => {
+        await action.send('/notifications/read-all', { method: 'POST' });
+        setMessage('Đã đánh dấu tất cả thông báo là đã đọc.');
+        focusTarget.current = 'notifications-title';
+        reload();
+        onChanged?.();
+        notifyUnreadNotificationsChanged();
+      },
+      (caught) =>
+        uncertainWrite(caught)
+          ? 'Chưa xác nhận được trạng thái đã đọc. Tải lại thông báo để kiểm tra trước khi thử lại.'
+          : errorMessage(caught),
+    );
+  }
+
   const items = result.state === 'ready' ? result.data.items : [];
   const nextCursor = result.state === 'ready' ? result.data.next_cursor : null;
 
@@ -119,17 +140,28 @@ export function AdminNotificationsPage({
           </p>
         </div>
 
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          disabled={action.busy || result.state === 'loading'}
-          onClick={refresh}
-          className="shrink-0"
-        >
-          <IconRefresh data-icon="inline-start" className="size-4" aria-hidden="true" />
-          Tải lại thông báo
-        </Button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={action.busy || result.state !== 'ready'}
+            onClick={handleReadAll}
+          >
+            <IconChecks data-icon="inline-start" className="size-4" aria-hidden="true" />
+            {action.busy && marking === 'read-all' ? 'Đang lưu…' : 'Đánh dấu đã đọc tất cả'}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={action.busy || result.state === 'loading'}
+            onClick={refresh}
+          >
+            <IconRefresh data-icon="inline-start" className="size-4" aria-hidden="true" />
+            Tải lại thông báo
+          </Button>
+        </div>
       </div>
 
       {message && (

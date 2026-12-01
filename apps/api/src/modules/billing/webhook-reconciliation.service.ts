@@ -12,7 +12,7 @@ import { AppError, checkVersion, required } from '../../shared/errors/app-error'
 import { Idempotency } from '../../shared/idempotency/idempotency';
 import { enrollmentFor } from '../academics/academics.public';
 import { appendAudit } from '../audit/audit.public';
-import { deliverNotification } from '../notifications/notifications.public';
+import { deliverNotificationAndEmail } from '../notifications/notifications.public';
 import type {
   lotVerificationInput,
   webhookEventOutput,
@@ -420,11 +420,14 @@ export class WebhookReconciliationService {
       ])
     ).rows[0];
     if (!enrollment) return;
-    await deliverNotification(tx, {
+    await deliverNotificationAndEmail(tx, {
       userId: enrollment.student_id,
       dedupeKey: `payment:${paymentId}:confirmed:${enrollment.student_id}`,
       title: 'Đã xác nhận học phí',
       body: `Khoản thanh toán ${creditUnits} buổi học đã được xác nhận và cộng vào số buổi còn lại của bạn.`,
+      templateKey: 'payment.confirmed',
+      category: 'billing',
+      payload: { payment_id: paymentId, credit_units: creditUnits },
       now,
     });
   }
