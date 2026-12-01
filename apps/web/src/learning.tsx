@@ -7,6 +7,7 @@ import { LearnerDetailHeader } from './components/shell/learner-detail-header';
 import { assessmentSkills, skillNames } from './assessment-data';
 import type { Skill } from './assessment-data';
 import { ActivityGoals } from './activity-goals';
+import { AttachmentList, StagedFilePicker, uploadAttachmentFile } from './assignment-attachments';
 import { AssignmentState } from './assignment-state';
 import { TeachingContext } from './teaching-context';
 import { RevisionControls, SubmissionHistory } from './submission-history';
@@ -38,12 +39,42 @@ export function AssignForm({
 }) {
   const action = useAction();
   const [dueError, setDueError] = useState('');
+  const [stagedFiles, setStagedFiles] = useState<File[]>([]);
+  const [createdAssignment, setCreatedAssignment] = useState<Assignment | null>(null);
   return (
-    <Modal title="Giao bài tập" close={close} busy={action.busy}>
+    <Modal
+      title="Giao bài tập"
+      close={() => {
+        if (createdAssignment) saved(createdAssignment);
+        else close();
+      }}
+      busy={action.busy}
+    >
       <form
         className="flex flex-col gap-4"
         onSubmit={(event) => {
           event.preventDefault();
+          if (createdAssignment) {
+            void action.run(async () => {
+              const remaining: File[] = [];
+              let firstError: unknown = null;
+              for (const file of stagedFiles) {
+                try {
+                  await uploadAttachmentFile(
+                    `/assignments/${encodeURIComponent(createdAssignment.id)}/attachments`,
+                    file,
+                  );
+                } catch (err) {
+                  remaining.push(file);
+                  firstError ??= err;
+                }
+              }
+              setStagedFiles(remaining);
+              if (firstError) throw firstError;
+              saved(createdAssignment);
+            });
+            return;
+          }
           const fields = new FormData(event.currentTarget);
           const due = vietnamDateTime(String(fields.get('due')) + ':00');
           if (!Number.isFinite(due) || due <= Date.now()) {
@@ -65,12 +96,34 @@ export function AssignForm({
               method: 'POST',
               body,
             });
+            if (stagedFiles.length === 0) {
+              saved(created);
+              return;
+            }
+            const remaining: File[] = [];
+            let firstError: unknown = null;
+            for (const file of stagedFiles) {
+              try {
+                await uploadAttachmentFile(
+                  `/assignments/${encodeURIComponent(created.id)}/attachments`,
+                  file,
+                );
+              } catch (err) {
+                remaining.push(file);
+                firstError ??= err;
+              }
+            }
+            setStagedFiles(remaining);
+            if (firstError) {
+              setCreatedAssignment(created);
+              throw firstError;
+            }
             saved(created);
           });
         }}
       >
         <Field id="task-title" label="Tên bài tập">
-          <TextInput id="task-title" name="title" required maxLength={250} />
+          <TextInput id="task-title" name="title" required maxLength={250} disabled={Boolean(createdAssignment)} />
         </Field>
         <Field id="task-instructions" label="Yêu cầu">
           <Textarea
@@ -79,10 +132,11 @@ export function AssignForm({
             rows={4}
             required
             maxLength={10000}
+            disabled={Boolean(createdAssignment)}
           />
         </Field>
         <Field id="task-focus-skill" label="Kỹ năng trọng tâm (không bắt buộc)">
-          <NativeSelect id="task-focus-skill" name="focus_skill" defaultValue="">
+          <NativeSelect id="task-focus-skill" name="focus_skill" defaultValue="" disabled={Boolean(createdAssignment)}>
             <option value="">Không chọn (tự nhận theo mục tiêu nếu có)</option>
             {assessmentSkills.map((skill) => (
               <option key={skill} value={skill}>
@@ -97,18 +151,42 @@ export function AssignForm({
             name="due"
             type="datetime-local"
             required
+            disabled={Boolean(createdAssignment)}
             aria-invalid={Boolean(dueError)}
             aria-describedby={dueError ? 'task-due-error' : 'task-due-help'}
             onChange={() => setDueError('')}
           />
         </Field>
+        <StagedFilePicker
+          files={stagedFiles}
+          onChange={setStagedFiles}
+          disabled={action.busy}
+          label="Tài liệu / đề bài đính kèm (không bắt buộc)"
+        />
+        {createdAssignment && (
+          <Notice>
+            Bài tập đã được tạo. Bạn có thể bấm thử tải lại các tệp chưa xong hoặc đóng cửa sổ này.
+          </Notice>
+        )}
         {action.error && <Notice error>{action.error}</Notice>}
         <div className="flex flex-wrap justify-end gap-2 pt-2">
-          <Button type="button" variant="outline" onClick={close} disabled={action.busy}>
-            Quay lại
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => {
+              if (createdAssignment) saved(createdAssignment);
+              else close();
+            }}
+            disabled={action.busy}
+          >
+            {createdAssignment ? 'Đóng' : 'Quay lại'}
           </Button>
           <Button type="submit" disabled={action.busy}>
-            {action.busy ? 'Đang giao…' : 'Giao bài tập'}
+            {action.busy
+              ? 'Đang giao…'
+              : createdAssignment
+                ? 'Thử tải lại tệp'
+                : 'Giao bài tập'}
           </Button>
         </div>
       </form>
@@ -139,6 +217,8 @@ function SubmissionForm({
   const [confirmation, setConfirmation] = useState('');
   const [deadlinePassed, setDeadlinePassed] = useState(false);
   const [reviewPermission, setReviewPermission] = useState(initialCanReview);
+  const [stagedSubmissionFiles, setStagedSubmissionFiles] = useState<File[]>([]);
+  const [attachmentsKey, setAttachmentsKey] = useState(0);
   const canReview = role === 'teacher' && reviewPermission;
   const action = useAction();
   const reviewed = Boolean(submission?.reviewed_at);
@@ -256,6 +336,15 @@ function SubmissionForm({
                 {submission.answer_text}
               </p>
             )}
+            {submission && (
+              <AttachmentList
+                kind="submission"
+                assignmentId={assignment.id}
+                canUpload={student && editable}
+                refreshKey={attachmentsKey}
+                title="Tệp bài làm đính kèm"
+              />
+            )}
             {answerLink && (
               <p data-testid="submission-answer-url-display">
                 <a
@@ -299,6 +388,29 @@ function SubmissionForm({
                         setAnswerUrl((current) =>
                           current.trim() === trimmedUrl ? (savedSub.answer_url ?? '') : current,
                         );
+                        if (stagedSubmissionFiles.length > 0) {
+                          const remaining: File[] = [];
+                          let uploadErr: unknown = null;
+                          for (const file of stagedSubmissionFiles) {
+                            try {
+                              await uploadAttachmentFile(
+                                `/assignments/${encodeURIComponent(assignment.id)}/submission/attachments`,
+                                file,
+                              );
+                            } catch (err) {
+                              remaining.push(file);
+                              uploadErr ??= err;
+                            }
+                          }
+                          setStagedSubmissionFiles(remaining);
+                          setAttachmentsKey((k) => k + 1);
+                          if (uploadErr) {
+                            setConfirmation(
+                              'Đã lưu nội dung bài nộp, nhưng có tệp đính kèm chưa tải lên được.',
+                            );
+                            throw uploadErr;
+                          }
+                        }
                         setConfirmation(
                           'Đã nộp bài. Bạn sẽ thấy điểm và nhận xét tại đây sau khi giáo viên chấm.',
                         );
@@ -372,6 +484,12 @@ function SubmissionForm({
                         }}
                       />
                     </Field>
+                    <StagedFilePicker
+                      files={stagedSubmissionFiles}
+                      onChange={setStagedSubmissionFiles}
+                      disabled={action.busy}
+                      label="Đính kèm tệp bài làm (PDF, ảnh, Word, âm thanh - không bắt buộc)"
+                    />
                   </>
                 ) : (
                   <>
@@ -644,6 +762,12 @@ export function AssignmentDetail({
                     <p className="prose whitespace-pre-wrap text-sm leading-relaxed text-foreground">
                       {result.data.assignment.instructions}
                     </p>
+                    <AttachmentList
+                      kind="assignment"
+                      assignmentId={result.data.assignment.id}
+                      canUpload={false}
+                      title="Tài liệu / đề bài đính kèm"
+                    />
                   </CardContent>
                 </Card>
               )}
@@ -674,6 +798,12 @@ export function AssignmentDetail({
                   <p className="prose whitespace-pre-wrap text-sm leading-relaxed text-foreground">
                     {result.data.assignment.instructions}
                   </p>
+                  <AttachmentList
+                    kind="assignment"
+                    assignmentId={result.data.assignment.id}
+                    canUpload={role === 'teacher'}
+                    title="Tài liệu / đề bài đính kèm"
+                  />
                 </CardContent>
               </Card>
             </>

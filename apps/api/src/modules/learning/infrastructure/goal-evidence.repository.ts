@@ -25,6 +25,10 @@ export interface EvidenceSource {
   attempt_no?: number | null;
   source_rubric_version?: string | null;
   source_unit_label?: string | null;
+  answer_text?: string;
+  feedback?: string | null;
+  content_r2_key?: string | null;
+  feedback_r2_key?: string | null;
 }
 export interface Evidence {
   id: string;
@@ -151,7 +155,9 @@ export class GoalEvidenceRepository {
         (
           await sql.query<EvidenceSource>(
             `SELECT s.id,a.enrollment_id,a.teacher_id AS owner_id,s.version,(s.reviewed_at IS NOT NULL) AS ready,
-        left(s.answer_text,3000)||E'\n'||left(COALESCE(s.feedback,''),1900) AS excerpt,s.score::float8 AS score,a.title,(SELECT CASE WHEN a.imported THEN NULL ELSE a.attempt_no END FROM submission_attempts a WHERE a.submission_id=s.id ORDER BY a.attempt_no DESC LIMIT 1) AS attempt_no
+        left(s.answer_text,3000)||E'\n'||left(COALESCE(s.feedback,''),1900) AS excerpt,
+        s.answer_text,s.feedback,s.content_r2_key,s.feedback_r2_key,
+        s.score::float8 AS score,a.title,(SELECT CASE WHEN a.imported THEN NULL ELSE a.attempt_no END FROM submission_attempts a WHERE a.submission_id=s.id ORDER BY a.attempt_no DESC LIMIT 1) AS attempt_no
         FROM submissions s JOIN assignments a ON a.id=s.assignment_id WHERE s.id=$1`,
             [id],
           )

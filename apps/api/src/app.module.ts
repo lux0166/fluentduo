@@ -7,6 +7,7 @@ import { Database } from './shared/database/database';
 import { PostgresThrottleStore, ThrottleStore } from './shared/authorization/throttle-store';
 import { Pagination } from './shared/database/pagination';
 import { Idempotency } from './shared/idempotency/idempotency';
+import { R2StorageService } from './shared/storage/r2-storage.service';
 import { SessionGuard } from './modules/identity/identity.public';
 import { HealthController } from './bootstrap/health.controller';
 import { AuthController } from './modules/identity/presentation/auth.controller';
@@ -87,6 +88,7 @@ export class AppModule {
         { provide: ThrottleStore, useClass: PostgresThrottleStore },
         Pagination,
         Idempotency,
+        R2StorageService,
         PasswordHasher,
         RbacRepository,
         SessionRepository,

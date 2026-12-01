@@ -232,6 +232,17 @@ const errors: Record<string, string> = {
   INVALID_TIME_RANGE: 'Khoảng thời gian không hợp lệ hoặc vượt quá giới hạn cho phép.',
   SNIPPET_LIMIT_REACHED:
     'Bạn đã đạt giới hạn tối đa 50 mẫu nhận xét đã lưu. Hãy chỉnh sửa hoặc xóa bớt mẫu cũ.',
+  R2_STORAGE_DISABLED:
+    'Kho lưu trữ tệp đính kèm (Cloudflare R2) hiện đang tắt trong cấu hình máy chủ.',
+  ATTACHMENT_TOO_LARGE: 'Dung lượng tệp đính kèm vượt quá giới hạn cho phép của hệ thống.',
+  UNSUPPORTED_FILE_TYPE:
+    'Định dạng tệp chưa được hỗ trợ. Hỗ trợ PDF, TXT/MD, DOCX/PPTX/XLSX, PNG/JPG/WebP/GIF và MP3/WAV/M4A/OGG/WebM.',
+  INVALID_FILE_SIGNATURE:
+    'Nội dung tệp không khớp với phần mở rộng đã chọn hoặc tệp bị lỗi. Vui lòng kiểm tra lại.',
+  ATTACHMENT_LIMIT_REACHED: 'Đã đạt giới hạn tối đa 10 tệp đính kèm cho mục này.',
+  R2_UPLOAD_FAILED: 'Tải tệp lên Cloudflare R2 thất bại. Vui lòng thử lại.',
+  R2_DOWNLOAD_FAILED: 'Không thể tải tệp từ Cloudflare R2. Vui lòng thử lại.',
+  R2_REQUEST_ERROR: 'Lỗi kết nối đến dịch vụ lưu trữ Cloudflare R2.',
 };
 
 export function errorCode(error: unknown) {

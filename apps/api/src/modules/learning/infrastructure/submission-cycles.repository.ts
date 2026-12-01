@@ -9,6 +9,8 @@ export interface Attempt {
   source_version: number;
   answer_text: string;
   answer_url: string | null;
+  content_r2_key?: string | null;
+  content_sha256?: string | null;
   created_at: string;
   imported: boolean;
 }
@@ -20,6 +22,7 @@ export interface AttemptReview {
   reviewer_name: string;
   score: number;
   feedback: string;
+  feedback_r2_key?: string | null;
   created_at: string;
   imported: boolean;
   review_count?: number;
@@ -40,8 +43,8 @@ export interface Revision {
   fulfilled_attempt_id: string | null;
   cancellation_reason: string | null;
 }
-const attemptColumns = `a.id,a.submission_id,a.attempt_no,a.source_version,a.answer_text,a.answer_url,to_char(a.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at,a.imported`;
-const reviewColumns = `r.id,r.attempt_id,r.source_version,r.reviewer_id,u.display_name AS reviewer_name,r.score::float8 AS score,r.feedback,to_char(r.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at,r.imported`;
+const attemptColumns = `a.id,a.submission_id,a.attempt_no,a.source_version,a.answer_text,a.answer_url,a.content_r2_key,a.content_sha256,to_char(a.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at,a.imported`;
+const reviewColumns = `r.id,r.attempt_id,r.source_version,r.reviewer_id,u.display_name AS reviewer_name,r.score::float8 AS score,r.feedback,r.feedback_r2_key,to_char(r.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at,r.imported`;
 const revisionColumns = `q.id,a.submission_id,a.id AS attempt_id,a.attempt_no,q.review_id,q.request_no,q.requested_by,u.display_name AS requested_by_name,q.instructions,q.due_at,
  to_char(q.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at,
  CASE WHEN f.request_id IS NOT NULL THEN 'fulfilled' WHEN c.request_id IS NOT NULL THEN 'cancelled' WHEN q.due_at<=$2 THEN 'expired' ELSE 'open' END AS status,

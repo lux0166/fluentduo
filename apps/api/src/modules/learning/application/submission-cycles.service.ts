@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { requireRole } from '../../../shared/authorization/actor';
 import type { Actor } from '../../../shared/authorization/actor';
 import { Database } from '../../../shared/database/database';
@@ -13,6 +13,11 @@ import { deliverNotification } from '../../notifications/notifications.public';
 import { AssignmentsRepository } from '../infrastructure/assignments.repository';
 import { SubmissionCyclesRepository } from '../infrastructure/submission-cycles.repository';
 import type { RevisionInput } from '../presentation/learning-cycles.contract';
+import {
+  AssignmentContentStore,
+  stripAssignmentStorageMeta,
+  stripReviewStorageMeta,
+} from './assignment-content.store';
 
 @Injectable()
 export class SubmissionCyclesService {
@@ -23,6 +28,9 @@ export class SubmissionCyclesService {
     @Inject(Idempotency) private readonly idem: Idempotency,
     @Inject(AssignmentsRepository) private readonly assignments: AssignmentsRepository,
     @Inject(SubmissionCyclesRepository) private readonly cycles: SubmissionCyclesRepository,
+    @Optional()
+    @Inject(AssignmentContentStore)
+    private readonly contentStore?: AssignmentContentStore,
   ) {}
   private async assignment(sql: SqlClient, actor: Actor, id: string, write = false) {
     const prior = required(await this.assignments.find(sql, id));
@@ -78,26 +86,35 @@ export class SubmissionCyclesService {
       const ids = page.items.map((row) => row.id),
         reviews = await this.cycles.latestReviews(tx, ids),
         requests = await this.cycles.latestRevisions(tx, ids, this.clock.now());
-      return {
-        ...page,
-        can_review,
-        items: page.items.map((row) => {
+      const items = await Promise.all(
+        page.items.map(async (row) => {
+          const hydratedAttempt = this.contentStore
+            ? await this.contentStore.hydrateAttempt(row)
+            : stripAssignmentStorageMeta(row);
           const review = reviews.find((item) => item.attempt_id === row.id);
           if (!review)
             return {
-              ...row,
+              ...hydratedAttempt,
               review_count: 0,
               latest_review: null,
               latest_revision: requests.find((item) => item.attempt_id === row.id) ?? null,
             };
-          const { review_count, ...latest_review } = review;
+          const hydratedReview = this.contentStore
+            ? await this.contentStore.hydrateReview(review)
+            : stripReviewStorageMeta(review);
+          const { review_count, ...latest_review } = hydratedReview;
           return {
-            ...row,
+            ...hydratedAttempt,
             review_count: review_count ?? 0,
             latest_review,
             latest_revision: requests.find((item) => item.attempt_id === row.id) ?? null,
           };
         }),
+      );
+      return {
+        ...page,
+        can_review,
+        items,
       };
     });
   }
@@ -109,11 +126,21 @@ export class SubmissionCyclesService {
       await this.assignment(tx, actor, submission.assignment_id);
       const scope = `attempt-reviews:${actor.id}:${attemptId}`,
         before = this.pages.read(cursor, scope);
-      return this.pages.page(
+      const page = this.pages.page(
         await this.cycles.reviews(tx, attemptId, limit + 1, before?.id),
         limit,
         scope,
       );
+      return {
+        ...page,
+        items: await Promise.all(
+          page.items.map((review) =>
+            this.contentStore
+              ? this.contentStore.hydrateReview(review)
+              : Promise.resolve(stripReviewStorageMeta(review)),
+          ),
+        ),
+      };
     });
   }
   async revisions(actor: Actor, submissionId: string, limit: number, cursor?: string) {

@@ -14,7 +14,12 @@ import { Pagination } from '../../../shared/database/pagination';
 import { AppError, checkVersion, required } from '../../../shared/errors/app-error';
 import { Idempotency } from '../../../shared/idempotency/idempotency';
 import { appendAudit } from '../../audit/audit.public';
-import { CURRENT_RUBRIC, validateTargetScore } from '../../learning/learning.public';
+import {
+  AssignmentContentStore,
+  CURRENT_RUBRIC,
+  stripSubmissionStorageMeta,
+  validateTargetScore,
+} from '../../learning/learning.public';
 import type {
   AiAppliedPayload,
   AiConsentInput,
@@ -71,6 +76,9 @@ export class AiService {
     @Optional()
     @Inject(KnowledgeGraphService)
     private readonly knowledgeGraph?: KnowledgeGraphService,
+    @Optional()
+    @Inject(AssignmentContentStore)
+    private readonly contentStore?: AssignmentContentStore,
   ) {}
 
   private async effectiveConfig(): Promise<ResolvedAiConfig> {
@@ -315,13 +323,26 @@ export class AiService {
             throw new AppError(409, 'SUBMISSION_ALREADY_REVIEWED');
           }
 
+          const hydratedInstructions = this.contentStore
+            ? await this.contentStore.readTextOrFallback(
+                assignment.instructions,
+                assignment.content_r2_key,
+              )
+            : assignment.instructions;
+          const hydratedAnswerText = this.contentStore
+            ? await this.contentStore.readTextOrFallback(
+                submission.answer_text,
+                submission.content_r2_key,
+              )
+            : submission.answer_text;
+
           if (input.rubric_version === 'ielts-academic-v1') {
             if (input.writing_task_type === 'general_writing') {
               throw new AppError(422, 'INVALID_RUBRIC_TASK_COMBINATION');
             }
             writingTaskType =
               input.writing_task_type ??
-              (hasVisualChartPrompt(assignment.title, assignment.instructions)
+              (hasVisualChartPrompt(assignment.title, hydratedInstructions)
                 ? 'ielts_writing_task1'
                 : 'ielts_writing_task2');
             rubricVersion = 'ielts-academic-v1';
@@ -344,7 +365,7 @@ export class AiService {
           if (
             requiresChartContext({
               title: assignment.title,
-              instructions: assignment.instructions,
+              instructions: hydratedInstructions,
               writing_task_type: writingTaskType,
             }) &&
             (!input.chart_context || input.chart_context.trim().length === 0)
@@ -358,11 +379,18 @@ export class AiService {
           assignmentInput = {
             id: assignment.id,
             title: assignment.title,
-            instructions: assignment.instructions,
+            instructions: hydratedInstructions,
             writing_task_type: writingTaskType,
             chart_context: input.chart_context ?? null,
           };
-          submissionInput = submission;
+          submissionInput = {
+            id: submission.id,
+            attempt_no: submission.attempt_no,
+            version: submission.version,
+            answer_text: hydratedAnswerText,
+            reviewed_at: submission.reviewed_at,
+            mentor_id: submission.mentor_id,
+          };
           focusSkill = 'writing';
 
           const publishedPlan = await this.repo.findPlan(tx, enrollmentId, undefined, 'share');
@@ -788,56 +816,70 @@ export class AiService {
               }
             }
 
-            const createdAssignment = await this.repo.createAssignmentFromProposal(tx, {
-              enrollment_id: job.enrollment_id,
-              teacher_id: actor.id,
-              focus_skill: output.skill,
-              title,
-              instructions,
-              due_at: dueAt,
-              lesson_id: lessonId,
-              linked_goal_item_ids: uniqueGoalIds,
-              now,
-            });
-            await appendAudit(tx, actor, 'assignment.created', 'assignment', createdAssignment.id, {
-              version: 1,
-            });
+            const assignmentId = randomUUID();
+            const prepared = this.contentStore
+              ? await this.contentStore.prepareAssignmentInstructions(assignmentId, instructions)
+              : { inlineText: instructions, r2Key: null, sha256: null };
 
-            const appliedPayload: AiAppliedPayload = {
-              title: createdAssignment.title,
-              instructions: createdAssignment.instructions,
-              due_at: createdAssignment.due_at,
-              lesson_id: createdAssignment.lesson_id,
-              linked_goal_item_ids: uniqueGoalIds,
-            };
-            const reason = input.reason.trim();
-            const decision = await this.repo.insertDecision(tx, {
-              job_id: job.id,
-              decided_by: actor.id,
-              decision: input.decision,
-              target_entity_type: 'assignment',
-              target_entity_id: createdAssignment.id,
-              applied_payload: appliedPayload,
-              reason,
-              created_at: now,
-            });
-            await appendAudit(tx, actor, 'ai_proposal.decided', 'ai_job', job.id, {
-              status: input.decision,
-              ...(reason ? { reason } : {}),
-            });
-            const updatedJob = required(await this.repo.findJob(tx, job.id));
-            return {
-              status: 200,
-              body: {
-                job: updatedJob,
-                decision,
+            try {
+              const rawCreated = await this.repo.createAssignmentFromProposal(tx, {
+                id: assignmentId,
+                enrollment_id: job.enrollment_id,
+                teacher_id: actor.id,
+                focus_skill: output.skill,
+                title,
+                instructions: prepared.inlineText,
+                content_r2_key: prepared.r2Key,
+                content_sha256: prepared.sha256,
+                due_at: dueAt,
+                lesson_id: lessonId,
+                linked_goal_item_ids: uniqueGoalIds,
+                now,
+              });
+              const createdAssignment = { ...rawCreated, instructions };
+              await appendAudit(tx, actor, 'assignment.created', 'assignment', createdAssignment.id, {
+                version: 1,
+              });
+
+              const appliedPayload: AiAppliedPayload = {
+                title: createdAssignment.title,
+                instructions: createdAssignment.instructions,
+                due_at: createdAssignment.due_at,
+                lesson_id: createdAssignment.lesson_id,
+                linked_goal_item_ids: uniqueGoalIds,
+              };
+              const reason = input.reason.trim();
+              const decision = await this.repo.insertDecision(tx, {
+                job_id: job.id,
+                decided_by: actor.id,
+                decision: input.decision,
                 target_entity_type: 'assignment',
                 target_entity_id: createdAssignment.id,
-                created_assignment: createdAssignment,
-                created_plan: null,
-                reviewed_submission: null,
-              },
-            };
+                applied_payload: appliedPayload,
+                reason,
+                created_at: now,
+              });
+              await appendAudit(tx, actor, 'ai_proposal.decided', 'ai_job', job.id, {
+                status: input.decision,
+                ...(reason ? { reason } : {}),
+              });
+              const updatedJob = required(await this.repo.findJob(tx, job.id));
+              return {
+                status: 200,
+                body: {
+                  job: updatedJob,
+                  decision,
+                  target_entity_type: 'assignment',
+                  target_entity_id: createdAssignment.id,
+                  created_assignment: createdAssignment,
+                  created_plan: null,
+                  reviewed_submission: null,
+                },
+              };
+            } catch (error) {
+              await this.contentStore?.cleanupKeys([prepared.r2Key]);
+              throw error;
+            }
           }
 
           if (output.task_kind === 'plan_adaptation_suggestion') {
@@ -941,55 +983,82 @@ export class AiService {
           );
           const finalScore = input.writing_review_edits?.score ?? output.suggested_score;
           const finalFeedback = input.writing_review_edits?.feedback ?? output.suggested_feedback;
+          const prepared = this.contentStore
+            ? await this.contentStore.prepareSubmissionFeedback(
+                priorSubmission.assignment_id,
+                submissionId,
+                finalFeedback,
+              )
+            : { inlineText: finalFeedback, r2Key: null, sha256: null };
 
-          const reviewedSubmission = await this.repo.reviewSubmissionFromProposal(tx, {
-            submission_id: submissionId,
-            reviewer_id: actor.id,
-            score: finalScore,
-            feedback: finalFeedback,
-            now,
-          });
-          await appendAudit(tx, actor, 'submission.reviewed', 'submission', reviewedSubmission.id, {
-            previous_version: priorSubmission.version,
-            version: reviewedSubmission.version,
-            previous_score: priorSubmission.score,
-            new_score: finalScore,
-          });
+          try {
+            const rawReviewed = await this.repo.reviewSubmissionFromProposal(tx, {
+              submission_id: submissionId,
+              reviewer_id: actor.id,
+              score: finalScore,
+              feedback: prepared.inlineText,
+              feedback_r2_key: prepared.r2Key,
+              now,
+            });
+            const reviewedSubmission = this.contentStore
+              ? await this.contentStore.hydrateSubmission({
+                  ...rawReviewed,
+                  feedback: finalFeedback,
+                  feedback_r2_key: null,
+                })
+              : { ...stripSubmissionStorageMeta(rawReviewed), feedback: finalFeedback };
+            await appendAudit(
+              tx,
+              actor,
+              'submission.reviewed',
+              'submission',
+              reviewedSubmission.id,
+              {
+                previous_version: priorSubmission.version,
+                version: reviewedSubmission.version,
+                previous_score: priorSubmission.score,
+                new_score: finalScore,
+              },
+            );
 
-          const appliedPayload: AiAppliedPayload = {
-            score: finalScore,
-            feedback: finalFeedback,
-            band_score: output.band_score,
-            rubric_version: output.rubric_version,
-          };
-          const reason = input.reason.trim();
-          const decision = await this.repo.insertDecision(tx, {
-            job_id: job.id,
-            decided_by: actor.id,
-            decision: input.decision,
-            target_entity_type: 'submission',
-            target_entity_id: reviewedSubmission.id,
-            applied_payload: appliedPayload,
-            reason,
-            created_at: now,
-          });
-          await appendAudit(tx, actor, 'ai_proposal.decided', 'ai_job', job.id, {
-            status: input.decision,
-            ...(reason ? { reason } : {}),
-          });
-          const updatedJob = required(await this.repo.findJob(tx, job.id));
-          return {
-            status: 200,
-            body: {
-              job: updatedJob,
-              decision,
+            const appliedPayload: AiAppliedPayload = {
+              score: finalScore,
+              feedback: finalFeedback,
+              band_score: output.band_score,
+              rubric_version: output.rubric_version,
+            };
+            const reason = input.reason.trim();
+            const decision = await this.repo.insertDecision(tx, {
+              job_id: job.id,
+              decided_by: actor.id,
+              decision: input.decision,
               target_entity_type: 'submission',
               target_entity_id: reviewedSubmission.id,
-              created_assignment: null,
-              created_plan: null,
-              reviewed_submission: reviewedSubmission,
-            },
-          };
+              applied_payload: appliedPayload,
+              reason,
+              created_at: now,
+            });
+            await appendAudit(tx, actor, 'ai_proposal.decided', 'ai_job', job.id, {
+              status: input.decision,
+              ...(reason ? { reason } : {}),
+            });
+            const updatedJob = required(await this.repo.findJob(tx, job.id));
+            return {
+              status: 200,
+              body: {
+                job: updatedJob,
+                decision,
+                target_entity_type: 'submission',
+                target_entity_id: reviewedSubmission.id,
+                created_assignment: null,
+                created_plan: null,
+                reviewed_submission: reviewedSubmission,
+              },
+            };
+          } catch (error) {
+            await this.contentStore?.cleanupKeys([prepared.r2Key]);
+            throw error;
+          }
         },
         async (tx) => {
           requireRole(actor, 'teacher');

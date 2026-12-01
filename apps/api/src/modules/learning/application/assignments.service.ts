@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import type { Actor } from '../../../shared/authorization/actor';
 import { requireRole } from '../../../shared/authorization/actor';
@@ -11,7 +12,7 @@ import { lessonFor, lessonInEnrollment } from '../../scheduling/scheduling.publi
 import { appendAudit } from '../../audit/audit.public';
 import { deliverNotification } from '../../notifications/notifications.public';
 import { AssignmentsRepository } from '../infrastructure/assignments.repository';
-import type { Assignment } from '../infrastructure/assignments.repository';
+import type { Assignment, Submission } from '../infrastructure/assignments.repository';
 import { SubmissionCyclesRepository } from '../infrastructure/submission-cycles.repository';
 import { assertSubmissionEditable } from '../domain/learning-policy';
 import type {
@@ -21,6 +22,11 @@ import type {
   ReviewInput,
 } from '../presentation/learning-input';
 import { KanbanService } from './kanban.service';
+import {
+  AssignmentContentStore,
+  stripAssignmentStorageMeta,
+  stripSubmissionStorageMeta,
+} from './assignment-content.store';
 
 @Injectable()
 export class AssignmentsService {
@@ -33,7 +39,18 @@ export class AssignmentsService {
     @Optional()
     @Inject(KanbanService)
     private readonly kanban?: KanbanService,
+    @Optional()
+    @Inject(AssignmentContentStore)
+    private readonly contentStore?: AssignmentContentStore,
   ) {}
+  private async hydrateAssignment(row: Assignment): Promise<Assignment> {
+    if (this.contentStore) return this.contentStore.hydrateAssignment(row);
+    return stripAssignmentStorageMeta(row);
+  }
+  private async hydrateSubmission(row: Submission): Promise<Submission> {
+    if (this.contentStore) return this.contentStore.hydrateSubmission(row);
+    return stripSubmissionStorageMeta(row);
+  }
   private async authorizeRead(sql: SqlClient, actor: Actor, assignment: Assignment) {
     if (assignment.teacher_id === actor.id && actor.roles.includes('teacher')) {
       const row = (
@@ -101,18 +118,40 @@ export class AssignmentsService {
           : input.lesson_id
             ? await this.repo.derivedLessonSkill(tx, input.lesson_id)
             : null;
-      const id = await this.repo.create(tx, { ...input, focus_skill: focusSkill }, actor.id, now);
-      await appendAudit(tx, actor, 'assignment.created', 'assignment', id, { version: 1 });
-      await deliverNotification(tx, {
-        userId: enrollment.student_id,
-        lessonId: input.lesson_id ?? null,
-        dedupeKey: `assignment:${id}:created:${enrollment.student_id}`,
-        title: 'Bài tập mới được giao',
-        body: 'Giáo viên vừa giao một bài tập mới cho bạn. Hãy kiểm tra mục Bài tập.',
-        now,
-      });
-      await this.kanban?.syncEnrollmentAssignment(tx, input.enrollment_id, id);
-      return required(await this.repo.find(tx, id, false, this.clock.now()));
+      const id = randomUUID();
+      const prepared = this.contentStore
+        ? await this.contentStore.prepareAssignmentInstructions(id, input.instructions)
+        : { inlineText: input.instructions, r2Key: null, sha256: null };
+      try {
+        await this.repo.create(
+          tx,
+          {
+            ...input,
+            instructions: prepared.inlineText,
+            content_r2_key: prepared.r2Key,
+            content_sha256: prepared.sha256,
+            focus_skill: focusSkill,
+          },
+          actor.id,
+          now,
+          id,
+        );
+        await appendAudit(tx, actor, 'assignment.created', 'assignment', id, { version: 1 });
+        await deliverNotification(tx, {
+          userId: enrollment.student_id,
+          lessonId: input.lesson_id ?? null,
+          dedupeKey: `assignment:${id}:created:${enrollment.student_id}`,
+          title: 'Bài tập mới được giao',
+          body: 'Giáo viên vừa giao một bài tập mới cho bạn. Hãy kiểm tra mục Bài tập.',
+          now,
+        });
+        await this.kanban?.syncEnrollmentAssignment(tx, input.enrollment_id, id);
+        const created = required(await this.repo.find(tx, id, false, this.clock.now()));
+        return { ...stripAssignmentStorageMeta(created), instructions: input.instructions };
+      } catch (error) {
+        await this.contentStore?.cleanupKeys([prepared.r2Key]);
+        throw error;
+      }
     });
   }
   async list(
@@ -172,7 +211,7 @@ export class AssignmentsService {
       query.focus_skill ?? null,
     ]);
     const after = this.pagination.read(query.cursor, scope);
-    return this.pagination.page(
+    const page = this.pagination.page(
       await this.repo.list(
         this.db,
         {
@@ -191,16 +230,20 @@ export class AssignmentsService {
       query.limit,
       scope,
     );
+    return {
+      ...page,
+      items: await Promise.all(page.items.map((item) => this.hydrateAssignment(item))),
+    };
   }
   async get(actor: Actor, id: string) {
     const row = required(await this.repo.find(this.db, id, false, this.clock.now()));
     await this.authorizeRead(this.db, actor, row);
-    return row;
+    return this.hydrateAssignment(row);
   }
   async submission(actor: Actor, assignmentId: string) {
     const assignment = required(await this.repo.find(this.db, assignmentId));
     await this.authorizeRead(this.db, actor, assignment);
-    return required(await this.repo.submission(this.db, assignmentId));
+    return this.hydrateSubmission(required(await this.repo.submission(this.db, assignmentId)));
   }
   async submit(actor: Actor, id: string, input: SubmissionInput) {
     return this.db.transaction(async (tx) => {
@@ -229,35 +272,47 @@ export class AssignmentsService {
         revision ? required(current?.revision_due_at) : assignment.due_at,
         this.clock.now(),
       );
-      await this.repo.submit(
-        tx,
-        id,
-        input.answer_text,
-        input.answer_url,
-        this.clock.now(),
-        current,
-        revision,
-      );
-      const result = required(await this.repo.submission(tx, id));
-      if (revision && current?.revision_request_id) {
-        const attempt = required(await this.cycles.latestAttempt(tx, result.id));
-        await this.cycles.fulfill(tx, current.revision_request_id, attempt.id);
+      const prepared = this.contentStore
+        ? await this.contentStore.prepareSubmissionAnswer(id, input.answer_text)
+        : { inlineText: input.answer_text, r2Key: null, sha256: null };
+      try {
+        await this.repo.submit(
+          tx,
+          id,
+          prepared.inlineText,
+          input.answer_url,
+          this.clock.now(),
+          current,
+          revision,
+          { r2Key: prepared.r2Key, sha256: prepared.sha256 },
+        );
+        const result = required(await this.repo.submission(tx, id));
+        if (revision && current?.revision_request_id) {
+          const attempt = required(await this.cycles.latestAttempt(tx, result.id));
+          await this.cycles.fulfill(tx, current.revision_request_id, attempt.id);
+        }
+        await appendAudit(tx, actor, 'submission.updated', 'submission', result.id, {
+          previous_version: current?.version ?? 0,
+          version: result.version,
+        });
+        await deliverNotification(tx, {
+          userId: assignment.teacher_id,
+          lessonId: assignment.lesson_id ?? null,
+          dedupeKey: `submission:${result.id}:v${result.version}:${assignment.teacher_id}`,
+          title: revision ? 'Học viên đã nộp bản sửa bài' : 'Học viên đã nộp bài tập',
+          body: revision
+            ? 'Học viên vừa nộp lại bài tập theo yêu cầu chỉnh sửa.'
+            : 'Học viên vừa nộp bài tập. Hãy vào chấm điểm và phản hồi.',
+          now: this.clock.now(),
+        });
+        return {
+          status: current ? 200 : 201,
+          body: await this.hydrateSubmission({ ...result, answer_text: input.answer_text, content_r2_key: null }),
+        };
+      } catch (error) {
+        await this.contentStore?.cleanupKeys([prepared.r2Key]);
+        throw error;
       }
-      await appendAudit(tx, actor, 'submission.updated', 'submission', result.id, {
-        previous_version: current?.version ?? 0,
-        version: result.version,
-      });
-      await deliverNotification(tx, {
-        userId: assignment.teacher_id,
-        lessonId: assignment.lesson_id ?? null,
-        dedupeKey: `submission:${result.id}:v${result.version}:${assignment.teacher_id}`,
-        title: revision ? 'Học viên đã nộp bản sửa bài' : 'Học viên đã nộp bài tập',
-        body: revision
-          ? 'Học viên vừa nộp lại bài tập theo yêu cầu chỉnh sửa.'
-          : 'Học viên vừa nộp bài tập. Hãy vào chấm điểm và phản hồi.',
-        now: this.clock.now(),
-      });
-      return { status: current ? 200 : 201, body: result };
     });
   }
   async review(actor: Actor, id: string, input: ReviewInput) {
@@ -269,22 +324,39 @@ export class AssignmentsService {
       const assignment = required(await this.repo.find(tx, prior.assignment_id, true));
       const current = required(await this.repo.submission(tx, assignment.id, true));
       checkVersion(current.version, input.version);
-      await this.repo.review(tx, id, actor.id, input.score, input.feedback, this.clock.now());
-      await appendAudit(tx, actor, 'submission.reviewed', 'submission', id, {
-        previous_version: current.version,
-        version: current.version + 1,
-        previous_score: current.score,
-        new_score: input.score,
-      });
-      await deliverNotification(tx, {
-        userId: enrollment.student_id,
-        lessonId: assignment.lesson_id ?? null,
-        dedupeKey: `submission:${id}:reviewed:v${current.version + 1}:${enrollment.student_id}`,
-        title: 'Bài tập đã được chấm điểm',
-        body: 'Giáo viên đã chấm điểm và gửi nhận xét cho bài làm của bạn.',
-        now: this.clock.now(),
-      });
-      return required(await this.repo.submission(tx, assignment.id));
+      const prepared = this.contentStore
+        ? await this.contentStore.prepareSubmissionFeedback(assignment.id, id, input.feedback)
+        : { inlineText: input.feedback, r2Key: null, sha256: null };
+      try {
+        await this.repo.review(
+          tx,
+          id,
+          actor.id,
+          input.score,
+          prepared.inlineText,
+          this.clock.now(),
+          prepared.r2Key,
+        );
+        await appendAudit(tx, actor, 'submission.reviewed', 'submission', id, {
+          previous_version: current.version,
+          version: current.version + 1,
+          previous_score: current.score,
+          new_score: input.score,
+        });
+        await deliverNotification(tx, {
+          userId: enrollment.student_id,
+          lessonId: assignment.lesson_id ?? null,
+          dedupeKey: `submission:${id}:reviewed:v${current.version + 1}:${enrollment.student_id}`,
+          title: 'Bài tập đã được chấm điểm',
+          body: 'Giáo viên đã chấm điểm và gửi nhận xét cho bài làm của bạn.',
+          now: this.clock.now(),
+        });
+        const updated = required(await this.repo.submission(tx, assignment.id));
+        return this.hydrateSubmission({ ...updated, feedback: input.feedback, feedback_r2_key: null });
+      } catch (error) {
+        await this.contentStore?.cleanupKeys([prepared.r2Key]);
+        throw error;
+      }
     });
   }
 }

@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import type { Actor } from '../../../shared/authorization/actor';
 import { requireAnyPermission, requireRole } from '../../../shared/authorization/actor';
 import { Clock } from '../../../shared/clock/clock';
@@ -28,6 +28,7 @@ import type {
   TeacherRosterItem,
   TeachingSummary,
 } from '../presentation/teacher-dashboard.contract';
+import { AssignmentContentStore } from './assignment-content.store';
 
 const DAY_MS = 86_400_000;
 
@@ -71,6 +72,9 @@ export class TeacherDashboardService {
   constructor(
     @Inject(Database) private readonly db: Database,
     @Inject(Clock) private readonly clock: Clock,
+    @Optional()
+    @Inject(AssignmentContentStore)
+    private readonly contentStore?: AssignmentContentStore,
   ) {}
 
   async overview(actor: Actor): Promise<TeacherDashboard> {
@@ -576,7 +580,15 @@ export class TeacherDashboardService {
       await verifyActiveTeacher(tx, actor.id);
 
       const row = (
-        await tx.query<{ total_pending: number; items: GradingQueueItem[] }>(
+        await tx.query<{
+          total_pending: number;
+          items: Array<
+            GradingQueueItem & {
+              instructions_r2_key?: string | null;
+              answer_r2_key?: string | null;
+            }
+          >;
+        }>(
           `
           WITH base AS MATERIALIZED (
             SELECT
@@ -590,6 +602,7 @@ export class TeacherDashboardService {
               e.course_title_snapshot AS course_title,
               a.title,
               a.instructions,
+              a.content_r2_key AS instructions_r2_key,
               COALESCE(
                 a.focus_skill,
                 (
@@ -603,6 +616,7 @@ export class TeacherDashboardService {
               ${TS('a.due_at', 'due_at')},
               ${TS('COALESCE(s.revision_due_at, a.due_at)', 'action_due_at')},
               s.answer_text,
+              s.content_r2_key AS answer_r2_key,
               s.answer_url,
               TRUE AS can_review,
               s.submitted_at AS sort_submitted_at
@@ -643,9 +657,21 @@ export class TeacherDashboardService {
         )
       ).rows[0];
 
+      const items = await Promise.all(
+        (row?.items ?? []).map(async (item) => {
+          const { instructions_r2_key, answer_r2_key, ...rest } = item;
+          if (!this.contentStore) return rest;
+          const [instructions, answer_text] = await Promise.all([
+            this.contentStore.readTextOrFallback(rest.instructions, instructions_r2_key),
+            this.contentStore.readTextOrFallback(rest.answer_text, answer_r2_key),
+          ]);
+          return { ...rest, instructions, answer_text };
+        }),
+      );
+
       return gradingQueueOutput.parse({
         total_pending: row?.total_pending ?? 0,
-        items: row?.items ?? [],
+        items,
       });
     });
   }

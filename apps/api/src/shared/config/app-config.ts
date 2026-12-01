@@ -197,6 +197,47 @@ const envSchema = z
     ),
     GOOGLE_CALENDAR_ID: z.string().trim().min(1).max(255).default('primary'),
     GOOGLE_CALENDAR_TIMEOUT_MS: z.coerce.number().int().min(1000).max(30000).default(8000),
+    R2_STORAGE_MODE: z.enum(['disabled', 'local', 'r2']).default('disabled'),
+    R2_ENDPOINT: emptyToUndefined(
+      z
+        .url()
+        .refine(isSafeOutboundHttpsUrl, 'Safe public HTTPS URL without credentials required')
+        .optional(),
+    ),
+    R2_BUCKET: emptyToUndefined(z.string().trim().min(1).max(128).optional()),
+    R2_ACCESS_KEY_ID: emptyToUndefined(
+      z
+        .string()
+        .trim()
+        .min(1)
+        .max(256)
+        .refine((value) => !value.startsWith('REPLACE_'), 'Replace example access key id')
+        .optional(),
+    ),
+    R2_SECRET_ACCESS_KEY: emptyToUndefined(
+      z
+        .string()
+        .trim()
+        .min(1)
+        .max(512)
+        .refine((value) => !value.startsWith('REPLACE_'), 'Replace example secret access key')
+        .optional(),
+    ),
+    R2_REGION: z.string().trim().min(1).max(64).default('auto'),
+    R2_KEY_PREFIX: z
+      .string()
+      .trim()
+      .max(128)
+      .regex(/^[a-z0-9._/-]*$/i, 'R2_KEY_PREFIX may only contain safe path characters')
+      .default('fluentduo'),
+    R2_LOCAL_DIR: emptyToUndefined(z.string().trim().min(1).max(500).optional()),
+    R2_MAX_UPLOAD_BYTES: z.coerce
+      .number()
+      .int()
+      .min(1024)
+      .max(50 * 1024 * 1024)
+      .default(10 * 1024 * 1024),
+    R2_TIMEOUT_MS: z.coerce.number().int().min(1000).max(60000).default(15000),
   })
   .superRefine((data, ctx) => {
     if (data.SIGNUP_EMAIL_TRANSPORT === 'resend') {
@@ -306,6 +347,36 @@ const envSchema = z
           message:
             'MEETING_HOSTS must include meet.google.com when automatic Meet provisioning is enabled',
         });
+      }
+    }
+    if (data.NODE_ENV === 'production' && data.R2_STORAGE_MODE === 'local') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['R2_STORAGE_MODE'],
+        message: 'R2_STORAGE_MODE cannot be local in production',
+      });
+    }
+    if (data.R2_STORAGE_MODE === 'local' && !data.R2_LOCAL_DIR) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['R2_LOCAL_DIR'],
+        message: 'R2_LOCAL_DIR is required when R2_STORAGE_MODE=local',
+      });
+    }
+    if (data.R2_STORAGE_MODE === 'r2') {
+      for (const key of [
+        'R2_ENDPOINT',
+        'R2_BUCKET',
+        'R2_ACCESS_KEY_ID',
+        'R2_SECRET_ACCESS_KEY',
+      ] as const) {
+        if (!data[key]) {
+          ctx.addIssue({
+            code: 'custom',
+            path: [key],
+            message: 'Cloudflare R2 credentials and bucket are required when R2_STORAGE_MODE=r2',
+          });
+        }
       }
     }
   });

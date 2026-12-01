@@ -44,10 +44,11 @@ import { TeacherDashboardController } from './presentation/teacher-dashboard.con
 import { TeacherDashboardService } from './application/teacher-dashboard.service';
 import { TeacherSnippetsController } from './presentation/teacher-snippets.controller';
 import { TeacherSnippetsService } from './application/teacher-snippets.service';
-import {
-  AdminPayrollController,
-  TeacherWorkspaceController,
-} from './presentation/teacher-workspace.controller';
+import { AdminPayrollController, TeacherWorkspaceController } from './presentation/teacher-workspace.controller';
+import { AssignmentContentStore } from './application/assignment-content.store';
+import { AttachmentsService } from './application/attachments.service';
+import { AttachmentsRepository } from './infrastructure/attachments.repository';
+import { AttachmentsController } from './presentation/attachments.controller';
 
 export const LEARNING_CONTROLLERS = [
   LearningCyclesController,
@@ -57,6 +58,7 @@ export const LEARNING_CONTROLLERS = [
   AssessmentsController,
   PlansController,
   AssignmentsController,
+  AttachmentsController,
   ProgressController,
   StageProgressController,
   QualityController,
@@ -81,6 +83,9 @@ export const LEARNING_PROVIDERS = [
   AssessmentsService,
   PlansService,
   AssignmentsService,
+  AssignmentContentStore,
+  AttachmentsService,
+  AttachmentsRepository,
   ProgressService,
   NotesRepository,
   AssessmentsRepository,

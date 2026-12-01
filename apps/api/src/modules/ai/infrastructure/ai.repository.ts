@@ -45,11 +45,16 @@ export interface AssignmentAiRow extends RawAssignmentInput {
   teacher_id: string;
   lesson_id: string | null;
   focus_skill: Skill | null;
+  content_r2_key?: string | null;
+  content_sha256?: string | null;
 }
 
 export interface SubmissionAiRow extends RawSubmissionInput {
   assignment_id: string;
   score: number | null;
+  content_r2_key?: string | null;
+  content_sha256?: string | null;
+  feedback_r2_key?: string | null;
 }
 
 export interface PlanStateRow {
@@ -370,10 +375,12 @@ export class AiRepository {
         focus_skill: Skill | null;
         title: string;
         instructions: string;
+        content_r2_key: string | null;
+        content_sha256: string | null;
       }>(
         `SELECT a.id,a.enrollment_id,a.lesson_id,a.teacher_id,
                 COALESCE(a.focus_skill,(SELECT CASE WHEN COUNT(DISTINCT i.skill)=1 THEN MIN(i.skill) ELSE NULL END FROM assignment_learning_goals g JOIN learning_plan_items i ON i.id=g.item_id WHERE g.assignment_id=a.id)) AS focus_skill,
-                a.title,a.instructions
+                a.title,a.instructions,a.content_r2_key,a.content_sha256
          FROM assignment_details a WHERE a.id=$1`,
         [assignmentId],
       )
@@ -423,10 +430,12 @@ export class AiRepository {
         version: number;
         attempt_no: number;
         answer_text: string;
+        content_r2_key: string | null;
+        content_sha256: string | null;
         reviewed_at: Date | null;
         score: number | null;
       }>(
-        'SELECT id,assignment_id,version,attempt_no,answer_text,reviewed_at,score::float8 AS score FROM submission_details WHERE assignment_id=$1',
+        'SELECT id,assignment_id,version,attempt_no,answer_text,content_r2_key,content_sha256,reviewed_at,score::float8 AS score FROM submission_details WHERE assignment_id=$1',
         [assignmentId],
       )
     ).rows[0];
@@ -455,10 +464,12 @@ export class AiRepository {
         version: number;
         attempt_no: number;
         answer_text: string;
+        content_r2_key: string | null;
+        content_sha256: string | null;
         reviewed_at: Date | null;
         score: number | null;
       }>(
-        'SELECT id,assignment_id,version,attempt_no,answer_text,reviewed_at,score::float8 AS score FROM submission_details WHERE id=$1',
+        'SELECT id,assignment_id,version,attempt_no,answer_text,content_r2_key,content_sha256,reviewed_at,score::float8 AS score FROM submission_details WHERE id=$1',
         [submissionId],
       )
     ).rows[0];
@@ -948,20 +959,23 @@ export class AiRepository {
   async createAssignmentFromProposal(
     sql: SqlClient,
     data: {
+      id?: string;
       enrollment_id: string;
       teacher_id: string;
       focus_skill: Skill | null;
       title: string;
       instructions: string;
+      content_r2_key?: string | null;
+      content_sha256?: string | null;
       due_at: Date;
       lesson_id: string | null;
       linked_goal_item_ids: readonly string[];
       now: Date;
     },
   ) {
-    const id = randomUUID();
+    const id = data.id ?? randomUUID();
     await sql.query(
-      'INSERT INTO assignments (id,enrollment_id,teacher_id,focus_skill,title,instructions,due_at,created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)',
+      'INSERT INTO assignments (id,enrollment_id,teacher_id,focus_skill,title,instructions,due_at,created_at,content_r2_key,content_sha256) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',
       [
         id,
         data.enrollment_id,
@@ -971,6 +985,8 @@ export class AiRepository {
         data.instructions,
         data.due_at,
         data.now,
+        data.content_r2_key ?? null,
+        data.content_sha256 ?? null,
       ],
     );
     if (data.lesson_id) {
@@ -1167,12 +1183,20 @@ export class AiRepository {
       reviewer_id: string;
       score: number;
       feedback: string;
+      feedback_r2_key?: string | null;
       now: Date;
     },
   ) {
     await sql.query(
-      'UPDATE submissions SET reviewer_id=$2,score=$3,feedback=$4,reviewed_at=$5,version=version+1 WHERE id=$1',
-      [data.submission_id, data.reviewer_id, data.score, data.feedback, data.now],
+      'UPDATE submissions SET reviewer_id=$2,score=$3,feedback=$4,feedback_r2_key=$5,reviewed_at=$6,version=version+1 WHERE id=$1',
+      [
+        data.submission_id,
+        data.reviewer_id,
+        data.score,
+        data.feedback,
+        data.feedback_r2_key ?? null,
+        data.now,
+      ],
     );
     const row = (
       await sql.query<{
@@ -1181,6 +1205,7 @@ export class AiRepository {
         student_id: string;
         answer_text: string;
         answer_url: string | null;
+        content_r2_key: string | null;
         submitted_at: string;
         attempt_no: number;
         revision_request_id: string | null;
@@ -1190,11 +1215,12 @@ export class AiRepository {
         reviewed_at: string | null;
         score: number | null;
         feedback: string | null;
+        feedback_r2_key: string | null;
         version: number;
       }>(
-        `SELECT id,assignment_id,student_id,answer_text,answer_url,${TS('submitted_at', 'submitted_at')},
+        `SELECT id,assignment_id,student_id,answer_text,answer_url,content_r2_key,${TS('submitted_at', 'submitted_at')},
                 attempt_no,revision_request_id,revision_instructions,${TS('revision_due_at', 'revision_due_at')},
-                reviewer_id,${TS('reviewed_at', 'reviewed_at')},score::float8 AS score,feedback,version
+                reviewer_id,${TS('reviewed_at', 'reviewed_at')},score::float8 AS score,feedback,feedback_r2_key,version
          FROM submission_details WHERE id=$1`,
         [data.submission_id],
       )

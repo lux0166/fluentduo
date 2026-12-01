@@ -1,0 +1,230 @@
+import { createRequire } from 'node:module';
+import {
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  Inject,
+  Param,
+  Post,
+  Query,
+  Req,
+  Res,
+} from '@nestjs/common';
+import {
+  ApiBody,
+  ApiConsumes,
+  ApiCookieAuth,
+  ApiNoContentResponse,
+  ApiProduces,
+  ApiResponse,
+  ApiTags,
+} from '@nestjs/swagger';
+import type { Request, Response } from 'express';
+import { ApiOutput, ApiQueryInput, id, parse } from '../../../bootstrap/input';
+import { actorFrom } from '../../../shared/authorization/actor';
+import type { AuthRequest } from '../../../shared/authorization/actor';
+import { AppError } from '../../../shared/errors/app-error';
+import { R2StorageService } from '../../../shared/storage/r2-storage.service';
+import { AttachmentsService } from '../application/attachments.service';
+import type { UploadedFileInput } from '../application/attachments.service';
+import {
+  attachmentContentQuery,
+  learningAttachmentListOutput,
+  learningAttachmentOutput,
+} from './attachments.contract';
+
+interface MulterOptions {
+  storage?: unknown;
+  limits?: {
+    fileSize?: number;
+    files?: number;
+    fields?: number;
+    fieldSize?: number;
+  };
+}
+
+interface MulterInstance {
+  single(
+    fieldName: string,
+  ): (req: Request, res: Response, callback: (error?: unknown) => void) => void;
+}
+
+interface MulterFactory {
+  (options?: MulterOptions): MulterInstance;
+  memoryStorage(): unknown;
+}
+
+const localRequire = createRequire(__filename);
+const multer = localRequire('multer') as MulterFactory;
+
+async function parseMultipartAttachment(
+  req: Request,
+  res: Response,
+  maxBytes: number,
+): Promise<UploadedFileInput> {
+  const contentType = (req.headers['content-type'] ?? '').toLowerCase();
+  if (!contentType.includes('multipart/form-data')) {
+    throw new AppError(415, 'UNSUPPORTED_MEDIA_TYPE');
+  }
+
+  const upload = multer({
+    storage: multer.memoryStorage(),
+    limits: {
+      fileSize: maxBytes,
+      files: 1,
+      fields: 4,
+      fieldSize: 32 * 1024,
+    },
+  }).single('file');
+
+  await new Promise<void>((resolve, reject) => {
+    upload(req, res, (err: unknown) => {
+      if (!err) {
+        resolve();
+        return;
+      }
+      if (
+        typeof err === 'object' &&
+        err !== null &&
+        Reflect.get(err, 'code') === 'LIMIT_FILE_SIZE'
+      ) {
+        reject(new AppError(413, 'ATTACHMENT_TOO_LARGE'));
+        return;
+      }
+      reject(new AppError(400, 'VALIDATION_FAILED'));
+    });
+  });
+
+  const file = Reflect.get(req, 'file') as
+    | {
+        originalname?: string;
+        mimetype?: string;
+        buffer?: Buffer;
+      }
+    | undefined;
+
+  if (!file || !Buffer.isBuffer(file.buffer) || file.buffer.byteLength === 0) {
+    throw new AppError(400, 'VALIDATION_FAILED');
+  }
+
+  return {
+    originalName: file.originalname || 'attachment',
+    reportedMimeType: file.mimetype,
+    buffer: file.buffer,
+  };
+}
+
+@ApiTags('Assignments')
+@ApiCookieAuth()
+@Controller()
+export class AttachmentsController {
+  constructor(
+    @Inject(AttachmentsService) private readonly attachments: AttachmentsService,
+    @Inject(R2StorageService) private readonly storage: R2StorageService,
+  ) {}
+
+  @Get('assignments/:id/attachments')
+  @ApiOutput(learningAttachmentListOutput)
+  listForAssignment(@Req() req: AuthRequest, @Param('id') assignmentId: string) {
+    return this.attachments.listForAssignment(actorFrom(req), parse(id, assignmentId));
+  }
+
+  @Post('assignments/:id/attachments')
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['file'],
+      properties: {
+        file: { type: 'string', format: 'binary' },
+      },
+    },
+  })
+  @ApiOutput(learningAttachmentOutput, 201)
+  async uploadForAssignment(
+    @Req() req: AuthRequest,
+    @Param('id') assignmentId: string,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const actor = actorFrom(req);
+    const parsedId = parse(id, assignmentId);
+    await this.attachments.assertCanUploadForAssignment(actor, parsedId);
+    const file = await parseMultipartAttachment(req, response, this.storage.maxUploadBytes);
+    const created = await this.attachments.uploadForAssignment(actor, parsedId, file);
+    response.status(201);
+    return created;
+  }
+
+  @Get('assignments/:id/submission/attachments')
+  @ApiOutput(learningAttachmentListOutput)
+  listForSubmission(@Req() req: AuthRequest, @Param('id') assignmentId: string) {
+    return this.attachments.listForSubmission(actorFrom(req), parse(id, assignmentId));
+  }
+
+  @Post('assignments/:id/submission/attachments')
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['file'],
+      properties: {
+        file: { type: 'string', format: 'binary' },
+      },
+    },
+  })
+  @ApiOutput(learningAttachmentOutput, 201)
+  async uploadForSubmission(
+    @Req() req: AuthRequest,
+    @Param('id') assignmentId: string,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const actor = actorFrom(req);
+    const parsedId = parse(id, assignmentId);
+    await this.attachments.assertCanUploadForSubmission(actor, parsedId);
+    const file = await parseMultipartAttachment(req, response, this.storage.maxUploadBytes);
+    const created = await this.attachments.uploadForSubmission(actor, parsedId, file);
+    response.status(201);
+    return created;
+  }
+
+  @Get('attachments/:id/content')
+  @ApiQueryInput(attachmentContentQuery)
+  @ApiProduces('application/octet-stream')
+  @ApiResponse({
+    status: 200,
+    description: 'Attachment file bytes',
+    content: {
+      'application/octet-stream': {
+        schema: { type: 'string', format: 'binary' },
+      },
+    },
+  })
+  async downloadContent(
+    @Req() req: AuthRequest,
+    @Param('id') attachmentId: string,
+    @Query() query: unknown,
+    @Res() response: Response,
+  ) {
+    const parsedQuery = parse(attachmentContentQuery, query);
+    const forceDownload = parsedQuery.download === '1' || parsedQuery.download === 'true';
+    const result = await this.attachments.downloadContent(
+      actorFrom(req),
+      parse(id, attachmentId),
+      forceDownload,
+    );
+    response.setHeader('Content-Type', result.mimeType);
+    response.setHeader('Content-Length', String(result.sizeBytes));
+    response.setHeader('Content-Disposition', result.contentDisposition);
+    response.setHeader('X-Content-Type-Options', 'nosniff');
+    response.setHeader('Cache-Control', 'private, max-age=300');
+    response.status(200).send(result.body);
+  }
+
+  @Delete('attachments/:id')
+  @HttpCode(204)
+  @ApiNoContentResponse({ description: 'Deleted' })
+  remove(@Req() req: AuthRequest, @Param('id') attachmentId: string) {
+    return this.attachments.remove(actorFrom(req), parse(id, attachmentId));
+  }
+}

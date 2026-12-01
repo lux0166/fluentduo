@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { requireRole } from '../../../shared/authorization/actor';
 import type { Actor } from '../../../shared/authorization/actor';
 import { Clock } from '../../../shared/clock/clock';
@@ -16,6 +16,7 @@ import { GoalEvidenceRepository } from '../infrastructure/goal-evidence.reposito
 import type { ActivityKind, Goal } from '../infrastructure/goal-evidence.repository';
 import { TeachingContextRepository } from '../infrastructure/teaching-context.repository';
 import type { EvidenceInput, GoalLinksInput } from '../presentation/goal-evidence.contract';
+import { AssignmentContentStore } from './assignment-content.store';
 
 @Injectable()
 export class GoalEvidenceService {
@@ -27,6 +28,9 @@ export class GoalEvidenceService {
     @Inject(GoalEvidenceRepository) private readonly repo: GoalEvidenceRepository,
     @Inject(AssignmentsRepository) private readonly assignments: AssignmentsRepository,
     @Inject(TeachingContextRepository) private readonly context: TeachingContextRepository,
+    @Optional()
+    @Inject(AssignmentContentStore)
+    private readonly contentStore?: AssignmentContentStore,
   ) {}
   private async mentor(sql: SqlClient, actor: Actor, enrollmentId: string) {
     return (
@@ -252,6 +256,17 @@ export class GoalEvidenceService {
         const source = await this.authorizeSource(tx, actor, goal, input);
         if (!source.ready || !source.version) throw new AppError(409, 'EVIDENCE_SOURCE_NOT_READY');
         checkVersion(source.version, input.source_version);
+        if (
+          input.source_kind === 'submission' &&
+          this.contentStore?.isActive &&
+          (source.content_r2_key || source.feedback_r2_key)
+        ) {
+          const [answer, feedback] = await Promise.all([
+            this.contentStore.readTextOrFallback(source.answer_text ?? '', source.content_r2_key),
+            this.contentStore.readTextOrFallback(source.feedback ?? '', source.feedback_r2_key),
+          ]);
+          source.excerpt = `${answer.slice(0, 3000)}\n${feedback.slice(0, 1900)}`;
+        }
         const id = randomUUID();
         if (
           !(await this.repo.insert(

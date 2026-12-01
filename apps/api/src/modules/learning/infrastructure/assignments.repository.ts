@@ -14,6 +14,8 @@ export interface Assignment {
   focus_skill: Skill | null;
   title: string;
   instructions: string;
+  content_r2_key?: string | null;
+  content_sha256?: string | null;
   due_at: Date;
   version: number;
   created_at: string;
@@ -24,11 +26,14 @@ export interface Submission {
   student_id: string;
   answer_text: string;
   answer_url: string | null;
+  content_r2_key?: string | null;
+  content_sha256?: string | null;
   submitted_at: Date;
   reviewer_id: string | null;
   reviewed_at: Date | null;
   score: number | null;
   feedback: string | null;
+  feedback_r2_key?: string | null;
   version: number;
   attempt_no: number;
   revision_request_id: string | null;
@@ -37,14 +42,14 @@ export interface Submission {
 }
 const columns = (
   now: string,
-) => `a.id,a.enrollment_id,a.lesson_id,a.teacher_id,a.title,a.instructions,a.due_at,a.version,to_char(a.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at,
+) => `a.id,a.enrollment_id,a.lesson_id,a.teacher_id,a.title,a.instructions,a.content_r2_key,a.content_sha256,a.due_at,a.version,to_char(a.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at,
   COALESCE(a.focus_skill,(SELECT CASE WHEN COUNT(DISTINCT i.skill)=1 THEN MIN(i.skill) ELSE NULL END FROM assignment_learning_goals g JOIN learning_plan_items i ON i.id=g.item_id WHERE g.assignment_id=a.id)) AS focus_skill,
   CASE WHEN s.id IS NULL THEN 'not_submitted' WHEN s.revision_request_id IS NOT NULL THEN CASE WHEN s.revision_due_at>COALESCE(${now}::timestamptz,CURRENT_TIMESTAMP) THEN 'revision_requested' ELSE 'revision_expired' END WHEN s.reviewed_at IS NOT NULL THEN 'reviewed' ELSE 'submitted' END AS submission_state,
   COALESCE(s.revision_due_at,a.due_at) AS action_due_at`;
 const assignmentFrom =
   'FROM assignment_details a LEFT JOIN submission_details s ON s.assignment_id=a.id';
 const SUB_COLUMNS =
-  'id,assignment_id,student_id,answer_text,answer_url,submitted_at,reviewer_id,reviewed_at,score::float8 AS score,feedback,version,attempt_no,revision_request_id,revision_instructions,revision_due_at';
+  'id,assignment_id,student_id,answer_text,answer_url,content_r2_key,content_sha256,submitted_at,reviewer_id,reviewed_at,score::float8 AS score,feedback,feedback_r2_key,version,attempt_no,revision_request_id,revision_instructions,revision_due_at';
 @Injectable()
 export class AssignmentsRepository {
   async find(sql: SqlClient, id: string, lock = false, now?: Date) {
@@ -135,14 +140,17 @@ export class AssignmentsRepository {
       focus_skill?: Skill | null | undefined;
       title: string;
       instructions: string;
+      content_r2_key?: string | null | undefined;
+      content_sha256?: string | null | undefined;
       due_at: string;
     },
     actorId: string,
     now: Date,
+    explicitId?: string,
   ) {
-    const id = randomUUID();
+    const id = explicitId ?? randomUUID();
     await sql.query(
-      'INSERT INTO assignments (id,enrollment_id,teacher_id,title,instructions,focus_skill,due_at,created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)',
+      'INSERT INTO assignments (id,enrollment_id,teacher_id,title,instructions,focus_skill,due_at,created_at,content_r2_key,content_sha256) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',
       [
         id,
         data.enrollment_id,
@@ -152,6 +160,8 @@ export class AssignmentsRepository {
         data.focus_skill ?? null,
         data.due_at,
         now,
+        data.content_r2_key ?? null,
+        data.content_sha256 ?? null,
       ],
     );
     if (data.lesson_id)
@@ -192,16 +202,19 @@ export class AssignmentsRepository {
     now: Date,
     existing: Submission | null,
     revision = false,
+    content?: { r2Key: string | null; sha256: string | null },
   ) {
+    const r2Key = content?.r2Key ?? null;
+    const sha256 = content?.sha256 ?? null;
     if (existing)
       await sql.query(
-        `UPDATE submissions SET answer_text=$2,answer_url=$3,submitted_at=$4,version=version+1${revision ? ',reviewer_id=NULL,reviewed_at=NULL,score=NULL,feedback=NULL' : ''} WHERE id=$1`,
-        [existing.id, answer, url, now],
+        `UPDATE submissions SET answer_text=$2,answer_url=$3,submitted_at=$4,content_r2_key=$5,content_sha256=$6,version=version+1${revision ? ',reviewer_id=NULL,reviewed_at=NULL,score=NULL,feedback=NULL,feedback_r2_key=NULL' : ''} WHERE id=$1`,
+        [existing.id, answer, url, now, r2Key, sha256],
       );
     else
       await sql.query(
-        'INSERT INTO submissions (id,assignment_id,answer_text,answer_url,submitted_at) VALUES ($1,$2,$3,$4,$5)',
-        [randomUUID(), assignmentId, answer, url, now],
+        'INSERT INTO submissions (id,assignment_id,answer_text,answer_url,submitted_at,content_r2_key,content_sha256) VALUES ($1,$2,$3,$4,$5,$6,$7)',
+        [randomUUID(), assignmentId, answer, url, now, r2Key, sha256],
       );
   }
   async review(
@@ -211,10 +224,11 @@ export class AssignmentsRepository {
     score: number,
     feedback: string,
     now: Date,
+    feedbackR2Key: string | null = null,
   ) {
     await sql.query(
-      'UPDATE submissions SET reviewer_id=$2,score=$3,feedback=$4,reviewed_at=$5,version=version+1 WHERE id=$1',
-      [id, actorId, score, feedback, now],
+      'UPDATE submissions SET reviewer_id=$2,score=$3,feedback=$4,feedback_r2_key=$5,reviewed_at=$6,version=version+1 WHERE id=$1',
+      [id, actorId, score, feedback, feedbackR2Key, now],
     );
   }
 }
