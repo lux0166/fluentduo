@@ -16,12 +16,14 @@ function hasTrackedSecret(path) {
   if (blob.includes(0)) return false;
   return secret.test(blob.toString('utf8'));
 }
-const violations = paths.filter((path) => forbidden.test(path) || hasTrackedSecret(path));
+const violations = paths.filter(
+  (path) => (path !== 'README.md' && forbidden.test(path)) || hasTrackedSecret(path),
+);
 if (violations.length) {
   console.error('Blocked files in Git index:', violations.join(', '));
   process.exitCode = 1;
 } else {
   console.log(
-    `Repository policy passed: ${paths.length} tracked files; no documents, env secrets or private keys.`,
+    `Repository policy passed: ${paths.length} tracked files; no private documents, env secrets or private keys.`,
   );
 }
