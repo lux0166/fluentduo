@@ -3,7 +3,8 @@
   "version": "0.1.0",
   "private": true,
   "overrides": {
-    "multer": "2.5.0"
+    "multer": "2.5.0",
+    "cross-spawn": "7.1.2"
   },
   "workspaces": [
     "apps/*",
