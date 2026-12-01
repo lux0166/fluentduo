@@ -671,6 +671,7 @@ export interface ListeningAudioSynthesisResult {
 }
 
 export interface StructuredJsonRequest<TOutput> extends StructuredJsonTransportParams {
+  modelTier?: 'deep' | 'fast' | undefined;
   maxRetries?: number | undefined;
   authorizeAudioDispatch?: (tx: SqlClient) => Promise<void>;
   fixtureOutput: () => TOutput | Promise<TOutput>;
@@ -1576,7 +1577,8 @@ export class AiProviderRegistry {
       throw new AiProviderException('AI_DISABLED', 'AI execution is disabled');
     }
     const mode = cfg.execution_mode;
-    const model = request.audioInput ? (cfg.audio_model ?? cfg.model) : cfg.model;
+    const baseModel = request.modelTier === 'fast' ? (cfg.fast_model ?? cfg.model) : cfg.model;
+    const model = request.audioInput ? (cfg.audio_model ?? baseModel) : baseModel;
     if (mode === 'fixture') {
       const usage: AiUsageMetrics = {
         input_tokens: Math.max(20, Math.ceil((request.system.length + request.user.length) / 4)),

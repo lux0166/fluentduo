@@ -1906,3 +1906,82 @@ test('CodeRabbit fixes: stale refresh never overwrites update, env key scoped on
   consentHarness.row.consent_default = null;
   assert.equal(await consentService.resolveConsentDefault(consentHarness.db), 'required');
 });
+
+test('AppConfig and AiProviderRegistry route fast tier to AI_FAST_MODEL and preserve deep/audio precedence', async () => {
+  const cfg = makeConfig({
+    AI_ENABLED: 'true',
+    AI_EXECUTION_MODE: 'live',
+    AI_PROVIDER: 'openai_compatible',
+    AI_API_URL: 'https://api.example.invalid/v1/chat/completions',
+    AI_API_KEY: 'a'.repeat(32),
+    AI_MODEL: 'deep-reasoning-model',
+    AI_FAST_MODEL: 'fast-interactive-model',
+    AI_AUDIO_MODEL: 'audio-model',
+    AI_AUDIO_MODE: 'provider_audio',
+  });
+  assert.equal(cfg.env.AI_FAST_MODEL, 'fast-interactive-model');
+
+  const requestedModels: string[] = [];
+  const fetchMock: FetchLike = async (_url, init) => {
+    const parsed = JSON.parse(String(init?.body ?? '{}')) as { model?: string };
+    requestedModels.push(parsed.model ?? '');
+    return new Response(
+      JSON.stringify({
+        choices: [{ message: { content: JSON.stringify({ ok: true }) } }],
+        usage: { prompt_tokens: 10, completion_tokens: 5 },
+      }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } },
+    );
+  };
+  const dnsMock: DnsLookupLike = async () => [{ address: '93.184.216.34', family: 4 }];
+  const registry = new AiProviderRegistry(cfg, fetchMock, undefined, dnsMock);
+
+  const baseReq = {
+    system: 'Return JSON',
+    user: 'Ping',
+    schemaName: 'ping_schema',
+    jsonSchema: { type: 'object', properties: { ok: { type: 'boolean' } }, required: ['ok'] },
+    fixtureOutput: () => ({ ok: true }),
+    validate: (raw: unknown) => {
+      const obj = raw as { ok?: unknown };
+      return obj.ok === true
+        ? { ok: true as const, data: { ok: true } }
+        : { ok: false as const, errorCode: 'AI_INVALID_OUTPUT' as const, reason: 'bad' };
+    },
+  };
+
+  const fastRes = await registry.generateStructuredJson({ ...baseReq, modelTier: 'fast' });
+  const deepRes = await registry.generateStructuredJson({ ...baseReq, modelTier: 'deep' });
+  const defaultRes = await registry.generateStructuredJson({ ...baseReq });
+  const audioRes = await registry.generateStructuredJson({
+    ...baseReq,
+    modelTier: 'fast',
+    audioInput: { mimeType: 'audio/wav', dataBase64: 'UklGRg==', durationSeconds: 1 },
+  });
+
+  assert.equal(fastRes.model, 'fast-interactive-model');
+  assert.equal(deepRes.model, 'deep-reasoning-model');
+  assert.equal(defaultRes.model, 'deep-reasoning-model');
+  assert.equal(audioRes.model, 'audio-model');
+  assert.deepEqual(requestedModels, [
+    'fast-interactive-model',
+    'deep-reasoning-model',
+    'deep-reasoning-model',
+    'audio-model',
+  ]);
+
+  const fallbackCfg = makeConfig({
+    AI_ENABLED: 'true',
+    AI_EXECUTION_MODE: 'live',
+    AI_PROVIDER: 'openai_compatible',
+    AI_API_URL: 'https://api.example.invalid/v1/chat/completions',
+    AI_API_KEY: 'b'.repeat(32),
+    AI_MODEL: 'only-deep-model',
+  });
+  const fallbackRegistry = new AiProviderRegistry(fallbackCfg, fetchMock, undefined, dnsMock);
+  const fallbackFast = await fallbackRegistry.generateStructuredJson({
+    ...baseReq,
+    modelTier: 'fast',
+  });
+  assert.equal(fallbackFast.model, 'only-deep-model');
+});

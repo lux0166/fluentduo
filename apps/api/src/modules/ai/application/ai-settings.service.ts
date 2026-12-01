@@ -54,6 +54,7 @@ export interface ResolvedAiConfig {
   api_key_hint: string | null;
   api_key_unreadable: boolean;
   model: string;
+  fast_model?: string | null;
   daily_user_limit: number;
   learner_daily_limit: number;
   max_input_chars: number;
@@ -84,6 +85,7 @@ export function appConfigToResolved(config: AppConfig): ResolvedAiConfig {
     api_key_hint: envKey ? maskApiKey(envKey) : null,
     api_key_unreadable: false,
     model: env.AI_MODEL,
+    ...(env.AI_FAST_MODEL ? { fast_model: env.AI_FAST_MODEL } : {}),
     daily_user_limit: env.AI_DAILY_USER_LIMIT,
     learner_daily_limit: env.AI_LEARNER_DAILY_LIMIT,
     max_input_chars: env.AI_MAX_INPUT_CHARS,
@@ -325,6 +327,7 @@ export class AiSettingsService implements OnModuleInit, OnModuleDestroy {
       api_key_hint: apiKeyHint,
       api_key_unreadable: apiKeyUnreadable,
       model: row.model ?? base.model,
+      fast_model: envDestinationsMatch && row.model === null ? (base.fast_model ?? null) : null,
       daily_user_limit: row.daily_user_limit ?? base.daily_user_limit,
       learner_daily_limit: row.learner_daily_limit ?? base.learner_daily_limit,
       max_input_chars: row.max_input_chars ?? base.max_input_chars,

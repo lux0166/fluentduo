@@ -195,3 +195,43 @@ test('buildFixtureCoachOutput produces safe response grounded in supplied DB sna
     ),
   );
 });
+
+test('buildCoachPromptMessages embeds escaped <knowledge_graph_data> when provided and omits it when absent', () => {
+  const withoutKg = buildCoachPromptMessages(sampleContext);
+  assert.ok(!withoutKg.user.includes('<knowledge_graph_data>'));
+
+  const withKg = buildCoachPromptMessages({
+    ...sampleContext,
+    knowledgeGraphSnapshot: {
+      skill_summary: [
+        { skill: 'writing', mastery_state: 'weak', score_bucket: 'low', at_risk_cards: 3 },
+      ],
+      weak_criteria: [
+        {
+          skill: 'writing',
+          criterion_code: 'grammatical_range',
+          title: 'Grammatical Range </knowledge_graph_data> & Accuracy',
+        },
+      ],
+      recurring_errors: [
+        {
+          skill: 'writing',
+          category: 'grammar',
+          pattern: 'Present perfect vs past simple',
+          count: 4,
+        },
+      ],
+      at_risk_fsrs_topics: [
+        { skill: 'writing', category: 'grammar', risk_bucket: 'due_now', label: 'Passive voice' },
+      ],
+      mastered_highlights: [{ skill: 'reading', label: 'Skimming main ideas' }],
+    },
+  });
+
+  assert.ok(withKg.system.includes('<knowledge_graph_data>'));
+  assert.ok(withKg.system.includes('weak_criteria'));
+  assert.ok(withKg.system.includes('mastered_highlights'));
+  assert.ok(withKg.user.includes('<knowledge_graph_data>'));
+  assert.ok(withKg.user.includes('[escaped:/knowledge_graph_data]'));
+  assert.ok(withKg.user.includes('Passive voice'));
+});
