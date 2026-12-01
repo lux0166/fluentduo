@@ -42,6 +42,7 @@ export const expectedPublicTables = [
   'lesson_learning_goals',
   'assignment_learning_goals',
   'learning_goal_evidence',
+  'learning_attachments',
   'lesson_agendas',
   'lesson_error_items',
   'lesson_takeaways',

@@ -169,11 +169,11 @@ async function snapshot(db: Client, normalized: boolean) {
       await db.query(
         `SELECT to_jsonb(t)${
           normalized && oldName === 'submissions'
-            ? " - 'attempt_no' - 'revision_request_id' - 'revision_instructions' - 'revision_due_at'"
+            ? " - 'attempt_no' - 'revision_request_id' - 'revision_instructions' - 'revision_due_at' - 'content_r2_key' - 'content_sha256' - 'feedback_r2_key'"
             : normalized && oldName === 'lessons'
               ? " - 'lesson_kind' - 'rescheduled_from_id' - 'reschedule_count' - 'series_id' - 'cancelled_by'"
               : normalized && oldName === 'assignments'
-                ? " - 'focus_skill'"
+                ? " - 'focus_skill' - 'content_r2_key' - 'content_sha256'"
                 : ''
         } AS row FROM ${normalized ? view : oldName} t ORDER BY ${key}`,
       )
