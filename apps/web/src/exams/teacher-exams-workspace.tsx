@@ -377,9 +377,7 @@ export function TeacherExamsWorkspace({ user }: { user: User }) {
                     <span>{paper.question_count} câu hỏi</span>
                     <span>· {paper.duration_minutes} phút</span>
                     <span>· Tổng {paper.total_points} điểm</span>
-                    {paper.attachment_count > 0 && (
-                      <span>· {paper.attachment_count} tài liệu R2</span>
-                    )}
+                    {paper.attachment_count > 0 && <span>· {paper.attachment_count} tài liệu</span>}
                   </CardContent>
                   <CardFooter className="flex flex-wrap gap-2 border-t border-border/60 pt-4">
                     <Button
@@ -572,7 +570,7 @@ export function TeacherExamsWorkspace({ user }: { user: User }) {
               files={stagedFiles}
               onChange={setStagedFiles}
               disabled={action.busy}
-              label="Tài liệu đề thi trên Cloudflare R2 (PDF, audio Listening MP3/WAV, ảnh, tối đa 10MB)"
+              label="Tài liệu đề thi (PDF, audio Listening MP3/WAV, ảnh, tối đa 10MB)"
             />
 
             <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
@@ -914,7 +912,7 @@ export function TeacherExamsWorkspace({ user }: { user: User }) {
           className={cn('max-h-[85dvh] sm:max-w-xl', BEAUTIFUL_SHADOW_LG)}
         >
           <DialogHeader>
-            <DialogTitle>Tài liệu đề thi · Cloudflare R2</DialogTitle>
+            <DialogTitle>Tài liệu đề thi</DialogTitle>
             <DialogDescription>{attachmentsPaper?.title ?? ''}</DialogDescription>
           </DialogHeader>
 
@@ -949,7 +947,7 @@ export function TeacherExamsWorkspace({ user }: { user: User }) {
                   onClick={() => attachmentInputRef.current?.click()}
                 >
                   <IconUpload data-icon="inline-start" aria-hidden="true" />
-                  {attachmentsBusy ? 'Đang tải…' : 'Tải lên R2'}
+                  {attachmentsBusy ? 'Đang tải…' : 'Thêm tài liệu'}
                 </Button>
               </div>
             </div>
