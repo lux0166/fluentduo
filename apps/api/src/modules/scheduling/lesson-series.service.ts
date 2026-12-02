@@ -4,7 +4,13 @@ import type { z } from 'zod';
 import type { Actor } from '../../shared/authorization/actor';
 import { isAdminWithPermission } from '../../shared/authorization/actor';
 import { Clock } from '../../shared/clock/clock';
+import { AppConfig } from '../../shared/config/app-config';
 import { Database } from '../../shared/database/database';
+import {
+  dispatchLessonScheduledEmails,
+  isTransactionalEmailEnabled,
+} from '../../shared/email/transactional-email';
+import type { LessonEmailParticipants } from '../../shared/email/transactional-email';
 import { AppError, required } from '../../shared/errors/app-error';
 import { Idempotency } from '../../shared/idempotency/idempotency';
 import { canBookRegularLesson, enrollmentFor } from '../academics/academics.public';
@@ -48,6 +54,7 @@ export class LessonSeriesService {
     @Inject(AvailabilityRepository) private readonly availabilities: AvailabilityRepository,
     @Inject(LessonRepository) private readonly lessons: LessonRepository,
     @Optional() @Inject(MeetingLinkService) private readonly meetingLinks?: MeetingLinkService,
+    @Optional() @Inject(AppConfig) private readonly config?: AppConfig,
   ) {}
 
   async preview(actor: Actor, input: z.input<typeof seriesPreviewInput>) {
@@ -176,6 +183,16 @@ export class LessonSeriesService {
       throw new AppError(403, 'FORBIDDEN');
     }
     let freshContexts: LessonMeetingContext[] = [];
+    let postCommitEmail: {
+      seriesId: string;
+      participants: LessonEmailParticipants;
+      lessons: Array<{
+        id: string;
+        startsAt: Date | string;
+        endsAt: Date | string;
+        meetingUrl: string | null;
+      }>;
+    } | null = null;
     const result = await this.idem.execute(
       actor,
       'POST /lesson-series',
@@ -306,14 +323,30 @@ export class LessonSeriesService {
         await appendAudit(tx, actor, 'lesson_series.booked', 'booking_series', seriesId, {
           version: 1,
         });
-        if (this.meetingLinks?.mode() === 'google_calendar' && lessons[0]) {
+        const needsMeetingContext = this.meetingLinks?.mode() === 'google_calendar';
+        const needsEmailContext = isTransactionalEmailEnabled(this.config);
+        if ((needsMeetingContext || needsEmailContext) && lessons[0]) {
           const participants = await this.lessons.lessonParticipants(tx, lessons[0].id);
-          freshContexts = lessons.map((lesson) => ({
-            lessonId: lesson.id,
-            startsAt: new Date(lesson.starts_at),
-            endsAt: new Date(lesson.ends_at),
-            ...participants,
-          }));
+          if (needsMeetingContext) {
+            freshContexts = lessons.map((lesson) => ({
+              lessonId: lesson.id,
+              startsAt: new Date(lesson.starts_at),
+              endsAt: new Date(lesson.ends_at),
+              ...participants,
+            }));
+          }
+          if (needsEmailContext) {
+            postCommitEmail = {
+              seriesId,
+              participants,
+              lessons: lessons.map((lesson) => ({
+                id: lesson.id,
+                startsAt: lesson.starts_at,
+                endsAt: lesson.ends_at,
+                meetingUrl: lesson.meeting_url ?? null,
+              })),
+            };
+          }
         }
         return {
           status: 201,
@@ -340,6 +373,7 @@ export class LessonSeriesService {
         await enrollmentFor(tx, actor, input.enrollment_id, 'book', true);
       },
     );
+    let finalResult = result;
     if (freshContexts.length > 0 && this.meetingLinks) {
       const updates: Array<{
         lessonId: string;
@@ -383,9 +417,45 @@ export class LessonSeriesService {
           );
           return payload;
         });
-        return { status: result.status, body: updatedBody };
+        if (postCommitEmail) {
+          const emailCtx = postCommitEmail as {
+            seriesId: string;
+            participants: LessonEmailParticipants;
+            lessons: Array<{
+              id: string;
+              startsAt: Date | string;
+              endsAt: Date | string;
+              meetingUrl: string | null;
+            }>;
+          };
+          emailCtx.lessons = updatedBody.lessons.map((lesson) => ({
+            id: lesson.id,
+            startsAt: lesson.starts_at,
+            endsAt: lesson.ends_at,
+            meetingUrl: lesson.meeting_url ?? null,
+          }));
+        }
+        finalResult = { status: result.status, body: updatedBody };
       }
     }
-    return result;
+    if (postCommitEmail && isTransactionalEmailEnabled(this.config)) {
+      const emailContext = postCommitEmail as {
+        seriesId: string;
+        participants: LessonEmailParticipants;
+        lessons: Array<{
+          id: string;
+          startsAt: Date | string;
+          endsAt: Date | string;
+          meetingUrl: string | null;
+        }>;
+      };
+      await dispatchLessonScheduledEmails(this.config.env, {
+        kind: 'series',
+        targetId: emailContext.seriesId,
+        participants: emailContext.participants,
+        lessons: emailContext.lessons,
+      });
+    }
+    return finalResult;
   }
 }

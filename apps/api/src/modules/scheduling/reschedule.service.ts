@@ -3,7 +3,13 @@ import type { z } from 'zod';
 import type { Actor } from '../../shared/authorization/actor';
 import { isAdminWithPermission } from '../../shared/authorization/actor';
 import { Clock } from '../../shared/clock/clock';
+import { AppConfig } from '../../shared/config/app-config';
 import { Database } from '../../shared/database/database';
+import {
+  dispatchLessonScheduledEmails,
+  isTransactionalEmailEnabled,
+} from '../../shared/email/transactional-email';
+import type { LessonEmailParticipants } from '../../shared/email/transactional-email';
 import { AppError, checkVersion, required } from '../../shared/errors/app-error';
 import { Idempotency } from '../../shared/idempotency/idempotency';
 import { lockEnrollmentWithoutRoleCheck } from '../academics/academics.public';
@@ -41,6 +47,7 @@ export class RescheduleService {
     @Inject(LessonRepository) private readonly lessons: LessonRepository,
     @Optional() @Inject(Database) private readonly db?: Database,
     @Optional() @Inject(MeetingLinkService) private readonly meetingLinks?: MeetingLinkService,
+    @Optional() @Inject(AppConfig) private readonly config?: AppConfig,
   ) {}
 
   async reschedule(actor: Actor, id: string, input: z.infer<typeof rescheduleInput>, key: unknown) {
@@ -54,9 +61,17 @@ export class RescheduleService {
     const postCommit: {
       oldProviderEventId: string | null;
       context: LessonMeetingContext | null;
+      email: {
+        lessonId: string;
+        startsAt: Date | string;
+        endsAt: Date | string;
+        meetingUrl: string | null;
+        participants: LessonEmailParticipants;
+      } | null;
     } = {
       oldProviderEventId: null,
       context: null,
+      email: null,
     };
     const scope = `POST /lessons/${id}/reschedules`;
     const result = await this.idem.execute(
@@ -226,14 +241,27 @@ export class RescheduleService {
           reason: input.reason,
           version: newLesson.version,
         });
-        if (this.meetingLinks?.mode() === 'google_calendar') {
+        const needsMeetingContext = this.meetingLinks?.mode() === 'google_calendar';
+        const needsEmailContext = isTransactionalEmailEnabled(this.config);
+        if (needsMeetingContext || needsEmailContext) {
           const participants = await this.lessons.lessonParticipants(tx, newLesson.id);
-          postCommit.context = {
-            lessonId: newLesson.id,
-            startsAt: new Date(newLesson.starts_at),
-            endsAt: new Date(newLesson.ends_at),
-            ...participants,
-          };
+          if (needsMeetingContext) {
+            postCommit.context = {
+              lessonId: newLesson.id,
+              startsAt: new Date(newLesson.starts_at),
+              endsAt: new Date(newLesson.ends_at),
+              ...participants,
+            };
+          }
+          if (needsEmailContext) {
+            postCommit.email = {
+              lessonId: newLesson.id,
+              startsAt: newLesson.starts_at,
+              endsAt: newLesson.ends_at,
+              meetingUrl: newLesson.meeting_url ?? null,
+              participants,
+            };
+          }
         }
         return { status: 201, body: { ...newLesson, credits } };
       },
@@ -252,6 +280,7 @@ export class RescheduleService {
     if (postCommit.oldProviderEventId && this.meetingLinks) {
       await this.meetingLinks.deleteProviderEvent(postCommit.oldProviderEventId);
     }
+    let finalResult = result;
     if (postCommit.context && this.meetingLinks && this.db) {
       const ctx = postCommit.context;
       const provisioned = await this.meetingLinks.provisionForBookedLesson(ctx);
@@ -270,9 +299,26 @@ export class RescheduleService {
           await this.idem.updateResponseBody(tx, actor, scope, key, result.status, payload);
           return payload;
         });
-        return { status: result.status, body: updatedBody };
+        if (postCommit.email) {
+          postCommit.email.meetingUrl = updatedBody.meeting_url ?? provisioned.meetingUrl;
+        }
+        finalResult = { status: result.status, body: updatedBody };
       }
     }
-    return result;
+    if (postCommit.email && isTransactionalEmailEnabled(this.config)) {
+      await dispatchLessonScheduledEmails(this.config.env, {
+        kind: 'rescheduled',
+        targetId: postCommit.email.lessonId,
+        participants: postCommit.email.participants,
+        lessons: [
+          {
+            startsAt: postCommit.email.startsAt,
+            endsAt: postCommit.email.endsAt,
+            meetingUrl: postCommit.email.meetingUrl,
+          },
+        ],
+      });
+    }
+    return finalResult;
   }
 }

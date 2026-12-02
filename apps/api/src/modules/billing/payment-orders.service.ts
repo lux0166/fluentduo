@@ -6,6 +6,10 @@ import { isAdminWithAnyPermission, isAdminWithPermission } from '../../shared/au
 import { Clock } from '../../shared/clock/clock';
 import { AppConfig } from '../../shared/config/app-config';
 import { Database } from '../../shared/database/database';
+import {
+  dispatchPaymentConfirmedEmail,
+  isTransactionalEmailEnabled,
+} from '../../shared/email/transactional-email';
 import { Pagination } from '../../shared/database/pagination';
 import { AppError, checkVersion, required } from '../../shared/errors/app-error';
 import { Idempotency } from '../../shared/idempotency/idempotency';
@@ -345,98 +349,131 @@ export class PaymentOrdersService {
     if (!canManage && !actor.roles.includes('student')) {
       throw new AppError(403, 'FORBIDDEN');
     }
-    return this.idem.execute(
-      actor,
-      `POST /payment-orders/${orderId}/demo-checkout`,
-      key,
-      input,
-      async (tx) => {
-        const enrollmentId = await this.repo.findEnrollmentId(tx, orderId);
-        const enrollment = await enrollmentFor(tx, actor, enrollmentId, 'billing', true);
-        if (!canManage && enrollment.student_id !== actor.id) {
-          throw new AppError(404, 'NOT_FOUND');
+    let freshCheckoutEmail: {
+      paymentId: string;
+      enrollmentId: string;
+      amountVnd: number;
+      creditUnits: number;
+      reference: string;
+    } | null = null;
+    return this.idem
+      .execute(
+        actor,
+        `POST /payment-orders/${orderId}/demo-checkout`,
+        key,
+        input,
+        async (tx) => {
+          const enrollmentId = await this.repo.findEnrollmentId(tx, orderId);
+          const enrollment = await enrollmentFor(tx, actor, enrollmentId, 'billing', true);
+          if (!canManage && enrollment.student_id !== actor.id) {
+            throw new AppError(404, 'NOT_FOUND');
+          }
+          const now = this.clock.now();
+          const order = required(await this.repo.findById(tx, orderId, now, true));
+          checkVersion(order.version, input.version);
+          if (order.status !== 'pending') {
+            throw new AppError(409, 'INVALID_STATE');
+          }
+          if (order.provider !== 'vietqr_sandbox') {
+            throw new AppError(404, 'NOT_FOUND');
+          }
+          const evaluated = evaluateDemoCardPayment(
+            {
+              cardNumber: input.card_number,
+              cardholderName: input.cardholder_name,
+              expiry: input.expiry,
+              cvv: input.cvv,
+            },
+            now,
+          );
+          if (evaluated.outcome === 'declined') {
+            throw new AppError(422, 'DEMO_CARD_DECLINED');
+          }
+          const amountVnd =
+            evaluated.outcome === 'amount_mismatch'
+              ? order.amount_vnd > 1000
+                ? order.amount_vnd - 1000
+                : order.amount_vnd + 1000
+              : order.amount_vnd;
+          const providerTxId = `DEMO-${order.order_code}-${randomUUID().slice(0, 8).toUpperCase()}`;
+          const webhookInput = {
+            provider_tx_id: providerTxId,
+            account_number: order.account_number,
+            transfer_direction: 'in' as const,
+            currency: 'VND',
+            amount_vnd: amountVnd,
+            transfer_content: `DEMO CARD ${order.order_code}`,
+            occurred_at: now.toISOString(),
+          };
+          const receipt = await webhooks.receiveWebhookInTx(
+            tx,
+            'vietqr_sandbox',
+            'sandbox_fixture',
+            webhookInput,
+            {
+              ...webhookInput,
+              demo_card_last4: evaluated.last4,
+              demo_scenario: evaluated.outcome,
+            },
+          );
+          const updated = required(await this.repo.findById(tx, orderId, now, false));
+          await appendAudit(tx, actor, 'payment_order.demo_checkout', 'payment_order', order.id, {
+            status: updated.status,
+            version: updated.version,
+            mode: evaluated.outcome,
+          });
+          if (receipt.status === 'matched' && receipt.payment_id) {
+            freshCheckoutEmail = {
+              paymentId: receipt.payment_id,
+              enrollmentId: order.enrollment_id,
+              amountVnd: order.amount_vnd,
+              creditUnits: order.credit_units,
+              reference: `WEBHOOK:vietqr_sandbox:${providerTxId}`,
+            };
+          }
+          return {
+            status: 200,
+            body: {
+              order: toPaymentOrderDto(
+                updated,
+                canCancelPaymentOrder(actor, enrollment.student_id),
+                this.isSandboxCheckoutEnabled(),
+              ),
+              webhook_event: receipt,
+              scenario: evaluated.outcome,
+            },
+          };
+        },
+        async (tx) => {
+          if (!this.isSandboxCheckoutEnabled()) {
+            throw new AppError(404, 'NOT_FOUND');
+          }
+          const canManageReplay = isAdminWithPermission(actor, 'billing.manage');
+          if (!canManageReplay && !actor.roles.includes('student')) {
+            throw new AppError(403, 'FORBIDDEN');
+          }
+          const enrollmentId = await this.repo.findEnrollmentId(tx, orderId);
+          const enrollment = await enrollmentFor(tx, actor, enrollmentId, 'billing', true);
+          if (!canManageReplay && enrollment.student_id !== actor.id) {
+            throw new AppError(404, 'NOT_FOUND');
+          }
+        },
+      )
+      .then(async (result) => {
+        if (freshCheckoutEmail && isTransactionalEmailEnabled(this.config)) {
+          const payment = freshCheckoutEmail as {
+            paymentId: string;
+            enrollmentId: string;
+            amountVnd: number;
+            creditUnits: number;
+            reference: string;
+          };
+          await dispatchPaymentConfirmedEmail(this.db, this.config.env, {
+            ...payment,
+            confirmationSourceLabel: 'Thanh toán thẻ Sandbox',
+          });
         }
-        const now = this.clock.now();
-        const order = required(await this.repo.findById(tx, orderId, now, true));
-        checkVersion(order.version, input.version);
-        if (order.status !== 'pending') {
-          throw new AppError(409, 'INVALID_STATE');
-        }
-        if (order.provider !== 'vietqr_sandbox') {
-          throw new AppError(404, 'NOT_FOUND');
-        }
-        const evaluated = evaluateDemoCardPayment(
-          {
-            cardNumber: input.card_number,
-            cardholderName: input.cardholder_name,
-            expiry: input.expiry,
-            cvv: input.cvv,
-          },
-          now,
-        );
-        if (evaluated.outcome === 'declined') {
-          throw new AppError(422, 'DEMO_CARD_DECLINED');
-        }
-        const amountVnd =
-          evaluated.outcome === 'amount_mismatch'
-            ? order.amount_vnd > 1000
-              ? order.amount_vnd - 1000
-              : order.amount_vnd + 1000
-            : order.amount_vnd;
-        const providerTxId = `DEMO-${order.order_code}-${randomUUID().slice(0, 8).toUpperCase()}`;
-        const webhookInput = {
-          provider_tx_id: providerTxId,
-          account_number: order.account_number,
-          transfer_direction: 'in' as const,
-          currency: 'VND',
-          amount_vnd: amountVnd,
-          transfer_content: `DEMO CARD ${order.order_code}`,
-          occurred_at: now.toISOString(),
-        };
-        const receipt = await webhooks.receiveWebhookInTx(
-          tx,
-          'vietqr_sandbox',
-          'sandbox_fixture',
-          webhookInput,
-          {
-            ...webhookInput,
-            demo_card_last4: evaluated.last4,
-            demo_scenario: evaluated.outcome,
-          },
-        );
-        const updated = required(await this.repo.findById(tx, orderId, now, false));
-        await appendAudit(tx, actor, 'payment_order.demo_checkout', 'payment_order', order.id, {
-          status: updated.status,
-          version: updated.version,
-          mode: evaluated.outcome,
-        });
-        return {
-          status: 200,
-          body: {
-            order: toPaymentOrderDto(
-              updated,
-              canCancelPaymentOrder(actor, enrollment.student_id),
-              this.isSandboxCheckoutEnabled(),
-            ),
-            webhook_event: receipt,
-            scenario: evaluated.outcome,
-          },
-        };
-      },
-      async (tx) => {
-        if (!this.isSandboxCheckoutEnabled()) {
-          throw new AppError(404, 'NOT_FOUND');
-        }
-        const canManageReplay = isAdminWithPermission(actor, 'billing.manage');
-        if (!canManageReplay && !actor.roles.includes('student')) {
-          throw new AppError(403, 'FORBIDDEN');
-        }
-        const enrollmentId = await this.repo.findEnrollmentId(tx, orderId);
-        const enrollment = await enrollmentFor(tx, actor, enrollmentId, 'billing', true);
-        if (!canManageReplay && enrollment.student_id !== actor.id) {
-          throw new AppError(404, 'NOT_FOUND');
-        }
-      },
-    );
+        return result;
+      });
   }
 }
